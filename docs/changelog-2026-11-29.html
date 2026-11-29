@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Edge per Asset Class — 2026-11-29 · Measured vs Conviction</title>
+<meta name="description" content="Per-asset-class edge audit, 2026-11-29: the single best strategy in each class, how it was derived, whether it survived proof, and the best conviction pick per class with its reasoning type.">
+<style>
+  :root{
+    --bg:#0b0d10; --panel:#14181d; --panel2:#1a1f26; --line:#262d36;
+    --ink:#e8edf2; --dim:#9aa7b4; --dim2:#6f7d8c;
+    --green:#3ddc97; --red:#ff6b6b; --amber:#ffb454; --blue:#6cb6ff; --violet:#b98cff;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+       font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  .wrap{max-width:1000px;margin:0 auto;padding:28px 20px 80px}
+  header{border-bottom:1px solid var(--line);padding-bottom:22px;margin-bottom:28px}
+  h1{margin:0 0 8px;font-size:1.95rem;letter-spacing:-.02em}
+  h2{margin:36px 0 14px;font-size:1.3rem;letter-spacing:-.01em;
+     border-left:3px solid var(--blue);padding-left:11px}
+  h3{margin:22px 0 8px;font-size:1.02rem;color:var(--ink)}
+  .stamp{font-family:var(--mono);font-size:.82rem;color:var(--dim2)}
+  .lede{color:var(--dim);max-width:76ch}
+  a{color:var(--blue);text-decoration:none}
+  a:hover{text-decoration:underline}
+  nav{display:flex;flex-wrap:wrap;gap:14px;margin-top:16px;font-size:.88rem}
+  nav a{color:var(--dim)}
+  .grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));margin:18px 0}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:15px 16px}
+  .card .k{font-family:var(--mono);font-size:.72rem;letter-spacing:.07em;
+           text-transform:uppercase;color:var(--dim2);margin-bottom:7px}
+  .card .v{font-family:var(--mono);font-size:1.5rem;font-weight:600;line-height:1.15}
+  .card .n{font-size:.8rem;color:var(--dim);margin-top:6px}
+  .g{color:var(--green)} .r{color:var(--red)} .a{color:var(--amber)} .b{color:var(--blue)} .v2{color:var(--violet)}
+  table{width:100%;border-collapse:collapse;margin:14px 0;font-size:.9rem}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--dim2);font-weight:600;font-size:.76rem;letter-spacing:.05em;text-transform:uppercase}
+  td.num{font-family:var(--mono);text-align:right;white-space:nowrap}
+  code{font-family:var(--mono);font-size:.86em;background:var(--panel2);
+       padding:1px 5px;border-radius:4px;color:var(--violet)}
+  pre{background:var(--panel2);border:1px solid var(--line);border-radius:8px;
+      padding:13px 15px;overflow-x:auto;font-family:var(--mono);font-size:.83rem;line-height:1.5}
+  .callout{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--amber);
+           border-radius:8px;padding:14px 16px;margin:16px 0}
+  .callout.bad{border-left-color:var(--red)}
+  .callout.ok{border-left-color:var(--green)}
+  .callout.note{border-left-color:var(--blue)}
+  .tag{font-family:var(--mono);font-size:.7rem;letter-spacing:.06em;text-transform:uppercase;
+       padding:2px 7px;border-radius:4px;border:1px solid var(--line);color:var(--dim);white-space:nowrap}
+  .tag.mech{color:var(--green);border-color:#1f4d3a}
+  .tag.judge{color:var(--amber);border-color:#4d3d1f}
+  .tag.none{color:var(--red);border-color:#4d1f1f}
+  .foot{margin-top:44px;padding-top:18px;border-top:1px solid var(--line);
+        color:var(--dim2);font-size:.83rem}
+  ul{padding-left:22px} li{margin:5px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>Edge per Asset Class</h1>
+  <div class="stamp">2026-11-29 · audit of <code>trading_picks_v2</code> (114,366 rows, 2026-02-17 → 2026-11-29)</div>
+  <p class="lede">The single best strategy in each asset class, how it was derived, whether it survived
+  proof — and separately, the best conviction pick in each class with the kind of reasoning behind it.
+  These two layers are kept apart on purpose: <strong>one is measured, the other is judgement</strong>,
+  and the whole point of this page is not to let the second borrow credibility from the first.</p>
+  <nav>
+    <a href="./index.html">← Dashboard</a>
+    <a href="./changelog-2026-11-24.html">2026-11-24 changelog</a>
+    <a href="#measured">Measured edge</a>
+    <a href="#derivation">How it was derived</a>
+    <a href="#conviction">Conviction picks</a>
+    <a href="#retractions">Retractions</a>
+  </nav>
+</header>
+
+<h2 id="measured">1. Measured edge — the best strategy in each class</h2>
+
+<p class="lede">For every class the table shows the strategy that scored <em>highest</em>. Showing the
+winner of each class rather than an average is deliberate: if the best result in a class cannot survive
+the gate, no weaker result in that class can.</p>
+
+<table>
+<thead>
+<tr><th>Class</th><th>Best strategy</th><th class="num">Pos-days</th><th class="num">Days</th>
+    <th class="num">Mean</th><th class="num">Clustered t</th><th class="num">Bar</th>
+    <th>Decay (1st → 2nd half)</th><th>Outcome</th></tr>
+</thead>
+<tbody>
+<tr><td><strong>EQUITY</strong></td><td><code>smart_money_consensus</code></td><td class="num">142</td><td class="num">37</td>
+    <td class="num g">+6.711%</td><td class="num g">5.32</td><td class="num">3.86</td>
+    <td class="num r">11.80 → 1.63 (−86%)</td><td class="r">fails decay</td></tr>
+<tr><td><strong>CRYPTO</strong></td><td><code>luxalgo_confluence</code></td><td class="num">1,748</td><td class="num">176</td>
+    <td class="num g">+0.838%</td><td class="num g">4.92</td><td class="num">3.80</td>
+    <td class="num a">1.005 → 0.671 (−33%)</td><td class="a">passes bar, one-sided</td></tr>
+<tr><td><strong>FOREX</strong></td><td><code>ig_contrarian_sentiment</code></td><td class="num">193</td><td class="num">35</td>
+    <td class="num g">+0.679%</td><td class="num g">13.50</td><td class="num">3.83</td>
+    <td class="num g">0.705 → 0.653 (−7%)</td><td class="r">data artefact</td></tr>
+<tr><td><strong>FUTURES</strong></td><td><code>cta_golden_cross_200</code></td><td class="num">88</td><td class="num">67</td>
+    <td class="num g">+3.428%</td><td class="num g">7.70</td><td class="num">3.93</td>
+    <td class="num r">5.230 → 1.627 (−69%)</td><td class="r">fails decay</td></tr>
+<tr><td><strong>ETF</strong></td><td><code>cta_golden_cross_200</code></td><td class="num">56</td><td class="num">45</td>
+    <td class="num r">−0.536%</td><td class="num r">−0.64</td><td class="num">4.02</td>
+    <td class="num r">0.274 → −1.347</td><td class="r">negative</td></tr>
+<tr><td><strong>BOND</strong></td><td><code>bond_yield_curve_slope</code></td><td class="num">49</td><td class="num">49</td>
+    <td class="num g">+0.226%</td><td class="num">2.10</td><td class="num">4.05</td>
+    <td class="num">0.055 → 0.390</td><td class="r">fails bar · 1 symbol only</td></tr>
+<tr><td><strong>MEMECOIN</strong></td><td>—</td><td class="num">—</td><td class="num">—</td>
+    <td class="num">—</td><td class="num">—</td><td class="num">—</td><td>—</td><td class="r">insufficient data (&lt;25 pd)</td></tr>
+<tr><td><strong>COMMODITY</strong></td><td>—</td><td class="num">—</td><td class="num">—</td>
+    <td class="num">—</td><td class="num">—</td><td class="num">—</td><td>—</td><td class="r">insufficient data (&lt;25 pd)</td></tr>
+</tbody>
+</table>
+
+<div class="callout bad">
+<strong>No class produced a strategy that survived every gate.</strong> Three cleared the statistical bar
+(EQUITY, CRYPTO, FOREX) and all three were then disqualified for a different reason — decay, one-sidedness,
+and a broken outcome population respectively. FUTURES cleared it too and decayed. That is the honest
+result: <em>the best in each class is still not an edge.</em>
+</div>
+
+<h2 id="derivation">2. How it was derived</h2>
+
+<p class="lede">Four decisions determine whether these numbers mean anything. Each one was tested
+against the alternative, and two of them changed the answer when corrected.</p>
+
+<h3>2.1 The unit is the position-day, not the row</h3>
+<p>The table stores each position many times — the scanner re-emits it on every pass. Counting rows
+inflates the sample by 4–18× depending on class:</p>
+<pre>CRYPTO 5.4×   FOREX 13.7×   EQUITY 17.7×   FUTURES 7.8×
+
+stocks_rsi2_pullback    t = 14.3 on 1,981 ROWS
+                        t =  1.79 on   88 POSITION-DAYS</pre>
+<p>So the unit is <code>(DATE, symbol, direction)</code> with the mean <code>pnl_pct</code> inside the
+group. Two candidate identity columns were checked and both were unusable: <code>dedup_group_id</code>
+is NULL on every clean resolved row (it marks duplicates, not positions) and <code>dedup_hash</code> is
+unique per row (a row identity).</p>
+
+<h3>2.2 Cluster on the entry date, never the exit date</h3>
+<p>This correction is the reason a previously reported "survivor" no longer survives. The exit date is
+<em>determined by the outcome</em> — winners stay open longer — so grouping by it correlates the grouping
+variable with the payoff:</p>
+<pre>commodity_term_cot, grouped by closed_at (exit)   248 pd, 134 days, clustered t = 6.17
+commodity_term_cot, grouped by recorded_at (entry) 321 pd, 151 days, clustered t = 4.46
+
+mean pnl by holding time:
+  closed within 3 days   n=1,744   +0.3615%
+  4–10 days              n=  243   +0.9276%
+  over 10 days           n=   81   +1.9435%   ← a 5.4× spread</pre>
+
+<h3>2.3 The bar scales with how much was searched</h3>
+<p>A flat <code>|t| &gt; 1.96</code> is meaningless after a search of hundreds of variants. The bar is
+calibrated by Monte Carlo on the maximum t over the actual number of comparisons:</p>
+<pre>K = 17    → n≥250: bar 2.78
+K = 138   → n≥250: bar 3.40
+K = 635   → n≥250: bar 3.80
+K ≈ 864   → n=250: bar 3.89   n=100: 4.01   n=50: 4.18   n=25: 4.61</pre>
+<p>Under the null, a search over ~864 variants is expected to produce <strong>43 results above 1.96</strong>
+and <strong>2.3 above 3.0</strong> by chance alone. Finding something above 3 is not evidence; it is the
+expected outcome. The calibration was independently reproduced in numpy, matching 15 of 15 cells.</p>
+
+<h3>2.4 Three gates a result must pass at once</h3>
+<table>
+<tr><th>Gate</th><th>Rule</th><th>What it catches</th></tr>
+<tr><td>Significance</td><td>clustered t &gt; calibrated bar</td><td>a result that is just the best of many tries</td></tr>
+<tr><td>Decay</td><td>second half ≥ half the first half</td><td>an edge that has already gone but still averages positive</td></tr>
+<tr><td>Concentration</td><td>no single symbol &gt;60% of P&amp;L</td><td>one lucky ticker masquerading as a strategy</td></tr>
+</table>
+
+<h2>3. Why each class's best failed</h2>
+
+<table>
+<thead><tr><th>Class</th><th>What disqualified it</th></tr></thead>
+<tbody>
+<tr><td><strong>EQUITY</strong></td><td>Decay. <code>smart_money_consensus</code> earned 11.80% in its first half and
+  1.63% in its second (−86%). It is also 39.6% NVDA and 100% long — so it is closer to a single-name
+  position than a strategy.</td></tr>
+<tr><td><strong>CRYPTO</strong></td><td>One-sidedness. <code>luxalgo_confluence</code> passes the bar and decays only
+  mildly, but its longs <em>lose</em> (−0.45%) while its shorts carry everything (+1.50%, 1,154 of 1,748
+  position-days). That is a short-crypto exposure, not a strategy you can run both ways.</td></tr>
+<tr><td><strong>FOREX</strong></td><td>A broken outcome population. See §5 — the t of 13.50 is real arithmetic
+  on data whose losses are largely missing.</td></tr>
+<tr><td><strong>FUTURES</strong></td><td>Decay, and concentration. −69% between halves, HG=F 32.8% of P&amp;L,
+  and 88 of 88 position-days long.</td></tr>
+<tr><td><strong>ETF</strong></td><td>Negative. The best strategy in the class still loses money (t = −0.64).</td></tr>
+<tr><td><strong>BOND</strong></td><td>Fails the bar, and the book is a single instrument (IEF = 100% of P&amp;L).</td></tr>
+<tr><td><strong>MEMECOIN / COMMODITY</strong></td><td>Fewer than 25 position-days under the clean predicate —
+  nothing to measure.</td></tr>
+</tbody>
+</table>
+
+<h2 id="conviction">4. Best conviction pick per class</h2>
+
+<div class="callout note">
+<strong>This section is judgement, not measurement.</strong> Nothing below has passed the gates in §2.
+These are theses — the reasoning is stated so it can be argued with and falsified later. A pick here
+carries <em>zero</em> statistical support from the ledger above; where the ledger contradicts the thesis,
+the contradiction is stated.
+</div>
+
+<table>
+<thead><tr><th>Class</th><th>Pick</th><th>Reasoning type</th><th>Thesis (and the risk)</th></tr></thead>
+<tbody>
+<tr>
+  <td><strong>EQUITY</strong></td><td>NVDA</td><td><span class="tag judge">earnings / capex</span></td>
+  <td>Hyperscaler capex ran <strong>$760–800B</strong> against only <strong>$211B</strong> of depreciation —
+  roughly <strong>$549B deferred</strong>. That spend lands on accelerators, and NVDA is the toll booth.
+  It is already 39.6% of this book's equity P&amp;L, which is the risk: the same concentration that makes
+  it the obvious pick makes it un-diversifiable, and when the deferred depreciation is eventually
+  recognised it hits reported earnings, not cash flow.</td>
+</tr>
+<tr>
+  <td><strong>CRYPTO</strong></td><td>BTC</td><td><span class="tag judge">structural</span></td>
+  <td>Perp funding fell from <strong>20–40% annualized in early 2024 to 3–5% in 2026</strong>, at or below
+  T-bills, and there was a <strong>67-day negative-funding stretch</strong>. Both say the same thing:
+  leveraged froth has been washed out, and at 3–5% carry the crowded long is no longer being paid to
+  stay. The thesis is a clean-er leverage backdrop, not a signal. Our ledger has no crypto edge and the
+  class mean is negative — the contradiction is real.</td>
+</tr>
+<tr>
+  <td><strong>FOREX</strong></td><td>EURJPY</td><td><span class="tag judge">carry + retail positioning</span></td>
+  <td>The one FOREX key that recurs in this data is retail-contrarian positioning, and EURJPY is the
+  symbol that carries it. The structural backdrop is the yen-carry unwind: carry pays until it unwinds
+  all at once, which is the known failure mode. Treat any FOREX result here as unproven until §5 is fixed.</td>
+</tr>
+<tr>
+  <td><strong>FUTURES</strong></td><td>Copper (HG=F)</td><td><span class="tag judge">structural deficit</span></td>
+  <td>Copper is the only instrument that appears both as the top contributor in the commodity book
+  (32.8% of futures P&amp;L) and inside the one strategy with a <em>mechanically compelled</em> payer —
+  commercial hedgers, disclosed weekly by the CFTC COT report. A hedger must hedge; that is a payer that
+  cannot decide to stop. The supply thesis (capex underinvestment) is separate and untested here.</td>
+</tr>
+<tr>
+  <td><strong>ETF</strong></td><td>None</td><td><span class="tag none">no case</span></td>
+  <td>The ETF book is the worst in the sample (t = −0.64, mean −0.54%). There is no pick. The only real
+  lever is cost — fund expense ratio plus spread plus tracking error — and that is an operational
+  decision, not an edge.</td>
+</tr>
+<tr>
+  <td><strong>BOND</strong></td><td>IEF / TLT (curve)</td><td><span class="tag judge">structural, curve</span></td>
+  <td>A steepener expression rather than a duration bet. The book already concentrates entirely in IEF,
+  and the measured result (t = 2.10 on 49 position-days) is nothing. Any bond view has to justify itself
+  against a risk-free rate near 4.3%.</td>
+</tr>
+<tr>
+  <td><strong>COMMODITY</strong></td><td>Wheat (ZW=F)</td><td><span class="tag judge">structural, thin</span></td>
+  <td>Appears as 19.3% of the commodity strategy's P&amp;L, behind copper. Thin, weather-driven, and the
+  thinnest liquidity in the futures set — round-trip cost there is far higher than in ES/NQ.</td>
+</tr>
+<tr>
+  <td><strong>MEMECOIN</strong></td><td>None</td><td><span class="tag none">no case</span></td>
+  <td>28 position-days, t = 0.29, and a round-trip cost of 60–300 bp on spot/DEX. There is no
+  fundamental anchor and the cost alone exceeds any plausible edge.</td>
+</tr>
+</tbody>
+</table>
+
+<h2 id="retractions">5. Retractions and corrections</h2>
+
+<div class="callout bad">
+<h3 style="margin-top:0">FOREX losses are largely missing from the ledger</h3>
+<p>Two FOREX strategies show win rates that cannot be real:</p>
+<pre>myfxbook_retail_contrarian   1,153 WON vs   6 LOST   = 99.5%
+ig_contrarian_sentiment      1,827 WON vs  46 LOST   = 97.5%
+commodity_term_cot           1,106 WON vs 986 LOST   = 52.9%   ← plausible</pre>
+<p>Only <strong>3 of 248 strategies</strong> exceed 90% win rate, and two are these. Their six recorded
+myfxbook losses average <strong>−40.1% with a minimum of −100%</strong> — exactly what a truncated loss
+population looks like. To sit at a normal ~52% they would need roughly <strong>2,795 losses instead of 52:
+about 2,743 missing rows.</strong></p>
+<p>Class-level effect: FOREX shows 63.0% as recorded, but excluding those two it is
+<strong>51.6%</strong>. So the FOREX win rate is not a property of FOREX.</p>
+</div>
+
+<h3>Competing explanation tested and rejected</h3>
+<p>It was proposed that the <code>clean_status='CLEAN'</code> guard was stripping losses. Checked at
+aggregate level, it is false:</p>
+<pre>WON   27,416 clean (80.5%)   6,635 stripped (19.5%)
+LOST  28,618 clean (82.3%)   6,164 stripped (17.7%)
+win rate: 49.5% (all) → 48.9% (clean)</pre>
+<p>The guard removes slightly <em>more</em> wins than losses and the win rate falls after it. The defect
+is not the filter — it is that the losing rows were never written.</p>
+
+<h3>Withdrawn</h3>
+<ul>
+  <li><strong>"<code>stocks_rsi2_pullback</code> is the one defensible result"</strong> — withdrawn earlier.
+    t = 14.3 on rows collapses to 1.79 on 88 position-days.</li>
+  <li><strong>"<code>forex_rsi2_mean_reversion</code> is 74.6% flat"</strong> — does not reproduce. Raw
+    zero-pnl is 5.8% in the current snapshot.</li>
+  <li><strong>"<code>commodity_term_cot</code> is the sole survivor"</strong> — it clears the bar but its
+    second half alone is t = 1.00 on 83 days against a ~4.07 bar. Significant and currently dead.</li>
+  <li><strong>The exit-date clustering that produced t = 6.17</strong> — look-ahead, corrected to 4.46.</li>
+</ul>
+
+<h2>6. What would change this conclusion</h2>
+<ul>
+  <li><strong>Repair the outcome resolver.</strong> Until losing positions are written as LOST, every
+  win rate and t-statistic from this ledger is optimistic by an unknown amount. This is the single
+  highest-value fix and it is upstream of all strategy work.</li>
+  <li><strong>More history.</strong> 0.78 years against a 5-year minimum. Nothing here can be called
+  proven this year regardless of t.</li>
+  <li><strong>A named, mechanically compelled payer.</strong> The only strategy with one — commercial
+  hedgers, via the CFTC COT report — is also the one that decayed last. A new candidate without a payer
+  is a pattern, not an edge.</li>
+  <li><strong>Forward tracking.</strong> A backtest is not evidence. A dated prediction that resolves is.</li>
+</ul>
+
+<div class="foot">
+  Derived from <code>trading_picks_v2</code> (114,366 rows) and <code>at_raw_picks</code> (114,378 rows) on
+  <code>mysql.50webs.com</code>, read-only. Statistics: position-day unit, entry-date clustering,
+  Monte-Carlo-calibrated max-t bars, decay and concentration gates. All figures computed by SQL — none
+  hand-entered. Method and raw results: <code>pd_harness.py</code>, <code>variation_scan.py</code>.
+  <br><br>
+  <strong>Not investment advice.</strong> §4 is stated judgement and carries no statistical support from
+  the ledger; §1–§3 and §5 are measured.
+</div>
+
+</div>
+</body>
+</html>
