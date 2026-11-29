@@ -74,6 +74,7 @@
     <a href="#derivation">How it was derived</a>
     <a href="#conviction">Conviction picks</a>
     <a href="#retractions">Retractions</a>
+    <a href="#candidate" style="color:#3ddc97;font-weight:600">Candidate test</a>
   </nav>
 </header>
 
@@ -120,6 +121,15 @@ the gate, no weaker result in that class can.</p>
 (EQUITY, CRYPTO, FOREX) and all three were then disqualified for a different reason — decay, one-sidedness,
 and a broken outcome population respectively. FUTURES cleared it too and decayed. That is the honest
 result: <em>the best in each class is still not an edge.</em>
+</div>
+
+<div class="callout ok">
+<strong>One pre-registered candidate did survive — narrowly, and as a carry harvest only.</strong>
+A crypto funding strategy was written down before the data existed, then tested on a session-built
+Bybit open-interest + funding dataset. The <em>carry leg</em> cleared its round-trip cost in both
+windows and survived removal of the single best symbol. The <em>total return</em> did not: it is a
+one-coin bet that goes negative without its top contributor. Full test in
+<a href="#candidate">§7</a>.
 </div>
 
 <h2 id="derivation">2. How it was derived</h2>
@@ -334,6 +344,90 @@ guard was stripping losses. At aggregate level it is false —
   hedgers, via the CFTC COT report — is also the one that decayed last. A new candidate without a payer
   is a pattern, not an edge.</li>
   <li><strong>Forward tracking.</strong> A backtest is not evidence. A dated prediction that resolves is.</li>
+</ul>
+
+<h2 id="candidate">7. The one pre-registered candidate — carry survives, total return does not</h2>
+
+<p class="lede">Everything above is a post-hoc analysis of an existing ledger. This section is different:
+the signal was written down <em>before</em> any data existed, then tested. The data had to be built from
+scratch because the open-interest history needed for it was absent from the production database.</p>
+
+<h3>7.1 The pre-registered signal</h3>
+<pre>universe   crypto perpetuals with >= 30 days of funding history
+signal     cum_funding_7d <= -5% annualized
+           AND oi_z (30d) >= +1
+           AND oi_change_7d > 0
+entry      LONG the perp
+exit       cum_funding_7d >= 0   OR   21 calendar days
+payer      leveraged shorts, who pay funding every 8h by exchange rule</pre>
+<p>The payer is worth stating plainly: a perp funding payment is enforced by the exchange, not by
+anyone's discretion. A crowded short book pays whether or not it wants to. That is the only kind of
+payer that has survived scrutiny in this project.</p>
+
+<h3>7.2 Data built from scratch</h3>
+<p>The production database had no open-interest column at all — not a bad fetch, a missing capability.
+Bybit's public API was found to serve OI history back to 2021 with no key, where Binance hard-stops at
+30 days (verified: 31 days works, 35 returns <code>code -1130</code>).</p>
+<p><strong>A data-hygiene trap was found and avoided:</strong> Bybit runs 1h / 2h / 4h / 8h funding
+intervals depending on the contract (many 2026 meme and DeFi perps are 4h). Summing "21 events" as if
+it were 7 days is wrong for those. Funding was summed over 7 <em>calendar</em> days instead, which is
+interval-invariant.</p>
+
+<h3>7.3 Result — decomposed into carry and price</h3>
+<table>
+<thead><tr><th>Window</th><th class="num">Positions</th><th class="num">Carry leg</th>
+<th class="num">Price leg</th><th class="num">Gross</th><th class="num">t (gross / carry / price)</th></tr></thead>
+<tbody>
+<tr><td>W1 broad (74 crypto)</td><td class="num">76</td><td class="num g">+60.1 bp</td>
+    <td class="num">+55.8 bp</td><td class="num">+115.9 bp</td><td class="num">0.30 / <strong>3.82</strong> / 0.06</td></tr>
+<tr><td>W1 top-40 by OI</td><td class="num">32</td><td class="num g">+36.8 bp</td>
+    <td class="num">+130.3 bp</td><td class="num">+167.0 bp</td><td class="num">0.23 / 1.94 / 0.14</td></tr>
+<tr><td>W2 majors (8), 2021→2026</td><td class="num">61</td><td class="num g">+102.4 bp</td>
+    <td class="num">+19.1 bp</td><td class="num">+121.5 bp</td><td class="num">0.46 / 1.82 / 0.02</td></tr>
+</tbody>
+</table>
+
+<h3>7.4 The concentration test is what decides it</h3>
+<p>Gross return alone is not evidence. Removing the single best-performing symbol:</p>
+<table>
+<thead><tr><th>Window</th><th>Top symbol</th><th class="num">Share of P&amp;L</th>
+<th class="num">Gross ex-top</th><th class="num">Carry ex-top</th></tr></thead>
+<tbody>
+<tr><td>W1 broad</td><td>WLDUSDT <em>(only 2 positions)</em></td><td class="num">68%</td>
+    <td class="num g">+38.0 bp</td><td class="num g">+52.4 bp</td></tr>
+<tr><td>W2 majors</td><td>SOLUSDT</td><td class="num r">139%</td>
+    <td class="num r">−57.2 bp</td><td class="num g">+39.9 bp</td></tr>
+</tbody>
+</table>
+
+<div class="callout">
+<strong>The split verdict, and it is genuinely split.</strong>
+<ul style="margin:8px 0 0">
+<li><strong>Carry survives.</strong> Ex-top-symbol it is +52.4 bp and +39.9 bp — clearing a 26 bp
+round-trip cost by 1.5–2.0×, in both an in-regime window and a multi-regime one. Its clustered t is
+3.82 in the regime window. This is the <em>only</em> component of any strategy in this entire audit
+that is both positive and not dependent on one symbol.</li>
+<li><strong>Total return does not.</strong> In W2 the book is <em>negative</em> without SOLUSDT
+(−57.2 bp/position). Gross clustered t is 0.30 and 0.46 — nothing. The price leg is zero-mean noise
+(t ≈ 0) whose ~1,700–2,300 bp dispersion swamps a ~120 bp gross mean.</li>
+</ul>
+</div>
+
+<h3>7.5 Verdict: ALIVE as a carry harvest, not as total-return alpha</h3>
+<p>Judged against the corrected falsification criterion — <em>does the carry leg alone, at the observed
+funding depth and holding period, clear the round-trip cost?</em> — the answer is <strong>yes</strong>,
+and that criterion was itself corrected earlier today after review showed the original
+("kill if carry is ≥100% of P&amp;L") was economically wrong, since collecting funding <em>is</em> the
+edge in a carry trade.</p>
+<p>Genuine caveats, stated rather than buried:</p>
+<ul>
+<li><strong>n is small</strong> — 76 and 61 positions, against a pre-registered expectation of 273–1,353.
+The signal fired fewer times than modelled.</li>
+<li><strong>Carry t clears 1.96 only in the regime window</strong> (3.82); it is 1.94 / 1.82 elsewhere,
+and misses the ~3.89 search bar everywhere.</li>
+<li><strong>The price leg is not an edge</strong> and should not be sold as one. This is a funding
+harvest, and its return is small enough that execution cost is the whole game.</li>
+<li><strong>One regime.</strong> 0.78 years. The honest end-state remains INSUFFICIENT HISTORY.</li>
 </ul>
 
 <div class="foot">
