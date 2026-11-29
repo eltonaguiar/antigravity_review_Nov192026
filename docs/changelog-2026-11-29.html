@@ -75,6 +75,7 @@
     <a href="#conviction">Conviction picks</a>
     <a href="#retractions">Retractions</a>
     <a href="#candidate" style="color:#3ddc97;font-weight:600">Candidate test</a>
+    <a href="#carry6y" style="color:#ffb454;font-weight:600">Six-year carry test</a>
   </nav>
 </header>
 
@@ -429,6 +430,95 @@ and misses the ~3.89 search bar everywhere.</li>
 harvest, and its return is small enough that execution cost is the whole game.</li>
 <li><strong>One regime.</strong> 0.78 years. The honest end-state remains INSUFFICIENT HISTORY.</li>
 </ul>
+
+<h2 id="carry6y">8. The six-year test — real edge, insufficient excess return</h2>
+
+<p class="lede">Section 7's candidate had 0.78 years and 76 positions. This section is the same economic
+mechanism tested on <strong>2,152 days</strong> — the only analysis in this audit that escapes the
+INSUFFICIENT HISTORY ceiling. It reproduces exactly, and then fails a different test: cost of capital.</p>
+
+<h3>8.1 The measurement reproduces to four decimals</h3>
+<p>Delta-neutral perp/spot carry, 5 coins (BTC/ETH/BNB/XRP/SOL), Binance, 2021-01-01 → 2026-11-22.
+Rebuilt independently from raw funding history:</p>
+<table>
+<thead><tr><th>Metric</th><th class="num">Prior</th><th class="num">Independent rebuild</th></tr></thead>
+<tbody>
+<tr><td>Mean carry</td><td class="num">+1.9252 bp/day</td><td class="num g">+1.9252</td></tr>
+<tr><td>Annualized (notional)</td><td class="num">+7.28%</td><td class="num g">+7.279%</td></tr>
+<tr><td>Sharpe</td><td class="num">3.423</td><td class="num g">3.423</td></tr>
+<tr><td>Halves (decay)</td><td class="num">+2.504 / +1.346</td><td class="num a">+2.5044 / +1.3460 (−46.3%)</td></tr>
+<tr><td>Negative-funding days</td><td class="num">577 / 2,152 (26.8%)</td><td class="num">577 / 2,152</td></tr>
+<tr><td>Worst single day</td><td class="num">−362.44 bp</td><td class="num">−362.44 (2022-11-10)</td></tr>
+<tr><td>Max drawdown</td><td class="num">−1,045.9 bp (−10.5%)</td><td class="num r">−1,045.9 bp (−10.46%)</td></tr>
+</tbody>
+</table>
+<p><strong>Block-bootstrap CI (10-day blocks, 10,000 resamples):</strong> mean lower bound at 5% is
+<strong>+1.11 bp/day (≈ +4.14% annualized)</strong>, Sharpe LB 1.48. The lower bound stays positive —
+this genuinely clears an out-of-sample bar that 0.78 years of ledger data never could.</p>
+<p>Two findings that corrected the prior record: the fifth coin is <strong>SOL, not ADA</strong> (with ADA
+the answer becomes +2.48 bp/day and Sharpe 6.96 — a mismatch, so it is a useful tripwire), and the
+claimed "97.4% OKX" composition is <strong>impossible</strong> — OKX's public endpoint retains only
+~95 days, so a 2021–2026 OKX series cannot be constructed from public data at all.</p>
+
+<h3>8.2 The cost was under-counted by 2.7×</h3>
+<p>The widely-quoted 11.13 bp round trip was a <strong>perp-leg-only, two-fill</strong> figure. A
+delta-neutral book is <strong>four fills</strong> — spot entry and exit too:</p>
+<table>
+<thead><tr><th>Execution</th><th class="num">Round trip</th><th class="num">Breakeven hold (95% CI-LB)</th></tr></thead>
+<tbody>
+<tr><td>Maker / Maker</td><td class="num">24.0 bp</td><td class="num">25 days</td></tr>
+<tr><td>Maker / Taker</td><td class="num">28.1 bp</td><td class="num">30 days</td></tr>
+<tr><td><strong>Taker / Taker (realistic)</strong></td><td class="num">32.3 bp</td><td class="num">34 days</td></tr>
+<tr><td>2× fees</td><td class="num">~65 bp</td><td class="num">~68 days</td></tr>
+<tr><td>3× fees</td><td class="num">~97 bp</td><td class="num">~102 days</td></tr>
+</tbody>
+</table>
+<p>The answer never flips sign as fees rise — it only <em>lengthens</em>. Gross Sharpe 3.4 is strong
+enough that even a tripled cost clears at a quarterly hold. <strong>The vulnerability is short holding
+periods, not fees.</strong></p>
+<p>Measurement note worth carrying: funding autocorrelation at lag-1 is <strong>+0.616</strong>, which
+inflates the block-bootstrap standard error <strong>4.36×</strong> over an iid estimate (0.482 vs 0.231
+bp/day). Any confidence interval computed without blocking is roughly four times too narrow.</p>
+
+<h3>8.3 The test it fails: cost of capital</h3>
+<p>The 7.28% is a return <em>on notional</em>. But the book requires capital on <strong>both</strong>
+legs — spot notional plus perp margin — so the capital base is <strong>2× notional</strong>:</p>
+
+<div class="callout bad">
+<pre style="margin:0">gross on notional    +7.28% /yr
+capital required      2.0x notional  (spot leg + perp margin)
+gross on CAPITAL     +3.64% /yr
+risk-free (3m bills) +4.30% /yr        ->  gross LOSES to cash by 0.66 pp</pre>
+</div>
+
+<table>
+<thead><tr><th>Holding period</th><th class="num">Net %/yr on notional</th>
+<th class="num">Net %/yr on CAPITAL</th><th>vs 4.30% risk-free</th></tr></thead>
+<tbody>
+<tr><td>34 days (breakeven)</td><td class="num">+3.81%</td><td class="num r">+1.91%</td><td class="r">loses by 2.39 pp</td></tr>
+<tr><td>90 days</td><td class="num">+5.97%</td><td class="num r">+2.98%</td><td class="r">loses by 1.32 pp</td></tr>
+<tr><td>180 days</td><td class="num">+6.62%</td><td class="num r">+3.31%</td><td class="r">loses by 0.99 pp</td></tr>
+<tr><td>365 days</td><td class="num">+6.96%</td><td class="num r">+3.48%</td><td class="r">loses by 0.82 pp</td></tr>
+</tbody>
+</table>
+
+<h3>8.4 Verdict</h3>
+<p><strong>The carry is real, reproducible, and does not clear its own cost of capital.</strong> At every
+holding period from breakeven to a full year, it returns 1.9%–3.5% on capital against a 4.30% risk-free
+rate — while carrying a <strong>−10.5% max drawdown</strong>, paying funding on <strong>26.8% of
+days</strong>, and decaying <strong>−46%</strong> between halves.</p>
+<p>That last combination is what settles it. You are being asked to accept a double-digit drawdown and a
+halving edge to earn roughly a percentage point <em>less</em> than T-bills. The Sharpe of 3.4 is genuine
+but it is the wrong statistic here: it describes the smoothness of a stream whose <em>excess</em> return
+over cash is negative.</p>
+
+<div class="callout">
+<strong>The one assumption that could change this.</strong> If the perp-leg margin collateral earns
+T-bills while posted, roughly half the capital base becomes interest-bearing and the comparison shifts
+by about +2.15 pp — taking the 180-day case to ~5.46% against 4.30%, a ~1.2 pp excess. That is a thin
+edge for a −10.5% drawdown, and it depends entirely on collateral treatment that varies by venue and
+account type. It is stated as an open question, not a result.
+</div>
 
 <div class="foot">
   Derived from <code>trading_picks_v2</code> (114,366 rows) and <code>at_raw_picks</code> (114,378 rows) on
