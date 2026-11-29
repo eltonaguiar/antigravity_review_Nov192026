@@ -181,8 +181,9 @@ expected outcome. The calibration was independently reproduced in numpy, matchin
 <tr><td><strong>CRYPTO</strong></td><td>One-sidedness. <code>luxalgo_confluence</code> passes the bar and decays only
   mildly, but its longs <em>lose</em> (−0.45%) while its shorts carry everything (+1.50%, 1,154 of 1,748
   position-days). That is a short-crypto exposure, not a strategy you can run both ways.</td></tr>
-<tr><td><strong>FOREX</strong></td><td>A broken outcome population. See §5 — the t of 13.50 is real arithmetic
-  on data whose losses are largely missing.</td></tr>
+<tr><td><strong>FOREX</strong></td><td>A capped-win, unbounded-loss payoff. The t of 13.50 is real arithmetic measuring the
+  distance to take-profit, not an edge — wins are capped at ~+3.8% while losses run to −100%, and
+  ~9 further −100% events would erase the entire book. See §5.</td></tr>
 <tr><td><strong>FUTURES</strong></td><td>Decay, and concentration. −69% between halves, HG=F 32.8% of P&amp;L,
   and 88 of 88 position-days long.</td></tr>
 <tr><td><strong>ETF</strong></td><td>Negative. The best strategy in the class still loses money (t = −0.64).</td></tr>
@@ -223,8 +224,10 @@ the contradiction is stated.
 <tr>
   <td><strong>FOREX</strong></td><td>EURJPY</td><td><span class="tag judge">carry + retail positioning</span></td>
   <td>The one FOREX key that recurs in this data is retail-contrarian positioning, and EURJPY is the
-  symbol that carries it. The structural backdrop is the yen-carry unwind: carry pays until it unwinds
-  all at once, which is the known failure mode. Treat any FOREX result here as unproven until §5 is fixed.</td>
+  symbol that carries it. But §5 shows that key's high win rate comes from a capped take-profit against
+  an unbounded stop — so treat the FOREX result as a short-volatility exposure, not alpha. The structural
+  backdrop is the yen-carry unwind: carry pays until it unwinds all at once, which is the same failure
+  mode.</td>
 </tr>
 <tr>
   <td><strong>FUTURES</strong></td><td>Copper (HG=F)</td><td><span class="tag judge">structural deficit</span></td>
@@ -260,31 +263,57 @@ the contradiction is stated.
 
 <h2 id="retractions">5. Retractions and corrections</h2>
 
-<div class="callout bad">
-<h3 style="margin-top:0">FOREX losses are largely missing from the ledger</h3>
-<p>Two FOREX strategies show win rates that cannot be real:</p>
-<pre>myfxbook_retail_contrarian   1,153 WON vs   6 LOST   = 99.5%
-ig_contrarian_sentiment      1,827 WON vs  46 LOST   = 97.5%
-commodity_term_cot           1,106 WON vs 986 LOST   = 52.9%   ← plausible</pre>
-<p>Only <strong>3 of 248 strategies</strong> exceed 90% win rate, and two are these. Their six recorded
-myfxbook losses average <strong>−40.1% with a minimum of −100%</strong> — exactly what a truncated loss
-population looks like. To sit at a normal ~52% they would need roughly <strong>2,795 losses instead of 52:
-about 2,743 missing rows.</strong></p>
-<p>Class-level effect: FOREX shows 63.0% as recorded, but excluding those two it is
-<strong>51.6%</strong>. So the FOREX win rate is not a property of FOREX.</p>
+<h3>FOREX: not missing losses — a capped-win, unbounded-loss payoff</h3>
+<p>Two FOREX strategies show win rates that invite disbelief, and the first reading of this page said
+their losses were missing from the ledger. <strong>That was wrong</strong>, and the real mechanism is
+more interesting:</p>
+<pre>myfxbook_retail_contrarian   WON 1,153   +0.068% → +3.843%   (0 negative)   mean +0.952%
+                             LOST     6  −100.0%  → −0.081%                 mean −33.4%
+
+ig_contrarian_sentiment      WON 1,827   +0.050% → +3.644%   (0 negative)   mean +0.707%
+                             LOST    46   −0.640% → −0.011%
+
+forex_rsi2_mean_reversion    WON 1,078   +0.000% → +3.644%   (0 negative)   mean +0.741%
+                             LOST   124   −0.917% → −0.001%</pre>
+<p>Every win is <strong>capped</strong> in a narrow positive band; every loss is <strong>unbounded</strong>,
+reaching −100%. Take-profit is close and stop-loss is wide or absent, so most positions hit the cap and
+almost none hit the stop. <strong>This is a picking-up-pennies payoff, not an edge.</strong></p>
+
+<table>
+<thead><tr><th>Strategy</th><th class="num">Win rate</th><th class="num">P&amp;L per trade</th>
+<th class="num">−100% events that erase the book</th></tr></thead>
+<tbody>
+<tr><td><code>myfxbook_retail_contrarian</code></td><td class="num">99.5%</td><td class="num g">+0.774%</td><td class="num r">≈ 9</td></tr>
+<tr><td><code>ig_contrarian_sentiment</code></td><td class="num">97.5%</td><td class="num g">+0.683%</td><td class="num r">≈ 12.8</td></tr>
+<tr><td><code>forex_rsi2_mean_reversion</code></td><td class="num">89.7%</td><td class="num g">+0.630%</td><td class="num r">≈ 7.6</td></tr>
+</tbody>
+</table>
+
+<p><strong>Why the t-statistic of 13.50 is meaningless here.</strong> A t-test sees a tight, consistently
+positive mean and reports enormous significance. What it is actually measuring is the <em>cap</em> — the
+distance from entry to take-profit — not an edge. Ten additional −100% events take
+<code>myfxbook</code> from +0.774% to −0.088% per trade. With only <strong>6 recorded losses, of which
+one is −100%</strong>, the sample cannot price the tail at all. This is the signature of every
+short-volatility strategy: magnificent until it isn't.</p>
+
+<p><strong>The correct test is not the win rate and not the t-statistic — it is whether the loss tail is
+bounded.</strong> These books are unbounded on the downside, so they cannot be sized, and their reported
+win rate says nothing about whether they survive an adverse month.</p>
+
+<div class="callout">
+<strong>Also checked and rejected:</strong> the hypothesis that the <code>clean_status='CLEAN'</code>
+guard was stripping losses. At aggregate level it is false —
+<code>WON 27,416 clean (80.5%) / 6,635 stripped</code> against
+<code>LOST 28,618 clean (82.3%) / 6,164 stripped</code>, and the win rate <em>falls</em> from 49.5% to
+48.9% after the guard. The guard removes slightly more wins than losses.
 </div>
 
-<h3>Competing explanation tested and rejected</h3>
-<p>It was proposed that the <code>clean_status='CLEAN'</code> guard was stripping losses. Checked at
-aggregate level, it is false:</p>
-<pre>WON   27,416 clean (80.5%)   6,635 stripped (19.5%)
-LOST  28,618 clean (82.3%)   6,164 stripped (17.7%)
-win rate: 49.5% (all) → 48.9% (clean)</pre>
-<p>The guard removes slightly <em>more</em> wins than losses and the win rate falls after it. The defect
-is not the filter — it is that the losing rows were never written.</p>
 
 <h3>Withdrawn</h3>
 <ul>
+  <li><strong>"FOREX losses are missing from the ledger (~2,743 missing rows)"</strong> — a claim made in the
+    first version of this page and withdrawn within the hour. Checked row by row, the losses exist; the
+    payoff is simply capped on the win side and unbounded on the loss side. See §5.</li>
   <li><strong>"<code>stocks_rsi2_pullback</code> is the one defensible result"</strong> — withdrawn earlier.
     t = 14.3 on rows collapses to 1.79 on 88 position-days.</li>
   <li><strong>"<code>forex_rsi2_mean_reversion</code> is 74.6% flat"</strong> — does not reproduce. Raw
@@ -296,9 +325,9 @@ is not the filter — it is that the losing rows were never written.</p>
 
 <h2>6. What would change this conclusion</h2>
 <ul>
-  <li><strong>Repair the outcome resolver.</strong> Until losing positions are written as LOST, every
-  win rate and t-statistic from this ledger is optimistic by an unknown amount. This is the single
-  highest-value fix and it is upstream of all strategy work.</li>
+  <li><strong>Bound the loss tail.</strong> The FOREX books in §5 cannot be sized because their downside
+  is unbounded and the sample holds only one −100% event. A strategy that cannot be sized is not a
+  strategy — it is a position. Any candidate must state its worst-case loss before its win rate is quoted.</li>
   <li><strong>More history.</strong> 0.78 years against a 5-year minimum. Nothing here can be called
   proven this year regardless of t.</li>
   <li><strong>A named, mechanically compelled payer.</strong> The only strategy with one — commercial
