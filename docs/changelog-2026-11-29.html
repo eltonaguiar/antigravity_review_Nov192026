@@ -55,6 +55,17 @@
   .foot{margin-top:44px;padding-top:18px;border-top:1px solid var(--line);
         color:var(--dim2);font-size:.83rem}
   ul{padding-left:22px} li{margin:5px 0}
+  .muted{color:var(--dim2)}
+
+.tablescroll{overflow-x:auto;margin:14px 0}
+  .tablescroll > table{margin:0}
+  /* ---- table of contents ---- */
+  .toc{background:var(--panel);border:1px solid var(--line);border-radius:9px;
+       padding:6px 4px;margin:18px 0}
+  .toc table{margin:4px 0;font-size:.9rem}
+  .toc td:first-child{font-family:var(--mono);color:var(--dim2);width:58px}
+  .toc td:nth-child(2){width:36%}
+  .toc tr:last-child td{border-bottom:none}
 </style>
 </head>
 <body>
@@ -70,14 +81,45 @@
   <nav>
     <a href="./index.html">← Dashboard</a>
     <a href="./changelog-2026-11-24.html">2026-11-24 changelog</a>
+    <a href="./changelog-2026-11-30.html">2026-11-30</a>
     <a href="#measured">Measured edge</a>
     <a href="#derivation">How it was derived</a>
+    <a href="#why">Why each failed</a>
     <a href="#conviction">Conviction picks</a>
     <a href="#retractions">Retractions</a>
+    <a href="#limits">What would change it</a>
     <a href="#candidate" style="color:#3ddc97;font-weight:600">Candidate test</a>
     <a href="#carry6y" style="color:#ffb454;font-weight:600">Six-year carry test</a>
+    <a href="#ml">ML algorithms</a>
   </nav>
 </header>
+
+<h2 id="toc">Contents</h2>
+
+<div class="toc">
+  <div class="tablescroll"><table>
+    <tbody>
+      <tr><td>§1</td><td><a href="#measured">Measured edge per class</a></td>
+          <td class="muted">Best strategy in each of 8 classes; none survives every gate.</td></tr>
+      <tr><td>§2</td><td><a href="#derivation">How it was derived</a></td>
+          <td class="muted">Position-days, entry-date clustering, calibrated bar, three gates.</td></tr>
+      <tr><td>§3</td><td><a href="#why">Why each class's best failed</a></td>
+          <td class="muted">Decay, one-sidedness, a capped-win payoff, concentration, negative, thin.</td></tr>
+      <tr><td>§4</td><td><a href="#conviction">Conviction picks</a></td>
+          <td class="muted">Stated judgement — zero statistical support from the ledger.</td></tr>
+      <tr><td>§5</td><td><a href="#retractions">Retractions and corrections</a></td>
+          <td class="muted">The FOREX payoff shape, and five claims withdrawn.</td></tr>
+      <tr><td>§6</td><td><a href="#limits">What would change this conclusion</a></td>
+          <td class="muted">Bounded tail, more history, a compelled payer, forward tracking.</td></tr>
+      <tr><td>§7</td><td><a href="#candidate">Pre-registered candidate</a></td>
+          <td class="muted">Carry survives; total return does not.</td></tr>
+      <tr><td>§8</td><td><a href="#carry6y">Six-year carry test</a></td>
+          <td class="muted">Reproduces to four decimals, then loses to T-bills on capital.</td></tr>
+      <tr><td>§9</td><td><a href="#ml">The ML layer — algorithms tried</a></td>
+          <td class="muted">Eight model classes, 60 configurations, four repositories, 0 passes.</td></tr>
+    </tbody>
+  </table></div>
+</div>
 
 <h2 id="measured">1. Measured edge — the best strategy in each class</h2>
 
@@ -85,7 +127,7 @@
 winner of each class rather than an average is deliberate: if the best result in a class cannot survive
 the gate, no weaker result in that class can.</p>
 
-<table>
+<div class="tablescroll"><table>
 <thead>
 <tr><th>Class</th><th>Best strategy</th><th class="num">Pos-days</th><th class="num">Days</th>
     <th class="num">Mean</th><th class="num">Clustered t</th><th class="num">Bar</th>
@@ -115,7 +157,7 @@ the gate, no weaker result in that class can.</p>
 <tr><td><strong>COMMODITY</strong></td><td>—</td><td class="num">—</td><td class="num">—</td>
     <td class="num">—</td><td class="num">—</td><td class="num">—</td><td>—</td><td class="r">insufficient data (&lt;25 pd)</td></tr>
 </tbody>
-</table>
+</table></div>
 
 <div class="callout bad">
 <strong>No class produced a strategy that survived every gate.</strong> Three cleared the statistical bar
@@ -174,16 +216,18 @@ and <strong>2.3 above 3.0</strong> by chance alone. Finding something above 3 is
 expected outcome. The calibration was independently reproduced in numpy, matching 15 of 15 cells.</p>
 
 <h3>2.4 Three gates a result must pass at once</h3>
-<table>
-<tr><th>Gate</th><th>Rule</th><th>What it catches</th></tr>
+<div class="tablescroll"><table>
+<thead><tr><th>Gate</th><th>Rule</th><th>What it catches</th></tr></thead>
+<tbody>
 <tr><td>Significance</td><td>clustered t &gt; calibrated bar</td><td>a result that is just the best of many tries</td></tr>
-<tr><td>Decay</td><td>second half ≥ half the first half</td><td>an edge that has already gone but still averages positive</td></tr>
+<tr><td>Decay</td><td>second half &ge; half the first half</td><td>an edge that has already gone but still averages positive</td></tr>
 <tr><td>Concentration</td><td>no single symbol &gt;60% of P&amp;L</td><td>one lucky ticker masquerading as a strategy</td></tr>
-</table>
+</tbody>
+</table></div>
 
-<h2>3. Why each class's best failed</h2>
+<h2 id="why">3. Why each class's best failed</h2>
 
-<table>
+<div class="tablescroll"><table>
 <thead><tr><th>Class</th><th>What disqualified it</th></tr></thead>
 <tbody>
 <tr><td><strong>EQUITY</strong></td><td>Decay. <code>smart_money_consensus</code> earned 11.80% in its first half and
@@ -202,7 +246,7 @@ expected outcome. The calibration was independently reproduced in numpy, matchin
 <tr><td><strong>MEMECOIN / COMMODITY</strong></td><td>Fewer than 25 position-days under the clean predicate —
   nothing to measure.</td></tr>
 </tbody>
-</table>
+</table></div>
 
 <h2 id="conviction">4. Best conviction pick per class</h2>
 
@@ -213,7 +257,7 @@ carries <em>zero</em> statistical support from the ledger above; where the ledge
 the contradiction is stated.
 </div>
 
-<table>
+<div class="tablescroll"><table>
 <thead><tr><th>Class</th><th>Pick</th><th>Reasoning type</th><th>Thesis (and the risk)</th></tr></thead>
 <tbody>
 <tr>
@@ -270,7 +314,7 @@ the contradiction is stated.
   fundamental anchor and the cost alone exceeds any plausible edge.</td>
 </tr>
 </tbody>
-</table>
+</table></div>
 
 <h2 id="retractions">5. Retractions and corrections</h2>
 
@@ -290,7 +334,7 @@ forex_rsi2_mean_reversion    WON 1,078   +0.000% → +3.644%   (0 negative)   me
 reaching −100%. Take-profit is close and stop-loss is wide or absent, so most positions hit the cap and
 almost none hit the stop. <strong>This is a picking-up-pennies payoff, not an edge.</strong></p>
 
-<table>
+<div class="tablescroll"><table>
 <thead><tr><th>Strategy</th><th class="num">Win rate</th><th class="num">P&amp;L per trade</th>
 <th class="num">−100% events that erase the book</th></tr></thead>
 <tbody>
@@ -298,7 +342,7 @@ almost none hit the stop. <strong>This is a picking-up-pennies payoff, not an ed
 <tr><td><code>ig_contrarian_sentiment</code></td><td class="num">97.5%</td><td class="num g">+0.683%</td><td class="num r">≈ 12.8</td></tr>
 <tr><td><code>forex_rsi2_mean_reversion</code></td><td class="num">89.7%</td><td class="num g">+0.630%</td><td class="num r">≈ 7.6</td></tr>
 </tbody>
-</table>
+</table></div>
 
 <p><strong>Why the t-statistic of 13.50 is meaningless here.</strong> A t-test sees a tight, consistently
 positive mean and reports enormous significance. What it is actually measuring is the <em>cap</em> — the
@@ -334,7 +378,7 @@ guard was stripping losses. At aggregate level it is false —
   <li><strong>The exit-date clustering that produced t = 6.17</strong> — look-ahead, corrected to 4.46.</li>
 </ul>
 
-<h2>6. What would change this conclusion</h2>
+<h2 id="limits">6. What would change this conclusion</h2>
 <ul>
   <li><strong>Bound the loss tail.</strong> The FOREX books in §5 cannot be sized because their downside
   is unbounded and the sample holds only one −100% event. A strategy that cannot be sized is not a
@@ -375,7 +419,7 @@ it were 7 days is wrong for those. Funding was summed over 7 <em>calendar</em> d
 interval-invariant.</p>
 
 <h3>7.3 Result — decomposed into carry and price</h3>
-<table>
+<div class="tablescroll"><table>
 <thead><tr><th>Window</th><th class="num">Positions</th><th class="num">Carry leg</th>
 <th class="num">Price leg</th><th class="num">Gross</th><th class="num">t (gross / carry / price)</th></tr></thead>
 <tbody>
@@ -386,11 +430,11 @@ interval-invariant.</p>
 <tr><td>W2 majors (8), 2021→2026</td><td class="num">61</td><td class="num g">+102.4 bp</td>
     <td class="num">+19.1 bp</td><td class="num">+121.5 bp</td><td class="num">0.46 / 1.82 / 0.02</td></tr>
 </tbody>
-</table>
+</table></div>
 
 <h3>7.4 The concentration test is what decides it</h3>
 <p>Gross return alone is not evidence. Removing the single best-performing symbol:</p>
-<table>
+<div class="tablescroll"><table>
 <thead><tr><th>Window</th><th>Top symbol</th><th class="num">Share of P&amp;L</th>
 <th class="num">Gross ex-top</th><th class="num">Carry ex-top</th></tr></thead>
 <tbody>
@@ -399,7 +443,7 @@ interval-invariant.</p>
 <tr><td>W2 majors</td><td>SOLUSDT</td><td class="num r">139%</td>
     <td class="num r">−57.2 bp</td><td class="num g">+39.9 bp</td></tr>
 </tbody>
-</table>
+</table></div>
 
 <div class="callout">
 <strong>The split verdict, and it is genuinely split.</strong>
@@ -440,7 +484,7 @@ INSUFFICIENT HISTORY ceiling. It reproduces exactly, and then fails a different 
 <h3>8.1 The measurement reproduces to four decimals</h3>
 <p>Delta-neutral perp/spot carry, 5 coins (BTC/ETH/BNB/XRP/SOL), Binance, 2021-01-01 → 2026-11-22.
 Rebuilt independently from raw funding history:</p>
-<table>
+<div class="tablescroll"><table>
 <thead><tr><th>Metric</th><th class="num">Prior</th><th class="num">Independent rebuild</th></tr></thead>
 <tbody>
 <tr><td>Mean carry</td><td class="num">+1.9252 bp/day</td><td class="num g">+1.9252</td></tr>
@@ -451,7 +495,7 @@ Rebuilt independently from raw funding history:</p>
 <tr><td>Worst single day</td><td class="num">−362.44 bp</td><td class="num">−362.44 (2022-11-10)</td></tr>
 <tr><td>Max drawdown</td><td class="num">−1,045.9 bp (−10.5%)</td><td class="num r">−1,045.9 bp (−10.46%)</td></tr>
 </tbody>
-</table>
+</table></div>
 <p><strong>Block-bootstrap CI (10-day blocks, 10,000 resamples):</strong> mean lower bound at 5% is
 <strong>+1.11 bp/day (≈ +4.14% annualized)</strong>, Sharpe LB 1.48. The lower bound stays positive —
 this genuinely clears an out-of-sample bar that 0.78 years of ledger data never could.</p>
@@ -463,7 +507,7 @@ claimed "97.4% OKX" composition is <strong>impossible</strong> — OKX's public 
 <h3>8.2 The cost was under-counted by 2.7×</h3>
 <p>The widely-quoted 11.13 bp round trip was a <strong>perp-leg-only, two-fill</strong> figure. A
 delta-neutral book is <strong>four fills</strong> — spot entry and exit too:</p>
-<table>
+<div class="tablescroll"><table>
 <thead><tr><th>Execution</th><th class="num">Round trip</th><th class="num">Breakeven hold (95% CI-LB)</th></tr></thead>
 <tbody>
 <tr><td>Maker / Maker</td><td class="num">24.0 bp</td><td class="num">25 days</td></tr>
@@ -472,7 +516,7 @@ delta-neutral book is <strong>four fills</strong> — spot entry and exit too:</
 <tr><td>2× fees</td><td class="num">~65 bp</td><td class="num">~68 days</td></tr>
 <tr><td>3× fees</td><td class="num">~97 bp</td><td class="num">~102 days</td></tr>
 </tbody>
-</table>
+</table></div>
 <p>The answer never flips sign as fees rise — it only <em>lengthens</em>. Gross Sharpe 3.4 is strong
 enough that even a tripled cost clears at a quarterly hold. <strong>The vulnerability is short holding
 periods, not fees.</strong></p>
@@ -491,7 +535,7 @@ gross on CAPITAL     +3.64% /yr
 risk-free (3m bills) +4.30% /yr        ->  gross LOSES to cash by 0.66 pp</pre>
 </div>
 
-<table>
+<div class="tablescroll"><table>
 <thead><tr><th>Holding period</th><th class="num">Net %/yr on notional</th>
 <th class="num">Net %/yr on CAPITAL</th><th>vs 4.30% risk-free</th></tr></thead>
 <tbody>
@@ -500,7 +544,7 @@ risk-free (3m bills) +4.30% /yr        ->  gross LOSES to cash by 0.66 pp</pre>
 <tr><td>180 days</td><td class="num">+6.62%</td><td class="num r">+3.31%</td><td class="r">loses by 0.99 pp</td></tr>
 <tr><td>365 days</td><td class="num">+6.96%</td><td class="num r">+3.48%</td><td class="r">loses by 0.82 pp</td></tr>
 </tbody>
-</table>
+</table></div>
 
 <h3>8.4 Verdict</h3>
 <p><strong>The carry is real, reproducible, and does not clear its own cost of capital.</strong> At every
@@ -520,6 +564,89 @@ edge for a −10.5% drawdown, and it depends entirely on collateral treatment th
 account type. It is stated as an open question, not a result.
 </div>
 
+<h2 id="ml">9. The ML layer — algorithms tried, and why none of it appears in §1</h2>
+
+<p class="lede">Every row in §1 is a post-hoc audit of strategy outcomes. The estate also ran a
+direction-prediction programme across four repositories: <b>six labs, 60 configurations, eight model
+classes, 0 passing a three-leg gate</b>. It is recorded here because a reader is entitled to ask the one
+question it answers — could a model have found in advance what these gates rejected after the fact. The
+recorded answer is no, and it is a null of the same shape as §1's.</p>
+
+<h3>9.1 The gate the models had to clear</h3>
+<div class="tablescroll"><table>
+<thead><tr><th>Leg</th><th>Threshold</th><th>Relationship to the gates in §2.4</th></tr></thead>
+<tbody>
+<tr><td>Hit rate</td><td class="num">&gt; 0.55</td>
+    <td>a <em>hit</em> count, not a t-statistic — direction is scored, size is not</td></tr>
+<tr><td>Return</td><td>beats buy-and-hold, same window</td>
+    <td>a benchmark comparison this audit does not make; §1 measures raw per-position P&amp;L</td></tr>
+<tr><td>Sharpe</td><td class="num">&gt; 1.0</td>
+    <td>risk-adjusted, and the leg that §7–§8 show can be satisfied by a stream that loses to cash</td></tr>
+</tbody>
+</table></div>
+<p class="muted">The two gate sets are not the same test and are not presented as equivalent. §2.4 asks
+whether a strategy's mean is distinguishable from the best of many tries, decays, or depends on one symbol.
+The ML gate asks whether a model predicts direction often enough, beats the benchmark, and pays for its
+risk. They can both fail while measuring different things — which is precisely why both are worth having.</p>
+
+<h3>9.2 What was tried</h3>
+<div class="tablescroll"><table>
+<thead><tr><th>Model</th><th>Type</th><th>Output</th><th class="num">Configs clearing all 3 legs</th></tr></thead>
+<tbody>
+<tr><td><code>GradientBoostingClassifier</code></td><td>boosted trees · classification</td><td>P(up)</td><td class="num r">0</td></tr>
+<tr><td><code>HistGradientBoosting</code></td><td>boosted trees · classification</td><td>P(up)</td><td class="num r">0</td></tr>
+<tr><td><code>XGBoost</code></td><td>boosted trees · classification</td><td>P(up)</td><td class="num r">0</td></tr>
+<tr><td><code>RandomForestClassifier</code></td><td>bagged trees · classification</td><td>P(up)</td><td class="num r">0</td></tr>
+<tr><td><code>RandomForestRegressor</code></td><td>bagged trees · regression</td><td>expected return</td><td class="num r">0</td></tr>
+<tr><td><code>LogisticRegression</code></td><td>linear · classification</td><td>P(up)</td><td class="num r">0</td></tr>
+<tr><td><code>RidgeClassifier</code></td><td>linear · classification</td><td>sign of return</td><td class="num r">0</td></tr>
+<tr><td><code>Ridge</code></td><td>linear · regression</td><td>expected return</td><td class="num r">0</td></tr>
+</tbody>
+</table></div>
+<p class="muted">Zeros here are derived from the reported 0-of-60 and the fact that every configuration used
+one of the eight classes above. No per-model outcome table was published, so none is reconstructed — the
+same rule §5 applies to withdrawn numbers applies to this one.</p>
+
+<h3>9.3 Where the work lives</h3>
+<div class="tablescroll"><table>
+<thead><tr><th>Repository</th><th>Branch</th><th>Path cited</th></tr></thead>
+<tbody>
+<tr><td><code>github.com/eltonaguiar/edge-ml-research</code></td><td><code>main</code></td><td>repository root</td></tr>
+<tr><td><code>github.com/eltonaguiar/CLAWSOFDOOM</code></td><td><code>main</code></td><td>repository root</td></tr>
+<tr><td><code>github.com/eltonaguiar/edge-ml-research_gx10</code></td><td><code>main</code></td><td>repository root</td></tr>
+<tr><td><code>github.com/eltonaguiar/STOCKSUNIFY2</code></td><td><code>main</code></td><td>repository root</td></tr>
+</tbody>
+</table></div>
+<p class="muted">Repository and branch are asserted; no file-level path is, and the split of the 60
+configurations across the four repositories is not asserted either. The recorded figure is estate-wide.</p>
+
+<h3>9.4 Why a null from a different method is not a coincidence</h3>
+<ul>
+<li><b>The multiplicity problem repeats.</b> Here a search over K ≈ 864 variants calibrates the bar to 3.89
+(§2.3); there, 60 configurations were searched and the gate was applied to all of them rather than to the
+best one. Sixty is a small K — and nothing cleared it. That is the stronger form of the null, not the
+weaker one.</li>
+<li><b>The benchmark comparison repeats in a harder form.</b> §8 shows a genuine Sharpe of 3.423 whose
+return on capital is below T-bills. A model selected on Sharpe alone walks into that same trap; requiring
+the buy-and-hold leg is what forces the question §8.3 makes explicit — return <em>on capital</em>, not on
+notional.</li>
+<li><b>The cost wall repeats.</b> The FOREX books here fail because the payoff is capped at ~+3.8% against
+an unbounded loss. A 0.55 hit rate with a symmetric payoff and a 26&nbsp;bp round turn is a different route
+to the same place: the edge has to survive cost before it is measured, and none did.</li>
+</ul>
+
+<div class="callout">
+<strong>The one thing that survived this audit is not a prediction.</strong> §7–§8's carry is a funding
+payment enforced by an exchange every eight hours — a <em>contract</em>, not a forecast. Eight model
+classes trying to predict price produced 0 of 60. One mechanism that collects a fee cleared its cost in
+both windows. If §9 has a lesson for §1, it is that: in this estate, the only durable payer was a
+counterparty compelled by rule, never a signal inferred from features.
+</div>
+
+<p class="muted">§9 adds no row to §1, moves no threshold in §2, and changes no verdict in §3–§5 or §7–§8.
+It is an index of work that lives in four other repositories, carried here so the ML result is not mistaken
+for a page that never existed.</p>
+
 <div class="foot">
   Derived from <code>trading_picks_v2</code> (114,366 rows) and <code>at_raw_picks</code> (114,378 rows) on
   <code>mysql.50webs.com</code>, read-only. Statistics: position-day unit, entry-date clustering,
@@ -528,6 +655,12 @@ account type. It is stated as an open question, not a result.
   <br><br>
   <strong>Not investment advice.</strong> §4 is stated judgement and carries no statistical support from
   the ledger; §1–§3 and §5 are measured.
+  <br><br>
+  §9 is an index of the direction-prediction programme (8 model classes, 60 configurations, 6 labs, 4
+  repositories, 0 passing a three-leg gate) and reports no number measured by this page. Sibling changelogs:
+  <a href="./changelog-2026-11-24.html">2026-11-24</a> ·
+  <a href="./changelog-2026-11-30.html">2026-11-30 — model registry + agent tabs</a> ·
+  dashboard <a href="./index.html">index.html</a>.
 </div>
 
 </div>
