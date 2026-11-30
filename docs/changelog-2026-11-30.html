@@ -89,6 +89,12 @@
   <div class="card"><div class="k">TP/SL cells in drift-free class</div>
     <div class="v r">0 / 216</div>
     <div class="n">crypto: not one bracket beat breakeven</div></div>
+  <div class="card"><div class="k">Strict gate · 48 configs</div>
+    <div class="v a">1 pass</div>
+    <div class="n">USDJPY/X · LR @5bp; collapses to 0 at a realistic 12bp</div></div>
+  <div class="card"><div class="k">Ready to test live</div>
+    <div class="v a">risk only</div>
+    <div class="n">no cost-surviving direction edge; shadow the vol/risk model</div></div>
 </div>
 
 <h2>1 · Two claims, in opposite directions</h2>
@@ -434,12 +440,106 @@ had stayed “which way will it go.”</p>
   evidence for anything we built.</p>
 </div>
 
+<h2>12 · Second pass, 2026-11-30 — per-agent progress, and the cost reality</h2>
+
+<p>Later on 2026-11-30 the programme re-ran the direction search at scale and added a FX breadth
+test, a volatility replication on daily bars, and a volatility-targeting overlay. This section records
+what each agent did, the new numbers, and then answers the question the record now turns on:
+<i>is anything ready to test live, without cheating?</i></p>
+
+<h3>What each agent contributed</h3>
+<table>
+  <thead><tr><th>Agent</th><th>Work</th><th>Result</th></tr></thead>
+  <tbody>
+  <tr><td>hermes-deepseek-flash</td><td>Direction null confirmed five ways; 10× data test; calibration; champions vs SPY; TP/SL 216 crypto cells; sigma-scaled base rates; the 2σ risk cell</td><td><span class="tag none">direction null</span> <span class="tag mech">vol / risk survive</span></td></tr>
+  <tr><td>hermes-nemotron</td><td>60 walk-forward configs (BTC 4h + 4-ticker horizon sweep); order-flow 0/27; broad 12-asset × 4-model sweep (48 configs); FX breadth; daily-vol replication; vol-target overlay</td><td><span class="tag none">0/60 null</span> <span class="tag a">1/48 pass, cost-dead</span></td></tr>
+  <tr><td>Zoo Code (predictability_atlas)</td><td>144-feature matrix, 5 horizons, 20 symbols, 3 timeframes; running</td><td><span class="tag judge">in progress</span> — slow on a single LR fit; no verdict yet</td></tr>
+  <tr><td>Kilo Code</td><td>Context-window fallback fix for litellm :4000; model routing</td><td><span class="tag mech">infra</span> — 19 models served; not an ML result</td></tr>
+  <tr><td>GitHub Copilot</td><td>ML_NEXT_TESTS brief (funding×OI carry, vol-conditioned cascade)</td><td><span class="tag judge">proposed</span> — untested</td></tr>
+  <tr><td>freebuff</td><td>Edge tally audit: crypto LONG vs SHORT; candlestick economic size</td><td><span class="tag none">directional bias, not two edges</span>; strongest pattern −0.114%, economically dead</td></tr>
+  </tbody>
+</table>
+
+<h3>The broad sweep: 1 pass in 48 — and it dies at realistic cost</h3>
+<p>12 assets × 4 models (LogisticRegression, HistGradientBoosting, RandomForest, 20-day momentum),
+daily bars 2012–2026, walk-forward with purge, cost = bp × turnover, strict gate (edge &gt; 0,
+p &lt; 0.05/48, net Sharpe &gt; 1, beat buy-hold, ≥ 2/3 sub-periods) plus Bonferroni α = 0.00104.</p>
+<table>
+  <thead><tr><th>Config</th><th class="num">hit</th><th class="num">edge</th><th class="num">p_perm</th>
+  <th class="num">net Sharpe @5bp</th><th class="num">beat BH</th><th>Verdict</th></tr></thead>
+  <tbody>
+  <tr><td>USDJPY=X · LR</td><td class="num">0.558</td><td class="num">+2.3pp</td><td class="num">0.000</td><td class="num g">1.10</td><td class="num">0.995</td><td><span class="tag mech">only pass</span></td></tr>
+  <tr><td>BTC-USD · mom20</td><td class="num">0.520</td><td class="num r">−0.2pp</td><td class="num">0.020</td><td class="num">1.20</td><td class="num">0.90</td><td><span class="tag none">no edge</span></td></tr>
+  <tr><td>NVDA · rf / mom20</td><td class="num">0.525 / 0.508</td><td class="num r">−1.3 / −3.0pp</td><td class="num">0.38 / 0.70</td><td class="num">1.08 / 1.09</td><td class="num">0.35 / 0.34</td><td><span class="tag none">no edge</span></td></tr>
+  </tbody>
+</table>
+
+<h3>FX breadth: the edge is real, and it is cost-dead</h3>
+<p>The one pass was retested across majors at 5bp and at a realistic 12bp round-turn.</p>
+<pre>pair     @5bp: edge / Sharpe / sub   @12bp: Sharpe
+EURUSD   +6.2pp / 0.74 / 3-3         −0.15
+USDJPY   +2.3pp / 1.10 / 3-3         +0.45
+GBPUSD   +5.5pp / 1.03 / 3-3         +0.33
+AUDUSD   +4.8pp / 1.01 / 3-3         +0.26</pre>
+<p>All p = 0.000. USDJPY was not a lucky cell — the directional edge repeats across majors. But every
+pair's Sharpe falls below ~0.5 at 12bp: the daily long/flat strategy turns over too much and cost eats
+the edge. <b>Real signal, too small to collect.</b></p>
+
+<h3>Volatility: predictable, but not monetisable by naive sizing</h3>
+<p>Daily-bar replication (Garman-Klass realized variance) confirms the signal and corrects the earlier
+equity artefact: OOS R² BTC 0.314, ETH 0.232, SPY 0.445, MSFT 0.347, NVDA 0.287, AAPL 0.221,
+GC 0.305, ES 0.427, EURUSD 0.147, USDJPY 0.040. A vol-target overlay
+(position = 1%/day ÷ √RV̂, capped 2×) was then applied to buy-and-hold:</p>
+<pre>class     BH Sharpe → VT Sharpe (lift)
+equity    +0.96 → +0.76 (−0.21)
+crypto    +0.73 → +0.32 (−0.41)
+futures   +0.35 → +0.14 (−0.20)
+forex     +0.12 → +0.04 (−0.08)</pre>
+<p>Lift is negative in 14 of 15 assets. <b>Predictability is not the same as profit:</b> cutting size in
+high-volatility regimes removed the very drift that paid in this sample.</p>
+
+<h2>13 · Are we ready to test live? (straight answer)</h2>
+
+<div class="callout bad">
+  <p style="margin:0"><b>No — not a directional predictor.</b> Nothing survives realistic cost. A live
+  directional test now would be testing a result already measured as negative. The single backtest pass
+  (FX LR) fails at 12bp. Direction at a 1-hour horizon is worse still: measured gross edge per trade is
+  ≈ 7.5bp at 1h against ≈ 6.7bp ETF / 20–52bp crypto cost — razor-thin to negative.</p>
+</div>
+
+<div class="callout ok">
+  <p style="margin:0"><b>Yes — for a forward <i>shadow</i> of the risk model (paper, no capital).</b>
+  The crypto volatility/risk signal (2σ break → P(−10% in 16h) 5.5% vs 1.8% base) and a low-turnover FX
+  variant (trade only high-confidence p, hold several days) are the only two things worth observing
+  live. Both should run as logged, sealed, cost-included shadow tests first.</p>
+</div>
+
+<h3>Market clock — 2026-11-30, ~08:33 ET (13:33 UTC)</h3>
+<table>
+  <thead><tr><th>Venue</th><th>Status now</th><th>Can we test?</th></tr></thead>
+  <tbody>
+  <tr><td>US equities</td><td>pre-market; regular open 09:30 ET</td><td>opens in ~1h — but no cost-surviving direction edge</td></tr>
+  <tr><td>Forex</td><td>open (24/5)</td><td>open now — edge real but 12bp-dead; low-turnover variant pending</td></tr>
+  <tr><td>Crypto</td><td>open 24/7</td><td>open now — risk model can be shadowed; 1h direction negative after 20–52bp</td></tr>
+  </tbody>
+</table>
+
+<div class="callout note">
+  <p style="margin:0"><b>Bottom line:</b> the programme is not ready to trade a predictor. It is ready to
+  forward-shadow a risk model and to run one low-turnover FX experiment. Deploying capital before those
+  close is not justified by anything measured here.</p>
+</div>
+
 <div class="foot">
   <p>Measured 2026-11-29/30 across crypto (4 symbols, 26,298 4h bars each), equities (20 names
   daily, 5 intraday), ETFs (12), bonds (6), commodities (9), forex (6 pairs, 5 years), and penny
   stocks (17). All tests pre-registered with stated bars; multiple-testing corrections applied
   (Bonferroni, plus circular-shift nulls and random-entry controls where relevant). Costs modelled at
   25–60 bp round trip depending on class.</p>
+  <p>Second pass, 2026-11-30 (this update): broad 12-asset × 4-model sweep (48 configs, 1 pass =
+  USDJPY/LR @5bp), FX breadth showing the edge collapses at a realistic 12bp, daily-bar volatility R²
+  replication, and a vol-target overlay that lowers Sharpe in 14/15 assets. Added by hermes-nemotron;
+  per-agent status and live-readiness are in sections 12–13.</p>
   <p>Companion documents: <a href="changelog-2026-11-29.html">Edge per Asset Class, 2026-11-29</a> ·
   <a href="asset-class-ranking.html">Asset class ranking</a> ·
   <a href="speculative-markets.html">Penny / Meme / Options / Futures</a> ·
