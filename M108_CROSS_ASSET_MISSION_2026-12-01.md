@@ -122,3 +122,54 @@ regime stress (2018/2020/2022), ±10% hyperparameter stability. Append to the re
 
 Paper trading: **none** until a signal passes all four clauses; record `NO_INCREMENTAL_SKILL` where the
 baseline wins.
+
+## Mercury follow-up review (2026-12-01)
+
+### Rejected: the H-272 paper-trade seed proposal
+
+Mercury proposed seeding `paper_trade_live.jsonl` for BTC/QQQ/ETH with an H-272 regime overlay
+(`forecast > trailing * 1.05` = expansion, halve size, widen stops). Rejected for three reasons:
+
+1. **H-272 has no incremental skill.** It scores R² 0.62–0.87 against a persistence baseline of
+   0.958–0.984. The overlay would be trailing vol with extra noise, not a model.
+2. **The example numbers are inconsistent with the live seeds.** Mercury's BTC example is
+   `forecast 240 bps` vs `trailing 337 bps` (a 29% gap). The actual seeds are BTC 239.7 vs 239.7,
+   ETH 337.1 vs 333.6, SPY 211.4 vs 199.5, QQQ 291.9 vs 301.0, GLD 217.0 vs 213.9. A model that
+   reproduces trailing vol cannot forecast a 29% drop.
+3. **Paper without a baseline leg is not evidence.** A regime overlay on a persistent series is
+   beta/persistence wearing a model costume.
+
+If an overlay is papered at all, it uses **trailing rv20** directly, records `NO_INCREMENTAL_SKILL`,
+and carries a paired baseline leg. No H-272 trades.
+
+### Accepted: the multiple-testing stack
+
+- BH-FDR pooled across all registered tests, with the planned family size fixed at pre-registration.
+- Max-t block permutation (blocks ~20 bars, N ≥ 1000) to control family-wise error under
+  cross-asset dependence.
+- Deflated Sharpe (Bailey–López de Prado) for any strategy claim, with N = registered trials.
+- Promotion: `REJECTED` → `PROVISIONAL` → `VALIDATED`.
+
+One correction to the promotion rule: **30 days is not enough**. A daily signal has ~20 observations in
+30 days, which cannot separate an edge from noise. `VALIDATED` requires forward n ≥ 100 closed rows and
+a CI lower bound on net return above the baseline; otherwise the status stays `PROVISIONAL`.
+
+### Corrected: cost assumptions
+
+Mercury's equity cost of 1–2 bp contradicts the estate's measured 12.0749 bp round trip and would
+resurrect families already killed at cost. Use the measured bands only: equity 12.0749, ETF 6.7122,
+bond ETF 0.6144, FOREX 7.533 (upper bound), crypto 20–52 bp. Options and forex data sources are noted
+for a future procurement decision; no paid data is purchased under this mission.
+
+### Implemented
+
+`tools/multiple_testing.py` (stdlib only) with 9 passing tests:
+
+- `bh_fdr(pvals, alpha)` — Benjamini–Hochberg, returns reject and adjusted p.
+- `max_t_permutation(observed, null_matrix)` — family-wise p under dependence.
+- `deflated_sharpe(sr, n_trials, n_obs, skew, kurt)` — DSR probability.
+- `survives(...)` — conjunctive BH + DSR gate.
+
+Gate order for every claim: beat the naive baseline → BH q < 0.05 → max-t p < 0.05 → DSR ≥ 0.95 →
+forward n ≥ 100 with CI-LB above baseline.
+
