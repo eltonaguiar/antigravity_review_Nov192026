@@ -1,0 +1,158 @@
+  ETH-USD h=5: 1.00s/perm -> est 3.3 min
+  SPY h=5: 0.88s/perm -> est 2.9 min
+  ETH-USD h=1: 0.77s/perm -> est 2.6 min
+  BTC-USD h=1: 1.09s/perm -> est 3.6 min
+  QQQ h=1: 1.41s/perm -> est 4.7 min
+  QQQ h=5: 1.24s/perm -> est 4.1 min
+  SPY h=1: 1.80s/perm -> est 6.0 min
+  GLD h=1: 1.82s/perm -> est 6.1 min
+  BTC-USD h=5: 1.36s/perm -> est 4.5 min
+  GLD h=5: 2.25s/perm -> est 7.5 min
+
+wrote /tmp/ml_voldelta_results.json tests=140 survive_BH=0 runtime=351.9s
+QQQ      h=1 logit              Sh12=+1.22 hit=0.550 AUC=0.521 p=0.005 BH=0.697 n=1124
+SPY      h=5 logit_h272         Sh12=+0.90 hit=0.590 AUC=0.491 p=0.129 BH=0.999 n=1123
+SPY      h=5 logit              Sh12=+0.89 hit=0.590 AUC=0.488 p=0.184 BH=1.000 n=1124
+GLD      h=1 logit_h272         Sh12=+0.80 hit=0.547 AUC=0.551 p=0.020 BH=0.750 n=1123
+QQQ      h=5 logit              Sh12=+0.79 hit=0.575 AUC=0.543 p=0.189 BH=1.000 n=1124
+QQQ      h=5 logit_h272         Sh12=+0.74 hit=0.576 AUC=0.543 p=0.264 BH=1.000 n=1123
+QQQ      h=1 logit_h272         Sh12=+0.68 hit=0.549 AUC=0.515 p=0.139 BH=0.999 n=1123
+GLD      h=5 logit              Sh12=+0.63 hit=0.553 AUC=0.480 p=0.164 BH=0.999 n=1124
+GLD      h=1 logit              Sh12=+0.63 hit=0.538 AUC=0.541 p=0.045 BH=0.750 n=1124
+ETH-USD  h=1 logit_h272         Sh12=+0.58 hit=0.524 AUC=0.530 p=0.055 BH=0.750 n=990
+SPY      h=5 hgb_h272           Sh12=+0.55 hit=0.573 AUC=0.485 p=0.035 BH=0.750 n=1123
+ETH-USD  h=5 logit_h272_inv     Sh12=+0.52 hit=0.548 AUC=0.522 p=0.065 BH=0.750 n=990
+GLD      h=5 logit_h272         Sh12=+0.39 hit=0.545 AUC=0.483 p=0.294 BH=1.000 n=1123
+ETH-USD  h=5 hgb_inv            Sh12=+0.38 hit=0.553 AUC=0.555 p=0.080 BH=0.796 n=991
+ETH-USD  h=1 rule_d_rv5_inv     Sh12=+0.33 hit=0.513 AUC=0.535 p=1.000 BH=1.000 n=991
+====================================================================================================
+A. BUY & HOLD baseline over the 30% OOS block (same span as all tests)
+  SPY      B&H Sharpe=+0.85  ann=+13.7% total=+77.4%  n=1124  [2022-06-01..2026-11-20]
+  QQQ      B&H Sharpe=+0.82  ann=+17.2% total=+102.8%  n=1124  [2022-06-01..2026-11-20]
+  BTC-USD  B&H Sharpe=+0.59  ann=+16.5% total=+124.7%  n=1335  [2023-03-29..2026-11-23]
+  ETH-USD  B&H Sharpe=-0.07  ann=-18.2% total=-54.7%  n=991  [2024-03-07..2026-11-23]
+  GLD      B&H Sharpe=+0.82  ann=+15.3% total=+88.7%  n=1124  [2022-06-01..2026-11-20]
+
+====================================================================================================
+B. Every test ranked by OOS AUC (the honest directional-skill metric)
+asset     h variant                 AUC  p_auc    hit   Sh12   p_sh     n
+ETH-USD   5 hgb_inv               0.555  0.020  0.553   0.38  0.080   991
+GLD       1 logit_h272            0.551  0.005  0.547   0.80  0.020  1123
+QQQ       5 logit_h272            0.543  0.085  0.576   0.74  0.264  1123
+QQQ       5 logit                 0.543  0.060  0.575   0.79  0.189  1124
+GLD       1 logit                 0.541  0.020  0.538   0.63  0.045  1124
+ETH-USD   1 rule_d_rv5_inv        0.535  0.060  0.513   0.33  1.000   991
+BTC-USD   1 rule_d_rv5_inv        0.532  0.040  0.535   0.27  1.000  1335
+ETH-USD   5 logit_inv             0.531  0.129  0.538   0.19  0.189   991
+SPY       5 rule_d_rv5_inv        0.530  0.050  0.508  -0.72  1.000  1124
+ETH-USD   1 logit_h272            0.530  0.065  0.524   0.58  0.055   990
+GLD       1 rule_d_rv5            0.528  0.060  0.527  -0.96  1.000  1124
+QQQ       1 rule_d_rv20           0.528  0.075  0.526  -0.35  1.000  1124
+
+  AUC over 140 tests: mean=0.5000 median=0.5000 sd=0.0219 max=0.5550 | share>0.55: 1.4%
+  min permutation p_auc across family = 0.005  (share of tests with p_auc<0.05: 5.0% vs 5% by chance)
+  corr(AUC, OOS Sharpe) = 0.466
+
+====================================================================================================
+C. Top-5 by OOS 12bp Sharpe vs their B&H and their AUC
+  QQQ      h=1 logit              Sh12=+1.22 AUC=0.521 (p=0.080) hit=0.550 B&H Sharpe=+0.82 p_sh=0.005 BH=0.697
+  SPY      h=5 logit_h272         Sh12=+0.90 AUC=0.491 (p=0.642) hit=0.590 B&H Sharpe=+0.85 p_sh=0.129 BH=0.999
+  SPY      h=5 logit              Sh12=+0.89 AUC=0.488 (p=0.711) hit=0.590 B&H Sharpe=+0.85 p_sh=0.184 BH=1.000
+  GLD      h=1 logit_h272         Sh12=+0.80 AUC=0.551 (p=0.005) hit=0.547 B&H Sharpe=+0.82 p_sh=0.020 BH=0.750
+  QQQ      h=5 logit              Sh12=+0.79 AUC=0.543 (p=0.060) hit=0.575 B&H Sharpe=+0.82 p_sh=0.189 BH=1.000
+
+====================================================================================================
+D. Crash-dependence: best candidate QQQ h=1 logit re-scored with OOS truncated
+  OOS excluding last   0d (n=1123): strategy Sh= +1.22   B&H Sh= +0.82   end=2026-11-20
+  OOS excluding last  20d (n=1104): strategy Sh= +1.38   B&H Sh= +1.00   end=2026-10-23
+  OOS excluding last  40d (n=1084): strategy Sh= +1.44   B&H Sh= +1.07   end=2026-09-25
+  OOS excluding last  60d (n=1064): strategy Sh= +1.43   B&H Sh= +1.05   end=2026-08-27
+  OOS excluding last  90d (n=1034): strategy Sh= +1.43   B&H Sh= +1.06   end=2026-07-16
+  OOS excluding last 120d (n=1004): strategy Sh= +1.42   B&H Sh= +1.16   end=2026-06-02
+  OOS excluding last 180d (n=944): strategy Sh= +1.24   B&H Sh= +0.95   end=2026-03-06
+  per-year strategy Sharpe (OOS): {2022: 0.07, 2023: 2.49, 2024: 1.54, 2025: 1.23, 2026: 0.95}
+  position flips/day: 0.12544483985765126
+
+====================================================================================================
+E. Symmetry check: mean OOS Sharpe of a variant vs its inverse (_inv)
+  |Sh(v) + Sh(inv)| mean=1.622 (cost asymmetry only); mean Sh(v)=-0.627, mean Sh(inv)=-0.995
+
+====================================================================================================
+F. H-272 vol-LOOP context: is the vol forecast any better than persistence?
+  SPY      h=1 IC=+0.981 R2(model)=+0.6861  R2(naive persistence)=+0.9834
+  SPY      h=5 IC=+0.981 R2(model)=+0.6868  R2(naive persistence)=+0.9834
+  QQQ      h=1 IC=+0.983 R2(model)=+0.7911  R2(naive persistence)=+0.9801
+  QQQ      h=5 IC=+0.983 R2(model)=+0.7911  R2(naive persistence)=+0.9801
+  BTC-USD  h=1 IC=+0.978 R2(model)=+0.9078  R2(naive persistence)=+0.9639
+  BTC-USD  h=5 IC=+0.978 R2(model)=+0.9144  R2(naive persistence)=+0.9639
+  ETH-USD  h=1 IC=+0.972 R2(model)=+0.8570  R2(naive persistence)=+0.9561
+  ETH-USD  h=5 IC=+0.972 R2(model)=+0.8570  R2(naive persistence)=+0.9561
+  GLD      h=1 IC=+0.972 R2(model)=+0.8482  R2(naive persistence)=+0.9689
+  GLD      h=5 IC=+0.972 R2(model)=+0.8492  R2(naive persistence)=+0.9689
+
+====================================================================================================
+G. Verdict screen: how many tests reach Sh12>1.0, and their BH-corrected p
+  tests with OOS net Sharpe(12bp) > 1.0: 1 of 140
+    QQQ      h=1 logit              Sh12=+1.22 AUC=0.521 p_auc=0.080 p_sh=0.005 BH=0.697 n=1124
+  tests passing BOTH Sh12>1.0 AND p<0.05 (raw): 1
+  tests passing BOTH Sh12>1.0 AND BH<0.05:     0
+  File "<stdin>", line 13
+    print(f"  hit on OOS={R[\"test_family\"][0][\"hit\"]:.4f}  always-long hit={np.nanmean(y):.4f}  -> edge={(R[\"test_family\"][0][\"hit\"]-np.nanmean(y)):+.4f}")
+                             ^
+SyntaxError: unexpected character after line continuation character
+
+====================================================================================================
+H. Winner detail: QQQ h=1 logit
+  pct days long=93.2%  short=6.8%
+  hit=0.5503  always-long hit=0.5485  edge=+0.0018
+  mean fwd1 when long=+0.00105  when short=-0.00362
+    2022: AUC=0.508 n=148
+    2023: AUC=0.474 n=250
+    2024: AUC=0.543 n=252
+    2025: AUC=0.494 n=250
+    2026: AUC=0.504 n=223
+
+I. Family-wide p_sharpe distribution
+  n=140 share p<0.05=5.0% share p<0.01=0.7% min=0.0050
+  expected #p<0.05 under global null = 7.0; observed = 7
+  min BH-adjusted p = 0.697
+
+J. Per-asset best/best-inverse OOS 12bp Sharpe
+  SPY      h=1  best=logit              Sh12=+0.09 AUC=0.520 p=0.652 BH=1.000
+  SPY      h=5  best=logit_h272         Sh12=+0.90 AUC=0.491 p=0.129 BH=0.999
+  QQQ      h=1  best=logit              Sh12=+1.22 AUC=0.521 p=0.005 BH=0.697
+  QQQ      h=5  best=logit              Sh12=+0.79 AUC=0.543 p=0.189 BH=1.000
+  BTC-USD  h=1  best=rule_d_rv5_inv     Sh12=+0.27 AUC=0.532 p=1.000 BH=1.000
+  BTC-USD  h=5  best=rule_d_rv5_inv     Sh12=+0.27 AUC=0.526 p=1.000 BH=1.000
+  ETH-USD  h=1  best=logit_h272         Sh12=+0.58 AUC=0.530 p=0.055 BH=0.750
+  ETH-USD  h=5  best=logit_h272_inv     Sh12=+0.52 AUC=0.522 p=0.065 BH=0.750
+  GLD      h=1  best=logit_h272         Sh12=+0.80 AUC=0.551 p=0.020 BH=0.750
+  GLD      h=5  best=logit              Sh12=+0.63 AUC=0.480 p=0.164 BH=0.999
+
+====================================================================================================
+VERDICT (H-273: vol-delta -> price direction)
+----------------------------------------------------------------------------------------------------
+Family: 5 assets x 2 horizons x 7 variants x 2 sides (normal + inverted) = 140 tests.
+Design: 70/30 chronological split, rolling 750d/125d walk-forward, purge=h, entry at close t,
+        exit close t+h, costs 5/10/12bp per side, 200 blocked-label permutations with full refit.
+  1. ZERO of 140 tests survive Benjamini-Hochberg FDR at 5%. Min BH-adjusted p = 0.697
+     (Bonferroni on the same test: 0.70).
+  2. Exactly 7 tests land at raw p<0.05 - the number expected under a global null (7.0). Observed
+     p-value histogram is flat.
+  3. Directional skill (AUC) is centred on pure chance: mean 0.5000, median 0.5000, sd 0.022,
+     max 0.555 over 140 tests; 5.0% of tests have p_auc<0.05 vs 5% by chance.
+  4. Exactly ONE test clears net Sharpe>1.0 at 12bp: QQQ h=1 logit, Sh12=+1.22, raw p=0.005,
+     AUC=0.521. It is long 93.2% of days, hit 0.5503 vs always-long 0.5485 (edge +0.18pp), and its
+     per-year OOS AUC is .508/.474/.543/.494/.504 (mean .503). It is a long-biased beta curve
+     with vol-timing, not a direction signal. BH p=0.697. NOT dep on the Nov-2026 crash
+     (Sh stays 1.22-1.44 excluding the last 20-180 days) - it is simply a bull-market long.
+  5. Inverse (reversal) hypothesis is no better: mean OOS Sh12 = -0.99 for inverted vs -0.63 for
+     direct. Neither side has skill; the sign of the mean is just the OOS bull market
+     (B&H OOS Sharpe: SPY +0.85, QQQ +0.82, GLD +0.82, BTC +0.59, ETH -0.07).
+  6. H-272 recommendation reproduced: the HGB vol-LEVEL forecast has R2 0.686-0.914 vs naive
+     persistence 0.956-0.983 on every asset -> the vol forecast is still below persistence, so
+     the H-272-derived delta feature (logit_h272 / hgb_h272) inherits no incremental value
+     (best of 20 such tests: GLD h=1 Sh12=+0.80, BH=0.750).
+  7. Costs are not the binding constraint: at 5bp the same one test is best and still fails BH.
+ANSWER: NO. Volatility CHANGE does not predict price DIRECTION with net Sharpe>1 at 12bp and
+     permutation p<0.05 after multiple-testing correction. Rejected - sixth rejection in the family.

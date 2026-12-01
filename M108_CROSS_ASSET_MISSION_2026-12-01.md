@@ -173,3 +173,26 @@ for a future procurement decision; no paid data is purchased under this mission.
 Gate order for every claim: beat the naive baseline → BH q < 0.05 → max-t p < 0.05 → DSR ≥ 0.95 →
 forward n ≥ 100 with CI-LB above baseline.
 
+## Result — H-273 volatility change → direction (2026-12-01)
+
+Tested the one novel theory left (Mercury's Theory C): does a change in realized volatility predict
+next-day or next-5-day direction?
+
+- Design: 5 assets × 2 horizons × 7 variants × 2 sides = **140 tests**; features `d_rv20`,
+  `d_logrv20`, `d_rv5`, `d_logrv5`, acceleration, z-score, lags, and the H-272 forecast delta;
+  walk-forward 750d/125d with purge = horizon; 70/30 split; last 30% untouched OOS; 5/10/12 bp per
+  side; 200 blocked-label permutations with full refit.
+- Result: **0/140 survive BH-FDR**; minimum BH p = **0.697**; 7 raw p < 0.05, exactly the 7 expected
+  under a global null. Mean AUC 0.5000, max 0.555.
+- The one test above net Sharpe 1.0 at 12 bp is QQQ h=1 logistic: **Sharpe 1.22, BH p 0.697**.
+  It is long 93.2% of days, hit 0.5503 vs always-long 0.5485 (+0.18 pp), per-year AUC ~0.503. A
+  bull-market beta curve with vol timing, not a direction signal.
+- Inverse (reversal) rejected too: mean Sharpe −0.99 inverted vs −0.63 direct; the negative mean is
+  the OOS bull tape, not skill.
+- H-272 reproduced as non-incremental: HGB vol-level R² 0.686–0.914 vs persistence 0.956–0.983.
+- Artifacts: `results/voldelta_2026-12-01/`, report `results/VOLDELTA_RESULT_2026-12-01.md`.
+
+Verdict: **NO**. This is the sixth rejection of price-direction prediction. Volatility remains a
+risk-sizing input (trailing `rv20`), not a directional trade signal.
+
+
