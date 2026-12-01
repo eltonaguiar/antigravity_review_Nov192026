@@ -111,22 +111,21 @@ protocol still records the reason for each skip; a skip without a visible `if:` 
 3. A user-facing deploy that is not serving current `main` (Pages/FTP/live URL mismatch).
 4. A queued run older than a normal queue window, or an `in_progress` run past its timeout cap.
 
-### P1 — chronic failure rates (within 1 hour)
+### P1 — current open failures, then chronic rate (within 1 hour)
 
-Use the Actions performance page and the run feed, not anecdotes. Rank by:
+Do **not** use the exported `Has job failures` percentage as the primary queue. It is a trailing
+window and can show 100% for a workflow whose latest run is green. Build the current set first:
+a failure/timed-out/action-required/cancelled-by-timeout run with no later success in the same
+workflow. Only that open set is ranked by:
 
-1. failure rate, then
-2. total minutes / runner cost, then
-3. blast radius (does it push to main or deploy?).
+1. blast radius (does it push to main or deploy?),
+2. days open / recurrence count,
+3. total minutes and queue time,
+4. workflow failure rate **as supporting context**, never as the primary sort.
 
-Current high-cost/failing candidates from the metrics export:
-`db-freshness-guardian.yml` (100%), `fetch-movies-v3.yml` (100%), `sign-coherence-gate.yml` (100%),
-`forward-observations-ingest.yml` (83%), `gate-config-emit.yml` (75%),
-`alpha-engine-fast.yml` (36%, 820 minutes), `ci.yml` (30%), `alpha-engine-live.yml` (25%),
-`audit-dashboard.yml` (20%, 1h08m average), and `discord-bot.yml` (0% but 5h50m per run).
-
-The percent is a prioritization signal, not a diagnosis. Pull the step table and only the failed
-run's log.
+The metrics export is still useful for cost and for finding candidates; reconcile every row against
+the latest `main` run before calling it open. A 100% metrics row with a green latest run is history,
+not P1.
 
 ### P2 — skipped, stalled and false-green
 
@@ -155,7 +154,9 @@ run's log.
 
 Only after P0–P3: delete **superseded** failed/cancelled/skipped runs to reduce UI noise. Back up
 each run's log archive and verify non-empty before deletion. Never delete a failure with no later
-success. Deleting runs is irreversible. Keep a manifest:
+success. For a freshly fixed workflow, require **two consecutive green `main` runs** before deleting
+its old failures, so a single lucky recovery is not mistaken for a repair. Deleting runs is
+irreversible. Keep a manifest:
 `repo, run_id, workflow, branch, conclusion, created_at, head_sha, url, resolving_run_id`.
 
 ## 4. API quota and browser budget
@@ -186,6 +187,11 @@ success. Deleting runs is irreversible. Keep a manifest:
 Hard stop: keep **≥500 core requests** in reserve. If remaining < 1,000, stop P3/P4 and use the
 browser. Never fan out subagents without a per-child call budget; they share one user bucket.
 Cache every run/log JSON and log archive keyed by run id; do not fetch the same run twice.
+
+**Arithmetic check:** a full pass is about `3 × (5 run-feed + 20 job + 10 log) = 105` REST calls,
+not 1,500. The 5-page run feed is **15 calls total** across three repos, not 500. `GITHUB_TOKEN`
+1,000/hour is per repository, so 35 calls in one repo is well inside it; the risk is a matrix run
+with >100 jobs turning one job call into multiple pages, not the run-feed page count.
 
 ### Browser fallback (zero API quota)
 
@@ -271,9 +277,14 @@ Group by `workflow_id`; take the first (newest) sighting as latest. Record statu
 - a **sample of successful deploy/writer runs** for false-green checks.
 
 ```bash
-gh api repos/$R/actions/runs/$RUN/jobs --jq \
+# per_page=100; paginate if a run has >100 jobs (matrix runs can)
+gh api "repos/$R/actions/runs/$RUN/jobs?per_page=100" --jq \
   '.jobs[] | [.name,.status,.conclusion,.started_at,.completed_at,.runner_name] | @tsv'
 ```
+
+Each page is one request. The quota tier counts **pages**, not runs: a 20-run matrix job budget can
+become 40+ calls if any run has more than 100 jobs. Cap the job pages per run and prefer the run-zip
+when the job table is not needed.
 
 ### Phase C — logs
 
