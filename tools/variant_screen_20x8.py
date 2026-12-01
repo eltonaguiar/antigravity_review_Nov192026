@@ -199,7 +199,13 @@ def dsr_prob(x, sr0, n_trials=160):
 
 
 def pbo_class(mat):
-    """Approximate CSCV PBO for a DataFrame of daily returns (columns=cells)."""
+    """Approximate CSCV PBO for a DataFrame of daily returns (columns=cells).
+
+    For each split, the IS-best cell's OOS percentile is computed (0=worst,
+    1=best). PBO is the probability that the IS winner lands below the OOS
+    median, so PBO = 1 - mean(percentile). Returning the percentile itself
+    would make a '< 0.05' gate require *maximum* overfitting.
+    """
     a = mat.to_numpy(dtype=float)
     # keep dates where at least 2 cells have data; do not fill missing with zero
     keep = np.sum(np.isfinite(a), axis=1) >= 2
@@ -217,9 +223,8 @@ def pbo_class(mat):
         is_m = np.nanmean(a[is_idx], axis=0)
         oos_m = np.nanmean(a[oos_idx], axis=0)
         best = int(np.nanargmax(is_m))
-        # rank 0 = worst, 1 = best among selected OOS
         ranks.append(float(np.sum(oos_m <= oos_m[best]) / max(1, np.sum(np.isfinite(oos_m)))))
-    return float(np.mean(ranks)) if ranks else None
+    return 1.0 - float(np.mean(ranks)) if ranks else None
 
 
 def evaluate(w1, gross, cost, bench, label, cls, cost_bps, pbo):
