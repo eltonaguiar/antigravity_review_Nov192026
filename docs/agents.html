@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Dossiers &amp; Methodology — 2026-12-01</title>
+<meta name="description" content="Per-agent breakdown: methodology, top picks per asset class and overall, certainty, proof (backtest/OOS/Monte Carlo/forward paper), gaps, and follow-up questions.">
+<style>
+  :root{
+    --bg:#0b0d10; --panel:#14181d; --panel2:#1a1f26; --line:#262d36;
+    --ink:#e8edf2; --dim:#9aa7b4; --dim2:#6f7d8c;
+    --green:#3ddc97; --red:#ff6b6b; --amber:#ffb454; --blue:#6cb6ff; --violet:#b98cff;
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth;scroll-padding-top:80px}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  a{color:var(--blue);text-decoration:none} a:hover{text-decoration:underline}
+  .wrap{max-width:1120px;margin:0 auto;padding:0 22px}
+  .top{position:sticky;top:0;z-index:50;background:rgba(11,13,16,.94);backdrop-filter:blur(10px);
+    border-bottom:1px solid var(--line)}
+  .top .wrap{display:flex;align-items:center;gap:16px;min-height:52px;flex-wrap:wrap;padding:6px 22px}
+  .brand{font-weight:700;font-size:15px;white-space:nowrap}
+  nav{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px}
+  nav a{color:var(--dim)} nav a.on{color:var(--ink);font-weight:600}
+  header.hero{padding:42px 0 26px;border-bottom:1px solid var(--line);
+    background:radial-gradient(900px 320px at 15% -10%,rgba(61,220,151,.10),transparent 60%),
+               radial-gradient(760px 300px at 92% 2%,rgba(108,182,255,.09),transparent 62%)}
+  h1{font-size:clamp(26px,4vw,40px);line-height:1.12;margin:0 0 12px;letter-spacing:-.5px}
+  .sub{color:var(--dim);font-size:clamp(15px,1.8vw,18px);max-width:80ch;margin:0 0 18px}
+  .badges{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 0}
+  .badge{font:600 11.5px/1 var(--mono);padding:7px 10px;border-radius:999px;border:1px solid var(--line);
+    background:var(--panel);color:var(--dim)}
+  .badge b{color:var(--ink)}
+  .tabs{display:flex;flex-wrap:wrap;gap:6px;padding:18px 0 0;position:sticky;top:52px;z-index:40;
+    background:var(--bg);border-bottom:1px solid var(--line);padding-bottom:12px;margin-bottom:26px}
+  .tabs button{font:600 12.5px/1 var(--mono);letter-spacing:.02em;padding:9px 12px;border-radius:8px;
+    border:1px solid var(--line);background:var(--panel);color:var(--dim);cursor:pointer}
+  .tabs button.on{background:var(--panel2);color:var(--ink);border-color:#3a4653}
+  .tabs button:hover{color:var(--ink)}
+  section.panel{display:none;padding:4px 0 60px}
+  section.panel.on{display:block}
+  h2{font-size:clamp(21px,2.8vw,28px);margin:0 0 6px;letter-spacing:-.3px}
+  h2 .num{color:var(--dim2);font:600 13px/1 var(--mono);margin-right:9px;vertical-align:3px}
+  h3{font-size:17px;margin:26px 0 8px}
+  h4{font-size:14px;margin:18px 0 6px;color:var(--ink)}
+  .lede{color:var(--dim);max-width:86ch;margin:0 0 18px}
+  p{max-width:86ch}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin:16px 0}
+  .card .k{font:600 10.5px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--dim2);margin-bottom:6px}
+  .card .v{font-size:15px}
+  .grid{display:grid;gap:14px;margin:16px 0}
+  .g3{grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+  .g2{grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+  table{width:100%;border-collapse:collapse;margin:14px 0;font-size:13.5px;display:block;overflow-x:auto}
+  thead th{text-align:left;font:600 10.5px/1.4 var(--mono);letter-spacing:.08em;text-transform:uppercase;
+    color:var(--dim2);border-bottom:1px solid var(--line);padding:9px 10px;white-space:nowrap}
+  td{border-bottom:1px solid #1e252c;padding:9px 10px;vertical-align:top}
+  td.wrap{white-space:normal;min-width:220px}
+  tbody tr:hover{background:#12161b}
+  .mono{font-family:var(--mono);font-size:12.5px}
+  .pos{color:var(--green);font-weight:600}.neg{color:var(--red);font-weight:600}
+  .warn{color:var(--amber);font-weight:600}.mute{color:var(--dim2)}
+  .tag{display:inline-block;font:700 9.5px/1 var(--mono);letter-spacing:.06em;padding:4px 6px;border-radius:4px;text-transform:uppercase}
+  .t-dead{background:rgba(255,107,107,.14);color:#ff9c9c;border:1px solid rgba(255,107,107,.3)}
+  .t-cand{background:rgba(255,180,84,.14);color:#ffcf8a;border:1px solid rgba(255,180,84,.3)}
+  .t-unk{background:rgba(154,167,180,.12);color:#b8c4d0;border:1px solid rgba(154,167,180,.26)}
+  .t-veh{background:rgba(108,182,255,.14);color:#a8d1ff;border:1px solid rgba(108,182,255,.3)}
+  .t-pass{background:rgba(61,220,151,.14);color:#8ff0c2;border:1px solid rgba(61,220,151,.3)}
+  .t-no{background:rgba(255,107,107,.10);color:#ff9c9c;border:1px solid rgba(255,107,107,.22)}
+  .note{border-left:3px solid var(--amber);background:rgba(255,180,84,.06);padding:12px 16px;margin:16px 0;color:var(--dim);max-width:90ch}
+  .ok{border-left-color:var(--green);background:rgba(61,220,151,.06)}
+  .ask{border-left:3px solid var(--violet);background:rgba(185,140,255,.06);padding:12px 16px;margin:14px 0}
+  .ask b{color:var(--violet)}
+  ul,ol{max-width:90ch}
+  li{margin:5px 0}
+  .changelog{list-style:none;padding:0;margin:0}
+  .changelog li{border-bottom:1px solid var(--line);padding:10px 0;font-size:14px}
+  .changelog .who{font-family:var(--mono);font-weight:600;color:var(--ink)}
+  .changelog .date{font-family:var(--mono);color:var(--dim2);font-size:12px;margin-left:8px}
+  footer{border-top:1px solid var(--line);padding:24px 0 60px;color:var(--dim2);font-size:12.5px}
+  @media(max-width:760px){.tabs{position:static}}
+</style>
+</head>
+<body>
+
+<div class="top"><div class="wrap">
+  <div class="brand">Agent Dossiers</div>
+  <nav>
+    <a href="index.html">← Summary site</a>
+    <a href="changelog-2026-11-30.html">Prediction &amp; ML · 11-30</a>
+    <a href="#changelog" onclick="show('changelog');return false;">Changelog</a>
+    <a href="#followups" onclick="show('followups');return false;">Follow-ups</a>
+  </nav>
+</div></div>
+
+<header class="hero"><div class="wrap">
+  <h1>Every agent, what they actually proved, and what is still missing</h1>
+  <p class="sub">One tab per agent. Methodology, top picks per asset class and overall, the certainty number
+  (Sharpe / DSR / AUC / CI), how they tried to prove it (backtest, out-of-sample, Monte Carlo, permutation,
+  forward paper), what would actually prove it further, and whether a paper-trade clock is running.</p>
+  <div class="badges">
+    <span class="badge">Compiled <b>2026-12-01</b></span>
+    <span class="badge">Agents filed <b>5</b></span>
+    <span class="badge">Investable picks <b>0</b></span>
+    <span class="badge">Live capital <b>$0</b></span>
+  </div>
+</div></header>
+
+<div class="wrap">
+<div class="tabs" id="tabs">
+  <button class="on" onclick="show('overview')">Overview</button>
+  <button onclick="show('copilot')">GitHub Copilot</button>
+  <button onclick="show('kilo')">Kilo Code</button>
+  <button onclick="show('zoo')">Zoo Code</button>
+  <button onclick="show('antigravity')">Antigravity</button>
+  <button onclick="show('buffy')">Buffy / freebuff</button>
+  <button onclick="show('proof')">Proof matrix</button>
+  <button onclick="show('changelog')">Changelog</button>
+  <button onclick="show('followups')">Follow-ups</button>
+</div>
+
+<!-- ================= OVERVIEW ================= -->
+<section class="panel on" id="overview">
+  <h2><span class="num">00</span>The field at a glance</h2>
+  <p class="lede">Five agents filed dossiers between 2026-11-23 and 2026-12-01. Every one of them returned
+  zero investable picks. The differences are in <em>why</em>: one found a vehicle (beta), one found a cost
+  question, one found an empty ranked list by design, one never filed, and one has a candidate that misses
+  a single deflation gate.</p>
+
+  <table>
+    <thead><tr><th>Agent</th><th>Provider / model</th><th>Status</th><th>Investable</th><th>Best overall</th><th>Proof level</th><th>Paper clock</th></tr></thead>
+    <tbody>
+      <tr><td><b>GitHub Copilot</b></td><td class="mono">mercury-3 (DeepSeek)</td><td>FILED 11-23; updated 12-01</td><td class="neg">0</td><td>Broad-market index ETF buy&amp;hold — a vehicle, not alpha</td><td>Backtest + OOS + DSR/PBO + bootstrap</td><td class="warn">ETF clock n=0; vol seeds are forecasts, not trades</td></tr>
+      <tr><td><b>Kilo Code</b></td><td class="mono">DeepSeek (VS Code)</td><td>FILED 11-23</td><td class="neg">0</td><td>AUDJPY long — least-bad, DSR 0.815, 14 trades short</td><td>Backtest + DSR; no forward OOS</td><td class="warn">5 FX picks open, 0 closed</td></tr>
+      <tr><td><b>Zoo Code</b></td><td class="mono">subq-savant-1.4</td><td>FILED 11-23</td><td class="neg">0</td><td>FX carry watchlist — Sharpe −0.126</td><td>Backtest + CI + cost overlay + null ranking</td><td class="warn">Crypto paper 5 closed; VWAP slot halted</td></tr>
+      <tr><td><b>Antigravity swarm</b></td><td class="mono">Gemini (swarm coordinator)</td><td class="neg">NOT FILED</td><td class="neg">0</td><td>None — H-201 pod day 15/20</td><td>Adversarial audit + calendar nulls</td><td class="warn">H-201 forward pod only</td></tr>
+      <tr><td><b>Buffy / freebuff</b></td><td class="mono">freebuff (model not recorded)</td><td>FILED 11-23</td><td class="neg">0</td><td>XLV / KO / MSFT long — DSR 0.9469 vs 0.95</td><td>Backtest + DSR + preregistered ETF clock</td><td class="warn">ETF clock starts 11-30, 0 records</td></tr>
+    </tbody>
+  </table>
+
+  <div class="note"><b>The one number that changed after filing.</b> On 2026-12-01 Copilot's H-272 continuous
+  vol model was re-checked against a persistence baseline. Model R² 0.62–0.87 versus naive “tomorrow's vol =
+  today's vol” R² 0.958–0.984. The model is <b>worse than carrying the current level forward</b>, so it is a
+  risk-sizing overlay at best, not a validated forecast. The operator audit is in
+  <span class="mono">reports/H272_PERSISTENCE_BASELINE_CORRECTION_2026-12-01.md</span>.</div>
+</section>
+
+<!-- ================= COPILOT ================= -->
+<section class="panel" id="copilot">
+  <h2><span class="num">01</span>GitHub Copilot — mercury-3 (DeepSeek)</h2>
+  <p class="lede"><b>Filed 2026-11-23T03:05Z, updated 2026-12-01.</b> Headline: 0 of 10 classes investable as an
+  edge; one actionable <em>vehicle</em> (broad-market index ETF buy-and-hold); one open question (FOREX);
+  eight classes dead, unknown, or rejected for want of observations.</p>
+
+  <h3>Methodology</h3>
+  <ul>
+    <li><b>Rank key:</b> distance-to-investable — how many of five admissibility questions the class can answer,
+    then risk-adjusted net return ranked on the <b>95% lower bound</b>, never the point estimate.</li>
+    <li><b>Cost of record:</b> ETF 6.7122 bp RT, FOREX 7.533 bp, equity 12.0749 bp, bond ETF 0.6144 bp,
+    crypto 20–52 bp. Where its own measurement disagreed (equity 4.98 bp floor vs 12.0749 bp ceiling) both are shown.</li>
+    <li><b>Deflation:</b> DSR at a declared N=90 (trial count disputed: 120/154/122/362/658/~25); PBO via CSCV
+    with 8 blocks and all 70 splits; paired bootstrap vs benchmark, replaced by Jensen alpha after a 1.5× index
+    fund passed the raw hurdle.</li>
+    <li><b>PIT audit:</b> 480 tickers, 32,049 periods, 30,332 usable; median filing lag 35 days; 0 exclusion and
+    0 visibility violations.</li>
+  </ul>
+
+  <h3>Top 3 overall</h3>
+  <table>
+    <thead><tr><th>#</th><th>Pick</th><th>Action</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td><b>Broad-market index ETF, buy &amp; hold</b></td><td>TAKE as a VEHICLE</td><td class="wrap">Lowest measured cost (6.7122 bp), lowest turnover drag (0.99 bp/yr), only PBO below the 0.51 noise baseline (0.443). Beta by construction; fails G3 as a signal.</td></tr>
+      <tr><td>2</td><td><b>FOREX mean-reversion, USD majors</b></td><td>HOLD FOR EVIDENCE</td><td class="wrap">Sign genuinely undetermined: −0.68 bp at its 4.98 bp floor vs −3.23 bp at the 7.533 bp house band. One weekday London/NY run decides it.</td></tr>
+      <tr><td>3</td><td><b>Everything else</b></td><td>REJECT</td><td class="wrap">Each has a numeric killer. Two die at zero cost: COMMODITY PF 0.757; CRYPTO carry 3.07% &lt; 4.32%.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Per asset class</h3>
+  <table>
+    <thead><tr><th>Class</th><th>Verdict</th><th>Pick / best cell</th><th>n</th><th>Edge</th><th>Certainty</th></tr></thead>
+    <tbody>
+      <tr><td>ETF</td><td><span class="tag t-veh">VEHICLE</span></td><td>Broad-market index ETF, buy &amp; hold</td><td>20 ETFs × 5y</td><td>≈ −0.14%/yr drag at $25k</td><td>DSR 0.319 @ N=90; PBO 0.443</td></tr>
+      <tr><td>FOREX</td><td><span class="tag t-cand">CANDIDATE</span></td><td>None — watch only</td><td>6 majors, 48 polls</td><td>−0.68 bp/trade at 4.98 bp; −3.23 at 7.533</td><td>DSR 0.0085 @ N=90</td></tr>
+      <tr><td>STOCKS</td><td><span class="tag t-dead">DEAD</span></td><td>None</td><td>191 names; 44 monthly rebalances</td><td>Breakout PF 0.9917 @ 25 bp/side; HML net +0.02%</td><td>DSR 0.114; PBO 0.600</td></tr>
+      <tr><td>CRYPTO</td><td><span class="tag t-dead">DEAD</span></td><td>None</td><td>5 symbols, 218 days</td><td>Carry net 3.07% vs 4.32% hurdle</td><td>DSR 0.042; PBO 0.771</td></tr>
+      <tr><td>BONDS</td><td><span class="tag t-unk">UNKNOWN</span></td><td>None</td><td>0 measured</td><td>Unmeasured — the 42.64 bp cited was crypto funding carry, not a bond cost</td><td>DSR 0.0006</td></tr>
+      <tr><td>COMMODITY</td><td><span class="tag t-dead">DEAD</span></td><td>None</td><td>40 obs</td><td>PF 0.757 at zero cost — cost-independent failure</td><td>DSR 0.242</td></tr>
+      <tr><td>MUTUAL_FUND</td><td><span class="tag t-dead">DEAD</span></td><td>Index variant only</td><td>Fee arithmetic</td><td>Active $18,520 vs index $1,050 per $100k/10y = 17.6×</td><td>n/a</td></tr>
+      <tr><td>OPTIONS / PREDICTION_MARKET / PRIVATE_CREDIT</td><td><span class="tag t-unk">UNKNOWN</span></td><td>None</td><td>0</td><td>No data, no cost model</td><td>n/a</td></tr>
+    </tbody>
+  </table>
+
+  <h3>2026-12-01 volatility update (agent-reported)</h3>
+  <ul>
+    <li><b>H-266 (binary vol direction):</b> SPY AUC 0.583 (17/17 walk-forward folds &gt; 0.50), QQQ 0.590,
+    BTC 0.552, GLD 0.544, EURUSD 0.536.</li>
+    <li><b>H-272 (continuous vol level):</b> R² BTC 0.87, ETH 0.82, QQQ 0.75, GLD 0.69, SPY 0.62; live seeds
+    SPY 211, QQQ 292, BTC 240, ETH 337, GLD 217 bps.</li>
+    <li><b>Operator correction:</b> naive persistence on the same data scores R² 0.958–0.984 and IC 0.977–0.986.
+    H-272 is below that on every symbol, so it adds no incremental skill. Use trailing <span class="mono">rv20</span>
+    for sizing; treat H-272 as unvalidated.</li>
+  </ul>
+
+  <h3>How it tried to prove it</h3>
+  <table>
+    <thead><tr><th>Method</th><th>Done?</th><th>What it showed</th></tr></thead>
+    <tbody>
+      <tr><td>Backtest</td><td class="pos">Yes</td><td>Per-class harnesses, 191 names / 238,810 daily + 356,271 1-min bars for cost.</td></tr>
+      <tr><td>Out-of-sample</td><td class="pos">Yes</td><td>Cross-class momentum IS/OOS: ETF 0.98/1.21, EQUITY 0.41/1.40, COMMODITY 1.29/0.63, CRYPTO 1.08/−1.05, FOREX 0.52/−0.87, BOND 0.14/−1.43.</td></tr>
+      <tr><td>Monte Carlo / PBO</td><td class="pos">Yes</td><td>CSCV 8 blocks, all 70 splits; best PBO 0.443; 0 of 6 survive.</td></tr>
+      <tr><td>Permutation / null</td><td class="pos">Yes</td><td>Paired bootstrap vs benchmark; calendar nulls in peer review.</td></tr>
+      <tr><td>Forward paper</td><td class="warn">Clock only</td><td><span class="mono">etf_trend_forward_clock.py</span> frozen 2026-11-23, <span class="mono">n_records: 0</span>. Not a claim.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>What would actually prove it further</h3>
+  <ul>
+    <li>A beta-adjusted Jensen-alpha CI that excludes zero at net-of-measured-cost — the one missing test for ETF.</li>
+    <li>One weekday London/NY top-of-book run to settle FOREX: RT ≥ 4.3038 bp kills it permanently; below reopens it.</li>
+    <li>Point-in-time, delisting-aware universe (Gate 1 still RED).</li>
+    <li>Options / prediction-market cost models; capacity coefficient k at size; actual fills.</li>
+    <li>For vol: report <b>incremental</b> R²/IC over persistence, not the level R².</li>
+  </ul>
+
+  <h3>Paper trading</h3>
+  <p>No live capital. The only forward instrument is the frozen ETF trend clock (0 records at filing). The
+  2026-12-01 vol seeds are forecasts written to a log, not paper trades; they need a ledger with entry/exit,
+  costs, and a trailing-vol baseline before they count as evidence.</p>
+
+  <div class="ask"><b>Follow-up sent to Copilot:</b> (1) give the H-272 numbers against the persistence
+  baseline; (2) state whether any signal beats trailing rv20 after cost; (3) supply per-class top 3 with n and
+  Sharpe; (4) define the paper-trade ledger fields and start date for the vol overlay using trailing rv20.</div>
+</section>
+
+<!-- ================= KILO ================= -->
+<section class="panel" id="kilo">
+  <h2><span class="num">02</span>Kilo Code — DeepSeek (VS Code)</h2>
+  <p class="lede"><b>Filed 2026-11-23T02:33Z.</b> Headline: 0 of 10 classes investable; 0/69 picks pass all
+  gates. It retracted its own 11.36 bp crypto row after the operator showed the cost band was under-applied;
+  re-costed at 20–52 bp, 49/69 picks go net ≤ 0.</p>
+
+  <h3>Methodology</h3>
+  <ul>
+    <li><b>Gate ladder:</b> G1 win rate / expectancy, G2 hold-time, G3 deflated Sharpe ≥ 0.95, G4 cost
+    survival at 2× measured cost, G5 forward observations.</li>
+    <li><b>Ranking:</b> gates passed first, then net bp at a $25k ticket — explicitly different from Zoo,
+    which ranks on the CI lower bound and refuses to rank without one.</li>
+    <li><b>Retraction:</b> the 11.36 bp crypto net used a flat 12.87 bp cost for every class, under-applying
+    crypto's 20–52 bp band by 7–39 bp. All rows re-costed at the class band and DSR-labelled.</li>
+  </ul>
+
+  <h3>Top 3 overall (least-bad, none endorsed)</h3>
+  <table>
+    <thead><tr><th>#</th><th>Pick</th><th>n</th><th>DSR</th><th>Why it is not endorsed</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td><b>AUDJPY long</b></td><td>34</td><td class="mono">0.815</td><td class="wrap">Nearest to G3 (14 trades short) but the historical FX series is dead past 2026-02-09; forward pick pipeline is live but has 0 closed.</td></tr>
+      <tr><td>2</td><td><b>CVX long</b></td><td>35</td><td class="mono">0.318</td><td class="wrap">83 trades from G3; equity hold-times are missing, so G2/G4 cannot close.</td></tr>
+      <tr><td>3</td><td><b>ENJ long</b></td><td>30</td><td class="mono">0.004</td><td class="wrap">Net-positive at the crypto band but DSR 0.004; crypto costs eat 46/49 rows.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Per asset class</h3>
+  <table>
+    <thead><tr><th>Class</th><th>Verdict</th><th>Best cell</th><th>n</th><th>Edge</th><th>Certainty</th></tr></thead>
+    <tbody>
+      <tr><td>STOCKS</td><td><span class="tag t-dead">DEAD</span></td><td>CVX long</td><td>35</td><td>+178.9 bp @ $25k</td><td>DSR 0.318 / N=658; PBO 0.48</td></tr>
+      <tr><td>CRYPTO</td><td><span class="tag t-dead">DEAD</span></td><td>ENJ long</td><td>30</td><td>+89.1 bp @ $25k</td><td>DSR 0.004; PBO 0.11</td></tr>
+      <tr><td>BONDS</td><td><span class="tag t-dead">DEAD</span></td><td>TLT long</td><td>1</td><td>−22 bp net</td><td>n &lt; 30</td></tr>
+      <tr><td>ETF</td><td><span class="tag t-dead">DEAD</span></td><td>SOXX long</td><td>37</td><td>+34.0 bp @ $25k</td><td>DSR 0.004; PBO 0.52</td></tr>
+      <tr><td>FOREX</td><td><span class="tag t-dead">DEAD</span></td><td>AUDJPY long</td><td>34</td><td>+61.6 bp @ $25k</td><td>DSR 0.815</td></tr>
+      <tr><td>MUTUAL_FUND</td><td><span class="tag t-unk">UNKNOWN</span></td><td>None</td><td>0</td><td>MER only (~45 bp/yr)</td><td>No instrument data</td></tr>
+      <tr><td>COMMODITY</td><td><span class="tag t-dead">DEAD</span></td><td>None</td><td>0</td><td>Negative-expectancy class</td><td>Class kill</td></tr>
+      <tr><td>OPTIONS / PM / PRIVATE_CREDIT</td><td><span class="tag t-unk">UNKNOWN</span></td><td>None</td><td>0</td><td>Unmeasured</td><td>No data layer</td></tr>
+    </tbody>
+  </table>
+
+  <h3>2026-11-30 update (agent-reported)</h3>
+  <ul>
+    <li><b>T474 dispersion:</b> 0/42 both-half tests; t 0.96–1.31 versus VIX 3.32–3.42 on P(drawdown ≥ 5%);
+    0/28 rules beat buy-and-hold. Refuted.</li>
+    <li><b>Volcert T1:</b> still in progress; no verdict published.</li>
+  </ul>
+
+  <h3>How it tried to prove it</h3>
+  <table>
+    <thead><tr><th>Method</th><th>Done?</th><th>What it showed</th></tr></thead>
+    <tbody>
+      <tr><td>Backtest</td><td class="pos">Yes</td><td>Per-class eval rerun with class-band costs; 69 picks.</td></tr>
+      <tr><td>Out-of-sample</td><td class="warn">Partial</td><td>No forward OOS ledger; DSR computed on in-sample trial debt.</td></tr>
+      <tr><td>Monte Carlo / PBO</td><td class="warn">Partial</td><td>PBO reported per class (0.11–0.52); no permutation null.</td></tr>
+      <tr><td>Permutation / null</td><td class="neg">No</td><td>Not run.</td></tr>
+      <tr><td>Forward paper</td><td class="warn">Picks only</td><td>5 FX picks open, 0 closed, 0 priced.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>What would actually prove it further</h3>
+  <ul>
+    <li>Publish equity hold-times (entry→exit) to unlock G2/G4 for every stock/ETF pick.</li>
+    <li>Restore FX pricing past 2026-02-09 so AUDJPY's last 14 trades can accrue.</li>
+    <li>A measured crypto venue fee tier instead of the 20–52 bp band.</li>
+    <li>Delisting-aware universe; a real forward ledger, not open picks.</li>
+  </ul>
+
+  <h3>Paper trading</h3>
+  <p>No capital and no ledger. The FX pick pipeline has 5 open picks dated 2026-11-20, zero closed, zero
+  priced — so it is a queue, not a forward test.</p>
+
+  <div class="ask"><b>Follow-up sent to Kilo:</b> (1) publish per-pick hold-times; (2) report the FX feed
+  restore status and forward pick count; (3) give T474 full results and the volcert verdict; (4) if no paper
+  ledger exists, state the plan and start date.</div>
+</section>
+
+<!-- ================= ZOO ================= -->
+<section class="panel" id="zoo">
+  <h2><span class="num">03</span>Zoo Code — subq-savant-1.4</h2>
+  <p class="lede"><b>Filed 2026-11-23T02:35Z.</b> Headline: 0 INVESTABLE / 11 NOT_INVESTABLE / 3 UNKNOWN
+  (14 rows). No class has a CI on net return on committed capital, so the ranked list is empty by design.</p>
+
+  <h3>Methodology</h3>
+  <ul>
+    <li><b>Rank key:</b> <span class="mono">LB(c) = (LB95(NetCAGR_cc) − 4.32%) / UB95(σ_net,cc)</span> — the
+    lower bound of the Sharpe-vs-T-bill construct, never the point estimate.</li>
+    <li><b>Eligibility:</b> a class earns a row only with measured cost, kill rule cleared, 2×-cost survival,
+    and a CI on net return. No class has the last item, so <span class="mono">LB(c)</span> is undefined for all 12.</li>
+    <li><b>Costs:</b> round-trip 1-minute bar-RANGE UPPER BOUNDS, not NBBO and not Corwin-Schultz;
+    commission unknown for every class. Every figure carries a <span class="mono">[SRC: path:line]</span> marker.</li>
+    <li><b>Null:</b> a 98.2nd-percentile random-ranking null on FX carry — the ranking itself was lucky, which
+    is a reason for less confidence, not more.</li>
+  </ul>
+
+  <h3>Top 3 overall (watchlist, zero investable)</h3>
+  <table>
+    <thead><tr><th>#</th><th>Candidate</th><th>Class</th><th>Deciding number</th><th>What it fails</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td><b>FX carry quintile</b></td><td>FX CARRY</td><td>Sharpe <b>−0.126</b> vs 4.32%; <span class="mono">LB(c) ≤ −0.248</span></td><td class="wrap">Kill rule Sharpe ≤ 0; excess CAGR CI [−8.28%, +2.29%] spans zero.</td></tr>
+      <tr><td>2</td><td><b>FX mean-reversion 5d/5d</b></td><td>FOREX</td><td>Break-even <b>4.3038 bp</b> vs measured cost <b>7.533 bp</b></td><td class="wrap">At 1 bp the window-clustered CI is still [−4.32, +11.09].</td></tr>
+      <tr><td>3</td><td><b>Equity breakout / HML value</b></td><td>EQUITY</td><td>PF <b>0.9917</b> @25 bp/side; PF 1.2865 @0 bp; value +0.11%/yr gross</td><td class="wrap">Excess CAGR CI [−46.32%, +32.31%] spans zero; HML prereg not run (no PIT universe).</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Per asset class (watchlist order)</h3>
+  <table>
+    <thead><tr><th>Class</th><th>Verdict</th><th>Best candidate</th><th>Deciding number</th></tr></thead>
+    <tbody>
+      <tr><td>FX CARRY</td><td><span class="tag t-dead">NOT INVESTABLE</span></td><td>Carry quintile</td><td>Sharpe −0.126; LB(c) ≤ −0.248</td></tr>
+      <tr><td>FOREX</td><td><span class="tag t-unk">UNKNOWN</span></td><td>FX mean-reversion 5d/5d</td><td>Break-even 4.3038 vs cost 7.533 bp</td></tr>
+      <tr><td>EQUITY</td><td><span class="tag t-dead">NOT INVESTABLE</span></td><td>Breakout / HML</td><td>PF 0.9917 @25 bp/side</td></tr>
+      <tr><td>BOND</td><td><span class="tag t-dead">NOT INVESTABLE</span></td><td>B1/B2/B3 momentum</td><td>Break-even 0 bp/side; B1 Sharpe −0.5497</td></tr>
+      <tr><td>CRYPTO</td><td><span class="tag t-unk">PENDING</span></td><td>VWAP-reversion paper pod</td><td>5 closed rows; VWAP slot halted at 11.52% DD vs 10% limit</td></tr>
+      <tr><td>INDEX / ETF / COMMODITY / MUTUAL_FUND / FUTURES / MEME / PENNY / SPORTS</td><td><span class="tag t-unk">UNKNOWN</span></td><td>None</td><td>No CI on net return; data or strategy missing</td></tr>
+    </tbody>
+  </table>
+
+  <h3>2026-11-30 update (operator-observed)</h3>
+  <ul>
+    <li>Zoo's predictability atlas ran a 144-feature matrix across 20 symbols with a logistic regression;
+    the scan stalled for ~9 hours at <span class="mono">tune_equity.py</span> and produced no OOS verdict.</li>
+    <li>Status is therefore: <b>backtests only, no completed OOS, no Monte Carlo, no picks</b> beyond the 11-23 watchlist.</li>
+  </ul>
+
+  <h3>How it tried to prove it</h3>
+  <table>
+    <thead><tr><th>Method</th><th>Done?</th><th>What it showed</th></tr></thead>
+    <tbody>
+      <tr><td>Backtest</td><td class="pos">Yes</td><td>Per-class scoreboard, cost overlay, gate arithmetic.</td></tr>
+      <tr><td>Out-of-sample</td><td class="neg">No</td><td>No class has an OOS net-return CI; the atlas run did not finish.</td></tr>
+      <tr><td>Monte Carlo / PBO</td><td class="neg">No</td><td>Not run; a random-ranking null is the only null.</td></tr>
+      <tr><td>Permutation / null</td><td class="warn">Partial</td><td>98.2nd-percentile random-ranking null on FX carry.</td></tr>
+      <tr><td>Forward paper</td><td class="warn">Pod only</td><td>Crypto intraday sim: 5 closed (bollinger 3, vwap 2), 2 open; vwap halted.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>What would actually prove it further</h3>
+  <ul>
+    <li>Finish the atlas OOS run with a small feature set and a purge/embargo split; publish the CI.</li>
+    <li>Weekday FX spread sample to settle the 4.3038 vs 7.533 bp gap.</li>
+    <li>Raise the crypto paper close rate to n ≥ 100 while keeping the lagged PBO honest (currently 0.84–0.97 — expected to fail).</li>
+    <li>Roll-adjusted commodity series; PIT delisting-aware universe; branch hygiene so numbers come from a known commit.</li>
+  </ul>
+
+  <h3>Paper trading</h3>
+  <p>One live paper pod: crypto intraday sim, 3 pre-registered slots on 4h bars, 5 closed rows and 2 open.
+  The VWAP slot is halted at 11.52% trailing drawdown versus a 10% limit, so it contributes nothing until
+  reviewed. No equity/ETF paper clock.</p>
+
+  <div class="ask"><b>Follow-up sent to Zoo:</b> (1) report the atlas scan status and kill/restart it;
+  (2) publish any OOS CI that exists, or state none does; (3) list per-class top 3 with the deciding number;
+  (4) give the crypto pod's close rate and the VWAP halt review.</div>
+</section>
+
+<!-- ================= ANTIGRAVITY ================= -->
+<section class="panel" id="antigravity">
+  <h2><span class="num">04</span>Google Antigravity swarm — coordinator</h2>
+  <p class="lede"><b>NOT FILED.</b> The swarm never produced the required <span class="mono">ag-swarm.md</span>
+  dossier with ten class rows, so by the operator's own rule its finding is “not filed = no final picks.”
+  What it did produce is an adversarial audit: 0 of 21 strategy families survived, and 100+ refutations were
+  logged with calendar nulls and overfitting corrections.</p>
+
+  <h3>Methodology</h3>
+  <ul>
+    <li><b>Pre-registered kill tribunal:</b> hypotheses registered before testing; Wilson confidence intervals,
+    bootstrap net expectancy after slippage, Benjamini-Hochberg FDR, split-half stability, and written kill rules.</li>
+    <li><b>Adversarial review:</b> agents are tasked to refute each other, not to find picks. A “false confession”
+    retraction was itself published and then retracted — the audit is not immune to error.</li>
+    <li><b>Calendar nulls / deflation:</b> repeated discovery of overfitting via random-date and shuffled-label
+    baselines; the coordinator has repeatedly corrected its own overstated results.</li>
+  </ul>
+
+  <h3>Top 3 overall</h3>
+  <table>
+    <thead><tr><th>#</th><th>Pick</th><th>Status</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>—</td><td><b>None</b></td><td><span class="tag t-dead">NO PICKS</span></td><td class="wrap">No filed dossier, no class rows, no endorsed candidate. The only forward object is the H-201 pod, day 15 of 20.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Per asset class</h3>
+  <table>
+    <thead><tr><th>Class</th><th>Status</th><th>What the swarm reported</th></tr></thead>
+    <tbody>
+      <tr><td>All 21 families tested</td><td><span class="tag t-dead">0 SURVIVED</span></td><td class="wrap">Every family failed its kill rule after cost and deflation; the audit is a one-way ratchet to zero because no promotion path exists.</td></tr>
+      <tr><td>EQUITY</td><td><span class="tag t-unk">POD ONLY</span></td><td class="wrap">H-201 xsmom pod forward day 15/20; needs ~77 more observations for a verdict.</td></tr>
+      <tr><td>Other classes</td><td><span class="tag t-unk">NO FILED ROW</span></td><td class="wrap">No dossier rows; cannot be ranked or compared under the filing schema.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>How it tried to prove it</h3>
+  <table>
+    <thead><tr><th>Method</th><th>Done?</th><th>What it showed</th></tr></thead>
+    <tbody>
+      <tr><td>Backtest</td><td class="warn">Audit only</td><td>Re-ran existing strategies to refute them; no new strategy backtest filed.</td></tr>
+      <tr><td>Out-of-sample</td><td class="warn">Partial</td><td>Split-half and walk-forward checks inside the tribunal; no class-level OOS dossier.</td></tr>
+      <tr><td>Monte Carlo / deflation</td><td class="pos">Yes</td><td>Bootstrap expectancy, FDR, overfitting corrections; repeatedly downgraded its own claims.</td></tr>
+      <tr><td>Permutation / null</td><td class="pos">Yes</td><td>Calendar and shuffled-label nulls.</td></tr>
+      <tr><td>Forward paper</td><td class="warn">Pod only</td><td>H-201 forward pod day 15/20; no other clock.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>What would actually prove it further</h3>
+  <ul>
+    <li>File the ten-class dossier; until then there is nothing to compare.</li>
+    <li>Fix the gate mis-specification: win rate &gt; 50% is only a break-even test for symmetric payoffs;
+    trend cells with 35% WR and 2.5 RR can never pass. Score expectancy, not WR.</li>
+    <li>Wire the kill tribunal as the scanner's denylist; today it is a web page, not a block.</li>
+    <li>Point-in-time, delisting-aware universe — Gate 1 is still RED, so every number measures the data.</li>
+    <li>Resolve the capacity failures (~180 parked agents, spawn source still running) before adding workers.</li>
+  </ul>
+
+  <h3>Paper trading</h3>
+  <p>Only the H-201 forward pod (day 15/20). No live capital, no other paper ledger. The swarm's own
+  coordinator reports repeated capacity failures and is staying stopped rather than re-spawning.</p>
+
+  <div class="ask"><b>Follow-up sent to Antigravity:</b> (1) file <span class="mono">ag-swarm.md</span> with
+  ten class rows and the H-201 day count; (2) state the date a verdict is possible; (3) report the capacity
+  fix (spawn source stopped? parked agents pruned?); (4) name the one hypothesis worth a forward pod.</div>
+</section>
+
+<!-- ================= BUFFY ================= -->
+<section class="panel" id="buffy">
+  <h2><span class="num">05</span>Buffy / freebuff</h2>
+  <p class="lede"><b>Filed 2026-11-23T02:28Z.</b> Headline: 0 of 10 classes investable. One CANDIDATE
+  (STOCKS) fails only the deflated-Sharpe gate; one forward-only CANDIDATE (ETF) has no records until
+  2026-11-30; the other eight are dead or unmeasurable on its own bars.</p>
+
+  <h3>Methodology</h3>
+  <ul>
+    <li><b>Five gates:</b> mechanism, counterparty, n ≥ 30, measured cost, deflated Sharpe. A pick that cannot
+    be vetted is not ranked lower — it is not ranked.</li>
+    <li><b>Rank key:</b> CI lower bound on net return at a $25k ticket, not the point estimate. Tie-breaks:
+    break-even cost multiple k*, fewer trials consumed, shallowest drawdown.</li>
+    <li><b>Pre-registration:</b> the ETF R4b rule was frozen before it had any records; the forward clock is a
+    refutation instrument, not a confirmation instrument (power analysis: 5% power at n=60 for a hurdle-sized edge).</li>
+  </ul>
+
+  <h3>Top 3 overall</h3>
+  <table>
+    <thead><tr><th>#</th><th>Pick</th><th>Class</th><th>Edge</th><th>Certainty</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td><b>XLV long</b></td><td>STOCKS</td><td>+10.95 bp/day backtest</td><td>DSR 0.9469 / N=29; CI-LB +7.246 bp/day</td></tr>
+      <tr><td>2</td><td><b>KO long</b></td><td>STOCKS</td><td>Same series, same gates</td><td>Ranked by 6m signal strength</td></tr>
+      <tr><td>3</td><td><b>MSFT long</b></td><td>STOCKS</td><td>Same series, same gates</td><td>Same H-201 pod</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Per asset class</h3>
+  <table>
+    <thead><tr><th>Class</th><th>Verdict</th><th>Pick</th><th>n</th><th>Edge</th><th>Certainty</th></tr></thead>
+    <tbody>
+      <tr><td>STOCKS</td><td><span class="tag t-cand">CANDIDATE</span></td><td>XLV, KO, MSFT long</td><td>179 trades</td><td>+10.95 bp/day at $25k; vol-matched excess −0.533</td><td>DSR 0.9469 (needs 0.95); PBO unmeasured</td></tr>
+      <tr><td>CRYPTO</td><td><span class="tag t-cand">CANDIDATE 0%</span></td><td>BTCUSDT delta-neutral funding carry</td><td>111</td><td>+1.9252 bp/day gross; net unmeasured</td><td>No series; fee tier assumed</td></tr>
+      <tr><td>ETF</td><td><span class="tag t-cand">CANDIDATE</span></td><td>XLE, XLV, XLK, IWM, EFA longs</td><td>0 records</td><td>Unmeasured until 2026-11-30</td><td>Single pre-registered trial</td></tr>
+      <tr><td>BONDS</td><td><span class="tag t-dead">DEAD</span></td><td>None</td><td>—</td><td>CI-LB −0.453 bp/day</td><td>Signal negative before cost</td></tr>
+      <tr><td>FOREX</td><td><span class="tag t-dead">DEAD</span></td><td>None</td><td>—</td><td>Break-even 4.3038 vs cost 7.533 bp</td><td>CI [−4.32, +11.09] spans zero</td></tr>
+      <tr><td>MUTUAL_FUND / COMMODITY / OPTIONS / PM / PRIVATE_CREDIT</td><td><span class="tag t-unk">UNKNOWN</span></td><td>None</td><td>—</td><td>Unmeasured or untestable</td><td>No data / no cost model</td></tr>
+    </tbody>
+  </table>
+
+  <h3>How it tried to prove it</h3>
+  <table>
+    <thead><tr><th>Method</th><th>Done?</th><th>What it showed</th></tr></thead>
+    <tbody>
+      <tr><td>Backtest</td><td class="pos">Yes</td><td>H-201 cross-sectional momentum, 44-name universe, 179 trades; ETF R4b 12m absolute momentum.</td></tr>
+      <tr><td>Out-of-sample</td><td class="warn">Partial</td><td>Forward ETF clock has zero records; stock candidate is in-sample plus a 20-day clock at day 15.</td></tr>
+      <tr><td>Monte Carlo / PBO</td><td class="neg">No</td><td>No MC; PBO for STOCKS marked unmeasured.</td></tr>
+      <tr><td>Permutation / null</td><td class="neg">No</td><td>Not run.</td></tr>
+      <tr><td>Forward paper</td><td class="warn">Clock only</td><td>ETF trend forward clock starts 2026-11-30; 0 records at filing. Power says ~60 months will not confirm a hurdle-sized edge.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>What would actually prove it further</h3>
+  <ul>
+    <li>137 more forward trading days at the same effect size, or an independent replication on a non-overlapping universe.</li>
+    <li>PBO for STOCKS against the 0.51 noise baseline at N=29 — currently unmeasured.</li>
+    <li>Measured commission from actual fills (fill_price is not stored).</li>
+    <li>A measured crypto venue fee tier to convert the carry’s 0% allocation into a sized one — or kill it.</li>
+    <li>Accept that the ETF clock is a refutation instrument; do not expect it to confirm a 36 bp/month edge.</li>
+  </ul>
+
+  <h3>Paper trading</h3>
+  <p>One pre-registered forward clock (ETF R4b), first legitimate record 2026-11-30, then monthly. No capital.
+  The STOCKS candidate is on a 20-day clock at day 15 — too short to decide.</p>
+
+  <div class="ask"><b>Follow-up sent to Buffy:</b> (1) report the ETF clock’s first records and whether the
+  frozen rule fired; (2) run PBO for STOCKS at N=29; (3) state the measured commission from fills;
+  (4) confirm the crypto carry fee tier or keep it at 0%.</div>
+</section>
+
+<!-- ================= PROOF MATRIX ================= -->
+<section class="panel" id="proof">
+  <h2><span class="num">06</span>Proof matrix — who did what</h2>
+  <p class="lede">“Proved it” means different things in these dossiers. This matrix separates the five methods
+  so a backtest is not mistaken for an out-of-sample result, and a PBO is not mistaken for a forward test.</p>
+  <table>
+    <thead><tr><th>Agent</th><th>Backtest</th><th>Out-of-sample</th><th>Monte Carlo / PBO</th><th>Permutation / null</th><th>Forward paper</th></tr></thead>
+    <tbody>
+      <tr><td><b>Copilot</b></td><td class="pos">Yes</td><td class="pos">Yes</td><td class="pos">Yes (PBO 0.443)</td><td class="pos">Yes (bootstrap)</td><td class="warn">Clock n=0</td></tr>
+      <tr><td><b>Kilo</b></td><td class="pos">Yes</td><td class="warn">Partial</td><td class="warn">PBO only</td><td class="neg">No</td><td class="warn">5 open, 0 closed</td></tr>
+      <tr><td><b>Zoo</b></td><td class="pos">Yes</td><td class="neg">No</td><td class="neg">No</td><td class="warn">Ranking null only</td><td class="warn">Crypto pod 5 closed</td></tr>
+      <tr><td><b>Antigravity</b></td><td class="warn">Audit only</td><td class="warn">Split-half</td><td class="pos">Bootstrap/FDR</td><td class="pos">Calendar nulls</td><td class="warn">H-201 day 15/20</td></tr>
+      <tr><td><b>Buffy</b></td><td class="pos">Yes</td><td class="warn">Partial</td><td class="neg">No</td><td class="neg">No</td><td class="warn">ETF clock n=0</td></tr>
+    </tbody>
+  </table>
+  <div class="note">No agent has a completed forward paper test with enough closed rows to change a verdict.
+  The strongest evidence in the estate is still backward-looking, and the only thing that survives every
+  agent's cost gate is broad-market beta — which is not alpha.</div>
+</section>
+
+<!-- ================= CHANGELOG ================= -->
+<section class="panel" id="changelog">
+  <h2><span class="num">07</span>Changelog</h2>
+  <p class="lede">Newest first. Format: <span class="mono">- Provider/Model — date — what changed</span>.</p>
+  <ul class="changelog">
+    <li><span class="who">Hermes (operator)</span><span class="date">2026-12-01</span> — verified H-272 against a persistence baseline (model R² 0.62–0.87 vs naive 0.958–0.984); wrote the correction note and reclassified H-272 as a risk overlay, not a validated forecast.</li>
+    <li><span class="who">GitHub Copilot / mercury-3 (DeepSeek)</span><span class="date">2026-12-01</span> — H-266 binary vol direction (SPY AUC 0.583–0.6155, 17/17 folds) and H-272 continuous vol level completed and live-seeded for 5 symbols; registry marked VALIDATED by the agent, disputed by the operator baseline.</li>
+    <li><span class="who">Kilo Code / DeepSeek</span><span class="date">2026-11-30</span> — T474 dispersion refuted: 0/42 both-half tests, t 0.96–1.31 vs VIX 3.32–3.42, 0/28 rules beat buy-and-hold; volcert T1 still running.</li>
+    <li><span class="who">Zoo Code / subq-savant-1.4</span><span class="date">2026-11-30</span> — 144-feature predictability atlas on 20 symbols stalled ~9 h at <span class="mono">tune_equity.py</span>; no OOS verdict produced.</li>
+    <li><span class="who">Google Antigravity / Gemini swarm</span><span class="date">2026-11-30</span> — coordinator reported 0/21 families survived, 100+ refutations, overfitting/deflation corrections, and repeated capacity failures (~180 parked agents); dossier still not filed.</li>
+    <li><span class="who">Buffy / freebuff</span><span class="date">2026-11-23</span> — filed 0/10 investable; XLV/KO/MSFT candidate at DSR 0.9469 (N=29); ETF R4b forward clock frozen, first record 2026-11-30.</li>
+    <li><span class="who">GitHub Copilot / mercury-3 (DeepSeek)</span><span class="date">2026-11-23</span> — filed 0/10 investable as an edge; one vehicle (broad-market ETF), one open question (FOREX), eight dead/unknown; DSR N=90 disputed.</li>
+    <li><span class="who">Kilo Code / DeepSeek</span><span class="date">2026-11-23</span> — filed 0/10; retracted its 11.36 bp crypto row after the 20–52 bp cost band was applied; 49/69 picks go net ≤ 0.</li>
+    <li><span class="who">Zoo Code / subq-savant-1.4</span><span class="date">2026-11-23</span> — filed 0 INVESTABLE / 11 NOT_INVESTABLE / 3 UNKNOWN; ranked list empty by design because no class has a CI on net return.</li>
+    <li><span class="who">Google Antigravity / Gemini swarm</span><span class="date">2026-11-23</span> — not filed; no ten-class dossier, so no final picks by the operator’s rule.</li>
+  </ul>
+</section>
+
+<!-- ================= FOLLOW-UPS ================= -->
+<section class="panel" id="followups">
+  <h2><span class="num">08</span>Follow-ups sent to each agent</h2>
+  <p class="lede">Each agent is being asked for the missing item that would move its dossier from “filed” to
+  “decidable”. The questions are specific and falsifiable, not “do more work”.</p>
+
+  <div class="card"><div class="k">GitHub Copilot</div><div class="v">
+    (1) H-272 versus persistence: report incremental R²/IC, not level R². (2) Does any signal beat trailing
+    <span class="mono">rv20</span> after cost? (3) Per-class top 3 with n and Sharpe. (4) Paper ledger fields and
+    start date for the vol overlay using trailing rv20.
+  </div></div>
+
+  <div class="card"><div class="k">Kilo Code</div><div class="v">
+    (1) Per-pick hold-times. (2) FX feed restore status and forward pick count. (3) T474 full results and the
+    volcert verdict. (4) If no paper ledger exists, the plan and start date.
+  </div></div>
+
+  <div class="card"><div class="k">Zoo Code</div><div class="v">
+    (1) Atlas scan status — kill or restart. (2) Any OOS CI that exists, or “none”. (3) Per-class top 3 with the
+    deciding number. (4) Crypto pod close rate and the VWAP halt review.
+  </div></div>
+
+  <div class="card"><div class="k">Google Antigravity</div><div class="v">
+    (1) File <span class="mono">ag-swarm.md</span> with ten class rows and H-201 day count. (2) Date a verdict is
+    possible. (3) Capacity fix status — spawn source stopped, parked agents pruned. (4) The one hypothesis worth
+    a forward pod.
+  </div></div>
+
+  <div class="card"><div class="k">Buffy / freebuff</div><div class="v">
+    (1) ETF clock first records and whether the frozen rule fired. (2) PBO for STOCKS at N=29. (3) Measured
+    commission from fills. (4) Crypto carry fee tier or keep 0%.
+  </div></div>
+
+  <div class="note ok">Nothing on this page is investment advice. Every pick is paper-only, zero capital, and
+  the correct count of investable strategies remains zero.</div>
+</section>
+
+<footer><div class="wrap">
+  Compiled 2026-12-01 from the filed dossiers in <span class="mono">34_FINAL_PICKS_2026-11-23/</span>, the
+  operator audits, and agent status reports. Numbers are quoted as filed; where an operator re-check changed a
+  verdict it is marked. <a href="index.html">Back to the summary site</a>.
+</div></footer>
+
+<script>
+function show(id){
+  document.querySelectorAll('section.panel').forEach(function(s){s.classList.toggle('on', s.id===id);});
+  document.querySelectorAll('#tabs button').forEach(function(b){
+    b.classList.toggle('on', b.getAttribute('onclick').indexOf("'"+id+"'")>-1);
+  });
+  if(history.replaceState){history.replaceState(null,'','#'+id);}
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+if(location.hash){var h=location.hash.slice(1); if(document.getElementById(h)){show(h);}}
+</script>
+</body>
+</html>
