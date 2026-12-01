@@ -117,6 +117,7 @@
   <button onclick="show('antigravity')">Antigravity</button>
   <button onclick="show('buffy')">Buffy / freebuff</button>
   <button onclick="show('proof')">Proof matrix</button>
+  <button onclick="show('filing')">Filing DB</button>
   <button onclick="show('changelog')">Changelog</button>
   <button onclick="show('followups')">Follow-ups</button>
 </div>
@@ -547,11 +548,73 @@
   agent's cost gate is broad-market beta — which is not alpha.</div>
 </section>
 
+<!-- ================= FILING ================= -->
+<section class="panel" id="filing">
+  <h2><span class="num">07</span>Filing databases</h2>
+  <p class="lede">The page is a view; the databases are the system of record. Backtests and forward tests
+  live in separate databases so a historical claim can never be mistaken for a live observation.</p>
+
+  <table>
+    <thead><tr><th>Database</th><th>File</th><th>Tables</th><th>Stores</th></tr></thead>
+    <tbody>
+      <tr><td class="mono">ejaguiar1_backtests</td><td class="mono">db/ejaguiar1_backtests.db</td><td class="mono">bt_*</td><td class="wrap">Agents, exercises, methodology, per-class picks, proof (backtest/OOS/MC/PBO/permutation), follow-ups, changelog, artifact hashes.</td></tr>
+      <tr><td class="mono">ejaguiar1_stocks</td><td class="mono">db/ejaguiar1_stocks.db</td><td class="mono">ft_*</td><td class="wrap">Paper runs, paper trades with entry/exit and price, marks, outcomes, forward changelog. A trade is an observation, not a claim.</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Naming convention</h3>
+  <ul>
+    <li><b>Prefix by system:</b> <span class="mono">bt_</span> for backtests, <span class="mono">ft_</span> for forward. Identical suffix where the concept is identical: <span class="mono">*_agents</span>, <span class="mono">*_asset_classes</span>, <span class="mono">*_followups</span>, <span class="mono">*_changelog</span>, <span class="mono">*_artifacts</span>.</li>
+    <li><b>Timestamps:</b> every temporal column is <span class="mono">*_at</span>, ISO-8601 UTC. No bare dates, no local time.</li>
+    <li><b>Keys:</b> <span class="mono">*_key</span> stable slugs; display names never key a row.</li>
+    <li><b>Per-agent views:</b> <span class="mono">v_bt_copilot_picks</span>, <span class="mono">v_ft_zoo_trades</span>, etc. — a custom table per agent without duplicating storage.</li>
+    <li><b>New asset class:</b> a row in <span class="mono">*_asset_classes</span>, not a new table. That keeps one query surface across agents.</li>
+  </ul>
+
+  <h3>What the checker enforces</h3>
+  <p>Every FILED agent must have at least one methodology row, one pick, four proof rows, and a backtest
+  row; every CLOSED trade must have a pnl; every forward run must reference a known agent.
+  <span class="mono">python db/check_filings.py</span> exits 1 on a gap, so missing work is visible before
+  it is repeated.</p>
+
+  <h3>Current contents</h3>
+  <table>
+    <thead><tr><th>Backtest (bt_)</th><th>Count</th><th>Forward (ft_)</th><th>Count</th></tr></thead>
+    <tbody>
+      <tr><td>Agents</td><td class="mono">5</td><td>Agents</td><td class="mono">5</td></tr>
+      <tr><td>Exercises</td><td class="mono">8</td><td>Paper runs</td><td class="mono">5</td></tr>
+      <tr><td>Methodology steps</td><td class="mono">26</td><td>Paper trades</td><td class="mono">6</td></tr>
+      <tr><td>Picks</td><td class="mono">37</td><td>Closed / open / unpriced</td><td class="mono">3 / 2 / 1</td></tr>
+      <tr><td>Proof rows</td><td class="mono">40</td><td>Marks / outcomes</td><td class="mono">0 / 0</td></tr>
+      <tr><td>Changelog rows</td><td class="mono">9</td><td>Changelog rows</td><td class="mono">9</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Example queries</h3>
+  <pre style="background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;overflow-x:auto;font:12.5px/1.55 var(--mono);color:var(--dim)">-- picks per class
+SELECT agent_id, class_key, rank_in_class, pick_name, verdict, certainty_type, certainty_value
+FROM bt_picks ORDER BY agent_id, class_key, rank_in_class;
+
+-- proof gaps
+SELECT a.agent_id, p.method, pr.status
+FROM bt_agents a CROSS JOIN (SELECT 'backtest' method UNION SELECT 'oos'
+  UNION SELECT 'monte_carlo' UNION SELECT 'pbo' UNION SELECT 'permutation') p
+LEFT JOIN bt_proof pr ON pr.agent_id=a.agent_id AND pr.method=p.method;
+
+-- forward runs
+SELECT * FROM v_ft_run_summary ORDER BY agent_id;</pre>
+
+  <p><a href="https://github.com/eltonaguiar/antigravity_review_Nov192026/blob/main/db/README.md">Full schema and filing rules → db/README.md</a>
+  &nbsp;·&nbsp; <a href="https://github.com/eltonaguiar/antigravity_review_Nov192026/tree/main/db">db/ directory</a>
+  &nbsp;·&nbsp; <a href="agents.json">agents.json snapshot</a></p>
+</section>
+
 <!-- ================= CHANGELOG ================= -->
 <section class="panel" id="changelog">
-  <h2><span class="num">07</span>Changelog</h2>
+  <h2><span class="num">08</span>Changelog</h2>
   <p class="lede">Newest first. Format: <span class="mono">- Provider/Model — date — what changed</span>.</p>
   <ul class="changelog">
+    <li><span class="who">Hermes (operator)</span><span class="date">2026-12-01</span> — added the filing system: <span class="mono">ejaguiar1_backtests</span> (bt_*) and <span class="mono">ejaguiar1_stocks</span> (ft_*), with methodology, picks, proof, follow-ups, changelog and a gap checker.</li>
     <li><span class="who">Hermes (operator)</span><span class="date">2026-12-01</span> — verified H-272 against a persistence baseline (model R² 0.62–0.87 vs naive 0.958–0.984); wrote the correction note and reclassified H-272 as a risk overlay, not a validated forecast.</li>
     <li><span class="who">GitHub Copilot / mercury-3 (DeepSeek)</span><span class="date">2026-12-01</span> — H-266 binary vol direction (SPY AUC 0.583–0.6155, 17/17 folds) and H-272 continuous vol level completed and live-seeded for 5 symbols; registry marked VALIDATED by the agent, disputed by the operator baseline.</li>
     <li><span class="who">Kilo Code / DeepSeek</span><span class="date">2026-11-30</span> — T474 dispersion refuted: 0/42 both-half tests, t 0.96–1.31 vs VIX 3.32–3.42, 0/28 rules beat buy-and-hold; volcert T1 still running.</li>
@@ -567,7 +630,7 @@
 
 <!-- ================= FOLLOW-UPS ================= -->
 <section class="panel" id="followups">
-  <h2><span class="num">08</span>Follow-ups sent to each agent</h2>
+  <h2><span class="num">09</span>Follow-ups sent to each agent</h2>
   <p class="lede">Each agent is being asked for the missing item that would move its dossier from “filed” to
   “decidable”. The questions are specific and falsifiable, not “do more work”.</p>
 
