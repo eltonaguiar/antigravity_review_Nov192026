@@ -17,7 +17,9 @@ downstream state are consistent.
 3. **A `success` card is not a clean run.** Scan passing logs for `##[error]`, `::error::`,
    `::warning::`, silent `0 rows`, empty artifacts and fail-open `|| true` branches.
 4. **A timeout is usually recorded as `cancelled`.** A duration just past a round
-   `timeout-minutes` value is a timeout until the step table says otherwise.
+   `timeout-minutes` value is a timeout candidate until the job's check-run annotation says
+   `exceeded the maximum execution time`; the step table alone cannot distinguish a timeout from a
+   concurrency/manual cancel. Record the `check_run_id`.
 5. **No diagnosis from a stale local clone.** Read files and runs at `ref=main` through the API or
    a freshly fetched checkout.
 6. **Never call a fix verified from a branch or an old SHA.** The latest run for that workflow on
@@ -33,10 +35,19 @@ downstream state are consistent.
 |---|---:|---:|---|
 | antigravity_review_Nov192026 | 4 (#12, #11, #10, #5) | 0 | secret scanning on; no open alerts; Dependabot alerts disabled; code scanning absent |
 | findtorontoevents_antigravity.ca | 7 (#1273, #1271, #1266, #1259, #1257, #1253, #1240) | 2 (#1254 secret rotation, #1146 Actions digest) | **secret scanning disabled**; Dependabot alerts disabled; code scanning absent |
-| BESTIEJOB | 1 (#53 gap push race) | 1 (#52 merge-conflict raw snapshots) | secret scanning on; no open alerts; Dependabot alerts disabled; code scanning absent |
+| BESTIEJOB | 2 (#53 conflicting race fix, #55 mergeable dirty-worktree push fix) | 1 (#52 merge-conflict raw snapshots) | secret scanning on; no open alerts; Dependabot alerts disabled; code scanning absent |
 
 `actions/permissions` is `allowed_actions: all` and `sha_pinning_required: false` on all three.
 That is a quality/security gap: actions are not pinned to immutable SHAs and any action is allowed.
+
+Branch protection is **not** fleet-wide: `findtorontoevents` has ruleset `16777099` (`protect main`)
+with only `deletion` and `non_fast_forward`; `BESTIEJOB` and `antigravity_review` have no branch
+protection. None of the three has required status checks or required PR review. A ruleset named
+`protect main` with two rules is not equivalent to a protected main.
+
+Snapshot rule: every row above is an **as_of** observation, not a permanent fact. Re-read the count
+and state before acting if the snapshot is older than 4 hours; new PRs can appear during the audit.
+
 
 ### What the exported metrics actually mean
 
@@ -104,19 +115,28 @@ protocol still records the reason for each skip; a skip without a visible `if:` 
 
 ### P0 — stop the bleeding (within 15 minutes)
 
-1. A workflow whose latest `main` run is `failure`, `timed_out`, `action_required` or a timeout-as-
-   `cancelled` and has **no later success**.
-2. A security exposure: secret-scanning alert, push-protection block, leaked credential, or a
-   workflow/permission change that can write to `main` outside review.
+P0 is **exclusive**, not “every red workflow”:
+
+1. A **new regression**: the first failure of this workflow since its last success, discovered in the
+   current sweep, especially if it writes to `main`, deploys, or blocks a required check.
+2. A security exposure: secret-scanning alert, push-protection block, leaked credential, public
+   variable containing key material, or a workflow/permission change that can write to `main`
+   outside review.
 3. A user-facing deploy that is not serving current `main` (Pages/FTP/live URL mismatch).
 4. A queued run older than a normal queue window, or an `in_progress` run past its timeout cap.
+5. A workflow whose failure blocks all main writers or all deploys.
 
-### P1 — current open failures, then chronic rate (within 1 hour)
+A failure that is already known, owned, and older than the sweep is **not** re-paged every 15
+minutes. It moves to P1 with an issue/owner, or to `DELIBERATELY_RED` when the gate is correctly
+RED for a documented data defect that the workflow must not hide.
+
+### P1 — remaining open failures, then chronic rate (within 1 hour)
 
 Do **not** use the exported `Has job failures` percentage as the primary queue. It is a trailing
 window and can show 100% for a workflow whose latest run is green. Build the current set first:
 a failure/timed-out/action-required/cancelled-by-timeout run with no later success in the same
-workflow. Only that open set is ranked by:
+workflow, **after removing the P0 regressions and `DELIBERATELY_RED` gates**. Only that open set is
+ranked by:
 
 1. blast radius (does it push to main or deploy?),
 2. days open / recurrence count,
@@ -125,7 +145,8 @@ workflow. Only that open set is ranked by:
 
 The metrics export is still useful for cost and for finding candidates; reconcile every row against
 the latest `main` run before calling it open. A 100% metrics row with a green latest run is history,
-not P1.
+not P1. A permanently failing data gate such as `db-freshness-guardian` belongs here with a named
+owner until the underlying data is repaired; it is not a new 15-minute incident.
 
 ### P2 — skipped, stalled and false-green
 
@@ -190,7 +211,8 @@ irreversible. Keep a manifest:
 - `GITHUB_TOKEN` inside Actions: **1,000 requests/hour per repository**.
 - Unauthenticated: **60/hour**.
 - Secondary limits: concurrent requests, per-endpoint bursts, and CPU limits.
-- `GET /rate_limit` is free; read `x-ratelimit-remaining` / `x-ratelimit-reset` and `retry-after`.
+- `GET /rate_limit` is free of the **primary** quota; it can still consume secondary budget. Read
+  `x-ratelimit-remaining` / `x-ratelimit-reset` and `retry-after`.
 - Workflow-run listing is capped at **1,000 results** for filtered searches; the run list endpoint
   paginates 100 at a time.
 - `GET /actions/runs/{id}/logs` costs **1 call** and returns a zip of every job; `gh run view --log`
@@ -198,31 +220,48 @@ irreversible. Keep a manifest:
 
 ### Budget policy
 
+These are **stage budgets**, not a single total cap; advance to the next tier only when the prior
+stage leaves work for it.
+
 | Tier | Work | Cap per repo per cycle | Quota |
-|---|---|---:|---:|
-| 0 | actionlint, shellcheck, YAML, static quality, local git checks | unlimited | 0 |
-| 1 | repository run feed, pages 1–5 (500 runs) | 5 calls | 5 |
-| 2 | jobs for latest/flagged runs | ≤20 runs | ≤20 |
+|---|---|---|---:|
+| 0 | actionlint, shellcheck, YAML/duplicate-key, static quality, local git checks | unlimited | 0 |
+| 1 | workflow inventory + run feed: 5 pages small repo, 30 pages findtoronto | 6 / 31 calls | 6 / 31 |
+| 2 | jobs for latest/flagged runs, `per_page=100`, paginate | ≤20 runs / ≤40 pages | ≤40 |
 | 3 | run-zip logs for open failures only | ≤10 runs | ≤10 |
 | 4 | browser metrics/UI/log suite route | on demand | 0 |
 | 5 | PR/issues/security/permissions | ≤10 calls | ≤10 |
 
-Hard stop: keep **≥500 core requests** in reserve. If remaining < 1,000, stop P3/P4 and use the
-browser. Never fan out subagents without a per-child call budget; they share one user bucket.
-Cache every run/log JSON and log archive keyed by run id; do not fetch the same run twice.
+Hard stop: keep **≥500 core requests** in reserve. Stop P3/P4 when remaining is below **750**
+(reserve + 250), and use the browser for the remaining checks. At the start of a cycle run
+`gh api rate_limit` and read `resources.core.remaining`; on a 403/429 honor `retry-after`, or sleep
+to `x-ratelimit-reset`.
 
-**Arithmetic check:** a full pass is about `3 × (5 run-feed + 20 job + 10 log) = 105` REST calls,
-not 1,500. The 5-page run feed is **15 calls total** across three repos, not 500. `GITHUB_TOKEN`
-1,000/hour is per repository, so 35 calls in one repo is well inside it; the risk is a matrix run
-with >100 jobs turning one job call into multiple pages, not the run-feed page count.
+Never fan out subagents without a per-child budget. **Reserve 500 calls per child**, pass that
+number in the child prompt, and aggregate the children's `rate_limit` deltas in the parent. Use a
+personal OAuth/PAT for cross-repo fleet work (5,000/hr shared); use `GITHUB_TOKEN` only inside a
+single repo's workflow (1,000/hr for that repo), not for a fleet sweep.
+
+**Arithmetic check:** small-repo pass = `6 inventory/feed + 20 job + 10 log = 36` calls; findtoronto
+= `31 + 20 + 10 = 61`. Three-repo total ≈ **133**, not 1,500. The risk is matrix jobs turning one
+job call into multiple pages, not the run-feed page count.
 
 ### Browser fallback (zero API quota)
 
 Use the **authenticated agent profile** (`C:\Users\zerou\chrome-agent-profile`, CDP 9240), never a
-headless or fresh profile.
+headless or fresh profile. Before relying on it, verify both:
+
+```bash
+test -d "C:/Users/zerou/chrome-agent-profile/Default" && echo profile-ok
+curl -s http://127.0.0.1:9240/json/version | grep -q '"Browser"' && echo cdp-ok
+# if either fails, run /worthlesspieceofshitbrowser once and re-check
+```
+
+If the profile or CDP is down, report `BROWSER_UNAVAILABLE` and stop P3/P4; do not silently burn REST
+quota on a fallback.
 
 1. Actions runs/filters:
-   `https://github.com/<owner>/<repo>/actions?query=is%3Afailure+is%3Acancelled+is%3Askipped+is%3Aqueued+is%3Astale+is%3Atimed_out+is%3Aaction_required+is%3Awaiting`
+   `https://github.com/<owner>/<repo>/actions?query=is%3Afailure+is%3Acancelled+is%3Askipped+is%3Aqueued+is%3Ain_progress+is%3Astale+is%3Atimed_out+is%3Aaction_required+is%3Awaiting`
 2. Usage metrics:
    `https://github.com/<owner>/<repo>/actions/metrics/usage`
 3. Failure-rate metrics:
@@ -246,11 +285,11 @@ One row per finding:
 ```
 repo
 workflow_file, workflow_name
-run_id, run_number, attempt
+run_id, run_number, run_attempt
 branch, head_sha
 status, conclusion
 created_at, run_started_at, completed_at, duration_minutes
-job_name, job_id, runner_name, runner_labels
+job_name, job_id, check_run_id, runner_name, runner_labels
 step_number, step_name, step_conclusion
 priority: P0/P1/P2/P3/P4
 class: failure | timeout | cancelled | skipped | stalled | false-green | security | quality
@@ -259,7 +298,8 @@ root_cause: mechanism, not restatement
 fix_file / fix_command
 verification_run_id
 resolved_by_run_id
-status: OPEN | SUPERSEDED | INTENTIONAL | BLOCKED
+issue_url, pr_url, detected_at, first_seen_run_id, accepted_by
+status: OPEN | SUPERSEDED | INTENTIONAL | BLOCKED | DELIBERATELY_RED
 owner
 ```
 
@@ -270,30 +310,46 @@ owner
 ```bash
 # From a fresh checkout, not a stale clone
 git fetch origin main
-python -m py_compile tools/*.py
-# Use the repo's own static quality tool if present
-python tools/gha_quality_framework.py --check --baseline GHACTIONS_LIVE/gha_quality_baseline.json
-# Validate every changed workflow
+if [ -d tools ]; then python -m py_compile tools/*.py; fi
+# Tool paths are repo-scoped, not fleet-wide.
+if [ -f tools/gha_quality_framework.py ] && [ -f GHACTIONS_LIVE/gha_quality_baseline.json ]; then
+  python tools/gha_quality_framework.py --check --baseline GHACTIONS_LIVE/gha_quality_baseline.json
+else
+  echo "SKIP: static quality framework absent in this repo"
+fi
+# Validate every changed workflow; use a pinned actionlint for duplicate keys/'on' handling.
 python - <<'PY'
-import yaml,glob
+import yaml, glob
 for f in glob.glob('.github/workflows/*.yml'):
-    yaml.safe_load(open(f, encoding='utf-8'))
-print('yaml ok')
+    with open(f, encoding='utf-8') as fh:
+        yaml.safe_load(fh)
+print('yaml parse ok (does NOT prove duplicate keys)')
 PY
 ```
 
-Run `actionlint` and `shellcheck` where available; a parse error or duplicate top-level key produces a
-zero-job run and cannot be diagnosed from a job log.
+`yaml.safe_load` alone is **not** a duplicate-key gate and mis-keys unquoted `on:` as boolean
+`True`. Use a pinned `actionlint` in CI (see §8.7), a duplicate-key node walk, and normalize the
+lookup for both `on` and `True`. A parse error or duplicate top-level key produces a zero-job run and
+cannot be diagnosed from a job log.
 
-### Phase B — runs and latest-per-workflow
+### Phase B — workflow inventory and runs
+
+The 500-run window is insufficient for a repo with ~400 active workflows. Inventory files first,
+then size the run window to the fleet:
 
 ```bash
-gh api repos/$R/actions/runs?per_page=100&branch=main > runs1.json
-# pages 2..5 as needed (max 500 runs)
+# Inventory: 421 entries = 400 active .yml + 21 inactive in the current tree.
+gh api "repos/$R/contents/.github/workflows?ref=main" --jq '.[].name' | sort
+# Run feed: 5 pages for small repos; 30 pages (3,000 newest runs) for findtoronto.
+gh api "repos/$R/actions/runs?per_page=100&branch=main&page=1" > runs1.json
+# pages 2..N as needed; N=5 small, N=30 for findtoronto
 ```
 
-Group by `workflow_id`; take the first (newest) sighting as latest. Record status, conclusion,
-`created_at`, `run_started_at`, `head_sha`, event and attempt. Then fetch jobs only for:
+A workflow absent from the window is **OVERDUE/NEVER_RAN with the window quoted**, not green. If a
+workflow has no sighting, query `actions/workflows/$id/runs?per_page=1&branch=main` for that one
+workflow. Group by `workflow_id`; take the first (newest) sighting as latest. Record status,
+conclusion, `created_at`, `run_started_at`, `head_sha`, event and `run_attempt`. Then fetch jobs only
+for:
 
 - every P0/P1 flagged run;
 - every run whose conclusion is not `success`;
@@ -314,9 +370,9 @@ when the job table is not needed.
 For each open run, fetch the **run zip once**:
 
 ```bash
-TOK=$(gh auth token)
-curl -sL -H "Authorization: token $TOK" \
-  -o "logs/$R/$RUN.zip" \
+# These repos are public, so the run-zip endpoint is readable without a token.
+# For a private repo, authenticate with your own credential manager — never put a token in this doc.
+curl -sL -o "logs/$R/$RUN.zip" \
   "https://api.github.com/repos/$R/actions/runs/$RUN/logs"
 ```
 
@@ -331,7 +387,9 @@ value. Classify:
 - stale/duplicate/NaN/Infinity/schema mismatch
 
 A `410 Gone` log is expired, not a permissions failure; fall back to the run's annotations and the
-workflow definition. A 404 inside a passing step is bystander noise.
+workflow definition. A 404 inside a passing step is **not automatically noise**: it is bystander
+noise only when the fetched resource is non-critical; otherwise it is a false-green candidate and
+must be checked against the downstream row/artifact count.
 
 ### Phase D — repair
 
@@ -343,15 +401,25 @@ workflow definition. A 404 inside a passing step is bystander noise.
 - Run `actionlint`/YAML validation before pushing a workflow change.
 - Prefer a branch + PR for behavior changes; direct API content updates only for low-risk ops/audit
   files, and record the commit.
+- Every P0/P1 finding gets an owner, an escalation time, and a rollback/stop condition. If the fix
+  touches a deploy or a main writer, record the last known-good SHA and the exact command to revert;
+  do not leave a production change without a rollback row. After two sweep cycles without an owner
+  response, escalate to the repo owner and mark the finding `BLOCKED: owner`.
 
 ### Phase E — verify
 
-1. Fresh `main` run, not a rerun of the old SHA.
-2. Latest run conclusion for the exact workflow is `success`.
-3. Step table shows the previously failing step succeeded.
-4. Logs contain no new `::error::` and the expected emitted counts/artifacts.
-5. For deploy: deployed SHA equals current `main`, and the live URL contains a known marker.
-6. For a gate: the gate's output is now clean or explicitly accepted; a red gate is not silenced.
+1. The resolving run is **not** a rerun: read its `run_attempt` and require `run_attempt == 1`.
+   A `workflow_dispatch` on a fix branch is recorded as `VERIFIED_DISPATCH`; it is not a main proof.
+2. `head_branch == main` and `head_sha == $(git rev-parse origin/main)` (or the fix commit is an
+   ancestor of origin/main). A green PR-branch run does not satisfy this.
+3. Latest run conclusion for the exact workflow is `success`.
+4. Step table shows the previously failing step succeeded.
+5. Logs contain no new `::error::` and the expected emitted counts/artifacts.
+6. For deploy: deployed SHA equals current `main`, and the live URL contains a known marker.
+7. For a gate: the gate's output is now clean or explicitly accepted; a red gate is not silenced.
+8. For a workflow whose cadence is longer than the review cycle (e.g. quarterly), add
+   `workflow_dispatch` before calling it verified, record `VERIFIED_DISPATCH`, and keep a follow-up
+   row open until the next scheduled run confirms.
 
 ## 7. Root-cause playbooks
 
@@ -359,7 +427,7 @@ workflow definition. A 404 inside a passing step is bystander noise.
 |---|---|---|
 | `! [rejected] ... fetch first` / `Cannot force-push` | concurrent main writers; stale checkout | `safe_push` with fetch/rebase and retry; never force |
 | `fatal: no rebase in progress` | fallback called `rebase --continue` without an active rebase | guard `.git/rebase-merge` / `.git/rebase-apply` |
-| job ends just past `timeout-minutes` | cap, not random failure | inspect last log timestamp; split or raise once |
+| job ends just past `timeout-minutes` | cap, not random failure | check `check_run_id` annotations for `exceeded the maximum execution time`; split or raise once |
 | `No artifacts named "github-pages"` | generator died upstream or artifact race/permission | step table first; producer fix, or artifact poll |
 | 1-second `skipped` follower | parent `workflow_run` failed/cancelled | fix parent; follower is a report |
 | HTTP 500 on Pages deploy | platform transient | retry later; do not patch code |
@@ -372,25 +440,42 @@ workflow definition. A 404 inside a passing step is bystander noise.
 
 ## 8. Security and quality gates to enable
 
-1. Enable Dependabot alerts and security updates on all three repos.
-2. Enable secret scanning + push protection where absent (findtoronto is currently disabled).
-3. Add code scanning/CodeQL or an equivalent static scan; currently no analysis exists.
-4. Require SHA pinning for third-party actions (`sha_pinning_required: true` where supported) and
-   replace floating tags.
+1. Add `.github/dependabot.yml` with `github-actions` plus the actual language ecosystems; enable
+   Dependabot alerts/security updates, then verify PRs open. Enabling alerts without a config is not
+   coverage for 890 unpinned refs.
+2. Enable secret scanning + push protection + validity checks where absent (`findtoronto` is
+   currently disabled); record `security_and_analysis` verbatim and note the token/scope behind each
+   count. Every `[Security]` issue must link to an alert id or say `manual, no alert`.
+3. Add code scanning appropriate to the risk: CodeQL for application code **plus** a workflow-security
+   linter (`actionlint` security rules / `zizmor` / `poutine`) for `.github/workflows`; CodeQL alone
+   does not inspect 400 workflow YAML files.
+4. Inventory and pin: group every `uses:` by `action@ref`, sort by privilege (FTP/push/mail/dispatch/
+   github-script first), pin to a 40-hex SHA, then set `allowed_actions: selected` with a verified
+   list and `sha_pinning_required: true` where the plan supports it.
 5. Restrict Actions permissions to least privilege; do not default to `contents: write` for scanners.
-6. Protect `main`: required checks, linear history, no force pushes, require PR review for workflow
-   and script changes.
-7. Add an offline workflow-quality gate (`actionlint`, YAML parse, duplicate-key count, shellcheck) as
-   a required check.
-8. Add a budgeted fleet audit job (not one API call per workflow) with a low-frequency schedule and
-   browser fallback.
+6. Protect `main` with a ruleset that actually includes **required status checks** and **require PR
+   review for workflow/script changes**, not only `deletion` + `non_fast_forward`. On a solo-owner
+   repo, `required_approving_review_count: 1` cannot be satisfied by the owner; use required checks
+   plus `require_last_push_approval` and a second reviewer/bot, and set
+   `can_approve_pull_request_reviews=false` where the token can approve its own PR.
+7. Add `gha-quality.yml` on `pull_request`, `merge_group` and `workflow_dispatch` running a pinned
+   `actionlint` container/SHA, duplicate-key/YAML check, and `shellcheck`; add that job name to the
+   ruleset's required checks. The local script is a mirror, not the required check.
+8. Add runner inventory (name, OS, status, labels, which workflows target self-hosted) and repo
+   variable inventory (names **and values**; variables are not secrets). Rule: no
+   `pull_request`/`pull_request_target` workflow may run on self-hosted, and runner selection may not
+   come from a mutable variable. Current exposure: 22 self-hosted workflows, one online/one offline
+   ARM64 runner, 239 workflows using `vars.ACTIONS_RUNNER_LABEL`, and a public `LAPTOP_SSH_PUBKEY`
+   variable.
+9. Add a budgeted fleet audit job with a low-frequency schedule and browser fallback; do not put one
+   API call per workflow in a frequent cron.
 
 ## 9. Cadence
 
 | Cadence | Scope |
 |---|---|
-| Every 15 min | P0 incidents: new failure without later success, stale queue, deploy SHA mismatch |
-| Hourly | P1 failure-rate/high-cost workflows; active P0 follow-up |
+| Every 15 min | P0 incidents: new regression, security exposure, stale queue, deploy SHA mismatch |
+| Hourly | P1 open failures and high-cost workflows; active P0 follow-up |
 | Daily | skipped/stalled trends, false-green sample, PR/issue/security review, Pages/live marker |
 | Weekly | P2/P3 structural debt, action pinning, permissions, purge superseded history with backup |
 | Monthly | Full inventory, security posture, workflow file count vs registry, protocol review |
@@ -415,7 +500,11 @@ workflow definition. A 404 inside a passing step is bystander noise.
 - REST rate limits: https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api
 - Actions limits (1,000/hr GITHUB_TOKEN, run/re-run limits): https://docs.github.com/en/actions/reference/limits
 - Workflow run logs: https://docs.github.com/en/actions/how-tos/monitor-workflows/use-workflow-run-logs
-- Existing local methodology: `docs/GHA_ACTIVE_QA_METHODOLOGY.md`
-- Existing tools: `tools/gha_active_qa.py`, `tools/gha_stale_and_skipped_audit.py`,
-  `.github/scripts/workflow_health_check.py`, `scripts/actions_failure_guardian.py`,
-  `.github/scripts/safe_push.sh`, `tools/gha_quality_framework.py`
+- Existing local methodology: `docs/GHA_ACTIVE_QA_METHODOLOGY.md` (review repo)
+- Existing tools, with owner:
+  - review repo: `tools/gha_active_qa.py`
+  - findtoronto: `tools/gha_stale_and_skipped_audit.py`,
+    `.github/scripts/workflow_health_check.py`, `scripts/actions_failure_guardian.py`,
+    `.github/scripts/safe_push.sh`, `tools/gha_quality_framework.py`
+- Missing paths are skipped with a message, not treated as passing; a tool absent from the current
+  repo cannot be cited as executed.
