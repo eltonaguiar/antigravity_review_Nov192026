@@ -46,6 +46,23 @@ The other 83 dormant files are manual, one-off, or monthly workflows whose last 
 
 No `action_required`, `queued`, `skipped`, `stale`, `timed_out`, `waiting`, or `neutral` pair appeared in the captured 50 runs. Absence in two pages is not proof those states are gone repo-wide.
 
+## Page 5 — historical cancellations, not current breakage
+
+The repeated cancellations on page 5 are superseded or branch-local:
+
+| Workflow | Page-5 example | Latest run | Verdict |
+|---|---|---|---|
+| realtime-challenge | #194 cancelled, 2026-11-24 | `46607451084` in progress; previous completed run success | historical concurrency cancel; not broken |
+| DNA Strategy Pipeline | #1120 cancelled, 2026-11-24 | `46577268332` success, 2026-12-01 04:39Z | superseded; not broken |
+| Pine Script Generator | #2331 cancelled, 2026-11-24 | `45908966530` success, 2026-11-26 | superseded; not broken |
+| Kalshi snapshot | #26 cancelled, 2026-11-24 | `46593283741` success, 2026-12-01 06:48Z | superseded; not broken |
+| ALPHA ENGINE FAST | #6685 cancelled, 2026-11-24 | `46606714344` pending; previous `46598456119` success | current run in flight; not broken |
+| Validation Gates (P0.0h) | branch `coverage-and-verdict-tooling-2026-11-24` failed | latest `46598532993` success on `ingest-50webs-reland` | branch-local history; not `main` |
+| Sign-Coherence Gate | #178 failed, 2026-11-24 | `46578166289` failure, 2026-12-01 04:46Z | **current failure**; 1 sign flip vs 0 baseline |
+
+The page-5 lesson is the same as the dormancy lesson: a cancelled historical run is not an active defect. The active signal is the latest run of each workflow, plus the error annotation.
+
+
 ## Open PRs
 
 | PR | State | Mergeability | Action |
