@@ -28,12 +28,16 @@ PR #1252 (`fix/forward-ingest-waf-pipefail`):
 - cohort read lowered from 200 to 50 rows to stay under the WAF response-size threshold.
 - no routing, strategy, or verdict change.
 
-## Verification required
+## Verification — failed, so the fix is incomplete
 
-1. CI checks on PR #1252.
-2. Merge.
-3. Dispatch `forward-observations-ingest` on `main`.
-4. Confirm the **ingest** step is green and `/tmp/forward_ingest.json` is valid JSON.
-5. Confirm the watchdog runs only after success and the ledger commit occurs.
+Run `46606799243` on merged `main` (`dac4d99`) failed at the **ingest** step, now visibly:
 
-Do not call this fixed on the watchdogs' red badge alone; the point is to make the hidden failure visible and to keep the request under the WAF limit.
+```
+ERROR: ingestion unavailable
+RuntimeError: forward read endpoint HTTP 412: denied by modsecurity
+```
+
+`pipefail` worked: the failure is no longer hidden behind the watchdog. But the 50-row request is still denied, so response size is not the only trigger. This PR fixed the masking, **not** the WAF rejection.
+
+Next: inspect `scripts/db_read_runner.php` and `tools/db_http_reader.py`, determine whether the `cohort` operation is blocked by modsecurity regardless of limit, and add a supported paging/alternate read path. Do not claim the ingest fixed until a dispatched run completes with the ingest step green.
+
