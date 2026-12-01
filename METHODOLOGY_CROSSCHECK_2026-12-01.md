@@ -133,3 +133,37 @@ forward evidence does not exist yet. Their secondary critiques split between sel
 distributions, and economic value — all three are worth fixing, but none of them turns a paper result
 into a forward-validated edge. The correct current verdict remains: **0 investable picks, 0 completed
 prospective tests, H-272 rejected, H-266 provisional.**
+
+## Second panel — `/consult_multi` + FreeLLMAPI (2026-12-01)
+
+A second review asked whether any agent has a **reproducible net-positive edge**, using the exact FX
+row and the other candidates.
+
+Provider status: `consult_multi --doctor` returned **1/14 alive** (deepinfra); groq 404, nvidia 410,
+cerebras 404, together 401, fireworks 404, github_models DNS failure, huggingface 402, gemini 429,
+cloudflare 429, nous 404, mistral 429, aimlapi 403, hypereal 402. A FreeLLMAPI call (`agnes-3.0-flash`)
+answered the same prompt.
+
+Both answers agreed on the verdict: **no claim is a reproducible net-positive edge.**
+
+- FX `cdl_hammer__signlearned`: the published row is net +4.28 bp **per observation** at a 3.0 bp
+  round-trip assumption (`gross_bp 4.55`, `net_bp 4.28`, `gross_bp_per_event 38.77`, `n_events 2,412`,
+  `event_rate 0.118`). Antigravity's own independent re-implementation produced **+0.61 bp per event,
+  t 0.16–0.78, event rate 4.4%** and a median excess of +1.85 bp. At the estate's measured FX cost of
+  7.533 bp, that replication cannot break even.
+- H-266: AUC 0.6155 is classification quality, not PnL; no forward test.
+- H-272: below persistence; rejected.
+- Kilo AUDJPY: DSR 0.815 < 0.95, feed dead, no forward.
+- Buffy: DSR 0.9469 < 0.95, PBO unmeasured, forward n=0.
+- ETF: beta, not alpha.
+
+One reviewer error, discarded: deepinfra claimed the restatement gap implied “−76.8 bp” by
+multiplying the gap into the net edge; that arithmetic is not meaningful. The FreeLLMAPI answer's
+conclusion was correct, though its “4.28 + 7.533 = 11.813 bp gross requirement” framing mixes a
+per-observation net with a per-trade cost; the replication gap settles it without that step.
+
+Replication sufficiency: **insufficient**. The FX rule lacks the exact detector thresholds, the
+sign-learning specification, the forward-return construction, and the data snapshot; that is why the
+author's own reimplementation diverges 60×. H-272/H-266 are reproducible enough to test (and both
+fail economically), but no agent has supplied a complete, independently runnable strategy spec.
+
