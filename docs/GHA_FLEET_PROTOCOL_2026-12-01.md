@@ -143,12 +143,35 @@ not P1.
 
 - Review every open PR: base branch, mergeability, check runs, diff scope, generated artifacts,
   secret changes, workflow permission changes, and whether it duplicates an already-landed fix.
+  Treat `mergeable=UNKNOWN` as **not computed**, not as clean. A PR that is `CONFLICTING` or has no
+  push for 72 hours gets a close/rebuild decision recorded.
 - Review every open issue: reproduce, classify, assign an owner, and link to the exact workflow or
   data source.
 - Security: Dependabot alerts, code scanning, secret scanning, push protection, branch protection,
-  rulesets, Actions permissions, SHA pinning, and secret names (never values).
+  rulesets, Actions permissions, SHA pinning, runner inventory, repository variables, and secret
+  names (never values).
 - Static quality: `actionlint`, `shellcheck`, `yaml.safe_load` on every changed workflow, duplicate
-  top-level keys, workflow file size (<500 KB), and unpinned actions.
+  top-level keys, workflow file size (<500 KB), unpinned actions, and `continue-on-error`/`|| true`
+  false-green paths.
+
+**Verified exposure in this fleet (2026-12-01):**
+
+- `findtorontoevents` has **secret scanning disabled**; Dependabot alerts are disabled on all three
+  repos; no repository has a `.github/dependabot.yml` or code-scanning analysis.
+- `findtorontoevents` has **22 workflows targeting self-hosted runners**; its `main` ruleset protects
+  deletion/non-fast-forward only, not required checks or review. Branch protection is disabled.
+- 891 `uses:` references were counted in `findtorontoevents`; **only one is pinned to a 40-hex SHA**.
+  Mutable third-party actions include FTP deploy, auto-commit-to-main, repository-dispatch and mail
+  actions with production credentials.
+- Repository variables include a public, non-secret `LAPTOP_SSH_PUBKEY`; key material in a variable
+  is exposed and must be moved to a secret or removed, then the inbound SSH path audited.
+- `yaml.safe_load` alone does not catch duplicate top-level keys; use `actionlint` plus an explicit
+  duplicate-key count. `actionlint` is not currently installed on this host.
+- 340 `continue-on-error` entries and 212 `|| true` occurrences exist across the workflow tree; these
+  are a false-green population, not automatically defects, but sample the deploy/writer ones.
+- BESTIEJOB PR #53 is open and `CONFLICTING`; it describes the same push-race class as the fix that
+  already landed. Reconcile it rather than merging blindly.
+
 
 ### P4 — history hygiene
 
