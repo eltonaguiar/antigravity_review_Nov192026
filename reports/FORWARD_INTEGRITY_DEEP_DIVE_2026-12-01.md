@@ -63,20 +63,24 @@ The scorer correctly refuses: only 4 post-cutoff bars exist, and the h=4 target 
 
 A separate `research/quick_forward_ledger.jsonl` contains only **2 seals / 2 resolves** and is not the same object. Do not quote it as the quick test's full state.
 
-At **07:32Z** the actual test scored all 10 records:
+At **07:32Z** the test scored all 10 records, but the result is **VOID**:
 
 ```
 n                 10
-model beats trail 7 / 10
-MAE model         0.3929
-MAE trailing      0.4155
-difference        -0.0226 (model lower)
+AE advantage sign follows lower forecast exactly
+corr(model - trail, AE advantage)  -1.0000
+rows straddling the realisation    0 / 10
+all 10 realised vols below both forecasts
 ```
 
-That is a real forward result for the magnitude target, but n=10 is far too small to validate. Keep it as an **OVERLAY CANDIDATE**, not a win; replicate to n>=100 before any promotion.
+With both forecasts on the same side of the realisation, `AE_trail - AE_model` is an algebraic restatement of which forecast is lower. There are zero straddling rows, so the run contains no forecast skill information. The 7/10 count is not evidence; it is arithmetic.
+
+The run also scored an **unfinished bar**. The 07:00Z hourly bar does not close until 08:00Z; four fetches of its close moved `60480.39 → 60468.70 → 60477.67 → 60451.72`, and realised vols moved between runs (ADA 0.102 → 0.162, LINK 0.119 → 0.161). A deterministic scorer run twice gave different realised values, which proves an input was still live. Earliest honest re-score: **08:05Z** (cutoff + h + 2), with a log-vol/QLIKE rule, a printed straddle count, and a determinism check.
+
+**Status: VOID — not an overlay candidate, not a win, not a loss.** The frozen ledger is still a valid prediction record; the scorer is what is broken. Do not promote or replicate this result until the scorer is fixed and re-run.
 
 
-Status: **SCORED n=10 — OVERLAY CANDIDATE, not validated**. A scorer that re-scores the same records every hour without marking them resolved is a setup defect to fix before calling this a durable clock.
+Status: **VOID n=10 — scorer defect, no evidence either way**. A scorer that re-scores the same records every hour without marking them resolved, or reads a still-forming bar, is not a durable clock.
 
 ### New-strategy forward tracker — dead for 11 days
 
