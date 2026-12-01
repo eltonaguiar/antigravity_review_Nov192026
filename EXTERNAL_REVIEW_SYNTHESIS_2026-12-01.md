@@ -37,3 +37,16 @@ Paper only. Zero capital. No trade recommendation.
 ## What would change the verdict
 
 A forward, pre-registered test with a paired baseline leg, measured fills, and enough independent observations to clear a conjunctive gate. Nothing in the current pack meets that bar.
+
+## Weak-source audit — AskAnyModel / Llama 3.3 70B (rejected)
+
+Kept for the record, not used for any finding.
+
+- **Mislabels the commodity number as stocks.** It assigns HAR-3 R² 0.424 to stocks; 0.424 is commodities. Stocks: HGB best cluster R² 0.286, ETF HAR-3 0.218, penny direction AUC 0.53–0.54.
+- **Calls trailing 20-bar the crypto pick.** Trailing is the baseline, not the best model; HAR-3 best crypto cluster is R² 0.471, and trailing still wins after turnover.
+- **Kilo audit omits the standard error.** +8.34 bp at t 0.32 implies SE ≈ 26 bp and a CI that includes large negatives; saying "not significant" without that number is incomplete. It also gives generic gates instead of a paired baseline, measured fills, and N ≥ 500.
+- **Its forward-test design is incoherent.** "Long/short based on HAR-3 volatility forecast" has no direction; a volatility forecast cannot choose long or short. A buy-and-hold baseline is not matched for horizon or risk, costs are absent, and "outperforms" has no threshold.
+- **It claims no arithmetic error.** The FX median excess is +1.85 bp against a 7.533 bp round trip; the Kilo CI contains zero and large negatives. Both contradict that claim.
+
+Verdict: echo/weak model; its per-class table is not reproducible from the brief.
+
