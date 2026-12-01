@@ -63,7 +63,20 @@ The scorer correctly refuses: only 4 post-cutoff bars exist, and the h=4 target 
 
 A separate `research/quick_forward_ledger.jsonl` contains only **2 seals / 2 resolves** and is not the same object. Do not quote it as the quick test's full state.
 
-Status: **PENDING — zero forward scores**. A scorer that re-scores the same records every hour without marking them resolved is a setup defect to fix before calling this a durable clock.
+At **07:32Z** the actual test scored all 10 records:
+
+```
+n                 10
+model beats trail 7 / 10
+MAE model         0.3929
+MAE trailing      0.4155
+difference        -0.0226 (model lower)
+```
+
+That is a real forward result for the magnitude target, but n=10 is far too small to validate. Keep it as an **OVERLAY CANDIDATE**, not a win; replicate to n>=100 before any promotion.
+
+
+Status: **SCORED n=10 — OVERLAY CANDIDATE, not validated**. A scorer that re-scores the same records every hour without marking them resolved is a setup defect to fix before calling this a durable clock.
 
 ### New-strategy forward tracker — dead for 11 days
 
