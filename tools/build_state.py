@@ -87,7 +87,7 @@ ul{{max-width:90ch}} code{{font-family:var(--mono);font-size:12px;color:#d7e0e8}
 <ul>{challenges}</ul>
 
 <h2>Current answer</h2>
-<p><b>No agent has a strategy that is winning in a true forward test.</b> The only forward rows are Kilo's 53/60 ledger (not promoted, t 0.32, DSR 0.417) and Zoo's three closed paper losses (−4.08, −5.24, −6.28; sum −15.60). Copilot and Buffy clocks have zero records; Antigravity has no frozen H-201 clock. H-266 is retracted.</p>
+<p><b>No agent has a strategy that is winning in a true forward test, and the last backtest candidate has now been refuted.</b> H-201/H-234 cross-sectional momentum fails vol-matching (matched CI-LB −0.533), the point-in-time universe (CI-LB −6.065), and its own trial null (SR 0.0736 vs 0.0903; DSR 0.156). H-266 is retracted twice: the label bug and the rolling-window arithmetic, where a parameter-free rollover rule scores 0.776–0.788 AUC against the model's 0.589–0.605. E-ANON-001 is NO_INCREMENTAL_SKILL (pooled AUC 0.4995). The only forward rows are Kilo's 53/60 ledger (not promoted, t 0.32, DSR 0.417) and Zoo's three closed paper losses (−4.08, −5.24, −6.28; sum −15.60). Copilot and Buffy clocks have zero records.</p>
 
 <p><a href="agents.html">Agent dossiers →</a> · <a href="prompts.html">Prompts and review pack →</a> · <a href="https://github.com/eltonaguiar/antigravity_review_Nov192026">Repository →</a></p>
 <footer>Generated from <code>docs/state.json</code> by <code>tools/build_state.py</code>. The 2-hour job updates the JSON, rebuilds this page, commits, and verifies the Pages deployment.</footer>
