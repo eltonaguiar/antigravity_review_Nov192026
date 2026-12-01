@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-01T17:48:00Z",
+  "generated_at": "2026-12-01T19:57:00Z",
   "summary": {
     "agents": 5,
     "backtest_candidates": 0,
@@ -21,7 +21,7 @@
       "class": "Crypto",
       "best": "HAR-3 volatility; 1h flow+OHLCV logistic",
       "backtest": "HAR-3 cluster R2 .471; flow AUC .5806, net +2.0 bp @4 bp / -2.0 bp @8 bp",
-      "forward": "Kilo 53/60 resolved, +8.34 bp, t 0.32, DSR 0.417 — not promoted; FUP-33 VWAP 4h KILL (n=6184, -16.52 bp, PF .853); Zoo paper 3 stop-loss rows -15.60, VWAP halted 11.52% vs 10%; audit3_ledger 362 cells, 0 pass alpha_gate, forward_gate 66 hypotheses/0 eligible; FUP-41 manifest digest stale, reconciliation running; no new scans",
+      "forward": "Kilo 53/60 resolved, +8.34 bp, t 0.32, DSR 0.417 — not promoted; FUP-33 VWAP 4h KILL (n=6184, -16.52 bp, PF .853); Zoo paper 3 stop-loss rows -15.60, VWAP halted 11.52% vs 10%; audit3_ledger 362 cells, 0 pass alpha_gate, forward_gate 66 hypotheses/0 eligible; FUP-41 manifest digest stale, reconciliation running; no new scans; forward-ledger baseline audit: 59 resolved lm_forward_predictions rows hit .5593 = always-SHORT .5593 (+0.0000), 8 deviations 4/8 coin flip (Kilo reports 61 resolved — count unreconciled); audit3_forward_observations slippage_bps is a hardcoded 16.000 on all 430 rows, an assumption not a measurement; FUP-38 ingest run 46644154277 SUCCESS admissible=1 added=0 duplicate=1",
       "live_pick": "None",
       "performance": "-",
       "verdict": "NO EDGE"
@@ -38,7 +38,7 @@
     {
       "class": "Bonds",
       "best": "HYG 5d large-move probability; H-279 duration timing rejected",
-      "backtest": "HYG AUC .772; H-279 duration switch Sharpe -0.503 vs SHY 0.965; vol overlay D-C +0.3451 (4/4) but D≈buy&hold (exposure .87-1.00) — 'do not short bonds', not alpha",
+      "backtest": "HYG AUC .772; H-279 duration switch Sharpe -0.503 vs SHY 0.965; vol overlay D-C +0.3451 (4/4) is A-C (+0.304) in disguise — 12% target cannot de-risk 5.5-6.0% vol bonds, cap binds 97%/94%/86% of days on IEF/LQD/HYG, D-A median +0.0415, 2022 flips -3.13 on 0/4; 'do not short bonds', not alpha",
       "forward": "None",
       "live_pick": "None",
       "performance": "-",
@@ -47,7 +47,7 @@
     {
       "class": "ETFs",
       "best": "Broad-market index buy & hold (vehicle); H-277 low-vol rejected; vol overlay = de-risking, not alpha",
-      "backtest": "ETF drag -0.14%/yr at $25k; DSR .319 @ N=90; PBO .443; H-277 excess -0.22%/mo p=.55; vol overlay 20 ETFs C-B +0.0791 (5/5 configs; effect/spread 3.12x at 2 bp, 2.98x at 8 bp), exposure ~0.80",
+      "backtest": "ETF drag -0.14%/yr at $25k; DSR .319 @ N=90; PBO .443; H-277 excess -0.22%/mo p=.55; vol overlay 20 ETFs C-B +0.0791 (5/5 configs; effect/spread 3.12x at 2 bp, 2.98x at 8 bp); constant-0.80 exposure control scores exactly 0.000000, so the effect is timing, but it is still risk reduction at ~0.80 exposure, not alpha",
       "forward": "Copilot ETF clock n=0; H-272 NO_INCREMENTAL_SKILL; Buffy R4b 0 records; overlay has no sealed forward clock",
       "live_pick": "None — vehicle/beta only, not alpha",
       "performance": "-",
@@ -55,12 +55,12 @@
     },
     {
       "class": "Futures",
-      "best": "None",
-      "backtest": "Blocked by data; H-280 10y futures seasonality rejected (2/4 beat, GC p=.147); vol overlay C-B +0.1518 (4/4 contracts, n=4) — ES/NQ replication open, not alpha vs buy-hold",
-      "forward": "None",
+      "best": "None — TSMOM loses to buy & hold; the 4-contract overlay was equity-index replication",
+      "backtest": "NOT blocked by data: CL_F 6,594 rows (2000-08-23..2026-11-29), GC_F 6,588, ES_F/NQ_F 3,746 (2012-01-03..2026-11-22) in data/cache/longpanel + data/research_cache. TSMOM on 4 futures loses to buy & hold: long-only median Sharpe +0.588 vs +0.620, beats on 1/4, positive years 47/80 (peer roll-adjusted -0.29 vs +0.85 and 3/9 unreconciled on window/adjustment; direction replicates, magnitude does not). Vol overlay +0.1518 (n=4) collapses to +0.0373 at n=15 (spread .0059, ratio 6.34x, 5/5) — do not quote .1518; ES_F/NQ_F are SPY/QQQ (+0.136 vs +0.143 ETF twins, gap -0.014); ex-equity-index +0.0238 (9/11, p≈.065, not significant); commodity futures +0.0383 (3.41x, n=7), FX futures +0.0328, rates +0.0118. H-280 10y seasonality rejected (2/4, GC p=.147).",
+      "forward": "None — no sealed futures forward clock; TSMOM result is backtest only",
       "live_pick": "None",
       "performance": "-",
-      "verdict": "BLOCKED"
+      "verdict": "NO EDGE"
     },
     {
       "class": "Commodities",
@@ -140,6 +140,9 @@
     "Track daily and report return vs benchmark; no capital is authorized.",
     "If no pick passes, say so and name the one test that would change the answer.",
     "Retracted/refuted results (H-201/H-234, H-266) must not be cited as candidates — return NONE instead.",
-    "A backtest cell is not a live edge: the estate audit3 ledger shows 362 cells with 0 passing the alpha gate and 66 forward hypotheses with 0 eligible (Kilo FUP-44)."
+    "A backtest cell is not a live edge: the estate audit3 ledger shows 362 cells with 0 passing the alpha gate and 66 forward hypotheses with 0 eligible (Kilo FUP-44).",
+    "A forward hit rate is not skill until it beats the best constant leg on the identical rows: 59 resolved rows score .5593 vs always-SHORT .5593 (+0.0000).",
+    "A hardcoded cost is not a measurement: audit3_forward_observations carries slippage_bps=16.000 on all 430 rows across both sides and every symbol.",
+    "The +0.1518 futures overlay is withdrawn: n=15 gives +0.0373 and ex-equity-index +0.0238 (p≈.065); ES_F/NQ_F duplicate SPY/QQQ."
   ]
 }
