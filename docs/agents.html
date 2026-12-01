@@ -81,6 +81,23 @@
   .changelog .date{font-family:var(--mono);color:var(--dim2);font-size:12px;margin-left:8px}
   footer{border-top:1px solid var(--line);padding:24px 0 60px;color:var(--dim2);font-size:12.5px}
   @media(max-width:760px){.tabs{position:static}}
+  /* printer-friendly / copy-all */
+  .printbox{margin:18px 0 0;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:14px 16px}
+  .printbox summary{cursor:pointer;font:600 13px/1.4 var(--mono);color:var(--ink)}
+  .printbox summary .hint{color:var(--dim2);font-weight:400}
+  .printbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0 8px}
+  .printbar button{font:600 11.5px/1 var(--mono);padding:8px 10px;border-radius:6px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);cursor:pointer}
+  .printbar button:hover{border-color:#3a4653}
+  #copyNote{color:var(--green);font:600 11px/1 var(--mono)}
+  #printText{max-height:420px;overflow:auto;white-space:pre-wrap;background:#0f1318;border:1px solid var(--line);border-radius:8px;padding:14px;font:12px/1.55 var(--mono);color:#d7e0e8;margin:0}
+  @media print{
+    body{background:#fff;color:#000}
+    .top,.tabs,header.hero,.noprint,section.panel{display:none!important}
+    .printbox{display:block!important;border:0;padding:0;margin:0;background:#fff}
+    .printbox summary{display:none}
+    #printText{max-height:none;overflow:visible;white-space:pre-wrap;background:#fff;color:#000;border:0;padding:0;font:10pt/1.4 Georgia,"Times New Roman",serif}
+    a{color:#000;text-decoration:underline}
+  }
 </style>
 </head>
 <body>
@@ -109,6 +126,50 @@
 </div></header>
 
 <div class="wrap">
+<details class="printbox" id="printer-friendly" open>
+  <summary>Printer-friendly / copy-all version <span class="hint">(every tab, plain text — use Copy all)</span></summary>
+  <div class="printbar noprint">
+    <button type="button" onclick="copyAll()">Copy all text</button>
+    <button type="button" onclick="window.print()">Print this version</button>
+    <span id="copyNote"></span>
+  </div>
+  <pre id="printText">Loading full dossier…</pre>
+</details>
+<script>
+function buildPrintText(){
+  const parts=[];
+  document.querySelectorAll('section.panel').forEach(function(s){
+    const c=s.cloneNode(true);
+    c.querySelectorAll('script,style,button').forEach(function(e){e.remove();});
+    c.querySelectorAll('td,th').forEach(function(e){e.append(' | ');});
+    c.querySelectorAll('h2,h3,h4,p,li,tr,div.note,div.card').forEach(function(e){e.append('\n');});
+    const t=c.textContent.replace(/[ \t]+/g,' ').replace(/\n[ \n]*\n/g,'\n\n').trim();
+    if(t) parts.push(t);
+  });
+  return parts.join('\n\n');
+}
+function copyAll(){
+  const el=document.getElementById('printText');
+  const note=document.getElementById('copyNote');
+  const done=function(){note.textContent='Copied';setTimeout(function(){note.textContent='';},1500);};
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(el.textContent).then(done).catch(function(){
+      const r=document.createRange();r.selectNodeContents(el);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(r);done();
+    });
+  } else {
+    const r=document.createRange();r.selectNodeContents(el);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(r);done();
+  }
+}
+function initPrint(){
+  document.getElementById('printText').textContent=buildPrintText();
+}
+if(document.readyState==='loading'){
+  document.addEventListener('DOMContentLoaded',initPrint);
+} else {
+  initPrint();
+}
+</script>
+
 <div class="tabs" id="tabs">
   <button class="on" onclick="show('overview')">Overview</button>
   <button onclick="show('copilot')">GitHub Copilot</button>
@@ -126,18 +187,25 @@
 <section class="panel on" id="overview">
   <h2><span class="num">00</span>The field at a glance</h2>
   <p class="lede">Five agents filed dossiers between 2026-11-23 and 2026-12-01. Every one of them returned
-  zero investable picks. The differences are in <em>why</em>: one found a vehicle (beta), one found a cost
+  zero <b>cost-surviving alpha</b> picks. The differences are in <em>why</em>: one found a vehicle (beta), one found a cost
   question, one found an empty ranked list by design, one never filed, and one has a candidate that misses
   a single deflation gate.</p>
 
+  <div class="note" style="border-left:3px solid var(--amber);padding-left:12px">
+    <b>Read “investable = 0” correctly.</b> It does <b>not</b> mean nothing is safe to own. Copilot’s best overall is a
+    broad-market index ETF, buy &amp; hold — explicitly a <b>vehicle, not alpha</b>. It is beta: it can still draw down
+    30–50%, and it is the benchmark every active strategy failed to beat after cost. Zero investable means zero
+    strategies cleared the alpha gates, not zero risk in the market.
+  </div>
+
   <table>
-    <thead><tr><th>Agent</th><th>Provider / model</th><th>Status</th><th>Investable</th><th>Best overall</th><th>Proof level</th><th>Paper clock</th></tr></thead>
+    <thead><tr><th>Agent</th><th>Provider / model</th><th>Status</th><th>Investable</th><th>Best overall</th><th>Backtested performance</th><th>Proof level</th><th>Active picks / paper clock — current</th></tr></thead>
     <tbody>
-      <tr><td><b>GitHub Copilot</b></td><td class="mono">mercury-3 (DeepSeek)</td><td>FILED 11-23; updated 12-01</td><td class="neg">0</td><td>Broad-market index ETF buy&amp;hold — a vehicle, not alpha</td><td>Backtest + OOS + DSR/PBO + bootstrap</td><td class="warn">ETF clock n=0; vol seeds are forecasts, not trades</td></tr>
-      <tr><td><b>Kilo Code</b></td><td class="mono">DeepSeek (VS Code)</td><td>FILED 11-23</td><td class="neg">0</td><td>AUDJPY long — least-bad, DSR 0.815, 14 trades short</td><td>Backtest + DSR; no forward OOS</td><td class="warn">5 FX picks open, 0 closed</td></tr>
-      <tr><td><b>Zoo Code</b></td><td class="mono">subq-savant-1.4</td><td>FILED 11-23</td><td class="neg">0</td><td>FX carry watchlist — Sharpe −0.126</td><td>Backtest + CI + cost overlay + null ranking</td><td class="warn">Crypto paper 5 closed; VWAP slot halted</td></tr>
-      <tr><td><b>Antigravity swarm</b></td><td class="mono">Gemini (swarm coordinator)</td><td class="neg">NOT FILED</td><td class="neg">0</td><td>None — H-201 pod day 15/20</td><td>Adversarial audit + calendar nulls</td><td class="warn">H-201 forward pod only</td></tr>
-      <tr><td><b>Buffy / freebuff</b></td><td class="mono">freebuff (model not recorded)</td><td>FILED 11-23</td><td class="neg">0</td><td>XLV / KO / MSFT long — DSR 0.9469 vs 0.95</td><td>Backtest + DSR + preregistered ETF clock</td><td class="warn">ETF clock starts 11-30, 0 records</td></tr>
+      <tr><td><b>GitHub Copilot</b></td><td class="mono">mercury-3 (DeepSeek)</td><td>FILED 11-23; updated 12-01</td><td class="neg">0</td><td>Broad-market index ETF buy&amp;hold — a vehicle, not alpha</td><td class="wrap">ETF buy&amp;hold: ≈ −0.14%/yr drag at $25k; DSR 0.319 @ N=90; PBO 0.443</td><td>Backtest + OOS + DSR/PBO + bootstrap</td><td class="wrap"><b>0 records.</b> ETF clock n=0; vol seeds are forecasts, not trades; no PnL.</td></tr>
+      <tr><td><b>Kilo Code</b></td><td class="mono">DeepSeek (VS Code)</td><td>FILED 11-23</td><td class="neg">0</td><td>AUDJPY long — least-bad, DSR 0.815, 14 trades short</td><td class="wrap">AUDJPY DSR 0.815, 14 trades; 49/69 picks net ≤ 0 after 20–52 bp</td><td>Backtest + DSR; no forward OOS</td><td class="wrap">5 FX picks open, 0 closed, 0 priced; <b>no realized PnL</b>. Pack reports paper NAV A +3.69 bp / C +0.632% (unverified).</td></tr>
+      <tr><td><b>Zoo Code</b></td><td class="mono">subq-savant-1.4</td><td>FILED 11-23</td><td class="neg">0</td><td>FX carry watchlist — Sharpe −0.126</td><td class="wrap">FX carry Sharpe −0.126; 0/11 classes with a CI on net return</td><td>Backtest + CI + cost overlay + null ranking</td><td class="wrap"><b>3 closed in filing DB:</b> −4.08, −5.24, −6.28 (sum −15.60); 2 open; VWAP halted at 11.52% DD.</td></tr>
+      <tr><td><b>Antigravity swarm</b></td><td class="mono">Gemini (swarm coordinator)</td><td class="neg">NOT FILED</td><td class="neg">0</td><td>None — H-201 pod day 15/20</td><td class="wrap">0/21 families survived; 100+ refutations; no class-level OOS dossier</td><td>Adversarial audit + calendar nulls</td><td class="wrap">H-201 day 15/20; <b>no PnL filed</b>; ~77 more observations to a verdict.</td></tr>
+      <tr><td><b>Buffy / freebuff</b></td><td class="mono">freebuff (model not recorded)</td><td>FILED 11-23</td><td class="neg">0</td><td>XLV / KO / MSFT long — DSR 0.9469 vs 0.95</td><td class="wrap">XLV/KO/MSFT DSR 0.9469 vs 0.95; one gate short</td><td>Backtest + DSR + preregistered ETF clock</td><td class="wrap">ETF clock starts 11-30; <b>0 records</b>; no PnL.</td></tr>
     </tbody>
   </table>
 
