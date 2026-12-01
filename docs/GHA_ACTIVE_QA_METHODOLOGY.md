@@ -121,6 +121,18 @@ row count, fallback used (yes/no), final action (used / skipped / failed)
 
 If the fallback is “skip silently”, that is not a pass — it must emit a warning with the tuple above. If the job ends green with zero rows and no warning, the job is **false green**, regardless of its badge.
 
+### 5.5 Resolvable is not tradable
+
+A symbol can resolve and still be unusable. Add a tradability precondition, not just a lookup check:
+
+- **Canonicalise once at the boundary.** `BTC_USDT` / `ETH_USDT` are real instruments in a form Binance does not serve; stripping `_`, `/`, `-` rescued 19 of 250 symbols in the 2026-12-01 audit. The normaliser must raise on an unresolvable symbol, never return an empty frame.
+- **Require volume and non-degenerate change.** `MATICUSDT` still returned a price with 1 trade and $86 of 24h volume while `POLUSDT` traded 31,004 times at a different price. 77 picks referenced an untradeable pair. Minimum trades and quote volume over N days are mandatory.
+- **Exclude stablecoins by asset class.** `RLUSDUSDT`, `RWUSDUSDT`, `BFUSDUSDT`, `EURUSDT` are pinned near 1.00; vol-target, Bollinger-width, momentum and ATR signals are degenerate while costs are still charged. 391 picks were in this bucket.
+- **Report the classification:** liquid / not-on-venue / dead feed / thin / stablecoin. In the same audit, **56 of 250 (22.4%)** were not a tradeable market.
+
+A lookup that returns a price is not proof of a tradable market. Resolvability, liquidity and non-degeneracy are three separate gates.
+
+
 ## 6. Findings schema
 
 One row per finding:
