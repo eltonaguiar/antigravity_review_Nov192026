@@ -36,6 +36,8 @@ CLASSES = {
     "Commodities": (["GLD", "SLV", "CPER", "DBA", "USO", "UNG", "CORN", "WEAT"], "DBC", 30),
     "Mutual Funds": (["VFIAX", "VTSAX", "AGTHX", "DODGX", "PRGFX", "VBMFX", "VEMAX"], "SPY", 20),
 }
+CLASS_CODE = {"Stocks": "STK", "Crypto": "CRY", "FX": "FX", "Bonds": "BND",
+              "ETFs": "ETF", "Futures": "FUT", "Commodities": "CMD", "Mutual Funds": "MF"}
 # id suffix -> family, params; mirrors docs/TODO_QUEUE_20X8_2026-12-01.json
 VARIANTS = [
     ("tsmom", 21, 5, "long-only"), ("tsmom", 63, 5, "long-only"),
@@ -278,10 +280,11 @@ def main():
         ret = px.pct_change(fill_method=None)
         class_rows = []
         class_mats = {}
+        code = CLASS_CODE[cls]
         for i, (fam, look, hold, side) in enumerate(VARIANTS, 1):
             w = positions(px, fam, look, hold, side)
             if w is None:
-                item = {"id": f"{cls[:3].upper()}-{i:02d}", "asset_class": cls,
+                item = {"id": f"{code}-{i:02d}", "asset_class": cls,
                         "family": fam, "variant": f"{fam} {look}/{hold} {side}",
                         "status": "NOT_RUN", "reason": "no honest carry data proxy in cached bars",
                         "gate_flags": {}, "oos_mean_bps": None}
@@ -295,11 +298,11 @@ def main():
             # identify cells with enough non-zero exposure
             if float(w.abs().sum().sum()) == 0:
                 continue
-            class_mats[f"{cls[:3].upper()}-{i:02d}"] = net
+            class_mats[f"{code}-{i:02d}"] = net
         pbo = pbo_class(pd.concat(class_mats.values(), axis=1)) if class_mats else None
         for i, (fam, look, hold, side) in enumerate(VARIANTS, 1):
             w = positions(px, fam, look, hold, side)
-            tid = f"{cls[:3].upper()}-{i:02d}"
+            tid = f"{code}-{i:02d}"
             if w is None:
                 continue
             w = w.reindex(px.index).fillna(0.0)
