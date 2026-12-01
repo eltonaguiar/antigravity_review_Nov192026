@@ -30,6 +30,23 @@ The ledger has **153 sealed** lines and **60 resolved** lines; the scoreboard de
 
 Status: **NOT PROMOTED / NO EDGE**.
 
+### LM forward ledger — zero skill over always-short
+
+`ejaguiar1_stocks.lm_forward_predictions` has 149 rows, 57 resolved (2 flat):
+
+```
+predicted SHORT 49: 29 DOWN, 20 UP
+predicted LONG   8:  4 UP,   4 DOWN
+model correct         33 / 57
+always-short correct  33 / 57
+difference            +0.0000
+```
+
+On the 8 rows where the model deviated from always-short it called LONG and was right 4 times — a coin flip. The forward hit rate is the sample's DOWN rate, not skill. This is the same baseline objection applied to the ETF clocks, now applied to this ledger.
+
+`audit3_forward_observations` has 430 rows and `slippage_bps` is **exactly 16.000000 on every row** (min = max = avg). That is an assumption, not a measured cost.
+
+
 ### Quick crypto volatility test — sealed, not scored
 
 Actual ledger: `ml_predict/forward_test/QUICK_FORWARD_CRYPTO.jsonl`
@@ -90,11 +107,16 @@ Production MySQL via `mysql.50webs.com` through gx10:
 ejaguiar1_backtests   16 tables   285 runs   32,676,918 trades
 ejaguiar1_stocks     463 tables   285 runs   32,441,049 trades
 bt_backtest_runs     max imported_at 2026-03-06 23:58:10 — ~270 days stale
-bt_backtest_trades   diff 235,869 (0.72%)
+bt_backtest_trades   latest id 32,724,171, imported_at 2026-05-13 00:03:45 — ~202 days frozen
+trade-row divergence 235,869 (0.72%)
 trading_picks        156,179; OPEN 102,368 / TIME_EXIT 33,650 / TP_HIT 7,417 /
                      LOST 6,081 / SL_HIT 4,077 / EXPIRED 2,533 / ACTIVE 53
-status vocabulary    no WON
+trading_picks        no WON status
+trading_picks_v2     114,480; LOST 34,835 / WON 34,064 / CLOSED 22,201 /
+                     ABANDONED 11,959 / EXPIRED 11,262 / OPEN 159
 ```
+
+`trading_picks` and `trading_picks_v2` use different status vocabularies. The absence of `WON` applies to `trading_picks`, not `v2`.
 
 Forward data is not separable from backtest data in the production tables. `ft_*` local tables are empty; `bt_backtest_trades` exists in both databases with different counts. A forward test that cannot be distinguished from a backtest table is not auditable.
 
