@@ -21,7 +21,30 @@ except ImportError:
     sys.exit("pip install pymysql")
 
 TAG = "CONSENSUS_SNAPSHOT_2026-11-01"
-CLEAN = "pnl_pct IS NOT NULL AND ABS(pnl_pct) <= 50 AND pnl_pct <> 0"
+# A resolution test must test resolution, not merely the presence of a number.
+# - status IN ('WON','LOST'): realised trades only. ABANDONED and CLOSED are not outcomes
+#   (they hold 22,866 of the 22,987 pnl=0 rows). EXPIRED is mostly unresolved - 92.1% of its
+#   rows carry a NULL pnl - so it is excluded from the realised set rather than merged into it.
+# - clean_status='CLEAN': 35% of the table is flagged DUPLICATE / BANNED_SOURCE /
+#   STALE_RESOLVED / SPLIT_AFFECTED / BACKFILL_CORRUPT. Omitting this filter is what inflated
+#   the WON mean from +5.38% to +46.31%.
+# - ABS(pnl_pct)<=50: 359 WON rows average +3,904.99% each and carry 88.9% of total P&L.
+#   Only 126 of them are flagged, so the bound is required IN ADDITION to clean_status.
+# - pnl_pct <> 0: a zero is not a result.
+CLEAN = ("status IN ('WON','LOST') AND clean_status='CLEAN' "
+         "AND pnl_pct IS NOT NULL AND ABS(pnl_pct) <= 50 AND pnl_pct <> 0")
+# Degeneracy guard. A stratum whose win rate is 0% or 100%, or whose dispersion is under 1
+# percentage point, is a resolver writing one outcome to every row - not a trading record.
+# Observed examples: crypto_liquidity_wick_reversal_v1 win 100.0 sd 0.742; atr_percentile_gate
+# win 0.0; forex_rsi2_mean_reversion win 89.9 sd 0.558; myfxbook_retail_contrarian win 99.9.
+# The 80% ceiling is the most optimistic win rate any consulted methodology was willing to claim
+# for a genuine directional signal.
+GUARD = ("SUM(pnl_pct>0)/COUNT(*)*100 > 0 AND SUM(pnl_pct>0)/COUNT(*)*100 < 80 "
+         "AND STDDEV_SAMP(pnl_pct) >= 1.0")
+# regime_* rows are post-hoc market-regime labels applied to trades that already happened, so
+# they cannot be selected at entry. They were the two largest per-class contributors and they
+# appear in 4-5 classes each.
+NOT_REGIME = "strategy NOT LIKE 'regime\\_%'"
 NOW = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -77,10 +100,23 @@ def collect(cur):
                      int(zero), float(mean_all), int(abs50), int(cn), float(cmean),
                      float(pmed), float(p10), float(p90)))
 
+    # Every figure on this page depends on how much history produced it. Publish the span next
+    # to the numbers so a reader can apply the standard 5-year minimum themselves instead of
+    # trusting a verdict label. As of 2026-11-29 this table spans 0.73 years.
+    hist = q(cur, f"""SELECT MIN(recorded_at), MAX(recorded_at),
+            ROUND(DATEDIFF(MAX(recorded_at),MIN(recorded_at))/365.25,2), COUNT(*)
+            FROM trading_picks_v2 WHERE {CLEAN}""")[0]
+    d["history"] = dict(first_row=str(hist[0]), last_row=str(hist[1]),
+                        years_span=float(hist[2] or 0), rows=int(hist[3]),
+                        meets_5y_minimum=bool((hist[2] or 0) >= 5.0),
+                        caveat="Under 5 years of history: below the minimum any of the "
+                               "consulted methodologies accepts. Treat verdicts as provisional.")
+
     per = {}
     for cls, src, n, mean, win in q(cur, f"""SELECT asset_class, source_system, COUNT(*),
             ROUND(AVG(pnl_pct),3), ROUND(SUM(pnl_pct>0)/COUNT(*)*100,1) FROM trading_picks_v2
-            WHERE {CLEAN} GROUP BY 1,2 HAVING COUNT(*)>=100 ORDER BY asset_class, AVG(pnl_pct) DESC"""):
+            WHERE {CLEAN} AND {NOT_REGIME} GROUP BY 1,2 HAVING COUNT(*)>=100 AND {GUARD}
+            ORDER BY asset_class, AVG(pnl_pct) DESC"""):
         per.setdefault(cls, []).append(dict(system=src, n=int(n), mean=float(mean), win=float(win)))
     syms = {}
     for cls, s, n, mean, win in q(cur, f"""SELECT asset_class, symbol, COUNT(*), ROUND(AVG(pnl_pct),3),
