@@ -217,9 +217,11 @@ both people and language models.</p>
       <th data-k="detail" title="Strong Buy / Buy / Hold / Sell / Strong Sell — counts of covering analysts in each bucket." data-label="SB·B·H·S·SS">SB·B·H·S·SS<span class="q" title="Strong Buy · Buy · Hold · Sell · Strong Sell: the COUNT of analysts in each bucket. They add up to the Analysts column. Example 19/48/3/0/0 = 19 strong buy, 48 buy, 3 hold, 0 sell, 0 strong sell.">?</span><small>strong buy · buy · hold · sell · strong sell</small></th>
       <th data-k="mom_change_pp" data-label="MoM pp" title="Change in Buy-side % versus the prior month, in percentage points.">MoM pp</th>
       <th data-k="direction" data-label="Trend" title="IMPROVING at >= +2.0 pp, DETERIORATING at <= -2.0 pp, else STABLE. Not an upgrade or downgrade event.">Trend</th>
+      <th data-k="target" data-label="Target / upside" title="Analyst target mean and upside versus the reference price, from the analyst-endorsement feed docs/harvest.json (generated 2026-11-24T10:38Z), merged into this data file. Vendor reference values, NOT executable fills.">Target / upside</th>
+      <th data-k="last_action" data-label="Last action" title="Most recent dated firm-level upgrade or downgrade from docs/harvest.json. Its own feed date is older than the consensus snapshot above, so the two are shown separately rather than blended.">Last action</th>
     </tr>
   </thead>
-  <tbody id="rows"><tr><td colspan="10" class="na">loading…</td></tr></tbody>
+  <tbody id="rows"><tr><td colspan="12" class="na">loading…</td></tr></tbody>
 </table>
 </div>
 </div>
@@ -379,7 +381,9 @@ function render() {
             : s.direction === 'DETERIORATING' ? '<span class="trend down">▼ Deteriorating</span>'
             : '<span class="trend flat">▬ Stable</span>'}${s.churn_flag === 'CHURN_CONTAMINATED'
               ? '<span class="thin" title="Analyst count changed between months; the movement may reflect coverage churn.">churn</span>' : ''}</td>
-    </tr>`).join('') || `<tr><td colspan="10" class="na" style="white-space:normal">${emptyMessage()}</td></tr>`;
+      <td title="Target mean and upside from the analyst-endorsement feed (docs/harvest.json, generated 2026-11-24T10:38Z). Vendor reference values, not executable fills. — = no target in that feed.">${s.analyst_detail && s.analyst_detail.target_mean !== null && s.analyst_detail.target_mean !== undefined ? s.analyst_detail.target_mean.toFixed(2) + (s.analyst_detail.upside_pct === null || s.analyst_detail.upside_pct === undefined ? '' : ' · ' + (s.analyst_detail.upside_pct > 0 ? '+' : '') + s.analyst_detail.upside_pct.toFixed(2) + '%') : '—'}</td>
+      <td title="Most recent dated firm-level action from docs/harvest.json. Absent means that feed has no dated upgrade/downgrade for this symbol.">${s.analyst_detail && s.analyst_detail.latest_action_date ? s.analyst_detail.latest_action_date + ((s.analyst_detail.recent_actions && s.analyst_detail.recent_actions[0]) ? ' · ' + (s.analyst_detail.recent_actions[0].firm || '') + ' ' + (s.analyst_detail.recent_actions[0].from || '?') + '→' + (s.analyst_detail.recent_actions[0].to || '?') : '') : '—'}</td>
+    </tr>`).join('') || `<tr><td colspan="12" class="na" style="white-space:normal">${emptyMessage()}</td></tr>`;
 
   const hidden = STATE.data.signals.length - rows.length;
   el('count').textContent =
@@ -500,7 +504,7 @@ fetch('data/harvest_signals.json', { cache: 'no-store' })
   .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
   .then((d) => { STATE.data = d; boot(); })
   .catch((e) => {
-    el('rows').innerHTML = `<tr><td colspan="10" class="err">could not load data/harvest_signals.json — ${e.message}</td></tr>`;
+    el('rows').innerHTML = `<tr><td colspan="12" class="err">could not load data/harvest_signals.json — ${e.message}</td></tr>`;
     el('banner').hidden = false;
     el('banner').className = 'banner err';
     el('banner').textContent = 'Data feed unavailable. This page shows nothing rather than stale or invented figures.';
