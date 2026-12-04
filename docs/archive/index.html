@@ -75,12 +75,13 @@
 <table>
   <tr><th>Check</th><th>Result</th></tr>
   <tr><td>Pushes to <code>origin/main</code></td><td class="ok">Current — repo pushed 2026-12-04T16:46Z; this page's companion work landed as commits <code>adfb66e</code>, <code>410b842</code>.</td></tr>
-  <tr><td>Local clone completeness</td><td class="warn">The checkout on this machine is a <strong>partial/shallow clone</strong> (<code>.git/shallow</code> present, ~20&nbsp;GiB pack). It can read history on demand but is not a full copy of the repo.</td></tr>
-  <tr><td>Unpushed commits on the current branch</td><td class="bad"><strong>25 commits</strong> on <code>strategy-exploration-round2</code> are ahead of <code>origin/main</code> and exist only on this machine.</td></tr>
-  <tr><td>Local branches</td><td class="bad"><strong>974 local branches, 747 with no <code>origin/</code> counterpart.</strong> Most are scratch/agent branches, but any commit on them that was never pushed is not backed up.</td></tr>
+  <tr><td>Local clone completeness</td><td class="ok"><strong>Full history.</strong> <code>git fetch --unshallow</code> completed on 2026-12-04 — <code>.git/shallow</code> is gone, 378,587 commits reachable, ~25&nbsp;GiB on disk.</td></tr>
+  <tr><td>Buffy-authored commits not on any origin ref</td><td class="ok"><strong>0.</strong> 53 such commits were found and rescued to <code>rescue/buffy-&lt;date&gt;-&lt;sha&gt;</code> refs on <code>origin</code>; 53/53 refs verified present, 0 missing.</td></tr>
+  <tr><td>Other agents' commits not on any origin ref</td><td class="warn"><strong>1,593 commits, spread over 400 of the 974 local branches.</strong> These are other agents' and the owner's work-in-progress, so they were deliberately <em>not</em> published to a public repo. The full-history clone on this machine is currently their only copy.</td></tr>
   <tr><td>Working tree</td><td class="warn">303 modified/untracked paths, including large generated JSON ledgers that are deliberately git-ignored.</td></tr>
 </table>
-<p>So the honest status is: <strong><code>main</code> is backed up; agent scratch work is not, automatically.</strong> The cheap fix is to push each active branch under its own name (a backup of refs, not a merge into <code>main</code>), and to <code>git fetch --unshallow</code> on at least one machine so a full-history copy exists outside GitHub.</p>
+<p>So the honest status is: <strong><code>main</code> is backed up, this machine now holds full history, and every buffy-authored commit is on <code>origin</code>.</strong> What remains unpushed belongs to other agents. The ref-backup pattern that worked — and the one to reuse — is to push individual commits as <code>rescue/&lt;agent&gt;-&lt;date&gt;-&lt;sha&gt;</code> refs. Never push a branch tip for this purpose: a tip drags unrelated work along with it.</p>
+<p style="color:#8b949e;font-size:13px">Measurement note: an earlier version of this page quoted “747 branches with no <code>origin/</code> counterpart” and “25 unpushed commits”. Both were measured on a shallow clone and with a mislabelled <code>git rev-list --left-right</code> (which prints <em>only-in-main, only-in-branch</em> — what was reported as “ahead” was actually “behind”). The figures above are the corrected ones, measured after the unshallow.</p>
 
 <h2>3. Research state at this snapshot</h2>
 <p>From <code>reports/hypothesis_registry.json</code> on <code>main</code> and the Strategy Hub built from <code>docs/strategy_hub/submissions/</code>.</p>
