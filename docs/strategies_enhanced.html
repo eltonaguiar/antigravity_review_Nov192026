@@ -2118,5 +2118,65 @@ style.textContent = `
 `;
 document.head.appendChild(style);
 </script>
+
+<!-- Per-class pooled evidence panel (added 2026-12-05 by hermes) -->
+<div id="pooled-evidence-panel" style="margin:24px 20px; padding:16px; background:var(--card,#161b22); border:1px solid var(--border,#30363d); border-radius:8px;">
+  <h2 style="margin:0 0 4px; font-size:16px;">Per-class pooled evidence</h2>
+  <div style="font-size:12px; color:var(--muted,#8b949e); margin-bottom:10px;">Backtest closed-trade evidence per asset class (strategies_hub.json.class_performance). pooled_t color: green ≥2, amber 0–2, red &lt;0. Direction-null classes are flagged.</div>
+  <div id="pooled-evidence-body" style="font-size:13px; color:var(--muted,#8b949e);">Loading…</div>
+</div>
+<script>
+(function () {
+  function pooledColor(t) {
+    if (t === null || t === undefined) return 'var(--muted,#8b949e)';
+    if (t >= 2) return '#3fb950';
+    if (t >= 0) return '#d29922';
+    return '#f85149';
+  }
+  function renderPooled(perf) {
+    var el = document.getElementById('pooled-evidence-body');
+    if (!el) return;
+    if (!perf || typeof perf !== 'object') { el.textContent = 'No class_performance data in hub.'; return; }
+    var rows = Object.keys(perf).sort();
+    var html = '<table style="width:100%; border-collapse:collapse; font-size:12px;">' +
+      '<thead><tr style="text-align:left; color:var(--muted,#8b949e); border-bottom:1px solid var(--border,#30363d);">' +
+      '<th style="padding:4px 8px;">Class</th><th style="padding:4px 8px;">Strategies</th>' +
+      '<th style="padding:4px 8px;">closed_n</th><th style="padding:4px 8px;">mean_net%</th>' +
+      '<th style="padding:4px 8px;">pooled_t</th></tr></thead><tbody>';
+    rows.forEach(function (cls) {
+      var v = perf[cls] || {};
+      var t = v.pooled_t;
+      html += '<tr style="border-bottom:1px solid var(--border,#30363d);">' +
+        '<td style="padding:4px 8px; font-weight:600;">' + cls + '</td>' +
+        '<td style="padding:4px 8px;">' + (v.strategies !== undefined ? v.strategies : '') + '</td>' +
+        '<td style="padding:4px 8px;">' + (v.closed_n !== undefined ? v.closed_n : '') + '</td>' +
+        '<td style="padding:4px 8px;">' + (v.mean_net_pct !== undefined ? Number(v.mean_net_pct).toFixed(4) : '') + '</td>' +
+        '<td style="padding:4px 8px; font-weight:700; color:' + pooledColor(t) + ';">' + (t !== undefined && t !== null ? Number(t).toFixed(2) : '') + '</td>' +
+        '</tr>';
+    });
+    html += '</tbody></table>';
+    el.innerHTML = html;
+  }
+  function loadPooled() {
+    fetch('strategies_hub.json').then(function (r) { return r.json(); })
+      .then(function (d) {
+        renderPooled((d && d.class_performance) || {});
+        var el = document.getElementById('pooled-evidence-body');
+        // direction-null note from known verdicts
+        var warn = document.createElement('div');
+        warn.style.cssText = 'margin-top:8px; font-size:11px; color:#d29922;';
+        warn.textContent = 'Fleet consensus: direction is null across classes; volatility/magnitude is the predictable axis (see Peer ML tab).';
+        el.appendChild(warn);
+      })
+      .catch(function (e) {
+        var el = document.getElementById('pooled-evidence-body');
+        if (el) el.textContent = 'Failed to load strategies_hub.json: ' + e;
+      });
+  }
+  document.addEventListener('DOMContentLoaded', loadPooled);
+  if (document.readyState === 'complete' || document.readyState === 'interactive') loadPooled();
+})();
+</script>
+
 </body>
 </html>
