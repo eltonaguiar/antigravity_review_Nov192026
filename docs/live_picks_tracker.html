@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live Picks Tracker — 2026-12-05</title>
+<style>
+  :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#8b949e;
+          --accent:#58a6ff; --green:#3fb950; --amber:#d29922; --red:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif; background:var(--bg);
+         color:var(--fg); padding:20px; }
+  h1 { font-size:18px; }
+  .sub { color:var(--muted); font-size:12px; margin-bottom:16px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:14px 16px; margin-bottom:12px; }
+  table { width:100%; border-collapse:collapse; font-size:12px; }
+  th, td { padding:6px 8px; text-align:left; border-bottom:1px solid var(--border); }
+  th { color:var(--muted); font-weight:600; }
+  .pos { color:var(--green); font-weight:700; }
+  .neg { color:var(--red); font-weight:700; }
+  .flat { color:var(--muted); }
+  .src { color:var(--muted); font-size:11px; margin-top:10px; }
+</style>
+</head>
+<body>
+<h1>Live Picks Tracker</h1>
+<div class="sub">Open picks consolidated from the forward book + hub open_picks · marks = yfinance closes · paper only</div>
+<div class="card"><div id="info">Loading…</div></div>
+<div class="card">
+  <table id="tbl">
+    <thead><tr><th>Symbol</th><th>Side</th><th>Entry</th><th>Mark</th><th>PnL %</th><th>Strategy</th><th>Signal</th></tr></thead>
+    <tbody id="tbody"></tbody>
+  </table>
+</div>
+<div class="src">Source: docs/data/live_picks_tracker.json · refresh: fetch live_marks → update json</div>
+<script>
+  fetch('data/live_picks_tracker.json').then(function(r){return r.json()}).then(function(d){
+    document.getElementById('info').textContent = 'As of ' + d.as_of_utc + ' · ' + d.picks.length + ' open picks';
+    var html = '';
+    d.picks.forEach(function(p){
+      var pnl = parseFloat(p.pnl_pct);
+      var cls = isNaN(pnl) ? 'flat' : (pnl > 0 ? 'pos' : (pnl < 0 ? 'neg' : 'flat'));
+      html += '<tr><td>' + (p.symbol||'USD basket') + '</td><td>' + p.side + '</td><td>' +
+        (p.entry_px ?? '—') + '</td><td>' + (p.mark_px ?? '—') + '</td><td class="' + cls + '">' +
+        (isNaN(pnl) ? '—' : pnl.toFixed(2) + '%') + '</td><td>' + (p.strategy||'') + '</td><td>' +
+        (p.signal||'') + '</td></tr>';
+    });
+    document.getElementById('tbody').innerHTML = html;
+  }).catch(function(e){
+    document.getElementById('info').textContent = 'Failed to load tracker: ' + e;
+  });
+</script>
+</body>
+</html>
