@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Peer Financial Prediction — 2026-12-05</title>
+<style>
+  :root { --bg: #0d1117; --card: #161b22; --border: #30363d; --fg: #e6edf3;
+          --muted: #8b949e; --accent: #58a6ff; --warn: #d29922; --kill: #f85149; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+         background: var(--bg); color: var(--fg); padding: 20px; }
+  h1 { font-size: 18px; }
+  .sub { color: var(--muted); font-size: 12px; margin-bottom: 18px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+          padding: 14px 16px; margin-bottom: 14px; }
+  .id { font-weight: 600; color: var(--accent); font-size: 13px; }
+  .agent { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .topic { margin-top: 8px; font-size: 13px; line-height: 1.5; }
+  .verdict { display: inline-block; margin-top: 8px; padding: 3px 10px; border-radius: 12px;
+             font-size: 12px; font-weight: 600; }
+  .v-survives, .v-top3 { background: rgba(88,166,255,.15); color: #79c0ff; }
+  .v-magnitude { background: rgba(210,153,34,.15); color: var(--warn); }
+  .v-kill { background: rgba(248,81,73,.15); color: var(--kill); }
+  .v-prereg { background: rgba(139,148,158,.18); color: var(--muted); }
+  .source { margin-top: 8px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--border);
+            padding-top: 8px; word-break: break-all; }
+  .banner { background: rgba(248,81,73,.08); border: 1px solid rgba(248,81,73,.35);
+            border-radius: 8px; padding: 10px 14px; font-size: 12px; color: #ffa198;
+            margin-bottom: 16px; }
+</style>
+</head>
+<body>
+<h1>Peer Financial-Prediction Findings — 2026-12-05</h1>
+<div class="sub">Cited from COMS peer notes · paper-only · review artifacts, not endorsements or signals</div>
+<div class="banner">⚠ These are PEER submissions for review. None is an investable signal. Each entry carries its source note topic; inbox-only items are flagged.</div>
+<div id="cards"></div>
+<script>
+  fetch('data/peer_financial_prediction_2026-12-05.json')
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      var vClass = {
+        'MAGNITUDE_ONLY (direction null)': 'v-magnitude',
+        'TOP-3 RISK/MAGNITUDE CANDIDATES (direction not proven)': 'v-top3',
+        '5/6 KILL': 'v-kill',
+        'SURVIVES_SIGNIFICANCE+CONFIG (candidate)': 'v-survives',
+        'PRE_REGISTERED (unverified)': 'v-prereg'
+      };
+      var html = '';
+      d.findings.forEach(function (f) {
+        var cls = vClass[f.verdict] || 'v-prereg';
+        html += '<div class="card">' +
+          '<div class="id">' + f.id + '</div>' +
+          '<div class="agent">' + f.agent + '</div>' +
+          '<div class="topic">' + f.topic + '</div>' +
+          '<div class="verdict ' + cls + '">' + f.verdict + '</div>' +
+          '<div class="source">source: ' + f.source + ' · page: ' + f.page + '</div>' +
+          '</div>';
+      });
+      document.getElementById('cards').innerHTML = html;
+    })
+    .catch(function (e) {
+      document.getElementById('cards').innerHTML = '<div class="banner">Failed to load data/peer_financial_prediction_2026-12-05.json: ' + e + '</div>';
+    });
+</script>
+</body>
+</html>
