@@ -5,19 +5,15 @@ name: js-lint
 # (a JS syntax error in getLatestBarDate()) — the Pages build only verified
 # index.html anchors and PROVEIT links and never linted inline JS.
 #
-# The workflow is both:
-#   - a reusable workflow (on: workflow_call) that the Pages build job in
-#     pages.yml depends on, so a syntax error blocks the deploy, and
-#   - a standalone gate on push, so the failure is visible on the commit.
+# Runs ONLY as a reusable workflow (on: workflow_call), invoked by the Pages
+# build job in pages.yml, so a syntax error blocks the deploy. A standalone
+# `on: push` trigger is deliberately absent: it would run in the SAME
+# concurrency group as the workflow_call invocation (js-lint-${{ github.ref }}),
+# and with cancel-in-progress:true the two would cancel each other — which is
+# the race that cancelled deploy run 47521909362.
 
 on:
   workflow_call:
-  push:
-    branches: [main]
-    paths:
-      - 'docs/**'
-      - 'PLAN/tools/js_lint.py'
-      - '.github/workflows/js-lint.yml'
   workflow_dispatch:
 
 permissions:

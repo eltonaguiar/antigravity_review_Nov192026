@@ -111,6 +111,12 @@ jobs:
           fi
           echo "link integrity: OK"
 
+      # Gate: every code_path referenced by the strategy hub must resolve inside
+      # the published tree (docs/code/<path>) or be declared in the tracked
+      # _code_missing.json allowlist. Catches new dead code links before deploy.
+      - name: Verify hub code-link integrity
+        run: python3 PLAN/tools/check_code_links.py
+
       - name: Render harvest rule legend from constants
         run: python3 42_HARVEST_UPGRADE_2026-11-24/kilocode/render_legend.py
 
