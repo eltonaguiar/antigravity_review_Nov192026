@@ -607,19 +607,43 @@ async function init() {
   }
 }
 
+// Fetch a data file: try the path relative to this page first (covers deployments
+// where the data is committed next to the page, e.g. GitHub Pages), then fall back
+// to the absolute hub-server path under /code/.
+async function fetchDataFile(relativePath, hubPath) {
+  try {
+    const res = await fetch(relativePath);
+    if (res.ok) return res;
+  } catch (e) { /* network error — fall through to hub attempt */ }
+  return fetch(hubPath);
+}
+
+// Parse a JSON response, throwing a message that distinguishes a failed fetch
+// (e.g. HTTP 404) from an invalid-JSON payload.
+async function readJSON(res, name) {
+  if (!res.ok) {
+    throw new Error(`${name}: HTTP ${res.status} ${res.statusText}`.trim());
+  }
+  try {
+    return await res.json();
+  } catch (e) {
+    throw new Error(`${name}: invalid JSON — ${e.message}`);
+  }
+}
+
 async function loadData() {
   const [strategiesRes, tradesRes, ledgerRes] = await Promise.all([
-    fetch('/code/docs/strategy_hub/strategies_hub.json'),
-    fetch('/code/docs/strategy_hub/all_trades.json').catch(() => ({ok:false})),
-    fetch('/code/research/theory_lab/explore_ledger.json').catch(() => ({ok:false}))
+    fetchDataFile('strategies_hub.json', '/code/docs/strategy_hub/strategies_hub.json'),
+    fetchDataFile('all_trades.json', '/code/docs/strategy_hub/all_trades.json').catch(() => ({ok:false})),
+    fetchDataFile('explore_ledger.json', '/code/research/theory_lab/explore_ledger.json').catch(() => ({ok:false}))
   ]);
   
-  const hub = await strategiesRes.json();
+  const hub = await readJSON(strategiesRes, 'strategies_hub.json');
   allStrategies = hub.strategies || [];
   
   // Load trades from hub if available
   if (tradesRes.ok) {
-    const tradesData = await tradesRes.json();
+    const tradesData = await readJSON(tradesRes, 'all_trades.json');
     allTrades = tradesData.trades || [];
   } else {
     // Fallback: extract from strategy evidence
@@ -633,7 +657,7 @@ async function loadData() {
   
   // Load explore ledger for additional data
   if (ledgerRes.ok) {
-    const ledger = await ledgerRes.json();
+    const ledger = await readJSON(ledgerRes, 'explore_ledger.json');
     window.exploreLedger = ledger.cells || {};
   }
   
