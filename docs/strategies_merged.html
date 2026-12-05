@@ -12,11 +12,15 @@
   * { box-sizing: border-box; }
   body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
          background: var(--bg); color: var(--fg); }
-  header { padding: 14px 20px; border-bottom: 1px solid var(--border); background: var(--card);
-           display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  /* Tab nav sits inside header; sticky on header pins the whole bar (the
+       sticky element cannot escape its parent, so this is what makes tabs stick) */
+    header { padding: 14px 20px; border-bottom: 1px solid var(--border); background: var(--card);
+             display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+             position: sticky; top: 0; z-index: 50; }
   header h1 { font-size: 16px; margin: 0; font-weight: 600; }
   header .sub { color: var(--muted); font-size: 12px; }
   .tabs { display: flex; gap: 6px; margin-left: auto; }
+  nav#tabs { position: sticky; top: 0; z-index: 50; }
   .tab { padding: 7px 14px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer;
          background: transparent; color: var(--muted); font-size: 13px; }
   .tab.active { background: var(--accent); color: #0d1117; font-weight: 600; border-color: var(--accent); }
@@ -69,16 +73,47 @@
 </div>
 <footer>Merged viewer — Hub + Enhanced Audit + Peer ML + older review pages. All views trace to strategies_hub.json or their named source data (see data/peer_financial_prediction_2026-12-05.json for peer citations).</footer>
 <script>
-  document.querySelectorAll('.tab').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      document.querySelectorAll('.tab').forEach(function (b) { b.classList.remove('active'); });
-      btn.classList.add('active');
-      var id = 'f-' + btn.getAttribute('data-tab');
-      document.querySelectorAll('iframe').forEach(function (f) { f.classList.remove('active'); });
-      var f = document.getElementById(id);
-      f.classList.add('active');
-      if (!f.getAttribute('data-loaded')) { f.setAttribute('data-loaded', '1'); f.src = f.src; }
-    });
+  var STORE_KEY = 'strategy-hub-active-tab';
+  function activateTab(btn) {
+    document.querySelectorAll('.tab').forEach(function (b) { b.classList.remove('active'); });
+    btn.classList.add('active');
+    var id = 'f-' + btn.getAttribute('data-tab');
+    document.querySelectorAll('iframe').forEach(function (f) { f.classList.remove('active'); });
+    var f = document.getElementById(id);
+    f.classList.add('active');
+    if (!f.getAttribute('data-loaded')) { f.setAttribute('data-loaded', '1'); f.src = f.src; }
+    try { localStorage.setItem(STORE_KEY, btn.getAttribute('data-tab')); } catch (e) {}
+  }
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.tab'));
+  tabs.forEach(function (btn) {
+    btn.addEventListener('click', function () { activateTab(btn); });
+  });
+  // Restore last active tab (tab persistence)
+  try {
+    var saved = localStorage.getItem(STORE_KEY);
+    if (saved) {
+      var match = tabs.filter(function (b) { return b.getAttribute('data-tab') === saved; })[0];
+      if (match) activateTab(match);
+    }
+  } catch (e) {}
+  // Keyboard navigation: Left/Right cycle tabs, Enter activates focused tab
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight' && ev.key !== 'Enter') return;
+    var focused = document.activeElement;
+    if (!focused || focused.tagName !== 'BUTTON' || !focused.classList.contains('tab')) {
+      if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
+        if (document.activeElement !== document.body) return;
+      } else { return; }
+    }
+    var idx = tabs.indexOf(focused);
+    if (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight') {
+      ev.preventDefault();
+      var next = (ev.key === 'ArrowRight') ? (idx + 1) % tabs.length : (idx - 1 + tabs.length) % tabs.length;
+      tabs[next].focus();
+      activateTab(tabs[next]);
+    } else if (ev.key === 'Enter' && idx >= 0) {
+      activateTab(focused);
+    }
   });
 </script>
 </body>
