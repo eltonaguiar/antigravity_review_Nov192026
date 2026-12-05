@@ -117,6 +117,12 @@ jobs:
       - name: Verify hub code-link integrity
         run: python3 PLAN/tools/check_code_links.py
 
+      # Gate: detect manufactured/fabricated ledgers (cross-symbol duplication,
+      # impossible pre-launch dates, stats that don't match the embedded ledger)
+      # before they can pollute a live candidate row.
+      - name: Verify ledger integrity (no fabricated data)
+        run: python3 PLAN/tools/check_ledger_integrity.py
+
       - name: Render harvest rule legend from constants
         run: python3 42_HARVEST_UPGRADE_2026-11-24/kilocode/render_legend.py
 
