@@ -1,0 +1,46 @@
+{
+  "file_path": "C:\\Users\\zerou\\AppData\\Local\\hermes\\cache\\scratch\\dashboard_improvement_plan.json",
+  "summary": "Analyzed 279-row hub: confirmation_note (12 COP-* rows) exists in JSON but is never read by generator; paper_backtest does not exist as a field anywhere; no dangling wikilink citations found in rendered HTML (cross-refs in duplicate_of/variant_of are valid); futures paper reports have no dedicated section (only generic strategy rendering + data freshness line for CL_CONT_1d.csv); no scheduler/cron exists — generator is CLI-only.",
+  "items": [
+    {
+      "suggestion": "Make confirmation_note visible on the dashboard",
+      "json_field": "confirmation_note",
+      "currently_rendered": false,
+      "generator_location": "Not referenced anywhere in strategy_hub.py. Must be added to the per-row detail dict (~L3355-3391) and rendered either as a chip/badge in the row's HTML or in the drilldown. Evidence.notes IS rendered (line 3389: 'notes': evd.get('notes')) but confirmation_note is a separate strategy-level key, not under evidence.",
+      "effort": "low",
+      "recommendation": "Render confirmation_note: add `s.get('confirmation_note')` to the detail dict and show it as an inline badge (e.g. orange 'NOT CONFIRMED' chip) in the strategy table row HTML alongside the status column. 12 COP-* rows are affected; all say 'NOT CONFIRMED as of 2026-12-05'. This is a one-field addition to the render loop (~L3139-3450)."
+    },
+    {
+      "suggestion": "Add paper_backtest field and render it",
+      "json_field": "paper_backtest — does not exist",
+      "currently_rendered": "N/A — no such field in any strategy in strategies_hub.json (0 occurrences across 279 rows)",
+      "generator_location": "Not in any submission and not referenced in strategy_hub.py. Could be added to the strategy schema (submission protocol) as e.g. evidence.paper_backtest with start/end dates, n, mean, t, pf, or as a top-level key pointing to a paper-trade state file. Currently 20 strategies have a paper_book field pointing to a JSON state file, but these are never rendered as a paper-backtest summary.",
+      "effort": "medium",
+      "recommendation": "This is a schema-extension task, not a rendering bug. If the peer note means 'show paper-trading simulation results prominently', render the existing paper_book field (20 strategies) as a per-strategy badge/link in the strategy row. If it means add a dedicated paper_vs_backtest comparison column, define the field in the submission protocol first, then render it. Recommend: start by rendering paper_book as a clickable link to the paper state file, then extend the schema if structured comparison numbers are needed."
+    },
+    {
+      "suggestion": "Fix dangling peer citation in the dashboard",
+      "json_field": "source_doc, cross_agent, duplicate_of, variant_of, submission_note",
+      "currently_rendered": "Partially. source_doc exists in 142 strategies but is not rendered on the page (only stored in the JSON payload, not in the HTML table or drilldown). cross_agent (6 strategies), duplicate_of (6), variant_of (2) are rendered only as tooltip text (dup badge). No [[wikilink]] citations or explicit peer-review references found in the generated HTML.",
+      "generator_location": "cross_agent appears in the duplicate tooltip (line 3145: `s.get('cross_agent','')`). duplicate_of is not directly validated. submission_note is stored in JSON but not rendered on the dashboard. No citation validation loop exists.",
+      "effort": "medium",
+      "recommendation": "Audit all source_doc paths (142 entries) for file existence. Add a validation pass in render() that checks each source_doc path resolves to a file in the repo, printing a warning on missing ones. Render source_doc as a clickable link in the strategy row or drilldown. This is a data-integrity check + display addition."
+    },
+    {
+      "suggestion": "Add futures paper reports section to the dashboard",
+      "json_field": "No dedicated futures-report schema exists. Related fields: paper_book (20 strategies), evidence.trades[].tier (PAPER_FORWARD/LIVE_PAPER), forward_progress.json (external)",
+      "currently_rendered": "Futures strategies (FU-*, FU_*) are rendered through the generic strategy table with no dedicated section. Data freshness line (line 3785-3793) shows futures daily bar freshness (CL_CONT_1d.csv). forward_progress_panel() reads from external forward_progress.json but only renders if that file exists — it's not futures-specific. No 'paper report' section exists for any asset class.",
+      "generator_location": "forward_progress_panel() at L1934 renders from external forward_progress.json. Data freshness at L3785 references futures CSV. No futures-specific rendering exists.",
+      "effort": "high",
+      "recommendation": "This is a new feature, not a fix. Scope depends on what 'futures paper reports' means: (1) per-futures-contract paper simulation results — would need a new submission schema field + new HTML section; (2) a summary panel of all forward-tier trades across asset classes — already partially covered by Forward Lab tab; (3) a dedicated futures tab showing contract roll, term structure, and backtest results. Recommend: first audit what futures-specific data exists (FU-* strategies, futures forward_progress.json), then decide on a section. If existing forward_progress.json has futures entries, render those in the Forward Lab tab. If not, this is a data-collection task before a rendering task. Flag as deferred until data pipeline exists."
+    },
+    {
+      "suggestion": "Automate refresh of the hub (CI/cron/scheduler)",
+      "json_field": "N/A — operational workflow",
+      "currently_rendered": "N/A — not a rendering issue",
+      "generator_location": "main() at L5518 is a CLI-only entry point. No cron job, GitHub Actions workflow, or scheduler integration exists in strategy_hub.py. The docstring mentions an hourly scanner workflow file that 'exists as a workflow file but is not deployed'. No --refresh or --daemon flag.",
+      "effort": "medium",
+      "recommendation": "Create a GitHub Actions workflow (.github/workflows/strategy-hub-refresh.yml) that runs strategy_hub.py on a cron schedule (e.g. hourly or daily) and commits the regenerated strategies.html + strategies_hub.json. Add a --db-only flag (already exists) for CI that publishes trades without rewriting the page. The generator already supports idempotent ingest and atomic writes, so no generator changes are needed — only the orchestration wrapper."
+    }
+  ]
+}

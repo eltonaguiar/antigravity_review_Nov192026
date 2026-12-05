@@ -1,0 +1,30 @@
+{
+  "file_path": "C:/Users/zerou/AppData/Local/hermes/cache/scratch/deep_audit_remediation.json",
+  "issue_classes": [
+    {
+      "issue": "falsifier_status_mismatches",
+      "root_cause": "Status=ELIMINATED is set by three independent mechanisms, but falsifier_state is only updated in apply_falsifiers(): (1) apply_falsifiers() sets both falsifier_state='TRIGGERED' and status='ELIMINATED' when a parsed falsifier clause fires; (2) out-of-sample split testing (line 5395) sets status='ELIMINATED' with status_source='out-of-sample split' but leaves falsifier_state untouched (retains prior value or None); (3) ladder() returns 'ELIMINATED' when mean<=0 and n>=100 (line 77-78), which then sets status via ladder_of() without touching falsifier_state. The audit checks for falsifier_state in ('failed','eliminated') but the code only uses 'TRIGGERED' for triggered falsifiers; other falsifier_state values are 'evaluated - not triggered', 'unparsed - ...', 'excess clause not evaluable ...', 't clause not yet evaluable ...', 'PF clause not yet evaluable ...', 'no falsifier stated', 'not applicable (benchmark row)'. The 82 mismatches are strategies eliminated via OOS split or ladder, not via falsifier trigger.",
+      "recommendation": "Generator patch: extend apply_falsifiers() to also normalize falsifier_state for non-falsifier eliminations, OR add a post-pass that reconciles: if status='ELIMINATED' and falsifier_state not in ('TRIGGERED','failed','eliminated'), set falsifier_state='eliminated - ' + status_source. This is a vocabulary alignment fix, not a logic change. Data backfill also works: one-time script to patch the 82 rows' falsifier_state based on status_source.",
+      "effort": "Low (1-2 hours). Single function patch in strategy_hub.py + optional backfill script."
+    },
+    {
+      "issue": "evidence_sufficiency",
+      "root_cause": "114 of 284 strategies have evidence.n < 30 (below ladder's CANDIDATE threshold). The ladder function returns 'ACCUMULATING' for n<30 regardless of mean/t/pf. Many strategies are new, inactive, or have sparse trade ledgers. This is expected behavior, not a bug - the ladder correctly reflects that <30 trades is insufficient for statistical confidence.",
+      "recommendation": "Ignore for audit purposes; this is working as designed. If operational action needed: (a) flag ACCUMULATING strategies with n>=20 as 'near-threshold' for priority re-measurement; (b) retire strategies with n=0 and stale_days>730 (already handled by apply_staleness). No generator change required.",
+      "effort": "None (informational only)."
+    },
+    {
+      "issue": "benchmark_coverage",
+      "root_cause": "Only 147/284 strategies have benchmark data. benchmark_vs_spy() requires: (1) strategy has closed trades with entry/exit timestamps; (2) SPY cache covers the trade window (SPY_1d.csv from 1993); (3) trade-level benchmark returns can be computed. Strategies without trades, with trades outside SPY range, or with missing timestamp data get no benchmark. The 137 without benchmark are likely: new strategies (n=0), strategies on assets with no SPY overlap (crypto, some futures), or strategies with incomplete trade records.",
+      "recommendation": "Generator patch: make benchmark optional but explicit - add benchmark:{verdict:'NO_DATA', reason:'...'} instead of omitting the field. This improves auditability. Data backfill: re-run measurement for strategies with trades but missing benchmark (check timestamp coverage vs SPY cache).",
+      "effort": "Medium (4-8 hours). Patch benchmark_vs_spy() to always return a dict with verdict field; add backfill pass for trade-ledger strategies."
+    },
+    {
+      "issue": "stale_worst20",
+      "root_cause": "STALE_RETIRE_DAYS=730 (2 years). The top 20 stale strategies (stale_days 67-2151) span multiple status classes: 5 RETIRED (BD-04, MC-09, BD-08, HERMES-N10, TLT_OVERSOLD_BOUNCE, stale 667-2151 days) - correctly retired by apply_staleness; 7 ELIMINATED (HERMES-CRYPTO-FUNDING-CARRY, BD-01, BOND_DUAL_MOMENTUM, FOREX_EURUSD_TREND, PC-02, COMMODITY_GOLD_TREND, BOND-YC-STEEPENER-DGS2-10-TLT, stale 68-299 days) - eliminated but not retired because status=ELIMINATED skips staleness check (line 5421); 6 ACCUMULATING (LAB-BOND-TLT200, EQUITY_RSI35_HOLD30_SMA, BOND_TLT_TREND, EQUITY_BB_BREAKOUT, CR-06, HERMES-N08, stale 67-268 days) - still accumulating evidence but ledger stopped; 2 CANDIDATE (ET-08, CRYPTO_MACD_CROSS, stale 67-418 days) - promoted but no recent trades.",
+      "recommendation": "Generator patch: in apply_staleness(), also retire ELIMINATED strategies that exceed STALE_RETIRE_DAYS (currently skipped at line 5421). For ACCUMULATING/CANDIDATE with high stale_days: add a 'STALE_ACCUMULATING' flag or auto-retire after 2x STALE_RETIRE_DAYS if status not in ('FORWARD','PROVEN'). Data backfill: one-time retire of the 5 already-RETIRED (already done), and flag the 15 others for review.",
+      "effort": "Low-Medium (2-4 hours). Small condition change in apply_staleness() + backfill script."
+    }
+  ],
+  "stale_summary": "Top 20 stale strategies (stale_days 67-2151): 5 RETIRED (BD-04 2151d, MC-09 2130d, BD-08 1808d, HERMES-N10 1667d, TLT_OVERSOLD_BOUNCE 778d) - correctly retired per 2-year rule; 7 ELIMINATED (68-299d) - eliminated but not retired because apply_staleness() skips ELIMINATED status; 6 ACCUMULATING (67-268d) - evidence accumulating but ledger stalled; 2 CANDIDATE (67d, 418d) - promoted but no recent trades. Dominant classes: BOND (5), HERMES (4), FOREX/FX (4), CRYPTO (3), EQUITY (2), COMMODITY (2)."
+}
