@@ -1,0 +1,43 @@
+name: js-lint
+
+# Syntax-gates every inline <script> block in docs/**/*.html. This is the
+# check that would have caught the silent deployment of strategies_enhanced.html
+# (a JS syntax error in getLatestBarDate()) — the Pages build only verified
+# index.html anchors and PROVEIT links and never linted inline JS.
+#
+# The workflow is both:
+#   - a reusable workflow (on: workflow_call) that the Pages build job in
+#     pages.yml depends on, so a syntax error blocks the deploy, and
+#   - a standalone gate on push, so the failure is visible on the commit.
+
+on:
+  workflow_call:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/**'
+      - 'PLAN/tools/js_lint.py'
+      - '.github/workflows/js-lint.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: js-lint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Syntax-check inline scripts in docs HTML
+        run: |
+          set -euo pipefail
+          python3 PLAN/tools/js_lint.py

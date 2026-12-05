@@ -32,7 +32,13 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Gate: never deploy docs that contain a JS syntax error. The build job
+  # depends on this reusable workflow (defined in js-lint.yml).
+  js-lint:
+    uses: ./.github/workflows/js-lint.yml
+
   build:
+    needs: js-lint
     timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
