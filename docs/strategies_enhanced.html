@@ -578,6 +578,7 @@ WS /ws/strategies
 // DATA LOADING & STATE
 // ===========================
 let allStrategies = [];
+const MISSING_CODE = new Set(["research/hermes_edge_lab/gates_audit3/macro_policy_engine.py", "research/hermes_edge_lab/gates_audit3/vol_engine.py", "scripts/op01_iv_rank_proxy_measure.py", "scripts/pc01_pc11_measure.py", "tools/forward_gainer_poc.py", "tools/hermes_new_batch2_backtest.py", "tools/hermes_new_batch4_backtest.py", "tools/hourly_bracket_trial.py", "tools/poc/poc_strategies.py", "tools/theory_lab_poc_backtest.py"]);
 let allTrades = [];
 let filteredStrategies = [];
 let selectedStrategies = new Set();
@@ -992,7 +993,7 @@ function renderOverview() {
       <td><span class="status s-${(s.verdict || 'WEAK').replace('_','-')}">${escapeHtml(s.verdict || 'WEAK')}</span></td>
       <td>${escapeHtml(s.family || s.family_id || '—')}</td>
       <td>${escapeHtml(s.asset_class || '—')}</td>
-      <td><a class="code" href="/code/${s.code_path}" target="_blank">${escapeHtml(s.code_path || '—')}</a></td>
+      <td><a class="code" href="code/${s.code_path}" target="_blank">${escapeHtml(s.code_path || '—')}</a></td>
       <td><button class="btn secondary" style="padding:2px 8px;font-size:.7rem;" onclick="event.stopPropagation();openDetail('${s.id}')">View</button></td>
     </tr>
   `).join('');
@@ -1738,7 +1739,7 @@ function renderCodeTab() {
     <tr class="row">
       <td>${escapeHtml(s.id)}</td>
       <td><code class="code" style="max-width:200px;">${escapeHtml(s.code_path || '—')}</code></td>
-      <td>${s.code_link ? `<a class="code" href="${s.code_link}" target="_blank">link</a>` : '—'}</td>
+      <td>${s.code_link ? (MISSING_CODE.has(s.code_link) ? '<span class="pill p-not">not published</span>' : `<a class="code" href="code/${s.code_link}" target="_blank">link</a>`) : '—'}</td>
       <td>${s.code_path ? '<span class="pill p-led">✓</span>' : '<span class="pill p-not">✗</span>'}</td>
       <td>${escapeHtml(s.falsifier || '—')}</td>
       <td>${escapeHtml(s.data_source || '—')}</td>
