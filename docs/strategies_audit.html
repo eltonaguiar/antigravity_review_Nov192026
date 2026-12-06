@@ -38,7 +38,7 @@
 <body>
 <header>
   <h1>Strategy Audit — r9 gate results</h1>
-  <span class="sub">Recomputed on the live hub: 296 rows · 79,440 closed trades · generated 2026-12-06T17:08:42.614724Z</span>
+  <span class="sub">Recomputed on the live hub: 296 rows · 79,440 closed trades · generated 2026-12-06T17:12:07.539517Z</span>
 </header>
 <main>
 
@@ -48,6 +48,8 @@
   <div class="kpi bad"><div class="v">0/164</div><div class="l">pass at N=100 trials</div></div>
   <div class="kpi warn"><div class="v">18/296</div><div class="l">rows pass full realism</div></div>
   <div class="kpi bad"><div class="v">39</div><div class="l">rows with no code_path</div></div>
+  <div class="kpi bad"><div class="v">41.5%</div><div class="l">prediction win rate (z = −51)</div></div>
+  <div class="kpi bad"><div class="v">205,978%</div><div class="l">stored ann. return on MTF20-50 (real ≈ 35%)</div></div>
   <div class="kpi bad"><div class="v">83%</div><div class="l">trades lacking UTC timestamps</div></div>
 </div>
 
@@ -102,7 +104,62 @@ PENNY/OPTIONS have no defined floor and are judged on code + freshness only. A r
 <p class="note">164 rows state a cost <i>below</i> their class floor; 71 state no cost at all;
 181 rows have evidence mean net below the edge floor; 39 rows have no resolvable code_path.</p>
 
-<h2>3 · Data quality — timestamp provenance</h2>
+<h2>3 · Benchmark annualisation — capital realism</h2>
+<div class="callout bad">
+  <b>The stored annualised returns are not capital-realistic.</b> The generator compounds every entry-date
+  cohort at full portfolio capital. For overlapping strategies that is impossible: MTF20-50 holds 21 days with
+  near-daily entries (avg <b>12.5</b> concurrent legs, max 21), so the same capital is counted up to 21 times per
+  day. 186 of 187 benchmark rows do reproduce under the documented
+  method — the arithmetic is consistent, but the definition overstates. Re-running a capital-scaled daily NAV
+  (each day = equal-weight mean of active legs, return accrued evenly over the hold) collapses the extremes:
+</div>
+<table>
+<tr><th>Strategy</th><th>Stored ann %</th><th>Capital-scaled ann %</th><th>Overstatement</th><th>Avg concurrent legs</th><th>Max</th></tr>
+<tr><td class='id'>HERMES-CRYPTO-MTF20-50</td><td class='num'>205,978.1%</td><td class='num'>34.6%</td><td class='num'>5,953×</td><td class='num'>12.5</td><td class='num'>21</td></tr>
+<tr><td class='id'>HERMES-CRYPTO-MTF20-100</td><td class='num'>190,023.4%</td><td class='num'>45.3%</td><td class='num'>4,195×</td><td class='num'>12.3</td><td class='num'>21</td></tr>
+<tr><td class='id'>HERMES-CRYPTO-VOLTREND20</td><td class='num'>9,246.7%</td><td class='num'>75.7%</td><td class='num'>122×</td><td class='num'>21.0</td><td class='num'>21</td></tr>
+<tr><td class='id'>CRYPTO_BB_BREAKOUT</td><td class='num'>401.6%</td><td class='num'>220.5%</td><td class='num'>2×</td><td class='num'>2.7</td><td class='num'>6</td></tr>
+<tr><td class='id'>R3-MIMO</td><td class='num'>344.4%</td><td class='num'>139.4%</td><td class='num'>2×</td><td class='num'>2.9</td><td class='num'>6</td></tr>
+<tr><td class='id'>HERMES-N02</td><td class='num'>257.0%</td><td class='num'>129.9%</td><td class='num'>2×</td><td class='num'>1.9</td><td class='num'>3</td></tr>
+</table>
+<p class="note">Parity result: 186/187 rows match within 0.5 pp using
+vintage-cohort compounding over the declared window; the four canonical anchors reproduce to ±0.04 pp.
+The single non-reproducing row is HERMES-CRYPTO-VOLTREND20, whose ledger contains four ≤ −100% trades and
+wipes out under any compounding. Capital-scaled figures are still an approximation (even accrual, daily
+rebalance, no path information), but they are the honest order of magnitude.</p>
+
+<h2>4 · Prediction track record (24 h feed)</h2>
+<div class="callout bad">
+  <b>Aggregate win rate 41.53% — significantly below a coin flip</b> (37,761 W / 53,168 L, z = −51, p ≈ 0).
+  The feed is not a neutral predictor; on resolved picks it is wrong more often than right.
+</div>
+<table>
+<tr><th>Source</th><th>Picks</th><th>Resolved</th><th>Win %</th><th>Mean %/pick</th><th>No P&amp;L</th><th>z vs 50%</th></tr>
+<tr><td class='id'>coinglass</td><td class='num'>3,341,142</td><td class='num'>0</td><td class='num'>—</td><td class='num'>—</td><td class='num'>0</td><td class='num'>—</td></tr>
+<tr><td class='id'>alpha_engine</td><td class='num'>36,940</td><td class='num'>36,725</td><td class='num'>22.73%</td><td class='num'>-1.015</td><td class='num'>0</td><td class='num'>-104.5</td></tr>
+<tr><td class='id'>battleground</td><td class='num'>35,696</td><td class='num'>35,696</td><td class='num'>63.22%</td><td class='num'>2.407</td><td class='num'>0</td><td class='num'>49.96</td></tr>
+<tr><td class='id'>ml_battleground_system_f_clawsofdoom</td><td class='num'>16,396</td><td class='num'>16,396</td><td class='num'>39.99%</td><td class='num'>—</td><td class='num'>16,396</td><td class='num'>-25.65</td></tr>
+<tr><td class='id'>crypto_signal_engine</td><td class='num'>2,136</td><td class='num'>2,112</td><td class='num'>13.64%</td><td class='num'>-0.617</td><td class='num'>0</td><td class='num'>-33.42</td></tr>
+<tr><td class='id'>super_signals</td><td class='num'>112</td><td class='num'>0</td><td class='num'>—</td><td class='num'>—</td><td class='num'>0</td><td class='num'>—</td></tr>
+<tr><td class='id'>regime_terminal</td><td class='num'>37</td><td class='num'>0</td><td class='num'>—</td><td class='num'>—</td><td class='num'>0</td><td class='num'>—</td></tr>
+</table>
+<ul class="note" style="padding-left:22px">
+<li>Aggregate win rate 41.5% is SIGNIFICANTLY below 50% (z=-51) — the direction is wrong more often than right on resolved picks.</li>
+<li>3.34M of 3.43M picks are ACTIVE (unresolved); only 90,929 ever resolved.</li>
+<li>ml_battleground_system_f_clawsofdoom: 16,396 resolved picks, 40.0% win, but ALL 16,396 have no_pnl — win/loss is label-only, no P&L evidence.</li>
+<li>alpha_engine: 22.7% win rate on 36,725 resolved, mean -1.015%/pick — the largest resolved cohort is deeply negative.</li>
+<li>crypto_signal_engine: 13.6% win on 2,112 resolved, mean -0.617%.</li>
+<li>Only 'battleground' is positive: 63.2% win, +2.407%/pick on 35,696 — an outlier among five sources; needs independent fill/MTM audit before use.</li>
+<li>21.87% of resolved rows are exactly-zero P&L placeholders; raw mean +19.0% is carried by 827 picks outside ±50%; cleaned median is -0.193% (negative) vs cleaned mean +0.506%.</li>
+<li>At a 0.26% round-turn the MEDIAN pick costs more than it earns.</li>
+<li>History is only 0.74 years (2026-03-09 to 2026-12-06) — below the 5-year minimum; all verdicts provisional.</li>
+<li>consensus_tracker portfolio: 10,000 -> 3,929.65 (-60.7%), cumulative -25.38%, marked STOPPED.</li>
+</ul>
+<p class="note">Breakdown by asset class/horizon and the cleaned-P&amp;L analysis live in
+<code>round3/pred_track_record.json</code>. Win = direction hit on the close, not net of costs; at a 0.26% round
+turn the cleaned median pick (−0.193%) costs more than it earns.</p>
+
+<h2>5 · Data quality — timestamp provenance</h2>
 <div class="callout warn">
   No <code>stamp_kind</code> field exists anywhere in this hub — not on rows, not on trades. Provenance is only
   inferable from which timestamp fields a trade carries. 179 rows (66,001 trades,
@@ -117,7 +174,8 @@ PENNY/OPTIONS have no defined floor and are judged on code + freshness only. A r
 <tr><td>utc_only</td><td class='num'>6</td></tr>
 </table>
 
-<h2>4 · Open reconciliations</h2>
+
+<h2>6 · Open reconciliations</h2>
 <table>
 <tr><th>Item</th><th>State</th><th>Detail</th></tr>
 <tr><td class="id">HERMES-CRYPTO-MTF20-50</td><td><span style="color:var(--warn)">UNRESOLVED</span></td>
@@ -137,7 +195,7 @@ observable forward set, not the full class population — using N_forward is wha
 Independent verification of commit existence, row counts, and replay parity is in flight.</td></tr>
 </table>
 
-<h2>5 · Method &amp; artifacts</h2>
+<h2>7 · Method &amp; artifacts</h2>
 <p class="note">
 Per-trade returns are <code>evidence.trades[].net_pct</code>; Sharpe = mean/sd (sample sd). DSR uses raw Pearson
 kurtosis and the Euler–Mascheroni expected-maximum approximation. Realism rules are exactly those in the r9
@@ -146,7 +204,11 @@ no hand-entered numbers. Artifacts: <code>cache/scratch/r9_review/audit_page/aud
 <code>mult_test_dsr/</code>, <code>mult_test_realism/</code>, <code>mult_test_trl/</code>, <code>stamp_fix/</code>,
 <code>mtf2050_reconcile/</code>.
 </p>
+
+<footer>Generated 2026-12-06T17:12:07.539517Z · hub 296 rows / 79,440 trades · part of the merged strategy viewer.</footer>
+
+
+
 </main>
-<footer>Generated 2026-12-06T17:08:42.614724Z · hub 296 rows / 79,440 trades · part of the merged strategy viewer.</footer>
 </body>
 </html>
