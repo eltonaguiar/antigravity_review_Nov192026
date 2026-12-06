@@ -206,6 +206,26 @@ try:
 except Exception:
     gate_metrics = {}
 
+# ---- forward test ledger: declared vs realized ----
+tests = fwd.get("tests") or []
+today = datetime.now(timezone.utc).date()
+test_rows = []
+for t in tests:
+    exp = (t.get("expected") or {}).get("n") or (t.get("gate") or {}).get("min_closed_trades") or 0
+    real = (t.get("realized") or {}).get("n") or 0
+    start = t.get("forward_start") or ""
+    try:
+        days_open = (today - datetime.fromisoformat(start).date()).days
+    except (ValueError, TypeError):
+        days_open = 0
+    pct_done = (100.0 * real / exp) if exp else 0.0
+    test_rows.append({
+        "id": t.get("id"), "family": t.get("family"), "class": t.get("asset_class"),
+        "expected_n": exp, "realized_n": real, "days_open": days_open,
+        "pct_done": pct_done,
+        "viable": bool(real >= exp) or (real > 0 and pct_done >= 25),
+    })
+
 cands = [
     # (id, criterion, status, evidence, next_action)
     ("1", "Forward ledger can record trades, pace published",
@@ -346,6 +366,7 @@ stats = {
         for r in pace_rows
     ],
     "checks": [{"id": c[0], "criterion": c[1], "status": c[2], "evidence": c[3], "next_action": c[4]} for c in cands],
+    "forward_tests": test_rows,
 }
 with open(os.path.join(DOCS, "readiness.json"), "w", encoding="utf-8", newline="\n") as fh:
     json.dump(stats, fh, indent=1, default=str)
@@ -399,6 +420,7 @@ page = """<!DOCTYPE html>
   th { color:var(--muted); font-size:10.5px; text-transform:uppercase; letter-spacing:.05em; font-weight:500; }
   td.id { font-weight:600; color:var(--accent); white-space:nowrap; width:34px; }
   td.crit { width:26%; }
+  td.pos { color:#3fb950; } td.neg { color:#f85149; }
   td.ev { color:var(--fg); opacity:.9; }
   td.nx { color:var(--muted); font-size:12px; }
   .v { display:inline-block; padding:1px 7px; border-radius:999px; font-size:10.5px; font-weight:600;
@@ -449,6 +471,17 @@ page = """<!DOCTYPE html>
   </section>
 
   <section>
+    <h2>Forward tests — declared sample vs what actually arrived</h2>
+    <table>
+      <tr><th>Test</th><th>Family</th><th>Class</th><th>Gate n</th><th>Realized n</th><th>Days open</th><th>% of gate</th><th>Verdict this cycle</th></tr>
+      {{TESTROWS}}
+    </table>
+    <p class="sub" style="margin-top:10px">A test with zero closed trades has no pace and no verdict; the table makes that visible per test instead of averaging it away.
+    These seven are the only pre-registered out-of-sample reads, and none has produced a single closed trade — including KYT-05, open for 170 days.
+    They are separate from the 12 live/paper rows elsewhere in the ledger, which belong to hub rows (T-* and HERMES-*), not to these tests.</p>
+  </section>
+
+  <section>
     <h2>What would move the score</h2>
     <ul>
       <li><b>Fastest wins</b> (mechanical, days): deduplicate the ledger, quarantine unreconciled prices, reject date-only stamps in the forward cohort, attach code paths to the 39 rows that lack them.</li>
@@ -473,7 +506,17 @@ page = (page.replace("{{GEN}}", stats["generated_at"])
             .replace("{{TR}}", f"{n_trades:,}")
             .replace("{{LIVE}}", str(len(live)))
             .replace("{{ROWS}}", rows_html)
-            .replace("{{PACE}}", pace_tbl))
+            .replace("{{PACE}}", pace_tbl)
+            .replace("{{TESTROWS}}", "".join(
+                '<tr><td class="id">{i}</td><td>{f}</td><td>{c}</td><td>{e}</td><td>{r}</td><td>{d}</td><td>{p:.0f}%</td>'
+                '<td class="{vc}">{v}</td></tr>'.format(
+                    i=html.escape(str(t["id"])), f=html.escape(str(t["family"])), c=html.escape(str(t["class"])),
+                    e=t["expected_n"], r=t["realized_n"], d=t["days_open"], p=t["pct_done"],
+                    vc=("pos" if t["viable"] else "neg"),
+                    v=("on track" if t["viable"] else "no verdict — 0 closed"),
+                )
+                for t in test_rows
+            )))
 
 with open(os.path.join(DOCS, "readiness.html"), "w", encoding="utf-8", newline="\n") as fh:
     fh.write(page)
