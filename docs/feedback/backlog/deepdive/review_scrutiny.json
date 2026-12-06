@@ -1,0 +1,284 @@
+{
+ "meta": {
+  "artifact_reviewed": "candidate_scrutiny.json",
+  "reviewer": "adversarial rubric review",
+  "scope": "read-only; artifact untouched",
+  "recompute_rule_note": "Rules calibrated to reproduce the artifact's own aggregates exactly (A ledger-exists; B n>=100; C cost>=floor; D median>floor/100; E oos present; F oos.mean>0; G verdict==BEATS_BENCHMARK; H non-empty; I conc<=50; J stale<=28; K not-unparsed; L has-ledger). H existence and conc_top5 derivation are unverifiable on this host."
+ },
+ "findings": [
+  {
+   "topic": "H_code_path_is_vacuous_and_inflates_every_score",
+   "severity": "HIGH",
+   "issue": "H passes 74/74 because it only tests that the code_path string is non-empty (the artifact's own caveat_H admits existence was never verified). It adds a constant +1 to every row, so every score is inflated by one point and the STRONG cut of 10 is effectively '9 of 10 informative checks'. Disk search makes it worse: only 7 of the 24 distinct code_paths resolve to a file anywhere under diag/ (by basename, in different directories), 17 are unresolvable, and one candidate cites a literal stub path 'tools/repro_stubs/ledger_backed_blank_codepath.py'. An unverified check cannot honestly be scored as passed.",
+   "recommended_fix": "Record H as N/A (not True) for all rows, remove it from the sum (11- or 10-check rubric) and rescale thresholds, or actually verify existence from the repo root before awarding the point. With H dropped and thresholds rescaled (9/5/2), exactly one row (R6_crypto_rp_mom_top3) crosses the STRONG boundary - proof the check currently moves tier membership without measuring anything."
+  },
+  {
+   "topic": "C_cost_realistic_is_a_system_wide_defect_not_a_strategy_property",
+   "severity": "HIGH",
+   "issue": "C fails 61/74 (13 pass). The 13 passes are fully explained by the row's assumed cost_bps_rt (20/30/40bps, set per pipeline) versus the reviewer's floor (40 crypto/meme/penny, 26 everything else): all 6 EQUITY + 2 ETF + 5 CRYPTO passes are rows whose backtester assumed >= floor. C therefore measures which pipeline generated the row, not the strategy; the shortfall is a shared defect of the backtest cost model. It also double-counts with D, which applies the same floors. Keeping a near-constant-false boolean in an equal-weight sum shifts every score by ~-0.82 with almost no variance.",
+   "recommended_fix": "Remove C from the per-strategy sum. Handle cost optimism once, system-wide, the way mc_results_parent.json cost_correction already does (add the recorded-vs-floor gap back to every trade and re-test: bootstrap survivors drop 29 -> 21). If a per-row cost flag is kept, make it a disclosed annotation, not score-bearing."
+  },
+  {
+   "topic": "equal_weight_sum_with_degenerate_checks",
+   "severity": "HIGH",
+   "issue": "With H 100% true and C 82% false, the 12-check sum carries only 10 informative checks; tier membership can hinge on a cost-table constant. Recomputation shows: drop C keeping cuts (10/6/3) -> STRONG 18; drop C rescaling (9/5/2) -> STRONG 34; as recorded -> 20. Three defensible constructions of the same informative checks give 18/20/34. Equal weights are also substantively wrong: hygiene checks (A,E,K,L,H = 5 points) outweigh the only two outcome checks (F,G = 2 points), so E1-MIMO reaches STRONG (11) while lagging its own benchmark (G=False), and CR-09 reaches STRONG with OOS n=59 and t=0.5.",
+   "recommended_fix": "Replace the flat sum with gates + ranked evidence: hard gates = OOS positive AND statistically robust (bootstrap median and ex-top-5% CIs > 0 from mc_results) AND beats benchmark on capital-scaled, cost-corrected NAV; rank gate-survivors by evidence depth (n, OOS n, concentration, staleness). Use hygiene items (A,K,L) only as tie-breakers or disclosure flags."
+  },
+  {
+   "topic": "L_utc_stamped_is_a_misnomer_and_inconsistently_applied",
+   "severity": "MEDIUM",
+   "issue": "No ledger in the corpus carries a true UTC offset (regex over all 49 candidate ledgers finds zero 'Z' or '+00:00' timestamps), so 47 'passes' really mean 'has parseable date stamps'. Worse, the two recorded failures are inconsistent with format-identical peers: R2_best_six_months fails with entry_utc '2010-01-05T00:00:00' while PC-09/PC-11/R3-MIMO/HERMES-* pass with identical naive ISO stamps, and R6_crypto_rp_mom_top3 fails with '2017-12-16 00:00:00' while S1-MIMO/E1-MIMO pass with the same space-separated format. Applied consistently, R6 scores 10 and becomes STRONG, so this inconsistency moves a row across the tier boundary.",
+   "recommended_fix": "Rename to timestamps_parseable with a written acceptance rule and apply it uniformly (all 49 ledger rows pass, R2/R6 included), or require genuine tz-aware stamps (then all 74 fail). Either way the current mix of a misnomer plus arbitrary per-row exceptions is not defensible."
+  },
+  {
+   "topic": "oos_significance_and_verdict_ignored",
+   "severity": "HIGH",
+   "issue": "F passes any positive OOS mean; the index's own oos verdict (which encodes n>=100, cluster_t>=2, PF>=1.2) is never consulted: 7 of the 20 STRONG rows are OOS_WEAK per the index itself, including S1-MIMO - the only 12/12 - whose OOS n=99 < 100 because B is computed on total n (246) rather than OOS n; CR-09 is STRONG with OOS n=59, t=0.5, cluster_t=0.5. The strongest sibling evidence, mc_results bootstrap all-three-CI (mean+median+ex-top5), passes only 15 of the 20 STRONG rows, yet the rubric never references it. There is also no ex-top-5%/median-robustness check although DEF-09 shows 31 of 49 scored candidates draw >50% of P&L from the top 5% of trades and 9 have negative median with positive mean.",
+   "recommended_fix": "Add gates: oos.n >= 100 (or >= required_n); oos.verdict == OOS_HOLDS or cluster_t >= 2; bootstrap median CI > 0 AND ex-top-5% CI > 0 (from mc_results rows). Report mean-based F only as a weaker secondary signal."
+  },
+  {
+   "topic": "G_beats_benchmark_uses_a_proven_defective_annualization",
+   "severity": "HIGH",
+   "issue": "G reads benchmark.verdict, computed with vintage-portfolio annualization that verified_defects DEF-07 (P0) shows overstates 2.3-2.8x for the three >200%/yr rows (R3-MIMO 344.4 -> 140.7 re-derived from its own ledger) - R3-MIMO is STRONG. mc_results_parent.json final goes further: after capital-scaled re-derivation and realistic costs, 'ZERO of the 4 filter survivors beats its benchmark'; ETF-SWEEP-1 published +12.1%/yr excess becomes -4.5%/yr, ETF-SWEEP-2 +10.7 -> -5.4 - and all four survivors (incl. HERMES-CRYPTO-MTF20-50/100) are in the STRONG 20. So 9 of the 20 STRONG rows are contradicted somewhere in the same deepdive/ directory (4 lag benchmark on the published metric, 2 flip negative after capital scaling + costs, 1 is 2.4x overstated, 2 carry OOS_WEAK with OOS n<100).",
+   "recommended_fix": "Recompute G from capital-scaled daily NAV with the 26/40bps floor, or at minimum annotate every STRONG row whose benchmark verdict relies on the vintage-portfolio method, and cross-reference mc_results.capital_scaled_check and DEF-07 in the artifact header."
+  },
+  {
+   "topic": "tier_thresholds_arbitrary_and_distribution_is_threshold_artifact",
+   "severity": "MEDIUM",
+   "issue": "Score histogram: {1:13, 2:12, 4:2, 5:1, 6:1, 7:2, 8:7, 9:16, 10:8, 11:11, 12:1}. No row scores 3, so the WEAK band (3-5) is really '4-5' and holds 3 rows; UNSUPPORTED (<=2) is exactly the 25 no-ledger rows (DEF-08) - it measures ledger presence, already encoded by A and L, not strategy quality. The STRONG cut at 10 slices a dense cluster: 16 rows sit at exactly 9, so cut 9 -> 36 STRONG, cut 11 -> 12, cut 12 -> 1. The headline 20/26/3/25 is therefore an artifact of where 10/6/3 happens to fall, not a property of the strategies.",
+   "recommended_fix": "Publish the score distribution and cut sensitivity alongside the tiers; cut at natural gaps (gaps exist at score 3 and above 12, none between 8 and 11 - so prefer a continuous evidence score plus gates over tiers). If tiers are kept, justify each cut against the histogram and show the 9-vs-10 sensitivity explicitly."
+  },
+  {
+   "topic": "unsupported_tier_double_counts_missing_ledgers",
+   "severity": "LOW",
+   "issue": "All 25 UNSUPPORTED rows are exactly the 25 rows with no ledger (scores 1-2); their tier is fully determined by A=False plus L=False (2 of 12 points) and cannot exceed ~8 even with perfect everything-else, but as scored they are capped at 2. The tier adds no information beyond the ledger-existence fact DEF-08 already records, and it lumps genuinely unevaluated rows (no ledger = no measurement) with rows whose measured evidence is negative.",
+   "recommended_fix": "Split 'NOT_MEASURED' (no ledger) from 'REFUTED' (ledger shows failing evidence); only the latter should sit at the bottom of an evidence ranking."
+  },
+  {
+   "topic": "conc_top5_statistic_unverifiable",
+   "severity": "LOW",
+   "issue": "I depends on conc_top5_pct, whose definition appears in no artifact on disk (absent from hub_main.json/hub_deployed.json and all .py files under diag/); the scorer inherited it from candidate_median_test.json rather than recomputing from ledgers (top-5 trades/symbols/days shares computed directly from the CR-05 ledger do not reproduce 103.4). The 50% threshold at least matches mc_results' filter ('top5% concentration <=50%'), so the check is internally consistent but rests on an undocumented number.",
+   "recommended_fix": "Publish the conc_top5 definition (numerator, denominator, floor/ceil convention per DEF-09's note) and recompute it from the ledger inside the scorer so I is independently checkable."
+  },
+  {
+   "topic": "what_the_rubric_gets_right",
+   "severity": "INFO",
+   "issue": "The arithmetic and data lineage are sound: per-check aggregates match the row-level booleans exactly; every score equals its check sum and every tier matches the 10/6/3 mapping; stored raw fields (n_trades, median_net_pct, oos_mean_net_pct, conc_top5_pct) match index.json and candidate_median_test.json exactly; the meta key_note shows the earlier F=0/74 bug (reading is_mean instead of mean_net_pct) was genuinely fixed. A full 74-row recalibrated recomputation (A: ledger exists; B: n>=100; C: cost>=floor; D: median>floor/100; E: oos present; F: oos.mean>0; G: BEATS_BENCHMARK; I: conc<=50; J: stale<=28; K: not-unparsed; L: has ledger) reproduces 72/74 rows exactly.",
+   "recommended_fix": "Keep these mechanics; the defects are in check design and tier semantics, not in scoring execution."
+  }
+ ],
+ "rows_recomputed": [
+  {
+   "id": "CR-05",
+   "checks_i_got": {
+    "A_has_ledger": true,
+    "B_n_ge_100": true,
+    "C_cost_realistic": false,
+    "D_median_beats_cost": false,
+    "E_oos_present": true,
+    "F_oos_positive": true,
+    "G_beats_benchmark": true,
+    "H_code_path": true,
+    "I_concentration_ok": false,
+    "J_stale_ok": false,
+    "K_falsifier_parseable": false,
+    "L_utc_stamped": true
+   },
+   "recorded_score": 7,
+   "recorded_tier": "PLAUSIBLE",
+   "my_score_informative": 6,
+   "disagreements": []
+  },
+  {
+   "id": "CR-09",
+   "checks_i_got": {
+    "A_has_ledger": true,
+    "B_n_ge_100": true,
+    "C_cost_realistic": false,
+    "D_median_beats_cost": true,
+    "E_oos_present": true,
+    "F_oos_positive": true,
+    "G_beats_benchmark": true,
+    "H_code_path": true,
+    "I_concentration_ok": false,
+    "J_stale_ok": true,
+    "K_falsifier_parseable": true,
+    "L_utc_stamped": true
+   },
+   "recorded_score": 10,
+   "recorded_tier": "STRONG",
+   "my_score_informative": 9,
+   "disagreements": []
+  },
+  {
+   "id": "ETF-SWEEP-1",
+   "checks_i_got": {
+    "A_has_ledger": true,
+    "B_n_ge_100": true,
+    "C_cost_realistic": false,
+    "D_median_beats_cost": true,
+    "E_oos_present": true,
+    "F_oos_positive": true,
+    "G_beats_benchmark": true,
+    "H_code_path": true,
+    "I_concentration_ok": true,
+    "J_stale_ok": true,
+    "K_falsifier_parseable": true,
+    "L_utc_stamped": true
+   },
+   "recorded_score": 11,
+   "recorded_tier": "STRONG",
+   "my_score_informative": 10,
+   "disagreements": []
+  },
+  {
+   "id": "S1-MIMO",
+   "checks_i_got": {
+    "A_has_ledger": true,
+    "B_n_ge_100": true,
+    "C_cost_realistic": true,
+    "D_median_beats_cost": true,
+    "E_oos_present": true,
+    "F_oos_positive": true,
+    "G_beats_benchmark": true,
+    "H_code_path": true,
+    "I_concentration_ok": true,
+    "J_stale_ok": true,
+    "K_falsifier_parseable": true,
+    "L_utc_stamped": true
+   },
+   "recorded_score": 12,
+   "recorded_tier": "STRONG",
+   "my_score_informative": 10,
+   "disagreements": []
+  },
+  {
+   "id": "EQ-07",
+   "checks_i_got": {
+    "A_has_ledger": true,
+    "B_n_ge_100": false,
+    "C_cost_realistic": false,
+    "D_median_beats_cost": true,
+    "E_oos_present": false,
+    "F_oos_positive": false,
+    "G_beats_benchmark": false,
+    "H_code_path": true,
+    "I_concentration_ok": true,
+    "J_stale_ok": false,
+    "K_falsifier_parseable": false,
+    "L_utc_stamped": true
+   },
+   "recorded_score": 5,
+   "recorded_tier": "WEAK",
+   "my_score_informative": 4,
+   "disagreements": []
+  },
+  {
+   "id": "R2_best_six_months",
+   "checks_i_got": {
+    "A_has_ledger": true,
+    "B_n_ge_100": true,
+    "C_cost_realistic": true,
+    "D_median_beats_cost": true,
+    "E_oos_present": true,
+    "F_oos_positive": true,
+    "G_beats_benchmark": false,
+    "H_code_path": true,
+    "I_concentration_ok": true,
+    "J_stale_ok": false,
+    "K_falsifier_parseable": false,
+    "L_utc_stamped": true
+   },
+   "recorded_score": 8,
+   "recorded_tier": "PLAUSIBLE",
+   "my_score_informative": 7,
+   "disagreements": [
+    "L_utc_stamped"
+   ]
+  },
+  {
+   "id": "R6_crypto_rp_mom_top3",
+   "checks_i_got": {
+    "A_has_ledger": true,
+    "B_n_ge_100": true,
+    "C_cost_realistic": true,
+    "D_median_beats_cost": false,
+    "E_oos_present": true,
+    "F_oos_positive": true,
+    "G_beats_benchmark": true,
+    "H_code_path": true,
+    "I_concentration_ok": false,
+    "J_stale_ok": true,
+    "K_falsifier_parseable": true,
+    "L_utc_stamped": true
+   },
+   "recorded_score": 9,
+   "recorded_tier": "PLAUSIBLE",
+   "my_score_informative": 8,
+   "disagreements": [
+    "L_utc_stamped"
+   ]
+  }
+ ],
+ "rubric_verdict": {
+  "verdict": "NEEDS_CORRECTION",
+  "summary": "10 of 12 checks are genuine, correctly-sourced discriminators (A,B,D,E,F,G,I,J,K,L; recomputation reproduced 72/74 rows). Two are degenerate: H is a constant +1 (unverified non-empty string) and C is an 82%-false property of the shared cost-assumption table, not of the strategies. Their presence makes the '12-point' rubric a 10-point rubric wearing 2 padded points, and lets tier membership flip on cost-table constants (drop-C constructions give STRONG 18/34 vs recorded 20).",
+  "discriminating_checks": [
+   "A_has_ledger",
+   "B_n_ge_100",
+   "D_median_beats_cost",
+   "E_oos_present",
+   "F_oos_positive",
+   "G_beats_benchmark",
+   "I_concentration_ok",
+   "J_stale_ok",
+   "K_falsifier_parseable",
+   "L_utc_stamped"
+  ],
+  "non_discriminating_checks": {
+   "H_code_path": "74/74 pass; +1 to every score; existence never verified (17/24 distinct paths unresolvable on disk)",
+   "C_cost_realistic": "13/74 pass; passes are fully determined by pipeline cost assumption vs reviewer floor; system-wide defect, correctly handled instead by mc_results cost_correction (29->21 survivors)"
+  },
+  "missing_checks": [
+   "OOS sample size (oos.n>=100)",
+   "OOS statistical significance / index oos.verdict",
+   "bootstrap median + ex-top-5% CI (mc_results)",
+   "capital-scaled, cost-corrected benchmark comparison"
+  ],
+  "equal_weight_sum_appropriate": false
+ },
+ "tier_verdict": {
+  "verdict": "THRESHOLD_ARTIFACT - the 20/26/3/25 split is not a property of the strategies",
+  "evidence": {
+   "score_histogram": {
+    "1": 13,
+    "2": 12,
+    "4": 2,
+    "5": 1,
+    "6": 1,
+    "7": 2,
+    "8": 7,
+    "9": 16,
+    "10": 8,
+    "11": 11,
+    "12": 1
+   },
+   "strong_cut_sensitivity": {
+    "cut_10": 20,
+    "cut_9": 36,
+    "cut_11": 12,
+    "cut_12": 1
+   },
+   "weak_band": "no row scores 3; WEAK(3-5) holds only the 3 rows at 4-5",
+   "unsupported_band": "exactly the 25 no-ledger rows (DEF-08) - measures ledger presence, not strategy quality",
+   "drop_C_constructions": {
+    "keep_cuts_10_6_3": 18,
+    "rescale_9_5_2": 34,
+    "recorded": 20
+   }
+  },
+  "better_construction": "Hard gates (OOS positive AND bootstrap median+ex-top5 CI>0 AND beats capital-scaled benchmark after 26/40bps floor) then rank by evidence depth; 26 of 74 rows pass F+G today and only 15 of 20 STRONG rows pass the bootstrap gate. If tiers are kept, drop H and C from the sum, cut the 10-check informative score at its natural gaps (informative histogram {0:13,1:12,3:2,4:1,5:1,6:2,7:8,8:17,9:13,10:5}), and publish cut sensitivity."
+ },
+ "honest_framing": "Do not call these 20 rows STRONG strategies. The scorecard measures evidence hygiene and cheap-screen survival, not demonstrated edge: STRONG here means 'has a ledger, >=100 total trades, positive OOS mean, parseable falsifier, fresh timestamps, and a code_path string'. By that hygiene standard 20 of 74 rows are the best-documented candidates - that is all the tier earns. The same investigation directory contradicts any stronger reading: 4 of the 20 lag their own benchmark even on the published metric; mc_results_parent.json shows that after capital-scaled re-derivation and realistic costs ZERO of the 4 filter survivors (ETF-SWEEP-1/2, HERMES-CRYPTO-MTF20-50/100 - all STRONG) beats its benchmark (ETF-SWEEP-1 published +12.1%/yr excess becomes -4.5%, ETF-SWEEP-2 +10.7% becomes -5.4%); DEF-07 shows R3-MIMO's 344.4%/yr headline is 2.4x overstated by its own ledger; 7 of the 20 carry the index's own OOS_WEAK verdict (S1-MIMO, the only 12/12, has OOS n=99); and only 15 of 20 pass the bootstrap mean+median+ex-top-5% test. Honest label: 'SCREENED_CANDIDATES - documented, positive-OOS-mean candidates; none has yet demonstrated positive excess vs its benchmark after capital scaling and realistic costs; the 4 strongest by bootstrap (ETF-SWEEP-1/2, MTF20-50/100) currently fail exactly that test.' Next decision-relevant step is capital-scaled NAV re-derivation + cost floor for all 20, not further screening points.",
+ "overall": "NEEDS_CORRECTION"
+}

@@ -1,0 +1,169 @@
+{
+ "findings": [
+  {
+   "topic": "1. Block length mixes units (days vs trades) and is capped by a post-hoc rule",
+   "severity": "HIGH",
+   "issue": "block_len = max(21, median_hold_days) compares a calendar-day holding period to a count of trades. For ETF-SWEEP-1/2 the median hold is 61 calendar days and block=61 TRADES; with 3 legs per rebalance date and a 30.6-day rebalance interval, 61 trades span ~20 rebalance dates ~= 620 days ~= 10 holding periods, not 1. In FU_MULTI_TREND the hold is 382 days but the block is capped to 5 trades (n/8), spanning ~5 holding periods. The same rule therefore produces blocks of 10 holds in one ledger and 5 in another. The cap binds in 84 of 164 rows and block == n//8 in 85 rows, so in half the rows the block is set by the cap, not by the stated rule. The meta text itself says the cap was chosen after a pilot run because uncapped blocks changed the answer, i.e. the block length was tuned on the outcome.",
+   "recommended_fix": "Drop the trade-index block entirely. Resample the unit of dependence: (a) cluster bootstrap on entry date / rebalance cohort (the 3 legs of a date are one decision), or (b) build the daily calendar-time portfolio return series from entry_ts/exit_ts and run a stationary bootstrap (or Politis-White automatic block length) on it. If a trade-level block must be kept, express the block in calendar time (trades occurring inside one holding period) and pre-register the rule before looking at results."
+  },
+  {
+   "topic": "1. Trade-level resampling ignores entry-date clustering and is anti-conservative in most ledgers",
+   "severity": "HIGH",
+   "issue": "75 of 197 ledgers have several legs sharing one entry date and 64 have overlapping holds, but trades are resampled as if they were an evenly spaced independent series. Comparing the artifact's own block SE with an entry-date cluster-robust SE over all 164 tested rows: block SE < cluster SE in 102 of 164 (median ratio 0.94). Worst cases: ET-06 block SE 0.496 vs cluster 0.843 (iid 0.129), R2_best_six_months 0.710 vs 2.363, S1-MIMO 0.340 vs 0.706, HERMES-07 0.277 vs 0.749. Re-running the 29 all-three survivors under a cluster bootstrap, ET-06 loses mean p5>0 (mean_ci5 0.309 -> cluster p5 -0.299). The block SE is also below the iid SE in 90 of 164 rows, which a block bootstrap with positive dependence should not do - a sign that the trade ordering (by date then symbol) carries no usable dependence structure.",
+   "recommended_fix": "Use a cluster bootstrap over entry dates (or cohort portfolio returns). Report the number of clusters and the effective sample size next to every CI. Do not report a trade-level block bootstrap CI as if n were the number of trades."
+  },
+  {
+   "topic": "3/4/5. Cost drag is computed per leg but subtracted from a per-portfolio (1/6-weighted) return: 6.44pp vs 1.2pp",
+   "severity": "HIGH",
+   "issue": "capital_scaled_ann averages each day's return across all active legs (6 active legs = 2 cohorts x 3), so each leg carries 1/6 of capital. But cost_drag_pct = trades_per_year x gap = 35.8 x 18bp = 6.44pp charges 18bp against 100% of capital for every leg. Re-running the same capital-scaled construction with -18bp per trade gives an annual drag of only 1.19pp (ETF-SWEEP-1) / 1.18pp (ETF-SWEEP-2); a 3-leg no-overlap convention gives 2.15pp. The 6.44pp is 3-5x too large under either convention. Consequence: after-cost excess is reported as -4.54 / -5.34 but is +0.76 / -0.05 (averaged convention) or -0.20 / -1.01 (3-leg convention). The reported collapse to -4.5% is an artefact of this unit mismatch.",
+   "recommended_fix": "Apply costs inside the same daily accrual as returns (per leg, weighted by that leg's capital share), or state a capital convention (e.g. 3-leg fully invested, no overlap) and use it consistently for returns and costs. Recompute after_cost_ann and the excess."
+  },
+  {
+   "topic": "5. Final 'zero of four' verdict rests on a check that was run for only two of the four",
+   "severity": "HIGH",
+   "issue": "final.survivors has 4 rows (ETF-SWEEP-1, ETF-SWEEP-2, HERMES-CRYPTO-MTF20-50, HERMES-CRYPTO-MTF20-100) but final.capital_scaled_check contains entries for only ETF-SWEEP-1 and ETF-SWEEP-2. The headline nevertheless says 'ZERO of the 4 filter survivors beats its benchmark'. Two of the four were never checked.",
+   "recommended_fix": "Run the capital-scaled re-derivation for all four survivors, or state explicitly that only two were checked and that the funnel bottom is unknown for the other two. Do not claim 'zero of 4'."
+  },
+  {
+   "topic": "Funnel. The 12 -> 4 step is not reproducible from the stated filter",
+   "severity": "HIGH",
+   "issue": "The final filter is documented as 'bootstrap CIs all >0 at realistic cost AND oos.verdict==OOS_HOLDS AND top5% concentration <=50% AND code_path non-empty'. Of the 12-row full_shortlist, 6 satisfy every one of those conditions: ETF-SWEEP-1, ETF-SWEEP-2, R3-MIMO, HERMES-CRYPTO-MTF20-50, HERMES-CRYPTO-MTF20-100, HERMES-EQUITY-BRKOUT-TSLA20. R3-MIMO (top5 trade share 0.128, top-5%-of-trades profit share 0.433) and HERMES-EQUITY-BRKOUT-TSLA20 (0.029 / 0.279) are dropped with no documented criterion. The funnel is presented as deterministic but the last step is a judgement call.",
+   "recommended_fix": "Either encode every exclusion as an explicit filter with the row's value, or publish the 6 survivors and mark the two manual exclusions as such. Recompute the funnel from code so it can be reproduced."
+  },
+  {
+   "topic": "2. Excluding the top 5% is a one-sided trim that changes the estimand and punishes the strategy's own payoff profile",
+   "severity": "MED",
+   "issue": "floor(0.05n) highest trades are removed (verified: 38 of 765 for ETF-SWEEP-1 reproduces ex_top5_mean 0.9592). Those trades carry 48.7% (SWEEP-1) and 50.5% (SWEEP-2) of gross profit, and this is normal for momentum/trend: the right tail IS the edge. Requiring the trimmed mean's CI to exclude zero is not a robustness check of the mean, it is a test of a different estimand, and it is compared to zero rather than to the trimmed mean under the null (random entry also has a positive trimmed mean). A one-sided trim with an asymmetric rule also has no power theory attached.",
+   "recommended_fix": "Keep the trimmed mean as a reported sensitivity, not a gate. Compare it to its null distribution from the random-entry/sign-permutation nulls. Use a symmetric trim or winsorized mean if a robust centrality measure is wanted, and state the estimand being tested."
+  },
+  {
+   "topic": "2. 'Bootstrapping the mean is nearly useless, the median is the honest test' is not correct reasoning",
+   "severity": "MED",
+   "issue": "For a P&L process the target is the mean (portfolio return is the sum of trade returns); the median answers 'does the typical trade win', a different question. The artifact's own counts contradict 'nearly useless': 75 rows pass the mean, 53 pass the median, 34 pass ex-top-5%, 29 pass all three - i.e. 39% of mean-passers survive all three, and 71% survive the median. 6 rows have a median CI above zero while the mean CI includes zero, which shows the median is not uniformly the stricter test. The real defect is a heavy right tail, which is addressed by a correct variance estimator and by reporting the tail concentration, not by switching the estimand.",
+   "recommended_fix": "Report the mean with a valid (clustered/calendar-time) CI, plus median and trimmed mean as descriptive robustness. Use BCa or studentized bootstrap intervals for the skewed mean rather than the plain percentile interval. Report top-trade and top-5% concentration."
+  },
+  {
+   "topic": "Null test. Sign permutation tests symmetry, not a zero mean, and ignores clustering",
+   "severity": "MED",
+   "issue": "149 of 164 rows use SIGN_PERMUTATION. Flipping signs of observed returns tests H0: the distribution is symmetric about zero, not H0: mean=0; under the right skew that the artifact itself emphasises these are different hypotheses. It is also an iid permutation over trades, so it inherits the clustering problem. Only 15 rows could use the random-entry null (price history exists for 10 symbols of 306 traded). The p-value floor is 0.0005 with 2000 draws and many rows report exactly that.",
+   "recommended_fix": "Label the sign-permutation result as a symmetry/median test, not a mean test. Run the permutation at the cluster level (flip signs per entry date) or use a wild cluster bootstrap. Report the null type alongside every p-value and do not treat the two nulls as interchangeable."
+  },
+  {
+   "topic": "Multiplicity. 161 strategies are tested and no family-wise or FDR control is applied",
+   "severity": "MED",
+   "issue": "161 rows are tested at a nominal 5% one-sided level with three statistics; 75 mean CIs exclude zero and ~8 would be expected by chance on the mean alone even under a global null. No DSR, Bonferroni or FDR is applied anywhere in the funnel (dsr_survivors.json at N=296/1000 is empty). The artifact's own caveat admits DSR is unknowable, but the funnel still reports 29 'survivors' as if selection had not happened.",
+   "recommended_fix": "Apply a selection-aware criterion (deflated Sharpe, White's reality check / SPA, or Benjamini-Hochberg) across the 161 trials and report the adjusted count. Present the raw 29 as 'unadjusted'."
+  },
+  {
+   "topic": "3. Cost floor is flat, ignores capacity/impact/funding/borrow, and carries no uncertainty",
+   "severity": "MED",
+   "issue": "A 26bp (40bp crypto) round-trip floor is applied to every leg regardless of liquidity: 40bp is far too low for PENNY and MEMECOIN names (spreads there are often hundreds of bp), while 26bp may be high for the most liquid ETFs. It ignores market impact/capacity (a separate capacity_results.json exists but is not linked), crypto funding over multi-week holds, borrow for shorts, and spread widening in stress. The correction is a deterministic shift, so the CI width is unchanged and cost uncertainty never enters the bootstrap. The note says it 'adds back the understatement' while the arithmetic subtracts the gap - the wording is inverted.",
+   "recommended_fix": "Make the floor a function of asset class, liquidity and holding period; include cost uncertainty (e.g. draw the floor from a distribution, or report a 2x-floor stress); link the capacity analysis; fix the wording. Report the margin (how far each row is from the threshold) since a 10-20bp shift flips 8 of 29 survivors."
+  },
+  {
+   "topic": "Benchmark. SPY buy-and-hold is a poor benchmark for a TLT/GLD/SPY/IWM rotation and the excess has no CI",
+   "severity": "MED",
+   "issue": "ETF-SWEEP trades a fixed universe of large ETFs but is compared to SPY alone; part of any 'excess' is bond/gold beta. Neither the strategy annualized figure nor the benchmark figure carries a confidence interval, so the reported +1.9% excess is unquantified. Annualizing the block CI for ETF-SWEEP-1 gives roughly 7.5%-14.3% under clustering (6.6%-15.5% under the artifact's block bootstrap) against SPY 9.0%, i.e. the excess is not distinguishable from zero in either direction.",
+   "recommended_fix": "Use a static equal-weight (or 60/40) benchmark over the same window and the same compounding method, and attach a CI to the excess (paired bootstrap of strategy minus benchmark)."
+  },
+  {
+   "topic": "5. Published annualized figure IS inflated ~1.9x by vintage compounding - confirmed, but the '6-10x' framing is misleading",
+   "severity": "LOW",
+   "issue": "Reconstructed: chaining the 255 cohort means (each cohort = mean of 3 legs) as if sequential gives +21.16%/yr for ETF-SWEEP-1 (reported 21.2) and +19.82% (reported 19.8). With 61-day holds and a 30.6-day cadence two cohorts are always open, so each cohort is credited a full portfolio period - a ~1.9x double count. This part of the reviewer's case is correct and important. But index.json records overlapping_holds=false for ETF-SWEEP-1, and 58 of 187 ledgers with a benchmark block are flagged false while the ledger actually overlaps. The excess 'overstated 6-10x' is a ratio of a small difference (12.1/1.9) and should be stated as 'the annualized strategy return is ~2x overstated'.",
+   "recommended_fix": "Fix overlapping_holds in index.json from the ledger (exit_ts > next entry_ts). Recompute all benchmark excess figures with a non-overlapping or capital-scaled annualization. State the inflation as a multiple of the annualized return, not of the excess."
+  },
+  {
+   "topic": "4. Capital-scaled annualization: arithmetic reproduces, but it assumes daily rebalancing and has no uncertainty",
+   "severity": "LOW",
+   "issue": "Reimplemented independently: 10.95% (ETF-SWEEP-1) and 10.34% (ETF-SWEEP-2), matching the reported 10.9/10.3. Non-overlapping cohort chaining gives 10.73% / 9.48% and the per-trade mean annualized at 61 days gives 10.92% / 10.24%, so the level is robust. However the method implicitly rebalances to equal weight every day, which the strategy does not do (it holds fixed positions for 61 days), it assumes equal capital per leg although the ledgers carry no position sizes, dividing a simple return by hold_days is a linear (not geometric) accrual, and no CI is attached to the result.",
+   "recommended_fix": "State the capital-allocation assumption explicitly, use log(1+r)/hold_days for the accrual, and bootstrap the annualized figure to get a CI. Report the non-overlapping chain as a cross-check (it agrees here)."
+  },
+  {
+   "topic": "Concentration filter label does not match the field used",
+   "severity": "LOW",
+   "issue": "The final filter says 'top5% concentration <=50%' but the field present in mc_results.json is top_trade_share_of_gross_profit (single trade, 0.021 for ETF-SWEEP-1). Measured as the top 5% of trades' share of gross profit, ETF-SWEEP-2 is 0.505 and would fail the literal filter while being a final survivor.",
+   "recommended_fix": "Name the metric precisely, store both single-trade and top-5% concentration, and make the filter reference the stored field."
+  },
+  {
+   "topic": "Artifact path vs artifact content",
+   "severity": "LOW",
+   "issue": "The brief describes 161 ledgers, a cost correction and the 161->29->21->12->4->0 funnel. mc_results.json at the given path is a 164-row re-run with no cost_correction/final blocks; those blocks live in mc_results_parent.json (161 rows). Both were reviewed: the bootstrap design text and block-length rule from mc_results.json, the cost correction and funnel from mc_results_parent.json. The 164-row rows and the 161-row rows share ids and statistics.",
+   "recommended_fix": "Point the review at mc_results_parent.json for the cost-correction and funnel claims (or merge the two files) so the artifact and its description match."
+  }
+ ],
+ "recomputed": {
+  "ETF-SWEEP-1": {
+   "n_trades": 765,
+   "n_entry_dates": 255,
+   "legs_per_entry": 3,
+   "span_years": 21.37,
+   "median_hold_calendar_days": 61,
+   "rebalance_interval_days": 30.6,
+   "mean_net_pct": 1.7469,
+   "median_net_pct": 2.0372,
+   "iid_se": 0.2535,
+   "cluster_se_by_entry_date": 0.311,
+   "artifact_block_se": 0.421,
+   "cluster_boot_mean_p5_p95": [
+    1.218,
+    2.264
+   ],
+   "artifact_block_boot_mean_p5_p95": [
+    1.068,
+    2.435
+   ],
+   "published_ann_pct_reconstructed": 21.16,
+   "published_reported": 21.2,
+   "published_inflation_x": 1.93,
+   "capital_scaled_ann_pct": 10.95,
+   "artifact_reported": 10.9,
+   "non_overlapping_chain_ann_pct": 10.73,
+   "benchmark_ann_pct": 9.0,
+   "true_excess_pct": 1.95,
+   "cost_drag_artifact_pp": 6.44,
+   "cost_drag_recomputed_pp_averaged_convention": 1.19,
+   "cost_drag_recomputed_pp_3leg_convention": 2.15,
+   "after_cost_ann_pct": 9.76,
+   "after_cost_excess_pct": 0.76,
+   "artifact_after_cost_excess_pct": -4.54
+  },
+  "ETF-SWEEP-2": {
+   "n_trades": 753,
+   "n_entry_dates": 251,
+   "legs_per_entry": 3,
+   "span_years": 21.04,
+   "median_hold_calendar_days": 61,
+   "rebalance_interval_days": 30.6,
+   "mean_net_pct": 1.6425,
+   "median_net_pct": 1.8582,
+   "iid_se": 0.2533,
+   "cluster_se_by_entry_date": 0.302,
+   "artifact_block_se": 0.427,
+   "cluster_boot_mean_p5_p95": [
+    1.159,
+    2.123
+   ],
+   "artifact_block_boot_mean_p5_p95": [
+    0.921,
+    2.294
+   ],
+   "published_ann_pct_reconstructed": 19.82,
+   "published_reported": 19.8,
+   "published_inflation_x": 1.92,
+   "capital_scaled_ann_pct": 10.34,
+   "artifact_reported": 10.3,
+   "non_overlapping_chain_ann_pct": 9.48,
+   "benchmark_ann_pct": 9.2,
+   "true_excess_pct": 1.14,
+   "cost_drag_artifact_pp": 6.44,
+   "cost_drag_recomputed_pp_averaged_convention": 1.18,
+   "cost_drag_recomputed_pp_3leg_convention": 2.15,
+   "after_cost_ann_pct": 9.15,
+   "after_cost_excess_pct": -0.05,
+   "artifact_after_cost_excess_pct": -5.34
+  },
+  "summary": "The published-excess collapse from ~+12% to ~+2% is REAL (the published annualized figure is ~1.9x inflated by chaining overlapping 61-day cohorts as if sequential). The further collapse to -4.5%/-5.3% is an ARTEFACT of a cost drag that is 3-5x too large (6.44pp vs 1.2pp) relative to the artifact's own capital-weighted return construction. Under a consistent convention the after-cost excess is about 0% (range +0.8 to -1.0), i.e. indistinguishable from the benchmark rather than clearly negative."
+ },
+ "verdict": "NEEDS_CORRECTION",
+ "what_should_change": "Keep the capital-scaled re-derivation and the overlapping-cohort finding - they are correct and are the strongest part of the artifact - but (1) recompute the cost drag inside the same capital-weighted accrual used for returns (1.2pp, not 6.44pp) and withdraw the -4.5%/-5.3% headline; (2) replace the trade-index moving-block bootstrap with an entry-date cluster bootstrap or a stationary bootstrap on the calendar-time daily portfolio return series, and pre-register the block rule instead of capping it at n/8 after a pilot; (3) make the ex-top-5% trim a sensitivity compared against the null rather than a gate, and stop calling the median the honest test of a P&L mean; (4) label the sign-permutation null as a symmetry test and apply it at the cluster level; (5) apply a multiplicity correction across the 161 trials; (6) make the 12->4 funnel step reproducible (6 rows meet the stated filter, 4 are kept) and run the capital check on all survivors before claiming 'zero of four'; (7) fix overlapping_holds in index.json (58 of 187 rows are wrong) and use a benchmark that matches the traded universe, with a CI on the excess."
+}

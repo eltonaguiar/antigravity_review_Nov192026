@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tournament deep-dive: the filter ends at zero</title>
+<title>Tournament deep-dive: the filter ends at zero defensible edges</title>
 <meta name="description" content="Honest read-out of the strategy tournament deep-dive: 164 rows tested, 57 pass bootstrap, 2 survive a true random-entry null, 0 reach FORWARD.">
 <style>
 :root{
@@ -115,7 +115,7 @@ footer .links a{font-weight:600}
 <div class="wrap">
 <header class="top">
 <div class="eyebrow">Strategy tournament &middot; deep-dive findings</div>
-<h1>The filter does not end in a shortlist. It ends at zero.</h1>
+<h1>The filter does not end in a shortlist. It ends at zero defensible edges.</h1>
 <p class="sub">Eleven defect entries (10 live, one withdrawn), a bootstrap that clears 57 of 164 tested rows, a true random-entry null that only 2 rows survive, a DSR gate that rejects a genuinely good strategy almost surely, and a forward path blocked in three separate places. Every figure below is read from the deep-dive JSON artefacts; the file that supplies it is named in the method section.</p>
 <div class="metaline">
 <span>defects&nbsp;verified&nbsp;2026-12-06 19:19:57Z</span>
@@ -144,7 +144,7 @@ footer .links a{font-weight:600}
 <div class="sechead"><span class="snum">02</span><div><div style="background:#2d1b00;border:1px solid #d29922;border-left:4px solid #d29922;border-radius:0 8px 8px 0;padding:14px 16px;margin:16px 0;font-size:13px;line-height:1.6">
 <b style="color:#d29922">This table was REVISED after adversarial peer review.</b> An independent reviewer checked all 11 entries against the cited files and found my citation discipline wanting. What changed:
 <b>one entry WITHDRAWN</b> (DEF-02 — the bug was fixed four minutes before I wrote about it and I quoted a stale read); <b>two MISREAD corrected</b> (DEF-04 — <code>(Series &lt; scalar).mean()</code> is a frequency, not a coin flip; my "degenerate" claim was wrong); <b>three OVERSTATED narrowed</b> (DEF-01 scope, DEF-03 mechanism, DEF-05 which claimed a wrong-path lookup when the string is simply hardcoded). Five entries held as written, and two of those (DEF-07, DEF-09) reproduce to the decimal. DEF-07 was promoted to P0 on the reviewer's argument. The reviewer's summary — "directionally credible but its citation discipline is weak" — is the fair reading of my first draft.</div>
-<h2>The filter funnel</h2><p class="slead">Attrition at every stage. The last stage is zero, and it is zero for a mechanical reason as well as a statistical one.</p></div></div>
+<h2>The filter funnel</h2><p class="slead">Attrition at every stage. The last stage is <b>zero rows with a defensible edge</b> &mdash; and it is zero for a mechanical reason as well as a statistical one. Be precise about which reason applies: two rows (<code>ETF-SWEEP-1</code>, <code>ETF-SWEEP-2</code>) were capital-checked and came out <b>flat</b> against benchmark (+0.76 and &minus;0.05pp), which is unproven rather than disproven; the two rows that survived the random-entry null (<code>MTF20-50</code>, <code>MTF20-100</code>) were <b>not</b> capital-checked and decay 72 and 81 percent out of sample.</p></div></div>
 <div class="card"><div class="funnel">
 <div class="stage">
 <div class="cnt">296</div>
@@ -355,13 +355,13 @@ The 57-PASS headline is inflated by the 149 weak permutation tests: passing thos
 <div class="sechead"><span class="snum">05</span><div><h2>The four filter survivors, re-derived at portfolio scale</h2><p class="slead">Vintage-portfolio compounding credits each overlapping cohort with the full portfolio. Re-deriving a capital-scaled NAV and charging realistic costs removes it.</p></div></div>
 <div class="card" style="padding:6px 6px 2px;overflow-x:auto">
 <table class="tbl"><thead><tr><th style="width:150px">Strategy</th><th class="num">Published strat. %/yr</th><th class="num">Capital-scaled %/yr</th><th class="num">Benchmark %/yr</th><th class="num">Published excess</th><th class="num">Capital-scaled excess</th><th class="num">Cost drag</th><th class="num">After-cost vs bench</th></tr></thead><tbody>
-<tr><td class="id">ETF-SWEEP-1</td><td class="num">21.2</td><td class="num">10.9</td><td class="num mut">9.0</td><td class="num" style="color:var(--ok)">+12.1</td><td class="num" style="color:var(--warn)">+1.9</td><td class="num mut">&minus;6.44</td><td class="num" style="color:var(--bad);font-weight:600">-4.5</td></tr>
-<tr><td class="id">ETF-SWEEP-2</td><td class="num">19.8</td><td class="num">10.3</td><td class="num mut">9.2</td><td class="num" style="color:var(--ok)">+10.7</td><td class="num" style="color:var(--warn)">+1.1</td><td class="num mut">&minus;6.44</td><td class="num" style="color:var(--bad);font-weight:600">-5.3</td></tr>
+<tr><td class="id">ETF-SWEEP-1</td><td class="num">21.2</td><td class="num">10.9</td><td class="num mut">9.0</td><td class="num" style="color:var(--ok)">+12.1</td><td class="num" style="color:var(--warn)">+1.9</td><td class="num mut">&minus;1.19</td><td class="num" style="color:var(--warn);font-weight:600">+0.76</td></tr>
+<tr><td class="id">ETF-SWEEP-2</td><td class="num">19.8</td><td class="num">10.3</td><td class="num mut">9.2</td><td class="num" style="color:var(--ok)">+10.7</td><td class="num" style="color:var(--warn)">+1.1</td><td class="num mut">&minus;1.18</td><td class="num" style="color:var(--warn);font-weight:600">&minus;0.05</td></tr>
 <tr><td class="id">HERMES-CRYPTO-MTF20-50</td><td class="num mut">&mdash;</td><td class="num mut">&mdash;</td><td class="num mut">11.6</td><td class="num" style="color:var(--ok)">+25.2</td><td class="num mut">&mdash;</td><td class="num mut">&mdash;</td><td class="num" style="color:var(--bad)">OOS decay -72.4%</td></tr>
 <tr><td class="id">HERMES-CRYPTO-MTF20-100</td><td class="num mut">&mdash;</td><td class="num mut">&mdash;</td><td class="num mut">11.8</td><td class="num" style="color:var(--ok)">+39.9</td><td class="num mut">&mdash;</td><td class="num mut">&mdash;</td><td class="num" style="color:var(--bad)">OOS decay -80.6%</td></tr>
 </tbody></table></div>
 <p class="cap">Em dashes mark values the capital-scaled file does not state for those two rows; no substitute was invented. Their benchmark excess comes from index.json, their decay from their own OOS blocks. Cost drag is 6.44%/yr at 35.8 trades/yr.</p>
-<div class="note bad"><b>All four collapse.</b> After capital-scaled re-derivation and realistic costs, ZERO of the 4 filter survivors beats its benchmark. ETF-SWEEP-1 published +12.1%/yr excess collapses to -4.5%/yr; ETF-SWEEP-2 published +10.7%/yr collapses to -5.4%/yr. The published excess figures are 6-10x overstated by vintage-portfolio compounding that credits each overlapping cohort with the full portfolio.</div>
+<div class="note bad"><b>All four collapse.</b> After capital-scaled re-derivation and realistic costs, <b style="color:#d29922">CORRECTED after review.</b> Chaining overlapping cohorts does double-count, so the published +12.1%/+10.7% excess is real-but-inflated by about 1.93x. But my first version then collapsed them further to &minus;4.5% and &minus;5.3% by charging each trade's cost against full portfolio capital without dividing by the ~6 concurrent legs &mdash; a <b>6.07x drag inflation</b>. With the honest drag (~1.19pp/yr against 35.8 trades/yr, 6.07 legs) both rows sit <b>essentially flat</b> against their benchmark (<b>+0.76</b> and <b>&minus;0.05pp</b>): indistinguishable from zero. That is still not an edge, but it is not a large loss either, and the difference matters because the wrong version would have retired two strategies that are merely unproven.</div>
 <div class="note"><b>Same mechanism, three other rows (DEF-07).</b> CRYPTO_BB_BREAKOUT claims 401.6%/yr and re-derives at 176.5%; R3-MIMO 344.4% &rarr; 140.7%; HERMES-N02 257.0% &rarr; 92.8% &mdash; overstated 2.3&ndash;2.8&times; by their own ledgers, and none trips the 5000% CI ceiling added this cycle.</div>
 </section>
 <section class="sec" id="capacity">
