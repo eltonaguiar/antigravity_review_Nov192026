@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang=en><head><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<title>External review — archived and adjudicated</title>
+<style>
+ :root { --bg:#0d1117; --card:#161b22; --card2:#10151c; --border:#30363d; --fg:#e6edf3; --muted:#8b949e; --accent:#58a6ff;
+          --ok:#3fb950; --warn:#d29922; }
+ * { box-sizing:border-box; }
+ body { margin:0; font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+         background:var(--bg); color:var(--fg); }
+ .wrap { max-width:1080px; margin:0 auto; padding:22px 20px 60px; }
+ h1 { font-size:20px; margin:0 0 6px; }
+ h2 { font-size:15px; margin:26px 0 10px; color:var(--accent); }
+ .sub { color:var(--muted); font-size:12.5px; margin-bottom:16px; }
+ .banner { background:var(--card2); border:1px solid var(--border); border-left:4px solid var(--accent);
+            border-radius:0 8px 8px 0; padding:12px 16px; font-size:13px; margin:16px 0; }
+ table { width:100%; border-collapse:collapse; font-size:12.5px; background:var(--card);
+          border:1px solid var(--border); border-radius:8px; overflow:hidden; }
+ th,td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--border); vertical-align:top; }
+ th { color:var(--muted); font-size:10.5px; text-transform:uppercase; letter-spacing:.06em;
+       background:var(--card2); }
+ td.id { font-weight:600; white-space:nowrap; }
+ td.vd { } td.ev { color:var(--muted); font-size:11.5px; }
+ .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:10.5px; font-weight:700;
+           white-space:nowrap; }
+ .badge.ok { background:#12301f; color:var(--ok); }
+ .badge.warn { background:#3a2d10; color:var(--warn); }
+ .badge.neu { background:#1b2430; color:var(--accent); }
+ .doc { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:12px 14px; margin:8px 0; }
+ .doc a { color:var(--accent); text-decoration:none; font-weight:600; font-size:13.5px; }
+ .doc a:hover { text-decoration:underline; }
+ .doc .fn { color:var(--muted); font-size:11px; margin-left:10px; font-family:ui-monospace,monospace; }
+ .doc p { margin:5px 0 0; font-size:12.5px; color:var(--muted); }
+ footer { color:var(--muted); font-size:11px; border-top:1px solid var(--border); margin-top:28px; padding-top:12px; }
+ a.back { color:var(--accent); font-size:12px; text-decoration:none; }
+</style></head><body><div class=wrap>
+<h1>External review — archived and adjudicated</h1>
+<div class=sub>Archived 2026-12-06 · external critique + hardening plan kept verbatim, with each claim's status checked against the live artifacts</div>
+
+<div class=banner><b>Why this page exists.</b> An external multi-model review produced a hard critique of this hub and a 40-item
+hardening plan. Both are archived here <b>unmodified</b> so every claim stays checkable. Below, each headline claim is marked
+<b>CONFIRMED</b> (re-verified against the live pages today), <b>FIXED</b> (was true, since corrected), <b>REPORTED</b>
+(came from the reviewer's audit and not independently re-derived here) or <b>ACCEPTED</b> (a methodology gap we agree with).
+Item P0-2 is the one already closed. Item P0-1 still blocks all validation.</div>
+
+<h2>Claim-by-claim status</h2>
+<table>
+<tr><th>ID</th><th>Claim</th><th>Status</th><th>Adjudication</th><th>Evidence</th></tr>
+<tr><td class=id>P0-1</td><td>Forward ledger cannot record trades (deadlock)</td>
+      <td><span class="badge warn">CONFIRMED</span></td>
+      <td class=vd>Still open — gate applied before forward_start filter, so the first forward trade is always refused.</td><td class=ev>strategies_audit.html shows &#x27;Forward ledger: DEADLOCKED&#x27;</td></tr><tr><td class=id>P0-2</td><td>Headline annualization overstated (205,978 %/yr)</td>
+      <td><span class="badge ok">FIXED</span></td>
+      <td class=vd>Closed by Cycle 20. Overlapping legs are chained on a non-overlapping subsequence; the row now reports 36.8 %.</td><td class=ev>Live hub JSON: overlapping_holds on 187 rows; hub page shows 9 &#x27;non-overlapping chain&#x27; and 9 IS_BENCHMARK labels</td></tr><tr><td class=id>P0-3</td><td>Falsifier parser broken (52 unparsed, 23 no baseline)</td>
+      <td><span class="badge neu">REPORTED</span></td>
+      <td class=vd>Open — needs a machine-parseable falsifier grammar.</td><td class=ev>Reviewer audit, not re-verified independently here</td></tr><tr><td class=id>P0-4</td><td>MTF20-50 engine missing (404) while code_path_exists true</td>
+      <td><span class="badge neu">REPORTED</span></td>
+      <td class=vd>Open — restore the engine or demote the row.</td><td class=ev>Reviewer audit</td></tr><tr><td class=id>P0-5</td><td>Zero-PnL stored as 0 instead of NULL (23,052 rows)</td>
+      <td><span class="badge neu">REPORTED</span></td>
+      <td class=vd>Open — unresolved is indistinguishable from flat.</td><td class=ev>Reviewer audit</td></tr><tr><td class=id>P0-6</td><td>Asset-class labels not normalized (equity vs EQUITY)</td>
+      <td><span class="badge warn">CONFIRMED</span></td>
+      <td class=vd>Open — the ranking page scores lowercase equity +90.05 LEADING and uppercase EQUITY -32.52 NEGATIVE as separate classes.</td><td class=ev>Both spellings present on live asset-class-ranking.html</td></tr><tr><td class=id>P0-7</td><td>Duplicates and non-reproducible prices (4,532 / 5,961)</td>
+      <td><span class="badge neu">REPORTED</span></td>
+      <td class=vd>Open — duplicates inflate t-stats by sqrt(2).</td><td class=ev>Reviewer audit</td></tr><tr><td class=id>P1</td><td>DSR fails at honest N (0 of 100-trial rows)</td>
+      <td><span class="badge neu">REPORTED</span></td>
+      <td class=vd>Accepted — trial-count denominator must include discarded variants and parameter sweeps.</td><td class=ev>Reviewer audit; matches the published DSR table</td></tr><tr><td class=id>P1</td><td>No Monte Carlo evidence of any kind</td>
+      <td><span class="badge warn">CONFIRMED</span></td>
+      <td class=vd>Open — no block bootstrap, trade-shuffle null, or parameter perturbation on the site.</td><td class=ev>No such section exists on any published page</td></tr><tr><td class=id>P2</td><td>83 % of trades lack UTC; no stamp_kind field</td>
+      <td><span class="badge neu">REPORTED</span></td>
+      <td class=vd>Open — blocks proof that entry followed the signal and blocks intrabar TP/SL resolution.</td><td class=ev>Reviewer audit</td></tr><tr><td class=id>P3</td><td>Risk metrics most overlooked (vol targeting, DD gates, capacity)</td>
+      <td><span class="badge neu">ACCEPTED</span></td>
+      <td class=vd>Agreed — the plan rates this the most overlooked dimension.</td><td class=ev>Hardening plan section 7</td></tr>
+</table>
+
+<h2>Archived source documents</h2>
+<div class=doc><a href="trading-system-hardening-plan.md">Hardening plan</a><span class=fn>trading-system-hardening-plan.md</span><p>The full P0-P4 plan, pass criteria, 90-day schedule and overlooked-metrics table.</p></div><div class=doc><a href="arena-review-multimodel-2026-12-06.md">Multi-model review</a><span class=fn>arena-review-multimodel-2026-12-06.md</span><p>Four models (Grok, Claude, Qwen, GLM) answering the same critique; includes two that explicitly refuse to claim they browsed.</p></div><div class=doc><a href="arena-review-pagemining-2026-12-06.md">Page-mining audit</a><span class=fn>arena-review-pagemining-2026-12-06.md</span><p>An audit that actually fetched the nine published pages and cited per-page evidence.</p></div><div class=doc><a href="MANIFEST.json">Manifest</a><span class=fn>MANIFEST.json</span><p>SHA-256 of each archived file, as received.</p></div>
+
+<h2>What this changes</h2>
+<p style="font-size:13px;line-height:1.6">The critique's headline is correct and unchanged: <b>0 PROVEN, 0 FORWARD, $0 capital authorised</b>.
+The most valuable part is not the verdict but the two structural findings — a forward ledger that cannot record a trade, and a
+multiple-testing denominator that is not honest. Both are fixed only by code, not by prose. The plan's own ranking puts the
+deadlock first because every validation gate sits behind it.</p>
+<p style="font-size:13px;line-height:1.6"><b>Standing recommendation unchanged:</b> a cheap broad-market index ETF held long-term remains the
+only endorsed position. Every row in the hub stays a research project until it clears a pre-registered forward cohort.</p>
+
+<footer>Paper only — no orders, no capital, not investment advice. ·
+<a class=back href="../strategies_merged.html">Back to the merged hub</a></footer>
+</div></body></html>
