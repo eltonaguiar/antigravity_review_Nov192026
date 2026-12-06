@@ -233,6 +233,20 @@ for t in tests:
         "viable": bool(real >= exp) or (real > 0 and pct_done >= 25),
     })
 
+regime = {}
+try:
+    with open(os.path.join(DOCS, "regime_drawdown.json"), "r", encoding="utf-8") as fh:
+        regime = json.load(fh)
+except (OSError, ValueError):
+    regime = {}
+regime_rows = []
+for _c, _v in (regime.get("regime_analysis") or {}).items():
+    _nz = _v["cusum_peak"] / math.sqrt(max(1, _v["days"]))
+    regime_rows.append((_c, _v["days"], _v["cusum_peak"], _nz, _v.get("largest_break_date") or "—"))
+regime_rows.sort(key=lambda r: -r[3])
+dd = regime.get("drawdown_summary") or {}
+worst10 = regime.get("worst_ten_strategies") or []
+
 cands = [
     # (id, criterion, status, evidence, next_action)
     ("1", "Forward ledger can record trades, pace published",
@@ -344,10 +358,11 @@ cands = [
 
     ("G7", "Regime / structural-break control (CUSUM)",
      "FAIL" if cusum_breaks else "PASS",
-     f"CUSUM of the daily mean net series peaks at {cusum_peak:.1f} control units across {len(series):,} days; "
-     f"{cusum_breaks} days exceed the 5-unit limit"
-     + (" — the mean does not hold steady across the sample." if cusum_breaks else
-        f" — no breach at 5, but {cusum_peak:.1f} would trip a stricter 4-unit limit, so the series is not stable either."),
+     (f"Normalised CUSUM peaks at {regime_rows[0][3]:.2f} control units in {regime_rows[0][0]} "
+      f"(raw {regime_rows[0][2]:.0f} over {regime_rows[0][1]:,} days, break {regime_rows[0][4]}), with {len([r for r in regime_rows if r[3] > 4])} of "
+      f"{len(regime_rows)} classes above 4 units. "
+      if regime_rows else
+      f"CUSUM of the daily mean net series peaks at {cusum_peak:.1f} control units across {len(series):,} days; {cusum_breaks} days exceed the 5-unit limit."),
      "Add a CUSUM (or Chow) break test per strategy as a gate; a strategy whose mean shifts by regime is not one edge."),
 
     ("G8", "Drawdown circuit breaker per strategy (< -50% trips)",
@@ -491,6 +506,18 @@ page = """<!DOCTYPE html>
   </section>
 
   <section>
+    <h2>Regime breaks and drawdown, per class</h2>
+    <table>
+      <tr><th>Class</th><th>Days</th><th>CUSUM raw</th><th>Normalised (÷√days)</th><th>Largest break</th><th>Verdict</th></tr>
+      {{REGIMEROWS}}
+    </table>
+    <p class="sub" style="margin-top:10px">Raw CUSUM grows with sample length, so the comparable figure is the normalised one: above 5 units the mean has shifted enough that one constant-edge assumption is unsupportable.
+    CRYPTO is the outlier — {{REGIMEMAX}} units with a break at {{REGIMEDATE}} — which is exactly the class whose backtest mean looks best.</p>
+    <p class="sub"><b>Drawdown, from the trade sequence itself:</b> {{DDS}}</p>
+    <ul>{{WORST10}}</ul>
+  </section>
+
+  <section>
     <h2>What would move the score</h2>
     <ul>
       <li><b>Fastest wins</b> (mechanical, days): deduplicate the ledger, quarantine unreconciled prices, reject date-only stamps in the forward cohort, attach code paths to the 39 rows that lack them.</li>
@@ -500,7 +527,7 @@ page = """<!DOCTYPE html>
     </ul>
   </section>
 
-  <footer>Sources: <a href="readiness.json">readiness.json</a> · <a href="trade_log.csv">trade_log.csv</a> ·
+  <footer>Sources: <a href="readiness.json">readiness.json</a> · <a href="regime_drawdown.json">regime_drawdown.json</a> · <a href="trade_log.csv">trade_log.csv</a> ·
   <a href="audit_summary.json">audit_summary.json</a> · <a href="evidence.html">evidence.html</a> · <a href="review_response.html">review_response.html</a>.
   PAPER ONLY — no orders, no capital, not investment advice.</footer>
 </div>
@@ -518,6 +545,25 @@ page = (page.replace("{{GEN}}", stats["generated_at"])
             .replace("{{PACE}}", pace_tbl)
             .replace("{{VIABLE90}}", str(sum(1 for t in test_rows if t["viable"])))
             .replace("{{NTESTS}}", str(len(test_rows)))
+            .replace("{{REGIMEROWS}}", "".join(
+                '<tr><td class="id">{c}</td><td>{d:,}</td><td>{raw:.1f}</td><td class="{cls}">{nz:.2f}</td><td>{dt}</td><td class="{cls}">{v}</td></tr>'.format(
+                    c=html.escape(r[0]), d=r[1], raw=r[2], nz=r[3], dt=html.escape(str(r[4])),
+                    cls=("pos" if r[3] > 5 else "neg"), v=("break" if r[3] > 5 else "no breach"),
+                )
+                for r in regime_rows
+            ))
+            .replace("{{REGIMEMAX}}", (f"{regime_rows[0][3]:.2f}" if regime_rows else "—"))
+            .replace("{{REGIMEDATE}}", (html.escape(str(regime_rows[0][4])) if regime_rows else "—"))
+            .replace("{{DDS}}", (
+                f"{dd.get('total_strategies','?')} strategies with trades: {dd.get('exceed_minus_25_percent','?')} exceed −25%, "
+                f"{dd.get('exceed_minus_50_percent','?')} exceed −50%, {dd.get('exceed_minus_100_percent','?')} exceed −100%."
+                if dd else "not computed"))
+            .replace("{{WORST10}}", "".join(
+                '<li><code>{r}</code> — {c}, {n:,} trades, max drawdown {d:.1f}%</li>'.format(
+                    r=html.escape(str(w.get("row_id"))), c=html.escape(str(w.get("asset_class"))),
+                    n=int(w.get("trade_count") or 0), d=100.0*float(w.get("max_drawdown") or 0))
+                for w in worst10
+            ))
             .replace("{{TESTROWS}}", "".join(
                 '<tr><td class="id">{i}</td><td>{f}</td><td>{c}</td><td>{e}</td><td>{r}</td><td>{d}</td><td>{p:.0f}%</td>'
                 '<td class="{vc}">{v}</td></tr>'.format(
