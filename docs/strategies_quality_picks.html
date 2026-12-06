@@ -85,19 +85,26 @@ vanishes once non-reproducible trades are excluded, and 16 rows with no prices a
 count — and ET-06 and R13 are both ELIMINATED (ET-06 fails out-of-sample, R13 has sub-tick prices and duplicates).
 At the registry count N=177 only <b>R13_meme_rev</b> survives (0.990), which is the row already disqualified on
 integrity; FU_MULTI_TREND sits at 0.945, just under.</p>
-<h2>4 · Duplicates built a headline edge</h2>
-<div class="callout bad">Removing exact duplicate trades flips <b>ET-06</b> from +0.996% (PF
-2.69) to <b>-0.154% (PF 0.81)</b>
-on 113 duplicates of 405. ET-06 is one of the three rows that survives the corrected DSR — its significance came
-from duplicated trades shrinking the standard error by ≈√2. ET-09 flips too; PC-01 and ET-08 improve.</div>
-<table><tr><th>Row</th><th class="num">Dupes</th><th class="num">Mean before</th><th class="num">Mean after</th><th class="num">PF</th><th>Sign</th></tr><tr><td class='id'>FU-01</td><td class='num'>2,036</td><td class='num'>-0.067</td><td class='num'>-0.074</td><td class='num'>0.91→0.90</td><td>—</td></tr>
-<tr><td class='id'>ET-06</td><td class='num'>113</td><td class='num'>0.996</td><td class='num'>-0.154</td><td class='num'>2.69→0.81</td><td>sign flip</td></tr>
-<tr><td class='id'>ET-09</td><td class='num'>113</td><td class='num'>0.090</td><td class='num'>-0.030</td><td class='num'>1.14→0.97</td><td>sign flip</td></tr>
-<tr><td class='id'>PC-01</td><td class='num'>37</td><td class='num'>0.433</td><td class='num'>2.461</td><td class='num'>1.17→3.64</td><td>—</td></tr>
-<tr><td class='id'>PC-02</td><td class='num'>26</td><td class='num'>-8.479</td><td class='num'>-7.657</td><td class='num'>0.37→0.43</td><td>—</td></tr>
-<tr><td class='id'>ET-08</td><td class='num'>17</td><td class='num'>0.886</td><td class='num'>1.039</td><td class='num'>1.63→1.67</td><td>—</td></tr>
-<tr><td class='id'>BOND_CREDIT_MOMENTUM</td><td class='num'>1</td><td class='num'>0.171</td><td class='num'>0.172</td><td class='num'>1.28→1.28</td><td>—</td></tr>
-<tr><td class='id'>BOND_AGGREGATE_CREDIT_MOMENTUM</td><td class='num'>1</td><td class='num'>0.085</td><td class='num'>0.080</td><td class='num'>1.41→1.38</td><td>—</td></tr></table>
+<h2>4 · Duplicates built a headline edge — independently confirmed on the decisive rows</h2>
+<div class="callout bad">An independent re-run deduped all 197 rows with trades and reproduced the two flips exactly:
+<b>ET-06</b> +0.996% (PF 2.694) → <b>−0.153% (PF 0.812)</b> on 113 duplicates of 405, and <b>ET-09</b>
++0.090% → <b>−0.030%</b> on 113 duplicates. ET-08 (+0.886 → +1.040) and FU-01 (2,036 dupes, −0.068 → −0.074)
+also match. ET-06 is one of only three rows surviving the corrected DSR — its significance came from duplicated
+trades shrinking the standard error by ≈√2.</div>
+<div class="callout warn"><b>One row is key-dependent and is not claimed:</b> PC-01 shows <b>37 duplicates</b> under the
+key (symbol+side+both timestamps+both prices+net_pct) but only <b>1</b> under a stricter key, so its
++0.433 → +2.461 "improvement" is withdrawn. Totals differ accordingly: <b>2,306 duplicates across 6 rows</b>
+(strict key) vs <b>2,344 across 8 rows</b> (loose key). The conclusion is unaffected — the flips that matter are
+on rows where both keys agree.</div>
+<table><tr><th>Row</th><th class="num">Dupes (loose / strict)</th><th class="num">Mean before</th><th class="num">Mean after</th><th class="num">PF</th><th>Status</th></tr>
+<tr><td class="id">ET-06</td><td class="num">113 / 113</td><td class="num">+0.996</td><td class="num">−0.153</td><td class="num">2.69→0.81</td><td>confirmed both</td></tr>
+<tr><td class="id">ET-09</td><td class="num">113 / 113</td><td class="num">+0.090</td><td class="num">−0.030</td><td class="num">1.14→0.97</td><td>confirmed both</td></tr>
+<tr><td class="id">ET-08</td><td class="num">17 / 17</td><td class="num">+0.886</td><td class="num">+1.040</td><td class="num">1.63→1.67</td><td>confirmed both</td></tr>
+<tr><td class="id">FU-01</td><td class="num">2,036 / 2,036</td><td class="num">−0.068</td><td class="num">−0.074</td><td class="num">0.91→0.90</td><td>confirmed both</td></tr>
+<tr><td class="id">PC-01</td><td class="num">37 / 1</td><td class="num">+0.433</td><td class="num">+0.570 (strict)</td><td class="num">1.17→1.23</td><td><span style="color:var(--warn)">disputed — withdrawn</span></td></tr>
+<tr><td class="id">PC-02</td><td class="num">26 / 26</td><td class="num">−8.479</td><td class="num">−7.657</td><td class="num">0.37→0.43</td><td>confirmed both</td></tr>
+</table>
+
 <h2>5 · Price reproduction — seven candidates lose their edge</h2>
 <div class="callout bad">7 CANDIDATE/ACCUMULATING rows keep a positive mean only while non-reproducible trades
 are counted. Worst: CRYPTO_BTC_TREND +0.160 → −0.003 (87% fail), CRYPTO_ETH_TREND +0.106 → −0.005 (88%),
