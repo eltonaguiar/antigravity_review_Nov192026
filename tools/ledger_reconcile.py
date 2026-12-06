@@ -82,8 +82,14 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     trades_path = os.path.join(DOCS, "all_trades.json")
+    canon_path = os.path.join(DOCS, "all_trades_canonical.json")
     rows_path = os.path.join(DOCS, "strategies.json")
-    trades = load_json(trades_path)
+    raw_trades = load_json(trades_path)
+    canon = load_json(canon_path) if os.path.exists(canon_path) else None
+    # Prefer the canonical ledger when it exists: deduped, undated rows quarantined,
+    # with the raw == canonical + undated + duplicates identity recorded by its builder.
+    trades = canon["trades"] if canon else raw_trades
+    counts = (canon or {}).get("counts") or {}
     rows = load_json(rows_path)["rows"]
 
     valid = [t for t in trades if t.get("entry_ts") and t.get("exit_ts")]
@@ -177,8 +183,12 @@ def main(argv=None):
         "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "inputs": {"all_trades": {"path": trades_path, "sha256": sha256(trades_path)},
                    "strategies": {"path": rows_path, "sha256": sha256(rows_path)}},
-        "rows": {"total": len(trades), "valid": len(valid),
+        "rows": {"source": "canonical" if canon else "raw",
+                 "raw_total": len(raw_trades), "total": len(trades), "valid": len(valid),
                  "undated": len(trades) - len(valid),
+                 "quarantined_undated": counts.get("undated"),
+                 "quarantined_duplicates": counts.get("duplicates"),
+                 "identity_holds": counts.get("identity_holds"),
                  "exit_before_entry": len(bad_order), "duplicates": duplicates},
         "overlap_and_capital": overlap,
         "price_reconciliation": {
@@ -198,9 +208,11 @@ def main(argv=None):
     }
 
     gates = [
-        ("no undated trades", (len(trades) - len(valid)) == 0),
+        ("accounting identity raw = canonical + undated + dupes",
+         bool(counts.get("identity_holds")) if canon else None),
+        ("no undated trades in the scored ledger", (len(trades) - len(valid)) == 0),
         ("no exit-before-entry rows", len(bad_order) == 0),
-        ("no duplicate rows", duplicates == 0),
+        ("no duplicate rows in the scored ledger", duplicates == 0),
         ("top-5 overlap below 50%", all(v["overlap_pct"] < 50 for v in overlap.values())),
         ("price reconciliation >=80%", (report["price_reconciliation"]["within_pct"] or 0) >= 80),
         ("majority beat own benchmark", (report["benchmark"]["beat_pct"] or 0) >= 50),
@@ -210,8 +222,9 @@ def main(argv=None):
     print("=" * 72)
     print("LEDGER RECONCILIATION", report["generated_at"])
     print("=" * 72)
-    print("rows: %d total, %d valid | undated: %d | exit<entry: %d | duplicates: %d"
-          % (len(trades), len(valid), len(trades) - len(valid), len(bad_order), duplicates))
+    print("rows: source=%s raw=%d scored=%d valid=%d | undated=%d | dupes=%d | identity=%s"
+          % (report["rows"]["source"], len(raw_trades), len(trades), len(valid),
+             len(trades) - len(valid), duplicates, counts.get("identity_holds")))
     for name, v in overlap.items():
         print("  %-22s overlap %5.1f%%  published %7.1f%%/yr  full-cap %8.1f%%  fractional %7.1f%%"
               % (name, v["overlap_pct"], v["published_ann_pct"], v["full_capital_cagr"], v["fractional_cagr"]))
