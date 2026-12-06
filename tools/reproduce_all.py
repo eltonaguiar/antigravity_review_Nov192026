@@ -9,7 +9,7 @@ timestamps are stripped before hashing, so two runs that differ only in generate
 Exit codes: 0 all steps reproduced, 1 at least one step failed or drifted.
 """
 from __future__ import annotations
-import hashlib, json, os, subprocess, sys, datetime
+import hashlib, re, json, os, subprocess, sys, datetime
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -66,6 +66,8 @@ def stable_hash(path):
         blob = json.dumps(strip(o), sort_keys=True, separators=(",", ":"))
     else:
         blob = open(path, "rb").read().decode("utf-8", "replace")
+        # HTML pages embed the timestamp of their source artifact; that is provenance, not content.
+        blob = re.sub(r"\d{4}-\d\d-\d\dT[\d:.+\-Z]+", "<ts>", blob)
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 def run(cmd):
