@@ -36,6 +36,29 @@
             border-top: 1px solid var(--border); background: var(--card);
             display: flex; gap: 14px; flex-wrap: wrap; }
   footer a { color: var(--accent); text-decoration: none; }
+  .statusstrip { display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+                 padding: 7px 18px; background: #10151c; border-bottom: 1px solid var(--border);
+                 font-size: 12px; }
+  .statusstrip .sl { color: var(--muted); font-size: 10px; text-transform: uppercase;
+                     letter-spacing: .08em; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px;
+          border: 1px solid var(--border); cursor: help; color: var(--fg); background: transparent; font-size: 11.5px; }
+  .chip i { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .chip b { font-weight: 600; }
+  .chip.zero { opacity: .45; }
+  .legend-toggle { margin-left: auto; background: transparent; color: var(--accent);
+                   border: 1px solid var(--border); border-radius: 6px; padding: 3px 10px;
+                   font-size: 11.5px; cursor: pointer; }
+  .legend-toggle:hover { border-color: var(--accent); }
+  details.status-legend { background: #10151c; border-bottom: 1px solid var(--border); padding: 0 18px; }
+  details.status-legend summary { cursor: pointer; color: var(--accent); font-size: 12px; padding: 7px 0; }
+  details.status-legend table { width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 8px; }
+  details.status-legend th { text-align: left; color: var(--muted); font-size: 10.5px; text-transform: uppercase;
+                             letter-spacing: .05em; padding: 4px 6px; border-bottom: 1px solid #21262d; }
+  details.status-legend td { padding: 4px 6px; border-bottom: 1px solid #21262d; vertical-align: top; }
+  details.status-legend td.sc { font-weight: 600; white-space: nowrap; }
+  details.status-legend td.sd { color: var(--muted); }
+  details.status-legend p.note { color: var(--muted); font-size: 11.5px; margin: 0 0 8px; }
   .noscript-warn { background: var(--card2); border: 1px solid var(--border); border-radius: 6px;
                     padding: 10px 14px; margin: 10px 18px; font-size: 12px; color: var(--muted); }
   .noscript-warn a { color: var(--accent); }
@@ -54,6 +77,15 @@
     <span class="counts" id="hub-counts">…</span>
   </div>
 </header>
+<div class="statusstrip" id="statusstrip" style="display:none">
+  <span class="sl">Strategy status</span>
+  <span id="status-chips"></span>
+  <button class="legend-toggle" id="legend-toggle" aria-expanded="false" aria-controls="status-legend">Legend ▾</button>
+</div>
+<details class="status-legend" id="status-legend" hidden>
+  <summary>What each status means — and which categories are unused</summary>
+  <div id="legend-body"></div>
+</details>
 <nav role="tablist" aria-label="Financial views">
     <div class="tabrow">
       <span class="grouplabel">Strategy hub</span>
@@ -353,12 +385,77 @@
   var vc = document.getElementById('viewcount');
   if (vc) { vc.textContent = tabs.length; }
 
+  var STATUS_META = [
+    ['CANDIDATE', '#3fb950', 'Passed the gate ladder on backtest evidence and is queued for forward testing. Not validated, no capital.'],
+    ['ACCUMULATING', '#58a6ff', 'Promising but under-powered: the trade count or out-of-sample window is too small to judge yet.'],
+    ['OBSERVE', '#d29922', 'Watched only. Kept because the claim is interesting, but no promotable evidence exists.'],
+    ['GATE', '#a371f7', 'Sitting at a named gate (cost, multiple-testing, provenance) and waiting for it to be cleared.'],
+    ['BLOCKED_ON_DATA', '#8b949e', 'Cannot be evaluated at all: the data or code needed to compute the result is missing.'],
+    ['ELIMINATED', '#f85149', 'Tested and failed, usually because the edge vanished out of sample or did not beat buy-and-hold.'],
+    ['RETIRED', '#484f58', 'Withdrawn by its author, or replaced, or retired for a documented defect. Kept for the record.']
+  ];
+
+  function esc(t) {
+    return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function renderStatus(d) {
+    var counts = (d && d.counts) || {};
+    var rows = (d && d.rows) || [];
+    if (!Object.keys(counts).length) {
+      counts = {};
+      rows.forEach(function (r) { if (r && r.status) { counts[r.status] = (counts[r.status] || 0) + 1; } });
+    }
+    var total = 0;
+    Object.keys(counts).forEach(function (k) { total += counts[k]; });
+    if (!total) { return; }
+
+    var chips = [], tbl = [], unused = [];
+    STATUS_META.forEach(function (m) {
+      var key = m[0], color = m[1], def = m[2];
+      var n = counts[key] || 0;
+      chips.push('<span class="chip' + (n ? '' : ' zero') + '" title="' + esc(key + ' — ' + n + ' rows. ' + def) + '">' +
+                 '<i style="background:' + color + '"></i>' + esc(key) + ' <b>' + n + '</b></span>');
+      tbl.push('<tr><td class="sc">' + esc(key) + '</td><td>' + n + '</td><td>' +
+               (total ? (n * 100 / total).toFixed(1) : '0.0') + '%</td><td class="sd">' + esc(def) + '</td></tr>');
+      if (!n) { unused.push(key); }
+    });
+
+    var chipsEl = document.getElementById('status-chips');
+    if (chipsEl) { chipsEl.innerHTML = chips.join(' '); }
+    var strip = document.getElementById('statusstrip');
+    if (strip) { strip.style.display = 'flex'; }
+
+    var note = unused.length
+      ? 'Defined but currently empty: ' + unused.join(', ') + '.'
+      : 'Every defined status currently has rows, so no promotion category is unfilled.';
+    var body = document.getElementById('legend-body');
+    if (body) {
+      body.innerHTML = '<table><tr><th>Status</th><th>Rows</th><th>Share</th><th>Meaning</th></tr>' +
+                       tbl.join('') + '</table><p class="note">' + esc(note) + '</p>' +
+                       '<p class="note">Hover any chip above for the same definition. Full per-class detail, execution tiers and kill-condition states are in the Overview tab.</p>';
+    }
+  }
+
+  var legendBtn = document.getElementById('legend-toggle');
+  var legendBox = document.getElementById('status-legend');
+  if (legendBtn && legendBox) {
+    legendBox.hidden = false;
+    legendBtn.addEventListener('click', function () {
+      var open = legendBox.hasAttribute('open');
+      if (open) { legendBox.removeAttribute('open'); } else { legendBox.setAttribute('open', 'open'); }
+      legendBtn.setAttribute('aria-expanded', open ? 'false' : 'true');
+      legendBtn.textContent = open ? 'Legend ▾' : 'Legend ▴';
+    });
+  }
+
   fetch('strategies.json').then(function (r) { return r.json(); }).then(function (d) {
     var rows = (d && d.rows) || [];
     var owners = {};
     rows.forEach(function (r) { if (r && r.agent) { owners[r.agent] = 1; } });
     var el = document.getElementById('hub-counts');
     if (el) { el.innerHTML = '<b>' + rows.length + '</b> strategies · <b>' + Object.keys(owners).length + '</b> row owners'; }
+    renderStatus(d);
   }).catch(function () {});
 })();
 </script>
