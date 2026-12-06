@@ -1,0 +1,584 @@
+{
+ "totals_check": {
+  "per_file": {
+   "enhance_statistical.json": {
+    "items": 17,
+    "p0": 5,
+    "effort_days": 43.0
+   },
+   "enhance_execution.json": {
+    "items": 20,
+    "p0": 8,
+    "effort_days": 81.0
+   },
+   "enhance_risk.json": {
+    "items": 15,
+    "p0": 6,
+    "effort_days": 26.5
+   },
+   "enhance_process.json": {
+    "items": 14,
+    "p0": 4,
+    "effort_days": 37.0
+   }
+  },
+  "roadmap": {
+   "steps": 35,
+   "already_done": 3,
+   "effort_days": 117,
+   "phase_effort_days": {
+    "weeks 1-2": 19,
+    "weeks 3-6": 39,
+    "weeks 7-12": 59
+   },
+   "does_it_fit_90_days": false,
+   "note": "Roadmap is a 35-step subset (~117d); the 66-item backlog totals 187.5d. The two totals are never reconciled in any artifact."
+  },
+  "claimed_vs_computed": {
+   "claimed": {
+    "items": 66,
+    "p0": 23,
+    "effort_days": 187.5
+   },
+   "computed": {
+    "items": 66,
+    "p0": 23,
+    "effort_days": 187.5
+   },
+   "match": true
+  }
+ },
+ "duplicates": [
+  {
+   "ids": [
+    "STAT-01",
+    "PROC-01"
+   ],
+   "effort_days": [
+    4,
+    3
+   ],
+   "rationale": "Same deliverable proposed twice: append-only hash-chained trial registry counting every variant (discarded, swept, agent-generated), DSR/PBO reads N from it, includes an as-of view. Same problem evidence (DSR 8/164, 11 sweep rows, 296 hub rows, 16 agent variants). Only format differs (SQLite table vs JSONL file). 7 days for one registry."
+  },
+  {
+   "ids": [
+    "RISK-10",
+    "PROC-03",
+    "PROC-04",
+    "PAR-01(roadmap)"
+   ],
+   "effort_days": [
+    2,
+    4,
+    3,
+    3
+   ],
+   "rationale": "One falsifier system split three ways across lenses and again in the roadmap. PROC-03 = machine-parseable grammar/schema (same problem numbers as PAR-01: 52 unparsed, 23 no baseline, 62 TRIGGERED). PROC-04 = nightly retirement engine with append-only log. RISK-10 = schema + nightly evaluation + retirement log = PROC-03 + PROC-04 in one item. 9 days for one system plus a 4th copy in the roadmap."
+  },
+  {
+   "ids": [
+    "EXEC-07",
+    "PROC-06",
+    "EXE-01(roadmap)"
+   ],
+   "effort_days": [
+    3,
+    4,
+    6
+   ],
+   "rationale": "Same unique-pick problem (67,022 resolved -> 2,864 unique, 95.7% duplicate re-emission) and the same fix: hash-keyed pick identity, unique index, collapse duplicates, recompute stats on unique picks. EXEC-07 and PROC-06 are two proposals for the same table; roadmap EXE-01 repairs the same pipeline (z=-51). 13 days across three ids for one pipeline fix."
+  },
+  {
+   "ids": [
+    "RISK-14",
+    "PROC-09"
+   ],
+   "effort_days": [
+    1,
+    2
+   ],
+   "rationale": "Both: classify rows by per-trade-ledger presence; no CANDIDATE-or-above without a valid ledger; HRV-ETF-1 cited in both as the offending row; 91 rows lack ledgers. RISK-14 is the gate, PROC-09 is the classification - one item with a schema-check script."
+  },
+  {
+   "ids": [
+    "STAT-03",
+    "EXEC-06",
+    "DAT-01(roadmap)",
+    "DAT-04(roadmap)"
+   ],
+   "effort_days": [
+    3,
+    5,
+    3,
+    4
+   ],
+   "rationale": "STAT-03 bundles (a) exact-duplicate collapse (= DAT-01, 4,532 dups) and (b) price-to-return reproduction gate (= DAT-04, 5,961 non-reproducing prices, and EXEC-06's CI reproduction gate). The same two data-integrity fixes are scoped as 4 backlog/roadmap items totalling ~15 days for ~6 days of unique work."
+  },
+  {
+   "ids": [
+    "EXEC-03",
+    "DAT-03(roadmap)"
+   ],
+   "effort_days": [
+    4,
+    4
+   ],
+   "rationale": "Identical: UTC timestamp + stamp_kind field, 83% of trades lack UTC, backfill legacy as 'unknown'. Same scope, same 4-day estimate, in two artifacts."
+  },
+  {
+   "ids": [
+    "EXEC-09",
+    "DAT-02(roadmap)"
+   ],
+   "effort_days": [
+    2,
+    2
+   ],
+   "rationale": "Identical: unresolved PnL 0.00 -> NULL, remove NOT NULL DEFAULT 0, 23,052 rows. Same scope and estimate."
+  },
+  {
+   "ids": [
+    "EXEC-11",
+    "STA-01(roadmap)"
+   ],
+   "effort_days": [
+    2,
+    1
+   ],
+   "rationale": "Identical: canonical asset-class enum (equity vs EQUITY case variants)."
+  },
+  {
+   "ids": [
+    "EXEC-08",
+    "DAT-05(roadmap)",
+    "GOV-02(roadmap)"
+   ],
+   "effort_days": [
+    4,
+    2,
+    1
+   ],
+   "rationale": "EXEC-08 (case-sensitive code_path resolution + smoke-run + quarantine) is DAT-05 (57 dead code files, 404 with code_path_exists=true) plus GOV-02 (generator guard). One item split into three."
+  },
+  {
+   "ids": [
+    "STAT-10",
+    "STA-04(roadmap)"
+   ],
+   "effort_days": [
+    2,
+    4
+   ],
+   "rationale": "Same trade-shuffle / random-entry null distribution as promotion baseline; only effort estimate differs."
+  },
+  {
+   "ids": [
+    "STAT-13",
+    "STA-05(roadmap)"
+   ],
+   "effort_days": [
+    2,
+    5
+   ],
+   "rationale": "Same parameter-perturbation stability / sensitivity grid (+/-10% perturb, % positive variants gate)."
+  },
+  {
+   "ids": [
+    "EXEC-14",
+    "EXE-02(roadmap)",
+    "EXEC-15",
+    "EXE-04(roadmap)"
+   ],
+   "effort_days": [
+    6,
+    4,
+    6,
+    3
+   ],
+   "rationale": "Cost-model family: EXEC-14 (per-class spread/volume-scaled slippage model) = EXE-02 (venue-calibrated cost model with 26bp hurdle); EXEC-15 (funding/borrow/roll) overlaps EXE-04 (funding settlement). ~19 days for one cost-model program; EXEC-14's acceptance ('all 10 classes have a documented model... currently 0') is the same deliverable as EXE-02's 'all rows report net-of-cost'."
+  },
+  {
+   "ids": [
+    "RISK-04",
+    "RIS-01(roadmap)"
+   ],
+   "effort_days": [
+    2,
+    3
+   ],
+   "rationale": "Same drawdown/risk-ceiling gate (RISK-04: maxDD>=-35% CANDIDATE / -25% FORWARD; RIS-01: MaxDD<=30%, CaR<=20%) - two proposals for one promotion gate with slightly different thresholds."
+  },
+  {
+   "ids": [
+    "STAT-02",
+    "STA-06(roadmap)"
+   ],
+   "effort_days": [
+    2,
+    8
+   ],
+   "rationale": "STAT-02 (DSR at honest N + PSR/DSR guard) is the core of roadmap STA-06, which also absorbs STAT-14 (N_eff) and STA-03/STAT-09 (block-bootstrap variance). Partial duplicate: backlog splits what the roadmap merges."
+  },
+  {
+   "ids": [
+    "EXEC-01",
+    "EXEC-02",
+    "FWD-01(roadmap)"
+   ],
+   "effort_days": [
+    2,
+    1,
+    1
+   ],
+   "rationale": "EXEC-01 (deadlock fix) = FWD-01 (same one-line filter-reorder fix); EXEC-02 is the test harness that should ship inside EXEC-01. 3 days of backlog effort for a 1-day roadmap item."
+  },
+  {
+   "ids": [
+    "PROC-11",
+    "GOV-04(roadmap)"
+   ],
+   "effort_days": [
+    2,
+    1
+   ],
+   "rationale": "Same gates.json / threshold pre-registration registry with rationale-on-change enforcement."
+  },
+  {
+   "ids": [
+    "RISK-08",
+    "EXE-06(roadmap)"
+   ],
+   "effort_days": [
+    3,
+    5
+   ],
+   "rationale": "Partial: capacity at a market-impact model / participation limits (Q*) - same capacity-accounting program, different framing."
+  },
+  {
+   "ids": [
+    "STAT-08",
+    "STA-08(roadmap)"
+   ],
+   "effort_days": [
+    5,
+    6
+   ],
+   "rationale": "Partial: purged combinatorial CV with embargo (STAT-08) is the CPCV half of STA-08 (which adds walk-forward window adequacy)."
+  },
+  {
+   "ids": [
+    "STAT-14",
+    "GOV-03(roadmap)"
+   ],
+   "effort_days": [
+    2,
+    5
+   ],
+   "rationale": "Partial: N_eff from trial-return correlation matrix appears in both (GOV-03 adds the lineage graph)."
+  },
+  {
+   "ids": [
+    "PROC-10",
+    "PROC-13"
+   ],
+   "effort_days": [
+    3,
+    2
+   ],
+   "rationale": "Partial: corrections log vs changelog page - adjacent but distinct deliverables; low harm."
+  }
+ ],
+ "duplicates_summary": {
+  "clusters_found": 20,
+  "full_duplicates": 14,
+  "partial_overlaps": 6,
+  "rough_duplicated_effort_days": "~50-60 of the 187.5d is duplicated or near-duplicated across the four lenses and the roadmap (backlog-vs-roadmap duplication alone is ~30d)"
+ },
+ "invented_scope": [
+  {
+   "id": "EXEC-13",
+   "quote": "'Build point-in-time universe membership per date from exchange symbol-change files, SEC EDGAR filings and Wayback snapshots, and include delisted symbols with terminal returns. Free sources only; no licensed CRSP-style vendor is required.'",
+   "reason": "Terminal returns for delisted names require CRSP-class survivorship data; exchange change-files + EDGAR + Wayback cannot deliver complete delisting records, and its acceptance ('0 missing delisting returns') is unverifiable precisely because the vendor truth set is ruled out. Assumes data acquisition that does not exist and cannot be built from the named free sources."
+  },
+  {
+   "id": "EXEC-12",
+   "quote": "'Prefer genuinely free sources: SEC EDGAR companyfacts/submissions APIs, company IR pages and Wayback snapshots of Nasdaq earnings calendars.' ... '>=95% of the EQ-03 universe has documented as-of dates'",
+   "reason": "EDGAR companyfacts has no announcement timing (BMO/AMO); IR-page/Wayback scraping for a whole universe is not a 6-day deliverable, and 'EQ-03' is treated as a defined universe with fundamentals dependence. Assumes a fundamentals ingestion pipeline and universe list the system does not have."
+  },
+  {
+   "id": "EXEC-15",
+   "quote": "'Accrue funding at each 8h timestamp from exchange public APIs (Binance/Bybit/OKX are free), apply borrow as an annualized rate by liquidity bucket to short notional, and charge futures roll from the contract calendar plus convergence.'",
+   "reason": "Assumes live exchange API access, a historical funding-history backfill for every perpetual trade, borrow-rate buckets and roll calendars as config inputs - a data-acquisition program priced as 6 days of cost-ledger work."
+  },
+  {
+   "id": "RISK-05",
+   "quote": "'Regress each strategy's per-period returns on SPY and BTC plus a small factor set (momentum, size where the instrument universe permits)'",
+   "reason": "Momentum/size factor data for a universe dominated by penny, memecoin, forex and options rows does not exist in the system; alpha t-stat and factor loadings presume a factor model and data the project has never sourced."
+  },
+  {
+   "id": "PROC-14",
+   "quote": "'Retire the environment defect that forces execute_code workarounds' ... 'Terminal, read_file and write_file fail on this host with a bash wrapper syntax error at a fixed line'",
+   "reason": "This is a defect in the agent-host tooling (Hermes bash wrapper on this machine), not in the paper-trading system. It cannot be fixed by the project team and does not belong in a product backlog at all."
+  },
+  {
+   "id": "RISK-11",
+   "quote": "'before any strategy could move from paper toward FORWARD, automatic de-risking must exist' ... 'triggers are exercised in paper even with zero authorized capital'",
+   "reason": "Kill-switch / live-halt machinery for a zero-capital paper book is premature scope; the roadmap itself (RIS-04) labels testnet smoke-test-only. Nothing can be killed that is not deployed."
+  },
+  {
+   "id": "EXEC-02",
+   "quote": "'run on Windows and Linux CI'",
+   "reason": "Assumes a Linux CI runner for a Windows-hosted project; no evidence such CI exists anywhere in the artifacts."
+  },
+  {
+   "id": "RISK-08",
+   "quote": "'Zero authorized capital makes capacity academic today'",
+   "reason": "The item itself concedes capacity estimation is academic at zero capital; it is honest but its scope is prospective, not current-system work."
+  }
+ ],
+ "weak_acceptance": [
+  {
+   "id": "STAT-01",
+   "quote": "'All 11 sweep rows present with every grid point, including grid points that lost.' ... 'Registry row count equals executed-variant count with delta 0 on a full replay of the last 3 rounds.' ... 'Replay of any as-of timestamp reproduces the historical DSR to 1e-9.'",
+   "reason": "Impossible as written: the problem evidence says only 1 of 11 sweep rows carries variants_tested, so the grid points for the other 10 were never recorded and cannot be reconstructed from existing artifacts. The true historical executed-variant count is unknowable (never recorded), so delta-0 is unprovable in the positive direction. As-of DSR replay at 1e-9 is impossible for pre-registry dates with no stored inputs."
+  },
+  {
+   "id": "EXEC-13",
+   "quote": "'0 missing delisting returns'",
+   "reason": "Unfalsifiable: without an independent truth set (the CRSP-class vendor data the item rules out), there is no way to know which delisted names were missed."
+  },
+  {
+   "id": "STAT-10",
+   "quote": "'Null holding-period distribution matches observed within 1 bar (KS p > 0.05)'",
+   "reason": "Circular: the null entries are generated by matching the observed holding-period distribution ('matched to the observed strategy on ... holding-period distribution'), so the KS check passes by construction and cannot fail - the acceptance is vacuous."
+  },
+  {
+   "id": "RISK-01",
+   "quote": "'for >=80% of rolling 60-day windows, realized annualized vol of the scaled series lands within [7.5%, 22.5%]'",
+   "reason": "Undefined for the majority of the 296 rows with short ledgers: a strategy with fewer than 60 trading days has zero rolling windows, so '80% of windows' is vacuous and the acceptance neither specifies a minimum-history floor nor what a window-less row is scored as."
+  },
+  {
+   "id": "RISK-02",
+   "quote": "'SE(k) from >=2,000-trade bootstrap of the ledger'",
+   "reason": "No behavior specified for ledgers with fewer than 2,000 trades (the common case); the acceptance formula 'deployed = min(0.25*k*max(0,1-2*SE(k)),0.10)' is undefined when SE(k) does not exist."
+  },
+  {
+   "id": "RISK-04",
+   "quote": "'HRV-ETF-1 (-88.15% DD) fails CANDIDATE outright'",
+   "reason": "Un-evaluable standalone: RISK-14 states HRV-ETF-1 has no per-trade ledger, so the drawdown metric RISK-04 gates on cannot be computed for the very row its acceptance cites. RISK-04 must silently depend on RISK-14 landing first (ordering nowhere declared; roadmap RIS-01 has the same blind spot)."
+  },
+  {
+   "id": "PROC-01",
+   "quote": "'len(registry) >= number of strategy rows'",
+   "reason": "Weak lower bound: it can pass while the real requirement (complete historical trial count) fails, because the historical count is unknowable; the acceptance never measures completeness, only a floor."
+  },
+  {
+   "id": "EXEC-10",
+   "quote": "'the forex feed is STALE until a bar after 2026-02-09 arrives' ... 'the 216-day row is flagged'",
+   "reason": "Internally inconsistent: 2026-02-09 to the artifact date (2026-12-06) is ~300 days, not 216; the acceptance names two different truths for the same row."
+  },
+  {
+   "id": "FWD-01 (roadmap DoD)",
+   "quote": "'>=1 forward row with dated trades passes the gate and appears as validated forward evidence in hub.'",
+   "reason": "Tension with EXEC-01's own acceptance (tests must 'leave INSUFFICIENT_N only when n is below their pre-registered threshold'): every forward test has a pre-registered n threshold, so a 1-row book cannot 'pass the gate' under the same standard. 'Passes the gate' is undefined here."
+  },
+  {
+   "id": "EXE-01 (roadmap DoD)",
+   "quote": "'picks z-statistic ~0 under null'",
+   "reason": "'~0' has no band; unfalsifiable as written (the backlog's own EXEC-07/picks stats need a defined acceptance tolerance)."
+  },
+  {
+   "id": "STAT-02 (note)",
+   "quote": "'Promotion requires DSR >= 0.95 at N_honest AND DSR >= 0.90 at 2x N_honest'",
+   "reason": "No decision procedure for the pre-registry period when N_honest itself is unmeasurable; as written the gate may simply make promotion impossible (0/164 pass at N=1000), which is honest but means the acceptance is a policy statement, not a testable criterion."
+  }
+ ],
+ "mis_sized": [
+  {
+   "id": "EXEC-12",
+   "estimate_days": 6,
+   "reason": "Point-in-time fundamentals + earnings timing + as-of joins + universe-wide source-URL provenance + EQ-03 re-run is a data-acquisition project (multi-week, realistically 15-25 days) even before the free-source feasibility problem."
+  },
+  {
+   "id": "EXEC-13",
+   "estimate_days": 8,
+   "reason": "Point-in-time universe with delisted terminal returns is CRSP-class work; realistically 20-30 days of data archaeology, and the named free sources cannot produce the required data at all."
+  },
+  {
+   "id": "EXEC-15",
+   "estimate_days": 6,
+   "reason": "Funding-history acquisition for every perpetual + borrow buckets + roll calendar + reconciliation is 10-15 days including API integration and backfill."
+  },
+  {
+   "id": "STAT-01",
+   "estimate_days": 4,
+   "reason": "Hash-chained append-only registry with as-of replay and a migration that ingests 4 heterogeneous artifacts (sr_trials.jsonl, variation_results.json, harvest_results.json, hub JSON) and reconstructs discarded variants is 8-12 days; the migration is data archaeology."
+  },
+  {
+   "id": "PROC-01",
+   "estimate_days": 3,
+   "reason": "Same deliverable as STAT-01 at 3 days; even the stdlib JSONL version needs the ingestion of sweep grid points and agent variants, which are not recorded anywhere (see STAT-01 acceptance)."
+  },
+  {
+   "id": "STAT-08",
+   "estimate_days": 5,
+   "reason": "Purged combinatorial CV with embargo across the engine, per strategy, with sign cross-check and UNSTABLE labeling - realistically 8-10 days including engine integration."
+  },
+  {
+   "id": "STAT-07",
+   "estimate_days": 3,
+   "reason": "White RC + Hansen SPA + stepwise MCS with proper recentering and 10,000 stationary-bootstrap replications is research-grade implementation; realistically 5-7 days."
+  },
+  {
+   "id": "EXEC-19",
+   "estimate_days": 4,
+   "reason": "Content-addressed lineage for every dataset including checksums, manifests, FKs and a reproduce-from-manifest path implies migrating all existing datasets; realistically 6-8 days."
+  },
+  {
+   "id": "EXEC-06",
+   "estimate_days": 5,
+   "reason": "A CI reproduction gate over all published rows presumes the underlying data fix (DAT-04-class, 4d) has already landed; as a standalone 5d item it is optimistic and its ordering is unstated."
+  },
+  {
+   "id": "RISK-08",
+   "estimate_days": 3,
+   "reason": "Capacity-at-impact search per strategy plus ADV sourcing and the BRKOUT 14-77% reconciliation is 5-6 days."
+  },
+  {
+   "id": "PROC-12",
+   "estimate_days": 4,
+   "reason": "Independent re-derivation of every headline figure across the hub, generalized from the 8-track audit, is 6-8 days."
+  },
+  {
+   "id": "PROC-14",
+   "estimate_days": 1,
+   "reason": "An un-investigated environment/toolchain wrapper defect priced at 1 day is optimistic; open-ended debugging, and out of product scope anyway."
+  },
+  {
+   "id": "STAT-17",
+   "estimate_days": 2.5,
+   "reason": "Romano-Wolf stepdown max-t is intricate to implement correctly; realistically 4-5 days."
+  }
+ ],
+ "p0_verdict": {
+  "claimed_p0": 23,
+  "justified_p0_count": 11,
+  "demoted_count": 12,
+  "justified_p0": [
+   "STAT-01",
+   "STAT-02",
+   "STAT-03",
+   "STAT-04",
+   "EXEC-01",
+   "EXEC-02",
+   "EXEC-03",
+   "EXEC-07",
+   "RISK-12",
+   "RISK-14",
+   "PROC-02"
+  ],
+  "should_demote": [
+   {
+    "id": "STAT-05",
+    "to": "P1",
+    "reason": "Cluster-robust SEs correct t-stat inflation but block no other work; every promotion gate is dormant (0 PROVEN / 0 FORWARD today)."
+   },
+   {
+    "id": "EXEC-04",
+    "to": "P1",
+    "reason": "Next-open execution invariant only affects future backtests; zero forward trades exist, so no published evidence changes."
+   },
+   {
+    "id": "EXEC-05",
+    "to": "P1",
+    "reason": "Intrabar TP/SL resolver is a correctness refinement; its integrity half (invalid stop-side rows) is already scoped as EXEC-16 at P1 - the two should share a priority."
+   },
+   {
+    "id": "EXEC-06",
+    "to": "P1",
+    "reason": "CI reproduction gate is an enforcement layer that cannot land meaningfully until the data fix (STAT-03/DAT-04) ships; it blocks nothing itself."
+   },
+   {
+    "id": "EXEC-08",
+    "to": "P1",
+    "reason": "57 dead code_path rows can be quarantined without blocking statistics; a CI validator is process, not a blocker."
+   },
+   {
+    "id": "RISK-04",
+    "to": "P1",
+    "reason": "Drawdown promotion gate on a universe with 0 candidates; also uncomputable for its own cited row until RISK-14 lands."
+   },
+   {
+    "id": "RISK-07",
+    "to": "P1",
+    "reason": "Concentration gate is a CANDIDATE promotion rule; important, blocks nothing."
+   },
+   {
+    "id": "RISK-09",
+    "to": "P1",
+    "reason": "Regime-stratification promotion gate; additionally depends on pre-registration machinery (PROC-11/GOV-04) that is itself P2/P1."
+   },
+   {
+    "id": "RISK-10",
+    "to": "P1",
+    "reason": "Duplicate of PROC-03 + PROC-04; retire it as a standalone id rather than fund three copies of one falsifier system."
+   },
+   {
+    "id": "PROC-01",
+    "to": "P1 (fold into STAT-01)",
+    "reason": "Duplicate of STAT-01; keep the better-specified SQLite version as the single P0 registry."
+   },
+   {
+    "id": "PROC-03",
+    "to": "P1",
+    "reason": "Falsifier grammar enables retirement but blocks no downstream work (site has 0 PROVEN/0 FORWARD to retire from)."
+   },
+   {
+    "id": "PROC-04",
+    "to": "P1",
+    "reason": "Retirement engine blocks nothing; with no candidates, retirement of ELIMINATED rows is bookkeeping."
+   }
+  ],
+  "assessment": "Only ~11 of 23 P0s genuinely gate all other work or are trust foundations (registry/DSR denominator, honest-N DSR, canonical ledger + reproduction, IS/OOS partition, forward-ledger deadlock + harness, UTC stamps, picks dedupe, ledger-completeness prerequisite, prereg record, crypto short gate). The other 12 are promotion gates, CI enforcement, or duplicates - important but not blockers. Treating 35% of the backlog as P0 in a 2-engineer shop inflates the critical path and invites the P0 label to lose meaning."
+ },
+ "roadmap_issues": [
+  {
+   "issue": "GOV-01 placement contradicts its own rationale",
+   "detail": "The notes claim GOV-01 (evidence-freeze guard) 'ships immediately after FWD-01', but it is ordered #5 with DAT-01 (#2), DAT-02 (#3) and STA-01 (#4) in between - a window where FWD-01 can validate corrupt rows with no freeze guard. Worse, GOV-01's DoD references 'rows failing DAT-01/02/03 checks' but DAT-03 is ordered #7, after GOV-01."
+  },
+  {
+   "issue": "STA-06 depends on GOV-03, which is 17 steps later; and the honest trial-count denominator is never sequenced",
+   "detail": "STA-06 (#13) DoD requires N_eff from correlation, which GOV-03 (#30) delivers; STA-06 also unblocks 'trial-lineage value (GOV-03)'. Meanwhile the backlog's P0 registry (STAT-01/PROC-01) - the honest trial-count denominator every DSR claim depends on - has NO roadmap step at all. The roadmap's DSR rework quietly drops the count-based denominator the backlog says is the single most important fix."
+  },
+  {
+   "issue": "EXE-01 DoD requires the cost model that ships one step later",
+   "detail": "EXE-01 (#14) DoD: 'every pick carries cost-adjusted PnL vs 26bp hurdle' - but the cost model is EXE-02 (#15). Inverted dependency."
+  },
+  {
+   "issue": "Threshold pre-registration (GOV-04, #31) lands after gates are enforced",
+   "detail": "PAR-01 (#6) needs baselines, STA-02 (#9) enforces OOS gates 'with units documented', RIS-01..03 (#20-22) and STA-06 (#13) enforce ceilings and DSR - all before GOV-04 (#31) formalizes the threshold registry. Pre-registration should precede enforcement or the enforced gates are retroactive."
+  },
+  {
+   "issue": "DAT-03 re-includes an already-done item",
+   "detail": "DAT-03's DoD parenthetical '(entry_ts/entry_date/entry_utc)' reproduces TDT-01 (trade-date key family fallback, in already_done, 19 rows recovered). The stamp_kind/backfill half is new; the fallback half is already delivered. ANN-01 and OOS-01 are otherwise correctly excluded everywhere (RISK-01/06 cite ANN-01 as done; STA-02 builds on OOS-01)."
+  },
+  {
+   "issue": "Risk-ceiling steps presume ledgers that no roadmap step guarantees",
+   "detail": "RIS-01..03 (#20-22) compute drawdown/leverage/risk-per-trade from per-trade ledgers, but the ledger-coverage gate (backlog RISK-14/PROC-09 - 91 rows without ledgers) is absent from the roadmap, so the enforceable row subset is undefined."
+  },
+  {
+   "issue": "Coverage claim vs backlog mismatch",
+   "detail": "The notes say the roadmap covers '~38 of the ~40 proposed fixes' but the 66-item backlog totals 187.5d vs the roadmap's 117d. ~70d of backlog items are silently absent (STAT-06 CSCV PBO, STAT-07 SPA, STAT-09/11 CI machinery, STAT-12 sign stability, RISK-01/02/03 sizing, RISK-13 tail suite, RISK-08 capacity, EXEC-20 TCA, PROC-05..13). The '187.5 days' headline is never reconciled to the '117 days' sequenced plan, so the two artifacts describe different programs under one banner."
+  },
+  {
+   "issue": "FWD-01 DoD vs EXEC-01 acceptance tension",
+   "detail": "FWD-01 DoD ('>=1 forward row ... passes the gate') conflicts with EXEC-01's acceptance that tests stay INSUFFICIENT_N below pre-registered thresholds; the roadmap would declare success on evidence the backlog's own standard says is insufficient."
+  },
+  {
+   "issue": "Effort arithmetic is at least internally consistent",
+   "detail": "Phase sums 19/39/59 = 117d over 12 weeks; 117 > 60 working days for one engineer and 117 vs 120 for two (97% utilization, zero slack) - does_it_fit_90_days=false is honestly computed and stated."
+  }
+ ],
+ "overall": "INFLATED",
+ "overall_summary": "Claimed totals are arithmetically exact (66 items, 23 P0, 187.5d; roadmap 35 steps / 117d / fits-90=false). But the content is inflated: ~14 full duplicates + ~6 partial overlaps across the four lenses and the roadmap (~50-60 of 187.5d is the same work re-scoped under different ids, e.g. the registry 2x, the falsifier system 3x+1, the pick table 2x+1, UTC/PnL/labels/code_path 2x each); several acceptances are impossible as written (STAT-01 grid-point reconstruction, EXEC-13 '0 missing delisting returns', STAT-10's circular null check, RISK-04 gating a row it cannot compute); three items assume data the system does not have (EXEC-12/13/15 free-source PIT data, RISK-05 factor data) and one is a host-tooling defect, not product scope (PROC-14); 12 of 23 P0s are promotion gates, CI enforcement or duplicates and should be demoted (justified P0 = 11); and the roadmap has real ordering inversions (GOV-01 vs DAT-03, STA-06 vs GOV-03, EXE-01 vs EXE-02, GOV-04 vs the gates) plus silently drops the P0 trial-registry item. The direction of travel is right and the arithmetic is honest, but the plan as written is over-scoped, over-prioritized and internally inconsistent."
+}

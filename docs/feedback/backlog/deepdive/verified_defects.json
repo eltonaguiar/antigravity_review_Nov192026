@@ -3,8 +3,9 @@
  "method": "Every entry was verified in the parent this session \u2014 live page fetch, live JSON parse, source read, or ledger recompute. Nothing is inherited from a reviewer's claim without re-checking.",
  "counts": {
   "P0": 4,
-  "P1": 6,
+  "P1": 5,
   "P2": 1,
+  "WITHDRAWN": 1,
   "total": 11
  },
  "defects": [
@@ -12,56 +13,61 @@
    "id": "DEF-01",
    "severity": "P0",
    "class_": "validation blocker",
-   "title": "Forward ledger cannot record a trade",
-   "claim": "The regression gate (len(trades)==hub_n) is applied BEFORE the forward_start filter, so the first forward trade is refused.",
+   "title": "Both trackers refuse the first post-forward_start trade (ETF and EQ pipelines only)",
+   "claim": "Both forward trackers compare the replayed trade count to the frozen hub_n (etf_forward_tracker.py L431 'n_ok = len(trades) == hub_n') BEFORE they filter on forward_start (L439-440), so the first post-forward_start replay trade fails the regression gate and is refused ('[REGRESSION-FAIL] ... Refusing forward emit').",
    "evidence": "strategies_audit.html renders 'Forward ledger: DEADLOCKED' with the same explanation and the file/line references. readiness.html gate 1 nonetheless marks PASS.",
    "verified_by": "live page fetch + readiness page cross-check",
-   "impact": "Zero forward trades are possible, so no strategy can reach FORWARD or PROVEN. Every other gate is downstream.",
-   "fix": "Apply the gate to the backtest slice only, after the forward_start filter; add a synthetic-trade regression test."
+   "impact": "The ETF and EQ trackers cannot emit their first forward trade. This does NOT mean the site records zero forward trades: readiness gate 1 records '12 live/paper rows recorded; 8 strategies emitted' and G1 says only 3 have emitted more than once, so other pipelines do emit and the systemic claim 'zero forward trades are possible' was an overreach.",
+   "fix": "Apply the gate to the backtest slice only, after the forward_start filter; add a synthetic-trade regression test.",
+   "correction": "narrowed after adversarial review \u2014 mechanism confirmed, scope corrected"
   },
   {
    "id": "DEF-02",
-   "severity": "P0",
-   "class_": "trial accounting",
-   "title": "Parameter grids are silently truncated at 20 combinations",
-   "claim": "expand() ends with `return out[:MAX_VARIANTS]`, MAX_VARIANTS = 20, so any grid larger than 20 combos is discarded before it can be counted.",
-   "evidence": "edge/round_runner.py line 255, read directly: MAX_VARIANTS = 20 and `return out[:MAX_VARIANTS]` inside expand() after itertools.product.",
-   "verified_by": "source read in parent",
-   "impact": "The true trial count is unknowable, so every published DSR is an upper bound. Registry reports four conflicting N values (120/154/362/658).",
-   "fix": "Remove the truncation or log every discarded combination with a reason; make one append-only registry the only source of N."
+   "severity": "WITHDRAWN",
+   "class_": "trial accounting (historical, already fixed)",
+   "title": "WITHDRAWN \u2014 the truncation was fixed before this ledger was written; my entry read a stale copy",
+   "claim": "I originally claimed expand() still returned out[:MAX_VARIANTS] at line 255. That was FALSE when written. The live round_runner.py ends expand() with 'return out' (L264) and its docstring at L251-258 explicitly explains that it NEVER truncates. MAX_VARIANTS = 20 survives only at L43 as a comment-marked deprecated constant. Line 255 is inside that docstring.",
+   "evidence": "Verified by re-reading the live file: 'out[:MAX_VARIANTS]' present = False. The slice exists only in round_runner.py.bak-20261206T141521 (15,500 B), i.e. the pre-fix backup. The fix landed 2026-12-06 14:15:21, four minutes BEFORE this ledger was written. I quoted a stale read and did not re-check.",
+   "verified_by": "re-read of live + .bak comparison in parent after adversarial review caught it",
+   "impact": "No live impact. Historical impact only: rounds executed before 2026-12-06 14:15:21 ran with the grid truncated at 20 combinations, so registry Ns and DSR figures derived from THOSE rounds remain suspect. Current-code rounds are unaffected.",
+   "fix": "No code fix needed. If the historical defect matters, annotate registry rows created before 14:15:21 as under-counted trials.",
+   "correction": "WITHDRAWN after adversarial review \u2014 my citation was stale by four minutes"
   },
   {
    "id": "DEF-03",
    "severity": "P0",
    "class_": "preregistration contract",
    "title": "PREREGISTERED.md promises a 21-day purge that the engine does not implement",
-   "claim": "PREREGISTERED.md states the out-of-sample window is '2019-01-01 .. 2026-12-03 (purge 21 trading days at the boundary)'. engine.py contains no purge and no embargo anywhere.",
-   "evidence": "PREREGISTERED.md line read verbatim; grep over engine.py returns purge=False, embargo=False; metrics(net, bench) does no date-aware filtering. Repo-wide scan of 50 py files: 0 occurrences of 'embargo', 0 of Newey-West, 0 of SPA/reality-check, 1 file mentioning bootstrap.",
+   "claim": "PREREGISTERED.md L18 states the out-of-sample window is '2019-01-01 .. 2026-12-03 (purge 21 trading days at the boundary)'. No purge exists anywhere in the engine: grep for purge and embargo across the 50 .py files in edge/ returns 0 for every file, and round_runner.py slices at OOS_START with no gap.",
+   "evidence": "PREREGISTERED.md L18 quoted verbatim. engine.py L44-45 DOES filter by date (is_r = net[net.index <= IS_END]; oos_r = net[net.index >= OOS_START]) \u2014 so my original claim that it does 'no date-aware filtering' was wrong and is withdrawn. What is absent is the 21-day PURGE, not the date filter. Repo-wide: 0 occurrences of embargo, 0 of Newey-West, 0 of SPA/reality-check, 1 file mentioning bootstrap. Those three stats were not promised by PREREGISTERED.md and were padding the evidence; they are removed as support for this defect.",
    "verified_by": "source read + repo-wide grep in parent",
-   "impact": "This is a broken written commitment, not merely a missing feature. OOS numbers are computed without the overlap boundary the preregistration says was applied, so OOS means are contaminated exactly where the purge was supposed to protect them.",
-   "fix": "Implement the purge/embargo in metrics() with the boundary read from PREREGISTERED.md, add a CI check that the promised purge is present, and republish OOS numbers with the purge applied."
+   "impact": "The promised split cannot be shown to be the split that was evaluated \u2014 a protocol-fidelity breach. It is NOT proof that OOS means are contaminated: holding periods here are short and largely non-overlapping, so the practical leakage is smaller than my original wording implied.",
+   "fix": "Implement the purge/embargo in metrics() with the boundary read from PREREGISTERED.md, add a CI check that the promised purge is present, and republish OOS numbers with the purge applied.",
+   "correction": "narrowed after adversarial review \u2014 contract breach kept, contamination claim and padding removed"
   },
   {
    "id": "DEF-04",
    "severity": "P1",
    "class_": "statistical correctness",
-   "title": "pbo_cscv() is degenerate, not merely non-standard",
-   "claim": "Each split appends the .mean() of a SINGLE boolean comparison rather than a rank or logit, so every combo contributes exactly 0.0 or 1.0 and the 'PBO' is an average of coin flips. There is no OOS ranking of the IS-selected strategy and no logit transform.",
-   "evidence": "edge/round_runner.py: logits.append((X.iloc[oos_i].mean()/X.iloc[oos_i].std() < o.mean()/o.std()).mean()); return 1 - float(np.mean(logits)). Also caps combos at 252 arbitrarily.",
+   "title": "pbo_cscv() is non-standard and omits CSCV's defining steps (it is NOT degenerate)",
+   "claim": "pbo_cscv() returns 1 - E[omega] where omega is the OOS percentile rank of the IS-selected column. The expression (X.iloc[oos_i].mean()/std < o.mean()/o.std()).mean() compares a Series to a scalar ELEMENTWISE and takes the frequency, so each split yields a value in {0, 1/k, ..., 1}, not 0 or 1. My original 'degenerate / coin flip' characterisation was a pandas misread.",
+   "evidence": "Reproduced in parent: with a synthetic 500x10 frame the logit list takes 10 distinct values 0.0, 0.1, ..., 0.9 across 252 splits \u2014 frequencies, not booleans. The real defects are: no logit transform, no omega<=0.5 threshold applied, and 252 overlapping splits used where CSCV defines a smaller unique set.",
    "verified_by": "source read in parent",
-   "impact": "Any PBO figure produced by this function is meaningless. It cannot detect overfitting.",
-   "fix": "Replace with the standard CSCV: rank the IS winner within the OOS performance distribution, take the relative rank omega, compute the logit, then PBO = share of splits with logit <= 0."
+   "impact": "The estimator is not CSCV and its scale is not comparable to published PBO values, so a PBO number from it should not be read against a 0.05 threshold. It is still informative as an unscaled rank statistic.",
+   "fix": "Replace with the standard CSCV: rank the IS winner within the OOS performance distribution, take the relative rank omega, compute the logit, then PBO = share of splits with logit <= 0.",
+   "correction": "MISREAD corrected after adversarial review \u2014 'degenerate' withdrawn, 'non-standard, omits logit and threshold' stands"
   },
   {
    "id": "DEF-05",
    "severity": "P1",
    "class_": "scorecard correctness",
-   "title": "Readiness gate 2 is a false negative from a wrong-path lookup",
-   "claim": "Gate 2 is scored NOT WIRED on the evidence 'ann_method is null on all 296 hub rows'. The field does not live at row level; it lives at benchmark.ann_method and is present on 187 rows.",
-   "evidence": "Live hub JSON: 187 of 296 rows carry benchmark.ann_method (178 'vintage-portfolio-compounded (cohort mean, entry-date vintages)', 9 explicit 'non-overlapping chain (...legs...)'), and 187 carry benchmark.overlapping_holds (9 true). Row-level ann_method exists on 0 rows, which is what the scorecard reads.",
+   "title": "Readiness gate 2 publishes a hardcoded evidence string that is false on its face",
+   "claim": "Readiness gate 2 is scored NOT WIRED with the evidence text 'ann_method is null on all 296 hub rows'. That text is false: row-level ann_method is present on 0 rows, but benchmark.ann_method is present on 187.",
+   "evidence": "Live hub parse: 187 of 296 rows carry benchmark.ann_method (178 'vintage-portfolio-compounded (cohort mean, entry-date vintages)', 9 explicit 'non-overlapping chain (...legs...)'), and 187 carry benchmark.overlapping_holds (9 true). IMPORTANT CORRECTION: build_readiness.py emits that gate-2 sentence as a HARDCODED LITERAL STRING, not as a computed read of row['ann_method'] \u2014 so my original claim about 'what the scorecard reads' was wrong. The defect is that the published evidence text is false on its face, not that a lookup hit the wrong path.",
    "verified_by": "live JSON parse in parent",
    "impact": "A correct field is reported missing. The same defect class as a strategy with no edge: it reads as rigour while being silent.",
-   "fix": "Read benchmark.ann_method. Correct verdict is PARTIAL, because 3 rows still exceed 200%/yr."
+   "fix": "Read benchmark.ann_method. Correct verdict is PARTIAL, because 3 rows still exceed 200%/yr.",
+   "correction": "OVERSTATED corrected after adversarial review \u2014 'wrong-path lookup' replaced with 'hardcoded false string'"
   },
   {
    "id": "DEF-06",
@@ -76,7 +82,7 @@
   },
   {
    "id": "DEF-07",
-   "severity": "P1",
+   "severity": "P0",
    "class_": "overstated headline",
    "title": "Three CANDIDATE rows claim >200%/yr and are overstated 2.3-2.8x by their own ledgers",
    "claim": "CRYPTO_BB_BREAKOUT claims 401.6%/yr, R3-MIMO 344.4%, HERMES-N02 257.0%. Re-derived by daily capital-scaled NAV from the embedded trade ledgers: 176.5%, 140.7%, 92.8%.",
@@ -93,7 +99,7 @@
    "claim": "99 of 296 rows have no embedded trades: 34 BLOCKED_ON_DATA, 25 CANDIDATE, 21 OBSERVE, 8 ELIMINATED, 7 ACCUMULATING, 4 GATE.",
    "evidence": "deepdive/index.json n_trades==0 grouped by status.",
    "verified_by": "live hub JSON parse",
-   "impact": "A quarter of the promotable set cannot be recomputed by anyone, so its status is an assertion rather than a measurement.",
+   "impact": "25 of 74 is 34 percent, so this is a THIRD of the promotable set (my original wording said 'a quarter', which undersold it). Those rows cannot be recomputed by anyone, so their status is an assertion rather than a measurement.",
    "fix": "Make a per-trade ledger a hard prerequisite for any status above OBSERVE (matches RISK-14)."
   },
   {
@@ -102,7 +108,7 @@
    "class_": "distribution skew",
    "title": "Nine candidates have a negative median trade with a positive mean",
    "claim": "The typical trade loses money while the average is positive, because a handful of outliers carry the P&L.",
-   "evidence": "Median vs mean over each ledger: HERMES-N05 mean +8.12 median -3.29 (top 5% of trades = 94.9% of P&L); CRYPTO_BB_BREAKOUT +11.74 / -2.68 (84.8%); HERMES-N04 +1.52 / -2.50 (top 5% = 125% of net P&L, i.e. the other 95% lose money); HERMES-N02 +6.38 / -2.32; ET-03 +2.26 / -0.85; ET-08 +0.89 / -0.30.",
+   "evidence": "Median vs mean over each ledger: HERMES-N05 mean +8.12 median -3.29 (top 5% of trades = 94.9% of P&L); CRYPTO_BB_BREAKOUT +11.74 / -2.68 (84.8%); HERMES-N04 +1.52 / -2.50 (top 5% = 125% of net P&L, i.e. the other 95% lose money); HERMES-N02 +6.38 / -2.32; ET-03 +2.26 / -0.85; ET-08 +0.89 / -0.30. Convention: top 5 percent = floor(0.05*n) (18 of 375, 6 of 125, 31 of 625). With ceil instead the count becomes 35 of 49 rather than 31, so the headline is convention-sensitive and both are stated.",
    "verified_by": "ledger recompute in parent",
    "impact": "31 of 49 scored candidates draw more than half their P&L from the top 5% of trades. Median-vs-cost alone is therefore not sufficient evidence of an edge.",
    "fix": "Require positive P&L ex-top-5% AND median > cost for promotion (matches RISK-07)."
@@ -115,7 +121,7 @@
    "claim": "Lowercase 'equity' scores +90.05 LEADING and uppercase 'EQUITY' scores -32.52 NEGATIVE on the same ranking page, as separate classes.",
    "evidence": "Live asset-class-ranking.html contains both spellings; same for crypto/CRYPTO and futures/FUTURES.",
    "verified_by": "live page fetch",
-   "impact": "The ranking page contradicts itself and a reviewer reads it as a data-hygiene failure.",
+   "impact": "The ranking page shows contradictory classes, but it also DISCLOSES the cause in its own text ('CRYPTO/crypto split reflects case variants in the source feed - the generator does not normalize asset-class labels'). So this is a known-and-admitted hygiene gap rather than a contradiction the page hides.",
    "fix": "Canonical uppercase enum, re-run the ranking, remove duplicate classes (matches EXEC-11)."
   },
   {
@@ -130,5 +136,6 @@
    "fix": "Pick one key ('forward_tests'), migrate every reader and writer, and add a CI check that the registry loads with a non-zero test count. Note readiness.html's own caveat that the 7 tests on that page come from a different registry, so their zero is NOT explained by this bug."
   }
  ],
- "round": "round 2 additions verified 2026-12-06 after COMS review"
+ "round": "round 2 additions verified 2026-12-06 after COMS review",
+ "revision": "REVISED after adversarial peer review (review_defects.json). 5 of 10 original entries held as written; 1 WITHDRAWN (DEF-02, stale citation: the bug was fixed 4 minutes before I wrote it); 2 MISREAD corrected (DEF-04 pandas semantics); 3 OVERSTATED narrowed (DEF-01 scope, DEF-03 mechanism, DEF-05 lookup claim). The reviewer's judgement that DEF-07 is arguably the true P0 is accepted and DEF-07 is promoted."
 }
