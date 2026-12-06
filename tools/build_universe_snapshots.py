@@ -103,7 +103,8 @@ def emit_snapshots(syms, out_dir):
                 "last_bar": last_bar,
                 "bars_available": k,
             }
-        payload = {"year": year, "n_symbols": len(members), "symbols": members}
+        payload = {"year": year, "n_symbols": len(members), "symbols": members,
+                   "symbol_aliases": SYMBOL_ALIASES}
         with open(os.path.join(out_dir, f"{year}.json"), "w", encoding="utf-8") as f:
             json.dump(payload, f, indent=2)
         year_counts[year] = len(members)
@@ -111,9 +112,21 @@ def emit_snapshots(syms, out_dir):
     return year_counts
 
 
+# Symbols the ledger uses that name the same instrument as a CSV under another convention.
+# Only exact, unambiguous mappings belong here: an alias that is a guess would silently convert a
+# genuine data gap into a false verification.
+SYMBOL_ALIASES = {
+    "BTCUSDT": "BTC-USD",
+    "ETHUSDT": "ETH-USD",
+    "SOLUSDT": "SOL-USD",
+}
+
+
 def resolve_symbol(sym, csv_stems):
     """Return ('csv', stem) if resolvable, else ('unresolved', None)."""
     s = sym.strip()
+    if s in SYMBOL_ALIASES and SYMBOL_ALIASES[s] in csv_stems:
+        return ("csv", SYMBOL_ALIASES[s])
     if s in csv_stems:
         return ("csv", s)
     cand = s.replace("=", "_")
