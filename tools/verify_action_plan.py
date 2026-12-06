@@ -225,16 +225,33 @@ def check_T8():
                       "" if "ci" in gate.lower() else " | gate is not CI-based: %r" % gate[:40]))
 
 def check_T9():
-    hits = []
-    for p in glob.glob(os.path.join(ROOT, "**", "*.py"), recursive=True):
-        if ".git" in p or os.path.basename(p) == "verify_action_plan.py":
-            continue
-        try:
-            if "OVERFIT_DISQUALIFIED" in open(p, encoding="utf-8", errors="ignore").read():
-                hits.append(os.path.relpath(p, ROOT))
-        except OSError:
-            pass
-    return bool(hits), "files=%s" % (hits[:3] or "none")
+    """Behaviour: a covered-field edit must disqualify; a reformat must not. Never grep for a string."""
+    import importlib.util
+    mod_path = os.path.join(ROOT, "tools", "prereg_immutability.py")
+    if not os.path.exists(mod_path):
+        return False, "tools/prereg_immutability.py missing"
+    spec = importlib.util.spec_from_file_location("prereg_immutability", mod_path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    base = mod.placeholder("T-PROBE", 0)
+    row = mod.register(base)
+    reformatted = json.loads(json.dumps(base, indent=4))
+    changed = json.loads(json.dumps(base))
+    changed["params"]["look"] = 7
+    gone = json.loads(json.dumps(base))
+    gone.pop("stop")
+    st_ok, _ = mod.verify(row, reformatted)
+    st_bad, why = mod.verify(row, changed)
+    st_gone, _ = mod.verify(row, gone)
+    reg = jload("docs/prereg_registry.json") or {}
+    denom_ok = bool((jload("docs/gate_thresholds.json") or {})
+                    .get("dsr", {}).get("disqualified_trials_count_toward_N"))
+    ok = (st_ok == "OK" and st_bad == "OVERFIT_DISQUALIFIED"
+          and st_gone in ("INCOMPLETE", "OVERFIT_DISQUALIFIED")
+          and reg.get("n_trials_in_denominator") == len(reg.get("rows") or []) and denom_ok)
+    return bool(ok), ("reformat=%s param_change=%s(%s) removed_field=%s registry_n=%s denom_rule=%s"
+                      % (st_ok, st_bad, ",".join(why), st_gone,
+                         reg.get("n_trials_in_denominator"), denom_ok))
 
 def check_T10():
     hits = []
