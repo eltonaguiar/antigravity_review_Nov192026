@@ -117,6 +117,14 @@ jobs:
       - name: Verify hub code-link integrity
         run: python3 PLAN/tools/check_code_links.py
 
+      # Gate: the four canonical anchor rows (HERMES-N07, PC-09,
+      # BOND_TLT_TREND, ETF-SWEEP-1) must carry the benchmark stamps the FIXED
+      # origin/main generator produces. A hub regenerated against a deflated /
+      # short SPY series silently flips these (N07 3.6 BEATS vs 8.6 LAGS) and
+      # misrepresents every compared row — fail the deploy instead.
+      - name: Verify hub anchor-stamp parity
+        run: python3 PLAN/tools/ci_anchor_gate.py docs/strategies_hub.json
+
       # Gate: detect manufactured/fabricated ledgers (cross-symbol duplication,
       # impossible pre-launch dates, stats that don't match the embedded ledger)
       # before they can pollute a live candidate row.
