@@ -25,13 +25,13 @@
    "id": "DEF-02",
    "severity": "WITHDRAWN",
    "class_": "trial accounting (historical, already fixed)",
-   "title": "WITHDRAWN \u2014 the truncation was fixed before this ledger was written; my entry read a stale copy",
-   "claim": "I originally claimed expand() still returned out[:MAX_VARIANTS] at line 255. That was FALSE when written. The live round_runner.py ends expand() with 'return out' (L264) and its docstring at L251-258 explicitly explains that it NEVER truncates. MAX_VARIANTS = 20 survives only at L43 as a comment-marked deprecated constant. Line 255 is inside that docstring.",
-   "evidence": "Verified by re-reading the live file: 'out[:MAX_VARIANTS]' present = False. The slice exists only in round_runner.py.bak-20261206T141521 (15,500 B), i.e. the pre-fix backup. The fix landed 2026-12-06 14:15:21, four minutes BEFORE this ledger was written. I quoted a stale read and did not re-check.",
+   "title": "WITHDRAWN twice over \u2014 the truncation was already fixed, AND it never dropped a single variant",
+   "claim": "I originally claimed expand() returned out[:MAX_VARIANTS] at line 255 and that every published DSR was therefore an upper bound. BOTH parts were false, for two independent reasons.",
+   "evidence": "(1) STALE READ: the fix landed 2026-12-06T14:15:21, four minutes before I wrote the entry. The live file ends expand() with 'return out' (L264) with a docstring explaining it never truncates; the slice survives only in round_runner.py.bak-20261206T141521. (2) THE BUG WAS LATENT: measured across all 40 queue files, all 34 family definitions have grids of 1 to 8 combinations (largest: CMDT-GC-RSI, CRYPTO-BTC-MA, FX-MA-EURUSD at 8), far below the cap of 20. Of 536 variant-slots across 197 published family-rounds (522 of them under the buggy code), 536 ran and 0 were dropped: ratio 1.0, recorded-vs-grid mismatches 0. The true trial count is 492 logged SRs, which is exactly the N published DSRs used (n_trials = len(sr_all), never 20). Truncation-attributable SR0 delta: 0.000 Sharpe units.",
    "verified_by": "re-read of live + .bak comparison in parent after adversarial review caught it",
-   "impact": "No live impact. Historical impact only: rounds executed before 2026-12-06 14:15:21 ran with the grid truncated at 20 combinations, so registry Ns and DSR figures derived from THOSE rounds remain suspect. Current-code rounds are unaffected.",
-   "fix": "No code fix needed. If the historical defect matters, annotate registry rows created before 14:15:21 as under-counted trials.",
-   "correction": "WITHDRAWN after adversarial review \u2014 my citation was stale by four minutes"
+   "impact": "None, ever. Published DSR figures should NOT be labelled upper bounds on account of this bug \u2014 my claim that 'every published DSR is an upper bound' was wrong and is withdrawn. The counterfactual is still worth recording: had the cap ever bound at 20 trials, SR0 would have been 0.0512 daily versus 0.0820 at the true N=492, so the DSR pass bar would have sat 0.031 daily (0.49 annualized Sharpe) too low \u2014 a 0.49-Sharpe inflation. That is a landmine that was defused, not a wound that was inflicted.",
+   "fix": "No fix needed. Keep MAX_VARIANTS as a deprecated import-compatible constant, and add a CI assertion that the registry trial count equals the sum of expanded grids so a future wide grid cannot silently lose values.",
+   "correction": "WITHDRAWN on two independent grounds after adversarial review and a separate quantification pass: stale citation (fixed 4 minutes before I wrote it) and latent bug (never bound at max grid 8 vs cap 20)."
   },
   {
    "id": "DEF-03",
