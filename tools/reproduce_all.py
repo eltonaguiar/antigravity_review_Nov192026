@@ -34,6 +34,7 @@ STEPS = [
     ("status derivation",     ["tools/derive_status.py"],                  ["docs/status_derivation.json"]),
     ("calendar audit",        ["tools/calendar_audit.py"],                 ["docs/calendar_audit.json"]),
     ("re-registration spec",  ["tools/build_rereg_spec.py"],               ["docs/prereg_reregistration_spec.json"]),
+    ("status page",           ["tools/build_status_html.py"],              ["docs/status_derived.html"]),
     ("gate stamp",            ["tools/gate_render.py", "--stamp"],         ["docs/gate_stamp.json"]),
 ]
 
