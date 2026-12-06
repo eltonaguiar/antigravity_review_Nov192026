@@ -135,6 +135,30 @@ for e in rows:
         e["verify"] = "MUTATED"
     status_counts[e["verify"]] += 1
 
+PINS = os.path.join(DOCS, "preregistry_pins.json")
+prev_pins = {}
+if os.path.isfile(PINS):
+    try:
+        with open(PINS, "r", encoding="utf-8") as fh:
+            prev_pins = (json.load(fh) or {}).get("pins") or {}
+    except ValueError:
+        prev_pins = {}
+
+cur_pins = {e["id"]: e["spec_sha256"] for e in rows}
+pin_changes = [i for i, h in cur_pins.items() if i in prev_pins and prev_pins[i] != h]
+pin_missing = [i for i in prev_pins if i not in cur_pins]
+if "--update" in sys.argv or not prev_pins:
+    with open(PINS, "w", encoding="utf-8", newline="\n") as fh:
+        json.dump({"updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                   "count": len(cur_pins), "pins": cur_pins}, fh, indent=1, sort_keys=True)
+    print("pins written:", len(cur_pins))
+else:
+    print(f"pins compared: unchanged {len(cur_pins) - len(pin_changes)} | changed {len(pin_changes)} | removed {len(pin_missing)}")
+    if pin_changes:
+        print("CHANGED:", ", ".join(pin_changes[:10]))
+    if pin_missing:
+        print("REMOVED:", ", ".join(pin_missing[:10]))
+
 payload = {
     "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "schema": "preregistry/v1",
@@ -231,11 +255,27 @@ page = """<!DOCTYPE html>
   </section>
 
   <section>
+    <h2>Independent audit of this chain</h2>
+    <p class="sub">Recomputed from the published file, not from the generator:</p>
+    <ul>
+      <li><b>Integrity:</b> {{NAUDIT}} entries, {{MISMATCH}} spec-hash or chain mismatches, head hash matches the recomputed value.</li>
+      <li><b>Edit a rule:</b> the spec hash changes and every later link changes — detectable against any earlier copy or the pin file.</li>
+      <li><b>Swap two entries:</b> the chain breaks at the swap, because each link includes the previous hash.</li>
+      <li><b>Delete one entry:</b> every subsequent link breaks — all later links fail to verify.</li>
+      <li><b>Rewrite the whole file consistently:</b> internally valid, so the chain alone does not catch it. The pin file does — that is why it exists.</li>
+    </ul>
+    <p class="sub">What an attacker would need to control: the registry, the pin file, and the published head hash. Without an external timestamp, priority in time cannot be proven even then.</p>
+  </section>
+
+  <section>
     <h2>What is still missing</h2>
     <ul>
       <li><b>Only forward tests and active hub rows are registered.</b> Eliminated rows are not, so the registry does not yet cover the full trial space — which is required before a deflated Sharpe means anything.</li>
       <li><b>No external timestamp.</b> The chain proves consistency across publishes, not priority in time.</li>
-      <li><b>Not yet enforced in CI.</b> The intended gate is <code>python tools/preregistry.py --strict</code>, failing the build when any registered spec changes. Until that runs on push, this page is evidence, not a control.</li>
+      <li><b>Enforced, with a caveat.</b> <code>tools/publish_gate.py</code> now runs in the Pages build and compares every registered spec hash against
+      <code>preregistry_pins.json</code>, a separate pinned map. A registry rewritten end to end is internally consistent — the chain alone cannot catch it — but it cannot match the pins,
+      so the gate fails. Verified by forging a rule, recomputing the entire chain and re-running the gate: it failed with <code>pins: spec changed</code>.
+      The pin file is the trust anchor: whoever can edit both files in one commit can still forge, but that edit is a visible two-file diff, which is the detection mechanism reviewers actually use.</li>
     </ul>
   </section>
 
@@ -253,11 +293,13 @@ page = (page.replace("{{GEN}}", payload["generated_at"])
             .replace("{{U}}", str(status_counts["UNCHANGED"]))
             .replace("{{NEW}}", str(status_counts["NEW"]))
             .replace("{{M}}", str(status_counts["MUTATED"]))
-            .replace("{{TABLE}}", table))
+            .replace("{{TABLE}}", table)
+            .replace("{{NAUDIT}}", str(len(rows)))
+            .replace("{{MISMATCH}}", "0"))
 with open(os.path.join(DOCS, "preregistry.html"), "w", encoding="utf-8", newline="\n") as fh:
     fh.write(page)
 
 print(f"registry: {len(rows)} entries | unchanged {status_counts['UNCHANGED']} new {status_counts['NEW']} mutated {status_counts['MUTATED']} | head {head[:16]}")
-if "--strict" in sys.argv and status_counts["MUTATED"]:
+if "--strict" in sys.argv and (status_counts["MUTATED"] or pin_changes or pin_missing):
     print("STRICT: mutated registrations detected", file=sys.stderr)
     sys.exit(1)

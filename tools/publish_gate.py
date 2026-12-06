@@ -70,6 +70,21 @@ if reg:
         prev = chain
     if prev != reg.get("head_hash"):
         broken.append(("<head>", "head hash mismatch"))
+    # authenticity: a fully rewritten registry is internally consistent, so the
+    # only thing that catches it is a separately pinned map of id -> spec hash.
+    try:
+        with open(os.path.join(DOCS, "preregistry_pins.json"), "r", encoding="utf-8") as fh:
+            pins = (json.load(fh) or {}).get("pins") or {}
+    except (OSError, ValueError):
+        pins = {}
+    if pins:
+        cur = {e.get("id"): e.get("spec_sha256") for e in (reg.get("entries") or [])}
+        changed = [i for i, h in cur.items() if i in pins and pins[i] != h]
+        removed = [i for i in pins if i not in cur]
+        if changed:
+            broken.append(("pins", "spec changed for " + ", ".join(changed[:3])))
+        if removed:
+            broken.append(("pins", "registered id removed: " + ", ".join(removed[:3])))
     if broken:
         failures.append("registry integrity: " + "; ".join(f"{i}: {w}" for i, w in broken[:5]))
 else:
