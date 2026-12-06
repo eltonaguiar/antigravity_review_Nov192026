@@ -1,0 +1,235 @@
+#!/usr/bin/env python3
+"""Ledger reconciliation gate (P0 groundwork).
+
+Reads docs/all_trades.json + docs/strategies.json and answers, deterministically:
+  - how many rows are usable, duplicated, or self-contradictory
+  - how much of each published annualised return is capital double-counting (overlap)
+  - whether net_pct can be reproduced from the published price series
+  - per-class risk-adjusted comparison vs the class benchmark
+
+Every number printed is derived from the two input files; the output records their
+sha256 so a review can prove which revision it read.
+
+    python tools/ledger_reconcile.py                 # report, exit 0
+    python tools/ledger_reconcile.py --strict        # exit 1 if a gate fails
+    python tools/ledger_reconcile.py --json out.json
+"""
+from __future__ import annotations
+
+import argparse, collections, csv, datetime, hashlib, json, math, os, random, statistics, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+DOCS = os.path.join(ROOT, "docs")
+DATA = os.path.join(os.path.dirname(ROOT), "diag", "edge", "data")  # optional price cache
+
+BENCH = {"CRYPTO": "BTC-USD", "MEMECOIN": "BTC-USD", "BOND": "TLT", "COMMODITY": "GLD",
+         "FOREX": "EURUSD_X", "EQUITY": "SPY", "ETF": "SPY", "FUTURES": "SPY",
+         "PENNY": "SPY", "OPTIONS": "SPY"}
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+def load_json(path):
+    with open(path, encoding="utf-8") as fh:
+        return json.load(fh)
+
+def series(sym):
+    p = os.path.join(DATA, sym.replace("=X", "_X").replace("=F", "_F") + ".csv")
+    if not os.path.exists(p):
+        return None
+    out = []
+    with open(p, encoding="utf-8", errors="ignore") as fh:
+        for row in csv.DictReader(fh):
+            try:
+                out.append((row["Date"][:10], float(row["Close"])))
+            except (KeyError, ValueError):
+                pass
+    return sorted(out) or None
+
+def overlap_fraction(trades):
+    iv = sorted((t["entry_ts"], t["exit_ts"]) for t in trades)
+    hit = 0
+    for i, (a, b) in enumerate(iv):
+        for j, (c, d) in enumerate(iv):
+            if i != j and c < b and a < d:
+                hit += 1
+                break
+    return hit / len(iv) if iv else 0.0
+
+def compounded_cagr(trades, fractional=False):
+    trades = sorted(trades, key=lambda t: t["exit_ts"])
+    eq = 1.0
+    for t in trades:
+        w = 1.0
+        if fractional:
+            w = 1.0 / max(1, sum(1 for o in trades if o["entry_ts"] <= t["entry_ts"] < o["exit_ts"]))
+        eq *= 1 + (float(t["net_pct"]) / 100.0) * w
+    d0 = datetime.date.fromisoformat(trades[0]["entry_ts"][:10])
+    d1 = datetime.date.fromisoformat(trades[-1]["exit_ts"][:10])
+    yrs = max(0.25, (d1 - d0).days / 365.25)
+    return (eq ** (1 / yrs) - 1) * 100
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--strict", action="store_true", help="exit 1 when a gate fails")
+    ap.add_argument("--json", default="", help="write the full report here")
+    ap.add_argument("--sample", type=int, default=600, help="trades sampled for price reconciliation")
+    args = ap.parse_args(argv)
+
+    trades_path = os.path.join(DOCS, "all_trades.json")
+    rows_path = os.path.join(DOCS, "strategies.json")
+    trades = load_json(trades_path)
+    rows = load_json(rows_path)["rows"]
+
+    valid = [t for t in trades if t.get("entry_ts") and t.get("exit_ts")]
+    bad_order = [t for t in valid if t["exit_ts"] < t["entry_ts"]]
+    dup_keys = collections.Counter((t["strategy_id"], t["symbol"], t.get("side"),
+                                    t["entry_ts"], t["exit_ts"], t["net_pct"]) for t in valid)
+    duplicates = sum(c - 1 for c in dup_keys.values() if c > 1)
+
+    by = collections.defaultdict(list)
+    for t in valid:
+        by[t["strategy_id"]].append(t)
+
+    top = sorted([r for r in rows if r.get("n_closed_trades")],
+                 key=lambda r: -float(r.get("ann_pct_per_year") or -1e9))[:5]
+    overlap = {}
+    for r in top:
+        ts = by.get(r["id"]) or []
+        if len(ts) < 10:
+            continue
+        overlap[r["id"]] = {
+            "n": len(ts),
+            "overlap_pct": round(100 * overlap_fraction(ts), 1),
+            "published_ann_pct": float(r.get("ann_pct_per_year") or 0),
+            "full_capital_cagr": round(compounded_cagr(ts), 1),
+            "fractional_cagr": round(compounded_cagr(ts, fractional=True), 1),
+        }
+
+    # price reconciliation (only when the optional cache exists)
+    _px = {}
+    def px_for(sym):
+        if sym not in _px:
+            s = series(sym)
+            _px[sym] = dict(s) if s else None
+        return _px[sym]
+
+    random.seed(7)
+    sample = random.sample(valid, min(args.sample, len(valid)))
+    matched, within, implied = 0, 0, []
+    for t in sample:
+        px = px_for(t["symbol"])
+        if not px:
+            continue
+        e, x = px.get(t["entry_ts"][:10]), px.get(t["exit_ts"][:10])
+        if not e or not x:
+            continue
+        raw = (x / e - 1) * 100
+        if str(t.get("side") or "LONG").upper().startswith("SHORT"):
+            raw = -raw
+        gap = (raw - float(t["net_pct"])) * 100  # bps
+        matched += 1
+        if abs(gap) <= 25:
+            within += 1
+        implied.append(gap)
+
+    # per-class risk-adjusted comparison
+    def bench_sharpe(sym, start, end):
+        px = px_for(sym)
+        if not px:
+            return None
+        w = [(d, c) for d, c in sorted(px.items()) if start <= d <= end]
+        if len(w) < 60:
+            return None
+        r = [w[i][1] / w[i - 1][1] - 1 for i in range(1, len(w)) if w[i - 1][1] > 0]
+        sd = statistics.pstdev(r)
+        return (statistics.mean(r) / sd) * math.sqrt(252) if sd else None
+
+    classes = collections.defaultdict(list)
+    beats = 0
+    counted = 0
+    for r in rows:
+        ts = by.get(r["id"]) or []
+        if len(ts) < 30:
+            continue
+        nets = [float(t["net_pct"]) for t in ts]
+        sd = statistics.pstdev(nets)
+        if not sd:
+            continue
+        start = min(t["entry_ts"][:10] for t in ts)
+        end = max(t["exit_ts"][:10] for t in ts)
+        yrs = max(0.5, (datetime.date.fromisoformat(end) - datetime.date.fromisoformat(start)).days / 365.25)
+        sr = statistics.mean(nets) / sd * math.sqrt(len(nets) / yrs)
+        bs = bench_sharpe(BENCH.get(r["asset_class"], "SPY"), start, end)
+        if bs is None:
+            continue
+        counted += 1
+        if sr > bs:
+            beats += 1
+        classes[r["asset_class"]].append(sr - bs)
+
+    report = {
+        "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+        "inputs": {"all_trades": {"path": trades_path, "sha256": sha256(trades_path)},
+                   "strategies": {"path": rows_path, "sha256": sha256(rows_path)}},
+        "rows": {"total": len(trades), "valid": len(valid),
+                 "exit_before_entry": len(bad_order), "duplicates": duplicates},
+        "overlap_and_capital": overlap,
+        "price_reconciliation": {
+            "sampled": len(sample), "matched": matched,
+            "within_25bps": within,
+            "within_pct": round(100 * within / matched, 1) if matched else None,
+            "implied_cost_bps": {
+                "median": round(statistics.median(implied), 1) if implied else None,
+                "p10": round(sorted(implied)[len(implied) // 10], 1) if implied else None,
+                "p90": round(sorted(implied)[9 * len(implied) // 10], 1) if implied else None,
+            } if implied else None,
+        },
+        "benchmark": {"strategies_counted": counted,
+                      "beat_own_benchmark_sharpe": beats,
+                      "beat_pct": round(100 * beats / counted, 1) if counted else None,
+                      "median_excess_sharpe_by_class": {k: round(statistics.median(v), 2) for k, v in classes.items()}},
+    }
+
+    gates = [
+        ("no exit-before-entry rows", len(bad_order) == 0),
+        ("no duplicate rows", duplicates == 0),
+        ("top-5 overlap below 50%", all(v["overlap_pct"] < 50 for v in overlap.values())),
+        ("price reconciliation >=80%", (report["price_reconciliation"]["within_pct"] or 0) >= 80),
+        ("majority beat own benchmark", (report["benchmark"]["beat_pct"] or 0) >= 50),
+    ]
+    report["gates"] = [{"name": n, "pass": bool(p)} for n, p in gates]
+
+    print("=" * 72)
+    print("LEDGER RECONCILIATION", report["generated_at"])
+    print("=" * 72)
+    print("rows: %d total, %d valid | exit<entry: %d | duplicates: %d"
+          % (len(trades), len(valid), len(bad_order), duplicates))
+    for name, v in overlap.items():
+        print("  %-22s overlap %5.1f%%  published %7.1f%%/yr  full-cap %8.1f%%  fractional %7.1f%%"
+              % (name, v["overlap_pct"], v["published_ann_pct"], v["full_capital_cagr"], v["fractional_cagr"]))
+    pr = report["price_reconciliation"]
+    if pr["matched"]:
+        print("price reconciliation: %d/%d within 25bps (%.1f%%), implied cost median %.1f bps"
+              % (pr["within_25bps"], pr["matched"], pr["within_pct"], pr["implied_cost_bps"]["median"]))
+    b = report["benchmark"]
+    print("benchmark: %d/%d strategies beat their own benchmark Sharpe (%.1f%%)"
+          % (b["beat_own_benchmark_sharpe"], b["strategies_counted"], b["beat_pct"] or 0))
+    print("\ngates:")
+    for g in report["gates"]:
+        print("  [%s] %s" % ("PASS" if g["pass"] else "FAIL", g["name"]))
+    failed = sum(1 for g in report["gates"] if not g["pass"])
+
+    if args.json:
+        with open(args.json, "w", encoding="utf-8") as fh:
+            json.dump(report, fh, indent=1)
+        print("\nwrote", args.json)
+    return 1 if (args.strict and failed) else 0
+
+if __name__ == "__main__":
+    sys.exit(main())
