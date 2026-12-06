@@ -186,12 +186,16 @@ the full git object history, the scratch tree, or the host gx10 checkout, and th
 <b>404</b> — picks.json's <code>code_path_exists: true</code> is false. The child's n=289 / OOS 72 therefore
 cannot be reproduced. The hub's embedded ledger is the only verifiable record: 1,859 trades, IS 663 / OOS
 1,196 at the 2018-11-07 split, a clean partition.</td></tr>
-<tr><td class="id">IS/OOS double split</td><td><span style="color:var(--warn)">12 ROWS</span></td>
-<td>The task named this and it is real: 12 rows carry <i>two</i> independent partitions —
-<code>evidence.is_n/oos_n</code> and a separate <code>oos</code> block with a different cutoff. In
-<b>10 of 12</b> the second partition does not sum to n (gaps 1–21 trades): MTF20-50 1,104+744 = 1,848 vs
-1,859; MTF20-100 gap 15; VOLTREND20 gap 21; PC-09 gap 15. Affected rows are the top candidates, so any
-ranking that mixes the two splits is unreliable. Artifact: mtf2050_reconcile/double_split_audit.json.</td></tr>
+<tr><td class="id">IS/OOS double split</td><td><span style="color:var(--warn)">68 of 138</span></td>
+<td>Of 138 rows carrying an <code>oos</code> block, <b>68</b> fail the partition check
+<code>oos.is_n + oos.n == evidence.n</code> (gaps up to 21 trades). 12 rows carry two independent partitions with
+different cutoffs. A parallel report's "137 of 138" compared the parts against <code>required_n</code>, a target
+sample size — withdrawn.</td></tr>
+<tr><td class="id">Forward ledger</td><td><span style="color:var(--bad)">DEADLOCKED</span></td>
+<td>Both trackers apply the regression gate (<code>len(trades) == hub_n</code>) <i>before</i> filtering on
+<code>forward_start</code>, so the first forward trade trips the gate and is refused
+(<code>etf_forward_tracker.py</code> L422–440; <code>eq_forward_tracker.py</code> L398–416). 0 forward trades can
+ever be recorded until the gate is applied to the backtest slice only.</td></tr>
 <tr><td class="id">UNGROUNDED_N set</td><td><span style="color:var(--good)">RESOLVED — 12 of 12</span></td>
 <td>The missing 12th row was found: <b>CR-RSI5070-US</b> (OBSERVE, oos null, evidence n=0, forward H-119 n=438
 but blocked at t 1.125 &lt; 2, PF 1.14 &lt; 1.2). The definitive set is 11 rows — the 10 CR/EQ/ET forward-window

@@ -31,7 +31,7 @@ footer{padding:12px 22px;border-top:1px solid var(--border);color:var(--muted);f
 <div class="callout bad"><b>The answer today: no.</b> Not one strategy is fundable right now. The strongest single
 result is eliminated on out-of-sample evidence; the best live candidate's capital-realistic edge is about two
 points over SPY; the biggest annualised numbers have no multiple-testing defence; and <b>no row has a single
-live trade</b>. The prediction feed that drives picks is worse than a coin flip (41.5%, z = −51). The money
+live trade</b> — the forward trackers that would create one are themselves broken (section 8). The prediction feed that drives picks is worse than a coin flip (41.5%, z = −51). The money
 answer is cash or a broad index, with the strategies tracked on paper until forward evidence exists.</div>
 
 <div class="kpis"><div class="kpi bad"><div class="v">0</div><div class="l">deployable strategies today</div></div>
@@ -127,13 +127,31 @@ reproduce in any form.</div>
 <td><code>crypto/mtf_20_50.py</code> is absent from the repo, full git history, scratch and host, and the live
 code URL 404s — the child's n=289/OOS 72 cannot be reproduced. The hub ledger (1,859 trades; IS 663 / OOS 1,196
 at 2018-11-07) is authoritative.</td></tr>
-<tr><td class="id">IS/OOS double split</td><td><span style="color:var(--warn)">12 ROWS</span></td>
-<td>12 rows carry two partitions (evidence vs oos block with different cutoffs);
-<b>10</b> do not sum to n — gaps 1–21 trades. Affects the top candidates.</td></tr>
+<tr><td class="id">IS/OOS double split</td><td><span style="color:var(--warn)">68 of 138</span></td>
+<td>68 of the 138 rows carrying an <code>oos</code> block do not partition cleanly: <code>oos.is_n + oos.n</code> ≠ <code>evidence.n</code>, gaps up to 21 trades (VOLTREND20 21, PC-09 15, MTF20-100 15, MTF20-50 11). A subset of 12 rows carry <i>two</i> partitions with different cutoffs. Note: a parallel check reported "137 of 138" but compared the parts against <code>required_n</code> (a target sample size), not the trade count — that figure is withdrawn.</td></tr>
 <tr><td class="id">UNGROUNDED_N</td><td><span style="color:var(--ok)">RESOLVED</span></td>
 <td>12th row found = CR-RSI5070-US; definitive set 11; HERMES-02-RULE stays honestly ELIMINATED.</td></tr></table>
 
-<h2>8 · Best rows against the fundability gate</h2>
+<h2>8 · The forward ledger cannot accrue evidence (defect)</h2>
+<div class="callout bad"><b>This is the binding constraint, and it is a bug, not a waiting period.</b>
+Both forward trackers run their regression gate <i>before</i> filtering on <code>forward_start</code>:
+<code>trades = RULE_FN[panel]</code> → <code>n_ok = len(trades) == hub_n</code> → mismatch means
+<code>[REGRESSION-FAIL] … Refusing forward emit</code> and the row is skipped. So the first forward trade
+raises <code>len(trades)</code> above the frozen hub n and is <i>precisely what blocks its own recording</i>.
+Source: <code>tools/etf_forward_tracker.py</code> L422/L431/L433–437 → filter at L439–440;
+<code>tools/eq_forward_tracker.py</code> L398/L410 → filter at L416 (upstream
+<code>eltonaguiar/findtorontoevents_antigravity.ca</code>).</div>
+<table><tr><th>Fact</th><th>State</th><th>Evidence</th></tr>
+<tr><td>Forward window</td><td><b>11 ids</b></td><td>CR-05, CR-09, EQ-03, EQ-04, EQ-05, ET-02/03/04/05/07, CR-RSI5070-US</td></tr>
+<tr><td>Schedulers</td><td>7 of 11</td><td>ETF + EQ trackers exist upstream on daily crons; CR-05/CR-09/EQ-03 have none (deliberate — inputs not in the OHLC panel)</td></tr>
+<tr><td>Forward trades recorded</td><td><b>0</b></td><td>All 11 remain BACKTEST-tier, capped</td></tr>
+<tr><td>Regression gate</td><td><span style="color:var(--bad)">BLOCKS EMIT</span></td><td>Simulated: ET-04 replay 273 → 274 vs frozen 273 → trade found (2026-12-11) then discarded; ET-05 breaks with no signal at all (407 vs 406 after one bar)</td></tr>
+<tr><td>Provenance gate</td><td>438 rows fail</td><td>H-119 rows have created_at ≥ closed_at — backfilled, not forward</td></tr></table>
+<p class="note"><b>Fix:</b> gate the backtest slice only (replay entries ≤ forward_start must equal hub n and end
+within 3 days), then take entries &gt; forward_start as the forward evidence. Until that lands, no strategy can
+ever graduate from BACKTEST, which is why every fundability answer on this page is "not yet".</p>
+
+<h2>9 · Best rows against the fundability gate</h2>
 <table><tr><th>Strategy</th><th>Class</th><th class="num">n</th><th class="num">DSR (class N)</th><th class="num">N=46</th><th class="num">Capital-realistic ann.</th><th class="num">Live trades</th><th>Status</th></tr>
 <tr><td class='id'>R13_meme_rev</td><td>MEMECOIN</td><td class='num'>53</td><td class='num'>1.000</td><td class='num'>0.010</td><td class='num'>13.7%</td><td class='num'>0</td><td><span style="color:var(--bad)">ELIMINATED</span></td></tr>
 <tr><td class='id'>PC-09</td><td>PENNY</td><td class='num'>154</td><td class='num'>1.000</td><td class='num'>0.000</td><td class='num'>12.9%</td><td class='num'>0</td><td>CANDIDATE</td></tr>
@@ -146,9 +164,13 @@ at 2018-11-07) is authoritative.</td></tr>
 <tr><td class='id'>HERMES-EQUITY-RSI-LLY14-30</td><td>EQUITY</td><td class='num'>410</td><td class='num'>0.886</td><td class='num'>0.343</td><td class='num'>16.0%</td><td class='num'>0</td><td>CANDIDATE</td></tr>
 <tr><td class='id'>HERMES-EQUITY-RSI-PM14-25</td><td>EQUITY</td><td class='num'>269</td><td class='num'>0.872</td><td class='num'>0.410</td><td class='num'>6.8%</td><td class='num'>0</td><td>CANDIDATE</td></tr></table>
 <p class="note">ET-06 has the best DSR but is ELIMINATED (in-sample +1.83%/trade → −0.25% out-of-sample).
-ETF-SWEEP-1 is the best live candidate at ~11%/yr vs SPY 9%. Nothing has a single live trade.</p>
+A look-ahead/overlap deep-dive of all 8 DSR passers classed <b>4 as ARTIFACT</b> (R13_meme_rev: 8 zero-hold trades,
+27 overlapping holds; ET-06: 114 same-bar entries, 114 overlapping holds; ETF-SWEEP-1/2: 649/680 overlapping
+holds on a tuned parameter grid) and <b>4 as SUSPECT</b> (extreme returns, TIME-exit-only edges).
+14 rows pass the <i>static</i> evidence gate (n≥100, OOS≥30, cost floor, code present) — but <b>0</b> have a live
+entry signal or forward trade, so "enterable now" is false in the sense that matters.</p>
 
-<h2>9 · Method &amp; artifacts</h2>
+<h2>10 · Method &amp; artifacts</h2>
 <p class="note">Every number is computed from <code>docs/strategies_hub.json</code> (296 rows, 79,440 trades) and
 <code>docs/data/*.json</code>; nothing is hand-entered. Artifacts: r9_review/audit_page/audit_summary_296.json,
 r9_review/round3/{pred_track_record,bench_parity_296,best_rows_gate}.json,
