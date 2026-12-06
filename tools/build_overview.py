@@ -92,6 +92,19 @@ TIER_DEFS = [
     ("(no tier)", "No execution tier assigned. The default state for most rows."),
 ]
 
+AUDIT3_DEFS = {
+    "CANDIDATE": "Passed the independent r9 gates on the evidence as published.",
+    "WEAK": "Evidence exists but fails at least one realism check: cost, multiplicity, or provenance.",
+    "INSUFFICIENT_N": "Too few trades to judge either way.",
+    "KILL": "Failed decisively; the claim should be retired.",
+}
+
+HONESTY_DEFS = {
+    "beat": "Long-only rows whose net return beats the class buy-and-hold benchmark over the same window.",
+    "dup": "Exact duplicate trades removed from the ledger before any statistic was computed.",
+    "price": "Trade prices that could not be matched to a market bar and are therefore unverified.",
+}
+
 FALSIFIER_DEFS = {
     "evaluated - not triggered": "The kill condition was computed and did not fire.",
     "TRIGGERED": "The kill condition fired; the claim failed.",
@@ -189,8 +202,9 @@ for t in forward_tests:
     )
 
 audit3_rows = "".join(
-    '<span class="lg"><i style="background:#58a6ff"></i>{k} <b>{n}</b></span>'.format(
-        k=html.escape(k), n=fmt_int(v)
+    '<span class="lg" title="{d}"><i style="background:#58a6ff"></i>{k} <b>{n}</b></span>'.format(
+        k=html.escape(k), n=fmt_int(v),
+        d=html.escape(AUDIT3_DEFS.get(k, "Independent r9 gate verdict for the published row.")),
     )
     for k, v in sorted(audit3.items(), key=lambda kv: -int(kv[1]))
 )
@@ -363,9 +377,9 @@ page = """<!DOCTYPE html>
   <section>
     <h2>Audit honesty checks</h2>
     <div class="legend" style="margin-bottom:8px">
-      <span class="lg">Beat buy-and-hold <b>{bb}</b> of <b>{br}</b> long-only rows</span>
-      <span class="lg">Duplicate trades removed <b>{dup}</b></span>
-      <span class="lg">Prices unreconciled <b>{pu}</b> of <b>{pc}</b></span>
+      <span class="lg" title="{d_beat}">Beat buy-and-hold <b>{bb}</b> of <b>{br}</b> long-only rows</span>
+      <span class="lg" title="{d_dup}">Duplicate trades removed <b>{dup}</b></span>
+      <span class="lg" title="{d_price}">Prices unreconciled <b>{pu}</b> of <b>{pc}</b></span>
     </div>
     <div class="legend">{audit3}</div>
   </section>
@@ -419,6 +433,9 @@ page = """<!DOCTYPE html>
     pu=fmt_int(price_unrec),
     pc=fmt_int(price_checked),
     audit3=audit3_rows or "<span class=lg>no audit3 verdicts</span>",
+    d_beat=html.escape(HONESTY_DEFS["beat"]),
+    d_dup=html.escape(HONESTY_DEFS["dup"]),
+    d_price=html.escape(HONESTY_DEFS["price"]),
     ntests=fmt_int(len(forward_tests)),
     fwd_rows="".join(fwd_rows) or "<tr><td colspan=4>none</td></tr>",
 )
