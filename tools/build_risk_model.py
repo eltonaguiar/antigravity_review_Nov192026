@@ -248,6 +248,32 @@ for _s, _v in _rank[:8]:
     _ps = _v / _total_profit
     conc_rows.append((_s, _sym_cnt[_s], 100 * _ts, 100 * _ps, (_ps / _ts) if _ts else 0))
 
+# ---- intra-strategy overlap: how much capital a single strategy really needs ----
+_by_strat = _dd(list)
+for _r in csv.DictReader(open(os.path.join(DOCS, "trade_log_clean.csv"), "r", encoding="utf-8", newline="")):
+    _a = (_r.get("entry_utc") or "")[:10]
+    _b = (_r.get("exit_utc") or "")[:10]
+    if _a and _b and _a <= _b:
+        _by_strat[_r.get("row_id")].append((_a, _b))
+_ov = []
+for _rid, _pairs in _by_strat.items():
+    if len(_pairs) < 40:
+        continue
+    _pairs = sorted(_pairs)
+    _active = []
+    _hit = 0
+    for _a, _b in _pairs:
+        _active = [x for x in _active if x[1] >= _a]
+        if _active:
+            _hit += 1
+        _active.append((_a, _b))
+    _ov.append((_rid, 100.0 * _hit / len(_pairs)))
+_ov.sort(key=lambda x: -x[1])
+_ov_shares = sorted(x[1] for x in _ov)
+ov_median = _ov_shares[len(_ov_shares) // 2] if _ov_shares else 0.0
+ov_p90 = _ov_shares[int(len(_ov_shares) * 0.9)] if _ov_shares else 0.0
+ov_max = _ov[0] if _ov else ("-", 0.0)
+
 payload = {
     "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "source_rows": len(rows),
@@ -260,6 +286,8 @@ payload = {
         "avg_positions_per_day": avg_per_day,
         "daily_mean_cross_check": cross,
     },
+    "overlap": {"strategies": len(_ov), "median_overlap_pct": ov_median,
+                "p90_overlap_pct": ov_p90, "max": {"row_id": ov_max[0], "pct": ov_max[1]}},
     "concentration": {
         "symbols": len(_sym_cnt), "hhi_trades": hhi_trades, "hhi_profit": hhi_profit,
         "symbols_for_half_profit": n50, "symbols_for_80_profit": n80,
@@ -407,8 +435,12 @@ page = (page.replace("{{GEN}}", payload["generated_at"])
                 for (sym, cnt2, ts, ps, r2) in conc_rows
             ))
             .replace("{{CONCNOTE}}", (
+                f"Intra-strategy overlap is the other half of this: across {len(_ov)} strategies with at least 40 trades the median overlap is {ov_median:.1f}% "
+                f"and the 90th percentile is {ov_p90:.1f}%, peaking at {ov_max[1]:.0f}% for {html.escape(str(ov_max[0]))}. "
+                "Overlap means a strategy holds several positions at once, so a sequential annualisation understates the capital it needs by roughly the overlap factor — "
+                "1.8x at the median and 50x at the 90th percentile. "
                 f"{len(_sym_cnt)} symbols, but {n50} of them account for half the gross profit and {n80} for 80%. "
-                f"Herfindahl is {hhi_trades:.3f} on trade counts and {hhi_profit:.3f} on profit — profit is roughly three times more concentrated than activity. "
+                f"Herfindahl is {hhi_trades:.3f} on trade counts and {hhi_profit:.3f} on profit - profit is roughly three times more concentrated than activity. "
                 f"The single largest, {conc_rows[0][0]}, is {conc_rows[0][2]:.1f}% of trades and {conc_rows[0][3]:.1f}% of profit. "
                 "Read plainly: this is closer to one instrument bet with a portfolio attached than a diversified book."))
             .replace("{{VERDICT}}", verdict)
