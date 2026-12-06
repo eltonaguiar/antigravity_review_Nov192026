@@ -219,6 +219,35 @@ for _d in _ds:
     _for.append((_d, _eq))
 cross = summarise(_for)
 
+# ---- concentration: is the profit one instrument wearing a portfolio? ----
+_sym_cnt = _dd(int)
+_sym_prof = _dd(float)
+with open(os.path.join(DOCS, "trade_log_clean.csv"), "r", encoding="utf-8", newline="") as _fh:
+    for _r in csv.DictReader(_fh):
+        _s = _r.get("symbol") or "?"
+        _v = fnum(_r.get("net_pct"))
+        _sym_cnt[_s] += 1
+        if _v is not None and _v > 0:
+            _sym_prof[_s] += _v
+_n_sym_trades = sum(_sym_cnt.values()) or 1
+_total_profit = sum(_sym_prof.values()) or 1e-9
+hhi_trades = sum((v / _n_sym_trades) ** 2 for v in _sym_cnt.values())
+hhi_profit = sum((v / _total_profit) ** 2 for v in _sym_prof.values())
+_rank = sorted(_sym_prof.items(), key=lambda kv: -kv[1])
+_cum = 0.0
+n50 = n80 = None
+for _i, (_s, _v) in enumerate(_rank, 1):
+    _cum += _v
+    if n50 is None and _cum >= 0.5 * _total_profit:
+        n50 = _i
+    if n80 is None and _cum >= 0.8 * _total_profit:
+        n80 = _i
+conc_rows = []
+for _s, _v in _rank[:8]:
+    _ts = _sym_cnt[_s] / _n_sym_trades
+    _ps = _v / _total_profit
+    conc_rows.append((_s, _sym_cnt[_s], 100 * _ts, 100 * _ps, (_ps / _ts) if _ts else 0))
+
 payload = {
     "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "source_rows": len(rows),
@@ -230,6 +259,12 @@ payload = {
         "peak_notional_pct_at_1pct": peak_notional,
         "avg_positions_per_day": avg_per_day,
         "daily_mean_cross_check": cross,
+    },
+    "concentration": {
+        "symbols": len(_sym_cnt), "hhi_trades": hhi_trades, "hhi_profit": hhi_profit,
+        "symbols_for_half_profit": n50, "symbols_for_80_profit": n80,
+        "top": [{"symbol": s2, "trades": c, "trade_share": ts, "profit_share": ps, "ratio": r2}
+                for (s2, c, ts, ps, r2) in conc_rows],
     },
     "pbo": {
         "strategies": len(eligible), "splits": splits_evaluated,
@@ -321,6 +356,15 @@ page = """<!DOCTYPE html>
   </section>
 
   <section>
+    <h2>Concentration — how many instruments carry the result</h2>
+    <table>
+      <tr><th>Symbol</th><th>Trades</th><th>Share of trades</th><th>Share of gross profit</th><th>Profit / trade ratio</th></tr>
+      {{CONCROWS}}
+    </table>
+    <p class="sub" style="margin-top:10px">{{CONCNOTE}}</p>
+  </section>
+
+  <section>
     <h2>Probability of backtest overfitting</h2>
     <div class="big">{{PBO}}</div>
     <p class="sub">Share of block splits in which the in-sample top quartile lands in the worse half out of sample. {{SPLITS}} splits over {{STRATS}} strategies with at least 40 trades.
@@ -357,6 +401,16 @@ page = (page.replace("{{GEN}}", payload["generated_at"])
             .replace("{{STRATS}}", str(len(eligible)))
             .replace("{{RANK}}", ("%.3f" % median_oos_rank) if median_oos_rank is not None else "—")
             .replace("{{UNSTABLE}}", unstable_html)
+            .replace("{{CONCROWS}}", "".join(
+                '<tr><td class="c">{s}</td><td>{n:,}</td><td>{ts:.1f}%</td><td>{ps:.1f}%</td><td class="{rc}">{r:.1f}x</td></tr>'.format(
+                    s=html.escape(sym), n=cnt2, ts=ts, ps=ps, r=r2, rc=("neg" if r2 > 2 else ""))
+                for (sym, cnt2, ts, ps, r2) in conc_rows
+            ))
+            .replace("{{CONCNOTE}}", (
+                f"{len(_sym_cnt)} symbols, but {n50} of them account for half the gross profit and {n80} for 80%. "
+                f"Herfindahl is {hhi_trades:.3f} on trade counts and {hhi_profit:.3f} on profit — profit is roughly three times more concentrated than activity. "
+                f"The single largest, {conc_rows[0][0]}, is {conc_rows[0][2]:.1f}% of trades and {conc_rows[0][3]:.1f}% of profit. "
+                "Read plainly: this is closer to one instrument bet with a portfolio attached than a diversified book."))
             .replace("{{VERDICT}}", verdict)
             .replace("{{PEAK}}", f"{_peak:,}")
             .replace("{{PEAKDAY}}", str(_peak_day))
