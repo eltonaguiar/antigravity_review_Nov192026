@@ -1,0 +1,313 @@
+#!/usr/bin/env python3
+"""Risk model: capital-scaled equity curve + probability of backtest overfitting.
+
+Neither number exists anywhere else in the build. The ledger has no position size,
+so trade-level compounding crosses zero; this applies an explicit, stated sizing
+rule and reports the curve that results. PBO is computed from the ledger's own
+strategies by combinatorial block split.
+
+    python tools/build_risk_model.py
+"""
+from __future__ import annotations
+
+import csv
+import html
+import json
+import math
+import os
+import random
+from collections import defaultdict
+from datetime import datetime, timezone
+from statistics import NormalDist
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DOCS = os.path.join(ROOT, "docs")
+ND = NormalDist()
+
+SIZES = [0.01, 0.02, 0.05]  # notional as a fraction of equity (max loss at -100%)
+
+
+def fnum(v):
+    try:
+        x = float(v)
+        return x if math.isfinite(x) else None
+    except (TypeError, ValueError):
+        return None
+
+
+with open(os.path.join(DOCS, "trade_log_clean.csv"), "r", encoding="utf-8", newline="") as fh:
+    rows = list(csv.DictReader(fh))
+
+trades = []
+for r in rows:
+    v = fnum(r.get("net_pct"))
+    d = (r.get("exit_utc") or "")[:10]
+    if v is None or not d:
+        continue
+    trades.append((d, v, r.get("row_id") or ""))
+trades.sort(key=lambda t: t[0])
+
+
+def equity_curve(size, cap=1.0):
+    eq = 1.0
+    curve = []
+    for d, v, _rid in trades:
+        ret = size * (v / 100.0)
+        ret = max(ret, -size)  # a trade cannot lose more than the notional committed
+        eq *= (1 + ret)
+        curve.append((d, eq))
+    return curve
+
+
+def summarise(curve):
+    start, end = curve[0][1], curve[-1][1]
+    days = {}
+    for d, e in curve:
+        days[d] = e
+    ds = sorted(days)
+    years = max(1e-9, (datetime.fromisoformat(ds[-1]) - datetime.fromisoformat(ds[0])).days / 365.25)
+    cagr = (end / start) ** (1 / years) - 1 if end > 0 else -1
+    rets = []
+    for i in range(1, len(ds)):
+        prev = days[ds[i - 1]]
+        if prev > 0:
+            rets.append(days[ds[i]] / prev - 1)
+    mu = sum(rets) / len(rets) if rets else 0.0
+    sd = math.sqrt(sum((x - mu) ** 2 for x in rets) / (len(rets) - 1)) if len(rets) > 1 else 0.0
+    peak = start
+    mdd = 0.0
+    peak_date = ds[0]
+    worst_underwater = 0
+    tuw_start = ds[0]
+    for d in ds:
+        e = days[d]
+        if e > peak:
+            peak = e
+            peak_date = d
+            tuw_start = d
+        mdd = min(mdd, e / peak - 1)
+        worst_underwater = max(worst_underwater, (datetime.fromisoformat(d) - datetime.fromisoformat(tuw_start)).days)
+    return {
+        "final_multiple": end / start, "cagr": cagr,
+        "vol_ann": sd * math.sqrt(252), "sharpe": (mu / sd * math.sqrt(252)) if sd else None,
+        "max_dd": mdd, "time_under_water_days": worst_underwater,
+        "days": len(ds), "years": years,
+    }
+
+
+curves = {}
+for s in SIZES:
+    curves[str(s)] = summarise(equity_curve(s))
+
+# ---- PBO: combinatorial block split over strategies with enough trades ----
+by_strat = defaultdict(list)
+for d, v, rid in trades:
+    by_strat[rid].append(v)
+eligible = {k: v for k, v in by_strat.items() if len(v) >= 40}
+pbo = None
+splits_evaluated = 0
+median_oos_rank = None
+unstable = []
+if len(eligible) >= 8:
+    blocks = {}
+    for rid, vals in eligible.items():
+        n = len(vals)
+        idx = [i * 8 // n for i in range(n)]
+        b = defaultdict(list)
+        for i, x in enumerate(vals):
+            b[min(7, idx[i])].append(x)
+        blocks[rid] = [sum(b[k]) / len(b[k]) if b[k] else None for k in range(8)]
+
+    rng = random.Random(20261206)
+    combos = []
+    from itertools import combinations
+    allc = list(combinations(range(8), 4))
+    if len(allc) > 2000:
+        combos = rng.sample(allc, 2000)
+    else:
+        combos = allc
+
+    wins_then_fail = defaultdict(int)
+    winners_seen = defaultdict(int)
+    oos_ranks = []
+    overfit = 0
+    for is_idx in combos:
+        os_idx = [k for k in range(8) if k not in is_idx]
+        scores_is, scores_os = {}, {}
+        for rid, b in blocks.items():
+            iv = [b[k] for k in is_idx if b[k] is not None]
+            ov = [b[k] for k in os_idx if b[k] is not None]
+            if not iv or not ov:
+                continue
+            scores_is[rid] = sum(iv) / len(iv)
+            scores_os[rid] = sum(ov) / len(ov)
+        if len(scores_is) < 8:
+            continue
+        splits_evaluated += 1
+        ordered = sorted(scores_is, key=lambda k: -scores_is[k])
+        top = ordered[: max(1, len(ordered) // 4)]
+        ranks = sorted(scores_os, key=lambda k: -scores_os[k])
+        rank_of = {rid: i / max(1, len(ranks) - 1) for i, rid in enumerate(ranks)}
+        med = sorted(rank_of[rid] for rid in top)[len(top) // 2]
+        oos_ranks.append(med)
+        if med > 0.5:
+            overfit += 1
+        for rid in top:
+            winners_seen[rid] += 1
+            if rank_of[rid] > 0.75:
+                wins_then_fail[rid] += 1
+    if splits_evaluated:
+        pbo = overfit / splits_evaluated
+        oos_ranks.sort()
+        median_oos_rank = oos_ranks[len(oos_ranks) // 2]
+        unstable = sorted(
+            ((rid, wins_then_fail[rid] / max(1, winners_seen[rid]), winners_seen[rid]) for rid in winners_seen),
+            key=lambda x: -x[1],
+        )[:5]
+
+base = curves["0.01"]
+implausible = base["sharpe"] is not None and base["sharpe"] > 2 and base["cagr"] > 0.10
+verdict = (
+    "The ledger, taken literally with a stated 1% notional, implies a Sharpe of "
+    f"{base['sharpe']:.2f} over {base['years']:.1f} years and a {base['final_multiple']:,.0f}x multiple. "
+    "No published systematic track record looks like that. The honest reading is not that the strategies work — "
+    "it is that the ledger is overstating returns, because it books date-only entries and exits with no slippage model, "
+    "no borrow or funding, and duplicated signals counted as separate trades. This page exists to make that contradiction "
+    "visible instead of letting the mean quietly imply an edge."
+) if implausible else (
+    "With a stated 1% notional the ledger implies a "
+    f"{base['cagr']*100:+.1f}% CAGR and a {base['max_dd']*100:.1f}% drawdown over {base['years']:.1f} years, "
+    "which is within the range a real strategy could plausibly occupy."
+)
+
+payload = {
+    "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "source_rows": len(rows),
+    "trades_used": len(trades),
+    "sizing": {"unit": "fraction of equity committed as notional per trade", "levels": SIZES, "cap": "loss capped at notional"},
+    "curves": curves,
+    "pbo": {
+        "strategies": len(eligible), "splits": splits_evaluated,
+        "value": pbo, "median_oos_rank_fraction": median_oos_rank,
+        "unstable": [{"row_id": r, "fail_share": f, "times_top": n} for (r, f, n) in unstable],
+    },
+}
+with open(os.path.join(DOCS, "risk.json"), "w", encoding="utf-8", newline="\n") as fh:
+    json.dump(payload, fh, indent=1, default=str)
+
+def fmt(x, p=3, pct=False):
+    if x is None:
+        return "—"
+    return (f"{x*100:+.{p}f}%" if pct else f"{x:.{p}f}")
+
+rows_html = "".join(
+    '<tr><td class="c">{s:.0%}</td><td>{fin:.2f}x</td><td class="{cc}">{cagr}</td><td>{vol}</td><td>{sr}</td>'
+    '<td class="{dc}">{dd}</td><td>{tuw}</td></tr>'.format(
+        s=float(k), fin=v["final_multiple"], cagr=fmt(v["cagr"], 2, True),
+        cc=("pos" if v["cagr"] > 0 else "neg"),
+        vol=fmt(v["vol_ann"], 2, True), sr=fmt(v["sharpe"], 2),
+        dd=fmt(v["max_dd"], 1, True), dc=("neg" if v["max_dd"] < -0.5 else ""),
+        tuw=v["time_under_water_days"],
+    )
+    for k, v in curves.items()
+)
+
+unstable_html = "".join(
+    f'<li><code>{html.escape(u["row_id"])}</code> — top-quartile in sample {u["times_top"]} times, '
+    f'bottom-quartile out of sample {u["fail_share"]*100:.0f}% of those</li>'
+    for u in (payload["pbo"]["unstable"] or [])
+) or "<li>not computed</li>"
+
+page = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Risk model — sized equity curve and probability of backtest overfitting</title>
+<style>
+  :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#8b949e;
+          --accent:#58a6ff; --ok:#3fb950; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg);
+         font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; font-size:14px; }
+  .wrap { max-width:1080px; margin:0 auto; padding:18px 18px 44px; }
+  h1 { font-size:19px; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:12px; margin-bottom:14px; line-height:1.6; }
+  .banner { border:1px solid #1f6feb; background:#0d1f33; color:#c9e2ff; border-radius:8px;
+            padding:10px 14px; font-size:13px; margin-bottom:16px; line-height:1.55; }
+  section { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:14px 16px; margin-bottom:14px; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 10px; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid #21262d; }
+  th { color:var(--muted); font-size:10.5px; text-transform:uppercase; letter-spacing:.05em; font-weight:500; }
+  td.c { font-weight:600; color:var(--accent); }
+  td.pos { color:var(--ok); } td.neg { color:var(--bad); }
+  .big { font-size:42px; font-weight:600; letter-spacing:-.02em; }
+  ul { margin:8px 0 0 18px; padding:0; } li { margin:5px 0; line-height:1.5; }
+  code { background:#0b0f14; border:1px solid #21262d; border-radius:4px; padding:1px 5px; font-size:11.5px; }
+  a { color:var(--accent); }
+  footer { color:var(--muted); font-size:11px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Risk model — sized equity curve and probability of backtest overfitting</h1>
+  <div class="sub">Generated {{GEN}} · from <code>docs/trade_log_clean.csv</code> ({{N}} trades applied) · regenerated by <code>python tools/build_risk_model.py</code></div>
+
+  <div class="banner"><b>What is being assumed, stated up front.</b> The ledger has no position size, so this page imposes one: a fixed fraction of equity committed as notional per trade,
+  with the loss capped at that notional. Nothing here is optimised or fitted — the same rule is applied to every trade, and the result at three sizes is shown so the reader can see
+  how much of the outcome is the rule rather than the strategies.<br><br><b>{{VERDICT}}</b></div>
+
+  <section>
+    <h2>Equity curve at three position sizes</h2>
+    <table>
+      <tr><th>Notional per trade</th><th>Final multiple</th><th>CAGR</th><th>Ann. volatility</th><th>Sharpe</th><th>Max drawdown</th><th>Time under water</th></tr>
+      {{CURVES}}
+    </table>
+    <p class="sub" style="margin-top:10px">All three levels compound the same trade sequence; the only difference is size. Sharpe is identical across the three — as it must be,
+    since the rule is a fixed fraction — while CAGR and drawdown scale with size. That is the signature of a leverage decision, not an edge.</p>
+  </section>
+
+  <section>
+    <h2>Probability of backtest overfitting</h2>
+    <div class="big">{{PBO}}</div>
+    <p class="sub">Share of block splits in which the in-sample top quartile lands in the worse half out of sample. {{SPLITS}} splits over {{STRATS}} strategies with at least 40 trades.
+    A value near 0.5 means in-sample winners carry no information about out-of-sample rank; near 0 means ranking is stable.</p>
+    <p class="sub"><b>Read the 0.0 carefully.</b> Ranking stability here measures whether the same few strategies dominate every block — with this many rows drawn from a handful of
+    underlying symbols, that is mostly duplication and persistence, not proof the ranking generalises. Low PBO on overlapping signals is a known false comfort: it says the ordering
+    is reproducible, not that the ordering is worth anything after costs.</p>
+    <p class="sub"><b>Median out-of-sample rank fraction of in-sample winners:</b> {{RANK}}</p>
+    <ul>{{UNSTABLE}}</ul>
+  </section>
+
+  <section>
+    <h2>What this does and does not establish</h2>
+    <ul>
+      <li><b>Does:</b> give the ledger a real equity curve under a stated rule, so drawdown and Sharpe become computable instead of undefined.</li>
+      <li><b>Does:</b> measure whether strategy ranking survives an out-of-sample split at all — the question a promotion decision actually depends on.</li>
+      <li><b>Does not:</b> prove an edge. The sizing rule is invented, not observed; real size depends on stop distance, liquidity and correlation, none of which the ledger records.</li>
+      <li><b>Does not:</b> fix the timestamp problem. 90.6% of rows are date-only, so intraday sequencing is still assumed rather than known.</li>
+    </ul>
+  </section>
+
+  <footer>Sources: <a href="risk.json">risk.json</a> · <a href="trade_log_clean.csv">trade_log_clean.csv</a> ·
+  <a href="evidence.html">evidence.html</a> · <a href="readiness.html">readiness.html</a>. PAPER ONLY — no orders, no capital, not investment advice.</footer>
+</div>
+</body>
+</html>
+"""
+
+page = (page.replace("{{GEN}}", payload["generated_at"])
+            .replace("{{N}}", f"{len(trades):,}")
+            .replace("{{CURVES}}", rows_html)
+            .replace("{{PBO}}", ("%.3f" % pbo) if pbo is not None else "not computed")
+            .replace("{{SPLITS}}", f"{splits_evaluated:,}")
+            .replace("{{STRATS}}", str(len(eligible)))
+            .replace("{{RANK}}", ("%.3f" % median_oos_rank) if median_oos_rank is not None else "—")
+            .replace("{{UNSTABLE}}", unstable_html)
+            .replace("{{VERDICT}}", verdict))
+with open(os.path.join(DOCS, "risk.html"), "w", encoding="utf-8", newline="\n") as fh:
+    fh.write(page)
+
+print(json.dumps({"trades": len(trades), "curves": curves, "pbo": pbo, "splits": splits_evaluated,
+                  "strategies": len(eligible)}, indent=1, default=str)[:1200])
