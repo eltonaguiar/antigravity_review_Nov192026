@@ -94,3 +94,29 @@ Two facts that follow and must be stated in any review answer:
 - D10: P6 pre-registration for the survivors + P7 fail-closed scanner test.
 
 Nothing in this document requires loosening an existing gate. The gates stay; the evidence gets strong enough to be judged by them.
+
+
+## 6. Reviewer feedback round 3 — merged, with measurements
+
+Each claim was tested against the files rather than accepted or dismissed. Three were modified, one rejected as stated, one accepted outright.
+
+| Reviewer claim | What our data shows | Decision |
+|---|---|---|
+| "Many trade rows ended with zero PnL" | In `docs/all_trades.json`: **2 of 79,440** rows have net_pct == 0 (0.003%). The "69% zero-PnL / 22,947 ghost rows" figure belongs to the **production picks database** (README), a different population. Do not merge them. | MODIFIED — correct concern, wrong dataset |
+| "Zero PnL means pipeline breakdown" | The real telemetry defect here is **1,752 undated rows (2.2%)**: `entry_ts`/`exit_ts` are null. All 53 `R13_meme_rev` rows are in that set, as are 803 of `R6_crypto_rp_mom_top3`. An undated trade cannot be overlap-checked, walk-forwarded, or regime-conditioned. | ACCEPTED, sharpened to "undated" not "zero" |
+| "Require ≥200 non-overlapping trades" | Non-overlapping counts (greedy by exit): CRYPTO_BB_BREAKOUT 129, R3-MIMO 94, HERMES-N02 211, KYT-02 163, KYT-01 169. The rule as written would retire 4 of the 5 current leaders immediately. | ACCEPTED as a gate, with the impact stated |
+| "CPCV with a mandatory embargo" | Correct, and our 21-day purge is only right for daily holds. Embargo must equal **max holding period across the family** (10–20 bars here), not a generic 21 days. | ACCEPTED, parameterised |
+| "CUSUM regime filter + max-drawdown circuit breaker" | Nothing implements either. CUSUM on daily strategy P&L (h = 4–5σ, k = 0.5σ) and a breaker at **min(15%, 0.5 × backtest maxDD)** are both cheap and testable. | ACCEPTED |
+| "Point-in-time data, exclude delisted" | `data/` holds current symbols only and no delisted names; survivorship is unquantified. | ACCEPTED (already P1) |
+| "Immutable ledgers, OVERFIT_DISQUALIFIED on any change" | Not implemented. Registration hash exists in `preregistrations.json` but nothing invalidates a run whose parameters changed after filing. | ACCEPTED (P7 + new flag) |
+
+### Gates added by this round
+
+- **G9 — no undated trades.** `entry_ts` and `exit_ts` are mandatory; a row without them is quarantined, never scored. (Currently fails: 1,752 rows.)
+- **G10 — OVERFIT_DISQUALIFIED.** A strategy whose parameters, universe, or entry/exit rule differ from its registered hash is disqualified automatically; the run is kept for the record and excluded from ranking.
+- **G11 — CUSUM + drawdown breaker.** CUSUM(h=4σ) on daily strategy returns trips a regime-exit; a drawdown breaker at min(15%, 0.5 × backtest maxDD) halts the strategy and requires re-registration to resume.
+- **G12 — non-overlap floor.** At least 200 non-overlapping trades before a strategy may be called a candidate. With current data this admits HERMES-N02 (211) and retires the other four leaders.
+
+### Consequence for the "single survivor"
+
+`R13_meme_rev` — the only row that passed DSR in one of my estimates — has **53 undated trades**. Under G9 it is quarantined before any statistic is computed. That settles the disagreement recorded in `diag/edge/review_out/INDEX.md`: zero credible survivors, and now for a structural reason rather than an estimator argument.

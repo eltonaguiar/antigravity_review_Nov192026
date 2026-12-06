@@ -178,6 +178,7 @@ def main(argv=None):
         "inputs": {"all_trades": {"path": trades_path, "sha256": sha256(trades_path)},
                    "strategies": {"path": rows_path, "sha256": sha256(rows_path)}},
         "rows": {"total": len(trades), "valid": len(valid),
+                 "undated": len(trades) - len(valid),
                  "exit_before_entry": len(bad_order), "duplicates": duplicates},
         "overlap_and_capital": overlap,
         "price_reconciliation": {
@@ -197,6 +198,7 @@ def main(argv=None):
     }
 
     gates = [
+        ("no undated trades", (len(trades) - len(valid)) == 0),
         ("no exit-before-entry rows", len(bad_order) == 0),
         ("no duplicate rows", duplicates == 0),
         ("top-5 overlap below 50%", all(v["overlap_pct"] < 50 for v in overlap.values())),
@@ -208,8 +210,8 @@ def main(argv=None):
     print("=" * 72)
     print("LEDGER RECONCILIATION", report["generated_at"])
     print("=" * 72)
-    print("rows: %d total, %d valid | exit<entry: %d | duplicates: %d"
-          % (len(trades), len(valid), len(bad_order), duplicates))
+    print("rows: %d total, %d valid | undated: %d | exit<entry: %d | duplicates: %d"
+          % (len(trades), len(valid), len(trades) - len(valid), len(bad_order), duplicates))
     for name, v in overlap.items():
         print("  %-22s overlap %5.1f%%  published %7.1f%%/yr  full-cap %8.1f%%  fractional %7.1f%%"
               % (name, v["overlap_pct"], v["published_ann_pct"], v["full_capital_cagr"], v["fractional_cagr"]))
