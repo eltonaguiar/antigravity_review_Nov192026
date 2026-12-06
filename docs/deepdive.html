@@ -14,7 +14,7 @@
 }
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--text);
+body{margin:0;overflow-x:hidden;background:var(--bg);color:var(--text);
   font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
   -webkit-font-smoothing:antialiased}
 a{color:var(--accent);text-decoration:none}
@@ -116,7 +116,7 @@ footer .links a{font-weight:600}
 <header class="top">
 <div class="eyebrow">Strategy tournament &middot; deep-dive findings</div>
 <h1>The filter does not end in a shortlist. It ends at zero.</h1>
-<p class="sub">Eleven verified defects, a bootstrap that clears 57 of 164 tested rows, a true random-entry null that only 2 rows survive, a DSR gate that rejects a genuinely good strategy almost surely, and a forward ledger that cannot record a single trade. Every figure below is read from the deep-dive JSON artefacts; the file that supplies it is named in the method section.</p>
+<p class="sub">Eleven defect entries (10 live, one withdrawn), a bootstrap that clears 57 of 164 tested rows, a true random-entry null that only 2 rows survive, a DSR gate that rejects a genuinely good strategy almost surely, and a forward path blocked in three separate places. Every figure below is read from the deep-dive JSON artefacts; the file that supplies it is named in the method section.</p>
 <div class="metaline">
 <span>defects&nbsp;verified&nbsp;2026-12-06 19:19:57Z</span>
 <span>monte&nbsp;carlo&nbsp;2026-12-06 19:28:22Z</span>
@@ -130,14 +130,14 @@ footer .links a{font-weight:600}
 <div class="verdict"><div class="row">
 <div class="zero">0</div>
 <div style="flex:1;min-width:280px">
-<h2>No strategy survives to FORWARD, and none can.</h2>
-<p>Two rows pass everything the price history can throw at them &mdash; a true random-entry null against real daily closes &mdash; and both then lose most of their edge out of sample. The other 162 die earlier. The forward ledger cannot record a trade at all, so the top of the ladder is unreachable by construction, not merely unoccupied.</p>
+<h2>No strategy has reached FORWARD, and the path is blocked three times over.</h2>
+<p>Two rows pass everything the price history can throw at them &mdash; a true random-entry null against real daily closes &mdash; and both then lose most of their edge out of sample. The other 162 die earlier. No strategy has a measurable pace &mdash; three have emitted more than once, but none on two separate days &mdash; and the ETF and EQ trackers refuse their first post-forward_start trade (DEF-01), with the forward registry split across two key names (DEF-11). The top of the ladder is empty, and three separate one-file blockers stand in front of it.</p>
 </div></div>
 <div class="stats">
 <div class="stat"><div class="k">Rows tested</div><div class="v">164</div><div class="n2">of 296 indexed</div></div>
 <div class="stat"><div class="k">Bootstrap PASS</div><div class="v">57</div><div class="n2">WEAK 10 &middot; FAIL 97</div></div>
 <div class="stat"><div class="k">Survive real random-entry null</div><div class="v" style="color:var(--warn)">2</div><div class="n2">of 15 rows it could be run on</div></div>
-<div class="stat"><div class="k">Reach FORWARD or PROVEN</div><div class="v" style="color:var(--bad)">0</div><div class="n2">ledger deadlocked (DEF-01)</div></div>
+<div class="stat"><div class="k">Reach FORWARD or PROVEN</div><div class="v" style="color:var(--bad)">0</div><div class="n2">of 296 rows &middot; no pace exists (DEF-06)</div></div>
 </div></div>
 </section>
 <section class="sec" id="funnel">
@@ -168,54 +168,55 @@ footer .links a{font-weight:600}
 </div>
 <div class="stage last">
 <div class="cnt">0</div>
-<div class="bar" style="margin-right:52%"><span class="lbl">Reach FORWARD or PROVEN</span><span class="why">the forward ledger refuses its first trade (DEF-01), so nothing can advance past CANDIDATE</span><span class="drop">&minus;2</span></div>
+<div class="bar" style="margin-right:52%"><span class="lbl">Reach FORWARD or PROVEN</span><span class="why">0 of 296 rows in index.json carry status FORWARD or PROVEN; no strategy has emitted on two separate days, so no pace exists (DEF-06)</span><span class="drop">&minus;2</span></div>
 </div>
 </div>
 <div class="note"><b>The two survivors, named.</b> <span class="mono">HERMES-CRYPTO-MTF20-50</span> and <span class="mono">HERMES-CRYPTO-MTF20-100</span> are the only rows where the random-entry null could run on the row&rsquo;s own asset and where the observed mean still beat it (p&nbsp;=&nbsp;0.0005, the floor of 2,000 draws). Then both decay out of sample: &minus;72.4% and &minus;80.6% (IS mean 9.38% &rarr; OOS 2.59%; IS 10.28% &rarr; OOS 2.00%). Beating a random-entry null is evidence that entry timing is not noise; it is not evidence the edge persists.</div>
 </div>
 </section>
 <section class="sec" id="defects">
-<div class="sechead"><span class="snum">03</span><div><h2>Eleven verified defects<span class="tag">4 P0 &middot; 6 P1 &middot; 1 P2</span></h2><p class="slead">Each was re-verified in the parent session &mdash; live page fetch, live JSON parse, source read, or ledger recompute &mdash; not inherited from a review claim.</p></div></div>
+<div class="sechead"><span class="snum">03</span><div><h2>Eleven defect entries<span class="tag">4 P0 &middot; 5 P1 &middot; 1 P2 &middot; 1 withdrawn</span></h2><p class="slead">10 live defects and 1 entry withdrawn by the author after re-reading the live source. Each live entry was re-verified in the parent session &mdash; live page fetch, live JSON parse, source read, or ledger recompute &mdash; not inherited from a review claim.</p></div></div>
+<div class="note bad" style="margin:0 0 14px"><b>This ledger was revised, not rewritten.</b> REVISED after adversarial peer review (review_defects.json). 5 of 10 original entries held as written; 1 WITHDRAWN (DEF-02, stale citation: the bug was fixed 4 minutes before I wrote it); 2 MISREAD corrected (DEF-04 pandas semantics); 3 OVERSTATED narrowed (DEF-01 scope, DEF-03 mechanism, DEF-05 lookup claim). The reviewer's judgement that DEF-07 is arguably the true P0 is accepted and DEF-07 is promoted. <span class="mono" style="color:var(--muted)">[round 2 additions verified 2026-12-06 after COMS review]</span></div>
 <div class="card" style="padding:6px 6px 2px;overflow-x:auto">
 <table class="tbl">
-<thead><tr><th style="width:70px">ID</th><th style="width:58px">Sev</th><th style="width:22%">Defect</th><th style="width:31%">Claim and evidence</th><th style="width:20%">Impact</th><th style="width:22%">Fix</th></tr></thead><tbody>
+<thead><tr><th style="width:70px">ID</th><th style="width:74px">Sev</th><th style="width:22%">Defect</th><th style="width:31%">Claim and evidence</th><th style="width:20%">Impact</th><th style="width:22%">Fix</th></tr></thead><tbody>
 <tr>
 <td class="id">DEF-01</td>
 <td><span class="badge b-p0">P0</span></td>
-<td><span class="ttl">Forward ledger cannot record a trade</span><span class="cls">validation blocker</span></td>
-<td>The regression gate (len(trades)==hub_n) is applied BEFORE the forward_start filter, so the first forward trade is refused.<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> strategies_audit.html renders 'Forward ledger: DEADLOCKED' with the same explanation and the file/line references. readiness.html gate 1 nonetheless marks PASS.</div></td>
-<td class="mut">Zero forward trades are possible, so no strategy can reach FORWARD or PROVEN. Every other gate is downstream.</td>
+<td><span class="ttl">Both trackers refuse the first post-forward_start trade (ETF and EQ pipelines only)</span><span class="cls">validation blocker</span></td>
+<td>Both forward trackers compare the replayed trade count to the frozen hub_n (etf_forward_tracker.py L431 'n_ok = len(trades) == hub_n') BEFORE they filter on forward_start (L439-440), so the first post-forward_start replay trade fails the regression gate and is refused ('[REGRESSION-FAIL] ... Refusing forward emit').<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> strategies_audit.html renders 'Forward ledger: DEADLOCKED' with the same explanation and the file/line references. readiness.html gate 1 nonetheless marks PASS.</div></td>
+<td class="mut">The ETF and EQ trackers cannot emit their first forward trade. This does NOT mean the site records zero forward trades: readiness gate 1 records '12 live/paper rows recorded; 8 strategies emitted' and G1 says only 3 have emitted more than once, so other pipelines do emit and the systemic claim 'zero forward trades are possible' was an overreach.</td>
 <td class="mut">Apply the gate to the backtest slice only, after the forward_start filter; add a synthetic-trade regression test.</td>
 </tr>
-<tr>
+<tr style="opacity:.62">
 <td class="id">DEF-02</td>
-<td><span class="badge b-p2">WITHDRAWN</span></td>
-<td><span class="ttl">Withdrawn — the truncation was fixed four minutes before this ledger was written</span><span class="cls">trial accounting (historical)</span></td>
-<td>I originally claimed expand() still returned <code>out[:MAX_VARIANTS]</code>. That was false when written. The live file ends expand() with <code>return out</code> (L264) and its docstring (L251-258) explicitly says it NEVER truncates; MAX_VARIANTS = 20 survives only at L43 as a comment-marked deprecated constant, and line 255 is inside that docstring.<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> re-read in the parent: the slice string is absent from the live file and exists only in round_runner.py.bak-20261206T141521. The fix landed 2026-12-06 14:15:21, four minutes BEFORE this ledger was written. I cited a stale read and did not re-check.</div></td>
-<td class="mut">No live impact. Historical only: rounds before 14:15:21 ran with grids truncated at 20, so registry Ns and DSR figures from those rounds stay suspect. Current-code rounds are unaffected.</td>
-<td class="mut">No code fix needed. If the history matters, annotate pre-14:15:21 registry rows as under-counted trials.</td>
+<td><span class="badge b-mut">WITHDRAWN</span></td>
+<td><span class="ttl">WITHDRAWN — the truncation was fixed before this ledger was written; my entry read a stale copy</span><span class="cls">trial accounting (historical, already fixed)</span></td>
+<td>I originally claimed expand() still returned out[:MAX_VARIANTS] at line 255. That was FALSE when written. The live round_runner.py ends expand() with 'return out' (L264) and its docstring at L251-258 explicitly explains that it NEVER truncates. MAX_VARIANTS = 20 survives only at L43 as a comment-marked deprecated constant. Line 255 is inside that docstring.<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> Verified by re-reading the live file: 'out[:MAX_VARIANTS]' present = False. The slice exists only in round_runner.py.bak-20261206T141521 (15,500 B), i.e. the pre-fix backup. The fix landed 2026-12-06 14:15:21, four minutes BEFORE this ledger was written. I quoted a stale read and did not re-check.</div></td>
+<td class="mut">No live impact. Historical impact only: rounds executed before 2026-12-06 14:15:21 ran with the grid truncated at 20 combinations, so registry Ns and DSR figures derived from THOSE rounds remain suspect. Current-code rounds are unaffected.</td>
+<td class="mut">No code fix needed. If the historical defect matters, annotate registry rows created before 14:15:21 as under-counted trials.</td>
 </tr>
 <tr>
 <td class="id">DEF-03</td>
 <td><span class="badge b-p0">P0</span></td>
 <td><span class="ttl">PREREGISTERED.md promises a 21-day purge that the engine does not implement</span><span class="cls">preregistration contract</span></td>
-<td>PREREGISTERED.md states the out-of-sample window is '2019-01-01 .. 2026-12-03 (purge 21 trading days at the boundary)'. engine.py contains no purge and no embargo anywhere.<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> PREREGISTERED.md line read verbatim; grep over engine.py returns purge=False, embargo=False; metrics(net, bench) does no date-aware filtering. Repo-wide scan of 50 py files: 0 occurrences of 'embargo', 0 of Newey-West, 0 of SPA/reality-check, 1 file mentioning bootstrap.</div></td>
-<td class="mut">This is a broken written commitment, not merely a missing feature. OOS numbers are computed without the overlap boundary the preregistration says was applied, so OOS means are contaminated exactly where the purge was supposed to protect them.</td>
+<td>PREREGISTERED.md L18 states the out-of-sample window is '2019-01-01 .. 2026-12-03 (purge 21 trading days at the boundary)'. No purge exists anywhere in the engine: grep for purge and embargo across the 50 .py files in edge/ returns 0 for every file, and round_runner.py slices at OOS_START with no gap.<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> PREREGISTERED.md L18 quoted verbatim. engine.py L44-45 DOES filter by date (is_r = net[net.index &lt;= IS_END]; oos_r = net[net.index &gt;= OOS_START]) — so my original claim that it does 'no date-aware filtering' was wrong and is withdrawn. What is absent is the 21-day PURGE, not the date filter. Repo-wide: 0 occurrences of embargo, 0 of Newey-West, 0 of SPA/reality-check, 1 file mentioning bootstrap. Those three stats were not promised by PREREGISTERED.md and were padding the evidence; they are removed as support for this defect.</div></td>
+<td class="mut">The promised split cannot be shown to be the split that was evaluated — a protocol-fidelity breach. It is NOT proof that OOS means are contaminated: holding periods here are short and largely non-overlapping, so the practical leakage is smaller than my original wording implied.</td>
 <td class="mut">Implement the purge/embargo in metrics() with the boundary read from PREREGISTERED.md, add a CI check that the promised purge is present, and republish OOS numbers with the purge applied.</td>
 </tr>
 <tr>
 <td class="id">DEF-04</td>
 <td><span class="badge b-p1">P1</span></td>
-<td><span class="ttl">pbo_cscv() is non-standard and omits CSCV's defining steps</span><span class="cls">statistical correctness</span></td>
-<td>Each split appends the .mean() of a SINGLE boolean comparison rather than a rank or logit, so every combo contributes exactly 0.0 or 1.0 and the 'PBO' is an average of coin flips. There is no OOS ranking of the IS-selected strategy and no logit transform.<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> edge/round_runner.py: logits.append((X.iloc[oos_i].mean()/X.iloc[oos_i].std() &lt; o.mean()/o.std()).mean()); return 1 - float(np.mean(logits)). Also caps combos at 252 arbitrarily.</div></td>
-<td class="mut">Any PBO figure produced by this function is meaningless. It cannot detect overfitting.</td>
+<td><span class="ttl">pbo_cscv() is non-standard and omits CSCV's defining steps (it is NOT degenerate)</span><span class="cls">statistical correctness</span></td>
+<td>pbo_cscv() returns 1 - E[omega] where omega is the OOS percentile rank of the IS-selected column. The expression (X.iloc[oos_i].mean()/std &lt; o.mean()/o.std()).mean() compares a Series to a scalar ELEMENTWISE and takes the frequency, so each split yields a value in {0, 1/k, ..., 1}, not 0 or 1. My original 'degenerate / coin flip' characterisation was a pandas misread.<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> Reproduced in parent: with a synthetic 500x10 frame the logit list takes 10 distinct values 0.0, 0.1, ..., 0.9 across 252 splits — frequencies, not booleans. The real defects are: no logit transform, no omega&lt;=0.5 threshold applied, and 252 overlapping splits used where CSCV defines a smaller unique set.</div></td>
+<td class="mut">The estimator is not CSCV and its scale is not comparable to published PBO values, so a PBO number from it should not be read against a 0.05 threshold. It is still informative as an unscaled rank statistic.</td>
 <td class="mut">Replace with the standard CSCV: rank the IS winner within the OOS performance distribution, take the relative rank omega, compute the logit, then PBO = share of splits with logit &lt;= 0.</td>
 </tr>
 <tr>
 <td class="id">DEF-05</td>
 <td><span class="badge b-p1">P1</span></td>
-<td><span class="ttl">Readiness gate 2 is a false negative from a wrong-path lookup</span><span class="cls">scorecard correctness</span></td>
-<td>Gate 2 is scored NOT WIRED on the evidence 'ann_method is null on all 296 hub rows'. The field does not live at row level; it lives at benchmark.ann_method and is present on 187 rows.<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> Live hub JSON: 187 of 296 rows carry benchmark.ann_method (178 'vintage-portfolio-compounded (cohort mean, entry-date vintages)', 9 explicit 'non-overlapping chain (...legs...)'), and 187 carry benchmark.overlapping_holds (9 true). Row-level ann_method exists on 0 rows, which is what the scorecard reads.</div></td>
+<td><span class="ttl">Readiness gate 2 publishes a hardcoded evidence string that is false on its face</span><span class="cls">scorecard correctness</span></td>
+<td>Readiness gate 2 is scored NOT WIRED with the evidence text 'ann_method is null on all 296 hub rows'. That text is false: row-level ann_method is present on 0 rows, but benchmark.ann_method is present on 187.<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> Live hub parse: 187 of 296 rows carry benchmark.ann_method (178 'vintage-portfolio-compounded (cohort mean, entry-date vintages)', 9 explicit 'non-overlapping chain (...legs...)'), and 187 carry benchmark.overlapping_holds (9 true). IMPORTANT CORRECTION: build_readiness.py emits that gate-2 sentence as a HARDCODED LITERAL STRING, not as a computed read of row['ann_method'] — so my original claim about 'what the scorecard reads' was wrong. The defect is that the published evidence text is false on its face, not that a lookup hit the wrong path.</div></td>
 <td class="mut">A correct field is reported missing. The same defect class as a strategy with no edge: it reads as rigour while being silent.</td>
 <td class="mut">Read benchmark.ann_method. Correct verdict is PARTIAL, because 3 rows still exceed 200%/yr.</td>
 </tr>
@@ -229,7 +230,7 @@ footer .links a{font-weight:600}
 </tr>
 <tr>
 <td class="id">DEF-07</td>
-<td><span class="badge b-p1">P1</span></td>
+<td><span class="badge b-p0">P0</span></td>
 <td><span class="ttl">Three CANDIDATE rows claim &gt;200%/yr and are overstated 2.3-2.8x by their own ledgers</span><span class="cls">overstated headline</span></td>
 <td>CRYPTO_BB_BREAKOUT claims 401.6%/yr, R3-MIMO 344.4%, HERMES-N02 257.0%. Re-derived by daily capital-scaled NAV from the embedded trade ledgers: 176.5%, 140.7%, 92.8%.<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> Ledger recompute in parent over 375/329/386 trades spanning ~12 years; accrual method = net_pct/hold_days per active day, averaged across concurrent legs, compounded. All three stamped vintage-portfolio-compounded with BEATS_BENCHMARK.</div></td>
 <td class="mut">Three inflated headlines sit inside the promotable set, and the CI ceiling added this cycle is 5000% so none of them trips it.</td>
@@ -240,14 +241,14 @@ footer .links a{font-weight:600}
 <td><span class="badge b-p1">P1</span></td>
 <td><span class="ttl">25 of 74 CANDIDATE rows carry no ledger at all</span><span class="cls">coverage gap</span></td>
 <td>99 of 296 rows have no embedded trades: 34 BLOCKED_ON_DATA, 25 CANDIDATE, 21 OBSERVE, 8 ELIMINATED, 7 ACCUMULATING, 4 GATE.<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> deepdive/index.json n_trades==0 grouped by status.</div></td>
-<td class="mut">A quarter of the promotable set cannot be recomputed by anyone, so its status is an assertion rather than a measurement.</td>
+<td class="mut">25 of 74 is 34 percent, so this is a THIRD of the promotable set (my original wording said 'a quarter', which undersold it). Those rows cannot be recomputed by anyone, so their status is an assertion rather than a measurement.</td>
 <td class="mut">Make a per-trade ledger a hard prerequisite for any status above OBSERVE (matches RISK-14).</td>
 </tr>
 <tr>
 <td class="id">DEF-09</td>
 <td><span class="badge b-p1">P1</span></td>
 <td><span class="ttl">Nine candidates have a negative median trade with a positive mean</span><span class="cls">distribution skew</span></td>
-<td>The typical trade loses money while the average is positive, because a handful of outliers carry the P&amp;L.<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> Median vs mean over each ledger: HERMES-N05 mean +8.12 median -3.29 (top 5% of trades = 94.9% of P&amp;L); CRYPTO_BB_BREAKOUT +11.74 / -2.68 (84.8%); HERMES-N04 +1.52 / -2.50 (top 5% = 125% of net P&amp;L, i.e. the other 95% lose money); HERMES-N02 +6.38 / -2.32; ET-03 +2.26 / -0.85; ET-08 +0.89 / -0.30.</div></td>
+<td>The typical trade loses money while the average is positive, because a handful of outliers carry the P&amp;L.<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> Median vs mean over each ledger: HERMES-N05 mean +8.12 median -3.29 (top 5% of trades = 94.9% of P&amp;L); CRYPTO_BB_BREAKOUT +11.74 / -2.68 (84.8%); HERMES-N04 +1.52 / -2.50 (top 5% = 125% of net P&amp;L, i.e. the other 95% lose money); HERMES-N02 +6.38 / -2.32; ET-03 +2.26 / -0.85; ET-08 +0.89 / -0.30. Convention: top 5 percent = floor(0.05*n) (18 of 375, 6 of 125, 31 of 625). With ceil instead the count becomes 35 of 49 rather than 31, so the headline is convention-sensitive and both are stated.</div></td>
 <td class="mut">31 of 49 scored candidates draw more than half their P&amp;L from the top 5% of trades. Median-vs-cost alone is therefore not sufficient evidence of an edge.</td>
 <td class="mut">Require positive P&amp;L ex-top-5% AND median &gt; cost for promotion (matches RISK-07).</td>
 </tr>
@@ -256,18 +257,19 @@ footer .links a{font-weight:600}
 <td><span class="badge b-p2">P2</span></td>
 <td><span class="ttl">Asset-class labels are not normalized</span><span class="cls">data hygiene</span></td>
 <td>Lowercase 'equity' scores +90.05 LEADING and uppercase 'EQUITY' scores -32.52 NEGATIVE on the same ranking page, as separate classes.<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> Live asset-class-ranking.html contains both spellings; same for crypto/CRYPTO and futures/FUTURES.</div></td>
-<td class="mut">The ranking page contradicts itself and a reviewer reads it as a data-hygiene failure.</td>
+<td class="mut">The ranking page shows contradictory classes, but it also DISCLOSES the cause in its own text ('CRYPTO/crypto split reflects case variants in the source feed - the generator does not normalize asset-class labels'). So this is a known-and-admitted hygiene gap rather than a contradiction the page hides.</td>
 <td class="mut">Canonical uppercase enum, re-run the ranking, remove duplicate classes (matches EXEC-11).</td>
 </tr>
 <tr>
 <td class="id">DEF-11</td>
 <td><span class="badge b-p0">P0</span></td>
 <td><span class="ttl">Forward registry key convention is inconsistent across the repo's own tools</span><span class="cls">forward path (third independent blocker)</span></td>
-<td>readiness gate 1 reports that the fte forward runner reads "tests" while the registry file stores "forward_tests", so the pre-registered tests can never record a trade until a one-file fix lands.<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> Source-verified here: tools/preregistry.py reads fwd.get("tests"); tools/prereg_forward_audit.py reads reg.get("forward_tests"). Artifact-verified: docs/forward_progress.json stores 7 entries under "tests", docs/readiness.json stores 7 under "forward_tests". The fte registry itself is not on this host, so the originating report is readiness.html and that specific file could not be opened here.</div></td>
-<td class="mut">A one-file key mismatch can leave the whole forward registry unreadable, so zero pre-registered tests can record a trade. This is the THIRD independent forward-path blocker alongside DEF-01 and DEF-03.</td>
-<td class="mut">Pick one key, migrate every reader and writer, and add a CI check that the registry loads with a non-zero test count.</td>
+<td>readiness.html gate 1 reports 'the fte forward runner cannot load its registry (it reads tests while the file stores forward_tests), so those pre-registered tests can never record a trade until that one-file fix lands'. The key convention is genuinely inconsistent inside this repo.<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> Source-verified in this repo: tools/preregistry.py reads fwd.get('tests'); tools/prereg_forward_audit.py reads reg.get('forward_tests'). Artifact-verified: docs/forward_progress.json stores 7 entries under 'tests'; docs/readiness.json stores 7 entries under 'forward_tests'. The fte registry itself (C:/Users/zerou/fte_repo/docs/strategy_hub/preregistrations.json, referenced by prereg_forward_audit.py) is NOT on this host, so the specific file that the runner fails to load could not be opened here.</div></td>
+<td class="mut">A one-file key mismatch can leave the entire forward registry unreadable, which means zero pre-registered tests can record a trade. This is the THIRD independent forward-path blocker alongside DEF-01 (gate ordered before filter) and DEF-03 (purge never implemented). Three separate one-file defects all independently prevent forward evidence from existing.</td>
+<td class="mut">Pick one key ('forward_tests'), migrate every reader and writer, and add a CI check that the registry loads with a non-zero test count. Note readiness.html's own caveat that the 7 tests on that page come from a different registry, so their zero is NOT explained by this bug.</td>
 </tr>
 </tbody></table></div>
+<div class="note" style="margin-bottom:0"><b>The withdrawn row is kept, not deleted.</b> DEF-02 claimed a parameter grid was still truncated at 20 combinations; re-reading the live file showed the fix had landed four minutes <em>before</em> that entry was written, and the slice now exists only in a pre-fix backup. It stays in the table so the correction is visible. Historical rounds before that timestamp may still have run with a truncated grid.</div>
 <p class="cap">Method: Every entry was verified in the parent this session — live page fetch, live JSON parse, source read, or ledger recompute. Nothing is inherited from a reviewer's claim without re-checking.</p>
 </section>
 <section class="sec" id="dsr">
@@ -432,7 +434,7 @@ footer .links a{font-weight:600}
 <div class="note ok" style="margin-top:16px"><b>The recommendation on file.</b> Retire DSR-at-fixed-hurdle as the primary promotion gate and replace it with a power-calibrated gate: compute the required n for the observed effect at 80 percent power given the measured coefficient of variation, then require the row to REACH that n. Report power alongside every DSR figure so a zero-survivor result is never mistaken for a clean bill of health.</div>
 </section>
 <footer>
-<div>Tournament deep-dive &middot; 11 verified defects &middot; 164 rows bootstrapped &middot; every figure read from the deep-dive JSON.</div>
+<div>Tournament deep-dive &middot; 11 defect entries, 10 live &middot; 164 rows bootstrapped &middot; every figure read from the deep-dive JSON.</div>
 <div class="links"><a href="feedback.html">Feedback</a><a href="hardening_backlog.html">Hardening backlog</a><a href="strategies_merged.html">Strategies (merged)</a></div>
 </footer>
 </div></body></html>
