@@ -72,19 +72,31 @@ vanishes once non-reproducible trades are excluded, and 16 rows with no prices a
 <tr><td class='id'>ETF-SWEEP-2</td><td>ETF</td><td class='num'><b>14/19</b></td><td class='num'>753</td><td class='num'>1.64</td><td class='num'>1.86</td><td class='num'>0.86</td><td class='num'>0.00</td><td class='num'>1.04</td><td class='num'>84%</td><td class='num'>0%</td><td class='small'>maxdd_lt_25, cost_ok, viable_pace, dsr_95_class, dsr_95_n46</td></tr>
 <tr><td class='id'>ET-10</td><td>ETF</td><td class='num'><b>14/19</b></td><td class='num'>170</td><td class='num'>1.92</td><td class='num'>1.92</td><td class='num'>0.83</td><td class='num'>0.04</td><td class='num'>1.02</td><td class='num'>27%</td><td class='num'>0%</td><td class='small'>maxdd_lt_25, cost_ok, viable_pace, dsr_95_class, dsr_95_n46</td></tr>
 <tr><td class='id'>HERMES-02</td><td>FOREX</td><td class='num'><b>14/19</b></td><td class='num'>86</td><td class='num'>0.39</td><td class='num'>0.45</td><td class='num'>0.83</td><td class='num'>0.71</td><td class='num'>0.00</td><td class='num'>4%</td><td class='num'>0%</td><td class='small'>n_100, cost_ok, dsr_95_class, dsr_95_n46, path_p05_pos</td></tr></table>
-<h2>3 · DSR, corrected — the old eight and what they really score</h2>
-<table><tr><th>Strategy</th><th class="num">OLD (wrong) class N</th><th class="num">CORRECTED class N</th><th class="num">N=177</th><th class="num">N=296</th></tr><tr><td class='id'>R13_meme_rev</td><td class='num'>1.000</td><td class='num'>0.981</td><td class='num'>0.990</td><td class='num'>0.983</td></tr>
-<tr><td class='id'>FU_MULTI_TREND</td><td class='num'>1.000</td><td class='num'>0.993</td><td class='num'>0.945</td><td class='num'>0.912</td></tr>
-<tr><td class='id'>ET-06</td><td class='num'>1.000</td><td class='num'>1.000</td><td class='num'>0.032</td><td class='num'>0.008</td></tr>
-<tr><td class='id'>PC-09</td><td class='num'>1.000</td><td class='num'>0.707</td><td class='num'>0.009</td><td class='num'>0.002</td></tr>
-<tr><td class='id'>PC-11</td><td class='num'>1.000</td><td class='num'>0.001</td><td class='num'>0.000</td><td class='num'>0.000</td></tr>
-<tr><td class='id'>HERMES-N05</td><td class='num'>0.982</td><td class='num'>0.000</td><td class='num'>0.000</td><td class='num'>0.000</td></tr>
-<tr><td class='id'>ETF-SWEEP-1</td><td class='num'>0.981</td><td class='num'>0.919</td><td class='num'>0.000</td><td class='num'>0.000</td></tr>
-<tr><td class='id'>ETF-SWEEP-2</td><td class='num'>0.961</td><td class='num'>0.862</td><td class='num'>0.000</td><td class='num'>0.000</td></tr></table>
-<p class="note">Only ET-06 (0.9997), FU_MULTI_TREND (0.9925) and R13_meme_rev (0.9808) still clear 0.95 at their class
-count — and ET-06 and R13 are both ELIMINATED (ET-06 fails out-of-sample, R13 has sub-tick prices and duplicates).
-At the registry count N=177 only <b>R13_meme_rev</b> survives (0.990), which is the row already disqualified on
-integrity; FU_MULTI_TREND sits at 0.945, just under.</p>
+<h2>3 · DSR, corrected — and the pass set is not stable</h2>
+<div class="callout warn"><b>The E[max] term was fixed today</b> (<code>γ·z²</code> → <code>γ·Φ⁻¹(1−1/(N·e))</code>),
+which dropped class-N passers from 8 to 3. Validated three ways: BLP formula 2.8913, order-statistic integral
+2.8735, Monte Carlo 2.8732 at N=296 — all within 0.02. <b>Then the remaining pass set turned out to depend on how the
+Sharpe variance V is measured.</b> Using each class's cross-sectional variance gives R13 / FU_MULTI_TREND / ET-06;
+using the global variance gives R13 / FU_MULTI_TREND / PC-09.</div>
+<table><tr><th>Strategy</th><th class="num">class N</th><th class="num">DSR (class V)</th><th class="num">DSR (global V)</th><th>Passes under</th></tr>
+<tr><td class='id'>R13_meme_rev</td><td class='num'>5</td><td class='num'>0.981</td><td class='num'>1.000</td><td><b>both</b></td></tr>
+<tr><td class='id'>FU_MULTI_TREND</td><td class='num'>13</td><td class='num'>0.993</td><td class='num'>0.999</td><td><b>both</b></td></tr>
+<tr><td class='id'>ET-06</td><td class='num'>19</td><td class='num'>1.000</td><td class='num'>0.810</td><td>class V only</td></tr>
+<tr><td class='id'>PC-09</td><td class='num'>5</td><td class='num'>0.707</td><td class='num'>0.984</td><td>global V only</td></tr>
+<tr><td class='id'>ETF-SWEEP-1</td><td class='num'>19</td><td class='num'>0.919</td><td class='num'>0.014</td><td>—</td></tr>
+<tr><td class='id'>ETF-SWEEP-2</td><td class='num'>19</td><td class='num'>0.862</td><td class='num'>0.005</td><td>—</td></tr>
+<tr><td class='id'>HERMES-N05</td><td class='num'>5</td><td class='num'>0.000</td><td class='num'>0.365</td><td>—</td></tr>
+<tr><td class='id'>PC-11</td><td class='num'>5</td><td class='num'>0.001</td><td class='num'>0.313</td><td>—</td></tr></table>
+<div class="callout bad"><b>Only two rows survive both definitions — and both are disqualified elsewhere.</b>
+<b>R13_meme_rev</b> (1.000 / 0.981) is ELIMINATED for sub-tick prices, duplicate rows and a survivor universe.
+<b>FU_MULTI_TREND</b> (0.999 / 0.993) has n=40 — it fails the n≥100 gate outright — carries no cost or gross fields,
+and needs 622 months to reach n=100 forward trades. The third slot flips between <b>ET-06</b> (0.9997 with class V,
+0.810 with global V) and <b>PC-09</b> (0.707 class V, 0.984 global V) purely on the variance convention, so neither
+should be quoted as "passing DSR".</div>
+<p class="note">This is the third definitional sensitivity found today (trial count, purge accounting, variance
+convention). The only statement that survives all three is: <b>the hub contains two statistically robust rows, and
+neither is fundable.</b></p>
+
 <h2>4 · Duplicates built a headline edge — independently confirmed on the decisive rows</h2>
 <div class="callout bad">An independent re-run deduped all 197 rows with trades and reproduced the two flips exactly:
 <b>ET-06</b> +0.996% (PF 2.694) → <b>−0.153% (PF 0.812)</b> on 113 duplicates of 405, and <b>ET-09</b>
