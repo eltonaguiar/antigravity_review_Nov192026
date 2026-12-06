@@ -102,7 +102,7 @@ from duplicated trades shrinking the standard error by ≈√2. ET-09 flips too;
 <div class="callout bad">7 CANDIDATE/ACCUMULATING rows keep a positive mean only while non-reproducible trades
 are counted. Worst: CRYPTO_BTC_TREND +0.160 → −0.003 (87% fail), CRYPTO_ETH_TREND +0.106 → −0.005 (88%),
 CRYPTO_MACD_CROSS (93%), ETF_SECTOR_ROT_63 (85%), EQUITY_BB_BREAKOUT (78%), FU-04 (74%), MA_CROSS_RIBBON_QQQ (68%).
-Overall 5,876 of 71,936 trades (8.17%) fail. <b>Sixteen rows have no prices at all</b> — their gate is UNKNOWN, not
+Overall 5,876 of 71,936 trades (8.17%) fail — independently re-measured at 5,871 of 70,935 (8.28%), with the same worst row (VOLTREND20 +3.302 → −0.484). <b>Sixteen rows have no prices at all</b> — their gate is UNKNOWN, not
 passed (this also corrects an earlier "94 of 104" figure).</div>
 <table><tr><th>Row</th><th class="num">Fail rate</th><th class="num">Mean (all)</th><th class="num">Mean (reproducible)</th><th class="num">Trades</th></tr><tr><td class='id'>CRYPTO_MACD_CROSS</td><td class='num'>93%</td><td class='num'>0.034</td><td class='num'>-0.001</td><td class='num'>87</td></tr>
 <tr><td class='id'>CRYPTO_ETH_TREND</td><td class='num'>88%</td><td class='num'>0.106</td><td class='num'>-0.005</td><td class='num'>50</td></tr>
@@ -111,11 +111,19 @@ passed (this also corrects an earlier "94 of 104" figure).</div>
 <tr><td class='id'>EQUITY_BB_BREAKOUT</td><td class='num'>78%</td><td class='num'>0.005</td><td class='num'>-0.005</td><td class='num'>27</td></tr>
 <tr><td class='id'>FU-04</td><td class='num'>74%</td><td class='num'>0.083</td><td class='num'>-0.466</td><td class='num'>464</td></tr>
 <tr><td class='id'>MA_CROSS_RIBBON_QQQ</td><td class='num'>68%</td><td class='num'>0.022</td><td class='num'>-0.005</td><td class='num'>63</td></tr></table>
-<h2>6 · CPCV / PBO</h2>
-<div class="callout warn"><b>PBO = 11.1% unpurged / <span style="color:var(--bad)">27.0% purged</span></b> (gate &lt;5%).
-252 paths; purging removes in-sample trades whose hold overlaps the test window plus a 5% embargo
-(6,773,470 purged, 82,289 drops). 50 of 111 rows keep a positive
-5th-percentile path.</div>
+<h2>6 · CPCV / PBO — cross-checked by four independent implementations</h2>
+<div class="callout warn"><b>PBO is well above the 5% gate in every implementation, but its magnitude depends on how the
+purge is counted.</b> Independent runs today: <b>27.0%</b> (this page, 122 rows), <b>26.98%</b> (worker A2, 111 rows,
+6,773,470 in-sample trades purged), <b>18.65%</b> (worker w1, 208 rows, 6,534,360 purged + 1,383,791 embargoed) and
+<b>36.84%</b> (worker w2, a 19-row variant). Unpurged is 11.1% in both runs that reported it. The <i>direction</i> is
+robust — purging raises PBO by 1.7× to 3.3× — while the exact figure is sensitive to which rows enter the panel and
+how embargo drops are attributed. Treat "PBO ≈ 20–37% purged, >5% gate" as the defensible statement, not a point
+estimate.</div>
+<p class="note">Method: N=10 chronological blocks, all C(10,5)=252 combinations; purge any in-sample trade whose
+[entry,exit] overlaps the test window; 5% embargo after each test block; PBO = share of combinations where the
+in-sample-best strategy lands in the bottom half out of sample. Caveat unchanged: this re-splits the embedded trade
+series, not engine re-runs.</p>
+
 <h2>7 · Data quality: the field swap</h2>
 <div class="callout warn"><b>415 trades carry the wrong fields.</b> S1-MIMO (n=246) and E1-MIMO (n=169) put win/loss in
 <code>tier</code> ("pivot"/"loss") and the hold convention in <code>exit_reason</code> ("H20"/"rebal21"); E1-MIMO also
