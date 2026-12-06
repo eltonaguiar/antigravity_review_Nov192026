@@ -1,0 +1,198 @@
+{
+ "generated_at": "2026-12-06T19:12:02+00:00",
+ "source": "reconciles 51-item hardening backlog (docs/feedback/backlog/*.json), readiness 17-gate scorecard, quality-picks 18 gates, and the review rounds",
+ "counts": {
+  "tasks": 14,
+  "P0": 6,
+  "P1": 4,
+  "P2": 3,
+  "P3": 1,
+  "effort_days": 16.5
+ },
+ "order": "T1 unblocks measurement; T2 corrects the multiple-testing denominator; T3-T4 make the ledger trustworthy; T5-T6 make the gate honest; T7-T10 enforce; T11-T14 harden",
+ "tasks": [
+  {
+   "id": "T1",
+   "priority": "P0",
+   "effort_days": 1,
+   "title": "Fix forward-ledger filter order so the first forward trade can close",
+   "source": [
+    "EXEC-01",
+    "FWD-01",
+    "readiness G1"
+   ],
+   "why": "The regression gate runs before the forward_start filter in etf_forward_tracker.py and eq_forward_tracker.py, so the first forward trade is refused; 7 filed tests show 0 closed trades and the runner aborts on a schema mismatch.",
+   "acceptance": "A synthetic forward row yields one closed trade; docs/forward_progress.json regenerates with generated_at < 24h and at least one test with realized.n > 0.",
+   "verify": "python tools/verify_action_plan.py --task T1"
+  },
+  {
+   "id": "T2",
+   "priority": "P0",
+   "effort_days": 0.5,
+   "title": "Remove silent variant truncation (MAX_VARIANTS=20) from round_runner.expand",
+   "source": [
+    "STAT-01",
+    "new defect"
+   ],
+   "why": "round_runner.py:255 returns out[:MAX_VARIANTS] with MAX_VARIANTS=20, so any grid over 20 combos is silently cut and the discarded variants never enter the trial count that DSR divides by.",
+   "acceptance": "expand() on a 30-combination grid returns 30 and emits a discarded_variants count; no literal out[:MAX_VARIANTS] remains.",
+   "verify": "python tools/verify_action_plan.py --task T2"
+  },
+  {
+   "id": "T3",
+   "priority": "P0",
+   "effort_days": 1,
+   "title": "Canonical ledger: collapse duplicates and quarantine undated rows",
+   "source": [
+    "STAT-03",
+    "EXEC-03",
+    "G9"
+   ],
+   "why": "2,306 exact duplicate rows shrink standard errors and 1,752 rows have null entry_ts/exit_ts (all 53 R13_meme_rev rows), so they cannot be overlap-checked or walk-forwarded.",
+   "acceptance": "docs/ledger_reconciliation.json shows undated=0 and duplicates=0, with quarantined rows retained in a separate file.",
+   "verify": "python tools/verify_action_plan.py --task T3"
+  },
+  {
+   "id": "T4",
+   "priority": "P0",
+   "effort_days": 1,
+   "title": "Cost and fill reconciliation against published prices",
+   "source": [
+    "STAT-03",
+    "review round 3"
+   ],
+   "why": "Only 31.6% of 434 price-matched trades land within +/-25bps of the close-to-close move; implied cost median 4.9bps against the 26bps the review calls realistic.",
+   "acceptance": "Reconciliation report documents the fill convention (next-open, intrabar stop-first) and reaches >=80% within tolerance, or the affected rows are excluded with a reason.",
+   "verify": "python tools/verify_action_plan.py --task T4"
+  },
+  {
+   "id": "T5",
+   "priority": "P0",
+   "effort_days": 1,
+   "title": "Trial registry v2: append-only, hash-chained, counts every variant",
+   "source": [
+    "STAT-01",
+    "PROC-01"
+   ],
+   "why": "Trial counts disagree across artifacts (120/154/362/658) and 11 hub rows advertise sweeps while only 1 records variants_tested, so DSR has no honest denominator.",
+   "acceptance": "registry.jsonl has one row per (family, variant) with prev_hash; a verifier recomputes the chain and reports N; DSR reads the same N.",
+   "verify": "python tools/verify_action_plan.py --task T5"
+  },
+  {
+   "id": "T6",
+   "priority": "P0",
+   "effort_days": 1,
+   "title": "DSR at honest N with N-sensitivity and a power curve",
+   "source": [
+    "STAT-02",
+    "PROC-02"
+   ],
+   "why": "8 of 164 rows pass at class N, 1 at N=46, 0 at N=100 and N=1000; power for a true annual Sharpe of 0.5 is <0.1% at n=100-300, so the threshold must be derived from the sample.",
+   "acceptance": "A published table lists survivors at N=46/100/296/1000 and a power curve computed on the actual sample; the gate threshold cites that curve.",
+   "verify": "python tools/verify_action_plan.py --task T6"
+  },
+  {
+   "id": "T7",
+   "priority": "P1",
+   "effort_days": 1,
+   "title": "Non-overlap floor and effective sample size on every candidate",
+   "source": [
+    "G12",
+    "STAT-04"
+   ],
+   "why": "Top-5 overlap is 73-98%; non-overlapping counts are 129/94/211/163/169, so n=375 is really ~129 independent bets and a 200 floor retires four of five leaders.",
+   "acceptance": "Every row exposes n_nonoverlap; rows below 200 are rendered INSUFFICIENT_N and cannot be a candidate.",
+   "verify": "python tools/verify_action_plan.py --task T7"
+  },
+  {
+   "id": "T8",
+   "priority": "P1",
+   "effort_days": 1,
+   "title": "Regime gates: CUSUM break detector and drawdown circuit breaker",
+   "source": [
+    "G11",
+    "review round 3"
+   ],
+   "why": "Returns concentrate in SPY uptrends (17.9%/trade up-calm vs 0.2% down-stress for CRYPTO_BB_BREAKOUT) and nothing implements either filter.",
+   "acceptance": "Per-strategy regime table with n and CI per state; a strategy must be positive in >=2 states with n>=30; breaker fires at min(15%, 0.5 x backtest maxDD) in a fixture test.",
+   "verify": "python tools/verify_action_plan.py --task T8"
+  },
+  {
+   "id": "T9",
+   "priority": "P1",
+   "effort_days": 1,
+   "title": "Pre-registration immutability and OVERFIT_DISQUALIFIED",
+   "source": [
+    "PROC-02",
+    "G10"
+   ],
+   "why": "preregistrations.json carries a registration hash but nothing invalidates a run whose parameters or universe changed after filing.",
+   "acceptance": "Changing a parameter, universe member, or exit rule flips the row to OVERFIT_DISQUALIFIED in the registry and removes it from rankings.",
+   "verify": "python tools/verify_action_plan.py --task T9"
+  },
+  {
+   "id": "T10",
+   "priority": "P1",
+   "effort_days": 2,
+   "title": "Fail-closed CI: statistical gates block publication",
+   "source": [
+    "G5",
+    "readiness FAIL"
+   ],
+   "why": "CI runs JS-syntax and anchor checks only; no statistical gate can stop a failing row from rendering as a candidate.",
+   "acceptance": "A PR that worsens any gate (duplicates, undated, overlap, reconciliation, benchmark) fails `ledger_reconcile.py --strict` in CI; the workflow is required.",
+   "verify": "python tools/verify_action_plan.py --task T10"
+  },
+  {
+   "id": "T11",
+   "priority": "P2",
+   "effort_days": 1,
+   "title": "Deterministic readiness and quality pages from artifacts",
+   "source": [
+    "readiness",
+    "quality picks"
+   ],
+   "why": "Readiness shows 1 PASS / 11 FAIL / 5 NOT WIRED and quality picks 0/104 passing; both are generated, but nothing proves regeneration is byte-stable or that no manual number can be typed in.",
+   "acceptance": "Re-running the generators twice produces identical JSON hashes (timestamp field stripped) and the pages read only those JSON files.",
+   "verify": "python tools/verify_action_plan.py --task T11"
+  },
+  {
+   "id": "T12",
+   "priority": "P2",
+   "effort_days": 1,
+   "title": "Single ledger of record: hub ladder derives from the audit registry",
+   "source": [
+    "dual status"
+   ],
+   "why": "The hub ladder shows 74 CANDIDATE while the audit page reports 1; two ledgers, no declared system of record.",
+   "acceptance": "strategies.json statuses are derived from the registry build, and a mismatch test fails when hub and audit disagree.",
+   "verify": "python tools/verify_action_plan.py --task T12"
+  },
+  {
+   "id": "T13",
+   "priority": "P2",
+   "effort_days": 2,
+   "title": "Point-in-time universe with delisted names",
+   "source": [
+    "P1",
+    "review round 3"
+   ],
+   "why": "data/ holds current symbols only (59 CSVs, no delisted names, MCD absent), so survivorship is unquantified.",
+   "acceptance": "Universe snapshot per decision date with a hash; delisted symbols present; survivorship sensitivity reported.",
+   "verify": "python tools/verify_action_plan.py --task T13"
+  },
+  {
+   "id": "T14",
+   "priority": "P3",
+   "effort_days": 2,
+   "title": "Execution simulator: next-open fills, stop-first intrabar rule, capacity",
+   "source": [
+    "P2",
+    "CUSUM review"
+   ],
+   "why": "No fill model exists; the reconciliation gap (31.6% within 25bps) is consistent with an undocumented fill convention.",
+   "acceptance": "100-trade replay within tolerance of recorded fills; both-barriers-touched fixture asserts the stop-first branch; ADV participation cap documented.",
+   "verify": "python tools/verify_action_plan.py --task T14"
+  }
+ ]
+}
