@@ -189,6 +189,34 @@ for _cls, _vals in sorted(reprice_class.items(), key=lambda kv: -len(kv[1])):
     cost_rows.append((_cls, len(_vals), _m, _med, _pf, _wr, _hurdle, _ok))
 reprice_mean, reprice_med, reprice_pf, reprice_wr = summarise(reprice_all)
 
+# ---- hold-time decomposition: where the mean actually comes from ----
+hold = defaultdict(list)
+same_day = 0
+_dated = 0
+for r in rows:
+    v = as_float(r.get("net_pct"))
+    h = as_float(r.get("hold_days"))
+    if v is None or h is None:
+        continue
+    b = ("0" if h == 0 else "1" if h == 1 else "2-5" if h <= 5 else
+         "6-20" if h <= 20 else "21-60" if h <= 60 else "60+")
+    hold[b].append(v)
+    a = (r.get("entry_utc") or "")[:10]
+    e = (r.get("exit_utc") or "")[:10]
+    if a and e:
+        _dated += 1
+        if a == e:
+            same_day += 1
+
+hold_rows = []
+hold_total = sum(len(v) for v in hold.values()) or 1
+for b in ("0", "1", "2-5", "6-20", "21-60", "60+"):
+    vals = sorted(hold.get(b, []))
+    if not vals:
+        continue
+    hold_rows.append((b, len(vals), 100.0 * len(vals) / hold_total,
+                      sum(vals) / len(vals), vals[len(vals) // 2]))
+
 class_rows = []
 
 for cls, vals in sorted(per_class.items(), key=lambda kv: -len(kv[1])):
@@ -354,7 +382,16 @@ page = """<!DOCTYPE html>
   </section>
 
   <section>
-    <h2>4 · Cost realism — the same ledger repriced at realistic costs</h2>
+    <h2>4 · Where the mean actually comes from — hold time</h2>
+    <table>
+      <tr><th>Hold bucket (days)</th><th>Trades</th><th>Share</th><th>Mean net</th><th>Median net</th></tr>
+      {{HOLDROWS}}
+    </table>
+    <p class="sub" style="margin-top:10px">{{HOLDNOTE}}</p>
+  </section>
+
+  <section>
+    <h2>5 · Cost realism — the same ledger repriced at realistic costs</h2>
     <p class="sub" style="margin:0 0 10px">The ledger charges a median {{COSTMED}} bp round trip. The review treats 26 bp (40 bp crypto) as realistic.
     Every row is repriced here as <code>gross_pct − realistic_cost</code>: crypto, memecoin and penny at 40 bp, FX at 10 bp, futures at 8 bp, everything else at 26 bp.</p>
     <table>
@@ -367,7 +404,7 @@ page = """<!DOCTYPE html>
   </section>
 
   <section>
-    <h2>5 · What this page does not claim</h2>
+    <h2>6 · What this page does not claim</h2>
     <ul>
       <li>It does not claim an edge. A positive mean on a ledger with {{DATEONLY_PCT}}% date-only stamps, {{DUP_SHARE}}% duplicate rows and no position sizing cannot establish one.</li>
       <li>It does not claim the strategies lose. The point is that the record is not yet strong enough to decide either way at capital-decision confidence.</li>
@@ -376,7 +413,7 @@ page = """<!DOCTYPE html>
   </section>
 
   <section>
-    <h2>6 · Hardening plan this evidence drives</h2>
+    <h2>7 · Hardening plan this evidence drives</h2>
     <ul>
       <li><b>One immutable event ledger.</b> signal → decision → order → fill → exit → status, each its own row with a timestamp; unresolved is a state, never a zero.</li>
       <li><b>Date-only stamps cannot be promoted.</b> A row without an intraday stamp stays research-only and is excluded from any promotion count.</li>
@@ -433,6 +470,18 @@ SUBS = {
     "{{SD}}": f"{sd:.1f}%",
     "{{TOP}}": f"the largest single move is {pct(max(nets))}, the worst {pct(min(nets))}",
     "{{CLASSROWS}}": rows_html,
+    "{{HOLDROWS}}": "".join(
+        '<tr><td class="c">{b}</td><td>{n:,}</td><td>{s:.1f}%</td><td class="{mc}">{m:+.3f}%</td><td>{md:+.3f}%</td></tr>'.format(
+            b=html.escape(b), n=n, s=share, m=m, mc=("pos" if m > 0 else "neg"), md=med)
+        for (b, n, share, m, med) in hold_rows
+    ),
+    "{{HOLDNOTE}}": (
+        "The mean is not spread evenly across hold times: every bucket shorter than six days is negative, and the entire positive average comes from trades held 21 days or more "
+        f"({sum(n for (b, n, s2, m, md) in hold_rows if b in ('21-60', '60+')):,} trades). "
+        f"Meanwhile {same_day:,} of {_dated:,} trades ({100.0*same_day/max(1,_dated):.1f}%) enter and exit on the same calendar day, and a hold of zero days makes any "
+        "annualisation undefined (252 divided by zero), so an annualised figure quoted for a same-day strategy has no defined basis. "
+        "Read together: the headline mean is a long-hold effect with an undefined annualisation attached to the rest."
+    ),
     "{{COSTMED}}": f"{median_cost_bps:.0f}",
     "{{COSTROWS}}": "".join(
         '<tr><td class="c">{c}</td><td>{n}</td><td class="{mc}">{m}</td><td>{md}</td><td>{pf}</td><td>{wr:.1f}%</td><td>{h:.2f}%</td><td class="{oc}">{ok}</td></tr>'.format(
