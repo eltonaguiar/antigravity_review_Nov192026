@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Strategy Audit — r9 gate results</title>
+<style>
+  :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#8b949e;
+          --accent:#58a6ff; --ok:#3fb950; --bad:#f85149; --warn:#d29922; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+         background:var(--bg); color:var(--fg); font-size:14px; }
+  header { padding:16px 22px; border-bottom:1px solid var(--border); background:var(--card); }
+  header h1 { font-size:17px; margin:0 0 4px; font-weight:600; }
+  header .sub { color:var(--muted); font-size:12px; }
+  main { padding:18px 22px 40px; max-width:1180px; }
+  h2 { font-size:15px; margin:28px 0 10px; padding-bottom:6px; border-bottom:1px solid var(--border); }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-top:14px; }
+  .kpi { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:12px 14px; }
+  .kpi .v { font-size:22px; font-weight:700; }
+  .kpi .l { color:var(--muted); font-size:11px; margin-top:2px; }
+  .kpi.ok .v { color:var(--ok); } .kpi.bad .v { color:var(--bad); } .kpi.warn .v { color:var(--warn); }
+  table { width:100%; border-collapse:collapse; margin:8px 0 4px; font-size:12.5px; }
+  th,td { padding:6px 9px; border-bottom:1px solid var(--border); text-align:left; }
+  th { color:var(--muted); font-weight:600; font-size:11px; text-transform:uppercase; letter-spacing:.03em; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  td.id { font-family:ui-monospace,Consolas,monospace; font-size:12px; }
+  td.pass { color:var(--ok); font-weight:600; }
+  .note { color:var(--muted); font-size:12px; margin:6px 0 0; }
+  .callout { background:var(--card); border:1px solid var(--border); border-left:3px solid var(--accent);
+             border-radius:5px; padding:10px 14px; margin:12px 0; font-size:13px; }
+  .callout.warn { border-left-color:var(--warn); }
+  .callout.bad { border-left-color:var(--bad); }
+  footer { padding:12px 22px; border-top:1px solid var(--border); color:var(--muted); font-size:11px; }
+  code { font-family:ui-monospace,Consolas,monospace; font-size:12px; background:#0b0f14; padding:1px 4px; border-radius:3px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Strategy Audit — r9 gate results</h1>
+  <span class="sub">Recomputed on the live hub: 296 rows · 79,440 closed trades · generated 2026-12-06T17:08:42.614724Z</span>
+</header>
+<main>
+
+<div class="kpis">
+  <div class="kpi bad"><div class="v">0</div><div class="l">deployable picks right now</div></div>
+  <div class="kpi warn"><div class="v">8/164</div><div class="l">rows pass DSR ≥ 0.95 at class-N</div></div>
+  <div class="kpi bad"><div class="v">0/164</div><div class="l">pass at N=100 trials</div></div>
+  <div class="kpi warn"><div class="v">18/296</div><div class="l">rows pass full realism</div></div>
+  <div class="kpi bad"><div class="v">39</div><div class="l">rows with no code_path</div></div>
+  <div class="kpi bad"><div class="v">83%</div><div class="l">trades lacking UTC timestamps</div></div>
+</div>
+
+<div class="callout bad">
+  <b>Verdict: nothing is deployable.</b> The DSR pass set survives only at tiny class-level trial counts;
+  at any honest multiple-testing count (N ≥ 46) it collapses to 1 row, and to 0 at N = 100.
+  All live crypto candidates are <code>FLAT</code> (BTC ≈ $44,846, below its 200-day SMA).
+</div>
+
+<h2>1 · Multiple-testing gate — Deflated Sharpe Ratio</h2>
+<p class="note">DSR per Bailey–López de Prado (2014): SR₀* = √V·E[max Z<sub>N</sub>], V = cross-sectional variance of
+per-trade Sharpes within the asset class, N = class rows with n ≥ 30. Kurtosis is raw Pearson. “N=46/100/1000”
+columns re-run the same formula with fixed trial counts.</p>
+<table>
+<tr><th>#</th><th>Strategy</th><th>Class</th><th>n</th><th>Sharpe</th><th>Skew</th><th>Kurt</th><th>DSR (class N)</th><th>N=46</th><th>N=100</th><th>N=1000</th></tr>
+<tr><td>1</td><td class='id'>R13_meme_rev</td><td>MEMECOIN</td><td class='num'>53</td><td class='num'>0.820</td><td class='num'>0.18</td><td class='num'>2.27</td><td class='num pass'>1.0000</td><td class='num'>0.010</td><td class='num'>0.000</td><td class='num'>0.000</td></tr>
+<tr><td>2</td><td class='id'>PC-09</td><td>PENNY</td><td class='num'>154</td><td class='num'>0.344</td><td class='num'>2.69</td><td class='num'>17.68</td><td class='num pass'>1.0000</td><td class='num'>0.000</td><td class='num'>0.000</td><td class='num'>0.000</td></tr>
+<tr><td>3</td><td class='id'>ET-06</td><td>ETF</td><td class='num'>405</td><td class='num'>0.384</td><td class='num'>-0.31</td><td class='num'>4.18</td><td class='num pass'>1.0000</td><td class='num'>0.979</td><td class='num'>0.636</td><td class='num'>0.000</td></tr>
+<tr><td>4</td><td class='id'>PC-11</td><td>PENNY</td><td class='num'>293</td><td class='num'>0.194</td><td class='num'>5.58</td><td class='num'>57.12</td><td class='num pass'>0.9999</td><td class='num'>0.000</td><td class='num'>0.000</td><td class='num'>0.000</td></tr>
+<tr><td>5</td><td class='id'>FU_MULTI_TREND</td><td>FUTURES</td><td class='num'>40</td><td class='num'>0.678</td><td class='num'>1.12</td><td class='num'>3.77</td><td class='num pass'>0.9997</td><td class='num'>0.749</td><td class='num'>0.148</td><td class='num'>0.000</td></tr>
+<tr><td>6</td><td class='id'>HERMES-N05</td><td>MEMECOIN</td><td class='num'>125</td><td class='num'>0.195</td><td class='num'>4.84</td><td class='num'>32.24</td><td class='num pass'>0.9823</td><td class='num'>0.000</td><td class='num'>0.000</td><td class='num'>0.000</td></tr>
+<tr><td>7</td><td class='id'>ETF-SWEEP-1</td><td>ETF</td><td class='num'>765</td><td class='num'>0.249</td><td class='num'>-0.44</td><td class='num'>5.64</td><td class='num pass'>0.9808</td><td class='num'>0.282</td><td class='num'>0.002</td><td class='num'>0.000</td></tr>
+<tr><td>8</td><td class='id'>ETF-SWEEP-2</td><td>ETF</td><td class='num'>753</td><td class='num'>0.236</td><td class='num'>-0.33</td><td class='num'>5.15</td><td class='num pass'>0.9613</td><td class='num'>0.181</td><td class='num'>0.000</td><td class='num'>0.000</td></tr>
+<tr><td>9</td><td class='id'>OPTIONS_VXX_CONTANGO_TREND</td><td>OPTIONS</td><td class='num'>136</td><td class='num'>0.181</td><td class='num'>-0.90</td><td class='num'>4.79</td><td class='num '>0.9387</td><td class='num'>0.217</td><td class='num'>0.044</td><td class='num'>0.000</td></tr>
+<tr><td>10</td><td class='id'>R2_best_six_months</td><td>EQUITY</td><td class='num'>102</td><td class='num'>0.487</td><td class='num'>-0.24</td><td class='num'>3.77</td><td class='num '>0.9329</td><td class='num'>0.784</td><td class='num'>0.335</td><td class='num'>0.000</td></tr>
+<tr><td>11</td><td class='id'>CM-05</td><td>COMMODITY</td><td class='num'>170</td><td class='num'>0.261</td><td class='num'>0.35</td><td class='num'>3.27</td><td class='num '>0.9275</td><td class='num'>0.329</td><td class='num'>0.037</td><td class='num'>0.000</td></tr>
+<tr><td>12</td><td class='id'>E1-MIMO</td><td>ETF</td><td class='num'>169</td><td class='num'>0.292</td><td class='num'>-0.64</td><td class='num'>4.84</td><td class='num '>0.9242</td><td class='num'>0.593</td><td class='num'>0.202</td><td class='num'>0.000</td></tr>
+<tr><td>13</td><td class='id'>HERMES-02</td><td>FOREX</td><td class='num'>86</td><td class='num'>0.486</td><td class='num'>-1.33</td><td class='num'>9.10</td><td class='num '>0.9090</td><td class='num'>0.508</td><td class='num'>0.152</td><td class='num'>0.000</td></tr>
+<tr><td>14</td><td class='id'>ETF_MOM_126_3_42_21</td><td>ETF</td><td class='num'>249</td><td class='num'>0.252</td><td class='num'>0.22</td><td class='num'>3.22</td><td class='num '>0.9086</td><td class='num'>0.373</td><td class='num'>0.036</td><td class='num'>0.000</td></tr>
+</table>
+<p class="note">8 of 164 rows reach DSR ≥ 0.95 at their class N; at N=46 only
+1 remain; at N=100 and above: 0.</p>
+
+<h2>2 · Realism — cost floors, edge floors, code, freshness</h2>
+<p class="note">Cost floors (bps RT): CRYPTO/MEMECOIN 40 · EQUITY/ETF/COMMODITY/BOND/FUTURES 30 · FOREX 25.
+Edge floors (net %/trade): CRYPTO/MEMECOIN 0.60 · EQUITY/ETF/COMMODITY/BOND/FUTURES 0.45 · FOREX 0.375.
+PENNY/OPTIONS have no defined floor and are judged on code + freshness only. A row must also resolve its
+<code>code_path</code>, be ≤ 30 days stale, and — for CRYPTO — name a perpetual/funding data source.</p>
+<table>
+<tr><th>Asset class</th><th>Full pass</th><th>Rate</th></tr>
+<tr><td>CRYPTO</td><td class='num'>0/50</td><td class='num'>0%</td></tr>
+<tr><td>EQUITY</td><td class='num'>3/49</td><td class='num'>6%</td></tr>
+<tr><td>ETF</td><td class='num'>2/37</td><td class='num'>5%</td></tr>
+<tr><td>BOND</td><td class='num'>0/36</td><td class='num'>0%</td></tr>
+<tr><td>FOREX</td><td class='num'>0/31</td><td class='num'>0%</td></tr>
+<tr><td>COMMODITY</td><td class='num'>0/24</td><td class='num'>0%</td></tr>
+<tr><td>FUTURES</td><td class='num'>0/22</td><td class='num'>0%</td></tr>
+<tr><td>PENNY</td><td class='num'>5/16</td><td class='num'>31%</td></tr>
+<tr><td>OPTIONS</td><td class='num'>6/16</td><td class='num'>38%</td></tr>
+<tr><td>MEMECOIN</td><td class='num'>2/15</td><td class='num'>13%</td></tr>
+</table>
+<p class="note">164 rows state a cost <i>below</i> their class floor; 71 state no cost at all;
+181 rows have evidence mean net below the edge floor; 39 rows have no resolvable code_path.</p>
+
+<h2>3 · Data quality — timestamp provenance</h2>
+<div class="callout warn">
+  No <code>stamp_kind</code> field exists anywhere in this hub — not on rows, not on trades. Provenance is only
+  inferable from which timestamp fields a trade carries. 179 rows (66,001 trades,
+  ~83% of all trades) carry <b>no UTC field at all</b> — only local <code>entry_ts</code>/<code>exit_ts</code>.
+  The earlier “30 rows / 7,318 trades stamp_kind=unknown” figure does not reproduce in any form.
+</div>
+<table>
+<tr><th>Row classification</th><th>Rows</th></tr>
+<tr><td>local_only</td><td class='num'>179</td></tr>
+<tr><td>no_trades</td><td class='num'>99</td></tr>
+<tr><td>mixed</td><td class='num'>12</td></tr>
+<tr><td>utc_only</td><td class='num'>6</td></tr>
+</table>
+
+<h2>4 · Open reconciliations</h2>
+<table>
+<tr><th>Item</th><th>State</th><th>Detail</th></tr>
+<tr><td class="id">HERMES-CRYPTO-MTF20-50</td><td><span style="color:var(--warn)">UNRESOLVED</span></td>
+<td>Hub ledger: n=1,859 (IS 663 / OOS 1,196, split 2018-11-07, clean partition, no double-flagging).
+Child picks: n=289 / OOS 72 with near-identical t (14.49) and PF (2.73) — a 6.4× scale gap. The child's
+declared engine <code>crypto/mtf_20_50.py</code> is absent from the repo, so the child count is currently
+unreproducible; the embedded 1,859-trade ledger is the only verifiable record.</td></tr>
+<tr><td class="id">UNGROUNDED_N set</td><td><span style="color:var(--warn)">11 of 12</span></td>
+<td>10 rows declare <code>forward_window: true</code> with zero forward evidence, plus HERMES-02-RULE
+(demoted to OBSERVE, n=0). The claimed 12th row is not present in the hub; a search of the deployed
+296-row hub and git history is in flight.</td></tr>
+<tr><td class="id">DSR trial count</td><td>N_forward = 119</td>
+<td>Forward rows (OOS evidence) = 119 of 292 at audit time. The defensible forward-ledger trial count is the
+observable forward set, not the full class population — using N_forward is what produces the collapse in §1.</td></tr>
+<tr><td class="id">Cycle-16/17 hub claims</td><td>VERIFYING</td>
+<td>Sibling seats report ETF/EQ forward trackers committed (a8d25ee250), 296 rows, validation_errors [].
+Independent verification of commit existence, row counts, and replay parity is in flight.</td></tr>
+</table>
+
+<h2>5 · Method &amp; artifacts</h2>
+<p class="note">
+Per-trade returns are <code>evidence.trades[].net_pct</code>; Sharpe = mean/sd (sample sd). DSR uses raw Pearson
+kurtosis and the Euler–Mascheroni expected-maximum approximation. Realism rules are exactly those in the r9
+audit spec. Everything here is recomputed from <code>docs/strategies_hub.json</code> at generation time —
+no hand-entered numbers. Artifacts: <code>cache/scratch/r9_review/audit_page/audit_summary_296.json</code>,
+<code>mult_test_dsr/</code>, <code>mult_test_realism/</code>, <code>mult_test_trl/</code>, <code>stamp_fix/</code>,
+<code>mtf2050_reconcile/</code>.
+</p>
+</main>
+<footer>Generated 2026-12-06T17:08:42.614724Z · hub 296 rows / 79,440 trades · part of the merged strategy viewer.</footer>
+</body>
+</html>
