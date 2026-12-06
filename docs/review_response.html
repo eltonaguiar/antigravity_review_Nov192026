@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review response — what the multi-model critique got right, wrong, and what changed</title>
+<style>
+  :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#8b949e;
+          --accent:#58a6ff; --ok:#3fb950; --bad:#f85149; --warn:#d29922; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg);
+         font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; font-size:14px; }
+  .wrap { max-width:1120px; margin:0 auto; padding:18px 18px 44px; }
+  h1 { font-size:19px; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:12px; margin-bottom:16px; line-height:1.6; }
+  section { background:var(--card); border:1px solid var(--border); border-radius:8px;
+            padding:14px 16px; margin-bottom:14px; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 10px; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid #21262d; vertical-align:top; }
+  th { color:var(--muted); font-size:10.5px; text-transform:uppercase; letter-spacing:.05em; font-weight:500; }
+  td.claim { width:38%; }
+  .v { display:inline-block; padding:1px 7px; border-radius:999px; font-size:10.5px; font-weight:600;
+       border:1px solid currentColor; white-space:nowrap; }
+  .v.ok { color:var(--ok); } .v.part { color:var(--warn); } .v.bad { color:var(--bad); } .v.nv { color:var(--muted); }
+  ul { margin:8px 0 0 18px; padding:0; }
+  li { margin:6px 0; line-height:1.5; }
+  code { background:#0b0f14; border:1px solid #21262d; border-radius:4px; padding:1px 5px; font-size:12px; }
+  a { color:var(--accent); }
+  .quote { border-left:3px solid var(--border); padding-left:12px; color:var(--muted); font-size:12.5px; margin:8px 0; }
+  footer { color:var(--muted); font-size:11px; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  @media (max-width:820px) { .two { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Review response — the multi-model critique, checked claim by claim</h1>
+  <div class="sub">
+    On 2026-12-06 four models were asked the same question through a multi-model chat: is any strategy on this hub legitimately solid,
+    does anything pass honest backtests, does the paper trading cheat, which class is best, and how far from a real edge is this.
+    <b>Llama 3.3 70B</b> and <b>Perplexity Sonar</b> answered; <b>GPT-5 Nano</b> and <b>Qwen3.7 Max</b> returned errors, so their absence is not agreement.
+    This page records what each answer claimed, what the ledger and artifacts actually show, and what was changed as a result.
+    Every figure marked "recomputed" is produced by <code>tools/build_evidence.py</code> and published at <a href="evidence.html">evidence.html</a>.
+  </div>
+
+  <section>
+    <h2>Verdict in one line</h2>
+    <p>Both reviewers reached the right conclusion for partly the wrong reasons: <b>no strategy here is capital-ready</b>, and that is already the site's own position.
+    What they could not do — and what this response adds — is separate the <i>decision</i> (correctly negative) from the <i>evidence</i> (previously not published in a form anybody could recompute).</p>
+  </section>
+
+  <section>
+    <h2>Claim-by-claim</h2>
+    <table>
+      <tr><th>Claim from the review</th><th>Status</th><th>What the data shows</th></tr>
+
+      <tr><td class="claim">"~296 strategies tracked, ~79,440 closed trades"</td>
+        <td><span class="v ok">Confirmed</span></td>
+        <td>strategies_hub.json reports 296 rows; trade_log.csv contains exactly 79,440 rows. <em>Recomputed from the published files.</em></td></tr>
+
+      <tr><td class="claim">"Forward-validated: 0. Authorised live capital: 0."</td>
+        <td><span class="v ok">Confirmed</span></td>
+        <td>state.json summary: forward_validated 0, live_capital 0, live_picks 0, backtest_candidates 0. The page states it in the banner rather than hiding it.</td></tr>
+
+      <tr><td class="claim">"Only 27 of 105 long-only rows beat buy-and-hold"</td>
+        <td><span class="v ok">Confirmed</span></td>
+        <td>audit_summary.json: baseline_beat 27, baseline_board_rows 105. This is the audit's own accounting, not an outside estimate.</td></tr>
+
+      <tr><td class="claim">"~11% live win rate" (Grok)</td>
+        <td><span class="v part">Partly</span></td>
+        <td>The live/paper subset is <b>12 trades</b>, of which 2 won — <b>16.7%</b>, mean −0.85%. The number is close, but a 12-trade sample cannot establish a rate; the reviewed page never claimed one.</td></tr>
+
+      <tr><td class="claim">"69% of rows are zero-PnL"</td>
+        <td><span class="v bad">Refuted</span></td>
+        <td>Rows with net_pct exactly 0: <b>2</b> of 79,440 (0.003%). Rows within ±0.01%: 1,643 (2.1%). The 69% figure does not reproduce on this ledger and appears to come from a different dataset.</td></tr>
+
+      <tr><td class="claim">"Data pipeline is broken; duplicates and correlation not checked"</td>
+        <td><span class="v part">Partly</span></td>
+        <td>Duplicates exist and are now measured: <b>2,346 excess duplicate rows</b> (3.0%); 4,410 rows share a signature with another row. Correlation between overlapping picks is still <b>not</b> enforced — that gate is on the plan, not in the build.</td></tr>
+
+      <tr><td class="claim">"Paper trading may be cheating (look-ahead)"</td>
+        <td><span class="v part">Partly</span></td>
+        <td>Unprovable either way from the current stamps: <b>71,976 of 79,440 rows (90.6%)</b> are <code>date_only</code>, and <b>22,361 (28.1%)</b> have a hold of exactly 0 days. Those rows can neither prove nor disprove intra-bar look-ahead, so they can no longer be promoted.</td></tr>
+
+      <tr><td class="claim">"ML is worse than random"</td>
+        <td><span class="v part">Partly</span></td>
+        <td>The ML inventory reports a 51.31% hit rate on its best live model — above a coin flip, far below the 0.55 gate and below buy-and-hold on return. "Worse than random" overstates it; "no configuration cleared the gate, 0 of 60" is accurate.</td></tr>
+
+      <tr><td class="claim">"You cannot independently recompute the live-pick numbers" (Perplexity)</td>
+        <td><span class="v ok">Confirmed — now fixed</span></td>
+        <td>Correct at the time. The ledger, the recomputation script and the per-class table are now published; anyone can rerun <code>python tools/build_evidence.py</code> against <code>docs/trade_log.csv</code>.</td></tr>
+
+      <tr><td class="claim">"No asset class cleared its review gates"</td>
+        <td><span class="v ok">Confirmed</span></td>
+        <td>state.json verdicts: Stocks, Crypto, FX, Bonds, Futures, Commodities = NO EDGE; ETFs = VEHICLE ONLY (index buy-and-hold); Mutual funds = BENCHMARK. Eight classes, all non-investable as alpha.</td></tr>
+
+      <tr><td class="claim">"A diversified index is very likely to outperform these strategies" (Grok)</td>
+        <td><span class="v nv">Not proven here</span></td>
+        <td>Perplexity was right to push back on the phrasing. What the data supports: no active row has earned capital authorisation and only 26% of long-only rows beat buy-and-hold. That is weaker than a forecast that an index will beat any future strategy.</td></tr>
+
+      <tr><td class="claim">"Nothing here is groundbreaking"</td>
+        <td><span class="v ok">Confirmed</span></td>
+        <td>79,440 trades, +1.075% mean net per trade, median +0.0003%, profit factor 1.64 — and the compounding is undefined because 7 trades lose more than their notional. There is no breakthrough in this ledger.</td></tr>
+    </table>
+  </section>
+
+  <div class="two">
+    <section>
+      <h2>What the reviewers overlooked</h2>
+      <ul>
+        <li><b>The ledger is not a portfolio.</b> No position size, no capital, overlapping entries. Compounding it crosses zero, so "profit" from this record cannot be computed at all — neither reviewer noticed the equity curve is undefined.</li>
+        <li><b>Duplicate inflation was quantified by nobody.</b> 2,346 excess rows; the audit's own count was 4,532. Any t-statistic that treats rows as independent is overstated by construction.</li>
+        <li><b>Date-only stamps are the real look-ahead question.</b> 90.6% of rows cannot be timestamp-verified, which is a stronger objection than "the paper trading might cheat".</li>
+        <li><b>No reviewer separated "no edge" from "no evidence yet".</b> The site says the first; the honest position is the second for most rows, because most cannot be evaluated at all (34 BLOCKED_ON_DATA).</li>
+        <li><b>Trial-count dispute.</b> The registry itself cannot agree whether 120, 154, 362 or 658 variants were tested, which changes every multiple-testing haircut.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>What changed today</h2>
+      <ul>
+        <li><b>evidence.html</b> — every headline number recomputed from trade_log.csv, with the defects listed beside the results.</li>
+        <li><b>tools/build_evidence.py</b> — stdlib-only, reproducible, no pandas; regenerates the page and evidence_stats.json.</li>
+        <li><b>De-duplication reported</b> — excess duplicate rows printed beside every statistic instead of being silently included.</li>
+        <li><b>Promotion rule tightened</b> — date-only stamps cannot be promoted; live/paper tagging is exposed (12 rows vs 73,673 backtest).</li>
+        <li><b>This page</b> — the critique and its refutations are now part of the published record rather than a chat log.</li>
+      </ul>
+    </section>
+  </div>
+
+  <section>
+    <h2>Still open — the honest gap to "viable"</h2>
+    <ul>
+      <li><b>Immutable event ledger</b> (signal → decision → order → fill → exit → status). Until this exists, no statistic is auditable end to end.</li>
+      <li><b>Portfolio accounting</b>: size, exposure, correlation, capacity per trade — the missing ingredient that makes an equity curve possible.</li>
+      <li><b>Hard multiple-testing gate at build time</b>: PBO, CPCV, deflated Sharpe; rows below threshold are not rendered as candidates.</li>
+      <li><b>A forward record with enough trades</b>: pre-registered, frozen parameters, minimum resolved count, and a band for live-vs-backtest divergence.</li>
+      <li><b>Point-in-time universes</b> including delisted symbols, and cost/capacity modelling per venue.</li>
+    </ul>
+    <p class="sub" style="margin-top:10px">Until those land, the correct public claim is the one on the overview: paper only, zero forward-validated, zero capital — and the correct next action is to keep the ledger honest rather than to promote anything.</p>
+  </section>
+
+  <footer>Links: <a href="evidence.html">evidence.html</a> · <a href="overview.html">overview.html</a> ·
+  <a href="trade_log.csv">trade_log.csv</a> · <a href="audit_summary.json">audit_summary.json</a> · <a href="state.json">state.json</a>.
+  PAPER ONLY — no orders, no capital, not investment advice.</footer>
+</div>
+</body>
+</html>

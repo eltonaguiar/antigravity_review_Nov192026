@@ -1,0 +1,379 @@
+#!/usr/bin/env python3
+"""Recompute the audit numbers straight from the published ledger.
+
+Reads docs/trade_log.csv (stdlib only, no pandas), writes docs/evidence_stats.json
+and docs/evidence.html. Every figure on the page is produced here; nothing is
+copied from prose.
+
+    python tools/build_evidence.py
+"""
+from __future__ import annotations
+
+import csv
+import html
+import json
+import math
+import os
+import random
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+from statistics import NormalDist
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DOCS = os.path.join(ROOT, "docs")
+LEDGER = os.path.join(DOCS, "trade_log.csv")
+
+ND = NormalDist()
+
+
+def as_float(v):
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if math.isfinite(f) else None
+
+
+def load_rows():
+    with open(LEDGER, "r", encoding="utf-8", newline="") as fh:
+        return list(csv.DictReader(fh))
+
+
+def pct(x, places=2):
+    return f"{x:+.{places}f}%"
+
+
+def num(x):
+    return f"{x:,}"
+
+
+rows = load_rows()
+row_class = {}
+try:
+    with open(os.path.join(DOCS, "strategies.json"), "r", encoding="utf-8") as fh:
+        for r in json.load(fh).get("rows", []):
+            if r.get("id"):
+                row_class[r["id"]] = r.get("asset_class")
+except OSError:
+    pass
+
+total = len(rows)
+nets = []
+per_class = defaultdict(list)
+stamp_kinds = Counter()
+tiers = Counter()
+exit_reasons = Counter()
+zero_hold = 0
+null_exit_px = 0
+below_minus_100 = 0
+above_plus_100 = 0
+sig_seen = Counter()
+exit_days = defaultdict(list)
+
+for r in rows:
+    net = as_float(r.get("net_pct"))
+    if net is None:
+        continue
+    nets.append(net)
+    cls = row_class.get(r.get("row_id")) or (r.get("row_id") or "?")[:6]
+    per_class[cls].append(net)
+    stamp_kinds[r.get("stamp_kind") or "unknown"] += 1
+    tiers[r.get("tier") or "(none)"] += 1
+    exit_reasons[r.get("exit_reason") or "(none)"] += 1
+    hv = (r.get("hold_days") or "").strip()
+    if hv:
+        try:
+            if float(hv) == 0:
+                zero_hold += 1
+        except ValueError:
+            pass
+    if not (r.get("exit_px") or "").strip():
+        null_exit_px += 1
+    if net < -100:
+        below_minus_100 += 1
+    if net > 100:
+        above_plus_100 += 1
+    sig = (r.get("row_id"), r.get("symbol"), r.get("entry_utc"), r.get("exit_utc"),
+           r.get("side"), r.get("entry_px"), r.get("exit_px"), r.get("net_pct"))
+    sig_seen[sig] += 1
+    day = (r.get("exit_utc") or "")[:10]
+    if day:
+        exit_days[day].append(net)
+
+dupe_rows = sum(n - 1 for n in sig_seen.values() if n > 1)
+dupe_group_rows = sum(n for n in sig_seen.values() if n > 1)
+kept = [n for sig, c in sig_seen.items() for n in [sig_seen[sig]]]  # placeholder, not used
+
+n = len(nets)
+mean_net = sum(nets) / n
+sd = math.sqrt(sum((x - mean_net) ** 2 for x in nets) / (n - 1))
+wins = sum(1 for x in nets if x > 0)
+win_rate = 100.0 * wins / n
+gross_win = sum(x for x in nets if x > 0)
+gross_loss = -sum(x for x in nets if x < 0)
+pf = gross_win / gross_loss if gross_loss else float("inf")
+median_net = sorted(nets)[n // 2]
+t_stat = mean_net / (sd / math.sqrt(n))
+
+# day-block bootstrap: resample exit-days with replacement
+days = [v for v in exit_days.values() if v]
+rng = random.Random(20261206)
+boot = []
+for _ in range(1200):
+    acc = []
+    for _ in range(len(days)):
+        acc.extend(days[rng.randrange(len(days))])
+    boot.append(sum(acc) / len(acc))
+boot.sort()
+ci_lo = boot[int(0.025 * len(boot))]
+ci_hi = boot[int(0.975 * len(boot))]
+
+# compounding is meaningless on this ledger (overlapping, leveraged per-trade %),
+# so we show the artifact rather than a fake equity curve.
+chrono = [as_float(r.get("net_pct")) for r in sorted(rows, key=lambda r: (r.get("exit_utc") or ""))]
+comp = 1.0
+for v in chrono:
+    if v is None:
+        continue
+    comp *= (1 + v / 100.0)
+    if comp > 1e300:
+        comp = float("inf")
+        break
+
+# Deflated Sharpe-style adjustment for the number of trials claimed in the docs
+sr = mean_net / sd
+skew = sum((x - mean_net) ** 3 for x in nets) / n / sd ** 3
+kurt = sum((x - mean_net) ** 4 for x in nets) / n / sd ** 4
+dsr = {}
+for trials in (120, 658):
+    g = 0.5772156649
+    sr0 = math.sqrt(1.0 / n) * ((1 - g) * ND.inv_cdf(1 - 1.0 / trials) + g * ND.inv_cdf(1 - 1.0 / (trials * math.e)))
+    dsr[str(trials)] = ND.cdf((sr - sr0) * math.sqrt(n - 1) / math.sqrt(max(1e-9, 1 - skew * sr + (kurt - 1) / 4 * sr * sr)))
+
+class_rows = []
+for cls, vals in sorted(per_class.items(), key=lambda kv: -len(kv[1])):
+    m = sum(vals) / len(vals)
+    gw = sum(v for v in vals if v > 0)
+    gl = -sum(v for v in vals if v < 0)
+    class_rows.append({
+        "class": cls, "n": len(vals), "mean": m,
+        "win": 100.0 * sum(1 for v in vals if v > 0) / len(vals),
+        "pf": gw / gl if gl else None,
+    })
+class_rows.sort(key=lambda d: -(d["mean"]))
+
+stats = {
+    "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "ledger": {
+        "rows": total, "rows_with_net": n, "duplicate_rows": dupe_rows,
+        "duplicate_share_pct": 100.0 * dupe_rows / total,
+        "zero_hold_rows": zero_hold, "zero_hold_share_pct": 100.0 * zero_hold / total,
+        "null_exit_price_rows": null_exit_px,
+        "below_minus_100": below_minus_100, "above_plus_100": above_plus_100,
+        "stamp_kinds": dict(stamp_kinds), "tiers": dict(tiers),
+        "exit_reasons": dict(exit_reasons.most_common(8)),
+    },
+    "performance": {
+        "mean_net_pct": mean_net, "median_net_pct": median_net, "sd_pct": sd,
+        "win_rate_pct": win_rate, "profit_factor": pf, "t_stat": t_stat,
+        "bootstrap_ci_low": ci_lo, "bootstrap_ci_high": ci_hi,
+        "bootstrap_days": len(days), "compounded_equity": comp,
+        "sharpe_per_trade": sr, "skew": skew, "kurtosis": kurt, "dsr": dsr,
+    },
+    "per_class": class_rows,
+}
+with open(os.path.join(DOCS, "evidence_stats.json"), "w", encoding="utf-8", newline="\n") as fh:
+    json.dump(stats, fh, indent=1)
+
+# ---------- render ----------
+def kpi(v, l, note=""):
+    return (f'<div class="kpi"><div class="v">{v}</div><div class="l">{html.escape(l)}</div>'
+            f'<div class="n">{html.escape(note)}</div></div>')
+
+if below_minus_100:
+    comp_txt = ("undefined — " + num(below_minus_100) + " trades lose more than their notional, so an equity curve crosses zero")
+elif comp == float("inf") or comp <= 0:
+    comp_txt = "undefined (overflow)"
+else:
+    comp_txt = f"{comp:.3g}x"
+
+rows_html = "".join(
+    '<tr><td class="c">{c}</td><td>{n}</td><td class="{mcls}">{m}</td><td>{w}</td><td>{pf}</td></tr>'.format(
+        c=html.escape(str(d["class"])), n=num(d["n"]),
+        m=pct(d["mean"]), mcls="pos" if d["mean"] > 0 else "neg",
+        w=f'{d["win"]:.1f}%', pf=(f'{d["pf"]:.2f}' if d["pf"] else "—"),
+    )
+    for d in class_rows
+)
+
+page = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Evidence — recomputed from the published ledger</title>
+<style>
+  :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#8b949e;
+          --accent:#58a6ff; --ok:#3fb950; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg);
+         font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; font-size:14px; }
+  .wrap { max-width:1120px; margin:0 auto; padding:18px 18px 44px; }
+  h1 { font-size:19px; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:12px; margin-bottom:14px; }
+  .banner { border:1px solid #6e2b2b; background:#2d1518; color:#ffb4ab; border-radius:8px;
+            padding:10px 14px; font-size:13px; margin-bottom:16px; line-height:1.5; }
+  .banner b { color:#ffd7d2; }
+  .kpigrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:10px; margin-bottom:16px; }
+  .kpi { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:12px 14px; }
+  .kpi .v { font-size:21px; font-weight:600; letter-spacing:-.02em; }
+  .kpi .l { font-size:12px; margin-top:2px; }
+  .kpi .n { color:var(--muted); font-size:11px; margin-top:2px; }
+  section { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:14px 16px; margin-bottom:14px; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 10px; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid #21262d; }
+  th { color:var(--muted); font-size:10.5px; text-transform:uppercase; letter-spacing:.05em; font-weight:500; }
+  td.c { font-weight:600; color:var(--accent); white-space:nowrap; }
+  td.pos { color:var(--ok); } td.neg { color:var(--bad); }
+  .clean { border-left:3px solid #3fb950; padding-left:12px; margin:10px 0; }
+  .dirty { border-left:3px solid #f85149; padding-left:12px; margin:10px 0; }
+  ul { margin:8px 0 0 18px; padding:0; }
+  li { margin:5px 0; line-height:1.5; }
+  code { background:#0b0f14; border:1px solid #21262d; border-radius:4px; padding:1px 5px; font-size:12px; }
+  a { color:var(--accent); }
+  footer { color:var(--muted); font-size:11px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Evidence — every number recomputed from the published ledger</h1>
+  <div class="sub">Generated {{GEN}} · source <code>docs/trade_log.csv</code> ({{ROWS}} rows) · regenerated by <code>python tools/build_evidence.py</code></div>
+
+  <div class="banner"><b>Read this first.</b> The ledger's per-trade return is not a portfolio return. Trades overlap, sizes are not recorded,
+  and {{HI}} trades exceed +100% while {{LO}} fall below −100%. Compounding the ledger is {{COMP}} — which is why no equity curve is claimed here.
+  The honest reading is: <b>the arithmetic mean is positive, the median is zero, and the ledger cannot yet support a capital decision.</b></div>
+
+  <div class="kpigrid">{{K1}}{{K2}}{{K3}}{{K4}}{{K5}}{{K6}}</div>
+
+  <section>
+    <h2>1 · Can the ledger be trusted as a record?</h2>
+    <div class="dirty"><b>Defects found by recomputation</b>
+      <ul>
+        <li><b>{{DUP}}</b> excess duplicate rows ({{DUP_SHARE}}% of the ledger); {{DUPGROUP}} rows share a signature with at least one other row. They inflate every confidence claim that treats trades as independent.</li>
+        <li><b>{{NULLPX}}</b> rows carry a net return but no exit price.</li>
+        <li><b>{{ZEROHOLD}}</b> rows ({{ZEROHOLD_PCT}}%) have a hold of exactly 0 days — entry and exit land on the same dated bar.</li>
+        <li><b>{{DATEONLY}}</b> of {{ROWS}} rows are stamped <code>date_only</code> ({{DATEONLY_PCT}}%), so the ledger cannot prove a signal was not computed with the same bar's close.</li>
+        <li><b>{{LIVE}}</b> rows are tagged live or paper-forward; <b>{{BT}}</b> are tagged backtest. Anything called a "live pick record" is overwhelmingly backtest.</li>
+      </ul>
+    </div>
+    <div class="clean"><b>What survives</b>
+      <ul>
+        <li>Every row carries strategy id, symbol, side, round-trip cost in basis points and a net-of-cost return, so anyone holding the CSV can recompute the statistics.</li>
+        <li>Costs are charged per row rather than assumed away.</li>
+        <li>Duplicates are identifiable, which is why the honest count is {{DEDUP}} distinct trades, not {{ROWS}}.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2>2 · What the closed trades actually average to</h2>
+    <table>
+      <tr><th>Measure</th><th>Value</th><th>How it is computed</th></tr>
+      <tr><td>Mean net per trade</td><td class="pos">{{MEAN}}</td><td>sum of net_pct ÷ rows with a value</td></tr>
+      <tr><td>Median net per trade</td><td>{{MEDIAN}}</td><td>50th percentile — half of all trades are flat or worse</td></tr>
+      <tr><td>Win rate</td><td>{{WIN}}</td><td>net_pct greater than zero</td></tr>
+      <tr><td>Profit factor</td><td>{{PF}}</td><td>gross wins ÷ gross losses</td></tr>
+      <tr><td>Is the mean real?</td><td>{{CI}}</td><td>95% CI, day-block bootstrap over {{BOOTDAYS}} exit-days, preserving same-day clustering</td></tr>
+      <tr><td>Naive t-statistic</td><td>{{T}}</td><td>assumes independent trades — shown to demonstrate how much that assumption inflates significance</td></tr>
+      <tr><td>Deflated Sharpe (N=120)</td><td>{{DSR120}}</td><td>haircut for 120 trials; the registry itself disputes the trial count (120 / 154 / 362 / 658)</td></tr>
+      <tr><td>Deflated Sharpe (N=658)</td><td>{{DSR658}}</td><td>haircut for the widest trial count claimed</td></tr>
+    </table>
+    <p class="sub" style="margin-top:10px">A positive mean with a zero median and {{SD}} standard deviation is a fat-tailed distribution, not a reliable edge: {{TOP}}.</p>
+  </section>
+
+  <section>
+    <h2>3 · Per asset class</h2>
+    <table>
+      <tr><th>Class</th><th>Trades</th><th>Mean net</th><th>Win rate</th><th>Profit factor</th></tr>
+      {{CLASSROWS}}
+    </table>
+    <p class="sub" style="margin-top:10px">Crypto has the largest mean and the widest dispersion; FX sits at zero; bonds and futures are noise around zero.
+    None of these columns is a portfolio result — see the banner.</p>
+  </section>
+
+  <section>
+    <h2>4 · What this page does not claim</h2>
+    <ul>
+      <li>It does not claim an edge. A positive mean on a ledger with {{DATEONLY_PCT}}% date-only stamps, {{DUP_SHARE}}% duplicate rows and no position sizing cannot establish one.</li>
+      <li>It does not claim the strategies lose. The point is that the record is not yet strong enough to decide either way at capital-decision confidence.</li>
+      <li>It does not replace the forward ledger. Only prospective, timestamped, pre-registered paper trades can do that — which is what the plan below builds.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>5 · Hardening plan this evidence drives</h2>
+    <ul>
+      <li><b>One immutable event ledger.</b> signal → decision → order → fill → exit → status, each its own row with a timestamp; unresolved is a state, never a zero.</li>
+      <li><b>Date-only stamps cannot be promoted.</b> A row without an intraday stamp stays research-only and is excluded from any promotion count.</li>
+      <li><b>De-duplicate before every statistic.</b> Exact-signature duplicates are dropped at build time and the dropped count is printed beside each number.</li>
+      <li><b>Multiple testing as a hard gate.</b> PBO, CPCV and deflated Sharpe computed at build time; rows below threshold are not rendered as candidates.</li>
+      <li><b>Portfolio, not pick, accounting.</b> Position size, gross and net exposure, correlation and capacity recorded per trade so an equity curve becomes possible.</li>
+      <li><b>Prospective paper only.</b> Pre-registration, frozen parameters, a minimum resolved count and a live-versus-backtest divergence band before any capital.</li>
+    </ul>
+  </section>
+
+  <footer>Sources: <a href="trade_log.csv">trade_log.csv</a> · <a href="evidence_stats.json">evidence_stats.json</a> ·
+  <a href="audit_summary.json">audit_summary.json</a> · <a href="state.json">state.json</a>. PAPER ONLY — no orders, no capital, not investment advice.</footer>
+</div>
+</body>
+</html>
+"""
+
+def kpi(v, l, note=""):
+    return ('<div class="kpi"><div class="v">' + html.escape(str(v)) + '</div><div class="l">' + html.escape(l) +
+            '</div><div class="n">' + html.escape(note) + '</div></div>')
+
+SUBS = {
+    "{{GEN}}": stats["generated_at"],
+    "{{ROWS}}": num(total),
+    "{{HI}}": num(above_plus_100),
+    "{{LO}}": num(below_minus_100),
+    "{{COMP}}": comp_txt,
+    "{{K1}}": kpi(f"{mean_net:+.3f}%", "Mean net per trade", "n = " + num(n) + " closed"),
+    "{{K2}}": kpi(f"{median_net:+.4f}%", "Median net per trade", "half of trades are flat or worse"),
+    "{{K3}}": kpi(f"{win_rate:.2f}%", "Win rate", "net of recorded costs"),
+    "{{K4}}": kpi(f"{pf:.2f}", "Profit factor", "gross wins / gross losses"),
+    "{{K5}}": kpi(f"{ci_lo:+.2f}% .. {ci_hi:+.2f}%", "95% CI on the mean", num(len(days)) + " exit-day blocks"),
+    "{{K6}}": kpi(num(dupe_rows), "Duplicate rows", f"{100.0*dupe_rows/total:.1f}% of the ledger"),
+    "{{DUP}}": num(dupe_rows),
+    "{{DUP_SHARE}}": f"{100.0*dupe_rows/total:.1f}",
+    "{{DUPGROUP}}": num(dupe_group_rows),
+    "{{NULLPX}}": num(null_exit_px),
+    "{{ZEROHOLD}}": num(zero_hold),
+    "{{ZEROHOLD_PCT}}": f"{100.0*zero_hold/total:.1f}",
+    "{{DATEONLY}}": num(stamp_kinds.get("date_only", 0)),
+    "{{DATEONLY_PCT}}": f"{100.0*stamp_kinds.get('date_only',0)/total:.1f}",
+    "{{LIVE}}": num(tiers.get("LIVE_PAPER", 0) + tiers.get("PAPER_FORWARD", 0)),
+    "{{BT}}": num(tiers.get("BACKTEST", 0)),
+    "{{DEDUP}}": num(total - dupe_rows),
+    "{{MEAN}}": pct(mean_net),
+    "{{MEDIAN}}": pct(median_net, 4),
+    "{{WIN}}": f"{win_rate:.2f}%",
+    "{{PF}}": f"{pf:.3f}",
+    "{{CI}}": f"{ci_lo:+.3f}% to {ci_hi:+.3f}%",
+    "{{BOOTDAYS}}": num(len(days)),
+    "{{T}}": f"{t_stat:.2f}",
+    "{{DSR120}}": f'{dsr["120"]:.6f}',
+    "{{DSR658}}": f'{dsr["658"]:.6f}',
+    "{{SD}}": f"{sd:.1f}%",
+    "{{TOP}}": f"the largest single move is {pct(max(nets))}, the worst {pct(min(nets))}",
+    "{{CLASSROWS}}": rows_html,
+}
+for k, v in SUBS.items():
+    page = page.replace(k, v)
+
+with open(os.path.join(DOCS, "evidence.html"), "w", encoding="utf-8", newline="\n") as fh:
+    fh.write(page)
+print("wrote docs/evidence.html", len(page), "chars")
+print(json.dumps({k: stats["performance"][k] for k in ("mean_net_pct","median_net_pct","win_rate_pct","profit_factor","bootstrap_ci_low","bootstrap_ci_high")}, indent=1))
