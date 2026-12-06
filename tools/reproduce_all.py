@@ -30,6 +30,10 @@ STEPS = [
     ("execution simulation",  ["tools/execution_sim.py"],                  ["docs/execution_sim.json"]),
     ("forward registry audit",["tools/prereg_forward_audit.py"],           ["docs/prereg_forward_audit.json"]),
     ("pre-registration",      ["tools/prereg_immutability.py", "--register"], ["docs/prereg_registry.json"]),
+    ("price coverage",        ["tools/build_price_coverage.py"],           ["docs/price_coverage.json"]),
+    ("status derivation",     ["tools/derive_status.py"],                  ["docs/status_derivation.json"]),
+    ("calendar audit",        ["tools/calendar_audit.py"],                 ["docs/calendar_audit.json"]),
+    ("re-registration spec",  ["tools/build_rereg_spec.py"],               ["docs/prereg_reregistration_spec.json"]),
     ("gate stamp",            ["tools/gate_render.py", "--stamp"],         ["docs/gate_stamp.json"]),
 ]
 
