@@ -293,7 +293,23 @@ def check_T11():
                       % (len(rows), counts, bool(html), "PAPER ONLY" in html))
 
 def check_T12():
-    return None, "manual: hub status must derive from registry (no derivation artifact yet)"
+    """Status must be derived, and the derivation must be internally consistent."""
+    p = os.path.join(DOCS, "status_derivation.json")
+    if not os.path.exists(p):
+        return False, "docs/status_derivation.json missing"
+    d = jload(p) or {}
+    rows = d.get("rows") or []
+    summ = d.get("summary") or {}
+    strat = (jload("docs/strategies.json") or {}).get("rows") or []
+    if not rows or len(rows) != len(strat):
+        return False, "rows=%d but strategies=%d" % (len(rows), len(strat))
+    live = {"CANDIDATE", "PROVEN", "FORWARD"}
+    adv = sum(1 for r in rows if str(r.get("label_current")).upper() in live)
+    surv = sum(1 for r in rows if str(r.get("label_current")).upper() in live
+               and str(r.get("label_derived")).upper() in live)
+    ok = adv == summ.get("advertised_live") and surv == summ.get("surviving_derivation")
+    return bool(ok), "derived=%d advertised=%d surviving=%d demoted=%d" % (
+        len(rows), adv, surv, adv - surv)
 
 def check_T13():
     d = os.path.join(DOCS, "universe_snapshots")
