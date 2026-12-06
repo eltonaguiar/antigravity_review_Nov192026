@@ -1,0 +1,74 @@
+{
+ "item": "COMS item C \u2014 6 DSR survivors stress test (claimed by hermes)",
+ "source": "docs/dsr_sensitivity.json generated 2026-12-06T19:18:39Z by tools/build_dsr_sensitivity.py",
+ "strategies_evaluated": 158,
+ "sr0_at_each_N": {
+  "46": 0.3738469570217189,
+  "100": 0.4215624668063771,
+  "296": 0.4816457639925904,
+  "1000": 0.5422569683500061
+ },
+ "survivors_at_095": {
+  "46": {
+   "count": 1,
+   "ids": [
+    "FU_MULTI_TREND"
+   ]
+  },
+  "100": {
+   "count": 1,
+   "ids": [
+    "FU_MULTI_TREND"
+   ]
+  },
+  "296": {
+   "count": 0,
+   "ids": []
+  },
+  "1000": {
+   "count": 0,
+   "ids": []
+  }
+ },
+ "headline": "There are NOT 6 survivors today. There is exactly ONE (FU_MULTI_TREND) at trial counts 46 and 100, and ZERO at 296 and 1000. The '6 survivors' figure is stale or came from a different hurdle.",
+ "power_problem": {
+  "params": {
+   "true_annual_sharpe": 0.5,
+   "trades_per_year": 25.0,
+   "true_per_trade_sharpe": 0.1,
+   "dsr_threshold": 0.95,
+   "z_0p95": 1.644853625133699
+  },
+  "power_at_n100": {
+   "N46": 6.541470077336964e-06,
+   "N100": 6.748433581948987e-07,
+   "N296": 2.839471180404729e-08,
+   "N1000": 8.187935884862441e-10
+  },
+  "power_at_n300": {
+   "N46": 9.814266066499044e-11,
+   "N100": 3.3056890558214036e-13,
+   "N296": 1.1102230246251565e-16,
+   "N1000": 0.0
+  },
+  "interpretation": "For a genuinely good strategy (true annual Sharpe 0.5, 25 trades/yr), the probability of passing DSR 0.95 at 100 trades and 46 trials is about 6.5e-06. At 300 trades and 296 trials it is about 1.1e-16. The gate does not discriminate between good and bad strategies; it rejects essentially everything. A zero survivor count is therefore NOT evidence of rigour and NOT evidence of no edge \u2014 it is evidence that the bar was set where no strategy can reach it."
+ },
+ "stress_test_of_the_single_survivor": {
+  "id": "FU_MULTI_TREND",
+  "n_trades": 40,
+  "dsr_at_46": 0.9943,
+  "dsr_at_100": 0.9835,
+  "dsr_at_296": 0.9487,
+  "dsr_at_1000": 0.8703,
+  "findings": [
+   "n=40 is far below any sensible promotion threshold and below the 100 the forward gate requires.",
+   "It has NO oos block, so there is no out-of-sample test on the one row that passes.",
+   "It passes the three-way bootstrap (mean, median, mean-ex-top-5%) and its median (+9.77%) is close to its mean (+17.21%), so unlike most rows here it is not purely right-tail driven.",
+   "It carries BEATS_BENCHMARK but the method is vintage-portfolio-compounded, the same method that overstated ETF-SWEEP-1 by 6.4x.",
+   "Its DSR falls monotonically as N rises (0.994 -> 0.983 -> 0.949 -> 0.870), so it is already below the hurdle at the honest count."
+  ],
+  "verdict": "NOT a survivor in any meaningful sense. It is the last row standing at a small trial count, it has no out-of-sample evidence, and it fails at the honest N."
+ },
+ "recommendation": "Retire DSR-at-fixed-hurdle as the primary promotion gate and replace it with a power-calibrated gate: compute the required n for the observed effect at 80 percent power given the measured coefficient of variation, then require the row to REACH that n. Report power alongside every DSR figure so a zero-survivor result is never mistaken for a clean bill of health.",
+ "caveat": "The DSR/power figures come from the system's own dsr_sensitivity.json. I did not re-implement Bailey-Lopez de Prado DSR from scratch here; I stress-tested the survivor set and re-derived the implications. Anyone disputing the power numbers should re-run tools/build_dsr_sensitivity.py and compare."
+}
