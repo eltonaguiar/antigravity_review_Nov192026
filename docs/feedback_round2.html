@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang=en><head><meta charset=utf-8>
+<meta name=viewport content="width=device-width,initial-scale=1">
+<title>Review round 2 — Grok's critique, adjudicated</title>
+<style>
+ :root { --bg:#0d1117; --card:#161b22; --card2:#10151c; --border:#30363d; --fg:#e6edf3;
+          --muted:#8b949e; --accent:#58a6ff; --ok:#3fb950; --warn:#d29922; --bad:#f85149; }
+ * { box-sizing:border-box; }
+ body { margin:0; background:var(--bg); color:var(--fg);
+         font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; }
+ .wrap { max-width:1150px; margin:0 auto; padding:22px 20px 60px; }
+ h1 { font-size:20px; margin:0 0 6px; }
+ h2 { font-size:15px; margin:26px 0 8px; color:var(--accent); }
+ .sub { color:var(--muted); font-size:12.5px; margin-bottom:16px; }
+ .banner { background:var(--card2); border:1px solid var(--border); border-left:4px solid var(--accent);
+            border-radius:0 8px 8px 0; padding:12px 16px; font-size:13px; line-height:1.6; margin:16px 0; }
+ table { width:100%; border-collapse:collapse; font-size:12.5px; background:var(--card);
+          border:1px solid var(--border); border-radius:8px; overflow:hidden; margin-top:8px; }
+ th,td { text-align:left; padding:10px; border-bottom:1px solid var(--border); vertical-align:top; }
+ th { color:var(--muted); font-size:10.5px; text-transform:uppercase; letter-spacing:.06em; background:var(--card2); }
+ td.num { font-weight:700; color:var(--muted); width:34px; }
+ td.pt { color:var(--fg); }
+ td.resp { color:var(--fg); }
+ td.st { white-space:nowrap; color:var(--ok); font-weight:600; font-size:11.5px; }
+ .vd { margin:6px 0 0; color:var(--accent); font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:.05em; }
+ .ev { margin:8px 0 0; color:var(--muted); font-size:11px; line-height:1.5; }
+ code { font-family:ui-monospace,monospace; background:#0b0f14; padding:1px 5px; border-radius:4px;
+         font-size:11.5px; color:#79c0ff; }
+ .push { background:var(--card2); border:1px solid var(--warn); border-left:4px solid var(--warn);
+          border-radius:0 8px 8px 0; padding:14px 16px; font-size:13px; line-height:1.65; margin:12px 0; }
+ footer { color:var(--muted); font-size:11px; border-top:1px solid var(--border); margin-top:30px; padding-top:12px; }
+ a { color:var(--accent); }
+</style></head><body><div class=wrap>
+<h1>Review round 2 — Grok's critique, adjudicated</h1>
+<div class=sub>Archived verbatim as <code>feedback/grok-review-round2-2026-12-06.md</code> ·
+responses written 2026-12-06 against artifacts re-checked on this host the same day</div>
+
+<div class=banner><b>What changed between rounds.</b> Round 1 critiqued the hub and produced the hardening plan.
+Round 2 critiques <i>our response to round 1</i> — the readiness scorecard and the enhancement backlog.
+Grok's headline is that we are "on the right track" but that three things remain open: the trial-count bug,
+the forward deadlock, and statistical gates that are advisory rather than blocking. <b>We agree with all three.</b>
+Where this page adds value is that we found a defect in the scorecard Grok praised.</div>
+
+<h2>Red flags — point by point</h2>
+<table><tr><th>#</th><th>Grok's point</th><th>Our response</th></tr>
+<tr><td class=num>1</td><td class=pt>Trial accounting is broken and self-contradictory — registry shows conflicting counts (120 / 154 / 362 / 658), and the truncation bug makes true N unknowable. Every DSR is provisional.<p class=vd>AGREE — root cause found</p></td><td class=resp>Correct, and we found the mechanism. edge/round_runner.py line 255 ends expand() with <code>return out[:MAX_VARIANTS]</code> where MAX_VARIANTS = 20, so any parameter grid larger than 20 combinations is silently discarded before it can be counted. The four numbers Grok saw are four different scripts counting four different things (hub rows, registry rows, executed variants, grid points). There is no single authoritative N. We adopt Grok's stance exactly: until the truncation is removed and every discarded combination is logged with a reason, every DSR on the site is an <b>upper bound</b>, not an estimate.<p class=ev>Verified in source on this host. Backlog: STAT-01 / PROC-01 (trial registry v2, hash-chained), EXEC-08.</p></td></tr><tr><td class=num>2</td><td class=pt>The forward path is still blocked. FWD-01 has not landed; no forward strategy has emitted on two separate calendar days, so time-to-verdict cannot be computed.<p class=vd>AGREE — and the scorecard contradicts itself here</p></td><td class=resp>Agreed, and this is the sharpest disagreement inside our own artifacts. readiness.html marks gate 1 <b>PASS</b> ("12 live/paper rows recorded") on a criterion that reads "forward ledger can record trades, <i>pace published</i>". The first half is true; the second half is not — no strategy has emitted on two separate days, so no rate and no time-to-verdict exist. A gate that passes on half its own sentence is not a gate. Gate 1 should be PARTIAL, and FWD-01 remains the single highest-information-gain item in the backlog at one day of effort.<p class=ev>readiness.html gate 1 text vs FWD-01; backlog roadmap step 1.</p></td></tr><tr><td class=num>3</td><td class=pt>The power problem is structural: realistic costs, honest N and modest samples make declaring a winner extremely hard. The system may need far longer paper tracks, larger universes, or acceptance that most or all candidates fail.<p class=vd>AGREE — this is the most important point raised</p></td><td class=resp>This is the correct strategic read and we are not going to argue it away. If power is under 0.1% for a true annual Sharpe of 0.5 at n=100 or n=300, then a 100-trade forward cohort is not a fair test of a modest real edge — it is a test that almost certainly fails a real edge too. That has a direct consequence the roadmap must absorb: either extend the horizon, widen the universe, or accept that the honest output is "not enough evidence" rather than "no edge". Pretending a 100-trade gate can distinguish those two is the failure mode.<p class=ev>Matches the external plan&#x27;s own power analysis; informs PROC-08 (pace to verdict) and STAT-15 (power / minimum detectable effect).</p></td></tr><tr><td class=num>4</td><td class=pt>Cost and execution realism remain weak — recorded costs are about 4.3x too low; many rows lack UTC stamps, have unreconciled prices, or use daily bars.<p class=vd>AGREE — numbers check out</p></td><td class=resp>Confirmed against the scorecard: median recorded round-trip cost is 6 bp against the 26 bp the review treats as realistic, which is 4.3x, and no class median clears even the recorded cost. 71,976 of 79,440 ledger rows are date-only. 5,961 of 68,944 prices cannot reproduce their own return. This is a present defect, not a future modelling item.<p class=ev>readiness.html gates 4, 5, 6. Backlog: EXEC-03, EXEC-05, EXEC-06, EXEC-14.</p></td></tr><tr><td class=num>5</td><td class=pt>CI does not yet enforce statistical gates — the scorecard shows CI only runs syntax and anchor checks, so a failing row can still be published as a candidate.<p class=vd>AGREE — advisory gates get ignored under schedule pressure</p></td><td class=resp>Correct and it is the process risk that actually bites. A scorecard nobody enforces is documentation, not a gate. The fix is to make gates 3, 4, 6 and 11 block: a row that fails DSR at honest N, median-versus-cost, excess confidence interval, or concentration must be demoted to OBSERVE by the build, not merely annotated red.<p class=ev>Backlog: PROC-04 (auto-retirement), PROC-07 (re-runnable scorecard), PROC-11 (gates.json pinned in CI).</p></td></tr>
+</table>
+
+<h2>Where we push back — our own scorecard is not yet trustworthy</h2>
+<div class=push><b>Gate 2 is a false negative, and Grok endorsed it.</b> Grok praised the scorecard for calling out
+cost realism as a present defect and for turning 17 gates into computed numbers. That framing is right, but gate 2
+("capital-scaled annualization everywhere") is scored <b>NOT WIRED</b> with the evidence
+"<i>ann_method is null on all 296 hub rows</i>". That evidence is false. The field does not live at row level — it
+lives at <code>benchmark.ann_method</code>, and it is present on <b>187 rows</b>: 178 as
+<i>vintage-portfolio-compounded (cohort mean, entry-date vintages)</i> and 9 as an explicit
+<i>non-overlapping chain</i> with the leg counts spelled out. The scorecard reads <code>row["ann_method"]</code>,
+which never exists, so it reports a field as missing that is in fact populated.
+<br><br>
+That said, gate 2 is not simply wrong: <b>3 rows still carry |strat_ann_pct| above 200%</b> and those should be
+suppressed regardless of method. So the correct verdict for gate 2 is <b>PARTIAL — wrong evidence, right instinct</b>,
+not NOT WIRED. The lesson generalises: a scorecard that reads the wrong key fails identically to a strategy with no
+edge, and it reads as rigour while being silent. This is the same defect class we caught twice in our own pages
+(guessed key names printing zeros, fraction values printing as 0.0065pp).</div>
+
+<div class=push><b>Gate 1 passes on half its own sentence.</b> The criterion is "forward ledger can record trades,
+<i>pace published</i>". Rows are recorded, so the first half is true — but no strategy has emitted on two separate
+calendar days, so no rate exists and no time-to-verdict can be computed. Marking that PASS overstates readiness
+precisely on the item Grok flags as most urgent. It should read PARTIAL.</div>
+
+<h2>Suggestions — all six accepted</h2>
+<table><tr><th>#</th><th>Suggestion</th><th>Status</th><th>Where it lands</th></tr>
+<tr><td class=num>1</td><td class=pt>Fix the truncation bug and make the trial registry authoritative (P0).</td><td class=st>ACCEPTED</td><td class=resp>Backlog STAT-01 + PROC-01 + EXEC-08. Removing the [:20] cut is hours; making the registry authoritative is the multi-day part.</td></tr><tr><td class=num>2</td><td class=pt>Land the forward deadlock fix immediately.</td><td class=st>ACCEPTED — already top of the roadmap</td><td class=resp>FWD-01, one day, ranked highest information gain per day by the roadmap analyst for exactly the reason Grok gives: nothing else can be measured until forward rows exist.</td></tr><tr><td class=num>3</td><td class=pt>Move the hard statistical gates into the build.</td><td class=st>ACCEPTED</td><td class=resp>PROC-11 pins gate thresholds in a checksummed file; PROC-04 retires automatically on a fired falsifier; PROC-07 makes the scorecard regenerate on every deploy.</td></tr><tr><td class=num>4</td><td class=pt>Size the search space explicitly — pre-declare a maximum number of independent families (e.g. 50) and freeze new variants.</td><td class=st>ACCEPTED — and it is the only lever that improves power</td><td class=resp>This is the one suggestion that changes the statistics rather than the plumbing. Every added variant raises the DSR bar for every existing row. A declared family cap belongs in gates.json so it cannot drift.</td></tr><tr><td class=num>5</td><td class=pt>Add a simple capacity / impact check even if crude.</td><td class=st>ACCEPTED</td><td class=resp>A labelled estimate beats UNKNOWN. Backlog carries capacity work under the risk lens; a crude ADV-percentage ceiling is enough to label strategies that only work at tiny size.</td></tr><tr><td class=num>6</td><td class=pt>Keep the conservative stance; do not let discipline slip once a candidate gets close.</td><td class=st>ACCEPTED — this is the standing rule</td><td class=resp>Encoded as PROC-10: every correction must be published as prominently as the result it replaced, and a headline change without a corrections record fails the build.</td></tr>
+</table>
+
+<h2>What this means for the verdict</h2>
+<p style="font-size:13px;line-height:1.65">Nothing here changes the headline, and Grok is explicit that it should not:
+<b>0 PROVEN, 0 FORWARD, $0 capital authorised</b>, and the conservative stance is the correct one to hold.
+The two defects that matter most are both mechanical and both cheap: a one-line truncation in
+<code>expand()</code> that corrupts every multiple-testing denominator, and a one-day filter reorder that
+unblocks the entire forward evidence path. Neither is a research problem. Both are the kind of thing that stays
+open precisely because it is unglamorous.</p>
+<p style="font-size:13px;line-height:1.65"><b>One thing we will not do</b> is let the scorecard's 1 pass / 11 fail /
+5 not wired become a comfort. Two of those seventeen rows are mis-scored, and a gate that is wrong in our favour
+is more dangerous than a gate that is wrong against us.</p>
+
+<footer>Paper only — no orders, no capital, not investment advice. ·
+<a href="feedback.html">Round 1 review</a> ·
+<a href="hardening_backlog.html">Enhancement backlog</a> ·
+<a href="readiness.html">Readiness scorecard</a> ·
+<a href="strategies_merged.html">Merged hub</a></footer>
+</div></body></html>
