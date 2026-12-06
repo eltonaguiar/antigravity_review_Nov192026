@@ -476,7 +476,8 @@ page = """<!DOCTYPE html>
       <tr><th>Test</th><th>Family</th><th>Class</th><th>Gate n</th><th>Realized n</th><th>Days open</th><th>% of gate</th><th>Verdict this cycle</th></tr>
       {{TESTROWS}}
     </table>
-    <p class="sub" style="margin-top:10px">A test with zero closed trades has no pace and no verdict; the table makes that visible per test instead of averaging it away.
+    <p class="sub" style="margin-top:10px"><b>{{VIABLE90}} of {{NTESTS}} tests can reach their declared gate inside a 90-day cycle</b> at the emission rate observed so far.
+    A test with zero closed trades has no pace and no verdict; the table makes that visible per test instead of averaging it away.
     These seven are the only pre-registered out-of-sample reads, and none has produced a single closed trade — including KYT-05, open for 170 days.
     They are separate from the 12 live/paper rows elsewhere in the ledger, which belong to hub rows (T-* and HERMES-*), not to these tests.</p>
   </section>
@@ -507,6 +508,8 @@ page = (page.replace("{{GEN}}", stats["generated_at"])
             .replace("{{LIVE}}", str(len(live)))
             .replace("{{ROWS}}", rows_html)
             .replace("{{PACE}}", pace_tbl)
+            .replace("{{VIABLE90}}", str(sum(1 for t in test_rows if t["viable"])))
+            .replace("{{NTESTS}}", str(len(test_rows)))
             .replace("{{TESTROWS}}", "".join(
                 '<tr><td class="id">{i}</td><td>{f}</td><td>{c}</td><td>{e}</td><td>{r}</td><td>{d}</td><td>{p:.0f}%</td>'
                 '<td class="{vc}">{v}</td></tr>'.format(
