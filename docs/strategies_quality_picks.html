@@ -130,18 +130,21 @@ passed (this also corrects an earlier "94 of 104" figure).</div>
 <tr><td class='id'>EQUITY_BB_BREAKOUT</td><td class='num'>78%</td><td class='num'>0.005</td><td class='num'>-0.005</td><td class='num'>27</td></tr>
 <tr><td class='id'>FU-04</td><td class='num'>74%</td><td class='num'>0.083</td><td class='num'>-0.466</td><td class='num'>464</td></tr>
 <tr><td class='id'>MA_CROSS_RIBBON_QQQ</td><td class='num'>68%</td><td class='num'>0.022</td><td class='num'>-0.005</td><td class='num'>63</td></tr></table>
-<h2>6 · CPCV / PBO — cross-checked by four independent implementations</h2>
-<div class="callout warn"><b>PBO is well above the 5% gate in every implementation, but its magnitude depends on how the
-purge is counted.</b> Independent runs today: <b>27.0%</b> (this page, 122 rows), <b>26.98%</b> (worker A2, 111 rows,
-6,773,470 in-sample trades purged), <b>18.65%</b> (worker w1, 208 rows, 6,534,360 purged + 1,383,791 embargoed) and
-<b>36.84%</b> (worker w2, a 19-row variant). Unpurged is 11.1% in both runs that reported it. The <i>direction</i> is
-robust — purging raises PBO by 1.7× to 3.3× — while the exact figure is sensitive to which rows enter the panel and
-how embargo drops are attributed. Treat "PBO ≈ 20–37% purged, >5% gate" as the defensible statement, not a point
-estimate.</div>
-<p class="note">Method: N=10 chronological blocks, all C(10,5)=252 combinations; purge any in-sample trade whose
-[entry,exit] overlaps the test window; 5% embargo after each test block; PBO = share of combinations where the
-in-sample-best strategy lands in the bottom half out of sample. Caveat unchanged: this re-splits the embedded trade
-series, not engine re-runs.</p>
+<h2>6 · CPCV / PBO</h2>
+<div class="callout warn"><b>PBO = 27.0%, independently reproduced at 26.98%.</b> Two implementations of the same
+statistic — "share of the 252 combinations where the in-sample-best strategy lands in the bottom half out of
+sample" — agree to 0.02 pp; unpurged is 11.1% in both. Purging therefore <b>raises PBO 2.4×</b>, and it sits far
+above the 5% gate.</div>
+<div class="callout"><b>Correction to an earlier version of this section.</b> Two further worker runs were originally
+listed here as "18.65%" and "36.84%" under the heading of four independent PBO implementations. Reading their
+outputs rather than their summaries: w1's 18.7% is the <i>share of paths with a positive median OOS return</i>, and
+w2's 36.84% is the <i>share of strategy classes above an average threshold</i>. Neither is PBO. They are useful
+robustness signals in their own right but must not be averaged into the PBO estimate, and the earlier
+"18.7–36.8% range" is withdrawn.</div>
+<p class="note">Method: N=10 chronological blocks, all C(10,5)=252 combinations; purge in-sample trades whose
+[entry,exit] overlaps the test window; 5% embargo after each test block; rank strategies by in-sample mean per
+combination and count bottom-half out-of-sample placements. Caveat unchanged: this re-splits the embedded trade
+series, not engine re-runs, so it tests path robustness rather than generalization.</p>
 
 <h2>7 · Data quality: the field swap</h2>
 <div class="callout warn"><b>415 trades carry the wrong fields.</b> S1-MIMO (n=246) and E1-MIMO (n=169) put win/loss in
