@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>External review — six-model panel</title><style>
+:root{--bg:#0d1117;--card:#161b22;--border:#30363d;--fg:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--ok:#3fb950;--warn:#d29922;--bad:#f85149}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;padding:18px}
+h1{font-size:17px;margin:0 0 4px}
+h2{font-size:14px;margin:22px 0 8px;color:var(--accent);text-transform:uppercase;letter-spacing:.06em}
+h3{font-size:13px;margin:14px 0 6px}
+.sub{color:var(--muted);font-size:12px;margin-bottom:14px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:14px 16px;margin:10px 0}
+table{border-collapse:collapse;width:100%;font-size:12.5px;margin:8px 0}
+th,td{border:1px solid var(--border);padding:6px 8px;text-align:left;vertical-align:top}
+th{background:#10151c;color:var(--muted);font-weight:600}
+.k{color:var(--ok)} .no{color:var(--bad)} .mid{color:var(--warn)}
+ul{margin:6px 0 6px 18px;padding:0} li{margin:4px 0;font-size:13px}
+code{background:#10151c;border:1px solid var(--border);border-radius:4px;padding:1px 4px;font-size:12px}
+.small{color:var(--muted);font-size:11.5px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px}
+.tag{display:inline-block;font-size:10.5px;border:1px solid var(--border);border-radius:999px;padding:1px 8px;color:var(--muted);margin-right:4px}
+</style></head>
+<body>
+<h1>External review — six-model panel</h1>
+<div class="sub">Subject: the edge strategy-swarm (191 gated family tests over 32 rounds, 2026-12-04 → 2026-12-06) · Panel run 2026-12-06 · Paper research only, no trading advice</div>
+
+<div class="card">
+  <h3 style="margin-top:0">What the swarm produced (the thing reviewed)</h3>
+  <ul>
+    <li><b>191 family tests</b> across 32 pre-registered rounds on daily bars, 47 symbols, 2005–2026 (IS 2005–2018, OOS 2019–2026, 21-day purge, lag-1 execution, per-class costs).</li>
+    <li>Verdicts: <span class="no"><b>173 KILL</b></span>, <span class="mid"><b>7 UNPROVEN</b></span> (cross-sectional momentum only), <b>11 not run</b> (missing ZN=F / GBPJPY=X data).</li>
+    <li>Gate: OOS mean&gt;0, Sharpe&gt;0.3, t≥2, beats buy-and-hold, permutation p&lt;0.05, deflated Sharpe DSR≥0.95. <b>No family has passed.</b></li>
+    <li>Median best Sharpe 0.13. Best DSR reached 0.738 — still short of 0.95.</li>
+  </ul>
+  <table>
+    <tr><th>#</th><th>Near-miss (best variant)</th><th>Sharpe</th><th>t</th><th>Excess bp/day</th><th>perm p</th><th>DSR</th><th>Verdict</th></tr>
+    <tr><td>1</td><td>EQ-SPY vol-regime n=20 q=0.6</td><td>0.84</td><td>2.35</td><td class="no">−3.34</td><td>0.635</td><td>0.738</td><td>KILL</td></tr>
+    <tr><td>2</td><td>CR-MA SOL fast20/slow50</td><td>1.02</td><td>3.17</td><td class="no">−7.20</td><td>0.114</td><td>0.670</td><td>KILL</td></tr>
+    <tr><td>3</td><td>EQ XS-MOM look126 top 50%</td><td>0.87</td><td>2.44</td><td class="k">+0.22</td><td>n/a</td><td>0.612</td><td>UNPROVEN</td></tr>
+    <tr><td>4</td><td>CMDT GC RSI 65/25 n=7</td><td>0.69</td><td>1.95</td><td class="no">−3.15</td><td>0.156</td><td>0.501</td><td>KILL</td></tr>
+  </table>
+  <div class="small">Separately: 126 closed paper-sim picks — ta_trend_follow +0.37%/pick (43% win), analyst_rec +1.60%/pick (n&lt;30), ta_momentum −1.35%/pick (18% win).</div>
+</div>
+
+<h2>Where the six models agreed</h2>
+<div class="card">
+  <ul>
+    <li><b>The gate is directionally sane</b> — it is doing its job (173 kills). Nobody argued it should be loosened wholesale.</li>
+    <li><b>“Beats buy-and-hold” on raw excess return is the wrong hurdle</b> for timing, vol-targeted, long/short and overlay strategies. All six raised it. A de-risked SPY can show Sharpe 0.84 while losing 3.3 bp/day to SPY — that is lower beta in a bull market, not alpha. Replace with a risk-matched benchmark: alpha/IR vs buy-and-hold, or Sharpe difference.</li>
+    <li><b>The thresholds are not independent.</b> Over ~7.5 years, t≥2 implies annualised Sharpe ≈ 0.73, so mean&gt;0, Sharpe&gt;0.3 and t≥2 count the same evidence three times.</li>
+    <li><b>DSR≥0.95 is the binding constraint</b> and its trial accounting is undefined: 191 families vs ~500 variants vs correlated families (effective N). It cannot simultaneously be too loose (grid searched per family) and too strict (families correlated) — pick one defensible N and state it.</li>
+    <li><b>Multiple-testing hygiene is incomplete:</b> 191 tests at p&lt;0.05 with 1,000 shuffles expects ~10 false passes; permutation block length and what is shuffled were never specified; returns are autocorrelated, so use HAC or block bootstrap.</li>
+    <li><b>Missing cost/cash realism:</b> risk-free return on flat periods (T-bills paid 4–5% in 2023–2025), financing/borrow for shorts, futures roll costs, minimum trade counts.</li>
+    <li><b>Internal inconsistency worth auditing:</b> near-miss #1 has t=2.35 with permutation p=0.635. Those cannot both describe a timing signal — it points at residual beta exposure or a bug.</li>
+  </ul>
+</div>
+
+<h2>Where they disagreed</h2>
+<div class="card grid">
+  <div>
+    <h3>How strict should DSR be?</h3>
+    <ul>
+      <li><b>Qwen3.6 Flash:</b> 0.95 is prohibitive at a median OOS Sharpe of 0.13; literature supports 0.60–0.75 with typical corrections.</li>
+      <li><b>Claude:</b> 0.95 is defensible <i>if</i> the trial count includes rounds and variants and correlated tests get an effective-N adjustment.</li>
+      <li><b>Arena A:</b> with N=191 the expected max Sharpe under the null is already ~0.9–1.0, so DSR 0.95 really demands OOS Sharpe ≈1.4–1.5.</li>
+    </ul>
+  </div>
+  <div>
+    <h3>Is the gate the problem at all?</h3>
+    <ul>
+      <li><b>Arena B:</b> “Your results look like noise… The gate isn't what's blocking you.” The search design is: one symbol at a time, no carry, no cash return, and the same OOS reused for 32 adaptive rounds.</li>
+      <li><b>Arena A / GLM:</b> the joint all-must-pass gate has near-zero power for a genuine Sharpe 0.5–0.8 strategy — calibration, not just design.</li>
+    </ul>
+  </div>
+</div>
+
+<h2>Recommended next moves (deduped consensus)</h2>
+<div class="card">
+  <ol>
+    <li><b>Change the benchmark, not the bar:</b> risk-matched comparison (alpha or IR vs buy-and-hold; equal-weight universe for cross-sectional books) and compute returns over the risk-free rate, crediting cash when flat.</li>
+    <li><b>Pick one multiple-testing number and publish it:</b> count every variant and every round, apply an effective-N adjustment for correlated families, then set DSR 0.75–0.95 accordingly — and freeze it before the next round.</li>
+    <li><b>Require cost robustness to pass, not to survive:</b> gate must hold at 1.5–2× costs; add minimum trades/years and sign-consistency across symbols and sub-periods.</li>
+    <li><b>Stop searching indicator variants.</b> Move to economically grounded, slower premia — carry, value, futures term-structure/roll yield — and to cross-sectional long/short books instead of one-symbol timing.</li>
+    <li><b>Retire the used OOS.</b> 2019–2026 has now informed 32 adaptive rounds; hold out something untouched (e.g. 2005–2014 or a different universe) before any strategy gets called a candidate.</li>
+  </ol>
+</div>
+
+<h2>Which near-miss deserves more work</h2>
+<div class="card">
+  <p style="margin:0 0 6px"><b>#3 EQ XS-MOM (look 126, top 50%)</b> — the only one with positive excess (+0.22 bp/day) and a long/short construction that removes benchmark drift. It is also the only UNPROVEN instead of KILL, because no permutation test ran. The decisive test: run it as a proper cross-sectional book (equal-weight, vol-scaled, sector-neutral where applicable) on a fresh holdout with the permutation test at matched turnover, and check the long and short legs separately — if the edge lives only in the short leg, it is a beta/crash-premium artifact, not momentum.</p>
+  <p class="small" style="margin:6px 0 0">#1 is a de-risked SPY; #2 fails once cost and benchmark are matched; #4 has too few degrees of freedom (n=7) to separate from noise.</p>
+</div>
+
+<h2>Provenance</h2>
+<div class="card small">
+  <span class="tag">chatplayground.ai</span> ChatGPT-6 Luna · Claude (latest) · Qwen3.6 Flash · GLM 5.3 Flash<br>
+  <span class="tag">arena.ai</span> two anonymous models (A/B), unvoted<br>
+  <span class="tag">openrouter.ai/chat</span> no opinion obtained — the model picker reported 0 models available for this account<br><br>
+  Prompt (1,903 chars) and all raw answers: <code>external_review_evidence.json</code>. Panel driven over CDP against the authenticated agent browser profile; answers harvested from the live DOM by prompt marker, one file per model.
+</div>
+</body></html>
