@@ -217,6 +217,25 @@ for b in ("0", "1", "2-5", "6-20", "21-60", "60+"):
     hold_rows.append((b, len(vals), 100.0 * len(vals) / hold_total,
                       sum(vals) / len(vals), vals[len(vals) // 2]))
 
+# ---- strategy-level cost hurdle (class medians can hide a bimodal split) ----
+_per_strat = defaultdict(list)
+for r in rows:
+    g = as_float(r.get("gross_pct"))
+    if g is None:
+        continue
+    _cls = row_class.get(r.get("row_id")) or "?"
+    _per_strat[r.get("row_id")].append(g - REAL_COST_BPS.get(_cls, DEFAULT_COST_BPS) / 100.0)
+strat_n = strat_above = 0
+for _rid, _vals in _per_strat.items():
+    if len(_vals) < 40:
+        continue
+    _vals = sorted(_vals)
+    _med = _vals[len(_vals) // 2]
+    _cls = row_class.get(_rid) or "?"
+    strat_n += 1
+    if _med > REAL_COST_BPS.get(_cls, DEFAULT_COST_BPS) / 100.0:
+        strat_above += 1
+
 class_rows = []
 
 for cls, vals in sorted(per_class.items(), key=lambda kv: -len(kv[1])):
@@ -399,6 +418,8 @@ page = """<!DOCTYPE html>
       {{COSTROWS}}
       <tr><td class="c">ALL</td><td>{{N}}</td><td class="{{ALLCLS}}">{{ALLMEAN}}</td><td>{{ALLMED}}</td><td>{{ALLPF}}</td><td>{{ALLWR}}</td><td>—</td><td>{{ALLSURV}}</td></tr>
     </table>
+    <p class="sub" style="margin-top:10px">At strategy level the picture is bimodal rather than uniformly bad: <b>{{STRATABOVE}}</b> of {{STRATN}} strategies with at least 40 trades keep a repriced median above their own hurdle.
+    The class medians below average a minority of survivors with a majority of cost-eaten rows, which is why the class table looks worse than the strategy distribution. Both are true; the class table is the conservative one.</p>
     <p class="sub" style="margin-top:10px">Under realistic costs <b>{{SURV}}</b> of {{NCLASS}} classes keep a median above their own cost hurdle.
     This is the number that matters for a promotion decision: a strategy whose median trade does not clear its cost cannot compound, however good the mean looks.</p>
   </section>
@@ -482,6 +503,7 @@ SUBS = {
         "annualisation undefined (252 divided by zero), so an annualised figure quoted for a same-day strategy has no defined basis. "
         "Read together: the headline mean is a long-hold effect with an undefined annualisation attached to the rest."
     ),
+    "{{STRATABOVE}}": str(strat_above), "{{STRATN}}": str(strat_n),
     "{{COSTMED}}": f"{median_cost_bps:.0f}",
     "{{COSTROWS}}": "".join(
         '<tr><td class="c">{c}</td><td>{n}</td><td class="{mc}">{m}</td><td>{md}</td><td>{pf}</td><td>{wr:.1f}%</td><td>{h:.2f}%</td><td class="{oc}">{ok}</td></tr>'.format(
