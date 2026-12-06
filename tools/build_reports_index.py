@@ -65,6 +65,43 @@ if os.path.isfile(_overrides_path):
     with open(_overrides_path, "r", encoding="utf-8") as _fh:
         SUMMARY_OVERRIDES = json.load(_fh)
 
+EXTERNAL_GROUPS = {
+    "External repos (sibling projects)": [
+        ("PASC — Portfolio &amp; Screen Control project guide",
+         "https://eltonaguiar.github.io/PORTFOLIO_AND_SCREENCONTROL/",
+         "PUBLISHED SITE",
+         "Four topic areas (portfolio and multi-asset, screen and agent control, trading-strategy evidence, web scraping) with claim-by-claim audits. Updated 2026-11-24."),
+        ("PASC progress log",
+         "https://github.com/eltonaguiar/PORTFOLIO_AND_SCREENCONTROL/blob/main/03-trading-strategies/PROGRESS.md",
+         "markdown · 104 KB",
+         "Running log of PASC strategy work through 2026-11-25; closes the B7 value/HML line after measuring VLUE at net 25.23 bp/month against a 36 bp/month cash hurdle."),
+        ("Value vs PEAD — outside evidence",
+         "https://github.com/eltonaguiar/PORTFOLIO_AND_SCREENCONTROL/blob/main/03-trading-strategies/VALUE_VS_PEAD_EVIDENCE.md",
+         "markdown · 17 KB",
+         "Harvested evidence for the value premium and post-earnings drift, with each reported effect band marked PARTIAL or UNVERIFIED where no primary source was identified."),
+        ("Roadmap — 200-item research queue",
+         "https://github.com/eltonaguiar/PORTFOLIO_AND_SCREENCONTROL/blob/main/03-trading-strategies/ROADMAP_200_deepseek-flash.md",
+         "markdown · 20 KB",
+         "The ordered research queue the PASC strategy programme works through, item by item."),
+        ("Real-time challenge — deepseek-flash",
+         "https://github.com/eltonaguiar/PORTFOLIO_AND_SCREENCONTROL/blob/main/03-trading-strategies/REALTIMECHALLENGE_deepseek-flash_2026-11-22_0356_EST.MD",
+         "markdown · 24 KB",
+         "Same-day challenge transcript testing a model's live financial calls, 2026-11-22."),
+        ("picks_schema.json",
+         "https://github.com/eltonaguiar/PORTFOLIO_AND_SCREENCONTROL/blob/main/03-trading-strategies/picks_schema.json",
+         "JSON · 5.2 KB",
+         "Schema every strategy pick must satisfy before it can enter the PASC ledger."),
+        ("portfolios.json",
+         "https://github.com/eltonaguiar/PORTFOLIO_AND_SCREENCONTROL/blob/main/04-investment-strategy/portfolios.json",
+         "JSON · 2.9 KB",
+         "Portfolio definitions used by the multi-asset tracking work."),
+        ("cost_basis_slippage_validation.json",
+         "https://github.com/eltonaguiar/PORTFOLIO_AND_SCREENCONTROL/blob/main/02-portfolio-multi-asset/cost_basis_slippage_validation.json",
+         "JSON · 723 B",
+         "Cost-basis and slippage validation output for the multi-asset cost model."),
+    ],
+}
+
 FENCE = re.compile(r"^```")
 LISTISH = re.compile(r"^(\s*[-*+]\s|\s*\d+\.\s|>|\||#)")
 
@@ -145,6 +182,27 @@ for group, paths in GROUPS.items():
                 mod=mod,
                 cur=" · curated summary" if rel in SUMMARY_OVERRIDES else "",
                 lead=html.escape(lead or "—"),
+            )
+        )
+    if rows:
+        counts.append((group, len(rows)))
+        sections.append(
+            '<section><h2>{g} <span class="n">{n}</span></h2><ul>{rows}</ul></section>'.format(
+                g=html.escape(group), n=len(rows), rows="".join(rows)
+            )
+        )
+
+for group, items in EXTERNAL_GROUPS.items():
+    rows = []
+    for title, url, kind, note in items:
+        rows.append(
+            '<li><a href="{url}" target="_blank" rel="noopener">{title}</a>'
+            '<div class="meta">{kind} · external</div>'
+            '<div class="lead">{note}</div></li>'.format(
+                url=html.escape(url, quote=True),
+                title=title,
+                kind=html.escape(kind),
+                note=html.escape(note),
             )
         )
     if rows:
