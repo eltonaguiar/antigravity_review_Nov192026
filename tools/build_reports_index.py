@@ -11,6 +11,7 @@ each file, and links to the GitHub blob view (markdown rendered there).
 from __future__ import annotations
 
 import html
+import json
 import os
 import re
 import time
@@ -57,6 +58,12 @@ GROUPS = {
         "26_PEER_REVIEWS/PEER_REVIEW_BUFFY_2026-11-19.md",
     ],
 }
+
+SUMMARY_OVERRIDES: dict[str, str] = {}
+_overrides_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "reports_summaries.json")
+if os.path.isfile(_overrides_path):
+    with open(_overrides_path, "r", encoding="utf-8") as _fh:
+        SUMMARY_OVERRIDES = json.load(_fh)
 
 FENCE = re.compile(r"^```")
 LISTISH = re.compile(r"^(\s*[-*+]\s|\s*\d+\.\s|>|\||#)")
@@ -124,18 +131,19 @@ for group, paths in GROUPS.items():
         with open(path, "r", encoding="utf-8", errors="replace") as fh:
             text = fh.read(40000)
         title = title_of(text, os.path.basename(rel))
-        lead = lead_sentence(text)
+        lead = SUMMARY_OVERRIDES.get(rel) or lead_sentence(text)
         size_kb = os.path.getsize(path) / 1024.0
         mod = time.strftime("%Y-%m-%d", time.localtime(os.path.getmtime(path)))
         rows.append(
             '<li><a href="{url}" target="_blank" rel="noopener">{title}</a>'
-            '<div class="meta">{rel} · {kb:.0f} KB · {mod}</div>'
+            '<div class="meta">{rel} · {kb:.0f} KB · {mod}{cur}</div>'
             '<div class="lead">{lead}</div></li>'.format(
                 url=html.escape(BLOB + rel, quote=True),
                 title=html.escape(title),
                 rel=html.escape(rel),
                 kb=size_kb,
                 mod=mod,
+                cur=" · curated summary" if rel in SUMMARY_OVERRIDES else "",
                 lead=html.escape(lead or "—"),
             )
         )
