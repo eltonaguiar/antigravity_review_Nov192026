@@ -79,3 +79,17 @@ Two findings matter:
 
 Rule: a stamp must be a session date. If the strategy signs on a holiday, the record must say so and
 the fill is the next bar, with the gap recorded - never a same-day fill.
+
+
+## Coverage caveat (added after the per-strategy recompute)
+
+The reconciliation figure covers **103 of 158 strategies**. `55` have no price CSV at all — their symbols are
+`n/a` labels, pair or composite names — so their recorded returns cannot be checked against any market
+series. `docs/price_coverage.json` lists them.
+
+That cuts both ways for a reviewer:
+
+- the 20.7% within-25 bps figure is a statement about the two thirds of the book that has prices,
+- for the other third the honest answer is "unverified", not "verified and passed".
+
+Any claim of the form "our ledger reconciles with market prices" must carry that denominator.

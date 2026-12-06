@@ -1,0 +1,29 @@
+name: gates-hy4
+
+# Two-layer fail-closed gate. Layer 1 regenerates the action status file;
+# layer 2 re-reads the rendered artifacts at render time, so an admin merge
+# that bypasses a required CI check still cannot publish a P0 FAIL or a
+# CANDIDATE/PROVEN row while the DSR/regime gate is failing.
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Verify action plan (regenerate docs/action_status.json)
+        run: python tools/verify_action_plan.py
+
+      - name: Render gate (fail closed)
+        run: python tools/gate_render__hy4.py --stamp
