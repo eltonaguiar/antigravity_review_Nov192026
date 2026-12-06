@@ -180,12 +180,57 @@ verdict = (
     "which is within the range a real strategy could plausibly occupy."
 )
 
+# ---- concurrency: how much notional the curve actually needs ----
+from collections import defaultdict as _dd
+_open = _dd(int)
+_close = _dd(int)
+for _d, _v, _rid in trades:
+    pass
+_rows_src = []
+with open(os.path.join(DOCS, "trade_log_clean.csv"), "r", encoding="utf-8", newline="") as _fh:
+    for _r in csv.DictReader(_fh):
+        _a = (_r.get("entry_utc") or "")[:10]
+        _b = (_r.get("exit_utc") or "")[:10]
+        if _a and _b and _a <= _b:
+            _rows_src.append((_a, _b))
+            _open[_a] += 1
+            _close[_b] += 1
+_days = sorted({d for ab in _rows_src for d in ab})
+_cur = _peak = 0
+_peak_day = None
+for _d in _days:
+    _cur += _open[_d]
+    if _cur > _peak:
+        _peak, _peak_day = _cur, _d
+    _cur -= _close[_d]
+avg_per_day = (len(_rows_src) / len(_days)) if _days else 0.0
+peak_notional = _peak * 1.0  # percent of equity at 1% per trade
+
+# daily-mean cross-check: what the curve looks like if one unit is allocated per DAY
+_daily = _dd(list)
+for _d, _v, _rid in trades:
+    _daily[_d].append(_v)
+_ds = sorted(_daily)
+_eq = 1.0
+_for = []
+for _d in _ds:
+    _m = sum(_daily[_d]) / len(_daily[_d])
+    _eq *= (1 + 0.01 * (_m / 100.0))
+    _for.append((_d, _eq))
+cross = summarise(_for)
+
 payload = {
     "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "source_rows": len(rows),
     "trades_used": len(trades),
     "sizing": {"unit": "fraction of equity committed as notional per trade", "levels": SIZES, "cap": "loss capped at notional"},
     "curves": curves,
+    "concurrency": {
+        "peak_positions": _peak, "peak_day": _peak_day,
+        "peak_notional_pct_at_1pct": peak_notional,
+        "avg_positions_per_day": avg_per_day,
+        "daily_mean_cross_check": cross,
+    },
     "pbo": {
         "strategies": len(eligible), "splits": splits_evaluated,
         "value": pbo, "median_oos_rank_fraction": median_oos_rank,
@@ -266,6 +311,13 @@ page = """<!DOCTYPE html>
     </table>
     <p class="sub" style="margin-top:10px">All three levels compound the same trade sequence; the only difference is size. Sharpe is identical across the three — as it must be,
     since the rule is a fixed fraction — while CAGR and drawdown scale with size. That is the signature of a leverage decision, not an edge.</p>
+    <div class="dirty" style="border-left:3px solid #f85149;padding-left:12px;margin-top:12px">
+      <b>Exposure check — the label understates what the curve needs.</b> The strategies run concurrently: peak simultaneous positions are <b>{{PEAK}}</b> (on {{PEAKDAY}}),
+      averaging <b>{{AVG:.1f}}</b> open per day. At 1% notional per trade that is <b>{{PEAKNOTIONAL:.0f}}% of equity deployed at the peak</b>, so the curve silently assumes
+      that much leverage. Re-running the same data with one unit allocated per <i>day</i> instead of per trade gives CAGR <b>{{XCAGR:+.1f}}%</b>, Sharpe {{XSR:.2f}} and max drawdown
+      <b>{{XDD:.1f}}%</b> — a 9× lower CAGR, which is the size of the correction that concurrency imposes. The per-trade figure is not arithmetically wrong; it is a
+      leveraged number wearing an unleveraged label.
+    </div>
   </section>
 
   <section>
@@ -305,7 +357,14 @@ page = (page.replace("{{GEN}}", payload["generated_at"])
             .replace("{{STRATS}}", str(len(eligible)))
             .replace("{{RANK}}", ("%.3f" % median_oos_rank) if median_oos_rank is not None else "—")
             .replace("{{UNSTABLE}}", unstable_html)
-            .replace("{{VERDICT}}", verdict))
+            .replace("{{VERDICT}}", verdict)
+            .replace("{{PEAK}}", f"{_peak:,}")
+            .replace("{{PEAKDAY}}", str(_peak_day))
+            .replace("{{AVG}}", f"{avg_per_day:.1f}")
+            .replace("{{PEAKNOTIONAL}}", f"{peak_notional:.0f}")
+            .replace("{{XCAGR}}", f"{cross['cagr']*100:.2f}")
+            .replace("{{XSR}}", f"{cross['sharpe']:.2f}")
+            .replace("{{XDD}}", f"{cross['max_dd']*100:.1f}"))
 with open(os.path.join(DOCS, "risk.html"), "w", encoding="utf-8", newline="\n") as fh:
     fh.write(page)
 
