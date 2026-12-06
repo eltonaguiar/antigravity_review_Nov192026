@@ -194,6 +194,13 @@ registered_active = len(active_ids & reg_ids)
 eliminated = [r for r in rows if r.get("status") in ("ELIMINATED", "RETIRED")]
 reg_coverage = 100.0 * registered_active / max(1, len(active_ids))
 
+clean_rows = 0
+try:
+    with open(os.path.join(DOCS, "repair.json"), "r", encoding="utf-8") as fh:
+        clean_rows = json.load(fh).get("clean_rows") or 0
+except (OSError, ValueError):
+    clean_rows = 0
+
 gate_wired = False
 gate_metrics = {}
 try:
@@ -251,8 +258,9 @@ cands = [
      "FAIL",
      f"{dup_excess:,} excess duplicate rows ({100.0*dup_excess/n_trades:.1f}% vs 1% target); "
      f"{audit.get('price_unreconciled','?'):,} of {audit.get('price_checked','?'):,} prices unreconciled "
-     f"({100.0*(audit.get('price_unreconciled') or 0)/max(1,audit.get('price_checked') or 1):.1f}% vs 1%).",
-     "Deduplicate before statistics and quarantine unreconciled prices."),
+     f"({100.0*(audit.get('price_unreconciled') or 0)/max(1,audit.get('price_checked') or 1):.1f}% vs 1%). "
+     f"A repaired export exists ({clean_rows:,} rows after dropping duplicates and quarantining price-less rows) but the published ledger is still the raw one.",
+     "Swap the published ledger for the repaired export, then re-derive every statistic from it."),
 
     ("5", "UTC timestamps on every forward/paper trade",
      "FAIL",
