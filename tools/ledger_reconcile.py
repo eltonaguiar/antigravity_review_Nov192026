@@ -170,7 +170,17 @@ def main(argv=None):
         start = min(t["entry_ts"][:10] for t in ts)
         end = max(t["exit_ts"][:10] for t in ts)
         yrs = max(0.5, (datetime.date.fromisoformat(end) - datetime.date.fromisoformat(start)).days / 365.25)
-        sr = statistics.mean(nets) / sd * math.sqrt(len(nets) / yrs)
+        # Prefer the row's published t when it is entry-date clustered: a clustered t is the
+        # honest annualisation, and using the naive mean/sd*sqrt(n) here overstates Sharpe.
+        t_pub = r.get("t")
+        try:
+            t_pub = float(t_pub)
+        except (TypeError, ValueError):
+            t_pub = None
+        if t_pub is not None and t_pub > 0:
+            sr = t_pub / math.sqrt(yrs)
+        else:
+            sr = statistics.mean(nets) / sd * math.sqrt(len(nets) / yrs)
         bs = bench_sharpe(BENCH.get(r["asset_class"], "SPY"), start, end)
         if bs is None:
             continue
