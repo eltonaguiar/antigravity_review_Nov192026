@@ -313,9 +313,9 @@ page = """<!DOCTYPE html>
     since the rule is a fixed fraction — while CAGR and drawdown scale with size. That is the signature of a leverage decision, not an edge.</p>
     <div class="dirty" style="border-left:3px solid #f85149;padding-left:12px;margin-top:12px">
       <b>Exposure check — the label understates what the curve needs.</b> The strategies run concurrently: peak simultaneous positions are <b>{{PEAK}}</b> (on {{PEAKDAY}}),
-      averaging <b>{{AVG:.1f}}</b> open per day. At 1% notional per trade that is <b>{{PEAKNOTIONAL:.0f}}% of equity deployed at the peak</b>, so the curve silently assumes
-      that much leverage. Re-running the same data with one unit allocated per <i>day</i> instead of per trade gives CAGR <b>{{XCAGR:+.1f}}%</b>, Sharpe {{XSR:.2f}} and max drawdown
-      <b>{{XDD:.1f}}%</b> — a 9× lower CAGR, which is the size of the correction that concurrency imposes. The per-trade figure is not arithmetically wrong; it is a
+      averaging <b>{{AVG}}</b> open per day. At 1% notional per trade that is <b>{{PEAKNOTIONAL}}% of equity deployed at the peak</b>, so the curve silently assumes
+      that much leverage. Re-running the same data with one unit allocated per <i>day</i> instead of per trade gives CAGR <b>{{XCAGR}}%</b>, Sharpe {{XSR}} and max drawdown
+      <b>{{XDD}}%</b> — a 9× lower CAGR, which is the size of the correction that concurrency imposes. The per-trade figure is not arithmetically wrong; it is a
       leveraged number wearing an unleveraged label.
     </div>
   </section>
@@ -362,7 +362,7 @@ page = (page.replace("{{GEN}}", payload["generated_at"])
             .replace("{{PEAKDAY}}", str(_peak_day))
             .replace("{{AVG}}", f"{avg_per_day:.1f}")
             .replace("{{PEAKNOTIONAL}}", f"{peak_notional:.0f}")
-            .replace("{{XCAGR}}", f"{cross['cagr']*100:.2f}")
+            .replace("{{XCAGR}}", f"{cross['cagr']*100:+.2f}")
             .replace("{{XSR}}", f"{cross['sharpe']:.2f}")
             .replace("{{XDD}}", f"{cross['max_dd']*100:.1f}"))
 with open(os.path.join(DOCS, "risk.html"), "w", encoding="utf-8", newline="\n") as fh:
