@@ -114,16 +114,43 @@ def check_T4():
                       % (w, matched, med, "documented" if conv else "missing"))
 
 def check_T5():
+    """Unicity + recomputed chain + reconciliation against results.jsonl."""
+    import hashlib
     p = os.path.join(DOCS, "trial_registry.jsonl")
     if not os.path.exists(p):
         return False, "docs/trial_registry.jsonl missing"
     rows = [json.loads(l) for l in open(p, encoding="utf-8") if l.strip()]
-    prev = ""
-    for r in rows:
+    if not rows:
+        return False, "registry is empty"
+    keys = [(r.get("round_id"), r.get("family"), r.get("variant")) for r in rows]
+    if len(keys) != len(set(keys)):
+        return False, "duplicate (round_id, family, variant) rows: %d of %d unique" % (
+            len(set(keys)), len(keys))
+    prev = "0" * 64
+    for n, r in enumerate(rows):
         if r.get("prev_hash") != prev:
-            return False, "hash chain broken at %s" % r.get("id")
-        prev = r.get("hash", "")
-    return len(rows) > 0, "rows=%d chain=ok" % len(rows)
+            return False, "prev_hash mismatch at row %d" % n
+        body = {k: v for k, v in r.items() if k not in ("hash", "prev_hash")}
+        body["prev_hash"] = prev
+        want = hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+        if r.get("hash") != want:
+            return False, "hash mismatch at row %d (%s)" % (n, r.get("family"))
+        prev = r["hash"]
+    summary = jload("docs/trial_registry_summary.json") or {}
+    if summary.get("rows") != len(rows) or not summary.get("chain_valid"):
+        return False, "summary disagrees: rows=%s chain_valid=%s" % (
+            summary.get("rows"), summary.get("chain_valid"))
+    src = os.path.join(r"C:/Users/zerou/diag/edge/rounds", "results.jsonl")
+    if os.path.exists(src):
+        res = [json.loads(l) for l in open(src, encoding="utf-8") if l.strip()]
+        want_trials = sum(int(r.get("trials_total") or 0) for r in res)
+        if summary.get("trials_reported") != want_trials:
+            return False, "trials_reported=%s but results.jsonl sums to %d" % (
+                summary.get("trials_reported"), want_trials)
+        if summary.get("family_rounds") != len({(r["round_id"], r["family"]) for r in res}):
+            return False, "family_rounds disagrees with results.jsonl"
+    return True, ("rows=%d chain=recomputed n_enumerated=%s trials_reported=%s"
+                  % (len(rows), summary.get("n_enumerated"), summary.get("trials_reported")))
 
 def check_T6():
     d = jload("docs/dsr_sensitivity.json")
@@ -167,7 +194,35 @@ def check_T7():
     return True, "%d rows carry n_nonoverlap; %d sampled recompute exactly" % (len(with_trades), len(sample))
 
 def check_T8():
-    return os.path.exists(os.path.join(DOCS, "regime_table.json")), "docs/regime_table.json present=%s" % os.path.exists(os.path.join(DOCS, "regime_table.json"))
+    """Presence is not evidence: the table must be internally consistent and CI-gated."""
+    p = os.path.join(DOCS, "regime_table.json")
+    if not os.path.exists(p):
+        return False, "docs/regime_table.json missing"
+    d = jload(p) or {}
+    rows = d.get("rows") or []
+    gate = str((d.get("regime_definitions") or {}).get("gate") or "")
+    if not rows:
+        return False, "no rows"
+    allowed = {"trend_up_vol_lo", "trend_up_vol_hi", "trend_dn_vol_lo", "trend_dn_vol_hi"}
+    problems = []
+    for r in rows:
+        cells = r.get("states") or {}
+        if sum(c.get("n", 0) for c in cells.values()) != r.get("n_total"):
+            problems.append((r.get("strategy_id"), "state counts do not sum to n_total"))
+        for s, c in cells.items():
+            if s not in allowed:
+                problems.append((r.get("strategy_id"), "unknown state %s" % s))
+            lo, hi, m = c.get("ci_lo"), c.get("ci_hi"), c.get("mean")
+            if lo is not None and hi is not None and not (lo <= m <= hi):
+                problems.append((r.get("strategy_id"), "ci does not bracket mean"))
+    passing = sum(1 for r in rows if r.get("passes_two_state_gate"))
+    inflate = [r.get("strategy_id") for r in rows
+               if r.get("passes_two_state_gate") and (r.get("positive_states") or 0) < 2]
+    ok = (not problems and not inflate and passing == (d.get("summary") or {}).get("passing")
+          and "ci" in gate.lower())
+    return bool(ok), ("rows=%d passing=%d %s%s" % (len(rows), passing,
+                      "consistent" if not problems and not inflate else problems[:2],
+                      "" if "ci" in gate.lower() else " | gate is not CI-based: %r" % gate[:40]))
 
 def check_T9():
     hits = []

@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Append-only, hash-chained trial registry.
+
+One row per (round_id, family, variant). Variants are enumerated from the round's queue file
+with the same itertools.product the runner uses, so the registry cannot disagree with the grid.
+Rows are written in a fixed sort order; re-running appends only rows that were not already
+recorded, and every row carries prev_hash -> hash so an edit or reorder is detectable.
+
+Trial count: the registry reports BOTH numbers the source data supports:
+  n_enumerated     distinct (family, variant) combinations, i.e. hypotheses actually written down
+  trials_reported  sum of results.jsonl trials_total, i.e. evaluations the runner claims
+They differ by two orders of magnitude; quoting one without the other is what made the old
+120/154/362/658 numbers irreconcilable.
+"""
+from __future__ import annotations
+import collections, glob, hashlib, itertools, json, os, sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+ROUNDS = r"C:/Users/zerou/diag/edge/rounds"
+OUT = os.path.join(ROOT, "docs", "trial_registry.jsonl")
+SUMMARY = os.path.join(ROOT, "docs", "trial_registry_summary.json")
+ZERO = "0" * 64
+
+def canonical(body):
+    return json.dumps(body, sort_keys=True, separators=(",", ":"))
+
+def digest(body):
+    return hashlib.sha256(canonical(body).encode("utf-8")).hexdigest()
+
+def results():
+    out = {}
+    p = os.path.join(ROUNDS, "results.jsonl")
+    with open(p, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            r = json.loads(line)
+            out[(r["round_id"], r["family"])] = r
+    return out
+
+def queues():
+    """round_id -> {family: params} from every queue file."""
+    q = collections.defaultdict(dict)
+    for path in glob.glob(os.path.join(ROUNDS, "queue_*.json")):
+        try:
+            d = json.load(open(path, encoding="utf-8"))
+        except Exception:
+            continue
+        rid = d.get("round_id") or os.path.basename(path)[len("queue_"):-len(".json")]
+        for fam in d.get("families") or []:
+            q[rid][fam["family"]] = fam.get("params") or {}
+    return q
+
+def expand(params):
+    if not params:
+        return []
+    keys = sorted(params)
+    grids = [params[k] if isinstance(params[k], (list, tuple)) else [params[k]] for k in keys]
+    return ["|".join(["%s=%s" % (k, v) for k, v in zip(keys, combo)]) for combo in itertools.product(*grids)]
+
+def build_rows():
+    res, q = results(), queues()
+    rows = []
+    for (rid, fam), r in res.items():
+        params = q.get(rid, {}).get(fam)
+        if params is None:
+            for cand_rid, fams in q.items():
+                if cand_rid == rid or cand_rid.startswith(rid) or rid.startswith(cand_rid):
+                    if fam in fams:
+                        params = fams[fam]
+                        break
+        variants = expand(params or {})
+        if not variants:
+            variants = ["*"]        # queue not found: record the aggregate only, never invent params
+        for v in variants:
+            rows.append({"ts": r.get("ts") or "", "round_id": rid, "family": fam,
+                         "variant": v, "verdict": r.get("verdict"),
+                         "trials_total": r.get("trials_total"),
+                         "params_hash": digest({"family": fam, "variant": v})})
+    rows.sort(key=lambda x: (x["round_id"], x["family"], x["variant"]))
+    return rows
+
+def load_existing():
+    if not os.path.exists(OUT):
+        return []
+    out = []
+    with open(OUT, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if line:
+                out.append(json.loads(line))
+    return out
+
+def chain(rows):
+    """Return (ok, problem, list_of_rows_with_hashes)."""
+    prev, out, seen = ZERO, [], set()
+    for i, r in enumerate(rows):
+        key = (r.get("round_id"), r.get("family"), r.get("variant"))
+        if key in seen:
+            return False, "duplicate row at %d: %s" % (i, key), out
+        seen.add(key)
+        body = {k: v for k, v in r.items() if k not in ("hash", "prev_hash")}
+        if r.get("prev_hash") != prev:
+            return False, "prev_hash mismatch at %d" % i, out
+        if r.get("hash") != digest(dict(body, prev_hash=prev)):
+            return False, "hash mismatch at %d" % i, out
+        out.append(r)
+        prev = r["hash"]
+    return True, None, out
+
+def main():
+    fresh = build_rows()
+    existing = load_existing()
+    if existing:
+        ok, problem, _ = chain(existing)
+        if not ok:
+            print("existing registry is invalid (%s); rebuilding from scratch" % problem)
+            existing = []
+    seen = {(r["round_id"], r["family"], r["variant"]) for r in existing}
+    appended = [r for r in fresh if (r["round_id"], r["family"], r["variant"]) not in seen]
+    prev = existing[-1]["hash"] if existing else ZERO
+    for r in appended:
+        body = dict(r, prev_hash=prev)
+        r["prev_hash"] = prev
+        r["hash"] = digest(body)
+        prev = r["hash"]
+    rows = existing + appended
+    ok, problem, _ = chain(rows)
+    if not ok:
+        print("FAILED to build a valid chain: %s" % problem)
+        return 1
+    with open(OUT, "w", encoding="utf-8", newline="\n") as fh:
+        for r in rows:
+            fh.write(json.dumps(r, sort_keys=True) + "\n")
+    fams = {(r["round_id"], r["family"]) for r in rows}
+    n_enum = len(rows)
+    trials_reported = sum(int(r.get("trials_total") or 0)
+                          for r in {(x["round_id"], x["family"]): x for x in rows}.values())
+    summary = {"schema": "trial-registry/v1", "rows": n_enum,
+               "family_rounds": len(fams), "families": len({f for _, f in fams}),
+               "rounds": len({rid for rid, _ in fams}),
+               "appended_this_run": len(appended),
+               "chain_valid": ok, "last_hash": rows[-1]["hash"] if rows else None,
+               "n_enumerated": n_enum, "trials_reported": trials_reported}
+    json.dump(summary, open(SUMMARY, "w", encoding="utf-8"), indent=2)
+    print(json.dumps(summary, indent=2))
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main())

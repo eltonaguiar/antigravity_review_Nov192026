@@ -113,8 +113,8 @@
     "G11",
     "review round 3"
    ],
-   "why": "Returns concentrate in SPY uptrends (17.9%/trade up-calm vs 0.2% down-stress for CRYPTO_BB_BREAKOUT) and nothing implements either filter.",
-   "acceptance": "Per-strategy regime table with n and CI per state; a strategy must be positive in >=2 states with n>=30; breaker fires at min(15%, 0.5 x backtest maxDD) in a fixture test.",
+   "why": "Returns concentrate in SPY uptrends (17.9%/trade up-calm vs 0.2% down-stress for CRYPTO_BB_BREAKOUT) and nothing implements either filter. A permutation test (tools/regime_permutation.py) shows the two-state rule does not discriminate.",
+   "acceptance": "State-conditional table (n, mean, bootstrap CI per state) PLUS a permutation test proving the gate discriminates: shuffled state labels must pass materially fewer strategies than real labels (p<0.05). The original 'positive in >=2 states' rule is DEMOTED to a diagnostic: with real labels 28/157 pass and with shuffled labels 25.8/157 pass (p=0.255, docs/regime_permutation.json), so the rule as written certifies noise. Breaker fires at min(15%, 0.5 x backtest maxDD) in a fixture test.",
    "verify": "python tools/verify_action_plan.py --task T8"
   },
   {
@@ -210,6 +210,16 @@
    "reviewer": "plan_review_2",
    "finding": "T7 (non-overlap floor) is a sample-size policy and T10 (CI gate) is bypassable by an admin merge; both can be satisfied without improving evidence",
    "action": "T7: compute n_eff two ways and mark disagreement CONTESTED. T10: add a render-time fail-closed check plus a synthetic known-edge power test for T6"
+  },
+  {
+   "reviewer": "plan_review_2__paid",
+   "finding": "Every gate is sample-derived (DSR tuned to N~46), arbitrary (200 floor, 15% breaker) or bookkeeping (CI checks); at honest N the edge vanishes, so thresholds must be frozen before survivors are inspected.",
+   "action": "docs/gate_thresholds.json frozen prospectively; T8 demoted to diagnostic pending a discriminating permutation test (done: p=0.255)"
+  },
+  {
+   "reviewer": "plan_review_3__kimi",
+   "finding": "The v2 correction never applied the requested merges; T6 must precede T11/T12 and T13 must precede T4 (survivorship contaminates reconciliation).",
+   "action": "order_v3 applies both merges and both order fixes; a third merge T6+T7 is adopted (non-overlap floor cannot be set without the power curve)"
   }
  ],
  "order_v2": [
@@ -228,5 +238,42 @@
   "T10",
   "T13",
   "T14b"
- ]
+ ],
+ "order_v3": {
+  "note": "applies plan_review_3__kimi: survivorship (T13) before reconciliation (T4); honest thresholds (T6+T7) before pages (T11); merges T4+T14a, T11+T12, T6+T7",
+  "merges": [
+   [
+    "T4",
+    "T14a"
+   ],
+   [
+    "T11",
+    "T12"
+   ],
+   [
+    "T6",
+    "T7"
+   ]
+  ],
+  "sequence": [
+   "T1",
+   "T2",
+   "T3",
+   "T13",
+   "T4",
+   "T5",
+   "T6",
+   "T8",
+   "T9",
+   "T11",
+   "T10",
+   "T14b"
+  ],
+  "errors_fixed": [
+   "T4 and T14a were separate although T4's acceptance demands the fill convention",
+   "T11 and T12 were separate although T12 is T11's prerequisite",
+   "T6 sat after T11/T12, so pages could be frozen against a dishonest threshold",
+   "T13 sat after T10 although survivorship bias contaminates T4 reconciliation"
+  ]
+ }
 }
