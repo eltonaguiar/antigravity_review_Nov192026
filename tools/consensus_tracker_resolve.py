@@ -119,7 +119,12 @@ def snapshot_day(cur, apply):
         cur.execute("""INSERT INTO consensus_performance_daily
             (track_date, open_positions, total_closed, total_wins, total_losses, win_rate,
              total_pnl_pct, portfolio_value, created_at)
-            VALUES (CURDATE(), %s, %s, %s, %s, %s, %s, %s, NOW())""",
+            VALUES (CURDATE(), %s, %s, %s, %s, %s, %s, %s, NOW())
+            ON DUPLICATE KEY UPDATE
+              open_positions=VALUES(open_positions), total_closed=VALUES(total_closed),
+              total_wins=VALUES(total_wins), total_losses=VALUES(total_losses),
+              win_rate=VALUES(win_rate), total_pnl_pct=VALUES(total_pnl_pct),
+              portfolio_value=VALUES(portfolio_value), created_at=NOW()""",
             (int(op or 0), int(closed or 0), int(wins or 0), int(losses or 0), win_rate,
              float(tot or 0), round(10000.0 * (1 + float(tot or 0) / 100.0), 2)))
     return dict(rows=int(n), open=int(op or 0), closed=int(closed or 0), wins=int(wins or 0),
