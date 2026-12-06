@@ -38,5 +38,11 @@ Every published figure names its generator:
 | forward registry is metadata-only, 0 runnable | `docs/prereg_forward_audit.json` | `tools/prereg_forward_audit.py` |
 | 14,255 of 75,382 trades predate their symbol's data | `docs/universe_reconciliation.json` | `tools/build_universe_snapshots.py` |
 
+| derived status 74 advertised -> 0 survive | `docs/status_derivation.json` | `tools/derive_status.py` |
+| 3 impossible FOREX weekend stamps, equity 27% on holidays | `docs/calendar_audit.json` | `tools/calendar_audit.py` |
+| 55 of 158 strategies have no price series | `docs/price_coverage.json` | `tools/build_price_coverage.py` |
+| two forward registries: A unrunnable, B une lapsed | `docs/forward_registries.json` | (composed from `readiness.json` + the audit) |
+| BOND is the only class that flips negative | `docs/convention_class_verdicts__b.json` | `tools/convention_class_verdicts__b.py` |
+
 If a row in this table disagrees with the page, the artifact is right and the page is stale — the
 artifacts are generated, the prose is not.
