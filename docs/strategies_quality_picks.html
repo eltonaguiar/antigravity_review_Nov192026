@@ -134,7 +134,7 @@ on rows where both keys agree, and ET-06's post-dedupe mean differs between keys
 <div class="callout bad">7 CANDIDATE/ACCUMULATING rows keep a positive mean only while non-reproducible trades
 are counted. Worst: CRYPTO_BTC_TREND +0.160 → −0.003 (87% fail), CRYPTO_ETH_TREND +0.106 → −0.005 (88%),
 CRYPTO_MACD_CROSS (93%), ETF_SECTOR_ROT_63 (85%), EQUITY_BB_BREAKOUT (78%), FU-04 (74%), MA_CROSS_RIBBON_QQQ (68%).
-Overall 5,876 of 71,936 trades (8.17%) fail — independently re-measured at 5,871 of 70,935 (8.28%), with the same worst row (VOLTREND20 +3.302 → −0.484). <b>Sixteen rows have no prices at all</b> — their gate is UNKNOWN, not
+Overall 5,876 of 71,936 trades (8.17%) fail; an independent recomputation put it at 5,871 of 70,935 (8.28%) with the same worst row (VOLTREND20 +3.302 → −0.484). A further <b>7,504 trades (9.44% of all)</b> carry no usable entry/exit prices, so they can never be checked at all. <b>Sixteen rows have no prices at all</b> — their gate is UNKNOWN, not
 passed (this also corrects an earlier "94 of 104" figure).</div>
 <table><tr><th>Row</th><th class="num">Fail rate</th><th class="num">Mean (all)</th><th class="num">Mean (reproducible)</th><th class="num">Trades</th></tr><tr><td class='id'>CRYPTO_MACD_CROSS</td><td class='num'>93%</td><td class='num'>0.034</td><td class='num'>-0.001</td><td class='num'>87</td></tr>
 <tr><td class='id'>CRYPTO_ETH_TREND</td><td class='num'>88%</td><td class='num'>0.106</td><td class='num'>-0.005</td><td class='num'>50</td></tr>
@@ -143,21 +143,21 @@ passed (this also corrects an earlier "94 of 104" figure).</div>
 <tr><td class='id'>EQUITY_BB_BREAKOUT</td><td class='num'>78%</td><td class='num'>0.005</td><td class='num'>-0.005</td><td class='num'>27</td></tr>
 <tr><td class='id'>FU-04</td><td class='num'>74%</td><td class='num'>0.083</td><td class='num'>-0.466</td><td class='num'>464</td></tr>
 <tr><td class='id'>MA_CROSS_RIBBON_QQQ</td><td class='num'>68%</td><td class='num'>0.022</td><td class='num'>-0.005</td><td class='num'>63</td></tr></table>
-<h2>6 · CPCV / PBO</h2>
-<div class="callout warn"><b>PBO = 27.0%, independently reproduced at 26.98%.</b> Two implementations of the same
-statistic — "share of the 252 combinations where the in-sample-best strategy lands in the bottom half out of
-sample" — agree to 0.02 pp; unpurged is 11.1% in both. Purging therefore <b>raises PBO 2.4×</b>, and it sits far
-above the 5% gate.</div>
-<div class="callout"><b>Correction to an earlier version of this section.</b> Two further worker runs were originally
-listed here as "18.65%" and "36.84%" under the heading of four independent PBO implementations. Reading their
-outputs rather than their summaries: w1's 18.7% is the <i>share of paths with a positive median OOS return</i>, and
-w2's 36.84% is the <i>share of strategy classes above an average threshold</i>. Neither is PBO. They are useful
-robustness signals in their own right but must not be averaged into the PBO estimate, and the earlier
-"18.7–36.8% range" is withdrawn.</div>
-<p class="note">Method: N=10 chronological blocks, all C(10,5)=252 combinations; purge in-sample trades whose
-[entry,exit] overlaps the test window; 5% embargo after each test block; rank strategies by in-sample mean per
-combination and count bottom-half out-of-sample placements. Caveat unchanged: this re-splits the embedded trade
-series, not engine re-runs, so it tests path robustness rather than generalization.</p>
+<h2>6 · CPCV / PBO — one implementation, not four</h2>
+<div class="callout bad"><b>Correction: PBO = 27.0% is a single implementation, and is not independently replicated.</b>
+An earlier version of this section claimed "27.0%, independently reproduced at 26.98%". That is wrong: the worker
+producing 26.98% reported that it loaded and re-read the pre-existing artifacts, and its purge count
+(6,773,470) is identical to this seat's — it verified the file, it did not reimplement the statistic. The two other
+runs that looked like corroboration measured different things entirely (share of paths with a positive OOS median;
+share of classes above a threshold).</div>
+<p class="note"><b>What is actually established:</b> purging in-sample trades whose hold overlaps the test window,
+then applying a 5% embargo, moves the overfitting statistic from <b>11.1%</b> to <b>27.0%</b> in this implementation
+(122 rows, 252 combinations, 6,773,470 purged). Both figures come from one code path. Treat 27.0% as
+<b>unreplicated</b> — the direction (purging raises PBO, well above the 5% gate) is far more robust than the
+magnitude, and no second implementation of this exact statistic exists yet.</p>
+<p class="note">Method: N=10 chronological blocks, all C(10,5)=252 combinations; rank strategies by in-sample mean
+per combination and count where the in-sample winner lands in the bottom half out of sample. Caveat unchanged:
+this re-splits the embedded trade series, not engine re-runs.</p>
 
 <h2>7 · Data quality: the field swap</h2>
 <div class="callout warn"><b>415 trades carry the wrong fields.</b> S1-MIMO (n=246) and E1-MIMO (n=169) put win/loss in
