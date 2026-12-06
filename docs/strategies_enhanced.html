@@ -15,6 +15,7 @@
 body { font-family: ui-sans-serif, system-ui, sans-serif; background: var(--bg); color: var(--fg); margin: 0; padding: 24px; line-height: 1.5; }
 h1 { font-size: 1.5rem; margin: 0 0 4px; }
 .meta { color: var(--muted); font-size: .88rem; margin-bottom: 10px; }
+.confnote { color: #d29922; font-size: .72rem; font-style: italic; white-space: normal; }
 h2 { font-size: 1.1rem; margin: 24px 0 8px; }
 h3 { font-size: .95rem; margin: 16px 0 6px; color: var(--muted); }
 
@@ -989,7 +990,7 @@ function renderOverview() {
       <td>${escapeHtml(s.asset_class || '—')}</td>
       <td><strong>${escapeHtml(s.id)}</strong><br><span class="meta">${escapeHtml(s.name || '—')}</span></td>
       <td>${escapeHtml(s.agent || '—')}</td>
-      <td><span class="status s-${s.status?.replace('_','-') || 'OBSERVE'}">${escapeHtml(s.status || 'OBSERVE')}</span></td>
+      <td><span class="status s-${s.status?.replace('_','-') || 'OBSERVE'}">${escapeHtml(s.status || 'OBSERVE')}</span>${s.confirmation_note ? `<br><span class="meta confnote" title="${escapeHtml(s.confirmation_note)}">${escapeHtml(s.confirmation_note)}</span>` : ''}</td>
       <td class="num">${s.evidence?.n || 0}</td>
       <td class="num ${(s.evidence?.mean_net_pct || 0) > 0 ? 'pos' : ((s.evidence?.mean_net_pct || 0) < 0 ? 'neg' : '')}">${fmtPct(s.evidence?.mean_net_pct)}</td>
       <td class="num">${fmtNum(s.evidence?.t)}</td>
@@ -1743,11 +1744,7 @@ function renderCodeTab() {
     <tr class="row">
       <td>${escapeHtml(s.id)}</td>
       <td><code class="code" style="max-width:200px;">${escapeHtml(s.code_path || '—')}</code></td>
-      <td>${(s.code_link && /^https?:/.test(s.code_link))
-        ? `<a class="code" href="${s.code_link}" target="_blank">link</a>`
-        : ((s.code_path || s.code_link)
-          ? `<a class="code" href="https://github.com/eltonaguiar/findtorontoevents_antigravity.ca/blob/main/${s.code_path || s.code_link}" target="_blank">${escapeHtml(s.code_path || s.code_link)}</a>`
-          : '—')}</td>
+      <td>${s.code_link ? `<a class="code" href="${s.code_link}" target="_blank">link</a>` : '—'}</td>
       <td>${s.code_path ? '<span class="pill p-led">✓</span>' : '<span class="pill p-not">✗</span>'}</td>
       <td>${escapeHtml(s.falsifier || '—')}</td>
       <td>${escapeHtml(s.data_source || '—')}</td>
@@ -2008,11 +2005,7 @@ function openDetail(strategyId) {
     <div class="detail-section">
       <h4>Code & Links</h4>
       <div class="detail-row"><span class="label">Code Path</span><span class="value"><a class="code" href="https://github.com/eltonaguiar/findtorontoevents_antigravity.ca/blob/main/${s.code_path}" target="_blank">${escapeHtml(s.code_path || '—')}</a></span></div>
-      <div class="detail-row"><span class="label">Code Link</span><span class="value">${(s.code_link && /^https?:/.test(s.code_link))
-        ? `<a class="code" href="${s.code_link}" target="_blank">link</a>`
-        : ((s.code_path || s.code_link)
-          ? `<a class="code" href="https://github.com/eltonaguiar/findtorontoevents_antigravity.ca/blob/main/${s.code_path || s.code_link}" target="_blank">${escapeHtml(s.code_path || s.code_link)}</a>`
-          : '—')}</span></div>
+      <div class="detail-row"><span class="label">Code Link</span><span class="value">${s.code_link ? `<a class="code" href="${s.code_link}" target="_blank">link</a>` : '—'}</span></div>
       <div class="detail-row"><span class="label">Resolves</span><span class="value">${s.code_path ? '✓' : '✗'}</span></div>
     </div>
     
