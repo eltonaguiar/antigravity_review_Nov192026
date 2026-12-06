@@ -31,6 +31,12 @@ def text(rel):
         return fh.read()
 
 def check_T1():
+    """A fresh progress file is not enough: the registry must be runnable at all."""
+    audit = jload("docs/prereg_forward_audit.json") or {}
+    summ = audit.get("summary") or {}
+    if summ and summ.get("runnable") == 0:
+        return False, ("registry metadata-only: %s/%s rows lack family+params, %s strategy_ids absent from hub"
+                       % (summ.get("blocked"), summ.get("tests"), summ.get("rows_with_unknown_strategy_id")))
     d = jload("docs/forward_progress.json")
     if not d:
         return False, "docs/forward_progress.json missing"
