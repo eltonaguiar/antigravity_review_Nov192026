@@ -276,9 +276,21 @@ def check_T10():
     return bool(ok), "workflow_wired=%s tests=%s" % (wired, "pass" if r.returncode == 0 else r.stdout[-80:])
 
 def check_T11():
-    a = os.path.exists(os.path.join(DOCS, "readiness.json"))
-    b = os.path.exists(os.path.join(DOCS, "quality_picks.json")) or os.path.exists(os.path.join(DOCS, "scorecards_final.json"))
-    return (a and b), "readiness_json=%s quality_json=%s" % (a, b)
+    """Quality page + data must exist AND be self-consistent (tiers account for every row)."""
+    readme = os.path.exists(os.path.join(DOCS, "readiness.json"))
+    qp = os.path.join(DOCS, "strategies_quality.json")
+    hp = os.path.join(DOCS, "strategies_quality.html")
+    if not os.path.exists(qp):
+        return False, "readiness_json=%s strategies_quality.json=False" % readme
+    q = jload(qp) or {}
+    rows = q.get("rows") or []
+    tiers = q.get("tiers") or {}
+    counts = sum((t.get("count") if isinstance(t, dict) else 0) or 0 for t in tiers.values()) \
+        if isinstance(tiers, dict) else 0
+    html = open(hp, encoding="utf-8", errors="ignore").read() if os.path.exists(hp) else ""
+    ok = readme and len(rows) > 0 and counts == len(rows) and "PAPER ONLY" in html
+    return bool(ok), ("rows=%d tier_sum=%d html=%s disclaimer=%s"
+                      % (len(rows), counts, bool(html), "PAPER ONLY" in html))
 
 def check_T12():
     return None, "manual: hub status must derive from registry (no derivation artifact yet)"
