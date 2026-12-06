@@ -62,6 +62,19 @@
   .noscript-warn { background: var(--card2); border: 1px solid var(--border); border-radius: 6px;
                     padding: 10px 14px; margin: 10px 18px; font-size: 12px; color: var(--muted); }
   .noscript-warn a { color: var(--accent); }
+
+  details.legend { border-bottom:1px solid var(--border); background:#0f141a; }
+  details.legend summary { cursor:pointer; padding:9px 22px; font-size:12.5px; color:var(--muted); }
+  details.legend summary b { color:var(--fg); font-weight:600; }
+  details.legend[open] summary { border-bottom:1px solid var(--border); }
+  .legendbody { padding:12px 22px 14px; display:flex; flex-wrap:wrap; gap:8px; align-items:flex-start; }
+  .chip { display:inline-flex; align-items:center; gap:7px; font-size:11.5px; padding:4px 10px;
+          border-radius:999px; border:1px solid var(--border); cursor:help; background:var(--card);
+          color:var(--fg); }
+  .chip .dot { width:8px; height:8px; border-radius:50%; flex:0 0 auto; }
+  .chip .n { font-variant-numeric:tabular-nums; color:var(--muted); }
+  .chip.empty { opacity:.45; border-style:dashed; }
+  .legendnote { width:100%; color:var(--muted); font-size:11.5px; margin:8px 0 0; line-height:1.5; }
 </style>
 <noscript><style>
   .tabrow { display: none; }
@@ -386,13 +399,15 @@
   if (vc) { vc.textContent = tabs.length; }
 
   var STATUS_META = [
-    ['CANDIDATE', '#3fb950', 'Passed the gate ladder on backtest evidence and is queued for forward testing. Not validated, no capital.'],
-    ['ACCUMULATING', '#58a6ff', 'Promising but under-powered: the trade count or out-of-sample window is too small to judge yet.'],
-    ['OBSERVE', '#d29922', 'Watched only. Kept because the claim is interesting, but no promotable evidence exists.'],
-    ['GATE', '#a371f7', 'Sitting at a named gate (cost, multiple-testing, provenance) and waiting for it to be cleared.'],
-    ['BLOCKED_ON_DATA', '#8b949e', 'Cannot be evaluated at all: the data or code needed to compute the result is missing.'],
+    ['PROVEN', '#3fb950', 'Passed forward validation at n>=300, clustered t>=3 and PF>=1.3. The only status that authorises capital.'],
+    ['FORWARD', '#58a6ff', 'Inside the pre-registered forward paper window: dated paper trades are accruing but the rule is not yet validated.'],
+    ['CANDIDATE', '#d2a8ff', 'Passed the gate ladder on backtest evidence and is queued for forward testing. Not validated, no capital.'],
+    ['ACCUMULATING', '#e3b341', 'Promising but under-powered: the trade count or out-of-sample window is too small to judge yet.'],
+    ['OBSERVE', '#8b949e', 'Watched only. Kept because the claim is interesting, but no promotable evidence exists.'],
     ['ELIMINATED', '#f85149', 'Tested and failed, usually because the edge vanished out of sample or did not beat buy-and-hold.'],
-    ['RETIRED', '#484f58', 'Withdrawn by its author, or replaced, or retired for a documented defect. Kept for the record.']
+    ['BLOCKED_ON_DATA', '#db6d28', 'Cannot be evaluated yet: a required data series is missing from the panel (e.g. BTC dominance, perp basis, funding legs). A data gap, not a verdict.'],
+    ['GATE', '#a371f7', 'Gate/control row rather than a tradeable signal - a named gate check where n=0 is often the intended answer.'],
+    ['RETIRED', '#6e7681', 'Withdrawn or replaced by its author, or auto-retired for staleness (no closed trade in >5 years) or a documented defect. Kept for the record.']
   ];
 
   function esc(t) {
@@ -433,7 +448,8 @@
     if (body) {
       body.innerHTML = '<table><tr><th>Status</th><th>Rows</th><th>Share</th><th>Meaning</th></tr>' +
                        tbl.join('') + '</table><p class="note">' + esc(note) + '</p>' +
-                       '<p class="note">Hover any chip above for the same definition. Full per-class detail, execution tiers and kill-condition states are in the Overview tab.</p>';
+                       '<p class="note">Hover any chip above for the same definition. Full per-class detail, execution tiers and kill-condition states are in the Overview tab.</p>' +
+                       '<p class="note"><b>FORWARD and PROVEN cannot be reached today</b>: both forward trackers apply their regression gate before the forward_start filter, so the first forward trade is refused (see Financial audit, section 8).</p>';
     }
   }
 
