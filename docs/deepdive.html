@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<!-- sources: verified_defects.json, mc_results.json, mc_results_parent.json, power_results.json, capacity_results.json, candidate_scrutiny.json, itemC_dsr_stress.json, dsr_survivors.json, index.json -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tournament deep-dive: the filter ends at zero</title>
+<meta name="description" content="Honest read-out of the strategy tournament deep-dive: 164 rows tested, 57 pass bootstrap, 2 survive a true random-entry null, 0 reach FORWARD.">
+<style>
+:root{
+  --bg:#0d1117; --card:#161b22; --border:#30363d; --text:#e6edf3; --muted:#8b949e;
+  --accent:#58a6ff; --ok:#3fb950; --warn:#d29922; --bad:#f85149;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Consolas,"Liberation Mono",monospace;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);
+  font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  -webkit-font-smoothing:antialiased}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+.wrap{max-width:1200px;margin:0 auto;padding:34px 22px 70px}
+.eyebrow{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);font-weight:600}
+header.top{padding-bottom:22px;border-bottom:1px solid var(--border);margin-bottom:26px}
+h1{font-size:30px;line-height:1.25;margin:10px 0 8px;letter-spacing:-.01em;font-weight:650}
+.sub{color:var(--muted);font-size:14px;max-width:88ch;margin:0}
+.metaline{margin-top:14px;font-family:var(--mono);font-size:11.5px;color:var(--muted);
+  display:flex;flex-wrap:wrap;gap:6px 18px}
+h2{font-size:19px;margin:0 0 4px;font-weight:650;letter-spacing:-.005em}
+h3{font-size:13px;margin:0 0 8px;font-weight:650;color:var(--text);letter-spacing:.02em}
+.sec{margin:34px 0 0}
+.sechead{display:flex;align-items:baseline;gap:12px;margin-bottom:14px}
+.snum{font-family:var(--mono);font-size:11px;color:var(--accent);border:1px solid var(--border);
+  border-radius:4px;padding:2px 6px;line-height:1.4}
+.slead{color:var(--muted);font-size:13.5px;margin:4px 0 0;max-width:96ch}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:18px 20px}
+.verdict{border:1px solid var(--border);border-left:4px solid var(--bad);border-radius:10px;
+  background:linear-gradient(90deg,rgba(248,81,73,.10),rgba(22,27,34,.9) 45%);padding:22px 24px}
+.verdict .row{display:flex;gap:26px;align-items:center;flex-wrap:wrap}
+.zero{font-family:var(--mono);font-size:64px;line-height:.9;font-weight:700;color:var(--bad);
+  letter-spacing:-.03em}
+.verdict h2{font-size:22px;margin:0 0 6px}
+.verdict p{margin:0;color:var(--muted);max-width:78ch}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:12px;margin-top:18px}
+.stat{background:#0d1117;border:1px solid var(--border);border-radius:8px;padding:11px 13px}
+.stat .k{font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);font-weight:600}
+.stat .v{font-family:var(--mono);font-size:22px;font-weight:600;margin-top:3px;font-variant-numeric:tabular-nums}
+.stat .n2{font-size:11px;color:var(--muted);margin-top:2px}
+.funnel{display:flex;flex-direction:column;gap:8px}
+.stage{display:grid;grid-template-columns:96px 1fr;gap:14px;align-items:stretch}
+.stage .cnt{font-family:var(--mono);font-size:24px;font-weight:650;text-align:right;
+  padding:9px 0;font-variant-numeric:tabular-nums;color:var(--text)}
+.bar{position:relative;border:1px solid var(--border);border-left:3px solid var(--accent);
+  border-radius:6px;background:rgba(88,166,255,.07);padding:9px 14px;min-height:44px;
+  display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.bar .lbl{font-weight:600;font-size:14px}
+.bar .why{color:var(--muted);font-size:12px}
+.bar .drop{font-family:var(--mono);font-size:11.5px;color:var(--bad);white-space:nowrap}
+.stage.last .cnt{color:var(--bad)}
+.stage.last .bar{border-left-color:var(--bad);background:rgba(248,81,73,.10)}
+.stage.last .bar .lbl{color:var(--bad)}
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th{text-align:left;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;
+  color:var(--muted);font-weight:600;padding:9px 10px;border-bottom:1px solid var(--border);
+  background:#12171e}
+.tbl td{padding:11px 10px;border-bottom:1px solid #21262d;vertical-align:top}
+.tbl tbody tr:hover td{background:#1a2028}
+.tbl tr:last-child td{border-bottom:none}
+.tbl .id{font-family:var(--mono);font-size:12px;color:var(--text);white-space:nowrap}
+.tbl .num{text-align:right;font-family:var(--mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tbl .mut{color:var(--muted)}
+.tbl .ttl{font-weight:600;display:block;margin-bottom:3px}
+.tbl .cls{font-size:11px;color:var(--muted);font-family:var(--mono)}
+.badge{display:inline-block;font-family:var(--mono);font-size:10.5px;font-weight:700;
+  padding:3px 7px;border-radius:999px;border:1px solid;letter-spacing:.04em}
+.b-p0{color:#f85149;border-color:rgba(248,81,73,.55);background:rgba(248,81,73,.12)}
+.b-p1{color:#d29922;border-color:rgba(210,153,34,.55);background:rgba(210,153,34,.12)}
+.b-p2{color:#8b949e;border-color:rgba(139,148,158,.5);background:rgba(139,148,158,.1)}
+.b-ok{color:#3fb950;border-color:rgba(63,185,80,.5);background:rgba(63,185,80,.1)}
+.b-bad{color:#f85149;border-color:rgba(248,81,73,.5);background:rgba(248,81,73,.1)}
+.b-mut{color:#8b949e;border-color:rgba(139,148,158,.45);background:rgba(139,148,158,.08)}
+.note{border-left:3px solid var(--warn);background:rgba(210,153,34,.07);border-radius:0 8px 8px 0;
+  padding:12px 15px;font-size:13px;color:var(--muted);margin:14px 0}
+.note b{color:var(--text)}
+.note.bad{border-left-color:var(--bad);background:rgba(248,81,73,.07)}
+.note.ok{border-left-color:var(--ok);background:rgba(63,185,80,.06)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+@media(max-width:860px){.grid2,.grid3{grid-template-columns:1fr}}
+.bar-row{display:grid;grid-template-columns:118px 1fr 64px;gap:12px;align-items:center;margin:9px 0}
+.bar-row .name{font-family:var(--mono);font-size:12px;color:var(--text)}
+.bar-row .n3{font-family:var(--mono);font-size:12px;text-align:right;color:var(--muted);
+  font-variant-numeric:tabular-nums}
+.track{height:11px;background:#0d1117;border:1px solid var(--border);border-radius:999px;overflow:hidden}
+.fill{height:100%;border-radius:999px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;font-size:13px}
+.kv .k{color:var(--muted);font-size:12px}
+.kv .v{font-family:var(--mono);font-variant-numeric:tabular-nums}
+ul.tight{margin:8px 0 0;padding-left:18px}
+ul.tight li{margin:5px 0;font-size:13px;color:var(--muted)}
+ul.tight li b{color:var(--text)}
+.small{font-size:12px;color:var(--muted)}
+.mono{font-family:var(--mono)}
+.cap{font-size:11.5px;color:var(--muted);margin:8px 0 0}
+h2 .tag{font-family:var(--mono);font-size:10.5px;color:var(--muted);border:1px solid var(--border);
+  padding:2px 6px;border-radius:4px;margin-left:8px;vertical-align:2px;font-weight:500}
+footer{margin-top:44px;padding-top:20px;border-top:1px solid var(--border);
+  display:flex;flex-wrap:wrap;gap:10px 22px;align-items:center;justify-content:space-between;
+  font-size:12.5px;color:var(--muted)}
+footer .links{display:flex;flex-wrap:wrap;gap:8px 20px}
+footer .links a{font-weight:600}
+</style>
+</head><body>
+<div class="wrap">
+<header class="top">
+<div class="eyebrow">Strategy tournament &middot; deep-dive findings</div>
+<h1>The filter does not end in a shortlist. It ends at zero.</h1>
+<p class="sub">Eleven verified defects, a bootstrap that clears 57 of 164 tested rows, a true random-entry null that only 2 rows survive, a DSR gate that rejects a genuinely good strategy almost surely, and a forward ledger that cannot record a single trade. Every figure below is read from the deep-dive JSON artefacts; the file that supplies it is named in the method section.</p>
+<div class="metaline">
+<span>defects&nbsp;verified&nbsp;2026-12-06 19:19:57Z</span>
+<span>monte&nbsp;carlo&nbsp;2026-12-06 19:28:22Z</span>
+<span>dsr&nbsp;source&nbsp;2026-12-06T19:18:39Z</span>
+<span>rows&nbsp;indexed&nbsp;296</span>
+<span>rows&nbsp;with&nbsp;ledger&nbsp;197</span>
+<span>resamples&nbsp;2,000</span>
+</div>
+</header>
+<section class="sec" id="verdict">
+<div class="verdict"><div class="row">
+<div class="zero">0</div>
+<div style="flex:1;min-width:280px">
+<h2>No strategy survives to FORWARD, and none can.</h2>
+<p>Two rows pass everything the price history can throw at them &mdash; a true random-entry null against real daily closes &mdash; and both then lose most of their edge out of sample. The other 162 die earlier. The forward ledger cannot record a trade at all, so the top of the ladder is unreachable by construction, not merely unoccupied.</p>
+</div></div>
+<div class="stats">
+<div class="stat"><div class="k">Rows tested</div><div class="v">164</div><div class="n2">of 296 indexed</div></div>
+<div class="stat"><div class="k">Bootstrap PASS</div><div class="v">57</div><div class="n2">WEAK 10 &middot; FAIL 97</div></div>
+<div class="stat"><div class="k">Survive real random-entry null</div><div class="v" style="color:var(--warn)">2</div><div class="n2">of 15 rows it could be run on</div></div>
+<div class="stat"><div class="k">Reach FORWARD or PROVEN</div><div class="v" style="color:var(--bad)">0</div><div class="n2">ledger deadlocked (DEF-01)</div></div>
+</div></div>
+</section>
+<section class="sec" id="funnel">
+<div class="sechead"><span class="snum">02</span><div><h2>The filter funnel</h2><p class="slead">Attrition at every stage. The last stage is zero, and it is zero for a mechanical reason as well as a statistical one.</p></div></div>
+<div class="card"><div class="funnel">
+<div class="stage">
+<div class="cnt">296</div>
+<div class="bar"><span class="lbl">Registry rows</span><span class="why">index.json, as counted by mc_results.meta.rows_in_index</span></div>
+</div>
+<div class="stage">
+<div class="cnt">197</div>
+<div class="bar"><span class="lbl">Rows with an embedded trade ledger</span><span class="why">99 rows carry no ledger, so nobody can recompute them (DEF-08)</span><span class="drop">&minus;99</span></div>
+</div>
+<div class="stage">
+<div class="cnt">164</div>
+<div class="bar"><span class="lbl">Rows actually tested</span><span class="why">circular moving-block bootstrap, 2,000 resamples, costs already inside net_pct</span><span class="drop">&minus;33</span></div>
+</div>
+<div class="stage">
+<div class="cnt">57</div>
+<div class="bar"><span class="lbl">Bootstrap PASS</span><span class="why">mean CI p5 &gt; 0 and PF p5 &gt; 1 and null p &lt; 0.05, then a 20% haircut that must still clear zero</span><span class="drop">&minus;107</span></div>
+</div>
+<div class="stage">
+<div class="cnt">2</div>
+<div class="bar"><span class="lbl">Survive a true random-entry null on real price history</span><span class="why">only 15 of 164 rows could be re-priced against real daily closes; the rest fell back to sign permutation</span><span class="drop">&minus;55</span></div>
+</div>
+<div class="stage last">
+<div class="cnt">0</div>
+<div class="bar"><span class="lbl">Reach FORWARD or PROVEN</span><span class="why">the forward ledger refuses its first trade (DEF-01), so nothing can advance past CANDIDATE</span><span class="drop">&minus;2</span></div>
+</div>
+</div>
+<div class="note"><b>The two survivors, named.</b> <span class="mono">HERMES-CRYPTO-MTF20-50</span> and <span class="mono">HERMES-CRYPTO-MTF20-100</span> are the only rows where the random-entry null could run on the row&rsquo;s own asset and where the observed mean still beat it (p&nbsp;=&nbsp;0.0005, the floor of 2,000 draws). Then both decay out of sample: &minus;72.4% and &minus;80.6% (IS mean 9.38% &rarr; OOS 2.59%; IS 10.28% &rarr; OOS 2.00%). Beating a random-entry null is evidence that entry timing is not noise; it is not evidence the edge persists.</div>
+</div>
+</section>
+<section class="sec" id="defects">
+<div class="sechead"><span class="snum">03</span><div><h2>Eleven verified defects<span class="tag">4 P0 &middot; 6 P1 &middot; 1 P2</span></h2><p class="slead">Each was re-verified in the parent session &mdash; live page fetch, live JSON parse, source read, or ledger recompute &mdash; not inherited from a review claim.</p></div></div>
+<div class="card" style="padding:6px 6px 2px;overflow-x:auto">
+<table class="tbl">
+<thead><tr><th style="width:70px">ID</th><th style="width:58px">Sev</th><th style="width:22%">Defect</th><th style="width:31%">Claim and evidence</th><th style="width:20%">Impact</th><th style="width:22%">Fix</th></tr></thead><tbody>
+<tr>
+<td class="id">DEF-01</td>
+<td><span class="badge b-p0">P0</span></td>
+<td><span class="ttl">Forward ledger cannot record a trade</span><span class="cls">validation blocker</span></td>
+<td>The regression gate (len(trades)==hub_n) is applied BEFORE the forward_start filter, so the first forward trade is refused.<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> strategies_audit.html renders 'Forward ledger: DEADLOCKED' with the same explanation and the file/line references. readiness.html gate 1 nonetheless marks PASS.</div></td>
+<td class="mut">Zero forward trades are possible, so no strategy can reach FORWARD or PROVEN. Every other gate is downstream.</td>
+<td class="mut">Apply the gate to the backtest slice only, after the forward_start filter; add a synthetic-trade regression test.</td>
+</tr>
+<tr>
+<td class="id">DEF-02</td>
+<td><span class="badge b-p0">P0</span></td>
+<td><span class="ttl">Parameter grids are silently truncated at 20 combinations</span><span class="cls">trial accounting</span></td>
+<td>expand() ends with `return out[:MAX_VARIANTS]`, MAX_VARIANTS = 20, so any grid larger than 20 combos is discarded before it can be counted.<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> edge/round_runner.py line 255, read directly: MAX_VARIANTS = 20 and `return out[:MAX_VARIANTS]` inside expand() after itertools.product.</div></td>
+<td class="mut">The true trial count is unknowable, so every published DSR is an upper bound. Registry reports four conflicting N values (120/154/362/658).</td>
+<td class="mut">Remove the truncation or log every discarded combination with a reason; make one append-only registry the only source of N.</td>
+</tr>
+<tr>
+<td class="id">DEF-03</td>
+<td><span class="badge b-p0">P0</span></td>
+<td><span class="ttl">PREREGISTERED.md promises a 21-day purge that the engine does not implement</span><span class="cls">preregistration contract</span></td>
+<td>PREREGISTERED.md states the out-of-sample window is '2019-01-01 .. 2026-12-03 (purge 21 trading days at the boundary)'. engine.py contains no purge and no embargo anywhere.<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> PREREGISTERED.md line read verbatim; grep over engine.py returns purge=False, embargo=False; metrics(net, bench) does no date-aware filtering. Repo-wide scan of 50 py files: 0 occurrences of 'embargo', 0 of Newey-West, 0 of SPA/reality-check, 1 file mentioning bootstrap.</div></td>
+<td class="mut">This is a broken written commitment, not merely a missing feature. OOS numbers are computed without the overlap boundary the preregistration says was applied, so OOS means are contaminated exactly where the purge was supposed to protect them.</td>
+<td class="mut">Implement the purge/embargo in metrics() with the boundary read from PREREGISTERED.md, add a CI check that the promised purge is present, and republish OOS numbers with the purge applied.</td>
+</tr>
+<tr>
+<td class="id">DEF-04</td>
+<td><span class="badge b-p1">P1</span></td>
+<td><span class="ttl">pbo_cscv() is degenerate, not merely non-standard</span><span class="cls">statistical correctness</span></td>
+<td>Each split appends the .mean() of a SINGLE boolean comparison rather than a rank or logit, so every combo contributes exactly 0.0 or 1.0 and the 'PBO' is an average of coin flips. There is no OOS ranking of the IS-selected strategy and no logit transform.<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> edge/round_runner.py: logits.append((X.iloc[oos_i].mean()/X.iloc[oos_i].std() &lt; o.mean()/o.std()).mean()); return 1 - float(np.mean(logits)). Also caps combos at 252 arbitrarily.</div></td>
+<td class="mut">Any PBO figure produced by this function is meaningless. It cannot detect overfitting.</td>
+<td class="mut">Replace with the standard CSCV: rank the IS winner within the OOS performance distribution, take the relative rank omega, compute the logit, then PBO = share of splits with logit &lt;= 0.</td>
+</tr>
+<tr>
+<td class="id">DEF-05</td>
+<td><span class="badge b-p1">P1</span></td>
+<td><span class="ttl">Readiness gate 2 is a false negative from a wrong-path lookup</span><span class="cls">scorecard correctness</span></td>
+<td>Gate 2 is scored NOT WIRED on the evidence 'ann_method is null on all 296 hub rows'. The field does not live at row level; it lives at benchmark.ann_method and is present on 187 rows.<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> Live hub JSON: 187 of 296 rows carry benchmark.ann_method (178 'vintage-portfolio-compounded (cohort mean, entry-date vintages)', 9 explicit 'non-overlapping chain (...legs...)'), and 187 carry benchmark.overlapping_holds (9 true). Row-level ann_method exists on 0 rows, which is what the scorecard reads.</div></td>
+<td class="mut">A correct field is reported missing. The same defect class as a strategy with no edge: it reads as rigour while being silent.</td>
+<td class="mut">Read benchmark.ann_method. Correct verdict is PARTIAL, because 3 rows still exceed 200%/yr.</td>
+</tr>
+<tr>
+<td class="id">DEF-06</td>
+<td><span class="badge b-p1">P1</span></td>
+<td><span class="ttl">Readiness gate 1 passes on half its own sentence</span><span class="cls">scorecard correctness</span></td>
+<td>The criterion is 'forward ledger can record trades, pace published'. Rows are recorded; no strategy has emitted on two separate days, so no rate exists and no time-to-verdict can be computed.<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> readiness.html gate 1 says PASS with 'no strategy has emitted on two separate days, so no rate exists yet' in its own evidence text.</div></td>
+<td class="mut">Overstates readiness precisely on the item that is most urgent.</td>
+<td class="mut">Mark PARTIAL until a pace figure exists, and let the forward deadlock (DEF-01) hold gate 1 down.</td>
+</tr>
+<tr>
+<td class="id">DEF-07</td>
+<td><span class="badge b-p1">P1</span></td>
+<td><span class="ttl">Three CANDIDATE rows claim &gt;200%/yr and are overstated 2.3-2.8x by their own ledgers</span><span class="cls">overstated headline</span></td>
+<td>CRYPTO_BB_BREAKOUT claims 401.6%/yr, R3-MIMO 344.4%, HERMES-N02 257.0%. Re-derived by daily capital-scaled NAV from the embedded trade ledgers: 176.5%, 140.7%, 92.8%.<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> Ledger recompute in parent over 375/329/386 trades spanning ~12 years; accrual method = net_pct/hold_days per active day, averaged across concurrent legs, compounded. All three stamped vintage-portfolio-compounded with BEATS_BENCHMARK.</div></td>
+<td class="mut">Three inflated headlines sit inside the promotable set, and the CI ceiling added this cycle is 5000% so none of them trips it.</td>
+<td class="mut">Suppress anything above 200%/yr until a capital-scaled NAV is published; the ceiling should be ~200%, not 5000%.</td>
+</tr>
+<tr>
+<td class="id">DEF-08</td>
+<td><span class="badge b-p1">P1</span></td>
+<td><span class="ttl">25 of 74 CANDIDATE rows carry no ledger at all</span><span class="cls">coverage gap</span></td>
+<td>99 of 296 rows have no embedded trades: 34 BLOCKED_ON_DATA, 25 CANDIDATE, 21 OBSERVE, 8 ELIMINATED, 7 ACCUMULATING, 4 GATE.<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> deepdive/index.json n_trades==0 grouped by status.</div></td>
+<td class="mut">A quarter of the promotable set cannot be recomputed by anyone, so its status is an assertion rather than a measurement.</td>
+<td class="mut">Make a per-trade ledger a hard prerequisite for any status above OBSERVE (matches RISK-14).</td>
+</tr>
+<tr>
+<td class="id">DEF-09</td>
+<td><span class="badge b-p1">P1</span></td>
+<td><span class="ttl">Nine candidates have a negative median trade with a positive mean</span><span class="cls">distribution skew</span></td>
+<td>The typical trade loses money while the average is positive, because a handful of outliers carry the P&amp;L.<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> Median vs mean over each ledger: HERMES-N05 mean +8.12 median -3.29 (top 5% of trades = 94.9% of P&amp;L); CRYPTO_BB_BREAKOUT +11.74 / -2.68 (84.8%); HERMES-N04 +1.52 / -2.50 (top 5% = 125% of net P&amp;L, i.e. the other 95% lose money); HERMES-N02 +6.38 / -2.32; ET-03 +2.26 / -0.85; ET-08 +0.89 / -0.30.</div></td>
+<td class="mut">31 of 49 scored candidates draw more than half their P&amp;L from the top 5% of trades. Median-vs-cost alone is therefore not sufficient evidence of an edge.</td>
+<td class="mut">Require positive P&amp;L ex-top-5% AND median &gt; cost for promotion (matches RISK-07).</td>
+</tr>
+<tr>
+<td class="id">DEF-10</td>
+<td><span class="badge b-p2">P2</span></td>
+<td><span class="ttl">Asset-class labels are not normalized</span><span class="cls">data hygiene</span></td>
+<td>Lowercase 'equity' scores +90.05 LEADING and uppercase 'EQUITY' scores -32.52 NEGATIVE on the same ranking page, as separate classes.<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> Live asset-class-ranking.html contains both spellings; same for crypto/CRYPTO and futures/FUTURES.</div></td>
+<td class="mut">The ranking page contradicts itself and a reviewer reads it as a data-hygiene failure.</td>
+<td class="mut">Canonical uppercase enum, re-run the ranking, remove duplicate classes (matches EXEC-11).</td>
+</tr>
+<tr>
+<td class="id">DEF-11</td>
+<td><span class="badge b-p0">P0</span></td>
+<td><span class="ttl">Forward registry key convention is inconsistent across the repo's own tools</span><span class="cls">forward path (third independent blocker)</span></td>
+<td>readiness gate 1 reports that the fte forward runner reads "tests" while the registry file stores "forward_tests", so the pre-registered tests can never record a trade until a one-file fix lands.<div class="small" style="margin-top:6px"><b style="color:var(--muted)">Evidence:</b> Source-verified here: tools/preregistry.py reads fwd.get("tests"); tools/prereg_forward_audit.py reads reg.get("forward_tests"). Artifact-verified: docs/forward_progress.json stores 7 entries under "tests", docs/readiness.json stores 7 under "forward_tests". The fte registry itself is not on this host, so the originating report is readiness.html and that specific file could not be opened here.</div></td>
+<td class="mut">A one-file key mismatch can leave the whole forward registry unreadable, so zero pre-registered tests can record a trade. This is the THIRD independent forward-path blocker alongside DEF-01 and DEF-03.</td>
+<td class="mut">Pick one key, migrate every reader and writer, and add a CI check that the registry loads with a non-zero test count.</td>
+</tr>
+</tbody></table></div>
+<p class="cap">Method: Every entry was verified in the parent this session — live page fetch, live JSON parse, source read, or ledger recompute. Nothing is inherited from a reviewer's claim without re-checking.</p>
+</section>
+<section class="sec" id="dsr">
+<div class="sechead"><span class="snum">04</span><div><h2>DSR: one survivor at a small trial count, none at an honest one</h2><p class="slead">The deflated Sharpe gate is the system&rsquo;s primary promotion hurdle. On its own numbers it either passes almost nothing or passes the wrong row.</p></div></div>
+<div class="grid2">
+<div class="card">
+<h3>Survivors at DSR &ge; 0.95, by trial count</h3>
+<table class="tbl"><thead><tr><th>N trials</th><th class="num">sr&#8320;</th><th class="num">Survivors</th><th>Ids</th></tr></thead><tbody>
+<tr><td class="id">46</td><td class="num">0.3738</td><td class="num"><span class="badge b-ok">1</span></td><td class="mono small">FU_MULTI_TREND</td></tr>
+<tr><td class="id">100</td><td class="num">0.4216</td><td class="num"><span class="badge b-ok">1</span></td><td class="mono small">FU_MULTI_TREND</td></tr>
+<tr><td class="id">296</td><td class="num">0.4816</td><td class="num"><span class="badge b-bad">0</span></td><td class="mono small">&mdash;</td></tr>
+<tr><td class="id">1000</td><td class="num">0.5423</td><td class="num"><span class="badge b-bad">0</span></td><td class="mono small">&mdash;</td></tr>
+</tbody></table>
+<p class="cap">158 strategies evaluated. sr&#8320; is the expected maximum Sharpe under the null &mdash; it rises with the trial count, so the same edge that clears at 46 trials fails at 296.</p>
+</div>
+<div class="card">
+<h3>Power of that gate, true annual Sharpe 0.5</h3>
+<table class="tbl"><thead><tr><th>Trades</th><th class="num">N=46</th><th class="num">N=100</th><th class="num">N=296</th><th class="num">N=1000</th></tr></thead><tbody>
+<tr><td class="id">100</td><td class="num">6.54e-06</td><td class="num">6.75e-07</td><td class="num">2.84e-08</td><td class="num">8.19e-10</td></tr>
+<tr><td class="id">300</td><td class="num">9.81e-11</td><td class="num">3.31e-13</td><td class="num">1.11e-16</td><td class="num">0.00e+00</td></tr>
+</tbody></table>
+<p class="cap">Probability of clearing DSR 0.95 for a strategy that is genuinely good (0.5 annual Sharpe, 25 trades/yr, 0.1 per-trade Sharpe). At 100 trades and 46 trials it is about 6.5e-06.</p>
+</div></div>
+<div class="note bad"><b>Read that as a statement about the instrument, not about the strategies.</b> A gate with power near 1e-06 rejects good and bad strategies alike, so a zero-survivor result is neither evidence of rigour nor evidence of no edge. It is evidence that the hurdle sits where nothing can reach it. At 300 trades and 296 trials the power is 1.1e-16.</div>
+<div class="card" style="margin-top:16px">
+<h3>The one survivor does not survive scrutiny either &mdash; <span class="mono">FU_MULTI_TREND</span></h3>
+<div class="grid2" style="align-items:start">
+<div><div class="kv">
+<div class="k">Trades</div><div class="v">40</div>
+<div class="k">DSR at N=46</div><div class="v">0.9943</div>
+<div class="k">DSR at N=100</div><div class="v">0.9835</div>
+<div class="k">DSR at N=296</div><div class="v">0.9487</div>
+<div class="k">DSR at N=1000</div><div class="v" style="color:var(--bad)">0.8703</div>
+</div></div>
+<div><ul class="tight">
+<li>n=40 is far below any sensible promotion threshold and below the 100 the forward gate requires.</li>
+<li>It has NO oos block, so there is no out-of-sample test on the one row that passes.</li>
+<li>It passes the three-way bootstrap (mean, median, mean-ex-top-5%) and its median (+9.77%) is close to its mean (+17.21%), so unlike most rows here it is not purely right-tail driven.</li>
+<li>It carries BEATS_BENCHMARK but the method is vintage-portfolio-compounded, the same method that overstated ETF-SWEEP-1 by 6.4x.</li>
+<li>Its DSR falls monotonically as N rises (0.994 -&gt; 0.983 -&gt; 0.949 -&gt; 0.870), so it is already below the hurdle at the honest count.</li>
+</ul></div></div>
+<div class="note" style="margin-bottom:0"><b>Verdict carried in the file:</b> NOT a survivor in any meaningful sense. It is the last row standing at a small trial count, it has no out-of-sample evidence, and it fails at the honest N.</div>
+</div>
+<div class="card" style="margin-top:16px">
+<h3>A second, independent power estimate &mdash; and it does not agree</h3>
+<p class="slead" style="margin-bottom:10px">power_results.json asks a different question: it tests mean net_pct &gt; 0 by bootstrap at the ledgers&rsquo; measured median coefficient of variation (5.5284, from 132 rows with a positive mean). It puts a 0.5%/trade edge at roughly 5.6% power at n=100 and ~39.6% at n=300 &mdash; three to four orders of magnitude above the DSR figure, because a mean test and a deflated-Sharpe threshold are not the same instrument. Both point the same way.</p>
+<div class="grid3">
+<div class="stat"><div class="k">Median CV (per-trade)</div><div class="v">5.5284</div><div class="n2">132 rows with CV</div></div>
+<div class="stat"><div class="k">n for 80% power, 0.5%/trade, 146 trials</div><div class="v">549</div><div class="n2">median CV basis</div></div>
+<div class="stat"><div class="k">Median years to 80% power</div><div class="v">16.2</div><div class="n2">p25 0.0 &middot; p75 76.3</div></div>
+<div class="stat"><div class="k">Power vs own (selected) effect</div><div class="v">0.82</div><div class="n2">at a realistic edge: 0.52</div></div>
+<div class="stat"><div class="k">Rows &gt; 100 years to verdict</div><div class="v">19</div><div class="n2">41 within a decade</div></div>
+<div class="stat"><div class="k">Share under 50% power</div><div class="v">30.6%</div><div class="n2">under 80%: 46.9%</div></div>
+</div>
+<div class="note" style="margin-bottom:0"><b>Where the two files disagree, we report both.</b> power_results.json explicitly refuses the &ldquo;power &lt; 0.1%&rdquo; framing as not reproducible at the measured median CV: not reproducible as &lt;0.1% at the ledgers median CV (5.53): honest figures are 5.6% at n=100 and 39.6% at n=300 for a 0.5%/trade edge; &lt;0.1% requires CV ~ 40 (FOREX-level dispersion). The DSR figure of ~6.5e-06 stands as the power of that specific gate; the 5.6% stands as the power of a mean test at the same n. Neither supports treating n&nbsp;&ge;&nbsp;100 as decisive.</div>
+</div>
+</section>
+<section class="sec" id="capital">
+<div class="sechead"><span class="snum">05</span><div><h2>The four filter survivors, re-derived at portfolio scale</h2><p class="slead">Vintage-portfolio compounding credits each overlapping cohort with the full portfolio. Re-deriving a capital-scaled NAV and charging realistic costs removes it.</p></div></div>
+<div class="card" style="padding:6px 6px 2px;overflow-x:auto">
+<table class="tbl"><thead><tr><th style="width:150px">Strategy</th><th class="num">Published strat. %/yr</th><th class="num">Capital-scaled %/yr</th><th class="num">Benchmark %/yr</th><th class="num">Published excess</th><th class="num">Capital-scaled excess</th><th class="num">Cost drag</th><th class="num">After-cost vs bench</th></tr></thead><tbody>
+<tr><td class="id">ETF-SWEEP-1</td><td class="num">21.2</td><td class="num">10.9</td><td class="num mut">9.0</td><td class="num" style="color:var(--ok)">+12.1</td><td class="num" style="color:var(--warn)">+1.9</td><td class="num mut">&minus;6.44</td><td class="num" style="color:var(--bad);font-weight:600">-4.5</td></tr>
+<tr><td class="id">ETF-SWEEP-2</td><td class="num">19.8</td><td class="num">10.3</td><td class="num mut">9.2</td><td class="num" style="color:var(--ok)">+10.7</td><td class="num" style="color:var(--warn)">+1.1</td><td class="num mut">&minus;6.44</td><td class="num" style="color:var(--bad);font-weight:600">-5.3</td></tr>
+<tr><td class="id">HERMES-CRYPTO-MTF20-50</td><td class="num mut">&mdash;</td><td class="num mut">&mdash;</td><td class="num mut">11.6</td><td class="num" style="color:var(--ok)">+25.2</td><td class="num mut">&mdash;</td><td class="num mut">&mdash;</td><td class="num" style="color:var(--bad)">OOS decay -72.4%</td></tr>
+<tr><td class="id">HERMES-CRYPTO-MTF20-100</td><td class="num mut">&mdash;</td><td class="num mut">&mdash;</td><td class="num mut">11.8</td><td class="num" style="color:var(--ok)">+39.9</td><td class="num mut">&mdash;</td><td class="num mut">&mdash;</td><td class="num" style="color:var(--bad)">OOS decay -80.6%</td></tr>
+</tbody></table></div>
+<p class="cap">Em dashes mark values the capital-scaled file does not state for those two rows; no substitute was invented. Their benchmark excess comes from index.json, their decay from their own OOS blocks. Cost drag is 6.44%/yr at 35.8 trades/yr.</p>
+<div class="note bad"><b>All four collapse.</b> After capital-scaled re-derivation and realistic costs, ZERO of the 4 filter survivors beats its benchmark. ETF-SWEEP-1 published +12.1%/yr excess collapses to -4.5%/yr; ETF-SWEEP-2 published +10.7%/yr collapses to -5.4%/yr. The published excess figures are 6-10x overstated by vintage-portfolio compounding that credits each overlapping cohort with the full portfolio.</div>
+<div class="note"><b>Same mechanism, three other rows (DEF-07).</b> CRYPTO_BB_BREAKOUT claims 401.6%/yr and re-derives at 176.5%; R3-MIMO 344.4% &rarr; 140.7%; HERMES-N02 257.0% &rarr; 92.8% &mdash; overstated 2.3&ndash;2.8&times; by their own ledgers, and none trips the 5000% CI ceiling added this cycle.</div>
+</section>
+<section class="sec" id="capacity">
+<div class="sechead"><span class="snum">06</span><div><h2>Capacity: how much money the surviving rows could take</h2><p class="slead">A square-root impact model over the 197 rows that have ledgers. Order-of-magnitude only &mdash; the ADV inputs are assumed, not measured.</p></div></div>
+<div class="grid3">
+<div class="stat"><div class="k">Total estimated capacity</div><div class="v">$7.69B</div><div class="n2">197 rows scored</div></div>
+<div class="stat"><div class="k">Capacity in live-status rows</div><div class="v">$5.02B</div><div class="n2">CANDIDATE and above</div></div>
+<div class="stat"><div class="k">Rows under $100k</div><div class="v" style="color:var(--warn)">17</div><div class="n2">untradeable for a real account</div></div>
+<div class="stat"><div class="k">Rows &gt; 5 concurrent legs</div><div class="v">42</div><div class="n2">execution and overlap risk</div></div>
+</div>
+<div class="grid2" style="margin-top:16px;align-items:start">
+<div class="card"><h3>Capacity by liquidity tier</h3><table class="tbl"><thead><tr><th>Tier</th><th class="num">USD</th><th class="num">Share</th></tr></thead><tbody>
+<tr><td class="id">DEEP</td><td class="num">$7,625.5M</td><td class="num mut">99.2%</td></tr>
+<tr><td class="id">MEDIUM</td><td class="num">$57.9M</td><td class="num mut">0.8%</td></tr>
+<tr><td class="id">THIN</td><td class="num">$7.0M</td><td class="num mut">0.1%</td></tr>
+<tr><td class="id">VERY_THIN</td><td class="num">$0.1M</td><td class="num mut">0.0%</td></tr>
+</tbody></table><p class="cap">Assumed ADV per tier: DEEP $5B, MEDIUM $500M, THIN $30M, VERY_THIN $2M. Order size capped at 1% of ADV.</p></div>
+<div class="card"><h3>Largest estimated capacity</h3><table class="tbl"><thead><tr><th>Strategy</th><th>Class</th><th class="num">Capacity</th><th class="num">Legs</th></tr></thead><tbody>
+<tr><td class="id">ETF_MOM_126_3_42_21</td><td class="small mut">ETF</td><td class="num">$297M</td><td class="num mut">5.9</td></tr>
+<tr><td class="id">HERMES-08</td><td class="small mut">ETF</td><td class="num">$276M</td><td class="num mut">5.5</td></tr>
+<tr><td class="id">ETF-SWEEP-1</td><td class="small mut">ETF</td><td class="num">$250M</td><td class="num mut">6.0</td></tr>
+<tr><td class="id">ETF-SWEEP-2</td><td class="small mut">ETF</td><td class="num">$250M</td><td class="num mut">6.0</td></tr>
+<tr><td class="id">HERMES-03</td><td class="small mut">COMMODITY</td><td class="num">$202M</td><td class="num mut">4.0</td></tr>
+<tr><td class="id">HERMES-N03</td><td class="small mut">COMMODITY</td><td class="num">$191M</td><td class="num mut">3.8</td></tr>
+</tbody></table><p class="cap">Median row: $25.5M. 6 rows carry the SMALL_SIZE_ARTEFACT flag.</p></div>
+</div>
+<div class="note"><b>What this model does not know.</b> ADV is a tier proxy, not measured per symbol, and individual names can deviate &plusmn;10&times;. Impact uses k = 100 bps per unit of sqrt(participation) against a 10 bps budget. Rows under $100k in the DEEP and MEDIUM tiers are sparse-utilisation artefacts (few trades), not market thinness. Treat every number here as an order of magnitude.</div>
+</section>
+<section class="sec" id="scrutiny">
+<div class="sechead"><span class="snum">07</span><div><h2>Twelve checks, 74 candidates, four tiers</h2><p class="slead">Every CANDIDATE row scored on the same twelve criteria. The tier is a function of how many checks it passes, so the distribution is a direct read of how much evidence exists per row.</p></div></div>
+<div class="card">
+<h3>Tier distribution</h3>
+<div class="bar-row">
+<div class="name" style="color:var(--ok)">STRONG</div>
+<div class="track"><div class="fill" style="width:27.0%;background:var(--ok)"></div></div>
+<div class="n3">20 &middot; 27%</div>
+</div>
+<div class="bar-row">
+<div class="name" style="color:var(--accent)">PLAUSIBLE</div>
+<div class="track"><div class="fill" style="width:35.1%;background:var(--accent)"></div></div>
+<div class="n3">26 &middot; 35%</div>
+</div>
+<div class="bar-row">
+<div class="name" style="color:var(--warn)">WEAK</div>
+<div class="track"><div class="fill" style="width:4.1%;background:var(--warn)"></div></div>
+<div class="n3">3 &middot; 4%</div>
+</div>
+<div class="bar-row">
+<div class="name" style="color:var(--bad)">UNSUPPORTED</div>
+<div class="track"><div class="fill" style="width:33.8%;background:var(--bad)"></div></div>
+<div class="n3">25 &middot; 34%</div>
+</div>
+<p class="cap">20 STRONG, 26 PLAUSIBLE, 3 WEAK, 25 UNSUPPORTED &mdash; 74 rows scored. A high score means the evidence exists on paper; it is not proof of an edge. A row can pass ten checks and still fail the random-entry null.</p>
+</div>
+<div class="card" style="margin-top:16px;padding:6px 6px 2px;overflow-x:auto">
+<table class="tbl"><thead><tr><th style="width:52px">Check</th><th>Criterion</th><th class="num">Pass</th><th class="num">Fail</th><th style="width:34%">Coverage</th></tr></thead><tbody>
+<tr><td class="id">A</td><td>Has a per-trade ledger</td><td class="num">49</td><td class="num mut">25</td><td><div class="bar-row" style="margin:0;grid-template-columns:1fr 54px"><div class="track"><div class="fill" style="width:66%;background:var(--warn)"></div></div><div class="n3">66%</div></div></td></tr>
+<tr><td class="id">B</td><td>n &ge; 100 trades</td><td class="num">43</td><td class="num mut">31</td><td><div class="bar-row" style="margin:0;grid-template-columns:1fr 54px"><div class="track"><div class="fill" style="width:58%;background:var(--warn)"></div></div><div class="n3">58%</div></div></td></tr>
+<tr><td class="id">C</td><td>Cost assumptions realistic</td><td class="num">13</td><td class="num mut">61</td><td><div class="bar-row" style="margin:0;grid-template-columns:1fr 54px"><div class="track"><div class="fill" style="width:18%;background:var(--bad)"></div></div><div class="n3">18%</div></div></td></tr>
+<tr><td class="id">D</td><td>Median trade beats cost</td><td class="num">36</td><td class="num mut">38</td><td><div class="bar-row" style="margin:0;grid-template-columns:1fr 54px"><div class="track"><div class="fill" style="width:49%;background:var(--warn)"></div></div><div class="n3">49%</div></div></td></tr>
+<tr><td class="id">E</td><td>Out-of-sample block present</td><td class="num">45</td><td class="num mut">29</td><td><div class="bar-row" style="margin:0;grid-template-columns:1fr 54px"><div class="track"><div class="fill" style="width:61%;background:var(--warn)"></div></div><div class="n3">61%</div></div></td></tr>
+<tr><td class="id">F</td><td>OOS mean positive</td><td class="num">45</td><td class="num mut">29</td><td><div class="bar-row" style="margin:0;grid-template-columns:1fr 54px"><div class="track"><div class="fill" style="width:61%;background:var(--warn)"></div></div><div class="n3">61%</div></div></td></tr>
+<tr><td class="id">G</td><td>Beats its benchmark</td><td class="num">27</td><td class="num mut">47</td><td><div class="bar-row" style="margin:0;grid-template-columns:1fr 54px"><div class="track"><div class="fill" style="width:36%;background:var(--bad)"></div></div><div class="n3">36%</div></div></td></tr>
+<tr><td class="id">H</td><td>Code path recorded</td><td class="num">74</td><td class="num mut">0</td><td><div class="bar-row" style="margin:0;grid-template-columns:1fr 54px"><div class="track"><div class="fill" style="width:100%;background:var(--ok)"></div></div><div class="n3">100%</div></div></td></tr>
+<tr><td class="id">I</td><td>Top-5% concentration &le; 50%</td><td class="num">18</td><td class="num mut">56</td><td><div class="bar-row" style="margin:0;grid-template-columns:1fr 54px"><div class="track"><div class="fill" style="width:24%;background:var(--bad)"></div></div><div class="n3">24%</div></div></td></tr>
+<tr><td class="id">J</td><td>Not stale</td><td class="num">29</td><td class="num mut">45</td><td><div class="bar-row" style="margin:0;grid-template-columns:1fr 54px"><div class="track"><div class="fill" style="width:39%;background:var(--bad)"></div></div><div class="n3">39%</div></div></td></tr>
+<tr><td class="id">K</td><td>Falsifier parseable</td><td class="num">57</td><td class="num mut">17</td><td><div class="bar-row" style="margin:0;grid-template-columns:1fr 54px"><div class="track"><div class="fill" style="width:77%;background:var(--ok)"></div></div><div class="n3">77%</div></div></td></tr>
+<tr><td class="id">L</td><td>UTC timestamps</td><td class="num">47</td><td class="num mut">27</td><td><div class="bar-row" style="margin:0;grid-template-columns:1fr 54px"><div class="track"><div class="fill" style="width:64%;background:var(--warn)"></div></div><div class="n3">64%</div></div></td></tr>
+</tbody></table></div>
+<p class="cap">Most common failures: Cost assumptions realistic (61 rows), Top-5% concentration ≤ 50% (56 rows), Beats its benchmark (47 rows), Not stale (45 rows). Check H only records that the code-path string is non-empty; existence cannot be verified from this host.</p>
+</section>
+<section class="sec" id="method">
+<div class="sechead"><span class="snum">08</span><div><h2>Method and caveats</h2><p class="slead">What was measured, with what, and where the measurement is weak. The weaknesses are part of the finding, not a footnote to it.</p></div></div>
+<div class="grid2" style="align-items:start">
+<div class="card"><h3>Sources, section by section</h3><ul class="tight">
+<li><b>Funnel and bootstrap.</b> mc_results.json &mdash; circular moving-block bootstrap, 2,000 resamples; PASS = mean CI p5 &gt; 0 and PF p5 &gt; 1 and null p &lt; 0.05, WEAK = CI clears but the null or the 20% haircut fails, FAIL otherwise.</li>
+<li><b>Defects.</b> verified_defects.json &mdash; Every entry was verified in the parent this session — live page fetch, live JSON parse, source read, or ledger recompute. Nothing is inherited from a reviewer's claim without re-checking.</li>
+<li><b>DSR.</b> itemC_dsr_stress.json and dsr_survivors.json, built from the system&rsquo;s own dsr_sensitivity.json. The DSR/power figures come from the system's own dsr_sensitivity.json. I did not re-implement Bailey-Lopez de Prado DSR from scratch here; I stress-tested the survivor set and re-derived the implications. Anyone disputing the power numbers should re-run tools/build_dsr_sensitivity.py and compare.</li>
+<li><b>Power.</b> power_results.json &mdash; per-trade CV from the ledgers, normal approximation, one-sided alpha 0.05, power target 0.8.</li>
+<li><b>Capital-scaled re-derivation.</b> mc_results_parent.json (final.capital_scaled_check, three-statistic bootstrap over 161 rows) and index.json (OOS blocks and decay).</li>
+<li><b>Capacity.</b> capacity_results.json &mdash; sqrt-impact model over 197 ledgered rows.</li>
+<li><b>Scrutiny tiers.</b> candidate_scrutiny.json &mdash; OOS block uses mean_net_pct (NOT mean/mean_pct). An earlier pass read the wrong key and reported F=0 of 74; corrected here.</li>
+</ul></div>
+<div class="card"><h3>Where the numbers are weakest</h3><ul class="tight">
+<li><b>The bootstrap block is deliberately capped.</b> the block is capped at n/8 so at least 8 blocks are drawn (floor 3). Uncapped blocks on short ledgers (e.g. block=21 on n=64) collapse the bootstrap CI: measured sd 0.0008 vs iid SE 0.0023 and an upward-shifted mean, which manufactured false significance in a pilot run.</li>
+<li><b>Most rows never got the strong null.</b> symbol-level price history is NOT on disk for these rows (306 distinct symbols are traded; only 10 series exist), so a true random-entry null cannot be run. Fallback: 2000 random sign flips of the observed net returns. A rotation-of-sequence test was also computed but is mathematically degenerate for the mean (circular shift preserves the sample mean), so it has zero power and is reported only for completeness.</li>
+<li><b>Sign permutation is a weaker test than random entry.</b> 15 of 164 rows could be re-priced against real daily closes; for the other 149 the null is a symmetry test on the observed returns, which a regime-conditional edge can pass without being tradable.</li>
+<li><b>Capacity ADV is assumed.</b> ASSUMED, not measured (no ADV data available). DEEP 5e9 ~ S&amp;P500 mega-cap equity / EURUSD-GBPUSD-USDJPY spot / ES,NQ,CL,GC futures / SPY,QQQ,TLT index-ETF daily dollar volume. MEDIUM 5e8 ~ BTC-ETH 30-day average daily notional and index-option markets. THIN 3e7 ~ altcoin (SOL,DOGE,ADA,XRP...) per-coin daily volume order of magnitude. VERY_THIN 2e6 ~ penny-stock / memecoin per-name daily volume order of magnitude. Individual names can deviate +/-10x from tier ADV.</li>
+<li><b>Power is an approximation.</b> normal approximation for the t statistic; clustered t with C clusters has n_eff=C, so true power is BELOW these figures when trades overlap within clusters power_now is evaluated at each row's OWN observed effect, which was itself selected on being large (winner's curse); it overstates power against the true effect. power_at_realistic_edge evaluates the same n against a median-CV edge and is the selection-free figure.</li>
+<li><b>A quarter of the promotable set is unmeasurable.</b> 49 of 74 candidates have a ledger; the rest are assertions rather than measurements (DEF-08 puts it at 25 of 74).</li>
+<li><b>Two bootstrap passes exist.</b> mc_results.json tests 164 rows on the mean; mc_results_parent.json tests 161 on mean, median and mean-ex-top-5% together, where only 29 clear all three, falling to 21 once the 20bp cost gap is added back (from 29). The 57 PASS figure is the charitable one.</li>
+</ul></div>
+</div>
+<div class="note ok" style="margin-top:16px"><b>The recommendation on file.</b> Retire DSR-at-fixed-hurdle as the primary promotion gate and replace it with a power-calibrated gate: compute the required n for the observed effect at 80 percent power given the measured coefficient of variation, then require the row to REACH that n. Report power alongside every DSR figure so a zero-survivor result is never mistaken for a clean bill of health.</div>
+</section>
+<footer>
+<div>Tournament deep-dive &middot; 11 verified defects &middot; 164 rows bootstrapped &middot; every figure read from the deep-dive JSON.</div>
+<div class="links"><a href="feedback.html">Feedback</a><a href="hardening_backlog.html">Hardening backlog</a><a href="strategies_merged.html">Strategies (merged)</a></div>
+</footer>
+</div></body></html>
