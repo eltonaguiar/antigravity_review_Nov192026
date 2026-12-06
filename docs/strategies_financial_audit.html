@@ -1,0 +1,161 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Financial audit — is any of this worth money?</title>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--border:#30363d;--fg:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--ok:#3fb950;--bad:#f85149;--warn:#d29922}
+*{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+header{padding:16px 22px;border-bottom:1px solid var(--border);background:var(--card)}
+h1{font-size:18px;margin:0 0 4px} .sub{color:var(--muted);font-size:12px}
+main{padding:18px 22px 44px;max-width:1150px}
+h2{font-size:15px;margin:30px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+h3{font-size:13.5px;margin:18px 0 6px;color:var(--fg)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:14px 0}
+.kpi{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:12px 14px}
+.kpi .v{font-size:21px;font-weight:700} .kpi .l{color:var(--muted);font-size:11px;margin-top:2px}
+.kpi.ok .v{color:var(--ok)} .kpi.bad .v{color:var(--bad)} .kpi.warn .v{color:var(--warn)}
+table{width:100%;border-collapse:collapse;margin:8px 0;font-size:12.5px}
+th,td{padding:6px 9px;border-bottom:1px solid var(--border);text-align:left;vertical-align:top}
+th{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.03em}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+td.id{font-family:ui-monospace,Consolas,monospace;font-size:12px}
+.callout{background:var(--card);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:5px;padding:10px 14px;margin:12px 0}
+.callout.bad{border-left-color:var(--bad)} .callout.warn{border-left-color:var(--warn)} .callout.ok{border-left-color:var(--ok)}
+.note{color:var(--muted);font-size:12px} ul{padding-left:20px} li{margin:4px 0}
+code{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:#0b0f14;padding:1px 4px;border-radius:3px}
+footer{padding:12px 22px;border-top:1px solid var(--border);color:var(--muted);font-size:11px}
+</style></head><body>
+<header><h1>Financial audit — is any of this worth money?</h1>
+<span class="sub">Synthesis of the r9 gate audit, prediction track record, benchmark parity and reconciliations · generated 2026-12-06T17:33:13+00:00 · hub 296 rows / 79,440 trades</span></header>
+<main>
+
+<div class="callout bad"><b>The answer today: no.</b> Not one strategy is fundable right now. The strongest single
+result is eliminated on out-of-sample evidence; the best live candidate's capital-realistic edge is about two
+points over SPY; the biggest annualised numbers have no multiple-testing defence; and <b>no row has a single
+live trade</b>. The prediction feed that drives picks is worse than a coin flip (41.5%, z = −51). The money
+answer is cash or a broad index, with the strategies tracked on paper until forward evidence exists.</div>
+
+<div class="kpis"><div class="kpi bad"><div class="v">0</div><div class="l">deployable strategies today</div></div>
+<div class="kpi warn"><div class="v">8/164</div><div class="l">pass DSR≥0.95 at class N</div></div>
+<div class="kpi bad"><div class="v">0</div><div class="l">pass at N=100 trials</div></div>
+<div class="kpi warn"><div class="v">18/296</div><div class="l">pass full realism</div></div>
+<div class="kpi bad"><div class="v">41.5%</div><div class="l">prediction win rate (z=−51)</div></div>
+<div class="kpi bad"><div class="v">83%</div><div class="l">trades without UTC stamps</div></div></div>
+
+<h2>1 · What was tested — two different populations</h2>
+<table><tr><th>Population</th><th>Size</th><th>What it measures</th><th>Result</th></tr>
+<tr><td><b>Prediction feed</b> (docs/data)</td><td class="num">90,929 resolved picks</td>
+<td>Direction calls emitted by the live pick engines, scored win/loss</td>
+<td><span style="color:var(--bad)">41.53% win, z = −51 vs 50%</span></td></tr>
+<tr><td><b>Strategy hub</b> (296 rows)</td><td class="num">79,440 trades</td>
+<td>Backtested rules with embedded ledgers, split IS/OOS</td>
+<td><span style="color:var(--warn)">8/164 pass DSR at class N; 0 at N≥100</span></td></tr></table>
+<p class="note">They are not the same thing and should never be quoted interchangeably: one is a live track record,
+the other is a backtest registry. Both, independently, fail to support funding.</p>
+
+<h2>2 · Multiple-testing gate — Deflated Sharpe Ratio</h2>
+<p class="note">DSR (Bailey–López de Prado 2014): SR₀* = √V·E[max Z<sub>N</sub>], V = cross-sectional variance of
+per-trade Sharpes inside the asset class, N = rows with n≥30 in that class. Raw Pearson kurtosis.</p>
+<table><tr><th>Strategy</th><th>Class</th><th class="num">n</th><th class="num">DSR (class N)</th><th class="num">N=46</th><th class="num">N=100</th><th class="num">N=1000</th></tr>
+<tr><td class='id'>R13_meme_rev</td><td>MEMECOIN</td><td class='num'>53</td><td class='num'>1.000</td><td class='num'>0.010</td><td class='num'>0.000</td><td class='num'>0.000</td></tr>
+<tr><td class='id'>PC-09</td><td>PENNY</td><td class='num'>154</td><td class='num'>1.000</td><td class='num'>0.000</td><td class='num'>0.000</td><td class='num'>0.000</td></tr>
+<tr><td class='id'>ET-06</td><td>ETF</td><td class='num'>405</td><td class='num'>1.000</td><td class='num'>0.979</td><td class='num'>0.636</td><td class='num'>0.000</td></tr>
+<tr><td class='id'>PC-11</td><td>PENNY</td><td class='num'>293</td><td class='num'>1.000</td><td class='num'>0.000</td><td class='num'>0.000</td><td class='num'>0.000</td></tr>
+<tr><td class='id'>FU_MULTI_TREND</td><td>FUTURES</td><td class='num'>40</td><td class='num'>1.000</td><td class='num'>0.749</td><td class='num'>0.148</td><td class='num'>0.000</td></tr>
+<tr><td class='id'>HERMES-N05</td><td>MEMECOIN</td><td class='num'>125</td><td class='num'>0.982</td><td class='num'>0.000</td><td class='num'>0.000</td><td class='num'>0.000</td></tr>
+<tr><td class='id'>ETF-SWEEP-1</td><td>ETF</td><td class='num'>765</td><td class='num'>0.981</td><td class='num'>0.282</td><td class='num'>0.002</td><td class='num'>0.000</td></tr>
+<tr><td class='id'>ETF-SWEEP-2</td><td>ETF</td><td class='num'>753</td><td class='num'>0.961</td><td class='num'>0.181</td><td class='num'>0.000</td><td class='num'>0.000</td></tr>
+<tr><td class='id'>OPTIONS_VXX_CONTANGO_TREND</td><td>OPTIONS</td><td class='num'>136</td><td class='num'>0.939</td><td class='num'>0.217</td><td class='num'>0.044</td><td class='num'>0.000</td></tr>
+<tr><td class='id'>R2_best_six_months</td><td>EQUITY</td><td class='num'>102</td><td class='num'>0.933</td><td class='num'>0.784</td><td class='num'>0.335</td><td class='num'>0.000</td></tr></table>
+<div class="callout warn"><b>The pass set is a trial-count artifact.</b> 8 rows clear 0.95 at their
+class count; at N=46 only 1 survives; at N=100 and above, <b>zero</b>. A result that
+disappears when you count how many things were tried is not an edge — it is the best of many tries.
+<i>Correction:</i> a parallel analysis reported "12 survivors, deployable YES"; that computation used SR₀ = 0
+(PSR, not DSR) — it passed <i>more</i> rows at a larger trial count, which a true deflation cannot do.</div>
+
+<h2>3 · Realism — costs, edges, code, freshness</h2>
+<table><tr><th>Check</th><th class="num">Rows</th><th>Why it matters</th></tr>
+<tr><td>Full realism pass</td><td class="num">18/296</td><td>Only these clear cost floor + edge floor + code + freshness</td></tr>
+<tr><td>Cost stated below class floor</td><td class="num">164</td><td>The backtest is cheaper than the market allows — edge is overstated</td></tr>
+<tr><td>No stated cost at all</td><td class="num">71</td><td>Cannot demonstrate realism</td></tr>
+<tr><td>Evidence mean below edge floor</td><td class="num">181</td><td>Even before costs the edge is too thin</td></tr>
+<tr><td>No resolvable <code>code_path</code></td><td class="num">39</td><td>Not reproducible</td></tr></table>
+
+<h2>4 · Benchmark annualisation — capital realism</h2>
+<p class="note">186 of 187 benchmark rows reproduce within 0.5 pp under the
+documented vintage-cohort method, and the four anchors match to ±0.04 pp — so the arithmetic is consistent.
+The definition, though, compounds every entry-date cohort at full capital. With overlapping holds the same
+capital is counted many times per day:</p>
+<table><tr><th>Strategy</th><th class="num">Stored ann.</th><th class="num">Capital-scaled</th><th class="num">Overstatement</th><th class="num">Avg concurrent legs</th></tr>
+<tr><td class='id'>HERMES-CRYPTO-MTF20-50</td><td class='num'>205,978.1%</td><td class='num'>34.6%</td><td class='num'>5,953×</td><td class='num'>12.5</td></tr>
+<tr><td class='id'>HERMES-CRYPTO-MTF20-100</td><td class='num'>190,023.4%</td><td class='num'>45.3%</td><td class='num'>4,195×</td><td class='num'>12.3</td></tr>
+<tr><td class='id'>HERMES-CRYPTO-VOLTREND20</td><td class='num'>9,246.7%</td><td class='num'>75.7%</td><td class='num'>122×</td><td class='num'>21.0</td></tr>
+<tr><td class='id'>CRYPTO_BB_BREAKOUT</td><td class='num'>401.6%</td><td class='num'>220.5%</td><td class='num'>2×</td><td class='num'>2.7</td></tr>
+<tr><td class='id'>R3-MIMO</td><td class='num'>344.4%</td><td class='num'>139.4%</td><td class='num'>2×</td><td class='num'>2.9</td></tr>
+<tr><td class='id'>HERMES-N02</td><td class='num'>257.0%</td><td class='num'>129.9%</td><td class='num'>2×</td><td class='num'>1.9</td></tr></table>
+<div class="callout bad">MTF20-50's published <b>205,978%/yr</b> becomes <b>34.6%/yr</b> once each active leg gets
+its share of capital. The honest numbers are still respectable — but they are 34–76%/yr, not hundreds of
+thousands, and the excess over SPY shrinks with them.</div>
+
+<h2>5 · Prediction track record — the live pick feed</h2>
+<table><tr><th>Source</th><th class="num">Picks</th><th class="num">Resolved</th><th class="num">Win %</th><th class="num">Mean %/pick</th><th class="num">No P&amp;L</th></tr>
+<tr><td class='id'>coinglass</td><td class='num'>3,341,142</td><td class='num'>0</td><td class='num'>—</td><td class='num'>—</td><td class='num'>0</td></tr>
+<tr><td class='id'>alpha_engine</td><td class='num'>36,940</td><td class='num'>36,725</td><td class='num'>22.73%</td><td class='num'>-1.015</td><td class='num'>0</td></tr>
+<tr><td class='id'>battleground</td><td class='num'>35,696</td><td class='num'>35,696</td><td class='num'>63.22%</td><td class='num'>2.407</td><td class='num'>0</td></tr>
+<tr><td class='id'>ml_battleground_system_f_clawsofdoom</td><td class='num'>16,396</td><td class='num'>16,396</td><td class='num'>39.99%</td><td class='num'>—</td><td class='num'>16,396</td></tr>
+<tr><td class='id'>crypto_signal_engine</td><td class='num'>2,136</td><td class='num'>2,112</td><td class='num'>13.64%</td><td class='num'>-0.617</td><td class='num'>0</td></tr>
+<tr><td class='id'>super_signals</td><td class='num'>112</td><td class='num'>0</td><td class='num'>—</td><td class='num'>—</td><td class='num'>0</td></tr>
+<tr><td class='id'>regime_terminal</td><td class='num'>37</td><td class='num'>0</td><td class='num'>—</td><td class='num'>—</td><td class='num'>0</td></tr></table>
+<ul class="note">
+<li><b>41.53% aggregate win rate</b> (37,761 W / 53,168 L), z = −51 — significantly worse than a coin flip.</li>
+<li><b>alpha_engine</b>: 22.7% win on 36,725 resolved, −1.015%/pick — the largest resolved cohort is deeply negative.</li>
+<li><b>ml_battleground</b>: 16,396 resolved picks at 40.0% win, but <b>all lack P&amp;L</b> — label-only.</li>
+<li>Only <b>battleground</b> is positive (63.2%, +2.407%/pick) — an outlier among five sources that needs its own fill audit.</li>
+<li>21.9% of resolved rows are zero-P&amp;L placeholders; cleaned median is −0.193%. At 26 bp round turn the median pick costs more than it earns.</li>
+<li>History is 0.74 years — under the 5-year minimum; all verdicts provisional.</li>
+<li>consensus_tracker portfolio 10,000 → 3,929 (−60.7%), marked <b>STOPPED</b>.</li>
+</ul>
+
+<h2>6 · Data quality — timestamp provenance</h2>
+<div class="callout warn">No <code>stamp_kind</code> field exists anywhere in the hub. 179 rows
+carrying 66,001 trades (~83%) have <b>no UTC timestamp at all</b> — only local
+<code>entry_ts</code>/<code>exit_ts</code>. The "30 rows / 7,318 trades stamp_kind=unknown" figure does not
+reproduce in any form.</div>
+
+<h2>7 · Reconciliations</h2>
+<table><tr><th>Item</th><th>State</th><th>Detail</th></tr>
+<tr><td class="id">MTF20-50 child count</td><td><span style="color:var(--ok)">CLOSED</span></td>
+<td><code>crypto/mtf_20_50.py</code> is absent from the repo, full git history, scratch and host, and the live
+code URL 404s — the child's n=289/OOS 72 cannot be reproduced. The hub ledger (1,859 trades; IS 663 / OOS 1,196
+at 2018-11-07) is authoritative.</td></tr>
+<tr><td class="id">IS/OOS double split</td><td><span style="color:var(--warn)">12 ROWS</span></td>
+<td>12 rows carry two partitions (evidence vs oos block with different cutoffs);
+<b>10</b> do not sum to n — gaps 1–21 trades. Affects the top candidates.</td></tr>
+<tr><td class="id">UNGROUNDED_N</td><td><span style="color:var(--ok)">RESOLVED</span></td>
+<td>12th row found = CR-RSI5070-US; definitive set 11; HERMES-02-RULE stays honestly ELIMINATED.</td></tr></table>
+
+<h2>8 · Best rows against the fundability gate</h2>
+<table><tr><th>Strategy</th><th>Class</th><th class="num">n</th><th class="num">DSR (class N)</th><th class="num">N=46</th><th class="num">Capital-realistic ann.</th><th class="num">Live trades</th><th>Status</th></tr>
+<tr><td class='id'>R13_meme_rev</td><td>MEMECOIN</td><td class='num'>53</td><td class='num'>1.000</td><td class='num'>0.010</td><td class='num'>13.7%</td><td class='num'>0</td><td><span style="color:var(--bad)">ELIMINATED</span></td></tr>
+<tr><td class='id'>PC-09</td><td>PENNY</td><td class='num'>154</td><td class='num'>1.000</td><td class='num'>0.000</td><td class='num'>12.9%</td><td class='num'>0</td><td>CANDIDATE</td></tr>
+<tr><td class='id'>ET-06</td><td>ETF</td><td class='num'>405</td><td class='num'>1.000</td><td class='num'>0.979</td><td class='num'>-2.0%</td><td class='num'>0</td><td><span style="color:var(--bad)">ELIMINATED</span></td></tr>
+<tr><td class='id'>PC-11</td><td>PENNY</td><td class='num'>293</td><td class='num'>1.000</td><td class='num'>0.000</td><td class='num'>53.5%</td><td class='num'>0</td><td>CANDIDATE</td></tr>
+<tr><td class='id'>FU_MULTI_TREND</td><td>FUTURES</td><td class='num'>40</td><td class='num'>1.000</td><td class='num'>0.749</td><td class='num'>13.7%</td><td class='num'>0</td><td>CANDIDATE</td></tr>
+<tr><td class='id'>HERMES-N05</td><td>MEMECOIN</td><td class='num'>125</td><td class='num'>0.982</td><td class='num'>0.000</td><td class='num'>172.8%</td><td class='num'>0</td><td>CANDIDATE</td></tr>
+<tr><td class='id'>ETF-SWEEP-1</td><td>ETF</td><td class='num'>765</td><td class='num'>0.981</td><td class='num'>0.282</td><td class='num'>11.0%</td><td class='num'>0</td><td>CANDIDATE</td></tr>
+<tr><td class='id'>ETF-SWEEP-2</td><td>ETF</td><td class='num'>753</td><td class='num'>0.961</td><td class='num'>0.181</td><td class='num'>10.3%</td><td class='num'>0</td><td>CANDIDATE</td></tr>
+<tr><td class='id'>HERMES-EQUITY-RSI-LLY14-30</td><td>EQUITY</td><td class='num'>410</td><td class='num'>0.886</td><td class='num'>0.343</td><td class='num'>16.0%</td><td class='num'>0</td><td>CANDIDATE</td></tr>
+<tr><td class='id'>HERMES-EQUITY-RSI-PM14-25</td><td>EQUITY</td><td class='num'>269</td><td class='num'>0.872</td><td class='num'>0.410</td><td class='num'>6.8%</td><td class='num'>0</td><td>CANDIDATE</td></tr></table>
+<p class="note">ET-06 has the best DSR but is ELIMINATED (in-sample +1.83%/trade → −0.25% out-of-sample).
+ETF-SWEEP-1 is the best live candidate at ~11%/yr vs SPY 9%. Nothing has a single live trade.</p>
+
+<h2>9 · Method &amp; artifacts</h2>
+<p class="note">Every number is computed from <code>docs/strategies_hub.json</code> (296 rows, 79,440 trades) and
+<code>docs/data/*.json</code>; nothing is hand-entered. Artifacts: r9_review/audit_page/audit_summary_296.json,
+r9_review/round3/{pred_track_record,bench_parity_296,best_rows_gate}.json,
+r9_review/mtf2050_reconcile/{reconcile_round2,double_split_audit}.json. Raw tables page:
+<a href="strategies_audit.html">strategies_audit.html</a>. Budget implications:
+<a href="budget-plan.html#eli5">budget-plan.html#eli5</a>.</p>
+</main>
+<footer>2026-12-06T17:33:13+00:00 · part of the merged strategy viewer · peer review requested on COMS
+notes/review-assignments-2026-12-06-strategy-fundability</footer>
+</body></html>
