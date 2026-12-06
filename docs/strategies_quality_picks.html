@@ -131,7 +131,7 @@ logged as rows (ETF-SWEEP's grid, buffy's ta_sweep) add trials that no artifact 
 gap is exactly why the plan calls for an append-only trial registry with DSR N = total trials.</p>
 
 <h2>5 · CPCV / PBO — the overfitting test</h2>
-<div class="callout warn"><b>PBO = 11.1%</b> (gate &lt; 5%). Method: split each row's trade series into
+<div class="callout warn"><b>PBO = 11.1% unpurged / <span style=\"color:var(--bad)\">27.0% purged</span></b> (gate &lt; 5%). Method: split each row's trade series into
 N=10 chronological blocks, enumerate all C(10,5)=252 train/test combinations, rank strategies by in-sample mean
 each combination, and count how often the in-sample winner lands in the bottom half out-of-sample.
 28/252 combinations fail = 11.1%.</div>
@@ -152,7 +152,31 @@ construction); that metric was removed.</p>
 <tr><td>6</td><td>Beat the class baseline after costs, with a CI that excludes zero, at size</td><td>39 rows show positive excess; capacity unmeasured</td></tr>
 </table>
 
-<h2>7 · Method &amp; artifacts</h2>
+<h2>7 · Deep-dive: duplicates and purged CPCV</h2>
+<div class="callout bad"><b>Duplicates built one of the headline edges.</b> Re-running every row after removing exact
+duplicate trades (key: symbol+side+entry+exit+entry_px+exit_px+net_pct) flips <b>ET-06</b> from
+mean +0.996%/trade (PF 2.69) to <b>-0.154%/trade
+(PF 0.81)</b> on 113 duplicate rows out of 405. ET-06 was the single row that passed DSR at
+N=46 — its statistical strength was duplicate trades shrinking the standard error by roughly √2. ET-09 flips too;
+PC-01 and ET-08 improve once duplicates stop diluting them.</div>
+<table><tr><th>Row</th><th class="num">Dupes</th><th class="num">Mean before</th><th class="num">Mean after</th><th class="num">PF before→after</th><th class="num">Sign</th><th>Verdict</th></tr>
+<tr><td class='id'>FU-01</td><td class='num'>2,036</td><td class='num'>-0.067</td><td class='num'>-0.074</td><td class='num'>0.91→0.90</td><td class='num'>—</td><td>MINOR</td></tr>
+<tr><td class='id'>ET-06</td><td class='num'>113</td><td class='num'>0.996</td><td class='num'>-0.154</td><td class='num'>2.69→0.81</td><td class='num'>sign flip</td><td>MATERIAL</td></tr>
+<tr><td class='id'>ET-09</td><td class='num'>113</td><td class='num'>0.090</td><td class='num'>-0.030</td><td class='num'>1.14→0.97</td><td class='num'>sign flip</td><td>MATERIAL</td></tr>
+<tr><td class='id'>PC-01</td><td class='num'>37</td><td class='num'>0.433</td><td class='num'>2.461</td><td class='num'>1.17→3.64</td><td class='num'>—</td><td>MATERIAL</td></tr>
+<tr><td class='id'>PC-02</td><td class='num'>26</td><td class='num'>-8.479</td><td class='num'>-7.657</td><td class='num'>0.37→0.43</td><td class='num'>—</td><td>MINOR</td></tr>
+<tr><td class='id'>ET-08</td><td class='num'>17</td><td class='num'>0.886</td><td class='num'>1.039</td><td class='num'>1.63→1.67</td><td class='num'>—</td><td>MATERIAL</td></tr>
+<tr><td class='id'>BOND_CREDIT_MOMENTUM</td><td class='num'>1</td><td class='num'>0.171</td><td class='num'>0.172</td><td class='num'>1.28→1.28</td><td class='num'>—</td><td>MINOR</td></tr>
+<tr><td class='id'>BOND_AGGREGATE_CREDIT_MOMENTUM</td><td class='num'>1</td><td class='num'>0.085</td><td class='num'>0.080</td><td class='num'>1.41→1.38</td><td class='num'>—</td><td>MINOR</td></tr>
+</table>
+<div class="callout warn"><b>Purged CPCV is harsher: PBO 27.0%</b> (unpurged 11.1%; gate &lt;5%).
+This run purges every in-sample trade whose holding interval overlaps the test window and applies a 5% embargo
+after each test block — 6,773,470 in-sample trades removed and 82,289 embargo drops across 252
+paths. Leakage was flattering the strategies by more than a factor of two. Per-row 5th-percentile paths barely
+move (the OOS side is unaffected by purging) — it is the <i>selection</i> test that gets harder, which is the point.</div>
+<p class="note">50 of 111 rows keep a positive 5th-percentile path after purging.</p>
+
+<h2>8 · Method &amp; artifacts</h2>
 <p class="note">All figures recomputed from <code>docs/strategies_hub.json</code> (296 rows, 79,440 trades) and
 <code>docs/data/*.json</code>. Scorecards: cache/scratch/r9_review/round4/scorecards_final.json; CPCV/PBO:
 cpcv_pbo.json; benchmark fix: bench_fixed.json; claim verification: claims_verified.json. Gates and thresholds are
