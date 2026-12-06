@@ -128,6 +128,7 @@ ul{{max-width:90ch}} code{{font-family:var(--mono);font-size:12px;color:#d7e0e8}
 <span class="badge"><b>Forward validated:</b> {esc(s.get('forward_validated'))}</span>
 <span class="badge"><b>Live capital:</b> ${esc(s.get('live_capital'))}</span>
 <span class="badge"><b>Live picks:</b> {esc(s.get('live_picks'))}</span>
+<span class="badge"><b>Updated:</b> {esc(d.get('generated_at'))}</span>
 </div>
 
 <h2>Per asset class</h2>
