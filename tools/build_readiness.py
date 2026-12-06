@@ -69,6 +69,7 @@ sig = Counter((t.get("row_id"), t.get("symbol"), t.get("entry_utc"), t.get("exit
 dup_excess = sum(c - 1 for c in sig.values() if c > 1)
 
 date_only = sum(1 for t in trades if (t.get("stamp_kind") or "") == "date_only")
+nullpx = sum(1 for t in trades if not (t.get("exit_px") or "").strip())
 forward_date_only = sum(1 for t in live if (t.get("stamp_kind") or "") == "date_only")
 
 median_net = sorted(nets)[n_trades // 2]
@@ -285,6 +286,15 @@ trial_rules = [
     ("distinct agents", len({_r.get("agent") for _r in (sj.get("rows") or [])})),
     ("distinct asset classes", len({_r.get("asset_class") for _r in (sj.get("rows") or [])})),
 ]
+
+# ---- distance to a strict standard, so the gap is a number not an adjective ----
+_strict = [
+    ("Duplicates", 100.0 * dup_excess / max(1, n_trades), 1.0, "%"),
+    ("Rows with no exit price", 100.0 * nullpx / max(1, n_trades), 1.0, "%"),
+    ("Date-only stamps", 100.0 * date_only / max(1, n_trades), 5.0, "%"),
+    ("Unparsed falsifiers", float(unparsed), 0.0, ""),
+]
+strict_rows = [(lbl, val, lim, unit, (lim - val)) for (lbl, val, lim, unit) in _strict]
 
 cands = [
     # (id, criterion, status, evidence, next_action)
@@ -594,6 +604,16 @@ page = """<!DOCTYPE html>
   </section>
 
   <section>
+    <h2>Distance to a strict standard</h2>
+    <table>
+      <tr><th>Measure</th><th>Current</th><th>Strict target</th><th>Gap</th></tr>
+      {{STRICTROWS}}
+    </table>
+    <p class="sub" style="margin-top:10px">These are the numbers a reviewer will ask for behind "clean the data". None of the four is close: the timestamp gap is the widest,
+    and it is also the one no amount of deduplication can close.</p>
+  </section>
+
+  <section>
     <h2>What would move the score</h2>
     <ul>
       <li><b>Fastest wins</b> (mechanical, days): deduplicate the ledger, quarantine unreconciled prices, reject date-only stamps in the forward cohort, attach code paths to the 39 rows that lack them.</li>
@@ -621,6 +641,11 @@ page = (page.replace("{{GEN}}", stats["generated_at"])
             .replace("{{PACE}}", pace_tbl)
             .replace("{{VIABLE90}}", str(sum(1 for t in test_rows if t["viable"])))
             .replace("{{NTESTS}}", str(len(test_rows)))
+            .replace("{{STRICTROWS}}", "".join(
+                '<tr><td class="id">{l}</td><td class="neg">{v:.2f}{u}</td><td>{lim:g}{u}</td><td class="neg">{g:+.2f}{u}</td></tr>'.format(
+                    l=html.escape(lbl), v=val, lim=lim, u=unit, g=gap)
+                for (lbl, val, lim, unit, gap) in strict_rows
+            ))
             .replace("{{BENCHROWS}}", "".join(
                 '<tr><td class="id">{c}</td><td>{n}</td><td class="{mc}">{m:+.2f}%</td><td>{sd:.1f}</td><td>{p:.0f}%</td>'
                 '<td>{lo:+.2f}% .. {hi:+.2f}%</td><td class="{oc}">{ok}</td></tr>'.format(
