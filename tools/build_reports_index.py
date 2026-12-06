@@ -30,7 +30,6 @@ GROUPS = {
         "42_HARVEST_UPGRADE_2026-11-24/tracker/SITE_CORRECTION_GAPS.md",
         "42_HARVEST_UPGRADE_2026-11-24/tracker/AUDIT_OF_ITEM_B_TOTALS.md",
         "CONTEST/ROUND_01_2026-11-23/FUND_ANALYSIS_DEFECT_LEDGER.md",
-        "10_KILO_VANILLA_HANSAW/AUDIT_SURFACES_FULL_REVIEW.md",
         "artifacts/2026-11-19T2308Z_linux-kilo-ext_deepseek-flash/AUDIT_SURFACES_FULL_REVIEW_2026-11-19.md",
     ],
     "Picks and contests": [
