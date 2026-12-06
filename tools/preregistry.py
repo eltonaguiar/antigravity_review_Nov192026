@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""Build and verify an immutable pre-registration registry.
+
+Every forward test and every active hub row is reduced to a canonical spec and
+hashed. Entries are chained (each hash includes the previous one), so changing a
+rule, a parameter, a gate or a universe after the fact is detectable by anyone who
+has a copy of the previous file or of the head hash.
+
+    python tools/preregistry.py           # build, compare against the last published copy, exit 0
+    python tools/preregistry.py --strict  # exit 1 if any registered spec changed (CI gate)
+
+Outputs docs/preregistry.json and docs/preregistry.html.
+"""
+from __future__ import annotations
+
+import hashlib
+import html
+import json
+import os
+import sys
+from datetime import datetime, timezone
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DOCS = os.path.join(ROOT, "docs")
+OUT_JSON = os.path.join(DOCS, "preregistry.json")
+
+
+def canon(obj) -> str:
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
+def sha(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def load(name):
+    path = os.path.join(DOCS, name)
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def forward_entries(fwd):
+    out = []
+    for t in fwd.get("tests") or []:
+        spec = {
+            "kind": "forward_test",
+            "id": t.get("id"),
+            "family": t.get("family"),
+            "asset_class": t.get("asset_class"),
+            "universe": t.get("universe"),
+            "rule": t.get("rule"),
+            "params": t.get("params"),
+            "gate": t.get("gate"),
+            "expected": t.get("expected"),
+            "cost_bps_rt": t.get("cost_bps_rt"),
+            "forward_start": t.get("forward_start"),
+            "registered_at": t.get("registered_at"),
+        }
+        out.append((t.get("id"), t.get("registered_at") or "", spec))
+    return out
+
+
+def hub_entries(hub):
+    out = []
+    for r in hub.get("strategies") or []:
+        if r.get("status") not in ("CANDIDATE", "ACCUMULATING", "GATE", "OBSERVE"):
+            continue
+        spec = {
+            "kind": "hub_row",
+            "id": r.get("id"),
+            "name": r.get("name"),
+            "asset_class": r.get("asset_class"),
+            "rule": r.get("rule"),
+            "side": r.get("side"),
+            "horizon": r.get("horizon"),
+            "hold": r.get("hold"),
+            "required_n": r.get("required_n"),
+            "falsifier": r.get("falsifier"),
+            "code_path": r.get("code_path"),
+            "status": r.get("status"),
+        }
+        out.append((r.get("id"), r.get("last_marked_at") or "", spec))
+    return out
+
+
+def build():
+    fwd = load("forward_progress.json")
+    hub = load("strategies_hub.json")
+    entries = forward_entries(fwd) + hub_entries(hub)
+    entries.sort(key=lambda e: (e[0] or ""))
+
+    chain_prev = "0" * 64
+    rows = []
+    seen = {}
+    for rid, registered, spec in entries:
+        seen[rid] = seen.get(rid, 0) + 1
+        if seen[rid] > 1:
+            rid = f"{rid}#{seen[rid]}"
+        spec_hash = sha(canon(spec))
+        chain_hash = sha(chain_prev + spec_hash + str(rid) + str(registered))
+        rows.append({
+            "id": rid,
+            "kind": spec["kind"],
+            "registered_at": registered,
+            "spec_sha256": spec_hash,
+            "chain_hash": chain_hash,
+            "spec": spec,
+        })
+        chain_prev = chain_hash
+    return rows, chain_prev
+
+
+prev = {}
+if os.path.isfile(OUT_JSON):
+    try:
+        with open(OUT_JSON, "r", encoding="utf-8") as fh:
+            prev = json.load(fh)
+    except ValueError:
+        prev = {}
+
+prev_by_id = {e["id"]: e for e in (prev.get("entries") or []) if e.get("id")}
+
+rows, head = build()
+status_counts = {"UNCHANGED": 0, "NEW": 0, "MUTATED": 0}
+for e in rows:
+    p = prev_by_id.get(e["id"])
+    if not p:
+        e["verify"] = "NEW"
+    elif p.get("spec_sha256") == e["spec_sha256"]:
+        e["verify"] = "UNCHANGED"
+    else:
+        e["verify"] = "MUTATED"
+    status_counts[e["verify"]] += 1
+
+payload = {
+    "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "schema": "preregistry/v1",
+    "head_hash": head,
+    "counts": status_counts,
+    "entries": rows,
+}
+with open(OUT_JSON, "w", encoding="utf-8", newline="\n") as fh:
+    json.dump(payload, fh, indent=1, sort_keys=False)
+
+BADGE = {"UNCHANGED": ("ok", "UNCHANGED"), "NEW": ("nv", "NEW"), "MUTATED": ("bad", "MUTATED")}
+table = "".join(
+    '<tr><td class="id">{i}</td><td>{k}</td><td>{r}</td>'
+    '<td><span class="v {cls}">{lab}</span></td>'
+    '<td class="h">{h}</td></tr>'.format(
+        i=html.escape(str(e["id"])), k=html.escape(e["kind"]),
+        r=html.escape(str(e["registered_at"])[:10] or "—"),
+        cls=BADGE[e["verify"]][0], lab=BADGE[e["verify"]][1],
+        h=e["spec_sha256"][:16] + "…",
+    )
+    for e in rows
+)
+
+page = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pre-registration registry — tamper-evident record of every rule</title>
+<style>
+  :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#8b949e;
+          --accent:#58a6ff; --ok:#3fb950; --bad:#f85149; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg);
+         font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; font-size:14px; }
+  .wrap { max-width:1100px; margin:0 auto; padding:18px 18px 44px; }
+  h1 { font-size:19px; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:12px; margin-bottom:14px; line-height:1.6; }
+  .banner { border:1px solid #1f6feb; background:#0d1f33; color:#c9e2ff; border-radius:8px;
+            padding:10px 14px; font-size:13px; margin-bottom:16px; line-height:1.55; }
+  .score { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px; margin-bottom:16px; }
+  .kpi { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:12px 14px; }
+  .kpi .v { font-size:22px; font-weight:600; }
+  .kpi .l { font-size:12px; color:var(--muted); margin-top:2px; }
+  section { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:14px 16px; margin-bottom:14px; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 10px; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid #21262d; }
+  th { color:var(--muted); font-size:10.5px; text-transform:uppercase; letter-spacing:.05em; font-weight:500; }
+  td.id { font-weight:600; color:var(--accent); white-space:nowrap; }
+  td.h { font-family:ui-monospace,Consolas,monospace; font-size:11px; color:var(--muted); }
+  .v { display:inline-block; padding:1px 7px; border-radius:999px; font-size:10.5px; font-weight:600; border:1px solid currentColor; }
+  .v.ok { color:var(--ok); } .v.bad { color:var(--bad); } .v.nv { color:var(--muted); }
+  code { background:#0b0f14; border:1px solid #21262d; border-radius:4px; padding:1px 5px; font-size:11.5px; word-break:break-all; }
+  ul { margin:8px 0 0 18px; padding:0; } li { margin:6px 0; line-height:1.5; }
+  a { color:var(--accent); }
+  footer { color:var(--muted); font-size:11px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Pre-registration registry — tamper-evident record of every rule</h1>
+  <div class="sub">Generated {{GEN}} · schema {{SCHEMA}} · regenerated by <code>python tools/preregistry.py</code> ·
+  head hash <code>{{HEAD}}</code></div>
+
+  <div class="banner"><b>What this proves and what it does not.</b> Each entry hashes the rule, parameters, universe, gate and expected outcome as filed.
+  Entries are chained: every hash includes the previous one, so editing any rule after publication changes its hash and every hash after it.
+  A MUTATED badge means the spec changed since the previous published copy — that is the mechanism that makes "we did not tune it afterwards" checkable instead of assertable.
+  It does not prove the rule was written before the data existed; only an external timestamp does that.</div>
+
+  <div class="score">
+    <div class="kpi"><div class="v">{{N}}</div><div class="l">entries registered</div></div>
+    <div class="kpi"><div class="v">{{U}}</div><div class="l">unchanged since last publish</div></div>
+    <div class="kpi"><div class="v">{{NEW}}</div><div class="l">newly registered</div></div>
+    <div class="kpi"><div class="v">{{M}}</div><div class="l">mutated after registration</div></div>
+  </div>
+
+  <section>
+    <h2>Registry</h2>
+    <table>
+      <tr><th>Id</th><th>Kind</th><th>Registered</th><th>Verify</th><th>Spec hash</th></tr>
+      {{TABLE}}
+    </table>
+  </section>
+
+  <section>
+    <h2>How to check it yourself</h2>
+    <ul>
+      <li>Download <a href="preregistry.json">preregistry.json</a> and keep a copy. Re-run the build later; every entry whose <code>spec_sha256</code> changed will be badged MUTATED.</li>
+      <li>Recompute any single entry: <code>sha256(canonical_json(spec))</code> where the spec is the object stored beside it.</li>
+      <li>Verify the chain: <code>chain_hash = sha256(prev_chain_hash + spec_sha256 + id + registered_at)</code>, starting from 64 zeros.</li>
+      <li>Publish the head hash somewhere you do not control (a signed commit, a timestamping service). That converts tamper-evidence into tamper-proofing.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>What is still missing</h2>
+    <ul>
+      <li><b>Only forward tests and active hub rows are registered.</b> Eliminated rows are not, so the registry does not yet cover the full trial space — which is required before a deflated Sharpe means anything.</li>
+      <li><b>No external timestamp.</b> The chain proves consistency across publishes, not priority in time.</li>
+      <li><b>Not yet enforced in CI.</b> The intended gate is <code>python tools/preregistry.py --strict</code>, failing the build when any registered spec changes. Until that runs on push, this page is evidence, not a control.</li>
+    </ul>
+  </section>
+
+  <footer>Sources: <a href="forward_progress.json">forward_progress.json</a> · <a href="strategies_hub.json">strategies_hub.json</a> ·
+  <a href="readiness.html">readiness.html</a>. PAPER ONLY — no orders, no capital, not investment advice.</footer>
+</div>
+</body>
+</html>
+"""
+
+page = (page.replace("{{GEN}}", payload["generated_at"])
+            .replace("{{SCHEMA}}", payload["schema"])
+            .replace("{{HEAD}}", head)
+            .replace("{{N}}", str(len(rows)))
+            .replace("{{U}}", str(status_counts["UNCHANGED"]))
+            .replace("{{NEW}}", str(status_counts["NEW"]))
+            .replace("{{M}}", str(status_counts["MUTATED"]))
+            .replace("{{TABLE}}", table))
+with open(os.path.join(DOCS, "preregistry.html"), "w", encoding="utf-8", newline="\n") as fh:
+    fh.write(page)
+
+print(f"registry: {len(rows)} entries | unchanged {status_counts['UNCHANGED']} new {status_counts['NEW']} mutated {status_counts['MUTATED']} | head {head[:16]}")
+if "--strict" in sys.argv and status_counts["MUTATED"]:
+    print("STRICT: mutated registrations detected", file=sys.stderr)
+    sys.exit(1)

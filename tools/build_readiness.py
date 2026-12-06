@@ -131,6 +131,69 @@ for rid, dates in by_row.items():
     pace_rows.append((rid, len(ds), round(days, 1), round(rate, 2), round(100 / rate, 0) if rate > 0 else None))
 pace_rows.sort(key=lambda r: -(r[3] or 0))
 
+# ---- G6 chronology, G7 CUSUM, G8 drawdown, G9 preregistration coverage ----
+chrono_bad = 0
+future_rows = 0
+now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+for t in trades:
+    a = (t.get("entry_utc") or "")[:19]
+    b = (t.get("exit_utc") or "")[:19]
+    if a and b and a > b:
+        chrono_bad += 1
+    if a and a[:10] > now_iso:
+        future_rows += 1
+
+daily = defaultdict(list)
+for t in trades:
+    d = (t.get("exit_utc") or "")[:10]
+    v = f(t.get("net_pct"))
+    if d and v is not None:
+        daily[d].append(v)
+days_sorted = sorted(daily)
+series = [sum(daily[d]) / len(daily[d]) for d in days_sorted]
+cusum_breaks = 0
+cusum_peak = 0.0
+if len(series) > 10:
+    m = sum(series) / len(series)
+    sd = math.sqrt(sum((x - m) ** 2 for x in series) / (len(series) - 1)) or 1e-9
+    c = 0.0
+    for x in series:
+        c += (x - m) / sd
+        z = abs(c) / math.sqrt(len(series))
+        cusum_peak = max(cusum_peak, z)
+        if z > 5:
+            cusum_breaks += 1
+
+by_strat = defaultdict(list)
+for t in trades:
+    rid = t.get("row_id")
+    v = f(t.get("net_pct"))
+    if rid and v is not None:
+        by_strat[rid].append(v / 100.0)
+dd_fail = 0
+worst_dd = 0.0
+for rid, vals in by_strat.items():
+    eq = 1.0
+    peak = 1.0
+    mdd = 0.0
+    for v in vals:
+        eq *= (1 + v)
+        peak = max(peak, eq)
+        mdd = min(mdd, eq / peak - 1)
+    worst_dd = min(worst_dd, mdd)
+    if mdd < -0.5:
+        dd_fail += 1
+
+try:
+    reg = load("preregistry.json")
+    reg_ids = {e.get("id") for e in (reg.get("entries") or [])}
+except Exception:
+    reg_ids = set()
+active_ids = {r.get("id") for r in active}
+registered_active = len(active_ids & reg_ids)
+eliminated = [r for r in rows if r.get("status") in ("ELIMINATED", "RETIRED")]
+reg_coverage = 100.0 * registered_active / max(1, len(active_ids))
+
 cands = [
     # (id, criterion, status, evidence, next_action)
     ("1", "Forward ledger can record trades, pace published",
@@ -228,6 +291,30 @@ cands = [
      "FAIL",
      "CI runs an inline-JS syntax gate and anchor checks only. No statistical gate blocks a candidate from being rendered.",
      "Move checks 3, 4, 6, 11 into the Pages build so a failing row cannot be published as a candidate."),
+
+    ("G6", "Chronological integrity of every trade",
+     "PASS" if (chrono_bad == 0 and future_rows == 0) else "FAIL",
+     f"{chrono_bad} rows exit before they enter; {future_rows} rows are dated after today.",
+     "Reject rows where entry_utc > exit_utc or the date is in the future at ingest."),
+
+    ("G7", "Regime / structural-break control (CUSUM)",
+     "FAIL" if cusum_breaks else "PASS",
+     f"CUSUM of the daily mean net series peaks at {cusum_peak:.1f} control units across {len(series):,} days; "
+     f"{cusum_breaks} days exceed the 5-unit limit"
+     + (" — the mean does not hold steady across the sample." if cusum_breaks else
+        f" — no breach at 5, but {cusum_peak:.1f} would trip a stricter 4-unit limit, so the series is not stable either."),
+     "Add a CUSUM (or Chow) break test per strategy as a gate; a strategy whose mean shifts by regime is not one edge."),
+
+    ("G8", "Drawdown circuit breaker per strategy (< -50% trips)",
+     "FAIL" if dd_fail else "PASS",
+     f"{dd_fail} strategies compound to a drawdown worse than -50% on their own trade sequence; the worst is {worst_dd*100:.1f}%.",
+     "Halt a strategy at a pre-declared drawdown; record the halt as an event, not a footnote."),
+
+    ("G9", "Every active strategy pre-registered and hashed",
+     "PASS" if registered_active == len(active_ids) and active_ids else "FAIL",
+     f"{registered_active} of {len(active_ids)} active strategies are hash-registered ({reg_coverage:.0f}%), so the active set passes; "
+     f"but {len(eliminated)} eliminated/retired rows are NOT registered, so the trial space a deflated Sharpe depends on is still incomplete.",
+     "Register the full trial space including discarded variants; publish the registry head hash externally."),
 ]
 
 passes = sum(1 for c in cands if c[2] == "PASS")

@@ -1,10 +1,10 @@
 {
- "generated_at": "2026-12-06T19:05:43Z",
+ "generated_at": "2026-12-06T19:11:50Z",
  "summary": {
-  "pass": 1,
-  "fail": 11,
+  "pass": 4,
+  "fail": 12,
   "not_wired": 5,
-  "total": 17
+  "total": 21
  },
  "forward_pace": [
   {
@@ -148,6 +148,34 @@
    "status": "FAIL",
    "evidence": "CI runs an inline-JS syntax gate and anchor checks only. No statistical gate blocks a candidate from being rendered.",
    "next_action": "Move checks 3, 4, 6, 11 into the Pages build so a failing row cannot be published as a candidate."
+  },
+  {
+   "id": "G6",
+   "criterion": "Chronological integrity of every trade",
+   "status": "PASS",
+   "evidence": "0 rows exit before they enter; 0 rows are dated after today.",
+   "next_action": "Reject rows where entry_utc > exit_utc or the date is in the future at ingest."
+  },
+  {
+   "id": "G7",
+   "criterion": "Regime / structural-break control (CUSUM)",
+   "status": "PASS",
+   "evidence": "CUSUM of the daily mean net series peaks at 4.6 control units across 9,097 days; 0 days exceed the 5-unit limit \u2014 no breach at 5, but 4.6 would trip a stricter 4-unit limit, so the series is not stable either.",
+   "next_action": "Add a CUSUM (or Chow) break test per strategy as a gate; a strategy whose mean shifts by regime is not one edge."
+  },
+  {
+   "id": "G8",
+   "criterion": "Drawdown circuit breaker per strategy (< -50% trips)",
+   "status": "FAIL",
+   "evidence": "81 strategies compound to a drawdown worse than -50% on their own trade sequence; the worst is -322.9%.",
+   "next_action": "Halt a strategy at a pre-declared drawdown; record the halt as an event, not a footnote."
+  },
+  {
+   "id": "G9",
+   "criterion": "Every active strategy pre-registered and hashed",
+   "status": "PASS",
+   "evidence": "170 of 170 active strategies are hash-registered (100%), so the active set passes; but 92 eliminated/retired rows are NOT registered, so the trial space a deflated Sharpe depends on is still incomplete.",
+   "next_action": "Register the full trial space including discarded variants; publish the registry head hash externally."
   }
  ]
 }
