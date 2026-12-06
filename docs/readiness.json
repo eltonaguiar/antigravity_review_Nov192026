@@ -1,0 +1,153 @@
+{
+ "generated_at": "2026-12-06T19:05:43Z",
+ "summary": {
+  "pass": 1,
+  "fail": 11,
+  "not_wired": 5,
+  "total": 17
+ },
+ "forward_pace": [
+  {
+   "row_id": "T-ETF-01",
+   "trades": 2,
+   "days": 0.0,
+   "trades_per_day": null,
+   "days_to_100": null
+  },
+  {
+   "row_id": "T-EQUITY-01",
+   "trades": 3,
+   "days": 0.0,
+   "trades_per_day": null,
+   "days_to_100": null
+  },
+  {
+   "row_id": "T-FOREX-04",
+   "trades": 2,
+   "days": 0.0,
+   "trades_per_day": null,
+   "days_to_100": null
+  }
+ ],
+ "checks": [
+  {
+   "id": "1",
+   "criterion": "Forward ledger can record trades, pace published",
+   "status": "PASS",
+   "evidence": "12 live/paper rows recorded; 8 strategies emitted; no strategy has emitted on two separate days, so no rate exists yet",
+   "next_action": "Publish per-strategy time-to-verdict; retire any test that cannot reach n=100 inside the cycle."
+  },
+  {
+   "id": "2",
+   "criterion": "Capital-scaled annualization everywhere",
+   "status": "NOT WIRED",
+   "evidence": "ann_method is null on all 296 hub rows, so no row carries a statement of how its annualized figure was produced. Zero rows exceed 200%/yr in the export, but that is absence of the field, not proof of a NAV-based method.",
+   "next_action": "Record ann_method per row; suppress any annualized figure until a capital-scaled NAV exists."
+  },
+  {
+   "id": "3",
+   "criterion": "DSR \u2265 0.95 at honest N (658) and PBO < 0.05",
+   "status": "FAIL",
+   "evidence": "3 of 129 active rows clear DSR 0.95 at N=658. PBO is not computed anywhere in the build.",
+   "next_action": "Compute DSR and PBO at build time; demote anything that fails."
+  },
+  {
+   "id": "4",
+   "criterion": "Dedup < 1% and price reproduction < 1%",
+   "status": "FAIL",
+   "evidence": "2,346 excess duplicate rows (3.0% vs 1% target); 5,961 of 68,944 prices unreconciled (8.6% vs 1%).",
+   "next_action": "Deduplicate before statistics and quarantine unreconciled prices."
+  },
+  {
+   "id": "5",
+   "criterion": "UTC timestamps on every forward/paper trade",
+   "status": "FAIL",
+   "evidence": "71,976 of 79,440 ledger rows are date_only; in the forward cohort itself 2 of 12 are date_only.",
+   "next_action": "Reject date-only stamps in the forward cohort; keep them research-only."
+  },
+  {
+   "id": "6",
+   "criterion": "Median net beats realistic cost (26bp; 40bp crypto)",
+   "status": "FAIL",
+   "evidence": "Median net across the ledger is +0.0003%. The recorded round-trip cost has a median of 6 bp and a 75th percentile of 20 bp, against the 26 bp (40 bp crypto) the review assumes as realistic \u2014 costs are understated by roughly 4.3x at the median. No class median clears even the recorded cost.",
+   "next_action": "Report median-vs-cost per class; a class with median \u2264 cost cannot be promoted."
+  },
+  {
+   "id": "7",
+   "criterion": "Excess vs benchmark with a CI that excludes zero",
+   "status": "FAIL",
+   "evidence": "27 of 105 long-only rows beat their benchmark; no clustered CI for excess is published per row.",
+   "next_action": "Publish clustered CI for excess; sign stability across halves as a gate."
+  },
+  {
+   "id": "8",
+   "criterion": "Zero unparsed falsifiers, zero missing baselines",
+   "status": "FAIL",
+   "evidence": "52 hub rows carry an unparsed falsifier and 23 lack an evaluable baseline.",
+   "next_action": "Rewrite the falsifier grammar; a row without an evaluable kill rule is not a candidate."
+  },
+  {
+   "id": "9",
+   "criterion": "100% of CANDIDATE+ have a runnable code_path",
+   "status": "FAIL",
+   "evidence": "39 hub rows have no code_path at all.",
+   "next_action": "Attach a runnable path or demote to BLOCKED_ON_DATA."
+  },
+  {
+   "id": "10",
+   "criterion": "Single canonical asset-class label per row",
+   "status": "FAIL",
+   "evidence": "The hub uses 10 class labels (BOND, COMMODITY, CRYPTO, EQUITY, ETF, FOREX, FUTURES, MEMECOIN, OPTIONS, PENNY) while the state page reports 8 (Stocks, Crypto, FX, Bonds, ETFs, Futures, Commodities, Mutual funds). Mutual funds and ETFs are not consistently separated.",
+   "next_action": "Adopt one canonical vocabulary and re-derive the ranking from it."
+  },
+  {
+   "id": "11",
+   "criterion": "Top 5% of trades carry < 50% of P&L",
+   "status": "FAIL",
+   "evidence": "The largest 5% of trades (3,972) carry 57.8% of gross profit.",
+   "next_action": "Cap single-trade contribution per strategy; report concentration on every candidate."
+  },
+  {
+   "id": "12",
+   "criterion": "Active hub \u2264 20 strategies, archive separate, trial registry published",
+   "status": "FAIL",
+   "evidence": "Active rows (CANDIDATE/ACCUMULATING/GATE/OBSERVE): 170; total 296. No published trial registry.",
+   "next_action": "Freeze new additions, archive the rest, publish the trial registry."
+  },
+  {
+   "id": "G1",
+   "criterion": "Time-to-verdict published per forward test",
+   "status": "NOT WIRED",
+   "evidence": "Only 3 forward strategies have emitted more than once, so a pace exists for those alone; the rest cannot be scheduled.",
+   "next_action": "Publish expected days-to-n=100 beside every forward test; retire the ones that cannot finish in the cycle."
+  },
+  {
+   "id": "G2",
+   "criterion": "Trial-registry audit against git history and agent logs",
+   "status": "NOT WIRED",
+   "evidence": "The registry's own trial count is disputed (120 / 154 / 362 / 658) and no independent reconciliation exists.",
+   "next_action": "Reconcile the registry with git history and agent logs; publish the reconciled N used in every DSR."
+  },
+  {
+   "id": "G3",
+   "criterion": "Regime / structural-break gate (CUSUM or Chow)",
+   "status": "NOT WIRED",
+   "evidence": "Sign reverses on half the measurable rows; no structural-break test is computed. {'CANDIDATE': 18, 'INSUFFICIENT_N': 26, 'KILL': 9, 'WEAK': 141}",
+   "next_action": "Add CUSUM/Chow as a gate, not a report; a strategy that flips sign by half fails."
+  },
+  {
+   "id": "G4",
+   "criterion": "Capacity estimate before any FORWARD label",
+   "status": "NOT WIRED",
+   "evidence": "No capacity or impact model exists in the artifacts; nothing states the AUM at which the edge decays to zero.",
+   "next_action": "Add a square-root impact capacity estimate per strategy before promotion."
+  },
+  {
+   "id": "G5",
+   "criterion": "Gates enforced in CI, not prose",
+   "status": "FAIL",
+   "evidence": "CI runs an inline-JS syntax gate and anchor checks only. No statistical gate blocks a candidate from being rendered.",
+   "next_action": "Move checks 3, 4, 6, 11 into the Pages build so a failing row cannot be published as a candidate."
+  }
+ ]
+}

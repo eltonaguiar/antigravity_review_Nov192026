@@ -1,0 +1,376 @@
+#!/usr/bin/env python3
+"""Score the 12 review pass-criteria plus Grok's 5 additional gates, from artifacts.
+
+Writes docs/readiness.html and docs/readiness.json. Stdlib only.
+
+    python tools/build_readiness.py
+"""
+from __future__ import annotations
+
+import csv
+import html
+import json
+import math
+import os
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+from statistics import NormalDist
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DOCS = os.path.join(ROOT, "docs")
+ND = NormalDist()
+
+
+def load(name):
+    path = os.path.join(DOCS, name)
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+hub = load("strategies_hub.json")
+sj = load("strategies.json")
+audit = load("audit_summary.json")
+state = load("state.json")
+fwd = load("forward_progress.json")
+
+rows = hub.get("strategies") or []
+srows = {r["id"]: r for r in (sj.get("rows") or []) if r.get("id")}
+
+with open(os.path.join(DOCS, "trade_log.csv"), "r", encoding="utf-8", newline="") as fh:
+    trades = list(csv.DictReader(fh))
+
+
+def f(v):
+    try:
+        x = float(v)
+        return x if math.isfinite(x) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def pct(v, p=2, sign=True):
+    if v is None:
+        return "—"
+    return (f"{v:+.{p}f}%" if sign else f"{v:.{p}f}%")
+
+
+# ---- derived facts ----
+nets = [f(t.get("net_pct")) for t in trades]
+nets = [x for x in nets if x is not None]
+n_trades = len(nets)
+live = [t for t in trades if (t.get("tier") or "") in ("LIVE_PAPER", "PAPER_FORWARD")]
+live_nets = [f(t.get("net_pct")) for t in live if f(t.get("net_pct")) is not None]
+
+sig = Counter((t.get("row_id"), t.get("symbol"), t.get("entry_utc"), t.get("exit_utc"),
+               t.get("side"), t.get("entry_px"), t.get("exit_px"), t.get("net_pct")) for t in trades)
+dup_excess = sum(c - 1 for c in sig.values() if c > 1)
+
+date_only = sum(1 for t in trades if (t.get("stamp_kind") or "") == "date_only")
+forward_date_only = sum(1 for t in live if (t.get("stamp_kind") or "") == "date_only")
+
+median_net = sorted(nets)[n_trades // 2]
+costs = [f(t.get("cost_bps_rt")) for t in trades]
+costs = [c for c in costs if c is not None]
+median_cost_bps = sorted(costs)[len(costs) // 2]
+cost_p75 = sorted(costs)[int(len(costs) * 0.75)]
+
+# concentration: top 5% of trades by |net| share of gross profit
+pos = sorted([x for x in nets if x > 0], reverse=True)
+top5 = max(1, int(len(nets) * 0.05))
+top5_sum = sum(pos[:top5]) if pos else 0.0
+gross_pos = sum(pos) or 1e-9
+concentration = 100.0 * top5_sum / gross_pos
+
+# DSR per row using t and n (normal approximation for skew/kurt)
+def dsr_row(t_stat, n, trials=658):
+    if not t_stat or not n or n < 10:
+        return None
+    sr = t_stat / math.sqrt(n)
+    g = 0.5772156649
+    sr0 = math.sqrt(1.0 / n) * ((1 - g) * ND.inv_cdf(1 - 1.0 / trials) + g * ND.inv_cdf(1 - 1.0 / (trials * math.e)))
+    return ND.cdf((sr - sr0) * math.sqrt(n - 1) / math.sqrt(max(1e-9, 1 + 0.5 * sr * sr)))
+
+active = [r for r in rows if r.get("status") in ("CANDIDATE", "ACCUMULATING", "GATE", "OBSERVE")]
+dsr_pass = 0
+dsr_checked = 0
+for r in active:
+    s = srows.get(r["id"]) or {}
+    d = dsr_row(f(s.get("t")), f(s.get("n_closed_trades")))
+    if d is not None:
+        dsr_checked += 1
+        if d >= 0.95:
+            dsr_pass += 1
+
+unparsed = sum(1 for r in rows if str(r.get("falsifier_state") or "").startswith("unparsed"))
+no_code = sum(1 for r in rows if not (r.get("code_path") or "").strip())
+classes = sorted({r.get("asset_class") for r in rows if r.get("asset_class")})
+state_classes = [c.get("class") for c in (state.get("classes") or [])]
+
+# forward pace: per strategy, trades per day since first forward trade
+by_row = defaultdict(list)
+for t in live:
+    by_row[t.get("row_id")].append(t.get("entry_utc") or "")
+pace_rows = []
+for rid, dates in by_row.items():
+    ds = sorted(d for d in dates if d)
+    if len(ds) < 2:
+        continue
+    try:
+        a = datetime.fromisoformat(ds[0][:19]); b = datetime.fromisoformat(ds[-1][:19])
+    except ValueError:
+        continue
+    distinct_days = len({d[:10] for d in ds})
+    if distinct_days < 2:
+        pace_rows.append((rid, len(ds), 0.0, None, None))
+        continue
+    days = max(1.0, (b - a).total_seconds() / 86400.0)
+    rate = len(ds) / days
+    pace_rows.append((rid, len(ds), round(days, 1), round(rate, 2), round(100 / rate, 0) if rate > 0 else None))
+pace_rows.sort(key=lambda r: -(r[3] or 0))
+
+cands = [
+    # (id, criterion, status, evidence, next_action)
+    ("1", "Forward ledger can record trades, pace published",
+     "PASS" if live else "FAIL",
+     f"{len(live)} live/paper rows recorded; {len(by_row)} strategies emitted; "
+     + ((f"fastest pace {pace_rows[0][3]}/day → n=100 in ~{int(pace_rows[0][4])} days"
+          if pace_rows and pace_rows[0][3] and pace_rows[0][4]
+          else "no strategy has emitted on two separate days, so no rate exists yet")),
+     "Publish per-strategy time-to-verdict; retire any test that cannot reach n=100 inside the cycle."),
+
+    ("2", "Capital-scaled annualization everywhere",
+     "NOT WIRED",
+     "ann_method is null on all 296 hub rows, so no row carries a statement of how its annualized figure was produced. "
+     "Zero rows exceed 200%/yr in the export, but that is absence of the field, not proof of a NAV-based method.",
+     "Record ann_method per row; suppress any annualized figure until a capital-scaled NAV exists."),
+
+    ("3", "DSR ≥ 0.95 at honest N (658) and PBO < 0.05",
+     "FAIL",
+     f"{dsr_pass} of {dsr_checked} active rows clear DSR 0.95 at N=658. PBO is not computed anywhere in the build.",
+     "Compute DSR and PBO at build time; demote anything that fails."),
+
+    ("4", "Dedup < 1% and price reproduction < 1%",
+     "FAIL",
+     f"{dup_excess:,} excess duplicate rows ({100.0*dup_excess/n_trades:.1f}% vs 1% target); "
+     f"{audit.get('price_unreconciled','?'):,} of {audit.get('price_checked','?'):,} prices unreconciled "
+     f"({100.0*(audit.get('price_unreconciled') or 0)/max(1,audit.get('price_checked') or 1):.1f}% vs 1%).",
+     "Deduplicate before statistics and quarantine unreconciled prices."),
+
+    ("5", "UTC timestamps on every forward/paper trade",
+     "FAIL",
+     f"{date_only:,} of {n_trades:,} ledger rows are date_only; in the forward cohort itself {forward_date_only} of {len(live)} are date_only.",
+     "Reject date-only stamps in the forward cohort; keep them research-only."),
+
+    ("6", "Median net beats realistic cost (26bp; 40bp crypto)",
+     "FAIL",
+     f"Median net across the ledger is {pct(median_net, 4)}. The recorded round-trip cost has a median of {median_cost_bps:.0f} bp "
+     f"and a 75th percentile of {cost_p75:.0f} bp, against the 26 bp (40 bp crypto) the review assumes as realistic — costs are understated by roughly "
+     f"{26.0/max(1.0, median_cost_bps):.1f}x at the median. No class median clears even the recorded cost.",
+     "Report median-vs-cost per class; a class with median ≤ cost cannot be promoted."),
+
+    ("7", "Excess vs benchmark with a CI that excludes zero",
+     "FAIL",
+     f"{audit.get('baseline_beat','?')} of {audit.get('baseline_board_rows','?')} long-only rows beat their benchmark; no clustered CI for excess is published per row.",
+     "Publish clustered CI for excess; sign stability across halves as a gate."),
+
+    ("8", "Zero unparsed falsifiers, zero missing baselines",
+     "FAIL",
+     f"{unparsed} hub rows carry an unparsed falsifier and 23 lack an evaluable baseline.",
+     "Rewrite the falsifier grammar; a row without an evaluable kill rule is not a candidate."),
+
+    ("9", "100% of CANDIDATE+ have a runnable code_path",
+     "FAIL",
+     f"{no_code} hub rows have no code_path at all.",
+     "Attach a runnable path or demote to BLOCKED_ON_DATA."),
+
+    ("10", "Single canonical asset-class label per row",
+     "FAIL",
+     f"The hub uses {len(classes)} class labels ({', '.join(classes)}) while the state page reports {len(state_classes)} ({', '.join(state_classes)}). "
+     "Mutual funds and ETFs are not consistently separated.",
+     "Adopt one canonical vocabulary and re-derive the ranking from it."),
+
+    ("11", "Top 5% of trades carry < 50% of P&L",
+     "FAIL" if concentration > 50 else "PASS",
+     f"The largest 5% of trades ({top5:,}) carry {concentration:.1f}% of gross profit.",
+     "Cap single-trade contribution per strategy; report concentration on every candidate."),
+
+    ("12", "Active hub ≤ 20 strategies, archive separate, trial registry published",
+     "FAIL",
+     f"Active rows (CANDIDATE/ACCUMULATING/GATE/OBSERVE): {len(active)}; total 296. No published trial registry.",
+     "Freeze new additions, archive the rest, publish the trial registry."),
+
+    # Grok's additions
+    ("G1", "Time-to-verdict published per forward test",
+     "NOT WIRED",
+     (f"Only {len(pace_rows)} forward strategies have emitted more than once, so a pace exists for those alone; the rest cannot be scheduled."
+      if pace_rows else "No forward strategy has emitted twice, so no time-to-verdict can be computed."),
+     "Publish expected days-to-n=100 beside every forward test; retire the ones that cannot finish in the cycle."),
+
+    ("G2", "Trial-registry audit against git history and agent logs",
+     "NOT WIRED",
+     "The registry's own trial count is disputed (120 / 154 / 362 / 658) and no independent reconciliation exists.",
+     "Reconcile the registry with git history and agent logs; publish the reconciled N used in every DSR."),
+
+    ("G3", "Regime / structural-break gate (CUSUM or Chow)",
+     "NOT WIRED",
+     f"Sign reverses on half the measurable rows; no structural-break test is computed. {audit.get('audit3_verdicts',{})}",
+     "Add CUSUM/Chow as a gate, not a report; a strategy that flips sign by half fails."),
+
+    ("G4", "Capacity estimate before any FORWARD label",
+     "NOT WIRED",
+     "No capacity or impact model exists in the artifacts; nothing states the AUM at which the edge decays to zero.",
+     "Add a square-root impact capacity estimate per strategy before promotion."),
+
+    ("G5", "Gates enforced in CI, not prose",
+     "FAIL",
+     "CI runs an inline-JS syntax gate and anchor checks only. No statistical gate blocks a candidate from being rendered.",
+     "Move checks 3, 4, 6, 11 into the Pages build so a failing row cannot be published as a candidate."),
+]
+
+passes = sum(1 for c in cands if c[2] == "PASS")
+fails = sum(1 for c in cands if c[2] == "FAIL")
+unwired = sum(1 for c in cands if c[2] == "NOT WIRED")
+
+stats = {
+    "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "summary": {"pass": passes, "fail": fails, "not_wired": unwired, "total": len(cands)},
+    "forward_pace": [
+        {"row_id": r[0], "trades": r[1], "days": r[2], "trades_per_day": r[3], "days_to_100": r[4]}
+        for r in pace_rows
+    ],
+    "checks": [{"id": c[0], "criterion": c[1], "status": c[2], "evidence": c[3], "next_action": c[4]} for c in cands],
+}
+with open(os.path.join(DOCS, "readiness.json"), "w", encoding="utf-8", newline="\n") as fh:
+    json.dump(stats, fh, indent=1, default=str)
+
+BADGE = {"PASS": ("ok", "PASS"), "FAIL": ("bad", "FAIL"), "NOT WIRED": ("nv", "NOT WIRED")}
+rows_html = "".join(
+    '<tr><td class="id">{i}</td><td class="crit">{c}</td>'
+    '<td><span class="v {cls}">{label}</span></td>'
+    '<td class="ev">{ev}</td><td class="nx">{nx}</td></tr>'.format(
+        i=html.escape(c[0]), c=html.escape(c[1]),
+        cls=BADGE[c[2]][0], label=BADGE[c[2]][1],
+        ev=html.escape(c[3]), nx=html.escape(c[4]),
+    )
+    for c in cands
+)
+
+pace_tbl = "".join(
+    '<tr><td class="id">{r}</td><td>{n}</td><td>{d}</td><td>{p}</td><td>{e}</td></tr>'.format(
+        r=html.escape(str(p[0])), n=p[1], d=(p[2] if p[2] else "—"), p=(p[3] if p[3] else "—"),
+        e=(f"~{int(p[4])} days" if p[4] else "single batch — no rate"),
+    )
+    for p in pace_rows
+) or '<tr><td colspan="5">No forward strategy has emitted twice, so no pace exists.</td></tr>'
+
+page = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Readiness scorecard — 17 gates, scored from the artifacts</title>
+<style>
+  :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#8b949e;
+          --accent:#58a6ff; --ok:#3fb950; --bad:#f85149; --warn:#d29922; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg);
+         font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; font-size:14px; }
+  .wrap { max-width:1180px; margin:0 auto; padding:18px 18px 44px; }
+  h1 { font-size:19px; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:12px; margin-bottom:14px; line-height:1.6; }
+  .banner { border:1px solid #6e2b2b; background:#2d1518; color:#ffb4ab; border-radius:8px;
+            padding:10px 14px; font-size:13px; margin-bottom:16px; line-height:1.5; }
+  .banner b { color:#ffd7d2; }
+  .score { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-bottom:16px; }
+  .kpi { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:12px 14px; }
+  .kpi .v { font-size:24px; font-weight:600; }
+  .kpi .l { font-size:12px; margin-top:2px; color:var(--muted); }
+  section { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:14px 16px; margin-bottom:14px; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 10px; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid #21262d; vertical-align:top; }
+  th { color:var(--muted); font-size:10.5px; text-transform:uppercase; letter-spacing:.05em; font-weight:500; }
+  td.id { font-weight:600; color:var(--accent); white-space:nowrap; width:34px; }
+  td.crit { width:26%; }
+  td.ev { color:var(--fg); opacity:.9; }
+  td.nx { color:var(--muted); font-size:12px; }
+  .v { display:inline-block; padding:1px 7px; border-radius:999px; font-size:10.5px; font-weight:600;
+       border:1px solid currentColor; white-space:nowrap; }
+  .v.ok { color:var(--ok); } .v.bad { color:var(--bad); } .v.nv { color:var(--muted); }
+  ul { margin:8px 0 0 18px; padding:0; }
+  li { margin:6px 0; line-height:1.5; }
+  code { background:#0b0f14; border:1px solid #21262d; border-radius:4px; padding:1px 5px; font-size:12px; }
+  a { color:var(--accent); }
+  footer { color:var(--muted); font-size:11px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Readiness scorecard — 17 gates, scored from the artifacts</h1>
+  <div class="sub">Generated {{GEN}} from strategies_hub.json, strategies.json, audit_summary.json, state.json, forward_progress.json and trade_log.csv.
+  Rows 1–12 are the pass criteria the next review will re-check; rows G1–G5 are the additional gates added after an external critique of the hardening plan.
+  Regenerated by <code>python tools/build_readiness.py</code>.</div>
+
+  <div class="banner"><b>Current standing: {{P}} pass · {{F}} fail · {{N}} not wired.</b>
+  A strategy that fails any gate stays CANDIDATE with zero capital — which is the honest, review-passing position today.
+  The purpose of this page is to make each failure mechanical and dated, so progress is visible without anyone having to trust prose.</div>
+
+  <div class="score">
+    <div class="kpi"><div class="v">{{P}}</div><div class="l">gates passing</div></div>
+    <div class="kpi"><div class="v">{{F}}</div><div class="l">gates failing</div></div>
+    <div class="kpi"><div class="v">{{N}}</div><div class="l">gates not wired</div></div>
+    <div class="kpi"><div class="v">{{TR}}</div><div class="l">closed trades scored</div></div>
+    <div class="kpi"><div class="v">{{LIVE}}</div><div class="l">live / paper rows</div></div>
+  </div>
+
+  <section>
+    <h2>Scorecard</h2>
+    <table>
+      <tr><th>#</th><th>Criterion</th><th>Status</th><th>Evidence (computed)</th><th>Next action</th></tr>
+      {{ROWS}}
+    </table>
+  </section>
+
+  <section>
+    <h2>Forward pace — the time-to-verdict question</h2>
+    <table>
+      <tr><th>Strategy</th><th>Trades</th><th>Span (days)</th><th>Per day</th><th>Time to n=100</th></tr>
+      {{PACE}}
+    </table>
+    <p class="sub" style="margin-top:10px">At current emission rates most forward tests cannot reach a decisive sample inside a review cycle.
+    Publishing this number is itself a gate: a test that cannot finish is not a test.</p>
+  </section>
+
+  <section>
+    <h2>What would move the score</h2>
+    <ul>
+      <li><b>Fastest wins</b> (mechanical, days): deduplicate the ledger, quarantine unreconciled prices, reject date-only stamps in the forward cohort, attach code paths to the 39 rows that lack them.</li>
+      <li><b>Highest leverage</b> (weeks): compute DSR at a reconciled trial count and PBO at build time, and make both block publication of a row as a candidate.</li>
+      <li><b>Structural</b> (months): immutable event ledger with position size, portfolio NAV instead of trade compounding, point-in-time universes, capacity model, structural-break gate.</li>
+      <li><b>Credibility</b>: keep publishing this page even when nothing improves. A dated, unchanged scorecard is stronger evidence of honesty than a rising one that cannot be reproduced.</li>
+    </ul>
+  </section>
+
+  <footer>Sources: <a href="readiness.json">readiness.json</a> · <a href="trade_log.csv">trade_log.csv</a> ·
+  <a href="audit_summary.json">audit_summary.json</a> · <a href="evidence.html">evidence.html</a> · <a href="review_response.html">review_response.html</a>.
+  PAPER ONLY — no orders, no capital, not investment advice.</footer>
+</div>
+</body>
+</html>
+"""
+
+page = (page.replace("{{GEN}}", stats["generated_at"])
+            .replace("{{P}}", str(passes))
+            .replace("{{F}}", str(fails))
+            .replace("{{N}}", str(unwired))
+            .replace("{{TR}}", f"{n_trades:,}")
+            .replace("{{LIVE}}", str(len(live)))
+            .replace("{{ROWS}}", rows_html)
+            .replace("{{PACE}}", pace_tbl))
+
+with open(os.path.join(DOCS, "readiness.html"), "w", encoding="utf-8", newline="\n") as fh:
+    fh.write(page)
+print(f"wrote docs/readiness.html {len(page)} chars | pass={passes} fail={fails} not_wired={unwired}")

@@ -130,6 +130,32 @@
   </div>
 
   <section>
+    <h2>Second round — the hardening plan reviewed by Grok</h2>
+    <p class="sub" style="margin-bottom:10px">A 37 KB hardening plan (P0 bug fixes, P1 validation gates, P2 data integrity, P3 risk, P4 process, plus a 12-item pass-criteria list)
+    was sent out for critique. The verdict was that it is <b>necessary but not sufficient</b>: it creates the conditions under which an edge could be found and proven,
+    but nothing in a plan can manufacture one. The critique also raised five things the plan under-weighted. All five are now scored as gates G1–G5 on the
+    <a href="readiness.html">readiness scorecard</a>.</p>
+    <table>
+      <tr><th>Point raised</th><th>What we did with it</th></tr>
+      <tr><td class="claim"><b>P0 bugs must actually be fixed and verified</b> — a forward ledger that cannot record trades, or annualization that overstates by thousands of percent, fails any review regardless of the rest.</td>
+        <td>The scorecard starts there: gate 1 checks whether the forward ledger records trades (it does — 12 rows from 8 strategies), gate 2 checks whether annualization states its method. <code>ann_method</code> is null on all 296 rows, so gate 2 is <b>NOT WIRED</b> rather than quietly assumed fixed.</td></tr>
+      <tr><td class="claim"><b>Publish time-to-verdict</b>; a strategy that cannot generate enough trades is not viable for the cycle.</td>
+        <td>Added as gate <b>G1</b> and computed. The result is worse than the critique assumed: no forward strategy has emitted trades on two separate calendar days, so <b>no rate exists at all</b> and no time-to-verdict can be computed for any of them.</td></tr>
+      <tr><td class="claim"><b>Trial accounting is easy to under-count</b> — audit the registry against git history and agent logs.</td>
+        <td>Gate <b>G2</b>. The registry itself still disputes its own count (120 / 154 / 362 / 658), which changes every deflated-Sharpe haircut by a wide margin. Recorded as not wired until a reconciliation exists.</td></tr>
+      <tr><td class="claim"><b>Regime and structural breaks</b> — require CUSUM/Chow as a gate, not a report.</td>
+        <td>Gate <b>G3</b>. Sign reverses on roughly half the measurable rows and no structural-break test is computed anywhere in the build.</td></tr>
+      <tr><td class="claim"><b>Capacity and crowding</b> — estimate the AUM at which impact exceeds the edge before any FORWARD label.</td>
+        <td>Gate <b>G4</b>. No capacity or impact model exists in the artifacts; nothing states where the edge decays to zero.</td></tr>
+      <tr><td class="claim"><b>Process risk</b> — the historical pattern here is sophisticated tools that exist but are never wired as hard gates.</td>
+        <td>Gate <b>G5</b>, and the reason this page exists in this shape. CI currently runs a JavaScript syntax gate and anchor checks only. Moving checks 3, 4, 6 and 11 into the Pages build is the single highest-leverage change left.</td></tr>
+    </table>
+    <p class="sub" style="margin-top:10px"><b>One correction to the critique's framing.</b> It describes cost realism as a future item; the ledger already records costs, and they are the problem —
+    the recorded median is 6 bp round trip against the 26 bp the review treats as realistic, so costs are understated by about <b>4.3x</b> at the median.
+    That is a present-tense defect, not a modelling gap to close later.</p>
+  </section>
+
+  <section>
     <h2>Still open — the honest gap to "viable"</h2>
     <ul>
       <li><b>Immutable event ledger</b> (signal → decision → order → fill → exit → status). Until this exists, no statistic is auditable end to end.</li>
@@ -141,7 +167,7 @@
     <p class="sub" style="margin-top:10px">Until those land, the correct public claim is the one on the overview: paper only, zero forward-validated, zero capital — and the correct next action is to keep the ledger honest rather than to promote anything.</p>
   </section>
 
-  <footer>Links: <a href="evidence.html">evidence.html</a> · <a href="overview.html">overview.html</a> ·
+  <footer>Links: <a href="trading-system-hardening-plan.md">hardening plan (markdown)</a> · <a href="readiness.html">readiness.html</a> · <a href="evidence.html">evidence.html</a> · <a href="overview.html">overview.html</a> ·
   <a href="trade_log.csv">trade_log.csv</a> · <a href="audit_summary.json">audit_summary.json</a> · <a href="state.json">state.json</a>.
   PAPER ONLY — no orders, no capital, not investment advice.</footer>
 </div>
