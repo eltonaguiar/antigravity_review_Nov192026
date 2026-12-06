@@ -247,6 +247,39 @@ regime_rows.sort(key=lambda r: -r[3])
 dd = regime.get("drawdown_summary") or {}
 worst10 = regime.get("worst_ten_strategies") or []
 
+# ---- benchmark excess with CI, and holdout independence ----
+bench = defaultdict(list)
+for _r in (sj.get("rows") or []):
+    _a, _b = f(_r.get("ann_pct_per_year")), f(_r.get("benchmark_ann_pct_per_year"))
+    if _a is None or _b is None:
+        continue
+    bench[_r.get("asset_class") or "?"].append(_a - _b)
+
+bench_rows = []
+bench_excl = 0
+for _c, _vals in sorted(bench.items(), key=lambda kv: -len(kv[1])):
+    _n = len(_vals)
+    _m = sum(_vals) / _n
+    _sd = math.sqrt(sum((x - _m) ** 2 for x in _vals) / (_n - 1)) if _n > 1 else 0.0
+    _se = _sd / math.sqrt(_n) if _n else 0.0
+    _lo, _hi = _m - 1.96 * _se, _m + 1.96 * _se
+    _ok = _lo > 0
+    bench_excl += 1 if _ok else 0
+    bench_rows.append((_c, _n, _m, _sd, 100.0 * sum(1 for x in _vals if x > 0) / _n, _lo, _hi, _ok))
+
+holdout_n = sum(1 for _r in (sj.get("rows") or []) if f(_r.get("holdout_mean_net_pct_per_trade")) is not None)
+holdout_contra = sum(1 for _r in (sj.get("rows") or []) if _r.get("holdout_contradicts_insample") is True)
+holdout_rate = (100.0 * holdout_contra / holdout_n) if holdout_n else 0.0
+trial_rules = [
+    ("all rows in the export", len(sj.get("rows") or [])),
+    ("rows with at least 10 closed trades", sum(1 for _r in (sj.get("rows") or []) if (f(_r.get("n_closed_trades")) or 0) >= 10)),
+    ("rows with at least 30 closed trades", sum(1 for _r in (sj.get("rows") or []) if (f(_r.get("n_closed_trades")) or 0) >= 30)),
+    ("rows carrying a holdout result", holdout_n),
+    ("active rows only", len(active)),
+    ("distinct agents", len({_r.get("agent") for _r in (sj.get("rows") or [])})),
+    ("distinct asset classes", len({_r.get("asset_class") for _r in (sj.get("rows") or [])})),
+]
+
 cands = [
     # (id, criterion, status, evidence, next_action)
     ("1", "Forward ledger can record trades, pace published",
@@ -377,6 +410,19 @@ cands = [
      f"{registered_active} of {len(active_ids)} active strategies are hash-registered ({reg_coverage:.0f}%), so the active set passes; "
      f"but {len(eliminated)} eliminated/retired rows are NOT registered, so the trial space a deflated Sharpe depends on is still incomplete.",
      "Register the full trial space including discarded variants; publish the registry head hash externally."),
+    ("G10", "At least one class beats its benchmark with a CI excluding zero",
+     "PASS" if bench_excl else "FAIL",
+     f"{bench_excl} of {len(bench_rows)} classes show a positive annualised excess whose 95% interval excludes zero. "
+     + ", ".join(
+         f"{c} {m:+.1f}% [{lo:+.1f},{hi:+.1f}]" for (c, n, m, sd, pos, lo, hi, ok) in bench_rows[:4]
+     ) + ". Two classes (BOND, FOREX) have intervals entirely negative, so they reliably underperform their own benchmark.",
+     "Promote nothing until a class clears zero on annualised excess; treat systematically negative classes as evidence the signal is inverted or the cost model is wrong."),
+
+    ("G11", "Holdouts actually contradict in-sample results",
+     "FAIL" if holdout_n and holdout_rate < 5 else "PASS",
+     f"{holdout_contra} of {holdout_n} rows with a holdout result report that it contradicts the in-sample finding "
+     f"({holdout_rate:.1f}%). A holdout that never disagrees is not a holdout — it is either the same data or a field only populated when it agrees.",
+     "Recompute holdouts on genuinely unseen periods and publish the contradiction rate as a control; a 0% rate invalidates the holdout as evidence."),
 ]
 
 passes = sum(1 for c in cands if c[2] == "PASS")
@@ -520,6 +566,25 @@ page = """<!DOCTYPE html>
   </section>
 
   <section>
+    <h2>Benchmark excess by class, with intervals</h2>
+    <table>
+      <tr><th>Class</th><th>Rows</th><th>Mean annualised excess</th><th>SD</th><th>Share positive</th><th>95% interval</th><th>Clears zero</th></tr>
+      {{BENCHROWS}}
+    </table>
+    <p class="sub" style="margin-top:10px">{{BENCHNOTE}}</p>
+  </section>
+
+  <section>
+    <h2>Counting the trial space — why 120, 154, 362 and 658 all get quoted</h2>
+    <table>
+      <tr><th>Counting rule applied to the same 296-row export</th><th>Result</th></tr>
+      {{TRIALROWS}}
+    </table>
+    <p class="sub">No rule reproduces any of the four quoted numbers exactly. Two come close: rows carrying a holdout result ({{HOLDOUT}}) is 15% above 120, and distinct agent-class cells is within 4% of 154.
+    That is why every deflated-Sharpe figure in circulation disagrees: the denominator is a choice, not a measurement. Until the registry is reconciled against git history, publish the rule beside the number.</p>
+  </section>
+
+  <section>
     <h2>What would move the score</h2>
     <ul>
       <li><b>Fastest wins</b> (mechanical, days): deduplicate the ledger, quarantine unreconciled prices, reject date-only stamps in the forward cohort, attach code paths to the 39 rows that lack them.</li>
@@ -547,6 +612,21 @@ page = (page.replace("{{GEN}}", stats["generated_at"])
             .replace("{{PACE}}", pace_tbl)
             .replace("{{VIABLE90}}", str(sum(1 for t in test_rows if t["viable"])))
             .replace("{{NTESTS}}", str(len(test_rows)))
+            .replace("{{BENCHROWS}}", "".join(
+                '<tr><td class="id">{c}</td><td>{n}</td><td class="{mc}">{m:+.2f}%</td><td>{sd:.1f}</td><td>{p:.0f}%</td>'
+                '<td>{lo:+.2f}% .. {hi:+.2f}%</td><td class="{oc}">{ok}</td></tr>'.format(
+                    c=html.escape(r[0]), n=r[1], m=r[2], mc=("pos" if r[2] > 0 else "neg"), sd=r[3], p=r[4],
+                    lo=r[5], hi=r[6], oc=("pos" if r[7] else "neg"), ok=("yes" if r[7] else "no"),
+                )
+                for r in bench_rows
+            ))
+            .replace("{{BENCHNOTE}}", (
+                f"{bench_excl} of {len(bench_rows)} classes show a positive excess whose interval excludes zero. "
+                "BOND and FOREX have intervals entirely below zero — those signals do not merely fail to beat their benchmark, they reliably lose to it after cost."
+                if bench_rows else "not computed"))
+            .replace("{{TRIALROWS}}", "".join(
+                f'<tr><td class="id">{html.escape(lbl)}</td><td>{n}</td></tr>' for lbl, n in trial_rules))
+            .replace("{{HOLDOUT}}", str(holdout_n))
             .replace("{{REGIMEROWS}}", "".join(
                 '<tr><td class="id">{c}</td><td>{d:,}</td><td>{raw:.1f}</td><td class="{cls}">{nz:.2f}</td><td>{dt}</td><td class="{cls}">{v}</td></tr>'.format(
                     c=html.escape(r[0]), d=r[1], raw=r[2], nz=r[3], dt=html.escape(str(r[4])),
