@@ -296,6 +296,21 @@ _strict = [
 ]
 strict_rows = [(lbl, val, lim, unit, (lim - val)) for (lbl, val, lim, unit) in _strict]
 
+# ---- export vs ledger: do the advertised rows have trades behind them? ----
+_led_ids = Counter(t.get("row_id") for t in trades)
+_absent = []
+for _r in (sj.get("rows") or []):
+    _claim = f(_r.get("n_closed_trades")) or 0
+    if _claim > 0 and _led_ids.get(_r.get("id"), 0) == 0:
+        _absent.append((_r.get("id"), _claim, _r.get("status")))
+_absent_trades = sum(a[1] for a in _absent)
+_claim_total = sum((f(_r.get("n_closed_trades")) or 0) for _r in (sj.get("rows") or []))
+_absent_candidates = sum(1 for a in _absent if a[2] in ("CANDIDATE", "ACCUMULATING"))
+_absent_rows_html = "".join(
+    f'<tr><td class="id">{html.escape(str(a[0]))}</td><td>{a[1]:,.0f}</td><td class="neg">{html.escape(str(a[2]))}</td></tr>'
+    for a in sorted(_absent, key=lambda x: -x[1])[:10]
+)
+
 cands = [
     # (id, criterion, status, evidence, next_action)
     ("1", "Forward ledger can record trades, pace published",
@@ -442,6 +457,13 @@ cands = [
      "(for example 'edge decayed: +0.245%/trade in-sample, -0.132% out-of-sample'), so counting it as a flag produced a false 0%. "
      "Read the verdict field instead — the holdout mechanism does discriminate, and only 15% survive it.",
      "Publish the per-row holdout verdict next to every advertised strategy; a 15% survival rate is the number a reviewer will quote."),
+
+    ("G12", "Every advertised strategy has trades in the published ledger",
+     "FAIL" if _absent_candidates else "PASS",
+     f"{len(_absent)} rows claim trades but have no ledger rows at all, accounting for {_absent_trades:,.0f} of {_claim_total:,.0f} claimed trades "
+     f"({100.0*_absent_trades/max(1,_claim_total):.1f}%). {_absent_candidates} of those are CANDIDATE or ACCUMULATING. "
+     "Their statistics cannot be recomputed by anyone holding the ledger.",
+     "Publish the trades or demote the row to BLOCKED_ON_DATA; a candidate whose evidence is not in the ledger is not a candidate."),
 ]
 
 passes = sum(1 for c in cands if c[2] == "PASS")
@@ -604,6 +626,15 @@ page = """<!DOCTYPE html>
   </section>
 
   <section>
+    <h2>The export claims more trades than the ledger contains</h2>
+    <p class="sub">{{ABSENTNOTE}}</p>
+    <table>
+      <tr><th>Row</th><th>Claims</th><th>Status</th></tr>
+      {{ABSENTROWS}}
+    </table>
+  </section>
+
+  <section>
     <h2>Distance to a strict standard</h2>
     <table>
       <tr><th>Measure</th><th>Current</th><th>Strict target</th><th>Gap</th></tr>
@@ -641,6 +672,11 @@ page = (page.replace("{{GEN}}", stats["generated_at"])
             .replace("{{PACE}}", pace_tbl)
             .replace("{{VIABLE90}}", str(sum(1 for t in test_rows if t["viable"])))
             .replace("{{NTESTS}}", str(len(test_rows)))
+            .replace("{{ABSENTNOTE}}", (
+                f"{len(_absent)} strategies claim a combined {_absent_trades:,.0f} trades ({100.0*_absent_trades/max(1,_claim_total):.1f}% of the {_claim_total:,.0f} total claimed) "
+                f"but have no rows in the published ledger. {_absent_candidates} of them are CANDIDATE or ACCUMULATING, so a quarter of the promotion queue rests on trades nobody can inspect."
+                if _absent else "Every advertised row has ledger rows behind it."))
+            .replace("{{ABSENTROWS}}", _absent_rows_html)
             .replace("{{STRICTROWS}}", "".join(
                 '<tr><td class="id">{l}</td><td class="neg">{v:.2f}{u}</td><td>{lim:g}{u}</td><td class="neg">{g:+.2f}{u}</td></tr>'.format(
                     l=html.escape(lbl), v=val, lim=lim, u=unit, g=gap)
