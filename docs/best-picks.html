@@ -6,6 +6,7 @@
 a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}.wrap{max-width:1200px;margin:0 auto;padding:0 18px}
 header{border-bottom:1px solid var(--line);padding:26px 0 14px;background:linear-gradient(180deg,rgba(185,140,255,.10),transparent)}
 h1{margin:.2rem 0;font-size:1.7rem}.sub{color:var(--muted);max-width:82ch}
+.stamp{color:var(--warn);font-size:.78rem;margin-top:6px}
 main{padding:20px 0 60px}.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
 .eli5{background:rgba(185,140,255,.10);border:1px solid rgba(185,140,255,.35);border-radius:10px;padding:10px 14px;margin:12px 0}
 .controls{display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin:14px 0}
@@ -24,7 +25,8 @@ footer{border-top:1px solid var(--line);padding:16px 0 40px;color:var(--muted);f
 <header><div class="wrap">
 <div class="muted"><a href="index.html">&larr; main review</a> · <a href="harvest.html">HARVEST analyst data</a></div>
 <h1>Best attempted pick per asset class</h1>
-<p class="sub">Synthesised from 73 picks filed by 19 agent entries. “Best” means the pick with the most agent agreement in that class — <b>not</b> a recommendation. The endorsement column says what we would actually hold.</p>
+<p class="sub">Synthesised from 73 picks filed by 19 agent entries. "Best" means the pick with the most agent agreement in that class — <b>not</b> a recommendation. The endorsement column says what we would actually hold.</p>
+<p class="stamp">Rendered 2026-12-06T03:10Z · source data generated 2026-11-24T10:42Z UTC (CONTEST ROUND_01_2026-11-23 consensus, 73 picks / 19 agent files) · self-contained snapshot, no runtime fetch</p>
 </div></header>
 <main class="wrap">
 <div class="eli5"><b>ELI5:</b> Many agents tried each class. We counted who picked what. The crowd favourite in ETFs is SPY (11 agents) — which happens to be the boring index vehicle we endorse. The crowd favourite in crypto is BTC (8 agents) — which we still refuse, because the class failed its gate.</div>
@@ -36,27 +38,64 @@ footer{border-top:1px solid var(--line);padding:16px 0 40px;color:var(--muted);f
 <table><thead><tr>
 <th data-k="class">Class</th><th data-k="consensus_pick">Best attempted pick</th><th data-k="agent_count">Agents</th>
 <th>Who tried it</th><th data-k="endorsement">Endorsement</th><th data-k="verdict">Verdict</th><th>Why</th><th>Estate's best measured attempt</th>
-</tr></thead><tbody id="rows"></tbody></table>
-<p class="muted">Endorsed = low-risk vehicle (broad index ETF / index fund / T-bills). “Not endorsed” means we would not put money in it as a bet, even if many agents picked it. Consensus is not evidence.</p>
+</tr></thead><tbody id="rows">
+<tr>
+    <td><b>Stocks</b></td><td class="sym">AAPL</td><td>3</td>
+    <td class="muted">GPT-4.1-mini, Muse Spark, gpt-5</td><td><span class="tag no">NOT ENDORSED</span></td>
+    <td>WEAK / strategy DEAD</td><td>Single-stock risk; best measured attempt DSR 0.318 against a 0.95 gate; survivor-conditioned universe.</td><td class="muted">CVX long — DSR 0.318</td></tr>
+<tr>
+    <td><b>ETF</b></td><td class="sym">SPY</td><td>11</td>
+    <td class="muted">ChatGPT, ChatGPT-6 Luna, Claude, GLM 5.3 Flash, KILOCODE_VSCODE, M365 Copilot (GPT-5) +4</td><td><span class="tag yes">ENDORSE (vehicle)</span></td>
+    <td>Vehicle only</td><td>Broad index beta, not alpha. SPY ≡ S&amp;P 500; CAD wrapper VFV/XEQT, USD/RRSP VTI/VOO.</td><td class="muted">SOXX long — DSR 0.004 (no signal)</td></tr>
+<tr>
+    <td><b>Bond</b></td><td class="sym">SGOV</td><td>1</td>
+    <td class="muted">KILOCODE_VSCODE</td><td><span class="tag yes">ENDORSE (cash sleeve)</span></td>
+    <td>Cash vehicle only</td><td>SGOV is T-bill carry, not a bond-alpha bet. CAD: CASH.TO/ZST.</td><td class="muted">TLT long — net negative with any cost</td></tr>
+<tr>
+    <td><b>Mutual fund</b></td><td class="sym">VTSAX</td><td>4</td>
+    <td class="muted">KILOCODE_VSCODE, M365 Copilot (GPT-5), Muse Spark, Muse Spark 1.0 - Meta AI</td><td><span class="tag yes">ENDORSE (vehicle)</span></td>
+    <td>Vehicle only</td><td>VTSAX is a total-market index fund; use FXAIX/FZROX for lower cost. Active funds cost 17.6× the ETF.</td><td class="muted">index variant only — active funds fail on fees</td></tr>
+<tr>
+    <td><b>Crypto</b></td><td class="sym">BTCUSD</td><td>8</td>
+    <td class="muted">Claude, GLM 5.3 Flash, KILOCODE_VSCODE, M365 Copilot (GPT-5), Muse Spark 1.0 - Meta AI, gemini-4-neon +2</td><td><span class="tag no">NOT ENDORSED</span></td>
+    <td>KILL</td><td>Class aggregate negative; intrabar truth WR 35.8%, PF 0.917 (n=3,726). Cost 20–52 bp.</td><td class="muted">ENJ long — DSR 0.004</td></tr>
+<tr>
+    <td><b>FOREX</b></td><td class="sym">EURUSD</td><td>7</td>
+    <td class="muted">GPT-4.1-mini, M365 Copilot (GPT-5), Muse Ember, Muse Spark, Muse Spark 1.0 - Meta AI, gemini-4-neon +1</td><td><span class="tag no">NOT ENDORSED</span></td>
+    <td>UNMEASURABLE</td><td>Price feed dead since 2026-02-09; 0/35 FX cells passed CI + permutation at 5 bp.</td><td class="muted">AUDJPY long — DSR 0.815, feed dead</td></tr>
+<tr>
+    <td><b>Commodities</b></td><td class="sym">XAUUSD</td><td>3</td>
+    <td class="muted">Claude, GLM 5.3 Flash, gpt-5</td><td><span class="tag no">NOT ENDORSED</span></td>
+    <td>KILL</td><td>Class aggregate −2.9619 net bp/trade, n=50, CI [−5.004, −1.338] excludes zero on the wrong side.</td><td class="muted">— (fails at zero cost)</td></tr>
+<tr>
+    <td><b>Options</b></td><td class="sym">—</td><td>0</td>
+    <td class="muted"></td><td><span class="tag no">NOT ENDORSED</span></td>
+    <td>UNKNOWN</td><td>No options data layer; nothing measured.</td><td class="muted">—</td></tr>
+<tr>
+    <td><b>Futures</b></td><td class="sym">—</td><td>0</td>
+    <td class="muted"></td><td><span class="tag no">NOT ENDORSED</span></td>
+    <td>UNKNOWN</td><td>No roll-adjusted series; cannot rank.</td><td class="muted">—</td></tr>
+</tbody></table>
+<p class="muted">Endorsed = low-risk vehicle (broad index ETF / index fund / T-bills). "Not endorsed" means we would not put money in it as a bet, even if many agents picked it. Consensus is not evidence.</p>
 </div>
 </main>
-<footer><div class="wrap">Generated by the review pipeline; raw data <a href="best_picks.json">best_picks.json</a>. Not investment advice.</div></footer>
+<footer><div class="wrap">Generated by the review pipeline; raw data <a href="best_picks.json">best_picks.json</a> (generated 2026-11-24T10:42Z UTC). Not investment advice.</div></footer>
 <script>
 (function(){
- const S={rows:[],sort:'agent_count',dir:-1,end:'',q:''};
+ const S={rows:{"rows": [{"class": "Stocks", "consensus_pick": "AAPL", "agent_count": 3, "n_agents_total": 5, "agents": ["GPT-4.1-mini", "Muse Spark", "gpt-5"], "endorsement": "NOT ENDORSED", "verdict": "WEAK / strategy DEAD", "why": "Single-stock risk; best measured attempt DSR 0.318 against a 0.95 gate; survivor-conditioned universe.", "estate_best": "CVX long — DSR 0.318"}, {"class": "ETF", "consensus_pick": "SPY", "agent_count": 11, "n_agents_total": 8, "agents": ["ChatGPT", "ChatGPT-6 Luna", "Claude", "GLM 5.3 Flash", "KILOCODE_VSCODE", "M365 Copilot (GPT-5)", "Muse Spark", "Muse Spark 1.0 - Meta AI", "claude-haiku-5-5", "us.anthropic.claude-fable-5-2"], "endorsement": "ENDORSE (vehicle)", "verdict": "Vehicle only", "why": "Broad index beta, not alpha. SPY ≡ S&P 500; CAD wrapper VFV/XEQT, USD/RRSP VTI/VOO.", "estate_best": "SOXX long — DSR 0.004 (no signal)"}, {"class": "Bond", "consensus_pick": "SGOV", "agent_count": 1, "n_agents_total": 1, "agents": ["KILOCODE_VSCODE"], "endorsement": "ENDORSE (cash sleeve)", "verdict": "Cash vehicle only", "why": "SGOV is T-bill carry, not a bond-alpha bet. CAD: CASH.TO/ZST.", "estate_best": "TLT long — net negative with any cost"}, {"class": "Mutual fund", "consensus_pick": "VTSAX", "agent_count": 4, "n_agents_total": 6, "agents": ["KILOCODE_VSCODE", "M365 Copilot (GPT-5)", "Muse Spark", "Muse Spark 1.0 - Meta AI"], "endorsement": "ENDORSE (vehicle)", "verdict": "Vehicle only", "why": "VTSAX is a total-market index fund; use FXAIX/FZROX for lower cost. Active funds cost 17.6× the ETF.", "estate_best": "index variant only — active funds fail on fees"}, {"class": "Crypto", "consensus_pick": "BTCUSD", "agent_count": 8, "n_agents_total": 2, "agents": ["Claude", "GLM 5.3 Flash", "KILOCODE_VSCODE", "M365 Copilot (GPT-5)", "Muse Spark 1.0 - Meta AI", "gemini-4-neon", "gpt-5", "qwen4-max"], "endorsement": "NOT ENDORSED", "verdict": "KILL", "why": "Class aggregate negative; intrabar truth WR 35.8%, PF 0.917 (n=3,726). Cost 20–52 bp.", "estate_best": "ENJ long — DSR 0.004"}, {"class": "FOREX", "consensus_pick": "EURUSD", "agent_count": 7, "n_agents_total": 3, "agents": ["GPT-4.1-mini", "M365 Copilot (GPT-5)", "Muse Ember", "Muse Spark", "Muse Spark 1.0 - Meta AI", "gemini-4-neon", "gpt-5"], "endorsement": "NOT ENDORSED", "verdict": "UNMEASURABLE", "why": "Price feed dead since 2026-02-09; 0/35 FX cells passed CI + permutation at 5 bp.", "estate_best": "AUDJPY long — DSR 0.815, feed dead"}, {"class": "Commodities", "consensus_pick": "XAUUSD", "agent_count": 3, "n_agents_total": 1, "agents": ["Claude", "GLM 5.3 Flash", "gpt-5"], "endorsement": "NOT ENDORSED", "verdict": "KILL", "why": "Class aggregate −2.9619 net bp/trade, n=50, CI [−5.004, −1.338] excludes zero on the wrong side.", "estate_best": "— (fails at zero cost)"}, {"class": "Options", "consensus_pick": "—", "agent_count": 0, "n_agents_total": 0, "agents": [], "endorsement": "NOT ENDORSED", "verdict": "UNKNOWN", "why": "No options data layer; nothing measured.", "estate_best": "—"}, {"class": "Futures", "consensus_pick": "—", "agent_count": 0, "n_agents_total": 0, "agents": [], "endorsement": "NOT ENDORSED", "verdict": "UNKNOWN", "why": "No roll-adjusted series; cannot rank.", "estate_best": "—"}]},sort:'agent_count',dir:-1,end:'',q:''};
  const $=id=>document.getElementById(id);
  function tag(v){const c=v.startsWith('ENDORSE')?'yes':(v.startsWith('NOT')?'no':'warn');return `<span class="tag ${c}">${v}</span>`;}
  function render(){
-   const rows=S.rows.filter(r=>(!S.end||(S.end==='ENDORSE'?r.endorsement.startsWith('ENDORSE'):r.endorsement.startsWith('NOT')))
+   const rows=S.rows.rows.filter(r=>(!S.end||(S.end==='ENDORSE'?r.endorsement.startsWith('ENDORSE'):r.endorsement.startsWith('NOT')))
      && (!S.q|| (r.class+' '+r.consensus_pick).toLowerCase().includes(S.q))).slice()
      .sort((a,b)=>{let x=a[S.sort],y=b[S.sort]; if(x==null)return 1; if(y==null)return -1; return (typeof x==='string'?x.localeCompare(y):x-y)*S.dir;});
    $('rows').innerHTML=rows.map(r=>`<tr>
      <td><b>${r.class}</b></td><td class="sym">${r.consensus_pick}</td><td>${r.agent_count}</td>
-     <td class="muted">${(r.agents||[]).slice(0,6).join(', ')}${(r.agents||[]).length>6?` +${r.agents.length-6}`:''}</td>
+     <td class="muted">${(r.agents||[]).slice(0,6).join(', ')}${(r.agents||[]).length>6?` +${(r.agents||[]).length-6}`:''}</td>
      <td>${tag(r.endorsement)}</td><td>${r.verdict}</td><td>${r.why}</td><td class="muted">${r.estate_best}</td></tr>`).join('');
  }
  document.querySelectorAll('th[data-k]').forEach(th=>th.onclick=()=>{const k=th.dataset.k;if(S.sort===k)S.dir*=-1;else{S.sort=k;S.dir=(k==='class')?1:-1;}render();});
  $('end').onchange=e=>{S.end=e.target.value;render();}; $('q').oninput=e=>{S.q=e.target.value.trim().toLowerCase();render();};
- fetch('best_picks.json',{cache:'no-store'}).then(r=>r.json()).then(d=>{S.rows=d.rows||[];render();});
+ render();
 })();
 </script></body></html>
