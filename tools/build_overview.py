@@ -76,7 +76,29 @@ verdict_classes = [
     for c in (state.get("classes") or [])
 ]
 
-STATUS_ORDER = ["CANDIDATE", "ACCUMULATING", "OBSERVE", "GATE", "BLOCKED_ON_DATA", "ELIMINATED", "RETIRED"]
+STATUS_ORDER = [
+    ("CANDIDATE", "Passed the gate ladder on backtest evidence and is queued for forward testing. Not validated, no capital."),
+    ("ACCUMULATING", "Promising but under-powered: the trade count or out-of-sample window is too small to judge yet."),
+    ("OBSERVE", "Watched only. Kept because the claim is interesting, but no promotable evidence exists."),
+    ("GATE", "Sitting at a named gate (cost, multiple-testing, provenance) and waiting for it to be cleared."),
+    ("BLOCKED_ON_DATA", "Cannot be evaluated at all: the data or code needed to compute the result is missing."),
+    ("ELIMINATED", "Tested and failed, usually because the edge vanished out of sample or did not beat buy-and-hold."),
+    ("RETIRED", "Withdrawn by its author, or replaced, or retired for a documented defect. Kept for the record."),
+]
+
+TIER_DEFS = [
+    ("LIVE_PAPER", "Running forward on paper in the live monitor. Still no capital."),
+    ("BACKTEST", "Backtest evidence only; nothing live."),
+    ("(no tier)", "No execution tier assigned. The default state for most rows."),
+]
+
+FALSIFIER_DEFS = {
+    "evaluated - not triggered": "The kill condition was computed and did not fire.",
+    "TRIGGERED": "The kill condition fired; the claim failed.",
+    "unparsed - the page cannot evaluate this falsifier": "The kill condition is prose the page cannot parse, so it was never tested.",
+    "excess clause not evaluable (no baseline": "The buy-and-hold comparator is missing, so excess return cannot be computed.",
+    "not applicable (benchmark row)": "This row IS a benchmark, so a kill condition does not apply.",
+}
 STATUS_COLOR = {
     "CANDIDATE": "#3fb950",
     "ACCUMULATING": "#58a6ff",
@@ -102,22 +124,34 @@ kpis = "".join([
     kpi("Forward validated", fmt_int(forward_validated), "capital authorised: " + fmt_int(live_capital)),
 ])
 
+from collections import Counter
+
+_rows = hub.get("strategies") or []
+tier_counts = Counter((r.get("tier") or "(no tier)") for r in _rows)
+fals_counts = Counter()
+for _r in _rows:
+    _st = str(_r.get("falsifier_state") or "")
+    _key = next((k for k in FALSIFIER_DEFS if _st.startswith(k)), _st or "(none)")
+    fals_counts[_key] += 1
+_unused = [k for k, _ in STATUS_ORDER if not int(status_counts.get(k) or 0)]
+
+STATUS_DEF = dict(STATUS_ORDER)
 total_status = sum(int(v) for v in status_counts.values()) or 1
 bar_parts = []
 legend_parts = []
-for key in STATUS_ORDER:
-    if key not in status_counts:
+for key, definition in STATUS_ORDER:
+    n = int(status_counts.get(key) or 0)
+    if n == 0:
         continue
-    n = int(status_counts[key])
     pct = n * 100.0 / total_status
     bar_parts.append(
-        '<span class="seg" style="width:{w:.3f}%;background:{c}" title="{k}: {n}"></span>'.format(
-            w=pct, c=STATUS_COLOR[key], k=html.escape(key), n=n
+        '<span class="seg" style="width:{w:.3f}%;background:{c}" title="{k}: {n} ({d})"></span>'.format(
+            w=pct, c=STATUS_COLOR[key], k=html.escape(key), n=n, d=html.escape(definition)
         )
     )
     legend_parts.append(
-        '<span class="lg"><i style="background:{c}"></i>{k} <b>{n}</b></span>'.format(
-            c=STATUS_COLOR[key], k=html.escape(key), n=n
+        '<span class="lg" title="{d}"><i style="background:{c}"></i>{k} <b>{n}</b></span>'.format(
+            c=STATUS_COLOR[key], k=html.escape(key), n=n, d=html.escape(definition)
         )
     )
 
@@ -159,6 +193,73 @@ audit3_rows = "".join(
         k=html.escape(k), n=fmt_int(v)
     )
     for k, v in sorted(audit3.items(), key=lambda kv: -int(kv[1]))
+)
+
+unused_rows = "".join(
+    '<tr><td class=c>{k}</td><td class=zero>0</td><td>0.0%</td><td class=def>{d}</td></tr>'.format(
+        k=html.escape(k), d=html.escape(STATUS_DEF[k])
+    )
+    for k in _unused
+)
+used_rows = "".join(
+    '<tr><td class=c>{k}</td><td>{n}</td><td>{p:.1f}%</td><td class=def>{d}</td></tr>'.format(
+        k=html.escape(k),
+        n=fmt_int(status_counts.get(k)),
+        p=(int(status_counts.get(k) or 0) * 100.0 / total_status),
+        d=html.escape(STATUS_DEF[k]),
+    )
+    for k, _ in STATUS_ORDER
+    if int(status_counts.get(k) or 0) > 0
+)
+
+tier_rows = "".join(
+    '<tr><td class=c>{k}</td><td>{n}</td><td class=def>{d}</td></tr>'.format(
+        k=html.escape(k), n=fmt_int(tier_counts.get(k, 0)), d=html.escape(d)
+    )
+    for k, d in TIER_DEFS
+)
+
+fals_rows = "".join(
+    '<tr><td class=c>{k}</td><td>{n}</td><td class=def>{d}</td></tr>'.format(
+        k=html.escape(str(k)[:70]),
+        n=fmt_int(n),
+        d=html.escape(FALSIFIER_DEFS.get(k, "Recorded kill-condition state carried from the submission.")),
+    )
+    for k, n in sorted(fals_counts.items(), key=lambda kv: -kv[1])
+)
+
+legend_block = """
+  <details class="defs">
+    <summary>What each status means — hover any label for the same text</summary>
+    <table>
+      <tr><th>Status</th><th>Rows</th><th>Share</th><th>Meaning</th></tr>
+      {used}
+      {unused}
+    </table>
+    <p class="note">{unused_note}</p>
+  </details>
+
+  <details class="defs">
+    <summary>Other category dimensions — execution tier and kill-condition state</summary>
+    <table>
+      <tr><th>Execution tier</th><th>Rows</th><th>Meaning</th></tr>
+      {tiers}
+    </table>
+    <table style="margin-top:10px">
+      <tr><th>Kill-condition state</th><th>Rows</th><th>Meaning</th></tr>
+      {fals}
+    </table>
+  </details>
+""".format(
+    used=used_rows,
+    unused=unused_rows,
+    unused_note=(
+        "Every defined status currently has rows, so no promotion category is unfilled."
+        if not _unused else
+        "Defined but currently empty: " + ", ".join(_unused) + "."
+    ),
+    tiers=tier_rows,
+    fals=fals_rows,
 )
 
 now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ")
@@ -211,6 +312,16 @@ page = """<!DOCTYPE html>
               border-radius:6px; padding:4px 10px; font-size:12px; }}
   .links a:hover {{ border-color:var(--accent); }}
   footer {{ color:var(--muted); font-size:11px; margin-top:8px; }}
+  details.defs {{ background:var(--card); border:1px solid var(--border); border-radius:8px;
+                  padding:10px 16px; margin-bottom:14px; }}
+  details.defs summary {{ cursor:pointer; color:var(--accent); font-size:12.5px; padding:4px 0; }}
+  details.defs summary:hover {{ text-decoration:underline; }}
+  details.defs[open] summary {{ margin-bottom:8px; }}
+  details.defs table {{ margin-top:4px; }}
+  td.def {{ color:var(--muted); font-size:12px; line-height:1.4; }}
+  td.zero {{ color:var(--muted); }}
+  .lg {{ cursor:help; }}
+  .note {{ color:var(--muted); font-size:11.5px; margin:10px 0 2px; }}
 </style>
 </head>
 <body>
@@ -229,6 +340,7 @@ page = """<!DOCTYPE html>
     <div class="bar">{bar}</div>
     <div class="legend">{legend}</div>
   </section>
+{legend_block}
 
   <div class="two">
     <section>
@@ -298,6 +410,7 @@ page = """<!DOCTYPE html>
     total=fmt_int(total_rows),
     bar="".join(bar_parts),
     legend="".join(legend_parts),
+    legend_block=legend_block,
     class_rows="".join(class_rows),
     verdict_rows="".join(verdict_rows) or "<tr><td colspan=3>no class verdicts</td></tr>",
     bb=fmt_int(baseline_beat),
