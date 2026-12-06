@@ -1,0 +1,155 @@
+{
+  "lens": "risk",
+  "enhancements": [
+    {
+      "id": "RISK-01",
+      "title": "Per-strategy volatility targeting and vol-normalized comparison",
+      "problem_evidence": "Post-annualization-fix, stored strategy annualized returns still span -100.0% to +75.7% with no common risk basis, so raw P&L conflates signal quality with leverage. The budget page sizes 24.2% notional off a 4.13% average stop (1%-risk rule), but nothing targets vol at the strategy level.",
+      "fix": "Attach a per-strategy volatility target (default 15% annualized) and rescale each strategy's historical ledger to that target using trailing realized vol; all comparison tables show vol-normalized P&L beside raw.",
+      "acceptance": "Every strategy row carries vol_target_annual=0.15 plus a scaled-P&L column; for >=80% of rolling 60-day windows, realized annualized vol of the scaled series lands within [7.5%, 22.5%] (0.5x-1.5x of target); scaling factor capped at 3.0x notional-equivalent. Target 15%, 0.5-1.5x band and 3x cap are judgment calls - freeze them in one gate-sheet config, not per strategy.",
+      "implementation": "Per ledger: 20-day EWMA of per-trade returns, annualized using holds/year from the already-fixed non-overlapping leg subsequence; scale_factor = min(target/realized, 3.0); emit scaled_returns column and vol_targeted flag; render raw and scaled side by side in the strategy table.",
+      "effort_days": 2,
+      "priority": "P1"
+    },
+    {
+      "id": "RISK-02",
+      "title": "Fractional Kelly sizing with estimator-uncertainty haircut and hard cap",
+      "problem_evidence": "The 1%-risk budget page is fixed-fraction with no link to estimated edge; 0 of 296 strategies are PROVEN, so full Kelly from noisy win-rate/payoff estimates would size material capital onto statistically insignificant edges (e.g. R18 crypto monthly t=1.08 excluding 2021).",
+      "fix": "Size via fractional Kelly: full Kelly k = win_rate - (1-win_rate)/payoff_ratio computed per strategy on the corrected ledger; deploy a fraction of it, haircut by the standard error of the Kelly estimate, with hard equity caps.",
+      "acceptance": "deployed = min(0.25 * k * max(0, 1 - 2*SE(k)), 0.10) of equity per strategy; k <= 0 or negative deployed -> size 0; SE(k) from >=2,000-trade bootstrap of the ledger. Fraction 0.25, haircut multiplier 2, 10% cap, and 2x-SE haircut are judgment calls - document in the gate sheet with rationale.",
+      "implementation": "Bootstrap resample each ledger's trades to get the Kelly-fraction distribution and its SE; store kelly_full, kelly_se, kelly_deployed in the budget page sizing table; unit-test against hand-computed win/payoff cases; negative-Kelly rows render size 0 with the reason.",
+      "effort_days": 3,
+      "priority": "P1"
+    },
+    {
+      "id": "RISK-03",
+      "title": "Portfolio-level risk caps treating same-entry-date trades as one bet",
+      "problem_evidence": "MTF strategies hold 12-21 concurrent legs; trades sharing an entry date are one macro bet, but the budget page's 1%-risk-per-trade rule treats them as independent - a 21-leg MTF entry could stack ~21% of portfolio risk on a single signal.",
+      "fix": "Aggregate risk at the (strategy, entry_date) cluster: sum per-leg risk within a cluster and cap it; then cap same-day cross-cluster risk and gross open portfolio risk.",
+      "acceptance": "Per-cluster risk cap 1.0% (one bet per entry date), same-day cross-cluster cap 3.0%, gross open-risk cap 6.0% of equity; budget page shows a cluster-level risk roll-up and a violation counter; any cluster breaching a cap is flagged. The 1/3/6% caps are judgment calls anchored to the existing 1%-per-trade rule.",
+      "implementation": "Group open positions by (strategy, entry_date); per-leg risk = notional * (1 - stop/entry) using each leg's stop; roll up to cluster, day, and portfolio; enforce in the budget page's sizing table with a cluster-risk column; unit-test against a synthetic 21-leg same-date entry.",
+      "effort_days": 2,
+      "priority": "P1"
+    },
+    {
+      "id": "RISK-04",
+      "title": "Drawdown metric suite with explicit CANDIDATE and FORWARD gates",
+      "problem_evidence": "HRV-ETF-1 shows profit factor 3.58 yet max drawdown -88.15% - headline profit metrics pass while the strategy is economically ruined. With no drawdown gates anywhere, the site tracks 296 strategies with 0 PROVEN and 0 FORWARD and no mechanical reason to ever promote or reject.",
+      "fix": "Compute max drawdown, Calmar (CAGR/maxDD), Sortino, Ulcer index, and time-under-water (% of sample days with equity below prior high-water mark) on the corrected non-overlapping ledger, and gate promotion on them.",
+      "acceptance": "CANDIDATE: maxDD >= -35%, Calmar >= 0.5, Sortino >= 1.0, Ulcer index <= 10, time-under-water <= 40% of sample days. FORWARD (stricter): maxDD >= -25%, Calmar >= 1.0, Sortino >= 1.5, Ulcer <= 6, time-under-water <= 30%. All thresholds are judgment calls chosen so HRV-ETF-1 (-88.15% DD) fails CANDIDATE outright; freeze the whole table once in a single gate-sheet config and do not re-tune per strategy.",
+      "implementation": "Shared metrics module: walk the equity curve chronologically from the per-trade ledger, emit the five metrics plus per-metric PASS/FAIL badges on the strategy page; HRV-ETF-1 cannot be scored until its ledger is backfilled (RISK-14).",
+      "effort_days": 2,
+      "priority": "P0"
+    },
+    {
+      "id": "RISK-05",
+      "title": "Exposure, correlation and factor-loading reporting (beta to SPY and BTC)",
+      "problem_evidence": "No strategy page reports beta to SPY or BTC or factor loadings; a crypto monthly strategy whose edge is 56% concentrated in one Feb-2021 BNB cohort cannot be distinguished from a leveraged BTC-beta bet without exposure reporting.",
+      "fix": "Regress each strategy's per-period returns on SPY and BTC plus a small factor set (momentum, size where the instrument universe permits); report beta with confidence intervals, alpha t-stat, R-squared, and mean gross/net exposure.",
+      "acceptance": "Every strategy page shows beta_SPY, beta_BTC with 95% CI, alpha t-stat, R-squared, and mean gross/net exposure; any row with R-squared > 0.5 to BTC and alpha t < 2 is labeled 'beta-driven' instead of 'edge'. The R-squared 0.5 and t=2 lines are judgment calls.",
+      "implementation": "Monthly (weekly where history allows) OLS: r_strategy = a + b1*SPY + b2*BTC + e with Newey-West standard errors; render as a table; add momentum (12-1) and size loadings for equity/ETF strategies; flag beta-driven rows in the main table.",
+      "effort_days": 3,
+      "priority": "P1"
+    },
+    {
+      "id": "RISK-06",
+      "title": "Concurrent-leg capital scaling for MTF strategies",
+      "problem_evidence": "MTF strategies run 12-21 concurrent legs; per-leg capital granted at single-leg size would commit up to 21x one leg's allocation and make realized portfolio vol unpredictable - this leg overlap is the same structural fact that over-annualized them before the fix.",
+      "fix": "Capital-scaling rule for MTF books: divide capital across concurrently open legs rather than granting each leg full size; cap correlation-weighted concurrent notional per book.",
+      "acceptance": "Budget page implements legs_budget (default 5 concurrent full-size legs - judgment call); a 21-leg entry scales each leg to <= legs_budget/21 of single-leg size so cluster notional <= 1 single-leg equivalent, on top of the RISK-03 cluster risk cap; every MTF row displays max_concurrent_legs, legs_budget, and effective per-leg scale.",
+      "implementation": "Track open-leg count per strategy over time from the ledger; compute the effective scaling series; expose max_concurrent_legs, legs_budget, per_leg_scale in the budget table; assert the cluster-notional bound in a unit test using the 21-leg worst case.",
+      "effort_days": 1,
+      "priority": "P1"
+    },
+    {
+      "id": "RISK-07",
+      "title": "Concentration gates on trade-level P&L contribution",
+      "problem_evidence": "BRKOUT-TSLA20's top 5% of trades produced 109% of total P&L (the strategy loses money excluding them); BRKOUT-NVDA10's top 5% produced 63%; R18 crypto monthly had 56% of P&L from a single Feb-2021 BNB cohort - these are lottery tickets, not edges, and nothing currently gates on it.",
+      "fix": "Compute per-strategy concentration metrics - top-5%-of-trades P&L share, P&L excluding the top 5%, and a Herfindahl index of |P&L| across trades - and gate CANDIDATE on them.",
+      "acceptance": "CANDIDATE requires top-5%-of-trades P&L share <= 60% AND positive P&L excluding the top 5% of trades AND trade count >= 100 (below 100 trades, concentration metrics are reported but not gated). BRKOUT-TSLA20 (109%) fails; BRKOUT-NVDA10 (63%) fails the 60% line. The 60% threshold and n>=100 minimum are judgment calls.",
+      "implementation": "Sort trades by P&L; compute top-5% and top-10% shares and the remainder's P&L; add columns pnl_top5pct_share, pnl_ex_top5pct, herfindahl; render a CONCENTRATION flag; wire into the RISK-04 gate table as additional rows.",
+      "effort_days": 1,
+      "priority": "P0"
+    },
+    {
+      "id": "RISK-08",
+      "title": "Capacity estimation at a defined market-impact model",
+      "problem_evidence": "Zero authorized capital makes capacity academic today, but capital realism already moved BRKOUT-TSLA20 from a claimed 166.8%/yr to a 14-77% band - a 2-12x haircut currently done ad hoc; every strategy needs its capacity priced systematically.",
+      "fix": "Per strategy, estimate capacity as the notional at which an assumed market impact (square-root law on ADV participation, plus flat 5/10/25 bps per-side checks) cuts annualized return in half; report turnover (turns/yr) beside it since cost capacity is a turnover property.",
+      "acceptance": "Every strategy row carries capacity_5bps / capacity_10bps / capacity_25bps (dollar notional) with the impact model and ADV source recorded; BRKOUT rows must reconcile with the already-computed 14-77% band under stated assumptions or be flagged CAPACITY-MISMATCH. Choice of square-root law vs flat bps is a judgment call - pick one, document it, keep it fixed.",
+      "implementation": "Per trade: notional = price*shares; impact_cost = k*notional/ADV^0.5 (k calibrated once); recompute ledger P&L net of impact at 5/10/25 bps per side; find the notional where CAGR halves; emit columns plus turns/yr; record the ADV data source next to each number.",
+      "effort_days": 3,
+      "priority": "P2"
+    },
+    {
+      "id": "RISK-09",
+      "title": "Regime stratification with edge required in at least two regimes",
+      "problem_evidence": "32 of 143 tested rows flip P&L sign between the first and second half of the sample - regime dependence, not edge; R18 crypto monthly's t-stat falls to 1.08 excluding 2021, so single-regime edges dominate the site.",
+      "fix": "Pre-register regime definitions (equities: VIX terciles or SPY above/below 200dma; crypto: 90-day realized-vol terciles plus 200dma bull/bear) in config before looking at strategy P&L; stratify each ledger's trades by entry-date regime and report per-regime n, mean P&L/trade, t-stat, and P&L share.",
+      "acceptance": "Every strategy page shows a per-regime table with >=3 regimes; CANDIDATE requires positive mean P&L per trade and t >= 1.5 in at least 2 of 3 regimes; FORWARD requires t >= 2.0 overall in addition. The t=1.5/2-regime and t=2.0 lines are judgment calls; regime definitions must be pre-registered and published exactly like a partition - they are a degree of freedom that decides the survivor list.",
+      "implementation": "Assign each trade a regime label from entry date using the config-published definitions (never derived from strategy P&L); group-by regime and compute n/mean/t; render the table; rows with first/second-half sign flips get a REGIME-DEPENDENT badge linking to their table; add the two-regime check to the RISK-04 gate sheet.",
+      "effort_days": 2,
+      "priority": "P0"
+    },
+    {
+      "id": "RISK-10",
+      "title": "Pre-registered machine-parseable falsifiers with automatic retirement",
+      "problem_evidence": "296 strategies are tracked with 0 PROVEN and 0 FORWARD - the site accumulates candidates with no mechanical falsification path; known defects (32/143 sign flips, top 5% of trades = 109% of P&L) sit in prose while rows keep their status.",
+      "fix": "Give every strategy a machine-parseable falsifier block (JSON): metric, operator, threshold, window, and data source that would falsify it; a daily job evaluates all falsifiers against the metrics module and flips failing rows to RETIRED with a timestamped reason; retirement is irreversible without a new pre-registration.",
+      "acceptance": "100% of the 296 rows carry a non-empty falsifier object validating against a JSON schema (fields: metric in {t_stat, maxDD, pnl_top5pct_share, regime_min_t, alpha_t, ...}, op in {<,>,<=,>=}, threshold, window, data_ref); the job runs daily and appends to an append-only retirement log (JSONL); a row failing its falsifier shows RETIRED within 24h; re-instatement requires a new falsifier version and a fresh sample period. Retired rows feed the scanner denylist so the kill path and the promote path (RISK-04 gates) stay separate.",
+      "implementation": "Define the schema; attach falsifiers to each strategy's config; nightly script reads RISK-04/07/09 metric outputs, evaluates, writes retirements.jsonl; render a RETIRED badge with the failing metric and value; never lower a threshold to un-retire a row - a loosened gate is a false-positive generator.",
+      "effort_days": 2,
+      "priority": "P0"
+    },
+    {
+      "id": "RISK-11",
+      "title": "Kill switches with de-risk triggers and manual re-arm",
+      "problem_evidence": "No kill-switch mechanism exists; before any strategy could move from paper toward FORWARD, automatic de-risking must exist on drawdown, vol blowout, or cluster loss - HRV-ETF-1's -88.15% drawdown is what happens without one.",
+      "fix": "Implement in paper a daily-evaluated kill-switch layer with three triggers, each of which sets strategy size to 0 and status to KILLED pending explicit manual re-arm.",
+      "acceptance": "Triggers (judgment calls sized to the FORWARD gate in RISK-04): drawdown from high-water mark worse than -20%; 20-day realized vol > 2x vol target for 5 consecutive days; or single (strategy, entry-date) cluster loss > 2% of equity. Every kill emits an alert and a log row; re-arm requires an explicit operator action recorded in the log; triggers are exercised in paper even with zero authorized capital.",
+      "implementation": "Daily job over open paper positions: compute HWM, drawdown, realized vol vs target, and cluster loss; on breach set status=KILLED and size=0; persist a kill_events table; add a re-arm command with an audit trail; unit-test each trigger against synthetic breach series.",
+      "effort_days": 1,
+      "priority": "P1"
+    },
+    {
+      "id": "RISK-12",
+      "title": "No crypto short book until the short-leg t-stat gate passes",
+      "problem_evidence": "Crypto short leg: 0 strategies with t >= 2; SHORT mean t = -1.15 and BOTH mean t = -1.39 versus LONG mean t = 3.88 - the short book has no statistical support today, and BOTH rows silently dilute a working long book with a negative-expectancy short leg.",
+      "fix": "Hard rule: no crypto short-book construction, sizing, or promotion; every BOTH/ALL crypto row must report its LONG-leg-only metrics alongside the combined ones until the gate passes.",
+      "acceptance": "Config flag crypto_short_book_enabled=false enforced in the budget page and every portfolio-construction path (raising on any crypto SHORT allocation); gate to enable: at least 2 crypto short strategies with t >= 2.0 on the corrected full-sample ledger AND aggregate SHORT-leg t >= 2.0; until then every BOTH row displays LONG-leg-only t and P&L beside the combined figures. The 2-strategy and t=2.0 requirements are judgment calls anchored to the standard the LONG book already clears.",
+      "implementation": "Add a gate check to the portfolio-construction path that raises on any crypto SHORT allocation; render a 'crypto short book disabled' banner on the crypto page with current SHORT-leg stats (mean t, count of t>=2) so the unlock condition is visible.",
+      "effort_days": 0.5,
+      "priority": "P0"
+    },
+    {
+      "id": "RISK-13",
+      "title": "Tail-risk suite and kurtosis gate for penny and memecoin rows",
+      "problem_evidence": "Penny and memecoin rows show extreme excess kurtosis (57 and 32) - return distributions whose tails cannot be traded through; historical means over such samples overstate achievable P&L and break any mean-variance or Kelly sizing built on them.",
+      "fix": "Report skew, excess kurtosis, CVaR-5% (mean of the worst 5% of trades), and worst-trade share of total P&L for every strategy; gate extreme-kurtosis rows out of CANDIDATE and out of portfolio aggregation.",
+      "acceptance": "CANDIDATE requires |excess kurtosis| <= 10 and CVaR-5% per trade not worse than -3x the average win (both judgment calls); rows with kurtosis 57 and 32 fail automatically and are labeled 'untradeable tails'; flagged rows stay listed but carry an OUT-OF-SCOPE badge excluding them from portfolio construction.",
+      "implementation": "Compute per-trade skew, excess kurtosis, and CVaR-5% in the metrics module; add columns and a TAIL flag; exclude flagged rows from aggregation while keeping them visible with the badge; re-check kurtosis on any ledger after data corrections.",
+      "effort_days": 1,
+      "priority": "P1"
+    },
+    {
+      "id": "RISK-14",
+      "title": "Per-trade ledger completeness as a hard prerequisite for classification",
+      "problem_evidence": "HRV-ETF-1 (profit factor 3.58, max drawdown -88.15%) has no per-trade ledger, so none of the drawdown, concentration, regime, or tail metrics (RISK-04/07/09/13) can be computed for it - a strategy can currently sit in the tracking universe on headline stats alone.",
+      "fix": "Make a complete per-trade ledger (entry/exit dates, prices, size, instrument, execution convention) a hard prerequisite for CANDIDATE status; rows without one are unclassifiable and marked MISSING-LEDGER.",
+      "acceptance": "Zero rows at CANDIDATE-or-above lack a valid per-trade ledger; HRV-ETF-1 either backfills a ledger or is marked MISSING-LEDGER and excluded from portfolio construction; the ledger must pass a validation check (chronological, non-overlapping legs consistent with the fixed annualization, required fields non-null, execution convention recorded) - validation is a hard gate, not a warning.",
+      "implementation": "Schema-check script over all ledgers emitting a ledger_valid boolean per row; gate CANDIDATE on it; render a MISSING-LEDGER badge; for HRV-ETF-1 document the backfill source or leave it unclassified; require an execution_convention field (lag0/lag1d) on every ledger so quoted numbers name their convention.",
+      "effort_days": 1,
+      "priority": "P0"
+    },
+    {
+      "id": "RISK-15",
+      "title": "Futures roll-gap adjustment before risk metrics",
+      "problem_evidence": "Futures roll gaps are unmodelled, so futures-row backtests embed an unmeasured P&L distortion that lands exactly on roll dates - risk metrics computed on such series inherit the distortion.",
+      "fix": "Rebuild futures ledgers on a roll-adjusted continuous series (back-adjusted) or mark positions to the new contract at roll dates; quantify the P&L delta versus the unadjusted series per row.",
+      "acceptance": "Every futures row carries a roll_adjusted flag and reports both adjusted and unadjusted annualized returns plus the delta; all risk gates consume the adjusted series only; rows where the delta exceeds 20% of the claimed annualized return are flagged ROLL-SENSITIVE (threshold is a judgment call).",
+      "implementation": "Identify futures rows and their roll dates from contract expiries; apply back-adjustment to the price series; recompute ledger trades through rolls; store the delta; make the adjusted series the default input to the metrics module.",
+      "effort_days": 2,
+      "priority": "P2"
+    }
+  ]
+}
