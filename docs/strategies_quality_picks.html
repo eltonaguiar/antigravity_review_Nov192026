@@ -80,19 +80,27 @@ row. <b>Capacity</b> is recorded UNKNOWN — the hub has no volume/ADV series.</
 <p><b>Needs:</b> drawdown (100% — compounded series wipes out), freshness, DSR (0.62 class / 0.00 at N=46).</p></div>
 </div>
 <h2>4 · Trial accounting — the gate that empties the list</h2>
-<div class="callout bad"><b>At an honest global trial count, all 8 DSR passers fail.</b> The audit's 8 use <i>per-class</i> N.
-The hub is the union of one search (52 submission files; 296 registered ids; no churn in history), so N is at least 296.
-With global Sharpe variance V=0.0319:</div>
-<table><tr><th>Strategy</th><th class="num">DSR at class N</th><th class="num">DSR at N=296 global</th></tr><tr><td class='id'>R13_meme_rev</td><td class='num'>1.000</td><td class='num'>0.396</td></tr>
-<tr><td class='id'>PC-09</td><td class='num'>1.000</td><td class='num'>0.000</td></tr>
-<tr><td class='id'>ET-06</td><td class='num'>1.000</td><td class='num'>0.000</td></tr>
-<tr><td class='id'>PC-11</td><td class='num'>1.000</td><td class='num'>0.000</td></tr>
-<tr><td class='id'>FU_MULTI_TREND</td><td class='num'>1.000</td><td class='num'>0.066</td></tr>
-<tr><td class='id'>HERMES-N05</td><td class='num'>0.982</td><td class='num'>0.000</td></tr>
-<tr><td class='id'>ETF-SWEEP-1</td><td class='num'>0.981</td><td class='num'>0.000</td></tr>
-<tr><td class='id'>ETF-SWEEP-2</td><td class='num'>0.961</td><td class='num'>0.000</td></tr></table>
-<p class="note">Best at global N is R13_meme_rev 0.40 — already ELIMINATED for sub-tick prices and duplicates.
-296 is a lower bound: unlogged parameter sweeps add trials no artifact enumerates.</p>
+<div class="callout bad"><b>The registry already exists, and it kills all eight.</b> <code>docs/preregistry.json</code>
+(schema preregistry/v1) holds <b>177 pre-registered trials</b> with spec hashes and a chain hash:
+CRYPTO 42 · EQUITY 37 · ETF 31 · FUTURES 14 · BOND 13 · FOREX 11 · COMMODITY 10 · MEMECOIN 7 · PENNY 7 · OPTIONS 5.
+The audit's eight DSR "passers" use <i>per-class</i> N (5 to 19). At the registry's own global N=177 with the global
+Sharpe variance (V=0.0319, E[max]=4.20) <b>zero survive</b>; at N=296 (every hub row) also zero.</div>
+<table><tr><th>Strategy</th><th class="num">DSR at class N</th><th class="num">DSR at N=177 (registry)</th><th class="num">DSR at N=296 (all rows)</th></tr><tr><td class='id'>R13_meme_rev</td><td class='num'>1.000</td><td class='num'>0.688</td><td class='num'>0.396</td></tr>
+<tr><td class='id'>PC-09</td><td class='num'>1.000</td><td class='num'>0.000</td><td class='num'>0.000</td></tr>
+<tr><td class='id'>ET-06</td><td class='num'>1.000</td><td class='num'>0.000</td><td class='num'>0.000</td></tr>
+<tr><td class='id'>PC-11</td><td class='num'>1.000</td><td class='num'>0.000</td><td class='num'>0.000</td></tr>
+<tr><td class='id'>FU_MULTI_TREND</td><td class='num'>1.000</td><td class='num'>0.273</td><td class='num'>0.066</td></tr>
+<tr><td class='id'>HERMES-N05</td><td class='num'>0.982</td><td class='num'>0.000</td><td class='num'>0.000</td></tr>
+<tr><td class='id'>ETF-SWEEP-1</td><td class='num'>0.981</td><td class='num'>0.000</td><td class='num'>0.000</td></tr>
+<tr><td class='id'>ETF-SWEEP-2</td><td class='num'>0.961</td><td class='num'>0.000</td><td class='num'>0.000</td></tr></table>
+<div class="callout warn"><b>Process failure alongside the statistics: 126 of the 296 hub rows are not in the registry.</b>
+Only 170 ids appear in both; rows like BD-01…BD-10 and the BOND_* family were never pre-registered, and 7 registry
+ids no longer exist in the hub. A trial that was never pre-registered cannot be counted as a trial — but it also
+cannot be defended as a hypothesis, because there is no frozen spec to hold it to.</div>
+<p class="note">Best survivor at registry N is R13_meme_rev 0.69 — already ELIMINATED for sub-tick
+prices and duplicates. 177 is a lower bound: unlogged parameter sweeps add trials no artifact enumerates. Two peer
+audits of this question disagreed (one reported 296 ids, another 574, one claimed 3 survivors at 10× class N); the
+registry is the only artifact with spec hashes, so it governs.</p>
 <h2>5 · CPCV / PBO</h2>
 <div class="callout warn"><b>PBO = 11.1% unpurged / <span style="color:var(--bad)">27.0% purged</span></b> (gate &lt; 5%).
 252 combinatorial paths (N=10, k=5). The purged run removes every in-sample trade whose holding interval overlaps the
