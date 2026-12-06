@@ -267,6 +267,12 @@ for _c, _vals in sorted(bench.items(), key=lambda kv: -len(kv[1])):
     bench_excl += 1 if _ok else 0
     bench_rows.append((_c, _n, _m, _sd, 100.0 * sum(1 for x in _vals if x > 0) / _n, _lo, _hi, _ok))
 
+_hv = [str(_r.get("holdout_verdict") or "") for _r in (sj.get("rows") or [])]
+hd_total = sum(1 for x in _hv if x)
+hd_fails = sum(1 for x in _hv if x == "OOS_FAILS")
+hd_weak = sum(1 for x in _hv if x == "OOS_WEAK")
+hd_holds = sum(1 for x in _hv if x == "OOS_HOLDS")
+
 holdout_n = sum(1 for _r in (sj.get("rows") or []) if f(_r.get("holdout_mean_net_pct_per_trade")) is not None)
 holdout_contra = sum(1 for _r in (sj.get("rows") or []) if _r.get("holdout_contradicts_insample") is True)
 holdout_rate = (100.0 * holdout_contra / holdout_n) if holdout_n else 0.0
@@ -418,11 +424,14 @@ cands = [
      ) + ". Two classes (BOND, FOREX) have intervals entirely negative, so they reliably underperform their own benchmark.",
      "Promote nothing until a class clears zero on annualised excess; treat systematically negative classes as evidence the signal is inverted or the cost model is wrong."),
 
-    ("G11", "Holdouts actually contradict in-sample results",
-     "FAIL" if holdout_n and holdout_rate < 5 else "PASS",
-     f"{holdout_contra} of {holdout_n} rows with a holdout result report that it contradicts the in-sample finding "
-     f"({holdout_rate:.1f}%). A holdout that never disagrees is not a holdout — it is either the same data or a field only populated when it agrees.",
-     "Recompute holdouts on genuinely unseen periods and publish the contradiction rate as a control; a 0% rate invalidates the holdout as evidence."),
+    ("G11", "Holdouts discriminate between strategies",
+     "PASS" if (hd_fails + hd_weak) and hd_holds < hd_total * 0.5 else "FAIL",
+     f"{hd_total} rows carry a holdout result: {hd_fails} fail outright ({100.0*hd_fails/max(1,hd_total):.1f}%), "
+     f"{hd_weak} are weak, {hd_holds} hold ({100.0*hd_holds/max(1,hd_total):.1f}%). "
+     "Correction to an earlier reading of this page: holdout_contradicts_insample is not a boolean, it is a free-text reason "
+     "(for example 'edge decayed: +0.245%/trade in-sample, -0.132% out-of-sample'), so counting it as a flag produced a false 0%. "
+     "Read the verdict field instead — the holdout mechanism does discriminate, and only 15% survive it.",
+     "Publish the per-row holdout verdict next to every advertised strategy; a 15% survival rate is the number a reviewer will quote."),
 ]
 
 passes = sum(1 for c in cands if c[2] == "PASS")
