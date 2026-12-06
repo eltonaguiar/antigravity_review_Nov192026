@@ -48,3 +48,34 @@ Any statistic computed from `docs/all_trades.json` inherits convention A. That i
 overlap/compounding table, the DSR table and the regime table. The convention does not change the
 *sign* of the class-level verdicts (everything already failed), but it is why the ledger cannot be
 presented as evidence of tradeable returns.
+
+
+## Calendar rule (added after the date audit)
+
+An entry stamp must be a date on which the symbol actually has a bar. `tools/calendar_audit.py`
+checked all 75,382 trades against each symbol's own calendar
+(`docs/calendar_audit.json`):
+
+| class | trades | non-session | weekend | holiday gap | median bars to fill |
+|---|---|---|---|---|---|
+| EQUITY | 4547 | 27.18% | 0 | 1236 | 1.0 |
+| FUTURES | 22425 | 16.43% | 0 | 3685 | 1 |
+| ETF | 7318 | 10.80% | 0 | 790 | 1 |
+| COMMODITY | 2569 | 9.15% | 0 | 235 | 1 |
+| BOND | 2147 | 6.99% | 0 | 150 | 1.0 |
+| FOREX | 9557 | 6.44% | 3 | 612 | 1.0 |
+| CRYPTO | 12081 | 0.02% | 0 | 3 | 1 |
+| OPTIONS | 444 | 0.00% | 0 | 0 | None |
+| MEMECOIN | 64 | 0.00% | 0 | 0 | None |
+
+Two findings matter:
+
+1. **FOREX has 3 weekend entries.** The FX market is closed then, so those fills are
+   impossible as stamped - not "one bar late", not "slippage", impossible.
+2. **Equity 27.18% and futures 16.43% of entries fall on a non-session day**, i.e. a holiday. The
+   median fill is then the next bar, so the stamp hides one bar of look-ahead on a quarter of the
+   equity book. That is exactly the same defect the fill-convention test measures in prices; this is
+   its calendar twin.
+
+Rule: a stamp must be a session date. If the strategy signs on a holiday, the record must say so and
+the fill is the next bar, with the gap recorded - never a same-day fill.
