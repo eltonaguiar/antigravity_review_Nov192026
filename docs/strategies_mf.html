@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Strategy Hub — Mutual Funds Evaluation</title>
+<style>
+:root {
+  --bg:#0d1117; --fg:#e6edf3; --muted:#8b949e;
+  --card:#161b22; --border:#30363d; --accent:#58a6ff;
+  --green:#3fb950; --red:#f85149; --yellow:#d29922;
+  --purple:#a371f7; --orange:#db6d28;
+}
+* { box-sizing: border-box; }
+body { font-family: ui-sans-serif, system-ui, sans-serif; background: var(--bg); color: var(--fg); margin: 0; padding: 24px; line-height: 1.5; }
+h1 { font-size: 1.5rem; margin: 0 0 4px; }
+.meta { color: var(--muted); font-size: .88rem; margin-bottom: 10px; }
+.confnote { color: var(--yellow); font-size: .72rem; font-style: italic; }
+h2 { font-size: 1.1rem; margin: 24px 0 8px; }
+h3 { font-size: .95rem; margin: 16px 0 6px; color: var(--muted); }
+.tab-strip { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
+.tab { background: var(--card); border: 1px solid var(--border); border-bottom: none; border-radius: 6px 6px 0 0; padding: 8px 16px; cursor: pointer; font-size: .85rem; color: var(--muted); }
+.tab:hover { color: var(--fg); }
+.tab.active { background: var(--bg); color: var(--accent); border-color: var(--accent); border-bottom: 1px solid var(--bg); margin-bottom: -1px; z-index: 1; }
+.tab-panel { display: none; animation: fadeIn .2s; }
+.tab-panel.active { display: block; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+table { border-collapse: collapse; width: 100%; background: var(--card); font-size: .84rem; border: 1px solid var(--border); }
+th, td { border: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; }
+th { background: #21262d; position: sticky; top: 0; z-index: 10; }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pill { display: inline-block; border: 1px solid var(--border); border-radius: 99px; padding: 2px 8px; margin: 2px; font-size: .75rem; }
+.status { display: inline-block; font-weight: 600; white-space: nowrap; font-size: .8rem; padding: 2px 8px; border-radius: 4px; }
+.s-PROVEN { background: rgba(63,185,80,.15); color: #3fb950; border: 1px solid #3fb950; }
+.s-FORWARD { background: rgba(88,166,255,.15); color: #58a6ff; border: 1px solid #58a6ff; }
+.s-CANDIDATE { background: rgba(210,168,255,.15); color: #d2a8ff; border: 1px solid #d2a8ff; }
+.s-ACCUMULATING { background: rgba(227,179,65,.15); color: #e3b341; border: 1px solid #e3b341; }
+.s-OBSERVE { background: rgba(139,148,158,.15); color: #8b949e; border: 1px solid #8b949e; }
+.s-ELIMINATED { background: rgba(248,81,73,.15); color: #f85149; border: 1px solid #f85149; }
+.s-GATE { background: rgba(163,113,247,.15); color: #a371f7; border: 1px solid #a371f7; }
+.filter-bar { display: flex; gap: 12px; flex-wrap: wrap; margin: 16px 0; padding: 12px; background: var(--card); border: 1px solid var(--border); border-radius: 8px; }
+.filter-group { display: flex; align-items: center; gap: 6px; }
+.filter-group label { font-size: .8rem; color: var(--muted); }
+.filter-group select, .filter-group input { background: var(--bg); color: var(--fg); border: 1px solid var(--border); border-radius: 4px; padding: 4px 8px; font-size: .8rem; }
+.btn { background: var(--accent); color: #0d1117; border: none; border-radius: 4px; padding: 6px 12px; font-size: .8rem; cursor: pointer; font-weight: 600; }
+.btn:hover { filter: brightness(1.1); }
+.btn.secondary { background: var(--card); color: var(--fg); border: 1px solid var(--border); }
+.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin: 16px 0; }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
+.card h4 { margin: 0 0 8px; font-size: .95rem; }
+.card .metric { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--border); font-size: .85rem; }
+.card .metric:last-child { border-bottom: none; }
+.card .metric .label { color: var(--muted); }
+.card .metric .value { font-weight: 600; font-variant-numeric: tabular-nums; }
+.card .metric .value.pos { color: #3fb950; }
+.card .metric .value.neg { color: #f85149; }
+.card .metric .value.warn { color: #d29922; }
+.chart-container { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin: 16px 0; height: 300px; position: relative; }
+.progress { height: 6px; background: var(--border); border-radius: 3px; overflow: hidden; margin: 8px 0; }
+.progress-bar { height: 100%; background: var(--accent); }
+.legend { font-size: .75rem; color: var(--muted); margin: 8px 0; display: flex; gap: 16px; flex-wrap: wrap; }
+.legend-item { display: flex; align-items: center; gap: 6px; }
+.legend-color { width: 12px; height: 12px; border-radius: 3px; }
+.export-group { display: flex; gap: 8px; margin: 16px 0; }
+</style>
+</head>
+<body>
+<h1>Mutual Funds Evaluation</h1>
+<div class="meta">Fund screening · backtest/OOS validation · risk &amp; stability · paper-tracking · viability score</div>
+<div class="confnote">Data shown in this tab is illustrative sample data (embedded fallback). Point <code>strategies_mf.json</code> at the same directory to override with live evaluations.</div>
+
+<div class="filter-bar">
+  <div class="filter-group"><label>Fund</label><select id="fund-select"></select></div>
+  <div class="filter-group"><label>As of</label><input type="date" id="asof" value="2026-12-06"></div>
+  <div class="filter-group"><button class="btn secondary" id="export-btn">Export CSV</button></div>
+</div>
+
+<div class="tab-strip">
+  <button class="tab active" data-tab="overview">Overview</button>
+  <button class="tab" data-tab="gates">Screening gates</button>
+  <button class="tab" data-tab="backtest">Backtest / OOS</button>
+  <button class="tab" data-tab="risk">Risk &amp; stability</button>
+  <button class="tab" data-tab="paper">Paper tracking</button>
+  <button class="tab" data-tab="viability">Viability score</button>
+</div>
+
+<div class="tab-panel active" id="panel-overview">
+  <h2>Fund overview</h2>
+  <div id="ov-cards" class="card-grid"></div>
+</div>
+
+<div class="tab-panel" id="panel-gates">
+  <h2>Screening gates</h2>
+  <p>Gates are pass/fail checks against objective thresholds. Red = gate blocks; amber = advisory; green = passed.</p>
+  <table id="gates-table">
+    <thead><tr><th>Gate</th><th>Threshold</th><th>Value</th><th>Pass</th><th>Note</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<div class="tab-panel" id="panel-backtest">
+  <h2>Backtest / out-of-sample validation</h2>
+  <div class="card-grid" id="bt-cards"></div>
+  <h3>Rolling OOS windows (walk-forward)</h3>
+  <table id="oos-table">
+    <thead><tr><th>Window</th><th>Return</th><th>Alpha vs cat</th><th>t-stat</th><th>Sharpe</th><th>MaxDD</th><th>Verdict</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<div class="tab-panel" id="panel-risk">
+  <h2>Risk / stability metrics</h2>
+  <div class="card-grid" id="risk-cards"></div>
+  <h3>Tail &amp; downside</h3>
+  <table id="tail-table">
+    <thead><tr><th>Metric</th><th>Value</th><th>Band</th><th>Note</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<div class="tab-panel" id="panel-paper">
+  <h2>Paper-trading / shadow tracking</h2>
+  <p>NAV-based shadow portfolio: every live signal is recorded against real fund prices. Divergence triggers compare paper vs backtest.</p>
+  <table id="paper-table">
+    <thead><tr><th>Fund</th><th>Started</th><th>NAV pnl</th><th>Benchmark</th><th>Alpha paper</th><th>vs backtest</th><th>Status</th></tr></thead>
+    <tbody></tbody>
+  </table>
+</div>
+
+<div class="tab-panel" id="panel-viability">
+  <h2>Viability score</h2>
+  <div class="card" style="max-width:640px">
+    <h4 id="v-score-title">Composite score</h4>
+    <div class="progress"><div class="progress-bar" id="v-score-bar" style="width:0%"></div></div>
+    <div class="metric"><span class="label">Verdict</span><span class="value" id="v-verdict"></span></div>
+    <div class="metric"><span class="label">Gates passed</span><span class="value" id="v-gates"></span></div>
+    <div class="metric"><span class="label">OOS windows green</span><span class="value" id="v-oos"></span></div>
+    <div class="metric"><span class="label">Risk thresholds met</span><span class="value" id="v-risk"></span></div>
+    <div class="metric"><span class="label">Paper tracking</span><span class="value" id="v-paper"></span></div>
+  </div>
+</div>
+
+<script>
+// ===== EMBEDDED SAMPLE DATA (illustrative). Override via strategies_mf.json =====
+var EMBEDDED = {"meta":{"source":"sample","asof":"2026-12-06"},"funds":[
+ {"id":"F1","name":"AAA US Large Cap Core","category":"US Large Cap","ticker":"AAALC","aum_m":18200,"age_y":12,"expense_bp":38,"load_pct":0,"manager_tenure_y":7,"peers_3y_pct":82,"tracking_error_bp":12,"style_drift_bp":9,"dist_yield_pct":1.4,
+  "gates":[{"name":"AUM >= 250M","threshold":"250M","value":"18.2B","pass":true,"note":""},{"name":"Age >= 5y","threshold":"5y","value":"12y","pass":true,"note":""},{"name":"Expense <= 60bp","threshold":"60bp","value":"38bp","pass":true,"note":""},{"name":"No front-end load","threshold":"0%","value":"0%","pass":true,"note":""},{"name":"Manager tenure >= 3y","threshold":"3y","value":"7y","pass":true,"note":""},{"name":"3y peer percentile >= 60","threshold":"P60","value":"P82","pass":true,"note":""},{"name":"Tracking error <= 30bp","threshold":"30bp","value":"12bp","pass":true,"note":"index-like"},{"name":"Style drift <= 25bp","threshold":"25bp","value":"9bp","pass":true,"note":""}],
+  "backtest":{"oos_windows":[{"w":"2019","ret":9.2,"alpha":2.1,"t":2.4,"sharpe":0.9,"maxdd":-14.2,"verdict":"PASS"},{"w":"2020","ret":10.8,"alpha":3.0,"t":2.8,"sharpe":1.1,"maxdd":-18.5,"verdict":"PASS"},{"w":"2021","ret":7.4,"alpha":1.1,"t":1.6,"sharpe":0.7,"maxdd":-11.1,"verdict":"PASS"},{"w":"2022","ret":-13.1,"alpha":0.6,"t":0.8,"sharpe":-0.4,"maxdd":-22.0,"verdict":"WARN"},{"w":"2023","ret":12.5,"alpha":2.8,"t":2.6,"sharpe":1.2,"maxdd":-12.4,"verdict":"PASS"},{"w":"2024","ret":11.0,"alpha":2.4,"t":2.5,"sharpe":1.0,"maxdd":-13.8,"verdict":"PASS"}],
+   "alpha_tstat":3.1,"deflated_sharpe":0.78,"param_sensitivity":"flat across 0.8-1.2x window","subperiod_green":5,"subperiod_total":6},
+  "risk":{"sharpe":0.95,"sortino":1.30,"calmar":0.71,"maxdd_pct":-22.0,"maxdd_days":74,"downside_dev":5.2,"var99_pct":-3.1,"cvar99_pct":-4.8,"beta":0.98,"r2_cat":0.93,"capture_up":101,"capture_down":96,"turnover_pct":38,"cost_drag_pct":0.6,"top10_pct":41},
+  "paper":{"started":"2025-07-01","nav_pnl":6.8,"bench":4.9,"alpha_paper":1.9,"vs_backtest":0.6,"status":"TRACKING"},
+  "score":{"gates_passed":8,"gates_total":8,"oos_green":5,"oos_total":6,"risk_met":7,"risk_total":7,"paper_ok":true,"verdict":"PROVEN"}
+ },
+ {"id":"F2","name":"BBB Emerging Markets Equity","category":"EM Equity","ticker":"BBEME","aum_m":640,"age_y":8,"expense_bp":72,"load_pct":0,"manager_tenure_y":4,"peers_3y_pct":55,"tracking_error_bp":40,"style_drift_bp":18,"dist_yield_pct":2.1,
+  "gates":[{"name":"AUM >= 250M","threshold":"250M","value":"640M","pass":true,"note":""},{"name":"Age >= 5y","threshold":"5y","value":"8y","pass":true,"note":""},{"name":"Expense <= 60bp","threshold":"60bp","value":"72bp","pass":false,"note":"over budget"},{"name":"No front-end load","threshold":"0%","value":"0%","pass":true,"note":""},{"name":"Manager tenure >= 3y","threshold":"3y","value":"4y","pass":true,"note":""},{"name":"3y peer percentile >= 60","threshold":"P60","value":"P55","pass":false,"note":"below peer median"},{"name":"Tracking error <= 30bp","threshold":"30bp","value":"40bp","pass":false,"note":"active risk high"},{"name":"Style drift <= 25bp","threshold":"25bp","value":"18bp","pass":true,"note":""}],
+  "backtest":{"oos_windows":[{"w":"2019","ret":14.0,"alpha":1.8,"t":1.7,"sharpe":0.8,"maxdd":-21.0,"verdict":"PASS"},{"w":"2020","ret":15.5,"alpha":2.2,"t":2.0,"sharpe":0.9,"maxdd":-19.8,"verdict":"PASS"},{"w":"2021","ret":8.2,"alpha":0.9,"t":1.0,"sharpe":0.5,"maxdd":-18.2,"verdict":"WARN"},{"w":"2022","ret":-20.5,"alpha":-1.2,"t":-1.1,"sharpe":-0.6,"maxdd":-31.5,"verdict":"FAIL"},{"w":"2023","ret":11.2,"alpha":1.4,"t":1.5,"sharpe":0.7,"maxdd":-16.0,"verdict":"PASS"},{"w":"2024","ret":9.8,"alpha":1.0,"t":1.2,"sharpe":0.6,"maxdd":-17.4,"verdict":"WARN"}],
+   "alpha_tstat":1.9,"deflated_sharpe":0.42,"param_sensitivity":"window-dependent","subperiod_green":3,"subperiod_total":6},
+  "risk":{"sharpe":0.62,"sortino":0.80,"calmar":0.33,"maxdd_pct":-31.5,"maxdd_days":141,"downside_dev":8.9,"var99_pct":-5.6,"cvar99_pct":-8.2,"beta":1.21,"r2_cat":0.88,"capture_up":108,"capture_down":118,"turnover_pct":74,"cost_drag_pct":1.4,"top10_pct":58},
+  "paper":{"started":"2025-08-15","nav_pnl":2.9,"bench":3.4,"alpha_paper":-0.5,"vs_backtest":-1.4,"status":"DIVERGING"},
+  "score":{"gates_passed":5,"gates_total":8,"oos_green":3,"oos_total":6,"risk_met":4,"risk_total":7,"paper_ok":false,"verdict":"CANDIDATE"}
+ },
+ {"id":"F3","name":"CCC Global Aggregate Bond","category":"Global Bonds","ticker":"CCGAB","aum_m":9800,"age_y":15,"expense_bp":25,"load_pct":0,"manager_tenure_y":10,"peers_3y_pct":70,"tracking_error_bp":9,"style_drift_bp":6,"dist_yield_pct":4.3,
+  "gates":[{"name":"AUM >= 250M","threshold":"250M","value":"9.8B","pass":true,"note":""},{"name":"Age >= 5y","threshold":"5y","value":"15y","pass":true,"note":""},{"name":"Expense <= 60bp","threshold":"60bp","value":"25bp","pass":true,"note":""},{"name":"No front-end load","threshold":"0%","value":"0%","pass":true,"note":""},{"name":"Manager tenure >= 3y","threshold":"3y","value":"10y","pass":true,"note":""},{"name":"3y peer percentile >= 60","threshold":"P60","value":"P70","pass":true,"note":""},{"name":"Tracking error <= 30bp","threshold":"30bp","value":"9bp","pass":true,"note":""},{"name":"Style drift <= 25bp","threshold":"25bp","value":"6bp","pass":true,"note":""}],
+  "backtest":{"oos_windows":[{"w":"2019","ret":6.8,"alpha":0.8,"t":1.8,"sharpe":1.0,"maxdd":-5.2,"verdict":"PASS"},{"w":"2020","ret":7.0,"alpha":0.7,"t":1.6,"sharpe":1.1,"maxdd":-6.1,"verdict":"PASS"},{"w":"2021","ret":-1.2,"alpha":0.4,"t":1.0,"sharpe":0.2,"maxdd":-4.8,"verdict":"WARN"},{"w":"2022","ret":-13.0,"alpha":0.2,"t":0.5,"sharpe":-0.8,"maxdd":-12.6,"verdict":"WARN"},{"w":"2023","ret":5.6,"alpha":0.6,"t":1.5,"sharpe":0.9,"maxdd":-4.4,"verdict":"PASS"},{"w":"2024","ret":4.2,"alpha":0.5,"t":1.3,"sharpe":0.7,"maxdd":-5.8,"verdict":"PASS"}],
+   "alpha_tstat":1.7,"deflated_sharpe":0.55,"param_sensitivity":"flat","subperiod_green":4,"subperiod_total":6},
+  "risk":{"sharpe":0.70,"sortino":1.00,"calmar":0.55,"maxdd_pct":-12.6,"maxdd_days":52,"downside_dev":3.1,"var99_pct":-1.8,"cvar99_pct":-2.6,"beta":0.35,"r2_cat":0.80,"capture_up":92,"capture_down":88,"turnover_pct":22,"cost_drag_pct":0.35,"top10_pct":18},
+  "paper":{"started":"2025-09-01","nav_pnl":3.4,"bench":3.0,"alpha_paper":0.4,"vs_backtest":0.1,"status":"TRACKING"},
+  "score":{"gates_passed":8,"gates_total":8,"oos_green":4,"oos_total":6,"risk_met":6,"risk_total":7,"paper_ok":true,"verdict":"FORWARD"}
+ }
+]};
+
+var DATA = EMBEDDED;
+var FUND = null;
+
+function initTabs(){
+  document.querySelectorAll('.tab').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      document.querySelectorAll('.tab').forEach(function(b){ b.classList.remove('active'); });
+      btn.classList.add('active');
+      var p = document.getElementById('panel-' + btn.getAttribute('data-tab'));
+      document.querySelectorAll('.tab-panel').forEach(function(x){ x.classList.remove('active'); });
+      if (p) p.classList.add('active');
+    });
+  });
+}
+
+function fmt(v, digits){ return (v == null) ? '—' : Number(v).toFixed(digits == null ? 2 : digits); }
+
+function escapeHtml(s){
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function renderOverview(){
+  var c = document.getElementById('ov-cards'); c.innerHTML = '';
+  var f = FUND;
+  var cards = [
+    ['Fund', f.name], ['Category', f.category], ['Ticker', f.ticker],
+    ['AUM', '$' + (f.aum_m/1000).toFixed(2) + 'B'], ['Age', f.age_y + 'y'],
+    ['Expense', (f.expense_bp/100).toFixed(2) + '%'], ['Manager tenure', f.manager_tenure_y + 'y'],
+    ['3y peer percentile', 'P' + f.peers_3y_pct], ['Dist yield', fmt(f.dist_yield_pct) + '%']
+  ];
+  cards.forEach(function(pair){
+    var d = document.createElement('div'); d.className = 'card';
+    d.innerHTML = '<h4>' + escapeHtml(pair[0]) + '</h4><div class="metric"><span class="label">Value</span><span class="value">' + escapeHtml(pair[1]) + '</span></div>';
+    c.appendChild(d);
+  });
+}
+
+function renderGates(){
+  var tb = document.querySelector('#gates-table tbody'); tb.innerHTML = '';
+  FUND.gates.forEach(function(g){
+    var cls = g.pass ? 'pos' : (g.note.indexOf('advisory') >= 0 || g.note.indexOf('warn') >= 0 ? 'warn' : 'neg');
+    var tr = document.createElement('tr');
+    tr.innerHTML = '<td>' + escapeHtml(g.name) + '</td><td>' + escapeHtml(g.threshold) + '</td><td>' + escapeHtml(g.value) + '</td>' +
+      '<td><span class="status ' + (g.pass ? 's-PROVEN' : 's-ELIMINATED') + '">' + (g.pass ? 'PASS' : 'FAIL') + '</span></td>' +
+      '<td>' + escapeHtml(g.note || '') + '</td>';
+    tb.appendChild(tr);
+  });
+}
+
+function renderBacktest(){
+  var c = document.getElementById('bt-cards'); c.innerHTML = '';
+  var bt = FUND.backtest;
+  var cards = [
+    ['Alpha t-stat', fmt(bt.alpha_tstat), bt.alpha_tstat >= 2 ? 'pos' : 'warn'],
+    ['Deflated Sharpe', fmt(bt.deflated_sharpe), bt.deflated_sharpe >= 0.5 ? 'pos' : 'warn'],
+    ['Param sensitivity', bt.param_sensitivity, ''],
+    ['Sub-period green', bt.subperiod_green + '/' + bt.subperiod_total, bt.subperiod_green >= bt.subperiod_total - 1 ? 'pos' : (bt.subperiod_green >= Math.ceil(bt.subperiod_total/2) ? 'warn' : 'neg')]
+  ];
+  cards.forEach(function(pair){
+    var d = document.createElement('div'); d.className = 'card';
+    d.innerHTML = '<h4>' + escapeHtml(pair[0]) + '</h4><div class="metric"><span class="label">Value</span><span class="value ' + pair[2] + '">' + escapeHtml(pair[1]) + '</span></div>';
+    c.appendChild(d);
+  });
+  var tb = document.querySelector('#oos-table tbody'); tb.innerHTML = '';
+  bt.oos_windows.forEach(function(w){
+    var cls = w.verdict === 'PASS' ? 's-PROVEN' : (w.verdict === 'WARN' ? 's-ACCUMULATING' : 's-ELIMINATED');
+    var tr = document.createElement('tr');
+    tr.innerHTML = '<td>' + escapeHtml(w.w) + '</td><td class="num">' + fmt(w.ret) + '%</td><td class="num">' + fmt(w.alpha) + '</td>' +
+      '<td class="num">' + fmt(w.t) + '</td><td class="num">' + fmt(w.sharpe) + '</td><td class="num">' + fmt(w.maxdd) + '%</td>' +
+      '<td><span class="status ' + cls + '">' + escapeHtml(w.verdict) + '</span></td>';
+    tb.appendChild(tr);
+  });
+}
+
+function renderRisk(){
+  var c = document.getElementById('risk-cards'); c.innerHTML = '';
+  var r = FUND.risk;
+  var cards = [
+    ['Sharpe', fmt(r.sharpe), r.sharpe >= 0.7 ? 'pos' : 'warn'],
+    ['Sortino', fmt(r.sortino), r.sortino >= 0.9 ? 'pos' : 'warn'],
+    ['Calmar', fmt(r.calmar), r.calmar >= 0.5 ? 'pos' : 'warn'],
+    ['Max drawdown', fmt(r.maxdd_pct) + '%', r.maxdd_pct > -25 ? 'pos' : 'neg'],
+    ['Max DD duration', r.maxdd_days + 'd', r.maxdd_days < 120 ? 'pos' : 'warn'],
+    ['Downside dev', fmt(r.downside_dev) + '%', ''],
+    ['Beta', fmt(r.beta), ''],
+    ['R² to category', fmt(r.r2_cat), ''],
+    ['Capture up/down', fmt(r.capture_up) + '/' + fmt(r.capture_down), r.capture_up >= r.capture_down ? 'pos' : 'warn'],
+    ['Turnover', fmt(r.turnover_pct) + '%', r.turnover_pct <= 60 ? 'pos' : 'warn'],
+    ['Cost drag', fmt(r.cost_drag_pct) + '%', r.cost_drag_pct <= 1 ? 'pos' : 'warn'],
+    ['Top-10 weight', fmt(r.top10_pct) + '%', r.top10_pct <= 50 ? 'pos' : 'warn']
+  ];
+  cards.forEach(function(pair){
+    var d = document.createElement('div'); d.className = 'card';
+    d.innerHTML = '<h4>' + escapeHtml(pair[0]) + '</h4><div class="metric"><span class="label">Value</span><span class="value ' + pair[2] + '">' + escapeHtml(pair[1]) + '</span></div>';
+    c.appendChild(d);
+  });
+  var tb = document.querySelector('#tail-table tbody'); tb.innerHTML = '';
+  [['VaR 99%', fmt(r.var99_pct) + '%', r.var99_pct > -6 ? 'pos' : 'warn'],
+   ['CVaR 99%', fmt(r.cvar99_pct) + '%', r.cvar99_pct > -9 ? 'pos' : 'warn'],
+   ['Downside deviation', fmt(r.downside_dev) + '%', ''],
+   ['Max DD', fmt(r.maxdd_pct) + '%', '']].forEach(function(row){
+    var tr = document.createElement('tr');
+    tr.innerHTML = '<td>' + escapeHtml(row[0]) + '</td><td class="num">' + row[1] + '</td><td class="num">' + row[1] + '</td><td>tail / downside block</td>';
+    tb.appendChild(tr);
+  });
+}
+
+function renderPaper(){
+  var tb = document.querySelector('#paper-table tbody'); tb.innerHTML = '';
+  var p = FUND.paper;
+  var cls = p.status === 'TRACKING' ? 's-PROVEN' : 's-ELIMINATED';
+  var tr = document.createElement('tr');
+  tr.innerHTML = '<td>' + escapeHtml(FUND.name) + '</td><td>' + escapeHtml(p.started) + '</td>' +
+    '<td class="num">' + fmt(p.nav_pnl) + '%</td><td class="num">' + fmt(p.bench) + '%</td>' +
+    '<td class="num">' + fmt(p.alpha_paper) + '%</td><td class="num">' + fmt(p.vs_backtest) + '%</td>' +
+    '<td><span class="status ' + cls + '">' + escapeHtml(p.status) + '</span></td>';
+  tb.appendChild(tr);
+}
+
+function renderViability(){
+  var s = FUND.score;
+  var score = Math.round(100 * ((s.gates_passed / s.gates_total) * 0.4 + (s.oos_green / s.oos_total) * 0.3 + (s.risk_met / s.risk_total) * 0.2 + (s.paper_ok ? 0.1 : 0)));
+  document.getElementById('v-score-bar').style.width = score + '%';
+  document.getElementById('v-verdict').textContent = s.verdict;
+  document.getElementById('v-verdict').className = 'value s-' + s.verdict;
+  document.getElementById('v-gates').textContent = s.gates_passed + '/' + s.gates_total;
+  document.getElementById('v-oos').textContent = s.oos_green + '/' + s.oos_total;
+  document.getElementById('v-risk').textContent = s.risk_met + '/' + s.risk_total;
+  document.getElementById('v-paper').textContent = s.paper_ok ? 'on track' : 'diverging';
+  document.getElementById('v-score-title').textContent = 'Composite score: ' + score + '/100';
+}
+
+function renderAll(){ renderOverview(); renderGates(); renderBacktest(); renderRisk(); renderPaper(); renderViability(); }
+
+function populateSelect(){
+  var sel = document.getElementById('fund-select');
+  sel.innerHTML = '';
+  DATA.funds.forEach(function(f){
+    var o = document.createElement('option'); o.value = f.id; o.textContent = f.name;
+    sel.appendChild(o);
+  });
+  FUND = DATA.funds[0];
+  sel.addEventListener('change', function(){
+    FUND = DATA.funds.find(function(f){ return f.id === sel.value; }) || DATA.funds[0];
+    renderAll();
+  });
+}
+
+function exportCSV(){
+  var lines = [];
+  lines.push('section,field,value');
+  ['gates','backtest','risk','paper'].forEach(function(sec){
+    if (sec === 'gates'){ FUND.gates.forEach(function(g){ lines.push('gate,' + g.name + ',' + g.value); }); }
+    if (sec === 'backtest'){ FUND.backtest.oos_windows.forEach(function(w){ lines.push('oos,' + w.w + ',' + w.ret); }); }
+    if (sec === 'risk'){ Object.keys(FUND.risk).forEach(function(k){ lines.push('risk,' + k + ',' + FUND.risk[k]); }); }
+    if (sec === 'paper'){ lines.push('paper,started,' + FUND.paper.started); }
+  });
+  var blob = new Blob([lines.join('\n')], {type:'text/csv'});
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'mf_eval_' + FUND.id + '.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+function loadData(){
+  fetch('strategies_mf.json').then(function(r){
+    if (!r.ok) throw 0;
+    return r.json();
+  }).then(function(d){
+    DATA = d; populateSelect(); renderAll();
+  }).catch(function(){
+    DATA = EMBEDDED; populateSelect(); renderAll();
+  });
+}
+
+document.addEventListener('DOMContentLoaded', function(){
+  initTabs();
+  document.getElementById('export-btn').addEventListener('click', exportCSV);
+  loadData();
+});
+</script>
+</body>
+</html>
