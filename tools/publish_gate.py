@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Publication gate: refuse to publish a site whose evidence got weaker.
+
+Two kinds of check:
+
+1. HARD — registry integrity. Every entry's chain hash is recomputed from the
+   published spec; a mismatch, a broken chain or a head-hash mismatch fails the
+   build unconditionally. This is the tamper check, not a metric.
+2. RATCHET — quality metrics may not regress beyond a tolerance against
+   docs/quality_baseline.json. First run creates the baseline; later runs fail
+   when a metric gets worse. Improving a metric updates nothing automatically, so
+   the baseline must be re-recorded deliberately with --update.
+
+    python tools/publish_gate.py            # check
+    python tools/publish_gate.py --update   # re-record baseline (reviewed change)
+"""
+from __future__ import annotations
+
+import csv
+import hashlib
+import json
+import math
+import os
+import sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DOCS = os.path.join(ROOT, "docs")
+BASELINE = os.path.join(DOCS, "quality_baseline.json")
+TOL = 0.05  # 5% relative slack on every ratchet
+
+
+def load(name):
+    try:
+        with open(os.path.join(DOCS, name), "r", encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def canon(obj):
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
+def sha(text):
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def fnum(v):
+    try:
+        x = float(v)
+        return x if math.isfinite(x) else None
+    except (TypeError, ValueError):
+        return None
+
+
+failures = []
+
+# ---------- 1. registry integrity (hard) ----------
+reg = load("preregistry.json")
+if reg:
+    prev = "0" * 64
+    broken = []
+    for e in reg.get("entries") or []:
+        spec_sha = sha(canon(e.get("spec")))
+        if spec_sha != e.get("spec_sha256"):
+            broken.append((e.get("id"), "spec hash mismatch"))
+        chain = sha(prev + spec_sha + str(e.get("id")) + str(e.get("registered_at")))
+        if chain != e.get("chain_hash"):
+            broken.append((e.get("id"), "chain mismatch"))
+        prev = chain
+    if prev != reg.get("head_hash"):
+        broken.append(("<head>", "head hash mismatch"))
+    if broken:
+        failures.append("registry integrity: " + "; ".join(f"{i}: {w}" for i, w in broken[:5]))
+else:
+    failures.append("registry integrity: preregistry.json missing")
+
+# ---------- 2. quality ratchet ----------
+hub = load("strategies_hub.json")
+sj = load("strategies.json")
+audit = load("audit_summary.json")
+ev = load("evidence_stats.json")
+
+rows = hub.get("strategies") or []
+srows = {r["id"]: r for r in (sj.get("rows") or []) if r.get("id")}
+active = [r for r in rows if r.get("status") in ("CANDIDATE", "ACCUMULATING", "GATE", "OBSERVE")]
+
+dsr_pass = 0
+for r in active:
+    s = srows.get(r["id"]) or {}
+    t, n = fnum(s.get("t")), fnum(s.get("n_closed_trades"))
+    if not (t and n and n >= 10):
+        continue
+    sr = t / math.sqrt(n)
+    g = 0.5772156649
+    ND = __import__("statistics").NormalDist()
+    sr0 = math.sqrt(1.0 / n) * ((1 - g) * ND.inv_cdf(1 - 1 / 658) + g * ND.inv_cdf(1 - 1 / (658 * math.e)))
+    d = ND.cdf((sr - sr0) * math.sqrt(n - 1) / math.sqrt(max(1e-9, 1 + 0.5 * sr * sr)))
+    if d >= 0.95:
+        dsr_pass += 1
+
+with open(os.path.join(DOCS, "trade_log.csv"), "r", encoding="utf-8", newline="") as fh:
+    trades = list(csv.DictReader(fh))
+nets = [fnum(t.get("net_pct")) for t in trades]
+nets = [x for x in nets if x is not None]
+sig = set()
+dup = 0
+for t in trades:
+    k = (t.get("row_id"), t.get("symbol"), t.get("entry_utc"), t.get("exit_utc"),
+         t.get("side"), t.get("entry_px"), t.get("exit_px"), t.get("net_pct"))
+    if k in sig:
+        dup += 1
+    else:
+        sig.add(k)
+
+metrics = {
+    "rows": len(trades),
+    "duplicate_share": round(100.0 * dup / max(1, len(trades)), 4),
+    "null_exit_price_share": round(100.0 * sum(1 for t in trades if not (t.get("exit_px") or "").strip()) / max(1, len(trades)), 4),
+    "date_only_share": round(100.0 * sum(1 for t in trades if (t.get("stamp_kind") or "") == "date_only") / max(1, len(trades)), 4),
+    "active_rows": len(active),
+    "active_without_code": sum(1 for r in active if not (r.get("code_path") or "").strip()),
+    "unparsed_falsifiers": sum(1 for r in rows if str(r.get("falsifier_state") or "").startswith("unparsed")),
+    "dsr_pass_at_658": dsr_pass,
+    "unreconciled_price_share": round(100.0 * (audit.get("price_unreconciled") or 0) / max(1, audit.get("price_checked") or 1), 4),
+    "cost_classes_clearing": (ev.get("cost_realism") or {}).get("classes_clearing_hurdle", 0),
+    "registry_entries": len(reg.get("entries") or []),
+}
+
+LOWER_IS_BETTER = {
+    "duplicate_share", "null_exit_price_share", "date_only_share",
+    "active_without_code", "unparsed_falsifiers", "unreconciled_price_share",
+}
+HIGHER_IS_BETTER = {"dsr_pass_at_658", "cost_classes_clearing", "registry_entries"}
+
+baseline = load("quality_baseline.json")
+if not baseline or "--update" in sys.argv:
+    payload = {"recorded_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+               "tolerance": TOL, "metrics": metrics}
+    with open(BASELINE, "w", encoding="utf-8", newline="\n") as fh:
+        json.dump(payload, fh, indent=1)
+    print("baseline recorded:", json.dumps(metrics))
+else:
+    base = baseline.get("metrics") or {}
+    for k, v in metrics.items():
+        b = base.get(k)
+        if b is None or k == "rows":
+            continue
+        if k in LOWER_IS_BETTER:
+            limit = b * (1 + TOL) + 1e-9
+            if v > limit:
+                failures.append(f"{k} regressed: {v} > {limit:.4f} (baseline {b})")
+        elif k in HIGHER_IS_BETTER:
+            floor = b * (1 - TOL)
+            if v < floor:
+                failures.append(f"{k} regressed: {v} < {floor:.4f} (baseline {b})")
+    print("gate metrics:", json.dumps(metrics))
+
+if failures:
+    print("\nPUBLICATION GATE FAILED", file=sys.stderr)
+    for x in failures:
+        print(" -", x, file=sys.stderr)
+    sys.exit(1)
+print("PUBLICATION GATE PASSED")

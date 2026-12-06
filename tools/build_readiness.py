@@ -194,6 +194,18 @@ registered_active = len(active_ids & reg_ids)
 eliminated = [r for r in rows if r.get("status") in ("ELIMINATED", "RETIRED")]
 reg_coverage = 100.0 * registered_active / max(1, len(active_ids))
 
+gate_wired = False
+gate_metrics = {}
+try:
+    with open(os.path.join(ROOT, ".github", "workflows", "pages.yml"), "r", encoding="utf-8") as fh:
+        gate_wired = "tools/publish_gate.py" in fh.read()
+except OSError:
+    pass
+try:
+    gate_metrics = (load("quality_baseline.json") or {}).get("metrics") or {}
+except Exception:
+    gate_metrics = {}
+
 cands = [
     # (id, criterion, status, evidence, next_action)
     ("1", "Forward ledger can record trades, pace published",
@@ -288,9 +300,14 @@ cands = [
      "Add a square-root impact capacity estimate per strategy before promotion."),
 
     ("G5", "Gates enforced in CI, not prose",
-     "FAIL",
-     "CI runs an inline-JS syntax gate and anchor checks only. No statistical gate blocks a candidate from being rendered.",
-     "Move checks 3, 4, 6, 11 into the Pages build so a failing row cannot be published as a candidate."),
+     "PASS" if gate_wired else "FAIL",
+     (f"tools/publish_gate.py runs in the Pages build: hard fail on registry tamper (chain + head hash), "
+      f"and a 5% ratchet against docs/quality_baseline.json on {len(gate_metrics)} metrics "
+      f"({gate_metrics.get('duplicate_share','?')}% duplicates, {gate_metrics.get('date_only_share','?')}% date-only, "
+      f"{gate_metrics.get('dsr_pass_at_658','?')} DSR passes). Statistical promotion of a new CANDIDATE still needs the ratchet to be tightened by hand."
+      if gate_wired else
+      "CI runs an inline-JS syntax gate and anchor checks only. No statistical gate blocks a candidate from being rendered."),
+     "Tighten the ratchet deliberately as repairs land; never raise a floor to make a run pass."),
 
     ("G6", "Chronological integrity of every trade",
      "PASS" if (chrono_bad == 0 and future_rows == 0) else "FAIL",

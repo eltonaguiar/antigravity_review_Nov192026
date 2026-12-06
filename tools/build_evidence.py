@@ -150,7 +150,47 @@ for trials in (120, 658):
     sr0 = math.sqrt(1.0 / n) * ((1 - g) * ND.inv_cdf(1 - 1.0 / trials) + g * ND.inv_cdf(1 - 1.0 / (trials * math.e)))
     dsr[str(trials)] = ND.cdf((sr - sr0) * math.sqrt(n - 1) / math.sqrt(max(1e-9, 1 - skew * sr + (kurt - 1) / 4 * sr * sr)))
 
+# ---- cost realism stress: reprice every row at realistic round-trip costs ----
+REAL_COST_BPS = {"CRYPTO": 40, "MEMECOIN": 40, "PENNY": 40, "FOREX": 10, "FUTURES": 8}
+DEFAULT_COST_BPS = 26
+
+_costs = [as_float(r.get("cost_bps_rt")) for r in rows]
+_costs = [c for c in _costs if c is not None]
+median_cost_bps = sorted(_costs)[len(_costs) // 2]
+cost_p75_bps = sorted(_costs)[int(len(_costs) * 0.75)]
+
+reprice_class = defaultdict(list)
+reprice_all = []
+for r in rows:
+    gross = as_float(r.get("gross_pct"))
+    if gross is None:
+        continue
+    cls = row_class.get(r.get("row_id")) or "?"
+    cost = REAL_COST_BPS.get(cls, DEFAULT_COST_BPS)
+    net = gross - cost / 100.0
+    reprice_class[cls].append(net)
+    reprice_all.append(net)
+
+def summarise(vals):
+    m = sum(vals) / len(vals)
+    sv = sorted(vals)
+    med = sv[len(sv) // 2]
+    gw = sum(v for v in vals if v > 0)
+    gl = -sum(v for v in vals if v < 0)
+    return m, med, (gw / gl if gl else None), 100.0 * sum(1 for v in vals if v > 0) / len(vals)
+
+cost_rows = []
+survivors = 0
+for _cls, _vals in sorted(reprice_class.items(), key=lambda kv: -len(kv[1])):
+    _m, _med, _pf, _wr = summarise(_vals)
+    _hurdle = REAL_COST_BPS.get(_cls, DEFAULT_COST_BPS) / 100.0
+    _ok = _med > _hurdle
+    survivors += 1 if _ok else 0
+    cost_rows.append((_cls, len(_vals), _m, _med, _pf, _wr, _hurdle, _ok))
+reprice_mean, reprice_med, reprice_pf, reprice_wr = summarise(reprice_all)
+
 class_rows = []
+
 for cls, vals in sorted(per_class.items(), key=lambda kv: -len(kv[1])):
     m = sum(vals) / len(vals)
     gw = sum(v for v in vals if v > 0)
@@ -181,6 +221,17 @@ stats = {
         "sharpe_per_trade": sr, "skew": skew, "kurtosis": kurt, "dsr": dsr,
     },
     "per_class": class_rows,
+    "cost_realism": {
+        "default_bps": DEFAULT_COST_BPS,
+        "by_class_bps": REAL_COST_BPS,
+        "reprice_mean": reprice_mean, "reprice_median": reprice_med,
+        "reprice_pf": reprice_pf, "reprice_win": reprice_wr,
+        "classes_clearing_hurdle": survivors, "classes_total": len(cost_rows),
+        "rows": [
+            {"class": c, "n": n, "mean": m, "median": md, "pf": pf, "win": wr, "hurdle": h, "ok": ok}
+            for (c, n, m, md, pf, wr, h, ok) in cost_rows
+        ],
+    },
 }
 with open(os.path.join(DOCS, "evidence_stats.json"), "w", encoding="utf-8", newline="\n") as fh:
     json.dump(stats, fh, indent=1)
@@ -303,7 +354,20 @@ page = """<!DOCTYPE html>
   </section>
 
   <section>
-    <h2>4 · What this page does not claim</h2>
+    <h2>4 · Cost realism — the same ledger repriced at realistic costs</h2>
+    <p class="sub" style="margin:0 0 10px">The ledger charges a median {{COSTMED}} bp round trip. The review treats 26 bp (40 bp crypto) as realistic.
+    Every row is repriced here as <code>gross_pct − realistic_cost</code>: crypto, memecoin and penny at 40 bp, FX at 10 bp, futures at 8 bp, everything else at 26 bp.</p>
+    <table>
+      <tr><th>Class</th><th>Trades</th><th>Mean net</th><th>Median net</th><th>Profit factor</th><th>Win rate</th><th>Cost hurdle</th><th>Median clears hurdle</th></tr>
+      {{COSTROWS}}
+      <tr><td class="c">ALL</td><td>{{N}}</td><td class="{{ALLCLS}}">{{ALLMEAN}}</td><td>{{ALLMED}}</td><td>{{ALLPF}}</td><td>{{ALLWR}}</td><td>—</td><td>{{ALLSURV}}</td></tr>
+    </table>
+    <p class="sub" style="margin-top:10px">Under realistic costs <b>{{SURV}}</b> of {{NCLASS}} classes keep a median above their own cost hurdle.
+    This is the number that matters for a promotion decision: a strategy whose median trade does not clear its cost cannot compound, however good the mean looks.</p>
+  </section>
+
+  <section>
+    <h2>5 · What this page does not claim</h2>
     <ul>
       <li>It does not claim an edge. A positive mean on a ledger with {{DATEONLY_PCT}}% date-only stamps, {{DUP_SHARE}}% duplicate rows and no position sizing cannot establish one.</li>
       <li>It does not claim the strategies lose. The point is that the record is not yet strong enough to decide either way at capital-decision confidence.</li>
@@ -312,7 +376,7 @@ page = """<!DOCTYPE html>
   </section>
 
   <section>
-    <h2>5 · Hardening plan this evidence drives</h2>
+    <h2>6 · Hardening plan this evidence drives</h2>
     <ul>
       <li><b>One immutable event ledger.</b> signal → decision → order → fill → exit → status, each its own row with a timestamp; unresolved is a state, never a zero.</li>
       <li><b>Date-only stamps cannot be promoted.</b> A row without an intraday stamp stays research-only and is excluded from any promotion count.</li>
@@ -369,6 +433,20 @@ SUBS = {
     "{{SD}}": f"{sd:.1f}%",
     "{{TOP}}": f"the largest single move is {pct(max(nets))}, the worst {pct(min(nets))}",
     "{{CLASSROWS}}": rows_html,
+    "{{COSTMED}}": f"{median_cost_bps:.0f}",
+    "{{COSTROWS}}": "".join(
+        '<tr><td class="c">{c}</td><td>{n}</td><td class="{mc}">{m}</td><td>{md}</td><td>{pf}</td><td>{wr:.1f}%</td><td>{h:.2f}%</td><td class="{oc}">{ok}</td></tr>'.format(
+            c=html.escape(c), n=num(n), m=pct(m), mc=("pos" if m > 0 else "neg"),
+            md=pct(md, 3), pf=(f"{pf:.2f}" if pf else "—"), wr=wr, h=hurdle * 100,
+            oc=("pos" if ok else "neg"), ok=("yes" if ok else "no"),
+        )
+        for (c, n, m, md, pf, wr, hurdle, ok) in cost_rows
+    ),
+    "{{N}}": num(len(reprice_all)),
+    "{{ALLMEAN}}": pct(reprice_mean), "{{ALLCLS}}": ("pos" if reprice_mean > 0 else "neg"),
+    "{{ALLMED}}": pct(reprice_med, 3), "{{ALLPF}}": f"{reprice_pf:.2f}", "{{ALLWR}}": f"{reprice_wr:.1f}%",
+    "{{ALLSURV}}": f"{survivors} of {len(cost_rows)}",
+    "{{SURV}}": str(survivors), "{{NCLASS}}": str(len(cost_rows)),
 }
 for k, v in SUBS.items():
     page = page.replace(k, v)

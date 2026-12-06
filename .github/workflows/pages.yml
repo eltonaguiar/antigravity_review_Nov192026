@@ -48,6 +48,16 @@ jobs:
       - name: Configure Pages
         uses: actions/configure-pages@v5
 
+      # Evidence gate: the site may not publish while the record gets weaker.
+      # Hard failure on registry tampering (chain/head hash), ratchet failure when a
+      # quality metric regresses beyond 5% against docs/quality_baseline.json.
+      # Re-record the baseline only as a reviewed change:
+      #   python tools/publish_gate.py --update
+      - name: Evidence publication gate
+        run: |
+          set -euo pipefail
+          python3 tools/publish_gate.py
+
       - name: Verify site assets exist
         run: |
           test -f docs/index.html || { echo "docs/index.html missing"; exit 1; }
