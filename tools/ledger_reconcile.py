@@ -16,6 +16,7 @@ sha256 so a review can prove which revision it read.
 """
 from __future__ import annotations
 
+import bisect
 import argparse, collections, csv, datetime, hashlib, json, math, os, random, statistics, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -50,6 +51,21 @@ def series(sym):
             except (KeyError, ValueError):
                 pass
     return sorted(out) or None
+
+def ohlc(sym):
+    """Date -> (open, high, low, close) for the fill-convention test (see docs/fill_convention.md)."""
+    p = os.path.join(DATA, sym.replace("=X", "_X").replace("=F", "_F") + ".csv")
+    if not os.path.exists(p):
+        return None
+    out = []
+    with open(p, encoding="utf-8", errors="ignore") as fh:
+        for row in csv.DictReader(fh):
+            try:
+                out.append((row["Date"][:10], float(row["Open"]), float(row["Close"])))
+            except (KeyError, TypeError, ValueError):
+                continue
+    return sorted(out) or None
+
 
 def overlap_fraction(trades):
     iv = sorted((t["entry_ts"], t["exit_ts"]) for t in trades)
@@ -128,14 +144,27 @@ def main(argv=None):
     random.seed(7)
     sample = random.sample(valid, min(args.sample, len(valid)))
     matched, within, implied = 0, 0, []
+    excluded = collections.Counter()
+    # CONVENTION B (tradeable): entry at the OPEN of the first bar strictly after entry_ts,
+    # exit at the OPEN of the first bar strictly after exit_ts. Same-bar close is a look-ahead
+    # price and is rejected as evidence (see docs/fill_convention.md).
+    _bars = {}
+    def bars_for(sym):
+        if sym not in _bars:
+            _bars[sym] = ohlc(sym)
+        return _bars[sym]
     for t in sample:
-        px = px_for(t["symbol"])
-        if not px:
+        b = bars_for(t["symbol"])
+        if not b:
+            excluded["no_price_file"] += 1
             continue
-        e, x = px.get(t["entry_ts"][:10]), px.get(t["exit_ts"][:10])
-        if not e or not x:
+        dates = [z[0] for z in b]
+        i = bisect.bisect_right(dates, t["entry_ts"][:10])
+        j = bisect.bisect_right(dates, t["exit_ts"][:10])
+        if i >= len(dates) or j >= len(dates) or j <= i:
+            excluded["no_bar_after_entry_or_exit"] += 1
             continue
-        raw = (x / e - 1) * 100
+        raw = (b[j][1] / b[i][1] - 1) * 100
         if str(t.get("side") or "LONG").upper().startswith("SHORT"):
             raw = -raw
         gap = (raw - float(t["net_pct"])) * 100  # bps
@@ -205,6 +234,8 @@ def main(argv=None):
             "sampled": len(sample), "matched": matched,
             "within_25bps": within,
             "within_pct": round(100 * within / matched, 1) if matched else None,
+            "convention": "next-open entry, next-open exit (tradeable); same-bar close rejected",
+            "excluded": dict(excluded),
             "implied_cost_bps": {
                 "median": round(statistics.median(implied), 1) if implied else None,
                 "p10": round(sorted(implied)[len(implied) // 10], 1) if implied else None,
