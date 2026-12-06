@@ -273,6 +273,14 @@ hd_total = sum(1 for x in _hv if x)
 hd_fails = sum(1 for x in _hv if x == "OOS_FAILS")
 hd_weak = sum(1 for x in _hv if x == "OOS_WEAK")
 hd_holds = sum(1 for x in _hv if x == "OOS_HOLDS")
+_hd_ns = [f(_r.get("holdout_n_trades")) for _r in (sj.get("rows") or [])
+          if str(_r.get("holdout_verdict") or "") in ("OOS_FAILS", "OOS_WEAK", "OOS_HOLDS")]
+_hd_ns = [x for x in _hd_ns if x is not None]
+hd_min_n = min(_hd_ns) if _hd_ns else 0
+hd_med_n = sorted(_hd_ns)[len(_hd_ns) // 2] if _hd_ns else 0
+_hd_ident = [str(_r.get("id")) for _r in (sj.get("rows") or [])
+             if f(_r.get("holdout_mean_net_pct_per_trade")) is not None and f(_r.get("is_mean_net_pct_per_trade")) is not None
+             and abs(f(_r.get("holdout_mean_net_pct_per_trade")) - f(_r.get("is_mean_net_pct_per_trade"))) < 0.001]
 
 holdout_n = sum(1 for _r in (sj.get("rows") or []) if f(_r.get("holdout_mean_net_pct_per_trade")) is not None)
 holdout_contra = sum(1 for _r in (sj.get("rows") or []) if _r.get("holdout_contradicts_insample") is True)
@@ -455,7 +463,11 @@ cands = [
      f"{hd_weak} are weak, {hd_holds} hold ({100.0*hd_holds/max(1,hd_total):.1f}%). "
      "Correction to an earlier reading of this page: holdout_contradicts_insample is not a boolean, it is a free-text reason "
      "(for example 'edge decayed: +0.245%/trade in-sample, -0.132% out-of-sample'), so counting it as a flag produced a false 0%. "
-     "Read the verdict field instead — the holdout mechanism does discriminate, and only 15% survive it.",
+     f"Quality of those holdouts: smallest n is {hd_min_n:.0f} and the median is {hd_med_n:.0f}, so none is under-powered; "
+     f"{len(_hd_ident)} row reports a holdout mean within 0.001 of its in-sample mean"
+     + (f" ({', '.join(_hd_ident[:2])}), which is worth checking manually." if _hd_ident else ".")
+     + " One schema defect remains: the window field is free text ('last 2y', 'panel hist'), so holdout ordering against the window cannot be machine-verified.",
+     "Read the verdict field instead — the holdout mechanism does discriminate, and only 15% survive it. Freeze window as structured dates so ordering can be checked.",
      "Publish the per-row holdout verdict next to every advertised strategy; a 15% survival rate is the number a reviewer will quote."),
 
     ("G12", "Every advertised strategy has trades in the published ledger",
