@@ -121,3 +121,28 @@ T11–T14 harden the presentation and the data: deterministic pages, one ledger 
 
 Deliberately excluded because already done (per `enhance_roadmap.already_done`): portfolio annualisation via non-overlapping leg chaining,
 the OOS coverage CI gate, and the trade-date key fallback. Do not re-implement.
+
+
+## Review corrections folded in (v2 order)
+
+Two of the three reviewers landed; the third route (axforge) returned HTTP 402 "tokens used up", so that
+review was written in-parent (same seat, same evidence). Both findings change scheduling, not scope.
+
+**plan_review_1 — acceptance tests were self-reported.** T1–T5 passed by reading generated report files
+(`ledger_reconciliation.json`, `forward_progress.json`), which can be edited to claim success. Tightened
+checks must import and run the real code: `etf_forward_tracker.run_forward()` on a synthetic forward-dated
+row, `round_runner.expand()` on a 30-combination grid asserting `len == 30`, and duplicates/undated
+recomputed directly from `docs/all_trades.json` rather than from the report.
+
+**plan_review_3 — ordering defects.** T11 (deterministic pages) must not precede T12 (single ledger of
+record): determinism over two disagreeing ledgers just renders the contradiction reliably. And T14 belongs
+early, not last — its fill convention is the reference T4 reconciles against, so T4 currently measures
+against nothing.
+
+Corrected order (also `order_v2` in `action_plan.json`):
+
+    T1 -> T2 -> T3 -> T14a (fill convention, P0) -> T4 -> T5 -> T12 -> T11
+       -> T6 -> T7 -> T8 -> T9 -> T10 -> T13 -> T14b (capacity/impact, P2)
+
+Merges: **T4 + T14a** (simulator defines the fills reconciliation measures) and **T11 + T12** (pages are a
+view of the ledger of record, never a second source). T14 splits so the blocking half ships early.
