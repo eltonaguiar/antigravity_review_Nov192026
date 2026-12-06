@@ -1,0 +1,175 @@
+{
+  "lens": "statistical",
+  "enhancements": [
+    {
+      "id": "STAT-01",
+      "title": "Trial registry v2: append-only, hash-chained, counts every variant including discarded, swept and agent-generated",
+      "problem_evidence": "11 hub rows advertise parameter sweeps but only 1 carries a variants_tested field, and round_runner.expand() silently truncates every family to MAX_VARIANTS=20 via out[:MAX_VARIANTS] (edge/round_runner.py:255), so variants 21+ are either never run or run and dropped without being counted. sr_trials.jsonl stores bare Sharpe floats with no parameter, code hash or data hash, so the 8-of-164 DSR pass cannot be audited or replayed at a later date. With 296 strategies and 164 scored rows, the denominator of every multiple-testing correction is currently unknown.",
+      "fix": "Introduce a single authoritative trials table written before scoring, not after. Every candidate the system evaluates gets a row: base strategies, every grid point of a sweep, every agent/LLM-generated variant, every manual tweak, and every variant that was killed, failed to run, or was discarded for any reason. Required fields: trial_id (UUID), family_id, parent_trial_id, origin (human|agent|sweep|harvest), param_json, code_sha256, data_snapshot_sha256, run_utc, n_trades, score, status (scored|discarded|not_run|failed), discard_reason, prev_row_hash, row_hash. Append-only with a hash chain; no updates, only compensating rows. Add an as-of view so DSR can be recomputed with the trial count that existed on a decision date.",
+      "acceptance": "Registry row count equals executed-variant count with delta 0 on a full replay of the last 3 rounds. 0 rows with NULL param_json, code_sha256 or data_snapshot_sha256. All 11 sweep rows present with every grid point, including grid points that lost. Hash chain verifies from genesis to head. Concurrent append fails closed (no silent overwrite). Replay of any as-of timestamp reproduces the historical DSR to 1e-9.",
+      "implementation": "SQLite (WAL mode) or DuckDB single-table design plus a VIEW for as-of snapshots; hashlib.sha256 over canonical JSON for the chain; jsonschema validation on write; portalocker for the append lock; one migration script that ingests sr_trials.jsonl, variation_results.json, harvest_results.json and the hub JSON into v2 rows; CLI `python -m validity.registry verify|count|asof`.",
+      "effort_days": 4,
+      "priority": "P0"
+    },
+    {
+      "id": "STAT-02",
+      "title": "DSR at honest N, with a hard PSR/DSR separation guard and N-sensitivity reporting",
+      "problem_evidence": "Only 8 of 164 rows reach DSR >= 0.95 at the class-level trial count, 1 at N=46, 0 at N=100 and 0 at N=1000. A prior analysis reported '12 survivors, deployable YES' because it used PSR instead of DSR; that error is structural, not clerical, and nothing in the schema prevents it recurring. edge/stats.py computes var_sr across the whole matrix while dsr() is handed an arbitrary n_trials, so the same row can be scored at several different Ns with no record of which was used.",
+      "fix": "One DSR function, one call site. N_honest = COUNT(DISTINCT trial_id) for the asset class in the registry as of the decision timestamp, including discarded and not-run variants. var_sr comes from that class's trial SR distribution, not the global matrix. Persist n_trials_used, n_distinct_families, var_sr, sr0, sr_hat, dsr, psr and the as-of timestamp on every scored row. Enforce the mathematical invariant DSR <= PSR (sr0 >= 0) as an assertion, and forbid the label 'DSR' on any value computed without a null-hurdle. Report DSR at 1x, 2x and 10x N_honest as a stability band.",
+      "acceptance": "Promotion requires DSR >= 0.95 at N_honest AND DSR >= 0.90 at 2x N_honest. Every survivor label is emitted by the DSR function and carries sr0 > 0 plus n_trials; the registry recomputes DSR from stored inputs and fails on any mismatch above 1e-9, which would have caught the '12 survivors, deployable YES' run because those rows had no sr0 and no n_trials at all. DSR <= PSR + 1e-12 on 100% of rows as a sanity invariant (sr0 >= 0). 0 rows may store a DSR without n_trials_used and var_sr. At N=1000 the survivor count must be reported explicitly (expected 0 at current SR levels). Any row whose verdict changes between 1x and 2x N is labelled FRAGILE, not CANDIDATE.",
+      "implementation": "Refactor edge/stats.py:dsr() and edge/round_runner.py:dsr() into one module validity/dsr.py taking (returns, trial_sr_vector, n_trials, asof); scipy.stats.norm for the Gaussian CDF and the gamma/Euler-Mascheroni expected-maximum term; numpy for moments; store the full calculation as JSON next to the verdict.",
+      "effort_days": 2,
+      "priority": "P0"
+    },
+    {
+      "id": "STAT-03",
+      "title": "Canonical trade ledger: exact-duplicate collapse and price-to-return reproduction gate",
+      "problem_evidence": "The ledger contains 4,532 exact duplicate trades, which shrink the standard error by sqrt(2) and inflate every t by about 41% on the affected rows. Separately, 5,961 of 68,944 prices cannot reproduce their own reported return, with a median gap of 3.21pp. Both defects feed the same t-statistics that the DSR and pooled tests consume, so correcting the gate without correcting the ledger just relabels noise.",
+      "fix": "Build one canonical trade key: hash(row_id, symbol, side, entry_ts, exit_ts, round(net_pct, 6)). Collapse exact duplicates, keeping the earliest and recording dup_count. Recompute net return from entry_px, exit_px, side and cost_bps and compare to the reported net_pct; quarantine any trade whose gap exceeds tolerance instead of silently trusting it. Recompute n, entry-date clusters, SE and t on the canonical ledger and publish raw-vs-canonical side by side so the shrinkage is visible rather than hidden.",
+      "acceptance": "Duplicate share <= 0.5% after canonicalization (from 6.6% = 4,532/68,944). >= 99.5% of trades reproduce net return within 1bp of the reported value; hard fail above 5bp. 0 CANDIDATE rows with an unresolved >5bp mismatch. Every affected row publishes raw n, canonical n, and the before/after t. Median reproduction gap falls from 3.21pp to <= 1bp on the accepted set.",
+      "implementation": "pandas.util.hash_pandas_object for the trade key; decimal quantize before hashing to avoid float noise; a quarantine parquet/CSV with reason codes; validity/ledger.py exposing canonicalize(df) -> (clean, quarantine, stats); wire it upstream of every metric computation so no path can score the raw ledger.",
+      "effort_days": 3,
+      "priority": "P0"
+    },
+    {
+      "id": "STAT-04",
+      "title": "IS/OOS partition identity and purge/embargo enforcement inside the engine",
+      "problem_evidence": "68 of 138 rows fail the partition identity check is_n + oos_n == evidence_n, with gaps up to 21 trades. PREREGISTERED.md promises a 21-trading-day purge at the boundary, but engine.metrics() splits at 2018-12-31 / 2019-01-01 with no purge and no embargo, and nothing asserts that the two halves are disjoint and exhaustive. A 21-trade gap is exactly the size of a holding-period overlap, so the same trades can be scored on both sides of the split.",
+      "fix": "One split function, used by every backtest, returning explicit integer index sets for IS, purge and OOS. Label horizon = max holding period of the strategy; purge any IS observation whose label window overlaps the OOS start, and embargo the first ceil(max_hold_bars) OOS bars. Persist is_n, purge_n, oos_n, n_dropped, embargo_bars and the boundary timestamps. Recompute OOS metrics under the corrected partition and report the delta against the published numbers.",
+      "acceptance": "0 of 138 identity failures: is_n + purge_n + oos_n == evidence_n for every row, with n_dropped explicit. embargo_bars >= max(1, max_hold_bars) on 100% of rows. No OOS trade may have an entry timestamp earlier than is_end + embargo. Re-scored OOS Sharpe differs by <= 0.2 from the published value, or the row is reclassified UNSTABLE.",
+      "implementation": "pandas DatetimeIndex index sets; validity/split.py returning a namedtuple(is_idx, purge_idx, oos_idx, embargo_bars); replace the ad-hoc comparisons in engine.metrics() with it; property-based test (hypothesis) that IS, purge and OOS are disjoint and cover the sample.",
+      "effort_days": 3,
+      "priority": "P0"
+    },
+    {
+      "id": "STAT-05",
+      "title": "Cluster-robust standard errors by entry date (two-way date x symbol), replacing pooled IID t",
+      "problem_evidence": "Pooled t values of Crypto 20.85 and Equity 12.82 are computed over 79,440 trades as if every trade were independent, ignoring entry-date clustering, duplicates and overlapping holds. In the hub only 199 of 296 rows carry n_clusters, only 8 carry t_clustered, and 97 rows have no cluster count at all, so the two headline numbers are the least defensible statistics on the site.",
+      "fix": "Regress trade net returns on a constant with one-way cluster-robust covariance by entry date, then two-way by entry date and symbol. Report t_cluster, the number of clusters G, and the design effect (t_iid / t_cluster)^2. When G < 30, use a wild cluster bootstrap p-value rather than the normal approximation. Replace every pooled class t with its clustered counterpart and publish both so the inflation is visible.",
+      "acceptance": "Every row and every class summary reports t_cluster with G. |t_cluster| >= 2.0 required for CANDIDATE. Design effect published; any row with design effect > 2 is flagged OVERLAPPED. Pooled Crypto 20.85 and Equity 12.82 replaced by clustered values with G stated. G < 30 triggers wild bootstrap, not a normal p. 0 rows with n_clusters NULL.",
+      "implementation": "statsmodels OLS.fit(cov_type='cluster', cov_kwds={'groups': entry_date}); two-way via pyfixest feols(y ~ 1 | 0, vcov={'CRV1': 'entry_date+symbol'}) or linearmodels; wildboottest for few clusters; validity/cluster.py with cluster_t(df) -> dict.",
+      "effort_days": 3,
+      "priority": "P0"
+    },
+    {
+      "id": "STAT-06",
+      "title": "Proper CSCV probability of backtest overfitting (PBO), family by family",
+      "problem_evidence": "The existing pbo_cscv() returns 1 - mean(percentile) rather than the Bailey CSCV definition, caps combinations at an arbitrary 252, and has no rank-logit step; REPORT.md nonetheless publishes PBO values of 0.24-0.79 against a 0.05 gate. No hub row carries a PBO field at all. A PBO of 0.42 means the in-sample winner underperforms the OOS median 42% of the time, which is exactly the failure mode the site is trying to screen out.",
+      "fix": "Implement CSCV as specified: split the return matrix into S contiguous blocks, enumerate all C(S, S/2) IS/OOS complements, pick the IS-best column, compute its OOS rank, map the rank to a logit, and take PBO = P(logit <= 0). Use S = 16 (12,870 combinations) with a deterministic sample of 2,000 combinations if runtime demands it, and record which sample. Report PBO and the companion probability of loss. Run per family, requiring at least 5 variants and 500 observations.",
+      "acceptance": "PBO < 0.10 for watch, PBO < 0.05 for promotion (judgment range 0.05-0.20; 0.05 may be unreachable with 20-variant families, so state the chosen cut in the report). PBO computed for every family with >= 2 variants. 0 families with > 20 variants left uncapped-and-unreported. Unit test reproduces the Bailey et al. synthetic overfit example within 0.02.",
+      "implementation": "numpy rankdata for OOS ranks; itertools.combinations over block indices; scipy.special.logit; joblib for the combination loop; validity/pbo.py; store the per-combination logits so the number is auditable.",
+      "effort_days": 2.5,
+      "priority": "P1"
+    },
+    {
+      "id": "STAT-07",
+      "title": "White Reality Check and Hansen SPA across all trials in a class",
+      "problem_evidence": "No SPA or Reality Check implementation exists in the research pipeline: 0 hits for Hansen/Reality-Check code across 634 Python files under diag/ (the single 'SPA' token is a browser comment). With 296 strategies screened and 164 scored, the best-of-164 maximum is the statistic that matters, yet every verdict is per-row. The 8 DSR passes and the 32 sign flips are consistent with a search that has not been corrected for the maximum statistic; per-row p-values cannot detect that.",
+      "fix": "Build the T x N matrix of trial returns per asset class and run a stationary bootstrap (block length 21) of the maximum studentized excess return. Report the White Reality Check p (non-studentized, recentered) and the Hansen SPA p (studentized, recentered, with the recentering that removes poor and irrelevant alternatives). Add the stepwise MCS to identify the model confidence set rather than a single winner.",
+      "acceptance": "SPA p < 0.05 is required before any class-level claim that an edge exists. RC p reported alongside SPA p. 10,000 replications, block length 21, seed stored. MCS 90% set published. A class with SPA p >= 0.10 is declared NO_EDGE regardless of individual row t-values, and that verdict overrides CANDIDATE labels in that class.",
+      "implementation": "arch.bootstrap.SPA (studentized, reps=10000, block_size=21) and arch.bootstrap.MCS; numpy for the return matrix; validity/spa.py; feed it the canonical ledger from STAT-03, not the raw hub.",
+      "effort_days": 3,
+      "priority": "P1"
+    },
+    {
+      "id": "STAT-08",
+      "title": "Purged combinatorial cross-validation with embargo sized to the maximum holding period",
+      "problem_evidence": "The entire site rests on one fixed 2005-2018 / 2019-2026 split, and 32 of 143 rows flip the sign of mean return in the second half versus the first. A single split gives one path estimate with no distribution, so there is no way to distinguish a stable edge from a lucky partition; the partition-identity failures in STAT-04 compound this.",
+      "fix": "Combinatorial purged CV: partition the timeline into N = 6 contiguous groups, take every combination of k = 2 groups as the test set (15 paths), purge training observations whose label window overlaps the test set, and embargo ceil(max_hold_bars) bars after each test block. For each path compute OOS mean, Sharpe and PF, and report the distribution plus the fraction of negative paths. Cross-check the sign against the single-split OOS and flag disagreement.",
+      "acceptance": ">= 15 paths per strategy. CANDIDATE requires median path Sharpe > 0 AND 5th-percentile path Sharpe > 0. Fraction of negative paths <= 0.20. CPCV-derived PBO < 0.10. A row whose CPCV sign disagrees with its single-split OOS sign is labelled UNSTABLE and cannot be promoted. 0 paths with test/train label overlap.",
+      "implementation": "skfolio.model_selection.CombinatorialPurgedCV (BSD-3) if available, else an ~80-line implementation over numpy index arrays; sklearn-style API; validity/cpcv.py; reuse the STAT-04 split primitives so purge logic exists once.",
+      "effort_days": 5,
+      "priority": "P1"
+    },
+    {
+      "id": "STAT-09",
+      "title": "Stationary block bootstrap confidence intervals for mean, profit factor and Sharpe",
+      "problem_evidence": "Only 2 of 296 hub rows carry a bootstrap_ci95_mean field, and none carry an interval for PF or Sharpe. Point estimates are treated as certain: a row with mean +1.09% and PF 1.40 is reported without the range that would show it is indistinguishable from zero. With heavy tails and overlapping holds, the normal-theory interval is the wrong interval anyway.",
+      "fix": "Stationary bootstrap (Politis-Romano) with geometric block lengths whose mean equals the strategy's holding period (10-21 days), 10,000 replications, applied to trade returns for mean and PF and to the daily series for Sharpe. Report percentile and BCa intervals. Persist the interval, the block length and the seed with every row so the number is reproducible.",
+      "acceptance": "95% CI reported for mean, PF and Sharpe on 100% of evidence rows. CANDIDATE requires CI_low(mean) > 0, CI_low(PF) > 1.0 and CI_low(Sharpe) > 0.3. 10,000 reps, block length = max(5, median hold days), seed stored. Re-running the stored seed reproduces the interval to 1e-6. Intervals must be wider than the IID interval on >= 90% of rows or the block length is wrong.",
+      "implementation": "arch.bootstrap.StationaryBootstrap or scipy.stats.bootstrap(method='BCa'); numpy for the PF ratio statistic; validity/bootstrap.py; emit a compact JSON blob per row rather than free text.",
+      "effort_days": 2,
+      "priority": "P1"
+    },
+    {
+      "id": "STAT-10",
+      "title": "Trade-shuffle / random-entry null as the baseline every strategy must beat",
+      "problem_evidence": "No trade-level null exists across the 296 rows. round_runner.perm_p() shuffles returns against a fixed position path, reuses seed 12345 on every call, and charges costs on the real position path, so it tests return alignment rather than whether the entry rule beats random entries at the same exposure and turnover. PF is never tested against a null at all.",
+      "fix": "Generate 10,000 random entry sets matched to the observed strategy on trade count, symbol mix and holding-period distribution, drawn from that symbol's tradable calendar. Recompute net returns including costs on the null entries so the null carries the same turnover burden. Report p_mean and p_PF as the fraction of null draws at least as good as observed. Use a fresh, recorded seed per trial and check stability across three seeds.",
+      "acceptance": "p_mean < 0.05 and p_PF < 0.05 for promotion, with 10,000 draws. Null holding-period distribution matches observed within 1 bar (KS p > 0.05). Costs recomputed on null entries, not borrowed from the real path. p stable across 3 seeds to within 0.01. 0 rows promoted on a null that was not run.",
+      "implementation": "numpy default_rng(seed) per trial; circular block permutation of the signal series plus random date sampling; validity/null.py returning {p_mean, p_pf, n_draws, seed, hold_ks_p}.",
+      "effort_days": 2,
+      "priority": "P1"
+    },
+    {
+      "id": "STAT-11",
+      "title": "Newey-West HAC standard errors for daily-return series",
+      "problem_evidence": "There is not a single Newey-West or HAC computation in the codebase: 0 hits for newey/HAC across 634 Python files under diag/. Daily-return t-statistics assume IID observations while holding periods run 1-3 days and up to 30 days in the ETF trend family, which induces positive autocorrelation in both returns and cost timing. The resulting t is inflated in exactly the direction that manufactures CANDIDATEs.",
+      "fix": "Compute HAC t with a Bartlett kernel and bandwidth max(ceil(4*(T/100)^(2/9)), max_hold_bars). Publish t_HAC, t_iid and their ratio per row. Where the ratio exceeds 1.5, treat the row as autocorrelated and require it to pass on t_HAC alone. Apply to every daily-return strategy in the edge engine and to any hub row whose evidence is a daily series rather than a trade list.",
+      "acceptance": "t_HAC reported on 100% of daily-series rows. |t_HAC| >= 2.0 required for promotion. Ratio t_iid / t_HAC published; ratio > 1.5 flags AUTOCORRELATED. 0 rows promoted on iid t when the ratio exceeds 1.5. Bandwidth documented per row.",
+      "implementation": "statsmodels OLS.fit(cov_type='HAC', cov_kwds={'maxlags': L}); validity/hac.py; one function shared by the edge engine and the hub validator.",
+      "effort_days": 1.5,
+      "priority": "P1"
+    },
+    {
+      "id": "STAT-12",
+      "title": "Sign stability across chronological and regime halves as a promotion gate",
+      "problem_evidence": "32 of 143 rows flip the sign of mean return in the second half versus the first, yet split_half_t is populated on only 3 of 296 rows. A strategy whose edge reverses halfway through its own sample is a regime artifact, and the current process lets it keep a CANDIDATE label because the full-sample mean is still positive.",
+      "fix": "Compute fixed chronological halves (median trade date), plus regime halves split on realised volatility terciles, and require the same sign in both with bounded decay. Publish first-half mean, second-half mean, split_half_t and the decay percentage on every row. Reclassify the 32 flipping rows explicitly rather than leaving them in the candidate pool.",
+      "acceptance": "0 promotions with a sign flip. Second-half mean >= 0.5 x first-half mean (decay <= 50%). split_half_t and both half means present on 100% of rows (from 3/296). All 32 currently flipping rows reclassified WATCH or ELIMINATED with a reason code. Regime-half split reported in addition to the chronological split.",
+      "implementation": "pandas groupby on the median entry date and on a rolling-vol tercile; validity/stability.py; cheap enough to run inside the hub build.",
+      "effort_days": 1,
+      "priority": "P1"
+    },
+    {
+      "id": "STAT-13",
+      "title": "Parameter-perturbation stability and plateau score",
+      "problem_evidence": "11 rows advertise parameter sweeps, and the only perturbation evidence on disk covers 2 families and 12 variants, with parameters chosen on the same data that scores them. A single lucky parameter pair looks identical to a robust mechanism unless neighbours are tested, and the current variation search reports only that 'no variant beats its base', not how fast performance decays away from the base.",
+      "fix": "For each strategy, perturb every numeric parameter by +/-10% and +/-20% and every discrete parameter by +/-1 neighbour, drawing at least 20 combinations. Re-run the full OOS pipeline (with purge and costs) on each. Report the fraction of perturbed variants with positive OOS mean, the median perturbed Sharpe relative to base, the 5th percentile, and a plateau flag when neighbours are non-negative.",
+      "acceptance": ">= 80% of 20 perturbed variants positive on OOS mean. Median perturbed Sharpe >= 0.7 x base Sharpe. 5th-percentile perturbed Sharpe > 0. A lone spike (immediate neighbours negative while base is positive) is disqualifying. Parameter surface published for all 11 sweep rows. 0 rows promoted without a perturbation run.",
+      "implementation": "numpy meshgrid plus joblib for parallel reruns; reuse engine.run and the STAT-04 split; validity/perturb.py; store the surface as a small CSV per family.",
+      "effort_days": 2,
+      "priority": "P1"
+    },
+    {
+      "id": "STAT-14",
+      "title": "Effective trial count (N_eff) and correlation-adjusted multiplicity diagnostics",
+      "problem_evidence": "The DSR denominator treats 164 trials as independent, but trend families contain near-duplicate variants (SMA 50/200 vs 55/200 vs 50/210) whose return correlation exceeds 0.9. Counting them as independent overstates the hurdle in one direction while the global var_sr in edge/stats.py mixes unrelated families in the other. The 8/164 versus 1/46 versus 0/100 spread shows how much the answer moves with N alone.",
+      "fix": "Compute the trial-return correlation matrix per class and derive N_eff = (sum of eigenvalues)^2 / sum of squared eigenvalues (participating ratio). Report N_eff next to N_honest, cluster trials into families at correlation > 0.8, and use N_honest for the gate while publishing N_eff as a diagnostic. Never loosen the gate on the basis of N_eff; document conservatism instead.",
+      "acceptance": "N_eff reported per class and per family. Gate stays at N_honest on 100% of rows. If N_eff < 0.5 x N_honest, the report states that DSR is conservative rather than reducing N. Correlation matrix and eigenvalues stored. 0 rows where a lower N was substituted for N_honest to obtain a pass.",
+      "implementation": "numpy corrcoef and eigvalsh; scipy.cluster.hierarchy for the family tree at 1 - correlation; validity/neff.py.",
+      "effort_days": 2,
+      "priority": "P2"
+    },
+    {
+      "id": "STAT-15",
+      "title": "Power analysis and minimum detectable effect, replacing habitual required_n",
+      "problem_evidence": "79 rows sit at CANDIDATE and 0 reach PROVEN. Many carry n in the 13-109 range with required_n set to a habitual 100; a t of 2.0 at n = 30 with fat tails does not establish the +1pp edge it is credited with. Nothing in the pipeline computes the power to detect the effect the row claims, so ACCUMULATING versus CANDIDATE is decided by a fixed count rather than by information.",
+      "fix": "For each row compute sigma from its own returns, the minimum detectable effect at 80% power and two-sided alpha 0.05 for its actual n, and the power at its observed effect. Derive required_n from the MDE the strategy needs to be economically interesting (for example, clearing 2x round-trip cost), not from a constant. Store power, MDE and the derived required_n on the row.",
+      "acceptance": "Every CANDIDATE reports power at its observed effect. Power >= 0.80, or the row is demoted to ACCUMULATING. MDE <= 0.5 x |observed mean|. required_n recomputed and stored on 100% of rows. 0 rows where required_n is the hard-coded 100 with no power justification.",
+      "implementation": "statsmodels.stats.power.TTestPower and NormalIndPower; sigma from the canonical ledger; validity/power.py; run inside the hub build so the label and the number cannot drift apart.",
+      "effort_days": 2,
+      "priority": "P2"
+    },
+    {
+      "id": "STAT-16",
+      "title": "Slippage and latency Monte Carlo on the surviving set",
+      "problem_evidence": "Costs are fixed at 4-30bp per class and a 2x-cost sensitivity exists on only 15 rows. There is no latency test at all, despite signals computed on completed bars and execution assumed at the next close. A strategy whose edge is 0.8bp/day against a 4bp assumption can be erased by a plausible cost distribution, and the current process would never show it.",
+      "fix": "Monte Carlo the execution assumptions: cost multiplier drawn lognormal with median 1.0 and sigma 0.5, latency uniform over 0-2 bars, per-class slippage resampled from a triangular distribution around the point estimate. Run 1,000 paths per surviving strategy and report the distribution of net mean, Sharpe and PF, plus the cost multiple at which the edge dies.",
+      "acceptance": "P5 net mean > 0 and P(Sharpe > 0.3) >= 0.90 for promotion. P(mean > 0) and the breakeven cost multiple published. 1,000 seeded draws. 0 promotions where the edge dies below a 1.5x cost multiple. Results stored per row, not summarised in prose.",
+      "implementation": "numpy only; re-run the canonical engine with shifted execution and resampled costs; validity/costmc.py; joblib across strategies.",
+      "effort_days": 2.5,
+      "priority": "P2"
+    },
+    {
+      "id": "STAT-17",
+      "title": "Romano-Wolf stepdown adjusted p-values and FDR reporting",
+      "problem_evidence": "With 164 scored rows at alpha 0.05, roughly 8 false positives are expected by construction, and no adjusted p-value is published anywhere. SPA (STAT-07) answers whether any edge exists in a class, but it cannot label individual strategies, so the site still needs a per-row multiplicity correction before it can call anything a survivor.",
+      "fix": "Implement Romano-Wolf stepdown max-t over the same stationary bootstrap used for SPA, producing family-wise adjusted p-values per strategy, and report Benjamini-Hochberg q-values alongside for discovery ranking. Publish both; use the stepdown p for any 'survivor' label and the q-value only for ordering the research queue.",
+      "acceptance": "Adjusted p < 0.05 required for any survivor label. BH q reported for every row. 0 rows labelled significant on a raw p alone. Stepdown p >= raw p on 100% of rows (monotonicity check). 10,000 bootstrap replications, seed stored.",
+      "implementation": "Custom stepdown loop over arch.bootstrap resamples; statsmodels.stats.multitest.multipletests(method='fdr_bh') for q-values; validity/stepdown.py.",
+      "effort_days": 2.5,
+      "priority": "P3"
+    }
+  ]
+}

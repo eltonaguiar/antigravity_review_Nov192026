@@ -1,0 +1,147 @@
+{
+ "lens": "process",
+ "generated_utc": "2026-12-06T19:02:20.362483+00:00",
+ "note": "Authored in the parent after the delegated route exhausted its providers (HTTP 429, all 12 routes, ~53 min to reset). Grounded entirely in artifacts verified on this host today.",
+ "enhancements": [
+  {
+   "id": "PROC-01",
+   "priority": "P0",
+   "title": "Trial registry: append-only, hashed, counts every variant ever tried",
+   "problem_evidence": "DSR is computed against class row count, so it reads 8/164 passing at class-N but 1 at N=46 and 0 at N=100. The research process demonstrably tried far more than 164 things: 11 row names advertise parameter sweeps, the hub holds 296 rows, and 16 agent variants feed the same ladder. Without a denominator that includes discarded variants, every DSR on the site is optimistic by construction.",
+   "fix": "One append-only JSONL file (trial_registry.jsonl) with one record per trial: sha256 of the rule text, config, ticker universe, cost assumption, data window, timestamp, parent_trial id, and outcome. Sweeps append one record per parameter combination, not one per sweep. Agent-generated variants append too. DSR/PBO read N from len(registry), never from row counts.",
+   "acceptance": "Registry exists and every published DSR prints the N it used. len(registry) >= number of strategy rows, and the number is monotonically non-decreasing between cycles. A cycle that publishes DSR without an N from the registry fails CI.",
+   "implementation": "stdlib json + hashlib append; a load_registry() helper consumed by the DSR/PBO code path; a CI check asserting every DSR row carries registry_n.",
+   "effort_days": 3
+  },
+  {
+   "id": "PROC-02",
+   "priority": "P0",
+   "title": "Pre-registration record must precede the first forward bar",
+   "problem_evidence": "7 forward tests are pre-registered in principle (rules locked 2026-12-03/04) but there is no machine-checkable proof that the rule hash predates the first observation, and the ledger is deadlocked so no observation exists at all. Reviewers cannot distinguish a genuine pre-registration from a retrospective one.",
+   "fix": "Store a prereg/<test_id>.json carrying the rule sha256, the full gate thresholds, the benchmark, the start date and a UTC timestamp written at registration. The forward tracker refuses to record a trade for a test id whose prereg file is missing or whose mtime is later than the trade timestamp.",
+   "acceptance": "100 percent of forward tests have a prereg file whose timestamp precedes their first trade. A test with no prereg file cannot record trades at all.",
+   "implementation": "Write prereg files at registration time; a guard in the tracker entrypoint; a CI check comparing prereg mtime against first-trade timestamp.",
+   "effort_days": 2
+  },
+  {
+   "id": "PROC-03",
+   "priority": "P0",
+   "title": "Machine-parseable falsifier grammar with schema validation",
+   "problem_evidence": "52 falsifiers are unparsed, 23 rows have no baseline at all, and 62 show TRIGGERED. Free-text falsifiers such as 'mean net <= 0 at n >= 100' are currently not machine-parseable, so the retirement engine cannot actually fire on them.",
+   "fix": "Define a small JSON grammar: {metric: mean_net_pct|t_stat|pf|median_net_pct, op: lt|lte|gt|gte, threshold: number, n_min: int, baseline: spy|btc|class|cash}. Rewrite the active hub's falsifiers into it, and have the validator reject any row whose falsifier does not parse.",
+   "acceptance": "0 unparsed falsifiers in the active hub; 0 rows missing a baseline; every TRIGGERED state is reproducible by re-running the engine on the published ledger.",
+   "implementation": "jsonschema-lite validation in pure stdlib; a backfill script mapping existing free-text strings to the grammar; CI gate failing on parse errors.",
+   "effort_days": 4
+  },
+  {
+   "id": "PROC-04",
+   "priority": "P0",
+   "title": "Automatic retirement engine driven by pre-declared thresholds",
+   "problem_evidence": "84 rows sit in ELIMINATED and 34 in BLOCKED_ON_DATA while still occupying the active hub, and the one row worth following (RSI-PM14-25) is buried among them. Retirement is manual and therefore lagging.",
+   "fix": "A scheduled engine that evaluates each falsifier nightly and flips status to ELIMINATED automatically when a threshold fires, writing the triggering evidence into the row. Retirement is recorded, not editorial.",
+   "acceptance": "Every status flip carries a machine-generated trigger record naming the falsifier id and the observed value. Manual status overrides are permitted only with a recorded reason.",
+   "implementation": "Nightly job invoking the falsifier engine; append-only status_log.jsonl; hub generator reads the latest status.",
+   "effort_days": 3
+  },
+  {
+   "id": "PROC-05",
+   "priority": "P1",
+   "title": "Prune the active hub to a small pre-registered set with a separate archive",
+   "problem_evidence": "296 active strategies, of which 84 ELIMINATED, 34 BLOCKED_ON_DATA, 22 OBSERVE, 8 RETIRED, 4 GATE; only RSI-PM14-25 is a genuine HOLD. A reader cannot see the one thing that matters, and the multiple-testing denominator is inflated by rows nobody intends to trade.",
+   "fix": "Split into active (candidates under forward test or genuinely accumulating, target 20 or fewer) and archive (everything retired). Archive stays published and linkable for the record, but is excluded from the hub's headline counts and from the DSR family.",
+   "acceptance": "Active hub <= 20 rows; archive reachable and complete; the sum of active plus archive equals the previous total so nothing is lost.",
+   "implementation": "A partition field on each row, two generator outputs from one data file, and a redirect from the old page anchor.",
+   "effort_days": 2
+  },
+  {
+   "id": "PROC-06",
+   "priority": "P1",
+   "title": "Append-only pick ledger with mandatory entry, TP and SL",
+   "problem_evidence": "67,022 resolved live-pick rows collapse to only 2,864 unique picks, so 95.7 percent are the same pick re-emitted by its scanner. 39,508 resolved rows carry no entry, TP or SL and cannot be re-derived. 3,341,530 picks remain ACTIVE.",
+   "fix": "One row per unique pick, keyed by a hash of scanner id plus signal timestamp plus instrument. Entry, stop and target are NOT NULL. Re-emission updates the existing row rather than inserting. Picks older than a declared horizon are auto-expired with an explicit EXPIRED outcome rather than left ACTIVE.",
+   "acceptance": "Duplicate rate under 1 percent; 0 rows without entry/TP/SL; 0 rows ACTIVE past their horizon.",
+   "implementation": "Unique index on the pick hash plus a NOT NULL migration; an expiry job; a nightly duplicate-rate report.",
+   "effort_days": 4
+  },
+  {
+   "id": "PROC-07",
+   "priority": "P1",
+   "title": "Published review scorecard a reviewer can re-run",
+   "problem_evidence": "The external review produced a 12-point pass criteria list that currently exists only as prose in a markdown file. Nothing in CI evaluates it, so a reviewer must re-derive every check by hand.",
+   "fix": "A generated scorecard page with one row per criterion: pass/fail, the measured value, the threshold, and the command that reproduces it. Generated by CI from the artifacts, never hand-edited.",
+   "acceptance": "12 of 12 criteria present with a live measured value and a reproduction command; the page regenerates on every deploy and its result is committed.",
+   "implementation": "A scorecard generator reading the hub, audit, forward and ledger artifacts; published as docs/scorecard.html; wired into pages.yml so a failed criterion is visible, not hidden.",
+   "effort_days": 3
+  },
+  {
+   "id": "PROC-08",
+   "priority": "P1",
+   "title": "Forward pace estimate and verdict-by date per test",
+   "problem_evidence": "The forex z-fade cohort has produced zero closed trades and the crypto cohorts zero open trades, in a system whose gate is n >= 100. At the observed rate the verdict date is unbounded, which means the test cannot ever discharge its purpose.",
+   "fix": "Each forward test publishes observed trades per week, a projection to n=100 at that rate, and an explicit verdict-by date. A test whose projected date exceeds a declared horizon is retired with reason PACE_TOO_SLOW rather than left running indefinitely.",
+   "acceptance": "Every active forward test shows a pace figure and a projected date. No test remains active with a projected verdict date beyond the declared horizon.",
+   "implementation": "Compute from the forward ledger timestamps; render on forward_progress.html; a weekly cron that re-evaluates and retires.",
+   "effort_days": 2
+  },
+  {
+   "id": "PROC-09",
+   "priority": "P1",
+   "title": "Ledger coverage classification for rows with no per-trade ledger",
+   "problem_evidence": "91 rows declare a strategy but embed no per-trade ledger (BOND 5, COMMODITY 6, CRYPTO 18, EQUITY 13, ETF 13, FOREX 12, FUTURES 5, MEMECOIN 8, OPTIONS 9, PENNY 10), so 91 rows can never be independently recomputed.",
+   "fix": "Classify each row as csv_present, embedded_ledger, or declared_without_ledger, and publish the split. A row in the third class cannot be promoted above OBSERVE until a ledger is attached.",
+   "acceptance": "Every row carries a coverage class; the three counts sum to the row total; no declared_without_ledger row holds CANDIDATE or better.",
+   "implementation": "A single pass over evidence.trades and the artifacts directory; a coverage column in the hub; a ladder guard.",
+   "effort_days": 2
+  },
+  {
+   "id": "PROC-10",
+   "priority": "P2",
+   "title": "Governance rule: corrections published as prominently as the result they replace",
+   "problem_evidence": "This is the project's strongest existing practice. The 205,978 percent per year headline was corrected to 36.8 and the correction is on the page, and a pre-publication guard already classified 17 claims as 8 unsupported, 7 overstated and 2 manufactured. It is a convention, not yet a check.",
+   "fix": "Encode it: every correction appends to a corrections.jsonl with the old value, new value, reason and commit; the affected page renders a visible correction note; CI fails a deploy that changes a published headline number without a corrections record.",
+   "acceptance": "Every changed headline number has a corrections record. The corrections page lists them newest first and is linked from the nav.",
+   "implementation": "Append-only corrections log; a diff-aware CI check comparing published JSON headline fields between deploys.",
+   "effort_days": 3
+  },
+  {
+   "id": "PROC-11",
+   "priority": "P2",
+   "title": "Ban gate lowering, mechanically",
+   "problem_evidence": "Gates are currently numeric constants in code with no history. A future change that quietly relaxes a threshold from t >= 2.39 to t >= 2.0 would be invisible in review.",
+   "fix": "Thresholds move into a single gates.json with a checksum pinned in CI. Any change to that file requires a commit message containing a rationale field and is flagged in the changelog page.",
+   "acceptance": "Thresholds live in one file; CI fails if the file changes without an accompanying rationale entry; every historical threshold value is recoverable from git.",
+   "implementation": "Extract constants into gates.json; load at runtime; a CI check on the diff of that file.",
+   "effort_days": 2
+  },
+  {
+   "id": "PROC-12",
+   "priority": "P2",
+   "title": "Independent re-derivation published side by side",
+   "problem_evidence": "An 8-track audit already recomputes claimed numbers against the raw ledger and publishes both. That is exactly the right pattern and it should be mandatory for every headline figure, not just audited ones.",
+   "fix": "Every headline number on the hub carries a claimed value and an independently recomputed value with the delta. A delta beyond tolerance marks the row UNVERIFIED rather than silently publishing the claim.",
+   "acceptance": "100 percent of headline figures carry a recomputed counterpart; 0 rows publish a claim with a delta beyond tolerance without an UNVERIFIED label.",
+   "implementation": "Extend the existing audit recomputation to the hub generator's headline fields; render both columns.",
+   "effort_days": 4
+  },
+  {
+   "id": "PROC-13",
+   "priority": "P3",
+   "title": "Public changelog page for method and status changes",
+   "problem_evidence": "Method fixes are recorded in dated update markdown files and commit messages, but there is no single reader-facing page showing what changed and why the numbers moved.",
+   "fix": "Generate a changelog from the corrections log plus the cycle update files, newest first, with commit links.",
+   "acceptance": "Every cycle in the last 30 days appears with its headline changes and commit reference.",
+   "implementation": "Static generator over the corrections log and the updates directory.",
+   "effort_days": 2
+  },
+  {
+   "id": "PROC-14",
+   "priority": "P3",
+   "title": "Retire the environment defect that forces execute_code workarounds",
+   "problem_evidence": "Terminal, read_file and write_file fail on this host with a bash wrapper syntax error at a fixed line, so every cycle is completed through Python subprocess instead. That works but it is a standing operational risk and it slows each cycle.",
+   "fix": "Repair the wrapper or pin the toolchain to a known-good interpreter path, and record the working invocation in the runbook.",
+   "acceptance": "Terminal, read_file and write_file all succeed on a trivial command; the runbook documents the fallback if they regress.",
+   "implementation": "Investigate the wrapper truncation; purge stale terminal snapshots; document the working interpreter.",
+   "effort_days": 1
+  }
+ ]
+}

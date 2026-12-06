@@ -1,0 +1,205 @@
+{
+  "lens": "execution",
+  "enhancements": [
+    {
+      "id": "EXEC-01",
+      "title": "Fix forward-ledger deadlock: filter to forward trades before the regression gate",
+      "problem_evidence": "Both etf_forward_tracker.py (lines 422-440) and eq_forward_tracker.py (lines 398-416) evaluate len(trades) == hub_n before filtering on forward_start, so the first forward trade fails the equality gate and is never appended. All 7 pre-registered forward tests are stuck at INSUFFICIENT_N with 0 closed trades.",
+      "fix": "Split the ledger into a hub/backtest prefix and a forward suffix. Select candidate rows by test_id and ts_utc >= forward_start first; run the regression check only on the overlapping hub prefix (or on the hub series independently) and append forward rows idempotently by trade_key. Never gate a forward append on equality with hub_n; log accepted/refused counts with the reason.",
+      "acceptance": "Synthetic fixture with hub_n=100 and 0 forward trades appends exactly 1 forward trade (ledger n=101); replaying the same trade leaves n=101 (idempotent); 0 forward-mode refusals carrying reason 'regression_gate'; all 7 tests can accumulate n and leave INSUFFICIENT_N only when n is below their pre-registered threshold.",
+      "implementation": "Patch both trackers; extract is_forward_trade(row, forward_start) and regression_ok(prefix) helpers; define trade_key = sha256(test_id|symbol|direction|signal_ts|entry|tp|sl). Add structured log fields gate_reason, n_hub, n_forward. Rehearse on a copy of the production ledger before touching live state.",
+      "effort_days": 2,
+      "priority": "P0"
+    },
+    {
+      "id": "EXEC-02",
+      "title": "Synthetic forward-trade regression harness for both trackers",
+      "problem_evidence": "The first-forward-trade path had no test, which is why the deadlock shipped; there are 0 forward trades across 7 pre-registered tests.",
+      "fix": "Add pytest fixtures that build a temp SQLite ledger with a hub snapshot and a forward_start, then exercise append, duplicate append, and a genuine regression rejection for both the ETF and EQ trackers.",
+      "acceptance": "6 cases: ETF/EQ append (red on pre-fix code, green after), ETF/EQ duplicate no-op, ETF/EQ genuine hub regression still rejected. CI job required; 0 skipped tests.",
+      "implementation": "tests/test_forward_append.py with tmp_path SQLite; monkeypatch the clock; assert row counts and gate_reason; run on Windows and Linux CI.",
+      "effort_days": 1,
+      "priority": "P0"
+    },
+    {
+      "id": "EXEC-03",
+      "title": "Enforce UTC timestamps and a stamp_kind field on every trade",
+      "problem_evidence": "66,001 trades (83%) across 179 rows have no UTC timestamp, and no stamp_kind field exists anywhere, so entry-after-signal and intrabar TP/SL order cannot be proven.",
+      "fix": "Add ts_utc TEXT NOT NULL and stamp_kind enum('utc','exchange_tz','naive_local','bar_open','bar_close','unknown'). Reject naive datetimes at ingestion and store ISO-8601 with Z or an explicit offset. Backfill legacy rows as 'unknown' rather than guessing; expose per-row completeness.",
+      "acceptance": "100% of new rows have ts_utc with an explicit offset and stamp_kind != 'unknown'; 0 rows with stamp_kind NULL; all 66,001 legacy trades tagged 'unknown' and excluded from timing-sensitive statistics; a unit test rejects a naive datetime.",
+      "implementation": "Migration adds the columns and a check constraint. The ingest validator parses with datetime.fromisoformat and requires tzinfo. Add audit view v_timestamp_completeness and report coverage by asset class.",
+      "effort_days": 4,
+      "priority": "P0"
+    },
+    {
+      "id": "EXEC-04",
+      "title": "Next-open execution invariant; forbid same-bar fills",
+      "problem_evidence": "With 66,001 trades lacking UTC timestamps there is no proof that entry happened after the signal; no fill model is recorded, and the cleaned median of -0.193% is already below the 26bp round-turn cost.",
+      "fix": "Signal on bar close t and fill at the open of t+1 with a documented participation cap. Persist signal_ts, decision_ts, fill_ts, fill_price, signal_bar_id and fill_bar_id. Reject the trade if the next open is missing; never fall back to the same-bar close.",
+      "acceptance": "0 new trades with fill_ts <= signal_ts; 100% with fill_bar_id = signal_bar_id + 1 on daily bars; 100% with fill_price equal to the stored next open within 0.5bp; a 100-trade replay reproduces stored fills exactly.",
+      "implementation": "Add execute_next_open(signal, bars) to the backtest engine and store the bar index. Backfill from bars where available and mark the rest UNKNOWN. Unit tests for weekend/holiday gaps and a missing open.",
+      "effort_days": 4,
+      "priority": "P0"
+    },
+    {
+      "id": "EXEC-05",
+      "title": "Deterministic intrabar TP/SL resolution with gap-through-stop and same-bar ambiguity rules",
+      "problem_evidence": "39,508 resolved rows have no entry, TP or SL and cannot be re-derived; 2,441 LONG rows have stop at or above entry and 644 SHORT rows have stop at or below entry; without timestamps the intrabar TP/SL order is unknowable.",
+      "fix": "Use a deterministic OHLC path resolver. If both TP and SL lie inside the same bar, resolve SL first (conservative). If the bar opens beyond the stop, fill at the open (gap-through-stop, worse price). If it opens beyond the TP, fill at the open. Record resolution_reason in ('tp','sl','gap_stop','gap_tp','same_bar_conservative','expired','unresolvable'); use lower-timeframe bars when available.",
+      "acceptance": "0 active rows with LONG stop >= entry or SHORT stop <= entry; 100% of resolved rows have entry, TP, SL and resolution_reason; the same-bar ambiguous count is reported; a 100-trade golden replay matches exactly; unit tests cover open below stop, open above TP, and both levels touched.",
+      "implementation": "New resolver module with a pure function resolve_trade(entry, tp, sl, direction, o, h, l, c). Add DB columns resolution_reason and resolved_bar_id. Re-derive from stored bars and quarantine the remainder.",
+      "effort_days": 6,
+      "priority": "P0"
+    },
+    {
+      "id": "EXEC-06",
+      "title": "Price-reproduction gate in CI: every published row must recompute from code plus pinned data",
+      "problem_evidence": "crypto/mtf_20_50.py returns 404 while code_path_exists is reported true, and 39,508 resolved rows cannot be re-derived, so stored PnL is not reproducible from code plus data.",
+      "fix": "Add a CI gate for every published row: resolve code_path case-sensitively, load the pinned bar dataset by content hash, recompute the signal and return, and compare with stored values. Fail on any mismatch above tolerance and publish a reproducibility manifest.",
+      "acceptance": "100% of rows used in any report resolve; >=99.9% of 1,000 randomly sampled trades reproduce the stored return within 0.01 percentage point; 0 rows with code_path_exists=true but a missing file; CI is red on any failure.",
+      "implementation": "scripts/reproduce_trade.py --row ID; a GitHub Actions matrix over a stratified sample; store the expected hash in the manifest. Quarantine non-reproducible rows from rankings.",
+      "effort_days": 5,
+      "priority": "P0"
+    },
+    {
+      "id": "EXEC-07",
+      "title": "Duplicate pick detection and unique-pick accounting",
+      "problem_evidence": "3,432,459 picks were emitted but only 2,864 are unique after de-duplication (95.7% are re-emissions); the reported 41.5% win rate and z=-51 are computed on the inflated count.",
+      "fix": "Hash pick content over symbol, direction, signal_ts, entry, TP, SL, scanner_id and bar_ts, and enforce UNIQUE at ingestion. Keep an emission log separate from the unique-pick table; resolve and score each unique pick once. Recompute all statistics on unique picks and display both counts.",
+      "acceptance": "0 duplicate content hashes among resolved unique picks; the dashboard shows emitted and unique counts; the unique count on current data is 2,864 and is reproducible by the dedupe script; z is republished from unique N with the delta documented.",
+      "implementation": "Add pick_hash column and unique index; migrate by collapsing existing duplicates to the earliest emission; update statistics queries to use v_unique_picks.",
+      "effort_days": 3,
+      "priority": "P0"
+    },
+    {
+      "id": "EXEC-08",
+      "title": "code_path must resolve case-sensitively and smoke-run in CI",
+      "problem_evidence": "57 rows have no code file and 39 have no resolvable code_path; the MTF20-50 engine file crypto/mtf_20_50.py returns 404 while code_path_exists is reported true.",
+      "fix": "Replace the os.path.exists check with a registry validator that resolves the path relative to the repo root, is case-sensitive, imports the module and runs a smoke backtest on a fixed fixture. Rows that fail are quarantined, not ranked.",
+      "acceptance": "0 rows in published rankings with a missing code_path; 0 false-positive code_path_exists values; 100% smoke-test pass for included rows; the 57 and 39 rows are explicitly quarantined and counted.",
+      "implementation": "scripts/validate_registry.py; CI job on every PR; write registry_status.json for the ranking page. Fix the 404 path or remove the row.",
+      "effort_days": 4,
+      "priority": "P0"
+    },
+    {
+      "id": "EXEC-09",
+      "title": "Migrate unresolved zero PnL to NULL and remove the NOT NULL DEFAULT 0",
+      "problem_evidence": "23,052 of 105,416 PnL rows are exactly 0.00% because final_return_pct is NOT NULL DEFAULT 0, which stores unresolved as flat and biases the mean toward zero.",
+      "fix": "Add resolution_status ('resolved','unresolved','unresolvable'). Set final_return_pct to NULL for unresolved rows, drop the DEFAULT 0, and add a check constraint: return IS NULL iff status != 'resolved'. Recompute aggregates excluding NULL.",
+      "acceptance": "0 unresolved rows with a non-NULL return; 0 resolved rows with a NULL return; the schema shows no DEFAULT 0; the 23,052-row migration count reconciles and the before/after mean and median deltas are published.",
+      "implementation": "SQLite migration in a transaction with a backup table; UPDATE ... WHERE resolution_status != 'resolved' AND final_return_pct = 0; update statistics views to filter status='resolved'.",
+      "effort_days": 2,
+      "priority": "P1"
+    },
+    {
+      "id": "EXEC-10",
+      "title": "Feed freshness and feed-death detection",
+      "problem_evidence": "The forex data feed has been dead since 2026-02-09 and one row is 216 days stale, yet stale data still feeds rankings.",
+      "fix": "Add a per-feed heartbeat table with last_success_ts, last_bar_ts and expected cadence. Mark STALE when now - last_bar_ts exceeds 2x cadence during market hours (or 3 days for daily feeds). Exclude STALE feeds from rankings, show a dashboard banner and alert on transition.",
+      "acceptance": "0 feeds older than 2 trading days without a STALE flag; the forex feed is STALE until a bar after 2026-02-09 arrives; a simulated dead-feed test asserts the alert and exclusion; the 216-day row is flagged.",
+      "implementation": "feeds.yml registry; scripts/check_freshness.py run daily; write a feed_status table; ranking query joins status != 'STALE'.",
+      "effort_days": 3,
+      "priority": "P1"
+    },
+    {
+      "id": "EXEC-11",
+      "title": "Normalize asset-class labels to one canonical enum",
+      "problem_evidence": "Lowercase equity and uppercase EQUITY appear as separate asset classes with contradictory scores (90.05 LEADING vs -32.52 NEGATIVE); CRYPTO/crypto and FUTURES/futures are split the same way.",
+      "fix": "Define a canonical enum (EQUITY, CRYPTO, FUTURES, FOREX, BOND, ...), an alias map, a DB check constraint and a one-time migration. Group the ranking page by canonical class only.",
+      "acceptance": "Distinct asset_class values equal the canonical set (0 case or alias variants); exactly one ranking row per class; the merged score for each class is documented before and after.",
+      "implementation": "normalize_class(raw) in a shared module; migration updates values; ranking SQL groups by canonical; a test asserts no aliases remain.",
+      "effort_days": 2,
+      "priority": "P2"
+    },
+    {
+      "id": "EXEC-12",
+      "title": "Point-in-time fundamentals and earnings with as-of joins",
+      "problem_evidence": "EQ-03 post-earnings drift was rejected partly because earnings data was not point-in-time; joins used restated values rather than what was known at decision time.",
+      "fix": "Join as-of on knowledge_ts, not period end. Store effective_ts and ingested_ts for every fundamental and earnings event and distinguish BMO/AMO announcement timing. Prefer genuinely free sources: SEC EDGAR companyfacts/submissions APIs, company IR pages and Wayback snapshots of Nasdaq earnings calendars.",
+      "acceptance": "0 joins where effective_ts > decision_ts; >=95% of the EQ-03 universe has documented as-of dates; EQ-03 is re-run and the verdict plus return delta are reported; every data point has a source URL and retrieval timestamp.",
+      "implementation": "fundamentals_pit table (symbol, metric, value, effective_ts, knowledge_ts, source_url); loader with as-of query; a lookahead test that deliberately uses a future row and must fail.",
+      "effort_days": 6,
+      "priority": "P1"
+    },
+    {
+      "id": "EXEC-13",
+      "title": "Point-in-time universe and delisted-name handling",
+      "problem_evidence": "The EQ-03 universe was survivorship-biased: it contained 47 symbols selected from today's survivors, so delisted and failed names were absent.",
+      "fix": "Build point-in-time universe membership per date from exchange symbol-change files, SEC EDGAR filings and Wayback snapshots, and include delisted symbols with terminal returns. Free sources only; no licensed CRSP-style vendor is required.",
+      "acceptance": "For any as-of date the universe contains only symbols listed then; all names delisted during the test window are included; 0 missing delisting returns; EQ-03 is re-run and the delta reported.",
+      "implementation": "universe_membership(symbol, start_ts, end_ts, source); delisting_returns table; backtest joins as-of date; unit test with a known delisted ticker.",
+      "effort_days": 8,
+      "priority": "P1"
+    },
+    {
+      "id": "EXEC-14",
+      "title": "Per-class cost model with spread and volume-scaled slippage",
+      "problem_evidence": "On 33,092 resolved trades the mean PnL is +6.34bp and the median -38.99bp against a flat 26bp cost, and 0 of 10 asset classes clear the cost gate; one flat number cannot represent all classes.",
+      "fix": "Use a per-class cost model with explicit components: half-spread, commission, and slippage = k * sqrt(participation) where participation = order_notional / ADV. Store cost_model_version and each component per trade; calibrate k per class from observed fills and document every parameter.",
+      "acceptance": "100% of trades have components summing to total cost within 0.01bp; all 10 classes have a documented model; the gate is re-run and the number of classes clearing is reported honestly (currently 0).",
+      "implementation": "costs.py with class configs; ADV from stored volume; per-trade cost_ledger table; sensitivity table for k in {0.5, 1, 2}.",
+      "effort_days": 6,
+      "priority": "P1"
+    },
+    {
+      "id": "EXEC-15",
+      "title": "Derivative carry: perpetual funding, short borrow and futures roll",
+      "problem_evidence": "The flat 26bp cost ignores funding for perpetuals, borrow for shorts and roll for futures, and 0 of 10 classes clear the gate; these carry costs can dominate multi-day holds.",
+      "fix": "Accrue funding at each 8h timestamp from exchange public APIs (Binance/Bybit/OKX are free), apply borrow as an annualized rate by liquidity bucket to short notional, and charge futures roll from the contract calendar plus convergence. Put all three in the per-trade cost ledger.",
+      "acceptance": "100% of perpetual trades carry signed funding; 100% of short trades carry borrow; 100% of futures trades record roll convention and cost; the ledger reconciles; a sensitivity table shows the effect on class-level medians.",
+      "implementation": "funding_history table; borrow_assumptions.yml with documented buckets; roll_calendar.yml; cost ledger joins by symbol and hold interval.",
+      "effort_days": 6,
+      "priority": "P1"
+    },
+    {
+      "id": "EXEC-16",
+      "title": "Quarantine invalid stop-side and unresolvable rows",
+      "problem_evidence": "2,441 LONG rows have stop at or above entry, 644 SHORT rows have stop at or below entry, and 39,508 resolved rows have no entry, TP or SL and cannot be re-derived.",
+      "fix": "Add DB check constraints and a quarantine table with a reason. Attempt re-derivation from bars; otherwise mark UNRESOLVABLE. Exclude quarantined rows from every PnL aggregate and ranking.",
+      "acceptance": "0 invalid stop-side rows in the active set; 100% of the 39,508 rows are either re-derived or UNRESOLVABLE and excluded; counts reconcile to 2,441 + 644 + 39,508 with overlap documented; no aggregate includes a quarantined row.",
+      "implementation": "quarantine table (trade_id, reason, detected_ts, source); migration; views filter active rows; daily report.",
+      "effort_days": 3,
+      "priority": "P1"
+    },
+    {
+      "id": "EXEC-17",
+      "title": "Corporate-action provenance and adjusted-price consistency",
+      "problem_evidence": "39,508 resolved rows cannot be re-derived and there is no adjustment provenance, so a split or dividend can silently change a return.",
+      "fix": "Store raw close, split factor, dividend amount and adjusted close with source for every bar. Use total-return series for equity PnL and never mix raw and adjusted prices in one calculation. Record adjustment_version per trade.",
+      "acceptance": "100% of equity trades have adjustment provenance; 100 sampled returns reproduce within 0.01 percentage point; 0 mixed raw/adjusted comparisons; a known split case is unit-tested.",
+      "implementation": "prices table gains raw_close, adj_factor, div_cash, source; adjustment loader; test with a 2:1 split fixture.",
+      "effort_days": 4,
+      "priority": "P2"
+    },
+    {
+      "id": "EXEC-18",
+      "title": "Conservative limit-order fill model and order-type accounting",
+      "problem_evidence": "No order type or fill assumption is recorded, and 0 of 10 classes clear the cost gate, so reported fills may be unattainable.",
+      "fix": "Record order_type and a conservative fill model: market fills at next open; limit fills only if the bar trades through the limit (not merely touches it), with queue position and a partial-fill cap. Apply maker/taker fees per class.",
+      "acceptance": "100% of orders have order_type and fill_assumption; 0 limit fills when the bar only touches the limit; a sensitivity table for touch vs through; no class median improves by more than the documented optimistic-assumption allowance.",
+      "implementation": "execution.py fill_order(order, bar); order table columns; backtest uses it; unit tests for touch vs through.",
+      "effort_days": 5,
+      "priority": "P2"
+    },
+    {
+      "id": "EXEC-19",
+      "title": "Content-addressed data lineage for every trade",
+      "problem_evidence": "code_path_exists produced a false positive (mtf_20_50.py 404) and 39,508 rows cannot be re-derived, so there is no trustworthy link from a trade to its exact inputs.",
+      "fix": "Create content-addressed dataset versions with a manifest: source URL, retrieval timestamp, checksum and row count. Every trade references dataset_version and code_commit; any change creates a new version.",
+      "acceptance": "100% of trades have dataset_version and code_commit; 0 unpinned sources; a trade can be reproduced from its manifest alone; a checksum mismatch fails CI.",
+      "implementation": "manifest.json per dataset; ingest writes sha256; trades table foreign key; reproduce script reads the manifest.",
+      "effort_days": 4,
+      "priority": "P2"
+    },
+    {
+      "id": "EXEC-20",
+      "title": "Execution TCA dashboard with drift alerts",
+      "problem_evidence": "There is no consolidated view of fill quality across the 33,092 resolved trades, so cost regressions stay invisible until a class gate fails.",
+      "fix": "Add a transaction-cost-analysis view: slippage versus model, funding/borrow/roll, fill rate and per-class cost percentiles, with alerts on drift.",
+      "acceptance": "Dashboard shows every cost component per class and refreshes daily; alert when median slippage exceeds 2x the model for 3 consecutive days.",
+      "implementation": "SQL views plus a static page; no new vendor.",
+      "effort_days": 3,
+      "priority": "P3"
+    }
+  ]
+}

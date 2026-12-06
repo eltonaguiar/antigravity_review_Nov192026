@@ -1,0 +1,378 @@
+{
+  "lens": "roadmap",
+  "already_done": [
+    {
+      "id": "ANN-01",
+      "title": "Portfolio annualization via non-overlapping leg chaining",
+      "evidence": "Overlapping-hold ledgers chained on a non-overlapping leg subsequence. Row previously stored at 205,978%/yr now reports 36.8. Live hub JSON: 187 rows carry the overlapping_holds key; hub page shows 9 instances of 'non-overlapping chain' and 9 IS_BENCHMARK labels."
+    },
+    {
+      "id": "OOS-01",
+      "title": "OOS coverage CI gate (>=75 dated trades requires OOS block)",
+      "evidence": "Gate fails any row with 75+ dated trades lacking an out-of-sample block. OOS-tested rows went 119 -> 138 in live hub."
+    },
+    {
+      "id": "TDT-01",
+      "title": "Trade-date key family fallback (entry_ts -> entry_date -> entry_utc)",
+      "evidence": "Rows previously skipped for missing entry_ts are now recovered via entry_date/entry_utc fallback; 19 previously skipped rows recovered in live hub."
+    }
+  ],
+  "roadmap": [
+    {
+      "order": 1,
+      "id": "FWD-01",
+      "title": "Fix forward-ledger deadlock (regression gate applied before forward_start filter)",
+      "unblocks": "ALL validation: forward/paper evidence, live-picks stats, DSR, Monte Carlo, every downstream gate",
+      "effort_days": 1,
+      "owner_type": "single engineer",
+      "definition_of_done": "Regression gate evaluates after forward_start filter; >=1 forward row with dated trades passes the gate and appears as validated forward evidence in hub.",
+      "phase": "weeks 1-2"
+    },
+    {
+      "order": 2,
+      "id": "DAT-01",
+      "title": "Deduplicate trades (4,532 duplicates)",
+      "unblocks": "Win-rate, PnL stats, live-picks z, DSR trial counts, falsifier baselines",
+      "effort_days": 3,
+      "owner_type": "data work",
+      "definition_of_done": "0 duplicate (symbol+side+trade-date-key) rows in all_trades.json; generator asserts uniqueness.",
+      "phase": "weeks 1-2"
+    },
+    {
+      "order": 3,
+      "id": "DAT-02",
+      "title": "Store unresolved PnL as NULL, not 0.00 (23,052 of 105,416 rows)",
+      "unblocks": "Every mean/median/win-rate stat, live picks, DSR",
+      "effort_days": 2,
+      "owner_type": "data work",
+      "definition_of_done": "0 rows show 0.00% PnL with status unresolved; schema NOT NULL DEFAULT 0 removed; unresolved = NULL.",
+      "phase": "weeks 1-2"
+    },
+    {
+      "order": 4,
+      "id": "STA-01",
+      "title": "Normalize asset-class labels (equity vs EQUITY scored 90.05 vs -32.52 on same page)",
+      "unblocks": "Per-class verdicts, class-level ranking, scoring consistency",
+      "effort_days": 1,
+      "owner_type": "data work",
+      "definition_of_done": "Single canonical label set in hub; 0 case-variant labels; class scores identical across pages.",
+      "phase": "weeks 1-2"
+    },
+    {
+      "order": 5,
+      "id": "GOV-01",
+      "title": "Evidence-freeze guard: rows failing integrity checks cannot be validated",
+      "unblocks": "Prevents FWD-01 from 'validating' corrupt rows while DAT-01/02/03 land",
+      "effort_days": 1,
+      "owner_type": "single engineer",
+      "definition_of_done": "CI gate fails any row failing DAT-01/02/03 checks; 0 validated rows with integrity failures after FWD-01 ships.",
+      "phase": "weeks 1-2"
+    },
+    {
+      "order": 6,
+      "id": "PAR-01",
+      "title": "Repair falsifier parser (52 unparsed, 23 no baseline, 62 marked TRIGGERED)",
+      "unblocks": "Honest elimination verdicts, kill criteria, per-class evidence",
+      "effort_days": 3,
+      "owner_type": "single engineer",
+      "definition_of_done": "0 unparsed rows; every row has a baseline; TRIGGERED count reconciled against claims ledger.",
+      "phase": "weeks 1-2"
+    },
+    {
+      "order": 7,
+      "id": "DAT-03",
+      "title": "UTC timestamp backfill + stamp_kind field (83% of trades lack UTC)",
+      "unblocks": "Forward validation, OOS blocks, dedupe key, DSR trial counts",
+      "effort_days": 4,
+      "owner_type": "data work",
+      "definition_of_done": "100% of hub rows carry a UTC timestamp and stamp_kind (entry_ts/entry_date/entry_utc); 0 untimestamped rows.",
+      "phase": "weeks 1-2"
+    },
+    {
+      "order": 8,
+      "id": "DAT-04",
+      "title": "Fix return reproducibility (5,961 of 68,944 prices cannot reproduce their own return)",
+      "unblocks": "Every statistical gate that consumes returns (STA-02..06, EXE-01)",
+      "effort_days": 4,
+      "owner_type": "data work",
+      "definition_of_done": "0 price->return pairs fail reproduction; reproducibility asserted per ledger in generator tests.",
+      "phase": "weeks 1-2"
+    },
+    {
+      "order": 9,
+      "id": "STA-02",
+      "title": "OOS statistical gates with CI (WFE>=0.5, PSR(0)>=0.95, per-window OOS t)",
+      "unblocks": "Credible CANDIDATE promotion; live eligibility",
+      "effort_days": 3,
+      "owner_type": "research",
+      "definition_of_done": "Every candidate row reports OOS t, PSR(0) and WFE; gates enforced in generator with units documented.",
+      "phase": "weeks 3-6"
+    },
+    {
+      "order": 10,
+      "id": "STA-03",
+      "title": "Block bootstrap Monte Carlo (non-overlapping blocks, block=2x max hold)",
+      "unblocks": "DSR variance estimate (STA-06), PnL CIs, luck-floor",
+      "effort_days": 6,
+      "owner_type": "research",
+      "definition_of_done": "Monte Carlo P(return<=0) + CI reported for all 138 OOS-tested rows; method + block length documented.",
+      "phase": "weeks 3-6"
+    },
+    {
+      "order": 11,
+      "id": "STA-04",
+      "title": "Trade-shuffle null distribution",
+      "unblocks": "Edge-vs-noise verdicts, promotion decisions",
+      "effort_days": 4,
+      "owner_type": "research",
+      "definition_of_done": "Null distribution + p-value per row; rows failing null are not promotable.",
+      "phase": "weeks 3-6"
+    },
+    {
+      "order": 12,
+      "id": "STA-05",
+      "title": "Parameter perturbation / sensitivity grid",
+      "unblocks": "Overfit detection; walk-forward stability",
+      "effort_days": 5,
+      "owner_type": "research",
+      "definition_of_done": "Sensitivity grid per candidate (params perturbed +-10%); >50% perturbed variants net-positive required.",
+      "phase": "weeks 3-6"
+    },
+    {
+      "order": 13,
+      "id": "STA-06",
+      "title": "DSR rework with N_eff and block-bootstrap variance (0 of 100-trial rows pass at N=100)",
+      "unblocks": "Honest overfit control; live eligibility; trial-lineage value (GOV-03)",
+      "effort_days": 8,
+      "owner_type": "research",
+      "definition_of_done": "DSR computed with N_eff (correlated-trial corrected), V[SR] from STA-03 blocks, BY-FDR q=0.05; methodology documented.",
+      "phase": "weeks 3-6"
+    },
+    {
+      "order": 14,
+      "id": "EXE-01",
+      "title": "Repair live-picks pipeline (41.5% win, z=-51, 95.7% duplicate re-emission, median -0.193% vs 26bp cost)",
+      "unblocks": "Credible forward evidence; divergence triggers (RIS-05)",
+      "effort_days": 6,
+      "owner_type": "single engineer",
+      "definition_of_done": "0 duplicate re-emissions; picks z-statistic ~0 under null; every pick carries cost-adjusted PnL vs 26bp hurdle.",
+      "phase": "weeks 3-6"
+    },
+    {
+      "order": 15,
+      "id": "EXE-02",
+      "title": "Venue-calibrated cost model (fees, slippage, funding; 26bp hurdle; 1.5-2x stress)",
+      "unblocks": "Net-of-cost statistics everywhere downstream",
+      "effort_days": 4,
+      "owner_type": "research",
+      "definition_of_done": "All rows report net-of-cost with stated fee/slippage basis; cost stress 1.5-2x applied; strategy stays viable.",
+      "phase": "weeks 3-6"
+    },
+    {
+      "order": 16,
+      "id": "DAT-05",
+      "title": "Code-path integrity (57 rows no code file; MTF20-50 returns 404 while code_path_exists=true)",
+      "unblocks": "Reproducible claims; drilldown provenance",
+      "effort_days": 2,
+      "owner_type": "data work",
+      "definition_of_done": "code_path_exists matches HTTP 200 for 100% of rows; 0 rows with dead/404 code paths in hub.",
+      "phase": "weeks 3-6"
+    },
+    {
+      "order": 17,
+      "id": "GOV-02",
+      "title": "Code-path guard in hub generator (verify 200 before writing row)",
+      "unblocks": "Prevents recurrence of DAT-05",
+      "effort_days": 1,
+      "owner_type": "single engineer",
+      "definition_of_done": "Generator CI fails any row whose code file is missing/404; 0 dead paths in fresh regenerations.",
+      "phase": "weeks 3-6"
+    },
+    {
+      "order": 18,
+      "id": "EXE-03",
+      "title": "Fill realism: taker L2 walk, depth-weighted partials, latency 50-300ms REST / 5-50ms WS",
+      "unblocks": "Execution realism; honest slippage",
+      "effort_days": 8,
+      "owner_type": "research",
+      "definition_of_done": "Fill model per venue (L2 walk + partials + latency); modeled vs observed fills compared; no flat assumptions.",
+      "phase": "weeks 7-12"
+    },
+    {
+      "order": 19,
+      "id": "EXE-04",
+      "title": "Funding settlement exactness (charge full rate at 00/08/16 UTC on position-at-settlement notional)",
+      "unblocks": "Funding PnL honesty; edge estimates for intra-settlement trades",
+      "effort_days": 3,
+      "owner_type": "single engineer",
+      "definition_of_done": "P&L matches exchange funding-history statements; 0 pro-rata accrual; per-settlement cross-check.",
+      "phase": "weeks 7-12"
+    },
+    {
+      "order": 20,
+      "id": "RIS-01",
+      "title": "Risk ceilings: MaxDD<=30%, CaR<=20%, avg underwater <=60d / max recovery <=180d",
+      "unblocks": "Viability verdicts; stop rules",
+      "effort_days": 3,
+      "owner_type": "research",
+      "definition_of_done": "Gates enforced in generator/monitor; 0 rows above ceiling are promotable.",
+      "phase": "weeks 7-12"
+    },
+    {
+      "order": 21,
+      "id": "RIS-02",
+      "title": "Tail gates: daily VaR99<=5%, CVaR99<=8%, P(ruin)<=1%/yr",
+      "unblocks": "Tail-risk viability",
+      "effort_days": 4,
+      "owner_type": "research",
+      "definition_of_done": "Metrics reported per row with horizon/denominator; rows above thresholds not promotable.",
+      "phase": "weeks 7-12"
+    },
+    {
+      "order": 22,
+      "id": "RIS-03",
+      "title": "Risk per trade <=1% equity + per-bar leverage/margin utilization check",
+      "unblocks": "Liquidation realism; ruin control",
+      "effort_days": 5,
+      "owner_type": "research",
+      "definition_of_done": "Leverage checked every bar <= cap; margin utilization <=0.9; planned risk <=1% equity incl. correlated positions.",
+      "phase": "weeks 7-12"
+    },
+    {
+      "order": 23,
+      "id": "RIS-04",
+      "title": "Paper sample floor: 300-500 executions / 3-6 months before live",
+      "unblocks": "Live eligibility; noise control",
+      "effort_days": 1,
+      "owner_type": "research",
+      "definition_of_done": "Gate enforced; testnet labeled smoke-test-only; paper stats gated on sample size.",
+      "phase": "weeks 7-12"
+    },
+    {
+      "order": 24,
+      "id": "RIS-05",
+      "title": "Divergence triggers (rolling 20-trade win-rate +-10pp in 2 windows, TE, 60d corr, live PSR at T=180)",
+      "unblocks": "Live halt decisions",
+      "effort_days": 4,
+      "owner_type": "research",
+      "definition_of_done": "Triggers live in monitor; halt fires on trigger with log; no absolute-ratio gates (per audit).",
+      "phase": "weeks 7-12"
+    },
+    {
+      "order": 25,
+      "id": "RIS-06",
+      "title": "Operationalize top-10 kill criteria from runbook",
+      "unblocks": "Termination discipline",
+      "effort_days": 2,
+      "owner_type": "single engineer",
+      "definition_of_done": "Kill list enforced in monitor; each kill logged with evidence link.",
+      "phase": "weeks 7-12"
+    },
+    {
+      "order": 26,
+      "id": "EXE-05",
+      "title": "Benchmark upgrades (1x/2x perp B&H, funding-carry baseline, IR>=1, t_alpha>=2)",
+      "unblocks": "Alpha-vs-beta verdicts; 'gate-pass not alpha' distinction",
+      "effort_days": 4,
+      "owner_type": "research",
+      "definition_of_done": "Every candidate reports excess vs all baselines with IR, hit rate, beta, t_alpha; no B&H-excess-only claims.",
+      "phase": "weeks 7-12"
+    },
+    {
+      "order": 27,
+      "id": "STA-07",
+      "title": "Multiple-testing correction across strategy families (BY-FDR q=0.05)",
+      "unblocks": "Family-level significance claims",
+      "effort_days": 2,
+      "owner_type": "research",
+      "definition_of_done": "Family-level FDR reported; t>=3-after-correction cross-check published.",
+      "phase": "weeks 7-12"
+    },
+    {
+      "order": 28,
+      "id": "STA-08",
+      "title": "Walk-forward adequacy (>=12 windows, regime-aware) + CPCV purge/embargo >=96h",
+      "unblocks": "Stable OOS claims; honest WFE",
+      "effort_days": 6,
+      "owner_type": "research",
+      "definition_of_done": ">=12 WF windows; test windows span >=1 regime cycle; CPCV purge >=96h; P(path Sharpe>0)>=95% using N_eff.",
+      "phase": "weeks 7-12"
+    },
+    {
+      "order": 29,
+      "id": "EXE-06",
+      "title": "Capacity / participation limits (1-2% of rolling 1h volume, Q*)",
+      "unblocks": "Copy-trading impact realism",
+      "effort_days": 5,
+      "owner_type": "research",
+      "definition_of_done": "Participation limits enforced; capacity Q* reported per strategy; thin/stressed books tightened.",
+      "phase": "weeks 7-12"
+    },
+    {
+      "order": 30,
+      "id": "GOV-03",
+      "title": "Trial lineage graph (hyperparameter tree -> N_eff for DSR)",
+      "unblocks": "Honest DSR (STA-06), multiplicity accounting",
+      "effort_days": 5,
+      "owner_type": "data work",
+      "definition_of_done": "Every trial links to parent config; N_eff computed from correlation (corr>0.7 merged).",
+      "phase": "weeks 7-12"
+    },
+    {
+      "order": 31,
+      "id": "GOV-04",
+      "title": "Pre-registration of thresholds (units, horizon, denominator, sampling)",
+      "unblocks": "Gate credibility; auditability",
+      "effort_days": 1,
+      "owner_type": "single engineer",
+      "definition_of_done": "Registry file with all gates; generator references registry; dry-run deltas published before enforcement.",
+      "phase": "weeks 7-12"
+    },
+    {
+      "order": 32,
+      "id": "GOV-05",
+      "title": "Strict JSON emission + deterministic regeneration (allow_nan=False)",
+      "unblocks": "Page reliability; CI sanity",
+      "effort_days": 2,
+      "owner_type": "single engineer",
+      "definition_of_done": "Strict parser accepts hub JSON; two runs byte-identical modulo generated_utc.",
+      "phase": "weeks 7-12"
+    },
+    {
+      "order": 33,
+      "id": "GOV-06",
+      "title": "Safe-merge procedure (submissions-only row intake, fetch-rebase-push)",
+      "unblocks": "Single source of truth; no hand-edited JSON",
+      "effort_days": 1,
+      "owner_type": "single engineer",
+      "definition_of_done": "0 hand edits of generated JSON; every row change lands via submissions + regen; merge verified green.",
+      "phase": "weeks 7-12"
+    },
+    {
+      "order": 34,
+      "id": "GOV-07",
+      "title": "Forward-tracker weekly digest + stale-forward-book refresh",
+      "unblocks": "Fresh forward evidence; stale-book flagging",
+      "effort_days": 1,
+      "owner_type": "single engineer",
+      "definition_of_done": "Weekly digest posts; stale forward books flagged with owner; refresh automated.",
+      "phase": "weeks 7-12"
+    },
+    {
+      "order": 35,
+      "id": "GOV-08",
+      "title": "Reusable N-row gate dry-run audit runner",
+      "unblocks": "Gate changes without mass re-scoring surprises",
+      "effort_days": 2,
+      "owner_type": "single engineer",
+      "definition_of_done": "Dry-run vs all hub rows in <1h; deltas published before any gate ships.",
+      "phase": "weeks 7-12"
+    }
+  ],
+  "highest_info_gain": {
+    "id": "FWD-01",
+    "why": "A 1-day filter-reorder fix (regression gate must run after the forward_start filter) restores the entire forward-evidence path that every other gate consumes: live-picks stats, DSR, Monte Carlo, divergence triggers. No data-integrity fix can be measured until forward rows can be produced and validated, so this is the only item whose completion unblocks all 34 others; effort is ~1 day, so information gained per day of effort is effectively unbounded relative to alternatives (e.g. DSR rework is ~8 days for one statistic)."
+  },
+  "does_it_fit_90_days": false,
+  "notes": "35 roadmap items + 3 already-done = 38 of the ~40 proposed fixes; 3 more proposals are folded into items (e.g. exact funding settlement, fill-model realism). Total sequenced effort = 117 person-days over 12 weeks. 90 calendar days ~ 60 working days per engineer: one engineer cannot do this (117 > 60); two engineers can only at ~97% utilization with zero slack, admin or review time (117 vs 120), which is unrealistic. Verdict: the full list does NOT fit in 90 days at 1-2 staff; plan 14-16 weeks at 2 engineers, or cut ~20 person-days of phase-3 nice-to-haves (GOV-04..08, RIS-04, EXE-06) to land the statistical-integrity core in 90 days. Ordering argument: FWD-01 ships first (day 1-2), NOT data integrity first. Rationale: the deadlock is a 1-day code fix and every downstream item depends on forward rows being producible; data-integrity fixes (DAT-01..04) change WHICH rows pass but are unmeasurable and unreviewable while the pipeline emits zero valid forward evidence. The counterargument (fix data first so the unblocked pipeline isn't validating garbage) is handled by GOV-01, the evidence-freeze guard, which ships immediately after FWD-01 and blocks validation of rows failing integrity checks - so the pipeline is unblocked and simultaneously prevented from blessing corrupt data. Phase boundaries: P1 unblock + integrity (rows become trustworthy), P2 statistics + provenance (verdicts become credible), P3 execution realism + risk + governance (claims become promotable and auditable). Effort realism: estimates assume a paper system with zero capital and one engineer owning each workstream (research items are heavier because they require methodology + documentation, not just code). Phase 1 = 19 days, Phase 2 = 39 days, Phase 3 = 59 days."
+}
