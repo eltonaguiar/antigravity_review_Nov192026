@@ -59,7 +59,11 @@ def main():
             wd = datetime.date.fromisoformat(d).weekday()
         except ValueError:
             wd = None
-        if wd is not None and wd >= 5:
+        # Order matters: a stamp AFTER the last available bar is a data-coverage problem, not a
+        # weekend problem. Classifying it as "weekend" invents an impossible fill that never existed.
+        if d > bars[-1]:
+            c["after_data_end"] += 1
+        elif wd is not None and wd >= 5:
             c["weekend_entries"] += 1
         else:
             c["holiday_gap_entries"] += 1
@@ -73,6 +77,7 @@ def main():
             "non_session_entries": c["non_session_entries"],
             "non_session_pct": round(100.0 * c["non_session_entries"] / n, 2) if n else None,
             "weekend_entries": c["weekend_entries"], "holiday_gap_entries": c["holiday_gap_entries"],
+            "after_data_end": c["after_data_end"],
             "median_bars_to_fill": statistics.median(g) if g else None,
             "max_bars_to_fill": max(g) if g else None,
         }
@@ -81,6 +86,7 @@ def main():
                    key=lambda x: -x[3])[:10]
     impossible = {cls: v for cls, v in classes.items()
                   if cls not in CRYPTO and v["weekend_entries"] > 0}
+    after_end = {cls: v["after_data_end"] for cls, v in classes.items() if v["after_data_end"]}
     payload = {
         "schema": "calendar-audit/v1",
         "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
@@ -90,6 +96,7 @@ def main():
         "worst_strategies_by_non_session_share": [
             {"strategy_id": s, "non_session": k, "trades": n, "pct": round(p, 2)} for s, k, n, p in worst],
         "impossible_weekend_entries": impossible,
+        "stamps_after_data_end": after_end,
         "verdict": ("equity/FX weekend entries exist: %s - those fills are impossible as stamped"
                     % list(impossible) if impossible else
                     "no equity/FX strategy depends on a weekend entry; gaps are holidays only"),
@@ -100,6 +107,7 @@ def main():
               % (cls, v["trades"], v["non_session_pct"] or 0, v["weekend_entries"],
                  v["holiday_gap_entries"], v["median_bars_to_fill"]))
     print("impossible (weekend, non-crypto):", list(impossible) or "none")
+    print("stamps after the last bar:", after_end or "none")
     return 0
 
 if __name__ == "__main__":

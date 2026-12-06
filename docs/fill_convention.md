@@ -68,14 +68,21 @@ checked all 75,382 trades against each symbol's own calendar
 | OPTIONS | 444 | 0.00% | 0 | 0 | None |
 | MEMECOIN | 64 | 0.00% | 0 | 0 | None |
 
-Two findings matter:
+Three findings matter, and the first two correct an earlier version of this section:
 
-1. **FOREX has 3 weekend entries.** The FX market is closed then, so those fills are
-   impossible as stamped - not "one bar late", not "slippage", impossible.
-2. **Equity 27.18% and futures 16.43% of entries fall on a non-session day**, i.e. a holiday. The
-   median fill is then the next bar, so the stamp hides one bar of look-ahead on a quarter of the
-   equity book. That is exactly the same defect the fill-convention test measures in prices; this is
-   its calendar twin.
+1. **No non-crypto strategy is stamped on a weekend.** An earlier claim of "3 impossible FOREX weekend
+   entries" was wrong: those 3 trades are dated 2026-12-06, two days after the last available bar
+   (2026-12-04), so the cause is a post-data stamp, not a weekend fill. The audit now classifies
+   `after_data_end` before `weekend`, because ordering the tests the other way invents an impossible
+   fill that never existed. Counts: 3 FX + 1 ETF after the last bar, 0 weekend.
+2. **22,263 of 75,382 trades (29.53%) open and close on the same date.** Under rule 4 above - one bar
+   minimum - those are not fillable at all: an entry at the next bar's open cannot exit at that same
+   bar's open. FU-01 (13,130) and FU-05 (6,487) carry almost all of them. This is the single largest
+   inventory defect found so far and it was invisible to both the price reconciliation and the
+   calendar audit, because each asked only whether a price and a date existed - not whether the trade
+   had any duration.
+3. **Equity 27.18% and futures 16.43% of entries fall on a holiday**, where the median fill is one bar
+   later. That finding stands unchanged and is the calendar twin of the price-convention defect.
 
 Rule: a stamp must be a session date. If the strategy signs on a holiday, the record must say so and
 the fill is the next bar, with the gap recorded - never a same-day fill.
