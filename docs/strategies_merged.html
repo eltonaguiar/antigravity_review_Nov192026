@@ -359,6 +359,141 @@
   </div>
 </div>
 
+<div style="background:#0d1117;color:#c9d1d9;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;padding:20px;border-radius:8px;border:1px solid #30363d;max-width:900px;margin:0 auto 18px;">
+  <div style="border:1px solid #30363d;background:#161b22;border-radius:6px;padding:16px 20px;margin-bottom:16px;border-top:3px solid #58a6ff;">
+    <div style="font-size:1.3em;font-weight:700;color:#58a6ff;margin-bottom:4px;">Financial Audit &mdash; 8-Track Verification</div>
+    <div style="color:#8b949e;font-size:0.9em;line-height:1.5;">Completed 2026-12-06 &middot; each track independently re-derived from the raw ledgers by parallel subagents &middot; all figures are <span style="color:#d29922;font-weight:600;">BACKTEST</span> evidence, not forward performance.</div>
+  </div>
+
+  <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px;">
+    <span style="background:#161b22;border:1px solid #30363d;border-radius:20px;padding:4px 12px;font-size:12px;">IMPLAUSIBLE flags: <span style="color:#3fb950;font-weight:700;">root-caused (code bug)</span></span>
+    <span style="background:#161b22;border:1px solid #30363d;border-radius:20px;padding:4px 12px;font-size:12px;">Top-10 promotable: <span style="color:#f85149;font-weight:700;">0</span></span>
+    <span style="background:#161b22;border:1px solid #30363d;border-radius:20px;padding:4px 12px;font-size:12px;">Baseline-beating candidates: <span style="color:#d29922;font-weight:700;">3 HOLD / 1 REJECT</span></span>
+    <span style="background:#161b22;border:1px solid #30363d;border-radius:20px;padding:4px 12px;font-size:12px;">Falsifier parser: <span style="color:#f85149;font-weight:700;">broken &mdash; fix specified</span></span>
+    <span style="background:#161b22;border:1px solid #30363d;border-radius:20px;padding:4px 12px;font-size:12px;">Crypto short edge: <span style="color:#f85149;font-weight:700;">none found</span></span>
+    <span style="background:#161b22;border:1px solid #30363d;border-radius:20px;padding:4px 12px;font-size:12px;">Blocked tracked: <span style="color:#58a6ff;font-weight:700;">94</span></span>
+  </div>
+
+  <div style="border:1px solid #30363d;background:#161b22;border-radius:6px;padding:16px 20px;margin-bottom:16px;">
+    <div style="font-weight:700;color:#58a6ff;margin-bottom:8px;font-size:1.05em;">1. IMPLAUSIBLE Forensics &mdash; the 6 flagged returns are a code bug</div>
+    <p style="margin:0 0 10px;font-size:13px;line-height:1.55;">Root cause: <code style="background:#0d1117;border:1px solid #30363d;border-radius:4px;padding:1px 6px;color:#58a6ff;">strategy_hub.py :: benchmark_vs_spy()</code> compounds every entry-date cohort's mean return as a <b>sequential, non-overlapping period</b>. Strategies that open overlapping positions (MTF20-50 enters ~every 2.3 days, holds 21 days &asymp; 9 concurrent) get their overlapping capital multiplied as if reinvested each entry &rarr; exponential blow-up.</p>
+    <table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+      <thead><tr style="text-align:left;color:#8b949e;border-bottom:1px solid #30363d;"><th style="padding:7px 6px;">Strategy</th><th style="padding:7px 6px;text-align:right;">Reported excess</th><th style="padding:7px 6px;text-align:right;">Overlapping pairs</th><th style="padding:7px 6px;">Verdict</th></tr></thead>
+      <tbody>
+        <tr style="border-bottom:1px solid #21262d;"><td style="padding:6px;">HERMES-CRYPTO-MTF20-50</td><td style="padding:6px;text-align:right;color:#f85149;font-weight:600;">205,923%/yr (eq &asymp; 4.1&times;10&sup3;&sup9;)</td><td style="padding:6px;text-align:right;color:#8b949e;">27,940</td><td style="padding:6px;color:#f85149;font-weight:600;">Artifact</td></tr>
+        <tr style="border-bottom:1px solid #21262d;"><td style="padding:6px;">HERMES-CRYPTO-MTF20-100</td><td style="padding:6px;text-align:right;color:#f85149;font-weight:600;">189,968%/yr (eq &asymp; 5.3&times;10&sup3;&sup7;)</td><td style="padding:6px;text-align:right;color:#8b949e;">24,934</td><td style="padding:6px;color:#f85149;font-weight:600;">Artifact</td></tr>
+        <tr style="border-bottom:1px solid #21262d;"><td style="padding:6px;">HERMES-CRYPTO-VOLTREND20</td><td style="padding:6px;text-align:right;color:#f85149;font-weight:600;">9,192%/yr (eq &asymp; 6.4&times;10&sup2;&sup3;)</td><td style="padding:6px;text-align:right;color:#8b949e;">92,421</td><td style="padding:6px;color:#f85149;font-weight:600;">Artifact</td></tr>
+        <tr style="border-bottom:1px solid #21262d;"><td style="padding:6px;">CRYPTO_BB_BREAKOUT</td><td style="padding:6px;text-align:right;color:#d29922;font-weight:600;">346.7%/yr</td><td style="padding:6px;text-align:right;color:#8b949e;">many</td><td style="padding:6px;color:#d29922;">Inflated &mdash; possible real alpha</td></tr>
+        <tr style="border-bottom:1px solid #21262d;"><td style="padding:6px;">R3-MIMO</td><td style="padding:6px;text-align:right;color:#d29922;font-weight:600;">289.5%/yr</td><td style="padding:6px;text-align:right;color:#8b949e;">many</td><td style="padding:6px;color:#d29922;">Inflated &mdash; possible real alpha</td></tr>
+        <tr><td style="padding:6px;">HERMES-N02</td><td style="padding:6px;text-align:right;color:#d29922;font-weight:600;">202.1%/yr</td><td style="padding:6px;text-align:right;color:#8b949e;">432</td><td style="padding:6px;color:#d29922;">Borderline inflated</td></tr>
+      </tbody>
+    </table>
+    <p style="margin:10px 0 0;font-size:12px;color:#8b949e;line-height:1.5;"><b style="color:#c9d1d9;">Fix:</b> replace trade-level compounding with portfolio-level (daily snapshot) annualization; until then suppress <code style="color:#58a6ff;">row_ann_pct &gt; 200</code> rows (same treatment as the existing excess&ge;200 gate).</p>
+  </div>
+
+  <div style="border:1px solid #30363d;background:#161b22;border-radius:6px;padding:16px 20px;margin-bottom:16px;">
+    <div style="font-weight:700;color:#58a6ff;margin-bottom:8px;font-size:1.05em;">2. Class Baseline Performance &mdash; 147 evaluations vs buy-and-hold</div>
+    <table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+      <thead><tr style="text-align:left;color:#8b949e;border-bottom:1px solid #30363d;"><th style="padding:7px 6px;">Class</th><th style="padding:7px 6px;text-align:right;">Wins / total</th><th style="padding:7px 6px;text-align:right;">Win rate</th><th style="padding:7px 6px;text-align:right;">Avg excess</th><th style="padding:7px 6px;">Read</th></tr></thead>
+      <tbody>
+        <tr style="border-bottom:1px solid #21262d;"><td style="padding:6px;color:#3fb950;font-weight:600;">BOND</td><td style="padding:6px;text-align:right;">11 / 26</td><td style="padding:6px;text-align:right;color:#3fb950;font-weight:600;">42.3%</td><td style="padding:6px;text-align:right;">&minus;0.3%</td><td style="padding:6px;color:#3fb950;">Most reliable class</td></tr>
+        <tr style="border-bottom:1px solid #21262d;"><td style="padding:6px;">FUTURES</td><td style="padding:6px;text-align:right;">7 / 16</td><td style="padding:6px;text-align:right;">43.8%</td><td style="padding:6px;text-align:right;">&minus;10.0%</td><td style="padding:6px;color:#8b949e;">Best rate, small n</td></tr>
+        <tr style="border-bottom:1px solid #21262d;"><td style="padding:6px;">CRYPTO</td><td style="padding:6px;text-align:right;">10 / 31</td><td style="padding:6px;text-align:right;">32.3%</td><td style="padding:6px;text-align:right;color:#f85149;">+13,062%*</td><td style="padding:6px;color:#f85149;">Skewed by 6 IMPLAUSIBLE entries (track 1)</td></tr>
+        <tr style="border-bottom:1px solid #21262d;"><td style="padding:6px;">COMMODITY</td><td style="padding:6px;text-align:right;">5 / 16</td><td style="padding:6px;text-align:right;">31.2%</td><td style="padding:6px;text-align:right;">&minus;12.6%</td><td style="padding:6px;color:#8b949e;">Genuine underperformance</td></tr>
+        <tr style="border-bottom:1px solid #21262d;"><td style="padding:6px;">EQUITY</td><td style="padding:6px;text-align:right;">8 / 33</td><td style="padding:6px;text-align:right;">24.2%</td><td style="padding:6px;text-align:right;">+2.7%</td><td style="padding:6px;color:#8b949e;">Best n, modest edge</td></tr>
+        <tr style="border-bottom:1px solid #21262d;"><td style="padding:6px;color:#f85149;font-weight:600;">MEMECOIN</td><td style="padding:6px;text-align:right;">1 / 5</td><td style="padding:6px;text-align:right;color:#f85149;font-weight:600;">20.0%</td><td style="padding:6px;text-align:right;color:#f85149;font-weight:600;">&minus;38.1%</td><td style="padding:6px;color:#f85149;">Weakest class</td></tr>
+        <tr><td style="padding:6px;">ETF</td><td style="padding:6px;text-align:right;">3 / 20</td><td style="padding:6px;text-align:right;">15.0%</td><td style="padding:6px;text-align:right;">&minus;6.8%</td><td style="padding:6px;color:#8b949e;">Lowest rate, no artifacts</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div style="border:1px solid #30363d;background:#161b22;border-radius:6px;padding:16px 20px;margin-bottom:16px;">
+    <div style="font-weight:700;color:#58a6ff;margin-bottom:8px;font-size:1.05em;">3. Top-10 Outlier Audit &mdash; 8 of 10 flagged</div>
+    <ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.6;color:#c9d1d9;">
+      <li><b style="color:#f85149;">3 IMPLAUSIBLE crypto</b> (MTF20-50 / MTF20-100 / VOLTREND20) &mdash; track-1 compounding artifacts.</li>
+      <li><b style="color:#d29922;">3 SHORT_WINDOW single-name equities</b> &mdash; RSI-LLY14-30 (t 7.66, 61.2%/yr), BRKOUT-TSLA20 (t 7.04, 181.0%/yr), BRKOUT-NVDA10 (t 6.59, 117.6%/yr); independently re-checked in track 6.</li>
+      <li><b style="color:#f85149;">2 no per-trade ledger</b> &mdash; HRV-ETF-1 (declared PF 3.58 but max DD <b>&minus;88.15%</b>) and HRV-EQU-1 ride on declared stats only.</li>
+      <li><b style="color:#f85149;">1 already ELIMINATED</b> &mdash; R13_meme_rev: sub-tick quantized prices, 55&ndash;77% duplicate re-entries, survivor universe.</li>
+      <li><b style="color:#3fb950;">1 clean &mdash; RSI-PM14-25</b> (PM RSI14&lt;25): t 6.31, +10.2% excess, no flags &rarr; <b>HOLD / require forward evidence</b>.</li>
+    </ul>
+    <p style="margin:10px 0 0;font-size:12.5px;color:#8b949e;line-height:1.5;"><b style="color:#c9d1d9;">Forward check:</b> no top-10 strategy has a verified forward t&ge;2. Where OOS exists, headline stats collapse &mdash; MTF20-50: t 14.49 &rarr; 5.39 (&minus;72.4%). Verdicts: 9 &times; DO NOT PROMOTE, 1 &times; HOLD/require forward.</p>
+  </div>
+
+  <div style="border:1px solid #30363d;background:#161b22;border-radius:6px;padding:16px 20px;margin-bottom:16px;">
+    <div style="font-weight:700;color:#58a6ff;margin-bottom:8px;font-size:1.05em;">4. Falsifier-Apply &mdash; all 4 targets blocked (falsifier unparsed)</div>
+    <table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+      <thead><tr style="text-align:left;color:#8b949e;border-bottom:1px solid #30363d;"><th style="padding:7px 6px;">Target</th><th style="padding:7px 6px;text-align:right;">n</th><th style="padding:7px 6px;text-align:right;">t (IID)</th><th style="padding:7px 6px;text-align:right;">PF</th><th style="padding:7px 6px;text-align:right;">vs SPY (ann.)</th><th style="padding:7px 6px;">Dominant concern</th></tr></thead>
+      <tbody>
+        <tr style="border-bottom:1px solid #21262d;"><td style="padding:6px;">EQ-06 (breadth thrust)</td><td style="padding:6px;text-align:right;">248</td><td style="padding:6px;text-align:right;">0.89</td><td style="padding:6px;text-align:right;">1.16</td><td style="padding:6px;text-align:right;color:#f85149;">1.1% vs 8.8%</td><td style="padding:6px;color:#8b949e;">Weak edge + unparsed falsifier</td></tr>
+        <tr style="border-bottom:1px solid #21262d;"><td style="padding:6px;">BOND_CREDIT_MOMENTUM</td><td style="padding:6px;text-align:right;">254</td><td style="padding:6px;text-align:right;">0.89</td><td style="padding:6px;text-align:right;color:#f85149;">missing</td><td style="padding:6px;text-align:right;color:#f85149;">2.0% vs 11.5%</td><td style="padding:6px;color:#8b949e;">Missing PF + timestamps</td></tr>
+        <tr style="border-bottom:1px solid #21262d;"><td style="padding:6px;">R2_best_six_months</td><td style="padding:6px;text-align:right;">102</td><td style="padding:6px;text-align:right;color:#3fb950;">4.92</td><td style="padding:6px;text-align:right;color:#3fb950;">3.58</td><td style="padding:6px;text-align:right;color:#f85149;">5.1% vs 12.0%</td><td style="padding:6px;color:#8b949e;">Data 216 days stale; forward book &lt;1 month</td></tr>
+        <tr><td style="padding:6px;">R18_crypto_monthly_rp_mom</td><td style="padding:6px;text-align:right;">213</td><td style="padding:6px;text-align:right;">2.14</td><td style="padding:6px;text-align:right;">2.09</td><td style="padding:6px;text-align:right;color:#3fb950;">19.2% vs 11.2%</td><td style="padding:6px;color:#f85149;">56% of gross P&amp;L = one Feb-2021 cohort (BNB +565%); ex-2021 t = 1.08</td></tr>
+      </tbody>
+    </table>
+    <p style="margin:10px 0 0;font-size:12.5px;color:#8b949e;line-height:1.5;"><b style="color:#c9d1d9;">Verdict:</b> all 4 are <b>HOLD / DO NOT PROMOTE</b>. All sit at <code style="color:#58a6ff;">falsifier_state: unparsed</code> &mdash; the pipeline cannot advance any of them past CANDIDATE until the parser works (see track 5).</p>
+  </div>
+
+  <div style="border:1px solid #30363d;background:#161b22;border-radius:6px;padding:16px 20px;margin-bottom:16px;">
+    <div style="font-weight:700;color:#58a6ff;margin-bottom:8px;font-size:1.05em;">5. Falsifier-Review (CH-* challenger rows) &mdash; parser is structurally broken</div>
+    <ul style="margin:0 0 10px;padding-left:18px;font-size:13px;line-height:1.6;color:#c9d1d9;">
+      <li><b>CH-E2 and CH-E3 do not exist</b> in any JSON, Python or Markdown file in the project &mdash; stale references, N/A.</li>
+      <li><b style="color:#d29922;">CH-B1</b> (<code style="color:#58a6ff;">tsmom_12_1_etf</code>): t 3.284, PF 1.337 but excess <b>&minus;2.01 pp</b> &rarr; the excess clause would trigger once the parser works &rarr; likely ELIMINATED; <b>HELD</b> until then.</li>
+      <li><b style="color:#f85149;">CH-B3</b> (<code style="color:#58a6ff;">tsmom_12_1_fx</code>): t &minus;0.601, PF 0.907, excess &minus;1.23 pp &rarr; would trigger <i>all</i> clauses; already ELIMINATED &mdash; but by the board ladder, not by its own falsifier.</li>
+    </ul>
+    <p style="margin:0 0 8px;font-size:12.5px;color:#8b949e;line-height:1.55;"><b style="color:#c9d1d9;">Three defects:</b> (1) excess clause unreachable &mdash; CH-* rows carry no top-level <code style="color:#58a6ff;">benchmark</code> key and <code style="color:#58a6ff;">CLASS_BASELINE</code> lacks FOREX/BOND; (2) t-clause regex demands <code style="color:#58a6ff;">"at n&gt;=N"</code> but the falsifier text says <code style="color:#58a6ff;">"with n&gt;=100"</code>; (3) <code style="color:#58a6ff;">beats_class_baseline</code> is prose, not machine-parseable.</p>
+    <p style="margin:0;font-size:12.5px;color:#8b949e;line-height:1.55;"><b style="color:#3fb950;">Fix (recommended):</b> rewrite all CH-* falsifiers to <code style="color:#3fb950;">mean net &lt;= 0 at n&gt;=100, or t &lt; 2 at n&gt;=100, or pf &lt; 1.0 at n&gt;=100</code> (or fix the parser: accept "with n&gt;=N", fall back to evidence.* CAGRs, add FOREX/BOND baselines). Then re-run falsifier-apply.</p>
+  </div>
+
+  <div style="border:1px solid #30363d;background:#161b22;border-radius:6px;padding:16px 20px;margin-bottom:16px;">
+    <div style="font-weight:700;color:#58a6ff;margin-bottom:8px;font-size:1.05em;">6. Candidate validation &mdash; 4 baseline-beating rows independently re-run</div>
+    <p style="margin:0 0 10px;font-size:12.5px;color:#8b949e;line-height:1.5;">Shared defect: the headline "annualised excess" compounds <b>every trade at 100% capital sequentially</b> while several positions overlap &mdash; an unachievable portfolio return. All ledgers re-ran cleanly (TSLA20 trade log reproduced: t=7.04).</p>
+    <table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+      <thead><tr style="text-align:left;color:#8b949e;border-bottom:1px solid #30363d;"><th style="padding:7px 6px;">Candidate</th><th style="padding:7px 6px;text-align:right;">Claimed</th><th style="padding:7px 6px;text-align:right;">Realistic (capital-constrained)</th><th style="padding:7px 6px;">Key checks</th><th style="padding:7px 6px;">Verdict</th></tr></thead>
+      <tbody>
+        <tr style="border-bottom:1px solid #21262d;"><td style="padding:6px;">BRKOUT-TSLA20</td><td style="padding:6px;text-align:right;color:#f85149;">+166.8%/yr</td><td style="padding:6px;text-align:right;">14&ndash;77%/yr (B&amp;H TSLA 41.8%)</td><td style="padding:6px;color:#8b949e;">sweep rank 1/88; non-overlap t 2.96; top 5% of trades = 109% of P&amp;L</td><td style="padding:6px;color:#d29922;font-weight:600;">HOLD</td></tr>
+        <tr style="border-bottom:1px solid #21262d;"><td style="padding:6px;">BRKOUT-NVDA10</td><td style="padding:6px;text-align:right;color:#f85149;">+103.4%/yr</td><td style="padding:6px;text-align:right;">10&ndash;68%/yr (B&amp;H NVDA 47.8%)</td><td style="padding:6px;color:#8b949e;">sweep rank 8/88; non-overlap t 2.98; top 5% = 63% of P&amp;L</td><td style="padding:6px;color:#d29922;font-weight:600;">HOLD</td></tr>
+        <tr style="border-bottom:1px solid #21262d;"><td style="padding:6px;">KYT-02</td><td style="padding:6px;text-align:right;color:#f85149;">+59.9%/yr vs BTC</td><td style="padding:6px;text-align:right;">53.6% CAGR vs B&amp;H 70.9% (Calmar 1.71 vs 0.83, p=0.016)</td><td style="padding:6px;color:#8b949e;">trivial SMA200 filter earns 67.9%; fails Bonferroni (4 tests); holdout t 1.81 OOS_WEAK; SOL = 39% of P&amp;L</td><td style="padding:6px;color:#d29922;font-weight:600;">HOLD</td></tr>
+        <tr><td style="padding:6px;">EQ-03 (post-earnings drift)</td><td style="padding:6px;text-align:right;color:#f85149;">+58.3%/yr vs SPY</td><td style="padding:6px;text-align:right;color:#f85149;">non-overlap t 0.57</td><td style="padding:6px;color:#8b949e;">code path is a ledger-replay stub (no engine); earnings data not point-in-time; 47-symbol survivor universe; own-universe B&amp;H 15.6%/yr</td><td style="padding:6px;color:#f85149;font-weight:600;">REJECT</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div style="border:1px solid #30363d;background:#161b22;border-radius:6px;padding:16px 20px;margin-bottom:16px;">
+    <div style="font-weight:700;color:#58a6ff;margin-bottom:8px;font-size:1.05em;">7. Crypto SHORT-leg edge &mdash; none found</div>
+    <table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:10px;">
+      <thead><tr style="text-align:left;color:#8b949e;border-bottom:1px solid #30363d;"><th style="padding:7px 6px;">Side</th><th style="padding:7px 6px;text-align:right;">Strategies</th><th style="padding:7px 6px;text-align:right;">Mean t</th><th style="padding:7px 6px;text-align:right;">Max t</th><th style="padding:7px 6px;">Read</th></tr></thead>
+      <tbody>
+        <tr style="border-bottom:1px solid #21262d;"><td style="padding:6px;color:#3fb950;">LONG</td><td style="padding:6px;text-align:right;">34</td><td style="padding:6px;text-align:right;color:#3fb950;font-weight:600;">3.88</td><td style="padding:6px;text-align:right;">14.49</td><td style="padding:6px;color:#8b949e;">Robust momentum/breakout edges (&gt;90% positive t)</td></tr>
+        <tr style="border-bottom:1px solid #21262d;"><td style="padding:6px;color:#f85149;">SHORT</td><td style="padding:6px;text-align:right;">3</td><td style="padding:6px;text-align:right;color:#f85149;font-weight:600;">&minus;1.15</td><td style="padding:6px;text-align:right;">&minus;1.15</td><td style="padding:6px;color:#8b949e;">Single valid t (CR-01 funding_extreme_fade); two others t = null</td></tr>
+        <tr><td style="padding:6px;color:#d29922;">BOTH (L/S)</td><td style="padding:6px;text-align:right;">11</td><td style="padding:6px;text-align:right;">&minus;1.39</td><td style="padding:6px;text-align:right;">1.70</td><td style="padding:6px;color:#8b949e;">Max below tradability threshold</td></tr>
+      </tbody>
+    </table>
+    <p style="margin:0;font-size:12.5px;color:#8b949e;line-height:1.55;"><b style="color:#c9d1d9;">Zero</b> crypto SHORT strategies with t&ge;2. The externally claimed <b>H-119</b> <code style="color:#58a6ff;">crypto_rsi5070_us</code> short leg (t = 3.36) does not appear in <code style="color:#58a6ff;">strategies_hub.json</code> at all &mdash; a one-off outside the reporting pipeline. Short-side weakness is structural: this class is long-biased momentum. <b>Do not size a crypto short book</b>; if H-119 is real, ingest it into the hub first.</p>
+  </div>
+
+  <div style="border:1px solid #30363d;background:#161b22;border-radius:6px;padding:16px 20px;margin-bottom:16px;">
+    <div style="font-weight:700;color:#58a6ff;margin-bottom:8px;font-size:1.05em;">8. Blocked / NO_DATA &mdash; 94 strategies tracked</div>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+      <div style="flex:1;min-width:150px;background:#0d1117;border:1px solid #30363d;border-radius:6px;padding:10px 12px;">
+        <div style="color:#8b949e;font-size:11px;text-transform:uppercase;letter-spacing:.5px;">BLOCKED_ON_DATA (repairable)</div>
+        <div style="color:#3fb950;font-size:1.4em;font-weight:700;">34</div>
+        <div style="color:#8b949e;font-size:11.5px;">options 8 &middot; penny 7 &middot; memecoin 5 &middot; commodity 4 &middot; equity 3 &middot; futures 3 &middot; crypto 2 &middot; forex 2</div>
+      </div>
+      <div style="flex:1;min-width:150px;background:#0d1117;border:1px solid #30363d;border-radius:6px;padding:10px 12px;">
+        <div style="color:#8b949e;font-size:11px;text-transform:uppercase;letter-spacing:.5px;">Structural (design-level)</div>
+        <div style="color:#d29922;font-size:1.4em;font-weight:700;">60</div>
+        <div style="color:#8b949e;font-size:11.5px;">OBSERVE 21 &middot; GATE 4 &middot; ELIMINATED 35 &mdash; sunset/archive candidates</div>
+      </div>
+    </div>
+    <p style="margin:0;font-size:12.5px;color:#8b949e;line-height:1.55;">Every one of the 34 repairable blocks is a data-feed gap (option chains, on-chain metrics, intraday bars, event calendars). Cheapest unblock: one options vendor (ThetaData $40/mo or ORATS $199/mo) opens all 8 OP-* rows.</p>
+  </div>
+
+  <div style="border:1px solid #58a6ff;background:#161b22;border-radius:6px;padding:14px 20px;">
+    <span style="color:#58a6ff;font-weight:700;">Bottom line:</span> <span style="color:#c9d1d9;font-size:13px;line-height:1.55;">0 of the 10 top-ranked strategies and 0 of the 4 baseline-beating candidates pass promotion today. Cleanest hold: <b>RSI-PM14-25</b> (needs a forward test). Two code fixes unblock the pipeline: (1) portfolio-level annualization in <code style="color:#58a6ff;">benchmark_vs_spy()</code>, (2) machine-parseable CH-* falsifier text + FOREX/BOND baselines.</span>
+  </div>
+</div>
+
+
     </div>
   </div>
 </div>
