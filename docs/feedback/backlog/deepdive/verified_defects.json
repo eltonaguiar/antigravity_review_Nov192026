@@ -2,10 +2,10 @@
  "generated_utc": "2026-12-06T19:19:57.998059+00:00",
  "method": "Every entry was verified in the parent this session \u2014 live page fetch, live JSON parse, source read, or ledger recompute. Nothing is inherited from a reviewer's claim without re-checking.",
  "counts": {
-  "P0": 3,
+  "P0": 4,
   "P1": 6,
   "P2": 1,
-  "total": 10
+  "total": 11
  },
  "defects": [
   {
@@ -117,6 +117,18 @@
    "verified_by": "live page fetch",
    "impact": "The ranking page contradicts itself and a reviewer reads it as a data-hygiene failure.",
    "fix": "Canonical uppercase enum, re-run the ranking, remove duplicate classes (matches EXEC-11)."
+  },
+  {
+   "id": "DEF-11",
+   "severity": "P0",
+   "class_": "forward path (third independent blocker)",
+   "title": "Forward registry key convention is inconsistent across the repo's own tools",
+   "claim": "readiness.html gate 1 reports 'the fte forward runner cannot load its registry (it reads tests while the file stores forward_tests), so those pre-registered tests can never record a trade until that one-file fix lands'. The key convention is genuinely inconsistent inside this repo.",
+   "evidence": "Source-verified in this repo: tools/preregistry.py reads fwd.get('tests'); tools/prereg_forward_audit.py reads reg.get('forward_tests'). Artifact-verified: docs/forward_progress.json stores 7 entries under 'tests'; docs/readiness.json stores 7 entries under 'forward_tests'. The fte registry itself (C:/Users/zerou/fte_repo/docs/strategy_hub/preregistrations.json, referenced by prereg_forward_audit.py) is NOT on this host, so the specific file that the runner fails to load could not be opened here.",
+   "verified_by": "source read + artifact parse in parent; originating report is readiness.html gate 1 (another agent's computation)",
+   "impact": "A one-file key mismatch can leave the entire forward registry unreadable, which means zero pre-registered tests can record a trade. This is the THIRD independent forward-path blocker alongside DEF-01 (gate ordered before filter) and DEF-03 (purge never implemented). Three separate one-file defects all independently prevent forward evidence from existing.",
+   "fix": "Pick one key ('forward_tests'), migrate every reader and writer, and add a CI check that the registry loads with a non-zero test count. Note readiness.html's own caveat that the 7 tests on that page come from a different registry, so their zero is NOT explained by this bug."
   }
- ]
+ ],
+ "round": "round 2 additions verified 2026-12-06 after COMS review"
 }
