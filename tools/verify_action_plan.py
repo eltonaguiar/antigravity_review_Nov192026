@@ -133,12 +133,38 @@ def check_T6():
     return bool(ns), "n_values=%s" % (ns if ns else "none")
 
 def check_T7():
+    """Recompute n_nonoverlap from the ledger for sampled rows; presence alone is not evidence."""
+    import collections
     d = jload("docs/strategies.json") or {}
     rows = d.get("rows") or []
-    if not rows:
-        return False, "no rows"
-    has = "n_nonoverlap" in rows[0]
-    return has, "first_row_has_n_nonoverlap=%s" % has
+    canon = jload("docs/all_trades_canonical.json") or {}
+    trades = canon.get("trades") or []
+    if not rows or not trades:
+        return False, "strategies.json or canonical ledger missing"
+    by = collections.defaultdict(list)
+    for x in trades:
+        by[x["strategy_id"]].append((x["entry_ts"], x["exit_ts"]))
+    def greedy(iv):
+        iv.sort()
+        last, keep = None, 0
+        for a, b in iv:
+            if last is None or a >= last:
+                keep += 1
+                last = b
+        return keep
+    with_trades = [r for r in rows if r["id"] in by and len(by[r["id"]]) >= 30]
+    missing = [r["id"] for r in with_trades if "n_nonoverlap" not in r]
+    if missing:
+        return False, "%d rows with 30+ trades lack n_nonoverlap (e.g. %s)" % (len(missing), missing[:3])
+    sample = with_trades[:3] + with_trades[len(with_trades) // 2:len(with_trades) // 2 + 2]
+    bad = []
+    for r in sample:
+        want = greedy(list(by[r["id"]]))
+        if r["n_nonoverlap"] != want:
+            bad.append((r["id"], r["n_nonoverlap"], want))
+    if bad:
+        return False, "mismatch vs recompute: %s" % bad[:3]
+    return True, "%d rows carry n_nonoverlap; %d sampled recompute exactly" % (len(with_trades), len(sample))
 
 def check_T8():
     return os.path.exists(os.path.join(DOCS, "regime_table.json")), "docs/regime_table.json present=%s" % os.path.exists(os.path.join(DOCS, "regime_table.json"))
