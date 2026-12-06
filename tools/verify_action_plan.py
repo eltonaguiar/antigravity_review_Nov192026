@@ -260,12 +260,20 @@ def check_T9():
                          reg.get("n_trials_in_denominator"), denom_ok))
 
 def check_T10():
-    hits = []
-    for p in glob.glob(os.path.join(ROOT, ".github", "workflows", "*.yml")):
-        t = open(p, encoding="utf-8", errors="ignore").read()
-        if "ledger_reconcile" in t and "--strict" in t:
-            hits.append(os.path.basename(p))
-    return bool(hits), "workflows=%s" % (hits or "none")
+    """Fail closed at render time AND in CI, proven by running the gate's own tests."""
+    import subprocess
+    wf = os.path.join(ROOT, ".github", "workflows", "gates.yml")
+    gate = os.path.join(ROOT, "tools", "gate_render.py")
+    tests = os.path.join(ROOT, "tests", "test_gate_render.py")
+    missing = [p for p in (wf, gate, tests) if not os.path.exists(p)]
+    if missing:
+        return False, "missing: %s" % [os.path.basename(p) for p in missing]
+    yml = open(wf, encoding="utf-8").read()
+    wired = ("verify_action_plan.py" in yml and "gate_render.py" in yml
+             and "permissions:" in yml)
+    r = subprocess.run([sys.executable, tests], capture_output=True, text=True, timeout=300)
+    ok = wired and r.returncode == 0
+    return bool(ok), "workflow_wired=%s tests=%s" % (wired, "pass" if r.returncode == 0 else r.stdout[-80:])
 
 def check_T11():
     a = os.path.exists(os.path.join(DOCS, "readiness.json"))
