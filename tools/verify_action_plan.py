@@ -45,27 +45,73 @@ def check_T1():
     return (fresh and closed > 0), f"fresh={fresh} closed_tests={closed}"
 
 def check_T2():
+    """Behaviour contract: expand() must not slice its result, and must return the full grid.
+
+    A grep for one literal is defeated by `out[:20]` or `out[:LIMIT]`, so this parses the
+    module and rejects ANY subscript slice on a return inside expand(); when the numpy/scipy
+    interpreter is available it also executes a 30-combination grid.
+    """
     p = os.path.join(EDGE, "round_runner.py")
     if not os.path.exists(p):
         return None, "round_runner.py not found at %s" % p
-    t = open(p, encoding="utf-8", errors="ignore").read()
-    bad = "out[:MAX_VARIANTS]" in t
-    return (not bad), "truncation_present=%s" % bad
+    import ast
+    tree = ast.parse(open(p, encoding="utf-8", errors="ignore").read())
+    slices = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.name == "expand":
+            for sub in ast.walk(node):
+                if isinstance(sub, ast.Return) and isinstance(sub.value, ast.Subscript):
+                    slices.append(getattr(sub, "lineno", "?"))
+    if slices:
+        return False, "expand() slices its return at line(s) %s" % slices
+    venv = r"C:\Users\zerou\AppData\Local\hermes\installs\a8262fcfeeebccaf\environments\df2260b03aeb46dda7590c3f0e3d8a87\venv\Scripts\python.exe"
+    if not os.path.exists(venv):
+        return True, "AST clean (runtime grid check skipped: interpreter absent)"
+    env = {k: v for k, v in os.environ.items() if k.upper() not in ("PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP")}
+    env["PYTHONNOUSERSITE"] = "1"
+    code = ("import sys; sys.path.insert(0,'C:/Users/zerou/diag/edge'); import round_runner as rr;"
+            "g={'a':[1,2,3,4,5,6],'b':[10,20,30,40,50]};v=rr.expand(g);"
+            "assert len(v)==30, len(v);print('ok',len(v))")
+    import subprocess
+    r = subprocess.run([venv, "-c", code], capture_output=True, text=True, timeout=300, env=env,
+                       cwd=EDGE)
+    ok = r.returncode == 0 and "ok 30" in r.stdout
+    return ok, "AST clean; runtime=%s" % (r.stdout.strip() or r.stderr.strip()[:80])
 
 def check_T3():
-    d = jload("docs/ledger_reconciliation.json")
-    if not d:
-        return False, "docs/ledger_reconciliation.json missing"
-    r = d.get("rows", {})
-    ok = r.get("undated") == 0 and r.get("duplicates") == 0
-    return ok, "undated=%s duplicates=%s" % (r.get("undated"), r.get("duplicates"))
+    """Recompute from the raw ledger; never trust the report's own counts."""
+    import collections
+    raw = jload("docs/all_trades.json")
+    if raw is None:
+        return False, "docs/all_trades.json missing"
+    rep = jload("docs/ledger_reconciliation.json") or {}
+    dated = [x for x in raw if x.get("entry_ts") and x.get("exit_ts")]
+    undated = len(raw) - len(dated)
+    keys = collections.Counter((x["strategy_id"], x["symbol"], x.get("side"),
+                                x["entry_ts"], x["exit_ts"], x["net_pct"]) for x in dated)
+    dups = sum(c - 1 for c in keys.values() if c > 1)
+    qdir = os.path.join(DOCS, "quarantine")
+    q_und = jload(os.path.join(qdir, "undated_trades.json")) or {}
+    q_dup = jload(os.path.join(qdir, "duplicate_trades.json")) or {}
+    kept = (q_und.get("count"), q_dup.get("count"))
+    rows = rep.get("rows", {})
+    reported = (rows.get("undated"), rows.get("duplicates"))
+    ok = (undated == kept[0] and dups == kept[1]
+          and reported == (0, 0) if rep else False)
+    return bool(ok), ("recomputed undated=%d dups=%d | quarantine=%s | report=%s"
+                      % (undated, dups, kept, reported))
 
 def check_T4():
     d = jload("docs/ledger_reconciliation.json")
     if not d:
         return False, "missing reconciliation"
-    w = (d.get("price_reconciliation") or {}).get("within_pct")
-    return (w or 0) >= 80, "within_25bps_pct=%s" % w
+    p = d.get("price_reconciliation") or {}
+    w, matched = p.get("within_pct") or 0, p.get("matched") or 0
+    med = (p.get("implied_cost_bps") or {}).get("median")
+    conv = d.get("fill_convention") or ""
+    ok = w >= 80 and matched >= 400 and (med is not None and med <= 26) and bool(conv)
+    return bool(ok), ("within=%s matched=%s median_cost=%s fill_convention=%s"
+                      % (w, matched, med, "documented" if conv else "missing"))
 
 def check_T5():
     p = os.path.join(DOCS, "trial_registry.jsonl")
