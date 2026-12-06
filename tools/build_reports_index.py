@@ -63,9 +63,9 @@ LISTISH = re.compile(r"^(\s*[-*+]\s|\s*\d+\.\s|>|\||#)")
 
 
 def lead_sentence(text: str) -> str:
-    """First real prose paragraph, trimmed to one sentence-ish fragment."""
+    """Pick a complete early sentence that carries figures, else the first complete one."""
     in_fence = False
-    para = []
+    chunks = []
     for raw in text.splitlines():
         line = raw.rstrip()
         if FENCE.match(line):
@@ -74,29 +74,36 @@ def lead_sentence(text: str) -> str:
         if in_fence:
             continue
         stripped = line.strip()
-        if not stripped:
-            if para:
-                break
+        if not stripped or LISTISH.match(line) or stripped.startswith("---"):
             continue
-        if LISTISH.match(line) or stripped.startswith("---"):
-            if para:
-                break
-            continue
-        # Skip metadata lines (bold key: value) and separators before the real prose.
         if re.match(r"^\*\*[^*]{1,40}:\*\*", stripped) or stripped.startswith("|"):
-            if para:
-                break
             continue
-        para.append(stripped)
-    blob = " ".join(para)
-    blob = re.sub(r"`([^`]*)`", r"\1", blob)
-    blob = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", blob)
-    blob = re.sub(r"^\*\*[^*]{1,40}:\*\*\s*[^A-Za-z]*", "", blob)
-    blob = re.sub(r"\s+", " ", blob).strip()
-    if len(blob) > 240:
-        cut = blob.rfind(". ", 0, 240)
-        blob = blob[: cut + 1] if cut > 80 else blob[:239].rstrip() + "…"
-    return blob
+        clean = re.sub(r"`([^`]*)`", r"\1", stripped)
+        clean = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", clean)
+        clean = re.sub(r"\*\*|__|\*", "", clean)
+        chunks.append(re.sub(r"\s+", " ", clean).strip())
+        if len(chunks) >= 60:
+            break
+
+    blob = " ".join(chunks)
+    sentences = re.split(r"(?<=[.!?])\s+", blob)
+    complete = [
+        s for s in sentences
+        if 40 <= len(s) <= 260
+        and s[:1].isupper()
+        and s.rstrip().endswith((".", "!", "?"))
+        and not re.search(r"\b[0-9a-f]{7,}\b|origin/main|git (show|ls-tree)", s)
+    ]
+    if not complete:
+        return (sentences[0][:240] if sentences else "")
+    def score(i_s):
+        i, sent = i_s
+        digits = len(re.findall(r"\d", sent))
+        pct = 3 if re.search(r"\d+(\.\d+)?\s?%", sent) else 0
+        money = 2 if re.search(r"[$€£]\s?\d", sent) else 0
+        return digits * 0.5 + pct + money - i * 0.15
+    best = max(enumerate(complete[:18]), key=score)[1]
+    return best.strip()
 
 
 def title_of(text: str, fallback: str) -> str:
