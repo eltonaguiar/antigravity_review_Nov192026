@@ -251,7 +251,9 @@ cands = [
     # (id, criterion, status, evidence, next_action)
     ("1", "Forward ledger can record trades, pace published",
      "PASS" if live else "FAIL",
-     f"{len(live)} live/paper rows recorded; {len(by_row)} strategies emitted; "
+     f"{len(live)} live/paper rows recorded; {len(by_row)} strategies emitted. "
+     "Root cause found for a sibling pipeline: the fte forward runner cannot load its registry (it reads 'tests' while the file stores 'forward_tests'), "
+     "so those pre-registered tests can never record a trade until that one-file fix lands. The 7 tests on this page come from a different registry and their zero is not explained by that bug. "
      + ((f"fastest pace {pace_rows[0][3]}/day → n=100 in ~{int(pace_rows[0][4])} days"
           if pace_rows and pace_rows[0][3] and pace_rows[0][4]
           else "no strategy has emitted on two separate days, so no rate exists yet")),
