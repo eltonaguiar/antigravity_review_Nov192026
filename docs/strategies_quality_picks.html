@@ -109,7 +109,28 @@ that beats the index — it is −0.1%/yr vs SPY. Clean but pointless as it stan
 N=46). The engine for its sibling MTF20-50 does not exist in the repo at all.</p></div>
 </div>
 
-<h2>4 · CPCV / PBO — the overfitting test</h2>
+<h2>4 · Trial accounting — the gate that empties the list</h2>
+<div class="callout bad"><b>At an honest global trial count, all 8 DSR passers fail.</b> The audit's 8 passers use
+<i>per-class</i> N (CRYPTO 30, EQUITY 29 …). But the hub is the union of one search: 52 submission files upstream
+contain 177 distinct ids in a 15-file sample, and the review repo's history holds exactly the 296 current ids with
+no churn — so the registered trial count is at least 296. Using N=296 with the global Sharpe variance
+(V=0.0319, E[max]=4.80):</div>
+<table><tr><th>Strategy</th><th class="num">DSR at class N</th><th class="num">DSR at N=296 (global)</th><th class="num">DSR at N=1000</th></tr>
+<tr><td class='id'>R13_meme_rev</td><td class='num'>1.000</td><td class='num'>0.396</td><td class='num'>0.020</td></tr>
+<tr><td class='id'>PC-09</td><td class='num'>1.000</td><td class='num'>0.000</td><td class='num'>0.000</td></tr>
+<tr><td class='id'>ET-06</td><td class='num'>1.000</td><td class='num'>0.000</td><td class='num'>0.000</td></tr>
+<tr><td class='id'>PC-11</td><td class='num'>1.000</td><td class='num'>0.000</td><td class='num'>0.000</td></tr>
+<tr><td class='id'>FU_MULTI_TREND</td><td class='num'>1.000</td><td class='num'>0.066</td><td class='num'>0.000</td></tr>
+<tr><td class='id'>HERMES-N05</td><td class='num'>0.982</td><td class='num'>0.000</td><td class='num'>0.000</td></tr>
+<tr><td class='id'>ETF-SWEEP-1</td><td class='num'>0.981</td><td class='num'>0.000</td><td class='num'>0.000</td></tr>
+<tr><td class='id'>ETF-SWEEP-2</td><td class='num'>0.961</td><td class='num'>0.000</td><td class='num'>0.000</td></tr>
+</table>
+<p class="note">Best survivor at global N is R13_meme_rev at 0.40 — and it is already
+ELIMINATED for sub-tick prices and duplicate rows. 296 is a <b>lower bound</b>: parameter sweeps that were never
+logged as rows (ETF-SWEEP's grid, buffy's ta_sweep) add trials that no artifact enumerates. That unlogged-sweep
+gap is exactly why the plan calls for an append-only trial registry with DSR N = total trials.</p>
+
+<h2>5 · CPCV / PBO — the overfitting test</h2>
 <div class="callout warn"><b>PBO = 11.1%</b> (gate &lt; 5%). Method: split each row's trade series into
 N=10 chronological blocks, enumerate all C(10,5)=252 train/test combinations, rank strategies by in-sample mean
 each combination, and count how often the in-sample winner lands in the bottom half out-of-sample.
@@ -121,7 +142,7 @@ MTF20-50 the generator does not exist in the repo. Also note: an earlier cut of 
 IS→OOS degradation, which is an artifact (each block appears in half the paths, so the medians coincide by
 construction); that metric was removed.</p>
 
-<h2>5 · What would put a pick in the winners list</h2>
+<h2>6 · What would put a pick in the winners list</h2>
 <table><tr><th>Step</th><th>Requirement</th><th>Current state</th></tr>
 <tr><td>1</td><td>Fix the P0 defects: forward-tracker gate, annualisation, duplicate/price integrity</td><td>annualisation fixed upstream; forward gate still blocks every emit; dupes 2,344</td></tr>
 <tr><td>2</td><td>Pre-register the rule, cost model, benchmark and falsifier before the first forward bar</td><td>11 rows declared, 7 schedulers, 0 forward trades</td></tr>
@@ -131,7 +152,7 @@ construction); that metric was removed.</p>
 <tr><td>6</td><td>Beat the class baseline after costs, with a CI that excludes zero, at size</td><td>39 rows show positive excess; capacity unmeasured</td></tr>
 </table>
 
-<h2>6 · Method &amp; artifacts</h2>
+<h2>7 · Method &amp; artifacts</h2>
 <p class="note">All figures recomputed from <code>docs/strategies_hub.json</code> (296 rows, 79,440 trades) and
 <code>docs/data/*.json</code>. Scorecards: cache/scratch/r9_review/round4/scorecards_final.json; CPCV/PBO:
 cpcv_pbo.json; benchmark fix: bench_fixed.json; claim verification: claims_verified.json. Gates and thresholds are
