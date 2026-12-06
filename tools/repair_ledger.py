@@ -215,6 +215,15 @@ def srow(label, s):
         pf=(f'{s["pf"]:.2f}' if s["pf"] else "—"), lo=s["ci_low"], hi=s["ci_high"])
 
 
+_kept_ids = set((r.get("trade_id") or "") for r in clean)
+_removed = [_r for _r in rows if (_r.get("trade_id") or "") not in _kept_ids]
+_rv = [fnum(_r.get("net_pct")) for _r in _removed]
+_rv = [x for x in _rv if x is not None]
+_rs = sorted(_rv)
+removed_n = len(_rv)
+removed_mean = (sum(_rv) / len(_rv)) if _rv else 0.0
+removed_median = _rs[len(_rs) // 2] if _rs else 0.0
+
 delta_mean = after["mean"] - before["mean"]
 delta_pct = 100.0 * delta_mean / before["mean"] if before["mean"] else 0.0
 if abs(delta_pct) < 3:
@@ -225,9 +234,10 @@ if abs(delta_pct) < 3:
 elif delta_pct > 0:
     delta_note = (
         f"Repair <b>raises</b> the mean by {delta_pct:+.1f}% (median {before['median']:+.3f}% to {after['median']:+.3f}%). "
-        "That is not good news: it means the rows carrying no exit price were disproportionately losers, so quarantining them removes losers "
-        "by construction. This is a survivorship-like selection effect. The corrected number is not automatically the truthful one — it is the number "
-        "that can be re-derived, and the gap between the two is itself a defect worth publishing."
+        f"The {removed_n:,} removed rows average {removed_mean:+.3f}% with a median of {removed_median:+.3f}% — far below the book average of {before['mean']:+.3f}%, "
+        "and negative at the median. So cleaning lifts the headline because the unverifiable rows were mostly flat-to-negative, not because they were the worst trades. "
+        "This is a survivorship-like selection effect: the corrected number is not automatically the truthful one — it is the number that can be re-derived, "
+        "and the gap between the two is itself a defect worth publishing."
     )
 else:
     delta_note = (
