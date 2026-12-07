@@ -152,6 +152,46 @@ def test_shipped_pages_have_no_hardcoded_cadence_prose():
     assert not offenders, offenders
 
 
+def test_block_inserted_inside_body_never_after_html():
+    """A page without markers gets the block inside <body>, not after </html>."""
+    with tempfile.TemporaryDirectory() as d:
+        write_artifact(d, "docs/data.json", "2026-12-07T19:00Z")
+        page = Path(d) / "docs" / "page.html"
+        page.parent.mkdir(parents=True, exist_ok=True)
+        page.write_text("<html><body><h1>x</h1></body></html>\n", encoding="utf-8")
+        freshness.stamp_file("docs/page.html", config=cfg(3), root=d, now=NOW)
+        text = page.read_text(encoding="utf-8")
+    assert text.count(freshness.BEGIN) == 1
+    assert text.index(freshness.BEGIN) < text.index("</body>"), "block must sit inside <body>"
+    assert text.index(freshness.END) < text.index("</body>")
+    assert not text[text.index("</html>") + len("</html>"):].strip(), "nothing may follow </html>"
+
+
+def test_shipped_pages_keep_freshness_block_inside_body():
+    config = freshness.load_config()
+    offenders = []
+    for key in config["pages"]:
+        text = (ROOT / key).read_text(encoding="utf-8")
+        if text.index(freshness.BEGIN) > text.index("</body>"):
+            offenders.append(key)
+        if freshness.BEGIN in text[text.index("</html>"):]:
+            offenders.append(key + " (after </html>)")
+    assert not offenders, offenders
+
+
+def test_shipped_pages_have_no_hardcoded_render_or_staleness_date():
+    """The badge owns freshness; header prose must not print its own render date
+    or a hand-written staleness figure that drifts from the artifact."""
+    banned = re.compile(r"Rendered\s+20\d\d-\d\d-\d\d|source data\s*~|~\s*\d+\s*wk\s+stale", re.I)
+    offenders = []
+    for rel in ("docs/state.html", "docs/best-picks.html", "docs/speculative-markets.html"):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        for m in banned.finditer(text):
+            line = text.count("\n", 0, m.start()) + 1
+            offenders.append("%s:%d %r" % (rel, line, m.group(0)))
+    assert not offenders, offenders
+
+
 def test_state_title_has_no_hardcoded_date():
     text = (ROOT / "docs" / "state.html").read_text(encoding="utf-8")
     title = re.search(r"<title>(.*?)</title>", text, re.S)
