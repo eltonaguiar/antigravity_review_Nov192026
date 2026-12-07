@@ -228,3 +228,42 @@ capacity without probing first — which is the behaviour that writes the cooldo
 
 **Acceptance:** `?tools=verified` returns only models that answered a tool call in the last 24 h, and a fresh
 install with no probes returns an empty list rather than 4,653 optimistic rows.
+
+---
+
+## P9. Quota rows must carry their confidence, or they read as fact
+
+**General?** Yes — and it is the reason two independent readers of this DB disagreed about how much supply is
+left, so it is worth fixing before anyone builds capacity planning on it.
+
+On this install `provider_quota_state` holds 259 rows. Restricting to `remaining_value <= 0` gives 169 rows, and
+their provenance is overwhelmingly inference, not measurement:
+
+| source | confidence | rows at zero |
+|---|---|---|
+| `error_body` | 0.55 | **165** |
+| `header` | 1.0 | 2 |
+| `header` (tokens) | 1.0 | 1 |
+| `quota_api` | 1.0 | 1 |
+
+So "57 keys at zero" means "57 keys returned something that looked like a free-limit error at some point", not
+"57 keys have no budget". By observation age the 169 split as 92 within an hour, 39 within a day, 38 older than a
+day — the recency is good, the meaning is weak.
+
+**Sketch:** keep the row, expose the provenance.
+
+```text
+GET /api/health
+  quota: {rows: 259,
+          measured:   {n: 4,   note: "header or quota_api"},
+          inferred:   {n: 165, note: "parsed from an error body"},
+          stale_24h:  {n: 38}}
+GET /api/models?quota=measured   # only rows a client can trust for planning
+```
+
+Rule of thumb worth encoding: an `error_body` row with confidence < 0.8 may suppress a RETRY on that key for the
+reset window, but it must not be presented as a balance, and it must not be counted in any "keys exhausted"
+headline. The two have different consequences: one delays a request, the other tells an operator to buy keys.
+
+**Acceptance:** `/api/health` reports measured and inferred separately, and a key with only `error_body` rows is
+reported as "recently throttled", never as "exhausted".
