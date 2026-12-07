@@ -1,22 +1,18 @@
 #!/usr/bin/env python3
-"""Router cooldown hygiene: report the benches, and clear the ones the router mis-wrote.
+"""Router cooldown hygiene: report the benches, and clear ONLY the ones whose own evidence disproves them.
 
-Root cause (measured 2026-12-07): the router classifies a model-tier 402/403 ("this model needs a paid
-plan", "free quota exhausted") as account bankruptcy and then benches EVERY model that relay key serves
-for 24h. One request wrote 16 benches; one burst wrote 278. Those benches persist in SQLite across
-restarts, so the next wave inherits them and the fleet looks dead when it is not.
+There is no age-based deletion. A credit or heuristic row is removed for exactly two reasons:
+  LEGACY     its written duration exceeds 1.5x routing_cooldown_ceiling_ms, i.e. it predates the ceiling
+             and can never be honest (the 24-hour key-wide rows);
+  RECOVERED  the same platform+model_id has a SUCCESSFUL request created after set_at_ms, which is direct
+             proof the claim was false.
+`authoritative` and `tier` rows are never touched: they describe something real.
 
-Read-only by default. `--apply` backs up the DB, then deletes only benches whose own evidence
-says they are wrong:
-  - LEGACY rows, i.e. written with a duration above 1.5x routing_cooldown_ceiling_ms (the 24h ones)
-  - RECOVERED rows, where the same platform+model has a successful request AFTER the bench was set
-  - credit benches older than --credit-minutes (manual override only, not used by the cron) (default 120)
-  - heuristic guesses older than --heuristic-minutes (default 60)
-It never deletes 'authoritative' (provider Retry-After) or 'tier' rows - those are real signals.
+NOTE ON FLAGS: `--credit-minutes` and `--heuristic-minutes` are accepted for compatibility with existing
+callers (the hourly cron passes them) and DO NOTHING. Age is not evidence. They will be removed in a
+future version; do not rely on them.
 
-Usage:
-  python tools/router_cooldown_hygiene.py
-  python tools/router_cooldown_hygiene.py --apply
+Read-only by default; `--apply` backs the database up first.
 """
 from __future__ import annotations
 import argparse, collections, datetime, json, os, shutil, sqlite3, sys, time

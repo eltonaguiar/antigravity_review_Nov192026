@@ -88,14 +88,18 @@ def main():
     # the SERVED model is what the child will run on, so its window is what Hermes checks
     con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
     def ctx_ok(r):
-        for mid in (r.get("served"), r["model"]):
+        """EVERY known window for this model must clear the floor - the requested id and the served id.
+        Returning on the first hit let @cf/meta/llama-4-scout pass on its 64K catalogue row while the
+        served deployment was 6,553 tokens, which then failed at spawn."""
+        seen = []
+        for mid in (r["model"], r.get("served")):
             if not mid:
                 continue
             row = con.execute("SELECT max(COALESCE(context_window,0)) FROM models WHERE model_id=?",
                               (mid,)).fetchone()
             if row and row[0]:
-                return row[0] >= 64000
-        return False
+                seen.append(row[0])
+        return bool(seen) and min(seen) >= 64000
     ctx_rejected = [r for r in results if r["ok"] and not ctx_ok(r)]
     ok = [r for r in results if r["ok"] and ctx_ok(r)]
     con.close()
