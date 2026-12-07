@@ -200,16 +200,20 @@ for _r in rows:
             _unparsed_big[_r.get("id")] = _n
 metrics["unparsed_falsifiers_n100"] = len(_unparsed_big)
 
-allow = None
+# An EMPTY allowlist is the goal state, not an error: it means no n>=100 row has
+# an unevaluable kill switch. The previous form failed on an empty list, so the
+# gate could only ever pass while some hole existed - a guard that cannot reach
+# its own best state. A missing FILE is likewise fine when there is nothing to
+# declare; both cases still fail below if any row is actually unevaluable.
+allow = {}
 try:
     with open(ALLOWLIST, "r", encoding="utf-8") as fh:
         _allow_doc = json.load(fh) or {}
     allow = {e.get("id"): (e.get("reason") or "") for e in (_allow_doc.get("allow") or []) if e.get("id")}
-    if not allow:
-        failures.append("falsifier kill-switch: docs/unparsed_falsifiers_allow.json is present but empty; "
-                        "refusing to certify a board with unevaluable kill switches")
+except FileNotFoundError:
+    allow = {}
 except (OSError, ValueError) as exc:
-    failures.append("falsifier kill-switch: docs/unparsed_falsifiers_allow.json missing or unreadable (%s)"
+    failures.append("falsifier kill-switch: docs/unparsed_falsifiers_allow.json unreadable (%s)"
                     % type(exc).__name__)
 if allow is not None:
     _unexpected = sorted(i for i in _unparsed_big if i not in allow)
