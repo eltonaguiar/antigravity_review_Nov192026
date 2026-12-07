@@ -1,0 +1,105 @@
+{
+ "generated": "2026-12-07",
+ "bottom_line": "NO status-count defect exists on any reviewed page. Every page that publishes the hub status breakdown matches strategies.json on all seven labels. Four independent checks produced SEVEN flags and ZERO true positives.",
+ "provenance": "Recomputed in-parent because the subagent's report had no per-mismatch evidence (its file contained no 'mismatches' array, only n_mismatches=4 and prose). My own first pass then produced a false positive too, which is recorded below.",
+ "subagent_claim_refuted": {
+  "source": "deleg_80b65818 (nemotron), n_mismatches=4, all on drilldown_v4.html",
+  "claims": [
+   "ELIMINATED 102 vs 100",
+   "ACCUMULATING 58 vs 57",
+   "OBSERVE 97 vs 65",
+   "GATE 22 vs 4"
+  ],
+  "verdict": "ALL FOUR FALSE POSITIVES",
+  "evidence": "drilldown_v4.html renders 296 cards / 296 distinct ids / 296 status badge tokens; per-badge counts are ELIMINATED 100, OBSERVE 65, ACCUMULATING 57, CANDIDATE 27, BLOCKED_ON_DATA 35, RETIRED 8, GATE 4 - exact on all seven. None of 102/58/97/22 occurs as a count anywhere on the page.",
+  "root_cause": "raw substring counting. Raw occurrences are ELIMINATED 101, ACCUMULATING 58, GATE 6; the surplus comes from prose and from the word aGGRE-GATE inside BOND_AGGREGATE_CREDIT_MOMENTUM.",
+  "also_refuted": "its 'duplicate strategies counted as distinct' section counts MENTIONS of an id rather than distinct rows; 296 distinct card ids prove no page duplicates a strategy as a separate strategy"
+ },
+ "false_positive_taxonomy": [
+  {
+   "mechanism": "substring collision",
+   "example": "'GATE' matches inside 'AGGREGATE' (BOND_AGGREGATE_CREDIT_MOMENTUM) -> raw GATE count 6 instead of 4"
+  },
+  {
+   "mechanism": "tag-stripping reversal",
+   "example": "page says '27 CANDIDATE / 57 ACCUMULATING'; stripping tags and regexing 'LABEL ... number' yields 'CANDIDATE 57', making every label look shifted by one - this produced MY OWN false MISMATCH on strategies_financial_audit.html"
+  },
+  {
+   "mechanism": "prose match",
+   "example": "strategies_quality_picks.html says '7 CANDIDATE/ACCUMULATING rows keep a positive mean only while non-reproducible' - a subset finding, not a status breakdown"
+  },
+  {
+   "mechanism": "population mismatch",
+   "example": "universe_benchmark.html badges 183 of its own 188-row universe (62 ELIMINATED / 42 CANDIDATE / 61 ACCUMULATING / 10 BLOCKED / 7 RETIRED / 1 OBSERVE) - comparing that to the hub's 296 rows is invalid by construction"
+  }
+ ],
+ "verified_pages": [
+  {
+   "file": "drilldown_v4.html",
+   "test": "per-card badges",
+   "result": "296 cards, 296 distinct ids, 296 tokens; all seven counts exact",
+   "verdict": "CORRECT"
+  },
+  {
+   "file": "strategies_audit.html",
+   "test": "number-before-label summary",
+   "result": "27 CANDIDATE / 57 ACCUMULATING / 65 OBSERVE / 100 ELIMINATED / 35 BLOCKED_ON_DATA / 8 RETIRED / 4 GATE",
+   "verdict": "CORRECT"
+  },
+  {
+   "file": "strategies_financial_audit.html",
+   "test": "number-before-label summary",
+   "result": "identical summary string, also 296 rows / 106,779 trades / 9 forward tests / 0 closed",
+   "verdict": "CORRECT"
+  },
+  {
+   "file": "strategies_quality_picks.html",
+   "test": "prose only",
+   "result": "no hub status breakdown; the '7' and '18' are subset findings",
+   "verdict": "NOT APPLICABLE"
+  },
+  {
+   "file": "strategies_quality.html",
+   "test": "none",
+   "result": "publishes no status breakdown",
+   "verdict": "NOT APPLICABLE"
+  },
+  {
+   "file": "benchmark_sanity.html",
+   "test": "headline",
+   "result": "94/227 beat a 4%/yr cash hurdle - consistent with prior measurement",
+   "verdict": "CORRECT"
+  },
+  {
+   "file": "simulations.html",
+   "test": "headline",
+   "result": "73/296 survive a 26bps cost floor; 21 clear the full gate - derived cost/gate metric, internally consistent",
+   "verdict": "CORRECT"
+  },
+  {
+   "file": "universe_benchmark.html",
+   "test": "population",
+   "result": "badges its own 188-row universe, not the hub's 296; also carries a banner pointing to the own-universe test",
+   "verdict": "NOT COMPARABLE"
+  }
+ ],
+ "json_truth": {
+  "rows": 296,
+  "status_counts": {
+   "ELIMINATED": 100,
+   "OBSERVE": 65,
+   "ACCUMULATING": 57,
+   "CANDIDATE": 27,
+   "BLOCKED_ON_DATA": 35,
+   "RETIRED": 8,
+   "GATE": 4
+  }
+ },
+ "confirmed_true_findings": [
+  "Status is NOT monotonic in DSR: worst CANDIDATE 0.3445 vs best OBSERVE 0.9214; 0 of 18 CANDIDATEs clear 0.95.",
+  "HERMES-CRYPTO-VOLTREND20 withdrawn for instability (bootstrap p05 -235.7, P(excess<=0)=0.231).",
+  "Forward book: 9 tests, all INSUFFICIENT_N at 0/100 closed trades; capital deployed $0."
+ ],
+ "method_rule": "Never cross-check status counts by regexing tag-stripped text. Parse structure: per-card '>LABEL<' badges, or the explicit 'N LABEL / N LABEL' summary string. Four separate naive checks produced seven flags and zero true defects on this site, which means a naive audit here reports noise at a roughly 7:0 ratio.",
+ "supersedes": "deleg_80b65818 output and my own earlier MISMATCH verdict"
+}
