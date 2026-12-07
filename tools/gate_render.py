@@ -38,6 +38,31 @@ def survivors(dsr, min_n=296):
                 out.add(r.get("strategy_id"))
     return out
 
+def condition_breakdown(strategies, dsr, registry):
+    """Expose the three conditions separately, so a failure names WHICH one failed.
+
+    The review that prompted this: a page claimed a row was a "non-DSR survivor at N>=296" while the
+    gate refused it, because eligibility (DSR), trial-count provenance (is N reconciled?) and rendering
+    were fused into one verdict. They are different checks and a reader must see which one failed.
+    """
+    subs = set()
+    for r in (dsr or {}).get("rows", []):
+        for N, v in (r.get("dsr_at_each_N") or {}).items():
+            if int(N) >= 296 and v is not None and v >= 0.95:
+                subs.add(r.get("strategy_id"))
+    n_ok = bool((registry or {}).get("n_enumerated")) and bool((registry or {}).get("trials_reported"))
+    out = []
+    for r in (strategies or {}).get("rows", []):
+        label = str(r.get("status", "")).upper()
+        if label not in {"CANDIDATE", "PROVEN", "FORWARD"}:
+            continue
+        out.append({"id": r.get("id"),
+                    "dsr_eligible": r.get("id") in subs,
+                    "trial_count_reconciled": n_ok,
+                    "advertised": True})
+    return out
+
+
 def advertised(rows):
     keep = {"CANDIDATE", "PROVEN", "FORWARD"}
     return [r.get("id") for r in rows if str(r.get("status", "")).upper() in keep]
@@ -70,15 +95,23 @@ def main():
 
     if os.path.exists(a.strategies) and os.path.exists(a.dsr):
         ok = survivors(load(a.dsr))
-        for sid in advertised((load(a.strategies) or {}).get("rows") or []):
-            if sid not in ok:
-                reasons.append("page advertises %s but it is not a DSR survivor at N>=296" % sid)
+        rows_all = (load(a.strategies) or {}).get("rows") or []
+        reg = load(os.path.join(DOCS, "trial_registry_summary.json")) if os.path.exists(os.path.join(DOCS, "trial_registry_summary.json")) else {}
+        breakdown = condition_breakdown({"rows": rows_all}, load(a.dsr), reg)
+        for b in breakdown:
+            if not b["dsr_eligible"]:
+                reasons.append("%s: advertised but fails DSR eligibility at N>=296" % b["id"])
+            elif not b["trial_count_reconciled"]:
+                reasons.append("%s: DSR eligible but the trial count is not reconciled (N provenance missing)" % b["id"])
 
     stamp = {
         "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "status": "BLOCKED" if reasons else "CLEAN",
         "summary": status.get("summary"),
         "blocking": [c.get("id") for c in blocked],
+        "conditions": {"dsr_eligible": sum(1 for b in breakdown if b["dsr_eligible"]),
+                       "trial_count_reconciled": any(b["trial_count_reconciled"] for b in breakdown) if breakdown else None,
+                       "advertised_rows": len(breakdown)},
         "reasons": reasons,
         "thresholds_sha256": sha256(a.thresholds),
         "status_sha256": sha256(a.status),
