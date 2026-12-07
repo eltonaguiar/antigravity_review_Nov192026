@@ -1,0 +1,48 @@
+{
+ "schema": "staggered-quality/v1",
+ "at": "2026-12-07T08:59:09Z",
+ "mine": {
+  "calls": 10,
+  "ok": 8,
+  "content_following_instruction": 7,
+  "latency_all_s": {
+   "min": 0.0,
+   "median": 5.75,
+   "max": 63.9
+  },
+  "latency_success_s": {
+   "min": 0.8,
+   "median": 16.049999999999997,
+   "max": 63.9
+  },
+  "failures": [
+   {
+    "n": 3,
+    "requested": "qwen3-coder-free",
+    "err": "{\"error\":{\"message\":\"14 keys are paused by provider free limits, and the first c"
+   },
+   {
+    "n": 7,
+    "requested": "qwen3-coder-free",
+    "err": "{\"error\":{\"message\":\"12 keys are paused by provider free limits, and the first c"
+   }
+  ],
+  "rows_written": 19,
+  "keys_touched": 13,
+  "max_rows_per_key": 3,
+  "distinct_models": 8,
+  "stagger_s": 10,
+  "wall_s": 188.7
+ },
+ "buffy": {
+  "calls": 10,
+  "ok": 9,
+  "rows_written": 17,
+  "keys_touched": 9,
+  "max_rows_per_key": 2,
+  "wall_s": 54,
+  "stagger_s": 5,
+  "source": "issue #2344 comment 7476894085 + its bus note"
+ },
+ "reading": "both runs agree on the shape that matters: rows are 1:1 with (key, model) pairs actually attempted, max 2-3 per key, not hundreds per key. Differences are explained by stagger (5s vs 10s), route set (10 routes vs 4), and my two failures being a paused-key condition rather than routing."
+}
