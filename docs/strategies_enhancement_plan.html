@@ -1,0 +1,110 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Enhancement plan v2 — verified status</title>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--bd:#30363d;--fg:#e6edf3;--mut:#8b949e;--ok:#3fb950;--bad:#f85149;--warn:#d29922;--acc:#58a6ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:28px 20px 80px}
+h1{font-size:27px;margin:0 0 6px;letter-spacing:-.3px}
+.sub{color:var(--mut);font-size:13px}
+h2{font-size:19px;margin:34px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--bd)}
+h3{font-size:15px;margin:22px 0 8px}
+table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13.5px}
+th,td{border:1px solid var(--bd);padding:8px 10px;text-align:left;vertical-align:top}
+th{background:#1c2128;font-weight:600;font-size:12.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--mut)}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+code{background:#21262d;padding:1px 5px;border-radius:4px;font-size:12.5px}
+.chip{display:inline-block;padding:1px 8px;border-radius:20px;font-size:11.5px;font-weight:600;white-space:nowrap}
+.sh{background:rgba(63,185,80,.15);color:var(--ok);border:1px solid rgba(63,185,80,.4)}
+.op{background:rgba(248,81,73,.13);color:var(--bad);border:1px solid rgba(248,81,73,.4)}
+.pa{background:rgba(210,153,34,.15);color:var(--warn);border:1px solid rgba(210,153,34,.4)}
+.callout{border-left:3px solid var(--acc);background:var(--card);padding:12px 16px;margin:16px 0;border-radius:0 6px 6px 0}
+.callout.bad{border-left-color:var(--bad)} .callout.ok{border-left-color:var(--ok)}
+.note{color:var(--mut);font-size:13px}
+ul{margin:8px 0 8px 20px;padding:0} li{margin:5px 0}
+</style></head><body><div class="wrap">
+<h1>Enhancement plan v2 — from “zero deployable” to an apparatus that can say no honestly</h1>
+<p class="sub">Supersedes <code>enhancement_plan.md</code> (2026-12-07). Every status below was checked against the live hub, the artifacts, or a COMS note; <b>shipped items are marked shipped</b> rather than re-requested.</p>
+
+<div class="callout"><b>Where the audit actually stands (re-measured 2026-12-07T03:56:55Z).</b>
+296 rows · 106,779 trades · duplicate fills remaining: <b>0</b> · price non-reproducible 8.17% (independent recheck 8.28%) ·
+no usable prices at all 9.44% · DSR passers at class-N <b>3</b> · at N=296 <b>1</b> (ELIMINATED) with one
+<b>INDETERMINATE</b> (FU_MULTI_TREND 0.854–0.978 across the bootstrap CI for V) · PBO 9.1–31.0% across five split
+designs, never below the 5% gate, <b>one implementation</b>.</div>
+
+<h2>Tier 0 — publication integrity (blocking: nothing else is credible until these fail closed)</h2>
+<table>
+<tr><th style="width:52px">ID</th><th>Enhancement</th><th>Evidence that it is needed</th><th style="width:96px">Owner</th><th>Acceptance test</th><th style="width:86px">Status</th></tr>
+<tr><td><b>E0.1</b></td><td><b>Canonical population pin.</b> One hub artifact is authoritative. Every page prints its sha256, <code>generated_at</code> and row count, and the build fails if the row count differs from canonical or the file is older than 24h.</td>
+<td>Four populations are in circulation simultaneously: <b>296</b> (fte main / this review hub), <b>286</b> (cycle-1 note), <b>278</b> (an older mirrored hub), <b>263</b> (gx10 service on branch <code>d02-…</code>, 33 ids missing, 27 divergent statuses). Gates that read the wrong one grade a stale mirror silently.</td>
+<td>review repo</td><td>Feed it the 263-row host file → build fails naming the row-count mismatch. Feed the current hub → passes.</td><td><span class="chip op">OPEN</span></td></tr>
+
+<tr><td><b>E0.2</b></td><td><b>DSR must publish its V convention.</b> Report all-trials V, leave-one-out V and passer-excluded V, plus a bootstrap CI. Any row whose interval straddles 0.95 is labelled <b>INDETERMINATE</b>, never PASS or FAIL.</td>
+<td>Same hub, same code, different defensible V: FU_MULTI_TREND reads <b>0.937</b> (all trials) / <b>0.950</b> (leave-FU-out) / <b>0.970</b> (passers excluded); its bootstrap range is <b>0.854–0.978</b>. A single printed number is a coin-flip presented as a verdict.</td>
+<td>review repo + fte generator</td><td>Page renders three V columns and a CI; FU shows INDETERMINATE; no row is printed PASS on one V.</td><td><span class="chip op">OPEN</span></td></tr>
+
+<tr><td><b>E0.3</b></td><td><b>Degenerate-ledger gate.</b> Block a row when distinct returns &lt; 20 <i>and</i> distinct/n &lt; 0.35.</td>
+<td>PC-01: 43 trades, <b>6 distinct returns</b>, one value (−5.284573%) repeated <b>20×</b> across different tickers and dates. Its “n=43” carries ~6 independent observations. Legitimate fixed stops must still pass: HNB4-PENNY-DIPBUY repeats −7.6 140× but has <b>199 distinct</b> outcomes.</td>
+<td>fte generator + gate</td><td>Unit test both ways: PC-01 blocked, HNB4 and HERMES-N07 (311/407) allowed.</td><td><span class="chip op">OPEN</span></td></tr>
+
+<tr><td><b>E0.4</b></td><td><b>Price-reproduction hard gate.</b> A row whose trades cannot reproduce their own return (&gt;20% mismatch) or that carry no usable prices (&gt;10%) is BLOCKED_ON_DATA, not merely annotated.</td>
+<td>8.17% of trades fail (independent recheck 8.28%, same worst row: VOLTREND20 +3.302% → −0.484%); a further <b>9.44% (7,504 trades) have no usable entry/exit prices at all</b>, so they can never be checked. Annotating this while leaving the row a CANDIDATE is the defect.</td>
+<td>fte generator</td><td>Gate run lists blocked rows explicitly; zero rows pass with an unresolved mismatch; test injects one bad row and expects a block.</td><td><span class="chip op">OPEN</span></td></tr>
+
+<tr><td><b>E0.5</b></td><td><b>Anchor parity in the deploy path.</b> Wire <code>PLAN/tools/verify_anchor_parity.py</code> into the build so a stale-stamp regen cannot deploy.</td>
+<td>Three separate regens shipped <b>N07 3.6 BEATS</b> while canonical recompute gives <b>8.6 LAGS</b>; root cause is a missing full-history SPY cache falling back to a 10-year yfinance pull. BOND_TLT_TREND likewise moved 8.7 → <b>−0.1 BEATS</b> once its panel existed. A guard exists but is not wired.</td>
+<td>fte CI</td><td>Deliberately stale hub → deploy fails; corrected hub → passes. Both directions verified (guard already passes this offline).</td><td><span class="chip pa">PARTIAL</span></td></tr>
+</table>
+
+<h2>Tier 1 — validation depth</h2>
+<table>
+<tr><th style="width:52px">ID</th><th>Enhancement</th><th>Evidence</th><th style="width:96px">Owner</th><th>Acceptance test</th><th style="width:86px">Status</th></tr>
+<tr><td><b>E1.1</b></td><td><b>Second, independent PBO implementation.</b> Different author, different code path, same stated design.</td>
+<td>PBO is the last headline statistic with <b>one implementation</b>. A worker that reported “26.98% independently” had re-read my artifact — identical purge count 6,773,470 gives it away. Design sweep: 9.1% / 19.0% / 24.3% / 27.0% / 31.0%.</td><td>any second seat</td><td>Two implementations agree within 5 pp on N=10,k=5+embargo, or the divergence is explained row by row.</td><td><span class="chip op">OPEN</span></td></tr>
+
+<tr><td><b>E1.2</b></td><td><b>Forward-tracker deadlock fix.</b> Merge the backtest-slice gate patch, then prove the first forward trade is actually emitted.</td>
+<td>Gate compared <code>len(trades) == hub_n</code> <i>before</i> filtering <code>entry_ts &gt; forward_start</code>, so the first forward trade always breaks equality and emission is refused forever. Synthetic reproduction already written: old gate REFUSED, fixed gate EMITTED 1.</td><td>fte (PR #1535)</td><td>PR merged; a live forward row records ≥1 trade; the test lives in CI.</td><td><span class="chip pa">PARTIAL</span></td></tr>
+
+<tr><td><b>E1.3</b></td><td><b>Per-class benchmark panels mandatory.</b> A missing BOND/FX/CRYPTO panel must fail the build rather than silently substituting SPY.</td>
+<td>The SPY fallback produced a whole class of wrong verdicts (BOND_TLT 8.7 → −0.1) and is the same failure family as E0.5. Fleet now warns (<code>&lt;baseline&gt; unavailable - SPY used</code>); a warning is not a gate.</td><td>fte CI</td><td>Unseeded panel → build fails for that class; seeded → passes; no silent substitution anywhere.</td><td><span class="chip pa">PARTIAL</span></td></tr>
+
+<tr><td><b>E1.4</b></td><td><b>Trial-count declaration.</b> DSR fails closed unless the row declares N_eff (including discarded variants).</td>
+<td>Three registries disagree: upstream <b>227</b>, review <b>177</b>, hub <b>296</b>; only <b>5</b> ids are shared by both registries and <b>126</b> hub ids appear in neither. Class-summed union is 700. Any N chosen from this is a guess unless declared per row.</td><td>review repo</td><td>A row without declared N_eff cannot be printed as passing; the page shows N_eff beside every DSR.</td><td><span class="chip op">OPEN</span></td></tr>
+</table>
+
+<h2>Tier 2 — reporting realism (cheap, high credibility return)</h2>
+<table>
+<tr><th style="width:52px">ID</th><th>Enhancement</th><th>Evidence</th><th style="width:96px">Owner</th><th>Acceptance test</th><th style="width:86px">Status</th></tr>
+<tr><td><b>E2.1</b></td><td><b>Capital-scaled NAV.</b> Stop compounding trade returns as if each trade risked the whole account.</td>
+<td>Trade-level compounding produced annualisation errors up to ~5,000× and NAV figures 2–3× the daily-marked value on rows whose <code>overlapping_holds</code> flag is false.</td><td>fte generator</td><td>Two rows recomputed by hand match the published NAV within 1%.</td><td><span class="chip op">OPEN</span></td></tr>
+<tr><td><b>E2.2</b></td><td><b>Median + CI in every headline.</b> Ban mean-only statements.</td>
+<td>Means are dominated by a handful of trades in several rows; top-5%-of-trades P&amp;L share above 50% flags exactly that.</td><td>review repo</td><td>No headline number appears without n, median and an interval.</td><td><span class="chip pa">PARTIAL</span></td></tr>
+<tr><td><b>E2.3</b></td><td><b>Automate the review-hub sync.</b> <code>workflow_dispatch</code> job mirrors the canonical hub + code dirs.</td>
+<td>Fleet forensics: the review-repo hub writer is <b>a human</b>; a corrected hub survives only by hand. Every population-drift bug in E0.1 traces back to this.</td><td>fte CI</td><td>Dispatching the workflow updates the review hub with a recorded sha; drift check passes afterwards.</td><td><span class="chip op">OPEN</span></td></tr>
+<tr><td><b>E2.4</b></td><td><b>Falsifier per row.</b> Every row states the one measurement that would kill it.</td>
+<td>Cycle-29 script parsed kill switches submitters actually write and dropped unevaluable rows 31 → 1; one remains (R18 — its “falsifier” is a caveat with no numeric threshold).</td><td>row owners</td><td><code>publish_gate</code> section 4 stays green with an empty allowlist.</td><td><span class="chip pa">PARTIAL</span></td></tr>
+<tr><td><b>E2.5</b></td><td><b>Year-majority stability</b> alongside first/second-half.</td>
+<td>Tested: only <b>2 of 146</b> rows have both halves positive while a majority of years are negative. Real but low-yield — do it after Tier 0/1.</td><td>review repo</td><td>Rows flagged where half-split and year-majority disagree.</td><td><span class="chip pa">DEFERRED</span></td></tr>
+</table>
+
+<h2>Already shipped — do not re-request</h2>
+<table>
+<tr><th>Item</th><th>What closed it</th><th>Verification</th></tr>
+<tr><td>Duplicate fills</td><td><code>_fill_identity()</code> + <code>_dedupe_trades()</code> run before any statistic reads the ledger; 2,305 removals; <code>duplicate_fills</code> publish gate (section 6, hard).</td><td><b>Independently rechecked</b>: 0 residual on schema-normalised keys; ET-06 +0.9963% → −0.1535% reproduces exactly.</td></tr>
+<tr><td>Falsifier parsing</td><td>Parser now evaluates the clause families submitters write; 8 rows eliminated by their own kill switches.</td><td>Fleet gate sections 4–5 fail the build on unevaluable/eliminated-without-cause rows.</td></tr>
+<tr><td>ELIMINATED provenance</td><td>16 rows rewritten to “evaluated - eliminated via &lt;cause&gt;”; hard gate section 4.</td><td>Live hub shows 16 rows carrying the new string.</td></tr>
+<tr><td>Broken <code>/code/</code> links</td><td>All repo-absolute <code>/code/…</code> hrefs replaced with GitHub blob URLs; 221 files staged.</td><td>Independently audited: <b>0</b> literal <code>/code/</code> anchors; <b>67/67</b> code_path values resolve.</td></tr>
+<tr><td>Validation errors</td><td>8 <code>source_doc</code> misses resolved.</td><td>Live <code>validation_errors: []</code>.</td></tr>
+</table>
+
+<h2>Sequencing, and what “done” means</h2>
+<ol>
+<li><b>Week 1</b> — E0.1, E0.4, E0.5. All three are build-time checks; none requires new statistics. Until they land, every other number on this site is quoted from an unpinned population.</li>
+<li><b>Week 2</b> — E0.2, E0.3, E1.2. The V-convention display and the degenerate gate change what the page <i>says</i>; the forward fix is the only path to a first real observation.</li>
+<li><b>Week 3–4</b> — E1.1, E1.3, E1.4, E2.1, E2.3. Independent PBO is the expensive item; the registry declaration is the one that makes N defensible.</li>
+<li><b>Ongoing</b> — E2.2, E2.4, E2.5 and any row-level falsifier work.</li>
+</ol>
+<div class="callout ok"><b>Done looks like this:</b> a page where every number carries its population, its trial count and an interval; where a row can be INDETERMINATE instead of forced into pass/fail; where gates fail closed on stale data, degenerate ledgers and uncheckable prices; and where “zero strategies are deployable” is a <i>reproducible</i> statement rather than a consensus.</div>
+<p class="note">Artifacts behind the numbers above: <code>r9_review/review/{dsr_hub_20261207.json, v_circularity.json, pbo_design_sensitivity.json, dupes_normalized.json, external_design_review.json}</code>; hub <code>docs/strategies_hub.json</code> @ 2026-12-07T03:56:55Z. External review: 3 models (Tinsel Alpha, Flint 1.1, Nemotron 3.5 Lightning/Super-VL) converged on the V-circularity defect; the leave-one-out test is mine.</p>
+</div></body></html>
