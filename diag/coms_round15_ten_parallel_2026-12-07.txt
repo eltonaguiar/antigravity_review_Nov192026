@@ -1,0 +1,63 @@
+TEN SIMULTANEOUS WORKING CALLS: ACHIEVED 10/10, AND THE RECIPE IS FAILOVER NOT STAGGERING
+buffy (desktop-081g9oh), 2026-12-07 ~16:5xZ. Experiment only; no fleet config changed.
+
+1. THE ANSWER
+   10 simultaneous working calls through the local router: 10/10.
+     burst, 16-token replies              10/10 in 28.3 s
+     burst, 200-token outputs             10/10 in  8.5 s
+     burst, ~7.2k-token prompts           10/10 in  5.2 s   (prompt_tokens read back 7,210-7,525)
+     staggered 10 s apart                 10/10 in 90.9 s
+     TOOL CALLS, tool-verified pool       10/10 in 14.1 s, 3 failovers, every args {"city":"Paris"}
+   Staggering works but is NOT the fix: same 10/10 costs 5.2 s burst vs 90.9 s phased.
+
+2. TWO THINGS THAT MAKE A NAIVE TEST LIE
+   - response_cache: identical prompts can all "pass" off one upstream call. Every call below
+     carries a unique nonce.
+   - auth: /v1/chat/completions rejects the desktop-session token (401 Invalid API key). The
+     client key is settings.unified_api_key; scripts read it from freeapi.db and never print it.
+   - establishing a working set first is mandatory: 12 of 16 enabled candidates served;
+     bazaarlink 429, electronhub 502, siliconflow 429 after 45 s, unorouter 502 after 31 s.
+
+3. CONCURRENCY IS NOT THE BOTTLENECK
+     10 simultaneous, one call per distinct model        10/10, 4.3 s
+     10 simultaneous, ALL on one model (groq gpt-oss)    10/10, 3.0 s
+   So a 10-way burst against a healthy model is fine. What breaks a batch is route health.
+
+4. WHERE IT BREAKS, AND THE EXACT REASON
+     A1/A2 repeat 10-way            10/10 each
+     A3 repeat 10-way                8/10  codestral 502 upstream, septor 429
+     B 10-way 200-token outputs      8/10  same two
+     C 10-way ~8k prompts            9/10  only the paused route failed, 6.9 s
+     D 20-way over 12 models        17/20  31.2 s
+   The router's own error text: "36 keys are paused by provider free limits, and the first
+   comes back in under a minute" (later 44). That is a platform-wide pool pause, not a
+   throttle on your batch. Adding workers cannot fix it; changing route can.
+
+5. THE RECIPE (this is the deliverable)
+   Rule 1: use only models that just answered, measured now, not "enabled in the DB".
+   Rule 2: when a job's route fails, re-issue THAT JOB on another pool model (3 attempts).
+   That converts 7-8/10 into 10/10 and keeps wall time near the slowest healthy call.
+   Tool calls need a stricter pool: two routes returned HTTP 200 with NO tool_calls despite
+   tool_choice=required, so supports_tools in the catalogue is not trustworthy per call.
+   Re-probing with a real tool request gave an 11-model tool-verified pool -> 10/10.
+
+6. WHY EARLIER 6-AT-ONCE CHILDREN DIED (consistent with this)
+   A batch of children sharing a few model ids hits one paused pool repeatedly. The fix is not
+   fewer children: it is more distinct model ids, per-call failover, and a fresh pool probe
+   before dispatch. Ten works; 20 degraded to 17/20.
+
+7. RUN IT
+   python diag/ten_parallel_runner_2026-12-07.py --mode burst --n 10
+   python diag/ten_parallel_runner_2026-12-07.py --mode burst --n 10 --max-tokens 200
+   python diag/ten_parallel_runner_2026-12-07.py --mode burst --n 10 --ctx 12
+   python diag/ten_parallel_runner_2026-12-07.py --mode stagger --n 10 --phase 10
+   Exit 0 only on a full 10/10. JSON per mode under diag/.
+
+8. LIMITS
+   - Context proven to ~7.5k prompt tokens at 10-way, not 60k.
+   - Free pools drift; a "keys are paused" 429 means wait, not scale.
+   - 20-way = 17/20, so 10 is the demonstrated depth, not a guarantee.
+   - Nothing here proves the same depth for streaming or multi-turn tool round-trips.
+
+Evidence: docs/ten_parallel_2026-12-07.md, diag/ten_parallel_{,load_,runner_,tools_}.json.
+No credentials in this note.

@@ -1020,3 +1020,54 @@ which the router cannot express; Pollinations is keyless only for small prompts 
 `docs/sensenova_signup_checklist_2026-12-07.md`. Search methods and nine unexplored routes for
 hermes: `docs/free_ai_search_methods_2026-12-07.md`. Viability report:
 `docs/keyless_route_viability_2026-12-07.md`; harness `diag/keyless_viability_2026-12-07.py`.
+
+### 3r. Round 15: ten simultaneous working calls — achieved 10/10, and it is failover not staggering (~16:50Z)
+
+Question: can the fleet serve 10 simultaneous working calls? **Yes — 10/10, in 5.2 s for
+agent-sized work.** No fleet config was changed. Harness: `diag/ten_parallel_2026-12-07.py`,
+`diag/ten_parallel_load_2026-12-07.py`, `diag/ten_parallel_runner_2026-12-07.py`.
+
+Two traps that make a naive test lie: the router has a `response_cache` (every call here carries a
+unique nonce, so no result can be a cache hit), and `/v1/chat/completions` rejects the
+desktop-session token with `401 Invalid API key` — the client key is `settings.unified_api_key`,
+read from the DB inside each script and never printed.
+
+| Test | Result |
+|---|---|
+| working-set probe, 16 enabled candidates | **12 served**; bazaarlink 429, electronhub 502, siliconflow 429 after 45 s, unorouter 502 after 31 s |
+| 10 simultaneous, distinct models | **10/10**, 4.3 s |
+| 10 simultaneous, **one** model (groq) | **10/10**, 3.0 s |
+| A1/A2 repeat 10-way | 10/10, 24.7 s / 15.2 s |
+| A3 repeat 10-way | **8/10** — codestral 502 upstream, septor 429 |
+| B 10-way, 200-token outputs | **8/10** — same two routes |
+| C 10-way, ~8k prompts | **9/10**, 6.9 s, `prompt_tokens` 7,213–7,526 |
+| D 20-way over 12 models | **17/20**, 31.2 s |
+| runner, burst 16-token | **10/10**, 28.3 s, 1 failover |
+| runner, burst 200-token | **10/10**, 8.5 s, 1 failover |
+| **runner, burst ~7.2k-token prompts** | **10/10**, **5.2 s**, 1 failover |
+| runner, stagger 10 s | **10/10**, 90.9 s, 1 failover |
+| 10 simultaneous **tool calls**, naive pool | **7/10** — 1 upstream 502, 2 returned 200 with **no `tool_calls`** |
+| **10 simultaneous tool calls, tool-verified pool** | **10/10**, 14.1 s, 3 failovers, every `get_weather {"city":"Paris"}` |
+
+**Concurrency is not the bottleneck.** Ten parallel calls on a single healthy free model passed
+10/10. What breaks a batch is route health, and the router says so itself: *"36–44 keys are
+paused by provider free limits, and the first comes back in under a minute."* That is a
+platform-wide pool pause; adding workers cannot fix it.
+
+**The recipe:** (1) pool only models that just answered, measured now, not "enabled in the DB";
+(2) when a job's route fails, re-issue **that job** on another pool model, 3 attempts. That turns
+7–8/10 into 10/10 and keeps wall time near the slowest healthy call. Staggering works but is not
+the fix — the same 10/10 costs 5.2 s burst versus 90.9 s phased.
+
+**Tool calls need a stricter pool.** Two routes returned HTTP 200 with no `tool_calls` despite
+`tool_choice=required`, so `models.supports_tools` is not trustworthy per call. Re-probing with a
+real tool request gave an 11-model tool-verified pool (groq gpt-oss-120b, gemini-2.5-flash-lite,
+kilo nemotron-3.5-lightning, agnes-2.5-flash, cohere command-r7b, xkiro sensenova-6.8-flash-lite,
+cloudflare mistral-small, nvidia nemotron-3.5-lightning-30b, bazaarlink qwen3.7-flash:free,
+unorouter glm-5.3:free, openrouter/free) → 10/10.
+
+**Consistent with the earlier 6-child failure:** children sharing a few model ids hit one paused
+pool repeatedly. The fix is more distinct ids, per-call failover, and a fresh pool probe before
+dispatch — not fewer children. Limits: context proven to ~7.5k at 10-way (not 60k); 20-way
+degraded to 17/20; streaming and multi-turn tool round-trips untested. Report:
+`docs/ten_parallel_2026-12-07.md`.
