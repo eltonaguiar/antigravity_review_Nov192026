@@ -323,6 +323,46 @@ if _win_bad:
 else:
     print("window claim vs ledger span: %d dated window(s) checked, all consistent" % _win_checked)
 
+# ---------- 6. duplicate fills inside one row's ledger (hard) ----------
+# A ledger that lists the same closed fill twice inflates that row's n, mean and
+# PF; the entry-date-clustered t cannot catch it because every copy sits in one
+# cluster (ET-06 published mean +1.00% / n 405 on a ledger whose distinct fills
+# are mean -0.15% / n 292). The generator now drops exact repeats before any
+# statistic reads the list and records evidence.duplicate_fills_removed; a row
+# that still carries an exact duplicate was built by a pre-dedupe generator, so
+# fail here instead of letting the ratchet's duplicate_share tolerance absorb it.
+_fill_dup = {}
+_fill_rows = 0
+for _r in rows:
+    _ev = _r.get("evidence") or {}
+    _tr = [t for t in (_ev.get("trades") or []) if isinstance(t, dict)]
+    if not _tr:
+        continue
+    _fill_rows += 1
+    _seen = set()
+    _dups = 0
+    for _t in _tr:
+        _k = (str(_t.get("symbol") or _t.get("ticker") or ""),
+              str(_t.get("side") or ""),
+              str(_t.get("entry_ts") or _t.get("entry_date") or _t.get("entry_utc") or ""),
+              str(_t.get("exit_ts") or _t.get("exit_date") or _t.get("exit_utc") or ""),
+              repr(_t.get("entry_px")), repr(_t.get("exit_px")), repr(_t.get("net_pct")))
+        if _k in _seen:
+            _dups += 1
+        else:
+            _seen.add(_k)
+    if _dups:
+        _fill_dup[_r.get("id")] = _dups
+metrics["duplicate_fills"] = len(_fill_dup)
+if _fill_dup:
+    _shown = sorted(_fill_dup.items(), key=lambda x: -x[1])[:8]
+    failures.append("duplicate fills: row(s) whose embedded ledger repeats a byte-identical "
+                    "closed trade (n/mean/PF inflated; drop the repeats in the generator): "
+                    + ", ".join("%s (%d)" % (i, c) for i, c in _shown)
+                    + (" ..." if len(_fill_dup) > len(_shown) else ""))
+else:
+    print("duplicate fills: %d embedded ledger(s) checked, 0 exact duplicate fills" % _fill_rows)
+
 if failures:
     print("\nPUBLICATION GATE FAILED", file=sys.stderr)
     for x in failures:
