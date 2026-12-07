@@ -1,0 +1,128 @@
+{
+ "schema": "forward_data_blocker/v1",
+ "checked_utc": "2026-12-08T00:05Z",
+ "finding": "the repository contains NO price panel: data/cache/hub_scan is absent, data/ has 0 csv/parquet files, and only 17 unrelated CSVs exist under 12_INSIDER and 42_HARVEST_UPGRADE. 44 strategies declare 'data/cache/hub_scan (daily OHLC panel)' and 75 declare yfinance, so no strategy can produce a fresh bar. The forward clock cannot start until a price pipeline exists.",
+ "required_for_registration": {
+  "HEN-TAC-EQ-MOM12": {
+   "symbols": 3,
+   "window": [
+    "1982-09-15",
+    "2026-11-18"
+   ],
+   "top": [
+    [
+     "AAPL",
+     465
+    ],
+    [
+     "MSFT",
+     431
+    ],
+    [
+     "NVDA",
+     295
+    ]
+   ],
+   "declared_source": "yfinance daily bars; OOS split 2019-01-01"
+  },
+  "HEN-TAC-EQ-DONCH55": {
+   "symbols": 3,
+   "window": [
+    "1981-04-24",
+    "2026-11-17"
+   ],
+   "top": [
+    [
+     "AAPL",
+     189
+    ],
+    [
+     "MSFT",
+     173
+    ],
+    [
+     "NVDA",
+     121
+    ]
+   ],
+   "declared_source": "yfinance daily bars; OOS split 2019-01-01"
+  },
+  "EQ-09": {
+   "symbols": 4,
+   "window": [
+    "1993-02-01",
+    "2026-12-02"
+   ],
+   "top": [
+    [
+     "QQQ",
+     179
+    ],
+    [
+     "IWM",
+     120
+    ],
+    [
+     "MSFT",
+     97
+    ],
+    [
+     "AAPL",
+     10
+    ]
+   ],
+   "declared_source": "yfinance"
+  },
+  "EQ-05": {
+   "symbols": 2,
+   "window": [
+    "1993-01-29",
+    "2026-11-12"
+   ],
+   "top": [
+    [
+     "QQQ",
+     204
+    ],
+    [
+     "SPY",
+     201
+    ]
+   ],
+   "declared_source": "data/cache/hub_scan (daily OHLC panel)"
+  },
+  "E1-MIMO": {
+   "symbols": 15,
+   "window": [
+    "2012-10-05 00:00:00",
+    "2026-11-17 00:00:00"
+   ],
+   "top": [
+    [
+     "QQQ+SPY",
+     81
+    ],
+    [
+     "GLD+QQQ",
+     23
+    ],
+    [
+     "SPY+QQQ",
+     14
+    ],
+    [
+     "QQQ+GLD",
+     12
+    ],
+    [
+     "GLD+IEF",
+     9
+    ]
+   ],
+   "declared_source": "yfinance closest-fetch (see README staleness)"
+  }
+ },
+ "union_universe_size": 21,
+ "minimum_repair": "fetch daily OHLC for the union universe (auto_adjust=True, no dividends), persist as data/cache/hub_scan/<SYMBOL>_1d.csv, and prove one known backtest row reproduces (entry_px/exit_px within tolerance) before any forward bar is counted.",
+ "verdict": "BLOCKED ON DATA, not on signal"
+}

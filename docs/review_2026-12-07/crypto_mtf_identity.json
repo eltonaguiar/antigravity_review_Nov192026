@@ -1,0 +1,74 @@
+{
+ "schema": "crypto-mtf-identity/1",
+ "generated_utc": "2026-12-07T22:21:10Z",
+ "task": "t_17830fd4",
+ "question": "MTF20-50, MTF20-100 and VOLTREND20 carry the highest t-stats in the ledger and sit in the family where VOLTREND20 was voided at 88.9 pct inconsistent. Run the side-aware gross-vs-prices identity on all three, report pass fraction, and state which are quotable.",
+ "method": "implied = (exit_px/entry_px - 1)*100*direction, compared with recorded gross_pct; a trade matches when |implied - gross| <= max(0.10 pp, 10 pct of |gross|). Direction from side/direction field. Bars: 100 pct pass = price-consistent; below 95 pct = identity failure.",
+ "rows": {
+  "HERMES-CRYPTO-MTF20-50": {
+   "n": 1859,
+   "testable": 1859,
+   "match": 1859,
+   "pass_pct": 100.0,
+   "median_gap_pp": 0.0,
+   "return_basis": "gross_pct",
+   "mean_net_pct": 6.7044,
+   "t_iid": 14.49,
+   "hub_t": 2.71,
+   "hub_t_source": "overlap-adjusted (n_eff=127 of 1859, hold 21d vs 1d entry gap)",
+   "month_clustered": {
+    "k": 112,
+    "rho": 0.641,
+    "n_eff": 169,
+    "t": 0.56
+   },
+   "price_identity": "PASS",
+   "quotable_t": false,
+   "why": "prices reproduce exactly, so the returns are real; the t is not quotable because the two corrections disagree by 4.8x (hub 2.71 vs month-clustered 0.56 at similar n_eff)"
+  },
+  "HERMES-CRYPTO-MTF20-100": {
+   "n": 1697,
+   "testable": 1697,
+   "match": 1697,
+   "pass_pct": 100.0,
+   "median_gap_pp": 0.0,
+   "return_basis": "gross_pct",
+   "mean_net_pct": 6.9672,
+   "t_iid": 14.14,
+   "hub_t": 3.28,
+   "hub_t_source": "overlap-adjusted (n_eff=120 of 1697, hold 21d vs 1d entry gap)",
+   "month_clustered": {
+    "k": 104,
+    "rho": 0.651,
+    "n_eff": 155,
+    "t": 1.04
+   },
+   "price_identity": "PASS",
+   "quotable_t": false,
+   "why": "same family, same construction, same 3.2x disagreement between the hub t and month clustering"
+  },
+  "HERMES-CRYPTO-VOLTREND20": {
+   "n": 4412,
+   "testable": 4412,
+   "match": 1020,
+   "pass_pct": 23.12,
+   "median_gap_pp": 3.23,
+   "return_basis": "gross_pct",
+   "mean_net_pct": 3.3024,
+   "t_iid": 10.35,
+   "hub_t": 1.36,
+   "price_identity": "FAIL",
+   "quotable_t": false,
+   "why": "77 pct of its trades do not reproduce from their own prices; already voided and QUARANTINED - the ledger row and the prices describe different trades"
+  }
+ },
+ "headline": "Two of the three are price-clean and still not quotable. MTF20-50 and MTF20-100 reproduce their returns from prices at 100 pct (1859/1859 and 1697/1697, median gap 0.00 pp), so unlike VOLTREND20 (23.12 pct, median gap 3.23 pp) their problem is not fabrication. Their t-stats are the problem: the hub reports 2.71 and 3.28 using an overlap adjustment (n_eff 127 and 120), while entry-month clustering on the same trades gives 0.56 and 1.04 (k=112/104, rho 0.64/0.65, n_eff 169/155). Similar effective samples, 3-5x different t. Neither number is wrong arithmetic; neither is quotable without the method.",
+ "quotable": [],
+ "not_quotable": [
+  "HERMES-CRYPTO-MTF20-50",
+  "HERMES-CRYPTO-MTF20-100",
+  "HERMES-CRYPTO-VOLTREND20"
+ ],
+ "recommendation": "Do not quote any of the three. For the two MTF rows, publish mean_net_pct with its n and BOTH t conventions side by side, or publish neither. The estate already uses entry-month clustering as its stricter convention; under that convention both rows fail to reach t>=2, so calling them survivors would contradict the clustered rule applied elsewhere.",
+ "caveat": "This audit tests price identity and the t convention. It does not re-test the returns themselves, and mean_net_pct of 6.7 pct per trade on 1,859 trades with 21-day holds should be read as an overlap-inflated cumulative figure, not a per-trade expectation."
+}
