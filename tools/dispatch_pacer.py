@@ -26,7 +26,7 @@ PROBE_TOKENS = 12
 ROUTE_MODEL = {
     "paid": "agnes-3.0-flash", "fr-chaiku": "claude-haiku-5.5", "fr-luna": "gpt-6-luna",
     "fr-mm": "minimax-m3.1-flash", "fr-nv": "nvidia/nemotron-3-ultra-550b-a55b",
-    "fr-ds-direct": "deepseek-v4.1-flash-1017", "fr-qw4": "qwen4-max", "fr-hy4": "Hy4-flash",
+    "fr-ds-direct": "deepseek-v4.1-flash-1017", "fr-qw4": "qwen4-max", "fr-hy4": "hy4-flash",
     "fr-cmd": "command-a", "fr-glm54": "glm-5.4", "fr-kimi": "moonshotai/kimi-k2.6",
     "fr-step": "stepfun/step-3.7-flash", "fr-q37": "qwen3.7-flash", "fr-omni": "qwen3.8-omni-flash",
 }
@@ -46,9 +46,9 @@ def benched():
         return set()
     now = int(time.time() * 1000)
     con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
-    # Only provider-stated Retry-After ('authoritative') is respected. 'credit' and 'tier' rows are
-    # routinely written by the router's key-wide bench on a model-tier error, and clearing them is the
-    # routine hygiene step - skipping them would make a recoverable fleet look dead.
+    # ALL sources are respected here: an active row of any kind means this route is not dispatchable now.
+    # Hygiene is what removes bogus rows (see router_cooldown_hygiene.py); probing around them is what
+    # wrote 159 rows on a single clean-looking 6-route probe on 2026-12-07.
     rows = con.execute("SELECT model_id, source FROM rate_limit_cooldowns "
                        "WHERE expires_at_ms>?", (now,)).fetchall()
     con.close()
@@ -100,6 +100,24 @@ def one_per_domain(live_models, domains):
     return sorted(out, key=lambda x: strike_count(x[1]))
 
 
+def account_capped(model, window_min=1440):
+    """Has this model failed with an ACCOUNT-level error recently?
+
+    A model-tier 402 is a misclassification; an account-level one ("insufficient balance", "no active
+    plan") is real. Probing a route that just said that does not test it - it re-benches the whole key,
+    which is how one clean-looking probe wrote 159 rows. Distinguish them by outcome, and do not probe
+    until the window passes.
+    """
+    if not os.path.exists(DB):
+        return 0
+    con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+    n = con.execute("SELECT count(*) FROM request_attempts WHERE model_id=? AND outcome IN "
+                    "('out_of_credits','forbidden') AND id>(SELECT max(id)-2000 FROM request_attempts)",
+                    (model,)).fetchone()[0]
+    con.close()
+    return n
+
+
 def probe(model, key, timeout=45):
     body = json.dumps({"model": model, "messages": [{"role": "user", "content": "Reply with exactly: OK"}],
                        "max_tokens": PROBE_TOKENS, "temperature": 0}).encode()
@@ -119,6 +137,8 @@ def main():
     ap.add_argument("--routes", default="")
     ap.add_argument("--need", type=int, default=0)
     ap.add_argument("--catalog", action="store_true")
+    ap.add_argument("--force", action="store_true",
+                    help="probe even if the model has recent out_of_credits/forbidden attempts")
     ap.add_argument("--probe-benched", action="store_true",
                     help="probe routes with an active cooldown row (writes another bench on failure)")
     a = ap.parse_args()
@@ -136,6 +156,12 @@ def main():
     blocked = benched()
     for r in routes:
         model = ROUTE_MODEL.get(r, r)
+        if not a.force and account_capped(model):
+            res = {"ok": False, "code": "ACCOUNT_CAPPED",
+                   "err": "out_of_credits/forbidden seen in recent attempts; not probed (use --force)"}
+            res.update({"route": r, "model": model}); results.append(res)
+            print(f"  {r:14s} {model:34s} SKIP account-capped")
+            continue
         if (model in blocked or model.split("/")[-1] in {b.split("/")[-1] for b in blocked}) and not a.probe_benched:
             src = blocked.get(model) or next((v for k, v in blocked.items()
                                               if k.split("/")[-1] == model.split("/")[-1]), "?")
@@ -151,11 +177,13 @@ def main():
         print(f"  {r:14s} {model:34s} {'OK ' + str(res['secs']) + 's' if res['ok'] else 'FAIL ' + str(res.get('code'))}")
     distinct = len(live_models)
     collapsed = {m: rs for m, rs in live_models.items() if len(rs) > 1}
-    wave = min(distinct, MAX_CONCURRENT, a.need or distinct)
     domains = {rs[0]: quota_domain(m) for m, rs in live_models.items()}
-    dup_domains = {d: [r for r, dd in domains.items() if dd == d] for d in set(domains.values()) if list(domains.values()).count(d) > 1}
+    dup_domains = {d: [r for r, dd in domains.items() if dd == d]
+                   for d in set(domains.values()) if list(domains.values()).count(d) > 1}
     assign = [{"route": r, "served": m, "quota_domain": d, "strikes_60m": strike_count(m)}
-              for r, m, d in one_per_domain(live_models, domains)][:wave]
+              for r, m, d in one_per_domain(live_models, domains)]
+    wave = min(len(assign), MAX_CONCURRENT, a.need or len(assign))
+    assign = assign[:wave]
     plan = {"schema": "dispatch-plan/v1", "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "quota_domains": domains, "shared_quota_domains": dup_domains,
             "distinct_quota_domains": len({a["quota_domain"] for a in assign}),

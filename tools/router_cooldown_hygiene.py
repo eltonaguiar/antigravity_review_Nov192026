@@ -6,8 +6,11 @@ plan", "free quota exhausted") as account bankruptcy and then benches EVERY mode
 for 24h. One request wrote 16 benches; one burst wrote 278. Those benches persist in SQLite across
 restarts, so the next wave inherits them and the fleet looks dead when it is not.
 
-Read-only by default. `--apply` backs up the DB, then deletes:
-  - credit benches older than --credit-minutes (default 120)
+Read-only by default. `--apply` backs up the DB, then deletes only benches whose own evidence
+says they are wrong:
+  - LEGACY rows, i.e. written with a duration above 1.5x routing_cooldown_ceiling_ms (the 24h ones)
+  - RECOVERED rows, where the same platform+model has a successful request AFTER the bench was set
+  - credit benches older than --credit-minutes (manual override only, not used by the cron) (default 120)
   - heuristic guesses older than --heuristic-minutes (default 60)
 It never deletes 'authoritative' (provider Retry-After) or 'tier' rows - those are real signals.
 
