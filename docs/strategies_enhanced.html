@@ -993,7 +993,7 @@ function renderOverview() {
   tbody.innerHTML = pageItems.map(s => `
     <tr class="row" data-id="${s.id}" onclick="openDetail('${s.id}')">
       <td>${escapeHtml(s.asset_class || '—')}</td>
-      <td><strong>${escapeHtml(s.id)}</strong><br><span class="meta">${escapeHtml(s.name || '—')}</span></td>
+      <td><strong>${escapeHtml(s.id)}</strong>${canonBadge(s.id)}<br><span class="meta">${escapeHtml(s.name || '—')}</span></td>
       <td>${escapeHtml(s.agent || '—')}</td>
       <td><span class="status s-${s.status?.replace('_','-') || 'OBSERVE'}">${escapeHtml(s.status || 'OBSERVE')}</span>${s.confirmation_note ? `<br><span class="meta confnote" title="${escapeHtml(s.confirmation_note)}">${escapeHtml(s.confirmation_note)}</span>` : ''}</td>
       <td class="num">${s.evidence?.n || 0}</td>
@@ -2051,6 +2051,21 @@ function closeDetailDrawer() {
 // ===========================
 // UTILITIES
 // ===========================
+
+  // Canonical trial count (post-dedup) from docs/convention_recompute__paid.json via
+  // docs/data/strategy_n_canonical.json. Every page on this site was reading a different n;
+  // this shows the canonical n_matched beside the row's own numbers.
+  let CANON_N = null;
+  fetch('data/strategy_n_canonical.json').then(r => r.json())
+    .then(d => { CANON_N = d.strategies || {}; })
+    .catch(() => { CANON_N = null; });
+  function canonBadge(id) {
+    const rec = CANON_N && CANON_N[id];
+    if (!rec || rec.n_matched == null) return '';
+    const tip = `Canonical n_matched=${rec.n_matched}, n_trades=${rec.n_trades}, share within 25bps=${rec.share_within_25bps}%`;
+    return ` <span title="${tip}" style="display:inline-block;margin-left:6px;padding:0 5px;border-radius:4px;font-size:10px;color:#8b949e;border:1px solid #30363d;">n=${rec.n_matched}</span>`;
+  }
+
 function escapeHtml(text) {
   if (!text) return '—';
   return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
