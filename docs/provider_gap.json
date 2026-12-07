@@ -353,17 +353,46 @@
  ],
  "tested_dead": [
   {
-   "name": "together",
-   "why": "401 unauthorized"
-  },
-  {
    "name": "fireworks",
    "why": "412 account suspended"
   },
   {
    "name": "hyperbolic",
    "why": "no usable key in store"
+  },
+  {
+   "name": "together",
+   "why": "key1 401 revoked; key2 valid but 402 credit_limit; no free tier exists any more - excluded until funded (see together_detail)"
   }
  ],
- "summary": "The fleet is wide and shallow: 100 platforms, 148 keys, but only 26 platforms expose a tool-capable model that also clears 64K context, and 168 tool_ok models in total out of 5,393 enabled. Adding keys to existing platforms does not help tool capacity unless that platform has a tool_ok model; adding a platform does. Highest value now: direct deepseek and moonshot keys (removes the relay from our two best models), then more groq/cerebras keys, then github-models."
+ "summary": "The fleet is wide and shallow: 100 platforms, 148 keys, but only 26 platforms expose a tool-capable model that also clears 64K context, and 168 tool_ok models in total out of 5,393 enabled. Adding keys to existing platforms does not help tool capacity unless that platform has a tool_ok model; adding a platform does. Highest value now: direct deepseek and moonshot keys (removes the relay from our two best models), then more groq/cerebras keys, then github-models.",
+ "together_detail": {
+  "tested_at": "2026-12-07T10:21:18Z",
+  "keys_in_store": 2,
+  "key_1": {
+   "label": "TOGETHER AI API KEY",
+   "http": 401,
+   "meaning": "credential revoked or invalid"
+  },
+  "key_2": {
+   "label": "TOGETHER AI API KEY ALT",
+   "http_models": 200,
+   "models_listed": 274,
+   "http_completion": 402,
+   "error_type": "credit_limit",
+   "message": "Credit limit exceeded, please add credits. If you've already made a payment, please wait up to 5 minutes",
+   "meaning": "credential VALID and authenticated; account unfunded"
+  },
+  "free_tier": {
+   "free_model_ids_in_catalogue": 0,
+   "note": "no -Free or :free endpoints exist any more; Together is pay-as-you-go"
+  },
+  "decision": "do not add until funded - an unfunded key on a custom endpoint produces a 402 loop (capped at 10 min by the ceiling, so ~144 retries/day) and writes cooldown rows for nothing",
+  "if_funded": {
+   "ready_key": "ALT",
+   "why": "274 models incl. deepseek-ai/DeepSeek-V4.1-Flash-1017, moonshotai/Kimi-K3.1-Pro, MiniMaxAI/MiniMax-M3.1-Flash",
+   "platform": "custom",
+   "base": "https://api.together.xyz/v1"
+  }
+ }
 }
