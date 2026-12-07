@@ -63,7 +63,8 @@ def probe(item, key, timeout=45):
     tools = [{"type": "function", "function": {"name": "noop", "description": "no-op",
               "parameters": {"type": "object", "properties": {}}}}]
     body = json.dumps({"model": item["model"], "messages": [{"role": "user", "content": "s"}],
-                       "max_tokens": 2, "tools": tools, "tool_choice": "auto"}).encode()
+                       "max_tokens": 16, "tools": tools,
+                       "tool_choice": {"type": "function", "function": {"name": "noop"}}}).encode()
     req = urllib.request.Request(ROUTER + "/v1/chat/completions", data=body,
                                  headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
     t0 = time.time()
@@ -72,6 +73,12 @@ def probe(item, key, timeout=45):
         choices = d.get("choices") or []
         if not choices:
             return {**item, "ok": False, "code": "EMPTY", "err": "200 with no choices"}
+        msg = (choices[0] or {}).get("message") or {}
+        if not msg.get("tool_calls"):
+            # a forced tool_choice that comes back without tool_calls means the route cannot call tools,
+            # even if its catalogue row claims supports_tools=1
+            return {**item, "ok": False, "code": "NO_TOOL_CALL",
+                    "err": "forced tool_choice but no tool_calls in the response"}
         return {**item, "ok": True, "served": d.get("model"), "secs": round(time.time() - t0, 1)}
     except urllib.error.HTTPError as e:
         return {**item, "ok": False, "code": e.code, "err": e.read()[:120].decode("utf-8", "replace")}
