@@ -218,8 +218,13 @@ def main(argv=None):
         net = float(t["net_pct"])
         ie = bisect.bisect_left(dates, t["entry_ts"][:10])
         ix = bisect.bisect_left(dates, t["exit_ts"][:10])
-        ie = min(ie, len(b) - 1)
-        ix = min(ix, len(b) - 1)
+        # The stamped day must EXIST in the cache. Clamping a pre-cache stamp to bar 0 (or an
+        # after-cache stamp to the last bar) compares the fill with an unrelated day and
+        # manufactures a bogus gap: 10,754 ledger rows predate their symbol's cached history.
+        if (ie >= len(dates) or ix >= len(dates)
+                or dates[ie] != t["entry_ts"][:10] or dates[ix] != t["exit_ts"][:10]):
+            excluded["no_bar_on_stamped_day"] += 1
+            continue
         conv_gaps["tradeable_next_open"].append((signed(b[i][1], b[j][1]) - net) * 100)
         conv_gaps["next_open_close"].append((signed(b[i][4], b[j][4]) - net) * 100)
         conv_gaps["same_bar_close"].append((signed(b[ie][4], b[ix][4]) - net) * 100)
@@ -263,93 +268,136 @@ def main(argv=None):
         implied.append(gap)
 
     # ---- fill containment (assumption-free) + price-basis + field coverage ----------
-    # The open-entry envelope above assumes WHERE in the entry bar the fill happened. This
-    # test assumes nothing about convention: a stamped fill price must lie inside the range
-    # the instrument actually traded on the stamped day. It needs an UNADJUSTED price series;
-    # a dividend-adjusted cache (SPY/TLT are total-return adjusted, ~1.2-2.0x below raw in the
-    # 2000s) makes every old fill look "outside", so price_basis reports the median ratio of
-    # stamped price to cached close per symbol and the findings say which symbols are usable.
+    # A stamped fill price must lie inside the range the instrument actually traded on the
+    # STAMPED day. Two corrections over the first version of this test (2026-12-07):
+    #  (1) the stamped day must EXIST as a bar. The old code bisected and used whatever bar the
+    #      index landed on, so a trade stamped before the cache's first bar (this cache's FX
+    #      history starts 2005) was scored against 2005 prices: 10,754 ledger rows, and it
+    #      manufactured the whole "HERMES-FX-RSI2 364 outside fills" finding (genuine: 0).
+    #  (2) the price basis is checked per (strategy, symbol, year), not per symbol. Engines
+    #      differ: bond/equity rows stamp RAW prices while this cache stores dividend-adjusted
+    #      closes (LQD stamped/cached 2.36 in 2005, 1.02 in 2026), so a symbol-level "raw"
+    #      flag let one engine's basis condemn another engine's fills. A fill is judged only
+    #      where its own engine's ratio for that symbol-year is within 0.5% of 1.0; elsewhere
+    #      the verdict is <uncertain> (needs an unadjusted panel), never a violation.
+    # A third defect belongs to the CACHE, not the ledger: a share of FX daily bars have their
+    # own close outside their own high/low (feed mixing). Those bars cannot condemn a fill and
+    # are counted separately in cache_quality.
     _basis = collections.defaultdict(list)
+    _bkey2 = collections.defaultdict(list)
+    _bkey1 = collections.defaultdict(list)
     _bdates = {}
-    containment = {"n": 0, "both_inside": 0, "entry_outside": 0, "exit_outside": 0,
-                   "by_strategy": collections.Counter(), "tol_pct": 0.5}
-    _cont_rows = []
     field_cov = collections.Counter()
+    cont_excl = collections.Counter()
+    _cand = []
     for t in valid:
-        for _k in ("entry_px", "exit_px", "exit_reason", "gross_pct", "lev"):
+        for _k in ("entry_px", "exit_px", "exit_reason", "gross_pct", "cost_bps_rt", "lev"):
             if t.get(_k) is not None:
                 field_cov[_k] += 1
         ep, xp = t.get("entry_px"), t.get("exit_px")
         if not ep or not xp or not t.get("symbol"):
+            cont_excl["no_fill_price"] += 1
             continue
         b = bars_for(t["symbol"])
         if not b:
+            cont_excl["no_price_file"] += 1
             continue
         if t["symbol"] not in _bdates:
             _bdates[t["symbol"]] = [z[0] for z in b]
         dates = _bdates[t["symbol"]]
-        ie = bisect.bisect_left(dates, t["entry_ts"][:10])
-        ix = bisect.bisect_left(dates, t["exit_ts"][:10])
+        ed, xd = t["entry_ts"][:10], t["exit_ts"][:10]
+        if ed < dates[0]:
+            cont_excl["entry_before_cache_start"] += 1
+            continue
+        if xd > dates[-1]:
+            cont_excl["exit_after_cache_end"] += 1
+            continue
+        ie = bisect.bisect_left(dates, ed)
+        ix = bisect.bisect_left(dates, xd)
         if ie >= len(b) or ix >= len(b) or ix < ie:
+            cont_excl["no_bar_after_stamp"] += 1
+            continue
+        if dates[ie] != ed or dates[ix] != xd:
+            cont_excl["no_bar_on_stamped_day"] += 1
             continue
         ce, cx = b[ie], b[ix]
+        ratio = (float(ep) / cx[4]) if cx[4] else None
+        _cand.append((t, ce, cx))
+        if ratio:
+            _basis[(t["strategy_id"], t["symbol"], ed[:4])].append(ratio)
+            _bkey2[(t["strategy_id"], t["symbol"])].append(ratio)
+            _bkey1[t["symbol"]].append(ratio)
+
+    def _med(dct, key, minsz):
+        v = dct.get(key)
+        return statistics.median(v) if v and len(v) >= minsz else None
+
+    def _basis_ratio(sid, sym, yr):
+        return (_med(_basis, (sid, sym, yr), 3) or _med(_bkey2, (sid, sym), 5)
+                or _med(_bkey1, sym, 50))
+
+    def _bar_bad(bar):
+        return bar[4] < bar[3] * (1 - 1e-9) or bar[4] > bar[2] * (1 + 1e-9)
+
+    containment = {"n": 0, "both_inside": 0, "entry_outside": 0, "exit_outside": 0,
+                   "by_strategy": collections.Counter(), "tol_pct": 0.5,
+                   "basis_tol_pct": 0.5, "cache_self_inconsistent_fills": 0}
+    _cont_used_syms = set()
+    for t, ce, cx in _cand:
+        ep, xp = float(t["entry_px"]), float(t["exit_px"])
+        bs = _basis_ratio(t["strategy_id"], t["symbol"], t["entry_ts"][:4])
+        if bs is None or abs(bs - 1) > 0.005:
+            cont_excl["price_basis_mismatch"] += 1
+            continue
         tol = 0.005
-        in_e = ce[3] * (1 - tol) <= float(ep) <= ce[2] * (1 + tol)
-        in_x = cx[3] * (1 - tol) <= float(xp) <= cx[2] * (1 + tol)
+        in_e = ce[3] * (1 - tol) <= ep <= ce[2] * (1 + tol)
+        in_x = cx[3] * (1 - tol) <= xp <= cx[2] * (1 + tol)
         containment["n"] += 1
-        _cont_rows.append((str(t.get("symbol")), in_e, in_x, t["strategy_id"]))
+        _cont_used_syms.add(t["symbol"])
         if in_e and in_x:
             containment["both_inside"] += 1
-        else:
-            if not in_e:
-                containment["entry_outside"] += 1
-            if not in_x:
-                containment["exit_outside"] += 1
-            containment["by_strategy"][t["strategy_id"]] += 1
-        if cx[4]:
-            _basis[str(t["symbol"])].append(float(ep) / cx[4])
+            continue
+        if not in_e:
+            containment["entry_outside"] += 1
+        if not in_x:
+            containment["exit_outside"] += 1
+        if any(not inside and _bar_bad(z) for z, inside in ((ce, in_e), (cx, in_x))):
+            containment["cache_self_inconsistent_fills"] += 1
+            cont_excl["outside_on_self_inconsistent_bar"] += 1
+        containment["by_strategy"][t["strategy_id"]] += 1
+
+    # Cache self-consistency: how often a symbol's own close falls outside its own high/low.
+    cache_quality = {}
+    for sym in sorted(_cont_used_syms):
+        b = bars_for(sym)
+        if not b:
+            continue
+        bad = sum(1 for z in b if _bar_bad(z))
+        cache_quality[sym] = {"bars": len(b), "close_outside_hl": bad,
+                              "close_outside_hl_pct": round(100.0 * bad / len(b), 2) if b else None}
 
     price_basis = {}
-    for sym, v in _basis.items():
+    _by_sym = collections.defaultdict(list)
+    for (_sid, _sym, _yr), vals in _basis.items():
+        _by_sym[_sym].extend(vals)
+    for sym, v in _by_sym.items():
         if len(v) < 50:
             continue
         v = sorted(v)
         n3 = max(1, len(v) // 3)
+        med = statistics.median(v)
+        e3 = statistics.median(v[:n3])
+        l3 = statistics.median(v[-n3:])
         price_basis[sym] = {"n": len(v),
-                            "median_ratio": round(statistics.median(v), 3),
-                            "early_third": round(statistics.median(v[:n3]), 3),
-                            "late_third": round(statistics.median(v[-n3:]), 3),
-                            "raw_prices": bool(0.98 <= statistics.median(v) <= 1.02
-                                               and 0.98 <= statistics.median(v[-n3:]) <= 1.02)}
-
-    # Containment restricted to symbols whose cache is demonstrably RAW (stamped px / cached
-    # close = 1.00 in both the early and late third). Adjusted-price symbols cannot pass by
-    # construction, so mixing them in understates the defect; this split is the honest headline.
-    _raw_syms = {k for k, v in price_basis.items()
-                 if abs(v["median_ratio"] - 1) <= 0.02 and abs(v["early_third"] - 1) <= 0.03}
-    raw_c = {"n": 0, "inside": 0, "entry_outside": 0, "exit_outside": 0,
-             "by_strategy": collections.Counter()}
-    for sym, in_e, in_x, sid in _cont_rows:
-        if sym not in _raw_syms:
-            continue
-        raw_c["n"] += 1
-        if in_e and in_x:
-            raw_c["inside"] += 1
-        else:
-            if not in_e:
-                raw_c["entry_outside"] += 1
-            if not in_x:
-                raw_c["exit_outside"] += 1
-            raw_c["by_strategy"][sid] += 1
-    containment["raw_basis"] = {
-        "symbols": sorted(_raw_syms),
-        "n": raw_c["n"], "inside": raw_c["inside"],
-        "inside_pct": round(100.0 * raw_c["inside"] / raw_c["n"], 2) if raw_c["n"] else None,
-        "entry_outside": raw_c["entry_outside"], "exit_outside": raw_c["exit_outside"],
-        "by_strategy": dict(raw_c["by_strategy"].most_common(10)),
-        "note": ("fills outside the stamped day's own high/low on symbols with a raw cache: a real "
-                 "defect (look-ahead fill, wrong venue, or a date stamp that is not the fill date)."),
-    }
+                            "median_ratio": round(med, 3),
+                            "early_third": round(e3, 3),
+                            "late_third": round(l3, 3),
+                            # raw_prices must hold across the WHOLE stamped window: the old
+                            # test skipped late_third, so LQD (late 1.53) and SHY (late 1.22)
+                            # were published as "raw" and their adjusted fills entered the
+                            # containment population as violations by construction.
+                            "raw_prices": bool(0.98 <= med <= 1.02 and 0.98 <= e3 <= 1.02
+                                               and 0.98 <= l3 <= 1.02)}
 
     # per-class risk-adjusted comparison
     def bench_sharpe(sym, start, end):
@@ -457,13 +505,26 @@ def main(argv=None):
                 "entry_outside": containment["entry_outside"],
                 "exit_outside": containment["exit_outside"],
                 "tol_pct": containment["tol_pct"],
+                "basis_tol_pct": containment["basis_tol_pct"],
                 "by_strategy": dict(containment["by_strategy"].most_common(12)),
-                "raw_basis": containment.get("raw_basis"),
-                "note": ("assumption-free: a stamped entry_px/exit_px must lie inside the range the "
-                         "instrument traded on the stamped day (+/-0.5%). Needs an UNADJUSTED series; "
-                         "read price_basis before trusting a symbol - SPY/TLT caches here are "
-                         "dividend-adjusted, so their old fills read as outside by construction and "
-                         "the per-symbol finding is <uncertain> until an unadjusted panel is loaded."),
+                "cache_self_inconsistent_fills": containment["cache_self_inconsistent_fills"],
+                "excluded": dict(cont_excl),
+                "cache_quality": cache_quality,
+                "method": ("exact stamped bar required (no bisect clamping); a fill is judged only "
+                           "where the strategy's own stamped/cached close ratio for that symbol-year "
+                           "is within 0.5% of 1.0, so a raw-price engine is not scored against an "
+                           "adjusted cache"),
+                "withdrawn_claim": ("93.27% inside on 19,946 'raw-basis' fills (1,343 outside) - "
+                                    "withdrawn 2026-12-07: the test clamped pre-cache stamps to the "
+                                    "cache's first bar (10,754 rows, including all 364 "
+                                    "HERMES-FX-RSI2 'violations') and judged price basis per symbol, "
+                                    "admitting adjusted-cache rows (LQD late_third 1.53, SHY 1.22) "
+                                    "whose fills cannot pass by construction."),
+                "note": ("assumption-free within its subset: a stamped entry_px/exit_px must lie "
+                         "inside the range the instrument traded on the stamped day (+/-0.5%). "
+                         "Read excluded and cache_quality before quoting: fills without a bar on "
+                         "their stamped day and fills whose engine uses a different price basis than "
+                         "this cache are unmeasurable here (<uncertain>), not violations."),
             },
             "price_basis": price_basis,
             "field_coverage": {k: {"n": v, "pct": round(100.0 * v / len(valid), 1) if valid else None}
@@ -556,10 +617,11 @@ def main(argv=None):
         fc = pr["fill_containment"]
         print("  fill containment: %d/%d both fills inside the stamped day's range (%.2f%%) | entry_out %.0f exit_out %.0f"
               % (fc["both_inside"], fc["n"], fc["inside_pct"] or 0, fc["entry_outside"], fc["exit_outside"]))
-        rb = (pr["fill_containment"].get("raw_basis") or {})
-        if rb.get("n"):
-            print("  fill containment, RAW-basis symbols only: %d/%d inside (%.2f%%) | entry_out %.0f exit_out %.0f"
-                  % (rb["inside"], rb["n"], rb["inside_pct"] or 0, rb["entry_outside"], rb["exit_outside"]))
+        e = fc.get("excluded") or {}
+        print("  fill containment excluded: %s"
+              % {k: v for k, v in sorted(e.items())})
+        print("  fills outside on a bar whose own close is outside its high/low: %d"
+              % (fc.get("cache_self_inconsistent_fills") or 0))
         print("  price basis (stamped px / cached close): %s"
               % {k: (v["median_ratio"], v["raw_prices"]) for k, v in pr["price_basis"].items()})
     b = report["benchmark"]

@@ -207,17 +207,30 @@ What replaces it, all now in `docs/ledger_reconciliation.json` under `price_reco
 
 - `achievable` - kept only as an explicit LOWER BOUND (`method: open_entry_lower_bound_leverage_aware`), 4/352
   (1.14%) after the fixes, and it carries `withdrawn_claim` so the old figure cannot be quoted by accident.
-- `fill_containment` - assumption-free: a stamped `entry_px`/`exit_px` must lie inside the range the instrument
-  traded on the stamped day (+/-0.5%). Full ledger: 64,137/89,347 (71.78%).
-- `fill_containment.raw_basis` - the same test restricted to symbols whose cache is demonstrably raw
-  (`entry_px / cached close` = 1.00 in both the early and the late third): **18,603/19,946 (93.27%)**, i.e. 1,343
-  fills outside their own day's range. This is the honest achievability number. Offenders, by strategy:
-  HERMES-FX-RSI2 364, ET-06 174, ET-09 142, CH-A3 128, CH-B3 83, FX-06 81, FX-10 75, HERMES-02-RULE 69.
-  Per-row cause remains `<uncertain>` (look-ahead fill, wrong venue, or a stamp that is not the fill date).
-- `price_basis` - per-symbol median `entry_px / cached close`. FX pairs, futures and BTC-USD read 1.00 (raw);
-  SPY 1.121, TLT 1.244, QQQ 1.056, IWM 1.108, MSFT 1.071, AAPL 0.937 read dividend-adjusted. **The delivered
-  cache is not on one price basis**, so any containment figure that pools symbols compares raw fills with
-  adjusted bars. Equity/bond containment is `<uncertain>` until an unadjusted panel is loaded.
+- `fill_containment` - assumption-free within its testable subset: a stamped `entry_px`/`exit_px` must lie
+  inside the range the instrument traded on the STAMPED day (+/-0.5%). **Corrected 2026-12-07 (cycle 52):**
+  35,933/36,424 (98.65%) of testable fills are inside, 321 entry- and 411 exit-outsides. Two defects in the
+  first version are withdrawn:
+  (1) it clamped a stamp that predates the cached history to the cache's FIRST bar, comparing 2003-04 FX fills
+  with 2005 prices - 10,754 ledger rows, and it manufactured the entire "HERMES-FX-RSI2 364 outside fills"
+  finding (genuine: 0);
+  (2) it judged price basis per symbol from the median and early third only, so adjusted-cache symbols (LQD
+  late_third 1.53, SHY 1.22) entered a "raw" population whose fills cannot pass by construction - ET-06's 174
+  and ET-09's 142 flags were that artifact. Basis is now checked per (strategy, symbol, year) and a fill is
+  judged only where its own engine's stamped/cached ratio is within 0.5% of 1.0; 42,161 fills are
+  `<uncertain>` on that basis (an unadjusted panel is the unblocking input), 10,754 predate the cache, 8,375
+  have no price file.
+- The published 93.27% (18,603/19,946 "raw-basis", 1,343 outside) is **withdrawn**: it was wrong on both
+  counts above and the report now carries it as `withdrawn_claim`.
+- Residual after the correction: 491 outside fills, of which **120 sit on a bar whose own close is outside its
+  own high/low** (the cache's defect, not the ledger's - FX daily bars are self-inconsistent on EURUSD 2.3%,
+  GBPUSD 1.8%, USDJPY 4.6%, NZDUSD 6.1% of days; `cache_quality` in the report states it per symbol). FU-01
+  (59) and FU-05 (56) are almost entirely this class. The remaining ~371 across 173 strategies stay
+  `<uncertain>` per row.
+- `price_basis` - per-symbol median `entry_px / cached close`. FX pairs, GC=F, HG=F and ZC=F read 1.00 (raw);
+  SPY 1.123, TLT 1.23, QQQ 1.055, IWM 1.122, MSFT 1.114, AAPL 1.081 read dividend-adjusted, and LQD/HYG/SHY
+  drift from 2.36/3.30/1.51 (2005) to ~1.02 (2026): **the cache is not on one price basis and the basis is not
+  stationary**, so 50 of 173 strategies are not containment-testable against it at all.
 
 Why these tests were blind until now: `tools/strategy_hub.py::write_all_trades` published six fields and dropped
 `exit_reason`, `entry_px`, `exit_px`, `gross_pct`, `cost_bps_rt` and `lev` even though the submissions carry them
