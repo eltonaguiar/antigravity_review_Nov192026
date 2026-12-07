@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Readiness scorecard — {{GATE_COUNT}} gates, scored from the four source artifacts</title>
+<style>
+  :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#8b949e;
+          --accent:#58a6ff; --ok:#3fb950; --bad:#f85149; --warn:#d29922; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg);
+         font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; font-size:14px; }
+  .wrap { max-width:1180px; margin:0 auto; padding:18px 18px 44px; }
+  h1 { font-size:19px; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:12px; margin-bottom:14px; line-height:1.6; }
+  .scope { border:1px solid #1f6feb; background:#0d1b30; color:#c9d8ef; border-radius:8px;
+           padding:10px 14px; font-size:12.5px; margin-bottom:14px; line-height:1.55; }
+  .banner { border:1px solid #6e2b2b; background:#2d1518; color:#ffb4ab; border-radius:8px;
+            padding:10px 14px; font-size:13px; margin-bottom:16px; line-height:1.5; }
+  .banner b { color:#ffd7d2; }
+  .score { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-bottom:16px; }
+  .kpi { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:12px 14px; }
+  .kpi .v { font-size:24px; font-weight:600; }
+  .kpi .l { font-size:12px; margin-top:2px; color:var(--muted); }
+  section { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:14px 16px; margin-bottom:14px; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 10px; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid #21262d; vertical-align:top; }
+  th { color:var(--muted); font-size:10.5px; text-transform:uppercase; letter-spacing:.05em; font-weight:500; }
+  td.id { font-weight:600; color:var(--accent); white-space:nowrap; width:34px; }
+  td.crit { width:26%; }
+  td.pos { color:#3fb950; } td.neg { color:#f85149; }
+  td.ev { color:var(--fg); opacity:.9; }
+  td.nx { color:var(--muted); font-size:12px; }
+  .v { display:inline-block; padding:1px 7px; border-radius:999px; font-size:10.5px; font-weight:600;
+       border:1px solid currentColor; white-space:nowrap; }
+  .v.ok { color:var(--ok); } .v.bad { color:var(--bad); } .v.nv { color:var(--muted); }
+  ul { margin:8px 0 0 18px; padding:0; }
+  li { margin:6px 0; line-height:1.5; }
+  code { background:#0b0f14; border:1px solid #21262d; border-radius:4px; padding:1px 5px; font-size:12px; }
+  a { color:var(--accent); }
+  footer { color:var(--muted); font-size:11px; }
+</style>
+</head>
+<body>
+{{BANNER}}
+<div class="wrap">
+  <h1>Readiness scorecard — {{GATE_COUNT}} gates, scored from the four source artifacts</h1>
+  <div class="sub">Rendered {{GENERATED_AT}} by <code>python tools/gen_readiness.py</code>.
+  Rows 1–{{CORE_COUNT}} are the pass criteria the next review will re-check; rows G1–G{{GATE_EXTRA_COUNT}} are the additional gates added after an external critique of the hardening plan, so the sheet scores {{GATE_COUNT}} gates in total.
+  Every value below is computed from exactly four files: <code>gate_stamp.json</code>, <code>action_status.json</code>, <code>regime_drawdown.json</code> and <code>strategies_hub.json</code>.</div>
+
+  <div class="scope"><b>Source contract.</b> The renderer reads no other file for any number on this page.
+  Where the same fact appears in more than one source, the precedence is fixed in <code>tools/gen_readiness.py</code>:
+  <code>action_status</code> T1 and <code>gate_stamp</code> BLOCKED outrank any forward-ledger claim;
+  <code>regime_drawdown.json</code> is authoritative for drawdown counts and worst rows;
+  <code>strategies_hub.json</code> is authoritative for <code>benchmark.ann_method</code> coverage and for class benchmark excess.
+  A conflict between the two gate sources aborts the render instead of choosing silently.
+  Checks whose evidence lives outside the four sources are scored <b>NOT WIRED</b> rather than guessed.</div>
+
+  <div class="banner"><b>Current standing: {{PASS_N}} pass · {{FAIL_N}} fail · {{NOTWIRED_N}} not wired across {{GATE_COUNT}} gates.</b>
+  A strategy that fails any gate stays out of capital — which is the honest, review-passing position today.
+  The purpose of this page is to make each failure mechanical and dated, so progress is visible without anyone having to trust prose.</div>
+
+  <div class="sub" style="border-left:3px solid #58a6ff;padding-left:12px;margin:0 0 16px;">
+  <b>Two scorecards, deliberately separate.</b> This page scores research readiness across <b>{{GATE_COUNT}} gates</b>
+  ({{PASS_N}} pass / {{FAIL_N}} fail / {{NOTWIRED_N}} not wired). The deployment gate in
+  <a href="action_status.json">action_status.json</a> and <a href="gate_stamp.json">gate_stamp.json</a>
+  scores <b>{{ACTION_TOTAL}} checks</b> ({{ACTION_PASS}} pass / {{ACTION_FAIL}} fail, {{ACTION_MANUAL}} manual;
+  gate status <b>{{GATE_STATUS}}</b>, blocking {{BLOCKING_LIST}}). Readiness asks whether the evidence is publishable;
+  action status asks whether the deployment checks pass. {{GATE_COUNT}} readiness gates are not comparable to
+  {{ACTION_TOTAL}} action checks — quote the framework with the count.</div>
+
+  <div class="score">
+    <div class="kpi"><div class="v">{{PASS_N}}</div><div class="l">gates passing</div></div>
+    <div class="kpi"><div class="v">{{FAIL_N}}</div><div class="l">gates failing</div></div>
+    <div class="kpi"><div class="v">{{NOTWIRED_N}}</div><div class="l">gates not wired</div></div>
+    <div class="kpi"><div class="v">{{CLOSED_TRADES}}</div><div class="l">closed trades in the hub ledger</div></div>
+    <div class="kpi"><div class="v">{{LIVE_ROWS}}</div><div class="l">live / paper rows</div></div>
+  </div>
+
+  <section>
+    <h2>Scorecard</h2>
+    <table>
+      <tr><th>#</th><th>Criterion</th><th>Status</th><th>Evidence (computed)</th><th>Next action</th></tr>
+      {{SCORE_ROWS}}
+    </table>
+  </section>
+
+  <section>
+    <h2>Forward ledger — registered tests vs closed tests</h2>
+    <table>
+      <tr><th>Measure</th><th>Value</th><th>Source field</th></tr>
+      <tr><td class="id">T1 state</td><td class="neg">{{T1_STATE}}</td><td><code>action_status.json checks[T1].state</code></td></tr>
+      <tr><td class="id">Registered tests</td><td>{{FWD_REGISTERED}}</td><td><code>action_status.json checks[T1].evidence</code></td></tr>
+      <tr><td class="id">Runnable</td><td>{{FWD_RUNNABLE}}</td><td><code>action_status.json checks[T1].evidence</code></td></tr>
+      <tr><td class="id">Blocked</td><td>{{FWD_BLOCKED}}</td><td><code>action_status.json checks[T1].evidence</code></td></tr>
+      <tr><td class="id">Closed tests</td><td class="neg">{{FWD_CLOSED}}</td><td><code>action_status.json checks[T1].evidence</code></td></tr>
+    </table>
+    <p class="sub" style="margin-top:10px">{{FWD_NOTE}}</p>
+    <h2 style="margin-top:16px">Live / paper rows by strategy</h2>
+    <table>
+      <tr><th>Strategy</th><th>Fills</th><th>Distinct entry days</th><th>Per day</th><th>Time to declared sample</th></tr>
+      {{FORWARD_ROWS}}
+    </table>
+    <p class="sub" style="margin-top:10px">{{FWD_PACE_NOTE}}</p>
+  </section>
+
+  <section>
+    <h2>Regime breaks and drawdown, per class</h2>
+    <table>
+      <tr><th>Class</th><th>Days</th><th>CUSUM raw</th><th>Normalised (÷√days)</th><th>Largest break</th><th>Verdict</th></tr>
+      {{REGIME_ROWS}}
+    </table>
+    <p class="sub" style="margin-top:10px">Raw CUSUM grows with sample length, so the comparable figure is the normalised one:
+    above {{CUSUM_BREACH}} units the mean has shifted enough that one constant-edge assumption is unsupportable.
+    The peak is <b>{{REGIME_PEAK_CLASS}} {{REGIME_PEAK_NORM}} units</b> (raw {{REGIME_PEAK_RAW}} over {{REGIME_PEAK_DAYS}} days,
+    break {{REGIME_PEAK_BREAK}}); {{CUSUM_ABOVE4}} of {{CUSUM_CLASSES}} classes sit above 4 units and {{CUSUM_ABOVE5}} above {{CUSUM_BREACH}}.</p>
+    <p class="sub"><b>Drawdown, from the trade sequence itself:</b> {{DD_LEDE}}</p>
+    <ul>{{WORST_ROWS}}</ul>
+  </section>
+
+  <section>
+    <h2>Benchmark excess by class, with intervals</h2>
+    <table>
+      <tr><th>Class</th><th>Rows</th><th>Mean annualised excess</th><th>SD</th><th>Share positive</th><th>95% interval</th><th>Clears zero</th></tr>
+      {{BENCH_ROWS}}
+    </table>
+    <p class="sub" style="margin-top:10px">{{G10_PROSE}}</p>
+  </section>
+
+  <section>
+    <h2>Counting the trial space — every rule with its count</h2>
+    <table>
+      <tr><th>Counting rule applied to the same {{HUB_ROWS}}-row export</th><th>Result</th></tr>
+      {{TRIAL_ROWS}}
+    </table>
+    <p class="sub">The denominator for a deflated Sharpe is a choice, not a measurement. Publish the rule beside the number;
+    this table exists so the rule and the result cannot be separated.</p>
+  </section>
+
+  <section>
+    <h2>Distance to a strict standard</h2>
+    <table>
+      <tr><th>Measure</th><th>Current</th><th>Strict target</th><th>Gap</th></tr>
+      {{STRICT_ROWS}}
+    </table>
+    <p class="sub" style="margin-top:10px">These are the numbers a reviewer will ask for behind "clean the data". None is close;
+    the timestamp gap is the widest, and it is also the one no amount of deduplication can close.</p>
+  </section>
+
+  <section>
+    <h2>What would move the score</h2>
+    <ul>
+      <li><b>Fastest wins</b> (mechanical, days): deduplicate the ledger, quarantine unreconciled prices, reject date-only stamps in the forward cohort, attach code paths to the {{NO_CODE}} rows that lack them.</li>
+      <li><b>Highest leverage</b> (weeks): compute DSR at a reconciled trial count and PBO at build time, and make both block publication of a row as a candidate.</li>
+      <li><b>Structural</b> (months): immutable event ledger with position size, portfolio NAV instead of trade compounding, point-in-time universes, capacity model, structural-break gate.</li>
+      <li><b>Credibility</b>: keep publishing this page even when nothing improves. A dated, unchanged scorecard is stronger evidence of honesty than a rising one that cannot be reproduced.</li>
+    </ul>
+  </section>
+
+  <footer>Rendered from: <a href="gate_stamp.json">gate_stamp.json</a> · <a href="action_status.json">action_status.json</a> ·
+  <a href="regime_drawdown.json">regime_drawdown.json</a> · <a href="strategies_hub.json">strategies_hub.json</a>.
+  PAPER ONLY — no orders, no capital, not investment advice.</footer>
+</div>
+</body>
+</html>
