@@ -22,6 +22,8 @@ def main() -> int:
     ap.add_argument("--routes", required=True)
     ap.add_argument("--need", type=int, default=0,
                     help="how many children you intend to spawn (default: the number of routes given)")
+    ap.add_argument("--force", action="store_true",
+                    help="probe routes with recent out_of_credits/forbidden attempts (forwarded to the pacer)")
     ap.add_argument("--no-probe", action="store_true",
                     help="plan from cooldown/attempt history only; never touches the router")
     ap.add_argument("--max-concurrent", type=int, default=6,
@@ -33,7 +35,8 @@ def main() -> int:
     out = subprocess.run([py, os.path.join(REPO, "tools", "dispatch_pacer.py"),
                           "--routes", a.routes, "--need", str(a.need or 0),
                           "--max-concurrent", str(a.max_concurrent)]
-                         + (["--no-probe"] if a.no_probe else []),
+                         + (["--no-probe"] if a.no_probe else [])
+                         + (["--force"] if a.force else []),
                          capture_output=True, text=True, timeout=900)
     blob = out.stdout[out.stdout.rfind("\n{"):].strip() or out.stdout[out.stdout.find("{"):]
     try:
