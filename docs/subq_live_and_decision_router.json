@@ -1,0 +1,56 @@
+{
+ "schema": "subq-live-and-decision-router/v1",
+ "at": "2026-12-07T17:10:23Z",
+ "where_the_live_keys_were": "C:/Users/zerou/AppData/Local/Temp/dbpass_audit/dbpasses.txt - NOT the live dbpasses.txt. Lines 135 and 138 carry 'Rotated Dec 5 2026' keys that never made it into ~/diag/keys/dbpasses.txt. Same file-shadowing trap as the earlier OpenRouter case: three files share the basename dbpasses.txt and my search reported basenames, not full paths.",
+ "keys": [
+  "SUBQ Token, rotated Dec 5 (line 135) - 200 on /v1/systemone",
+  "SUBQ_API_KEY_FREE, rotated Dec 5 (line 138) - 200 on /v1/systemone",
+  "the key supplied in chat - 200 on /v1/systemone"
+ ],
+ "wired": "router key id 114 (api.subq.ai) re-encrypted in place with a live key (AES-256-GCM, ct||tag, key from FreeLLMAPI/.encryption-key; round-trip verified before writing). Backup: freeapi.db.bak-subq-*",
+ "chat_capability": {
+  "subq-snap-1.3": "400 does not support completions requests - it is a DECISION model, correct behaviour",
+  "subq-snap-latest": "400 same",
+  "subq-savant-1.4": "200 'OK' 0.4-0.5 s",
+  "subq-savant-latest": "200 'OK' 0.5 s"
+ },
+ "variant_pruning": "of 5 enabled savant rows only 2 serve: subquadratic/subq-savant-1.4 502, subq/savant-1.4 429, subquadratic/subq-savant-1.4:free 429. The three dead ones are disabled so they cannot become dead hops.",
+ "decision_router_test": {
+  "endpoint": "POST /v1/systemone, choice question, 10 real models from the 6-hour success pool",
+  "results": [
+   {
+    "task": "refactor a 400-line React component to hooks",
+    "choice": "gpt-6-luna",
+    "confidence": 0.312,
+    "top3": "0.369 / 0.107 / 0.104"
+   },
+   {
+    "task": "summarise a 60-page contract, flag liability clauses",
+    "choice": "gpt-6-luna",
+    "confidence": 0.263,
+    "top3": "0.324 / 0.105 / 0.080"
+   },
+   {
+    "task": "regex for ISIN codes in email bodies",
+    "choice": "gemini-2.5-flash-lite",
+    "confidence": 0.064,
+    "top3": "0.142 / 0.128 / 0.115"
+   }
+  ],
+  "reading": "probabilities are genuinely differentiated and the third task correctly produced a flat, low-confidence distribution - it is not returning uniform noise"
+ },
+ "end_to_end": {
+  "method": "Snap picks, then the picked model is called through the router; a random pool member is called for comparison",
+  "outcome": [
+   "Snap's pick answered all three tasks in the requested format (372 / both ISINs / one-sentence definition) at 4.0-4.8 s",
+   "random picks were sometimes faster (0.8 s) but twice returned a chain-of-thought preamble instead of the answer"
+  ],
+  "verdict": "Snap's advantage here is instruction/format compliance, not speed. It routes on model NAMES with no health data, so its output is a behaviour prior - not an oracle for what is live right now. Use it to choose a shape of answer, not to choose the healthiest endpoint."
+ },
+ "router_state_after": {
+  "key_114": "healthy, inference_verified",
+  "enabled_savant_rows": 2,
+  "snap_rows": "still disabled - they can never answer chat"
+ },
+ "next": "pricing check: $0.04 per 1M input tokens, output free, so routing calls are effectively free at our volume; the three task calls above cost 106 input tokens each"
+}
