@@ -58,7 +58,7 @@ sensitivity table gives 0 at 296, 522, 702, 1009 and 48,577. <b>So the correct a
 <span style="font-family:ui-monospace,monospace">cost_bps_rt=0</span> so "the cost gate is a no-op for them".
 <span style="font-family:ui-monospace,monospace">strategies_hub.json</span> gives all four
 <b>cost_bps_rt = 20</b>. The gate is live. FU_MULTI_TREND carries <b>null</b>, which is a different and worse problem
-than zero. <b style="color:#d29922">[AH-2 remediated 2026-12-07: the T3 paragraph now states <span style="font-family:ui-monospace,monospace">cost_bps_rt=20</span> for KYT-01..04, and FU_MULTI_TREND now carries an explicit <span style="font-family:ui-monospace,monospace">cost_bps_rt=6</span>, so null can no longer read as zero. The AH-1 survivor counts above remain outstanding.]</b><br><br>
+than zero. <b style="color:#d29922">[AH-2 remediated 2026-12-07: the T3 paragraph now states <span style="font-family:ui-monospace,monospace">cost_bps_rt=20</span> for KYT-01..04, and FU_MULTI_TREND now carries an explicit <span style="font-family:ui-monospace,monospace">cost_bps_rt=8</span>, so null can no longer read as zero. The AH-1 survivor counts above remain outstanding.]</b><br><br>
 <b>Do not quote the survivor counts on this page.</b> Use
 <span style="font-family:ui-monospace,monospace">gate_thresholds.json → dsr.trial_count_sensitivity</span> and
 <span style="font-family:ui-monospace,monospace">dsr_sensitivity.json → survivors</span>.
@@ -165,7 +165,7 @@ than zero. <b style="color:#d29922">[AH-2 remediated 2026-12-07: the T3 paragrap
       </tbody>
     </table>
     <p><b>Summary:</b> <b>21 of 24 survive</b> (t_after ≥ 2) under entry-date clustering; 16 of 24 on the stricter overlap-adjusted scale. Mean edge haircut ~20%, win-rate −3.35 pp; one adverse tick per side dominates the doubled commission.</p>
-    <p><b>Cost treatment of the 5 survivors (corrected 2026-12-07):</b> KYT-01..04 each carry <code>cost_bps_rt=20</code> in <code>strategies_hub.json</code> — the hub generator's CRYPTO rate (<code>COST["CRYPTO"]=20</code> in <code>tools/strategy_hub.py</code>) — so the cost gate is live for them, not a no-op; KYT's P&amp;L already embeds ~20 bps. FU_MULTI_TREND now carries an explicit <code>cost_bps_rt=6</code> (the same convention's FUTURES rate, <code>COST["FUTURES"]=6</code>), replacing the <code>null</code> that a reader could silently take as zero. All five are now cost-charged; they remain suspect on the empty-gate point, not on cost.</p>
+    <p><b>Cost treatment of the 5 survivors (corrected 2026-12-07):</b> KYT-01..04 each carry <code>cost_bps_rt=20</code> in <code>strategies_hub.json</code> — the hub generator's CRYPTO rate (<code>COST["CRYPTO"]=20</code> in <code>tools/strategy_hub.py</code>) — so the cost gate is live for them, not a no-op; KYT's P&amp;L already embeds ~20 bps. FU_MULTI_TREND now carries an explicit <code>cost_bps_rt=8</code> (the estate's FUTURES round-trip class floor &mdash; <code>docs/cost_stress_parent.json</code> lists <code>'FUTURES': 8</code>, and <code>tools/build_evidence.py REAL_COST_BPS</code> agrees), replacing the <code>null</code> that a reader could silently take as zero. All five are now cost-charged; they remain suspect on the empty-gate point, not on cost.</p>
     <p><b>Data repairs:</b> CRYPTO_BTC_TREND stores net as fraction (×100); 1,005 trades <code>side=None</code>; FU has no prices (survives trivially); 856 R13 trades dateless.</p>
   </section>
 
