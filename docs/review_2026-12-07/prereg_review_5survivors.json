@@ -42,5 +42,67 @@
   }
  ],
  "recommendation": "Do NOT start the forward clock. Blocking fixes: (1) state the Bonferroni bar applies to IS only, or re-derive survivors on OOS t; (2) replace EQ-05 with real SPDR sectors or re-scope; (3) raise EQ-09 required_n and align falsifier window; (4) pick one E1-MIMO cost figure and re-measure. Then re-file with universe/timing/sizing details and staged falsifier checkpoints.",
- "verification": "Cross-checked against docs/strategies_hub.json status OBSERVE rows and the file's own non_overlap_and_oos numbers; arithmetic re-derived."
+ "verification": "Cross-checked against docs/strategies_hub.json status OBSERVE rows and the file's own non_overlap_and_oos numbers; arithmetic re-derived.",
+ "resolutions": [
+  {
+   "finding_id": "EQ05_PROXY_INVALIDATES_TRANSFER",
+   "severity": "BLOCKER",
+   "resolved_utc": "2026-12-07T22:57:02Z",
+   "task": "t_21a02fd1",
+   "status": "RESOLVED - row withdrawn from the forward set and registration renamed/re-scoped",
+   "what_was_measured": {
+    "sector_restart": {
+     "rule": "9 Select Sector SPDRs, 63d return ranking, 21d hold, top 1-3 equal weight, next-open execution, 10bps RT",
+     "grid_cells": 6,
+     "window": "1999-03-26..2026-11-12",
+     "rotations": 331,
+     "excess_vs_spy_t": {
+      "top1": -0.74,
+      "top2": -1.5,
+      "top3": -0.98,
+      "top1_abs_filter": -1.03,
+      "top2_abs_filter": -1.56,
+      "top3_abs_filter": -1.38
+     },
+     "verdict": "NO-EXCESS-VS-SPY - no cell beats SPY or the equal-weight sector basket"
+    },
+    "published_evidence": {
+     "hub_n": 405,
+     "reproduced_by_the_rule": 328,
+     "exact_matches": 328,
+     "mismatches": 0,
+     "pre_qqq_tail": {
+      "n": 77,
+      "symbols": [
+       "SPY"
+      ],
+      "mean_net_pct": 1.3902,
+      "note": "SPY buy-and-hold before QQQ existed"
+     },
+     "restated": {
+      "n": 328,
+      "mean_net_pct": 0.8823,
+      "t": 2.84,
+      "pf": 1.52,
+      "oos_70_t": 2.37,
+      "excess_vs_spy_mean_pct": 0.2491,
+      "excess_vs_spy_t": 1.6,
+      "bonferroni_bar": 3.69,
+      "clears_bar": false
+     }
+    }
+   },
+   "decision": "withdrawn from the survivor set (5 -> 4) rather than renamed into it: the named rule shows no edge on real sectors, and the implemented rule's own trades (t 2.84) fall below the 3.69 bar its 405-trade headline cleared only because 77 of those trades are SPY buy-and-hold. Registration entry renamed growth_vs_market_rotation and re-scoped.",
+   "artifacts": [
+    "docs/review_2026-12-07/eq05_sector_restart.json",
+    "docs/review_2026-12-07/eq05_spdr_monthly.csv",
+    "docs/review_2026-12-07/EQ05_RESCOPE.md"
+   ],
+   "gate": "tools/eq05_sector_proxy_audit.py --check (exit 0; 5/5 doctored regressions caught by --self-test)",
+   "not_fixed_here": [
+    "hub row name kept as the ledger join key (name_alias + re_scope added instead)",
+    "docs/preregistry.json not re-pinned (already stale; re-pin belongs to the re-filing)"
+   ]
+  }
+ ]
 }

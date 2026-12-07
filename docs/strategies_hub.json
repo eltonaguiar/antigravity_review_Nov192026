@@ -51441,7 +51441,7 @@
    "asset_class": "EQUITY",
    "side": "LONG",
    "status": "OBSERVE",
-   "rule": "sector_relative_strength [proxy: QQQ vs SPY instead of SPDR sectors]",
+   "rule": "growth_vs_market_rotation (EQ-05 legacy label, withdrawn as a survivor): monthly long QQQ when its 63-trading-day return exceeds SPY's, else long SPY. This row does not test SPDR sector rotation; the real sector rule was measured and shows no excess over SPY (docs/review_2026-12-07/eq05_sector_restart.json).",
    "data_source": "data/cache/hub_scan (daily OHLC panel)",
    "cost_bps_rt": 10,
    "hold": "per registry",
@@ -57219,7 +57219,48 @@
    "falsifier_state": "evaluated - mean net 0.979% > 0 at n=405; PF 1.65 >= 0.80",
    "variants_tried": null,
    "variants_tried_source": "unknown",
-   "variants_tried_note": "no variant/trial count declared in the submission or a filed pre-registration, and no enumerated grid or lab family to derive one from"
+   "variants_tried_note": "no variant/trial count declared in the submission or a filed pre-registration, and no enumerated grid or lab family to derive one from",
+   "name_alias": "growth_vs_market_rotation",
+   "universe": [
+    "QQQ",
+    "SPY"
+   ],
+   "survivor_eligible": false,
+   "withdrawn_utc": "2026-12-07T22:55:30Z",
+   "re_scope": {
+    "status": "WITHDRAWN_FROM_SURVIVOR_SET",
+    "former_name": "sector_relative_strength",
+    "former_rule": "sector_relative_strength [proxy: QQQ vs SPY instead of SPDR sectors]",
+    "why": "the name claimed SPDR sector rotation and the code measures QQQ vs SPY. The named rule, measured for real on the nine Select Sector SPDRs, beats neither SPY (excess t -0.74 best) nor the equal-weight sector basket; the implemented rule's own trades (n=328, t 2.84) fall below the 3.69 Bonferroni bar that the 405-trade series cleared only because 77 trades were SPY buy-and-hold before QQQ existed.",
+    "artifact": "docs/review_2026-12-07/eq05_sector_restart.json",
+    "decision_record": "docs/review_2026-12-07/EQ05_RESCOPE.md",
+    "gate_check": "tools/eq05_sector_proxy_audit.py --check",
+    "evidence_of_record_kept": true,
+    "note": "the ledger series (n=405) is preserved unchanged and the re-scope is carried as an annotation, so the hub ledger and the trade_log joins stay stable; the corrected series lives beside it in restated_evidence"
+   },
+   "restated_evidence": {
+    "basis": "entries the QQQ/SPY rule could actually take (>= 1999-06-01); the 77 earlier trades are SPY buy-and-hold",
+    "n": 328,
+    "mean_net_pct": 0.8823,
+    "t": 2.84,
+    "pf": 1.52,
+    "oos_70": {
+     "n": 99,
+     "mean_net_pct": 1.3075,
+     "t": 2.37
+    },
+    "oos_60": {
+     "n": 132,
+     "mean_net_pct": 1.2671,
+     "t": 2.91
+    },
+    "excess_vs_spy_same_windows": {
+     "n": 328,
+     "mean_pct": 0.2491,
+     "t": 1.6
+    },
+    "sector_restart_verdict": "NO-EXCESS-VS-SPY"
+   }
   },
   {
    "agent": "buffy",
