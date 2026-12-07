@@ -23,7 +23,7 @@ Every number below has been recomputed on this snapshot; the older 79,440-trade 
 <table><tr><th>Quantity</th><th class="num">Snapshot A (79,440 trades)</th><th class="num">Snapshot B — current (106,779)</th></tr>
 <tr><td>Rows with n≥30 (DSR trial set)</td><td class="num">164</td><td class="num"><b>201</b></td></tr>
 <tr><td>Cross-sectional SR dispersion — SD / V</td><td class="num">0.1786 / 0.0319</td><td class="num"><b>0.1743 / 0.0304</b></td></tr>
-<tr><td>DSR passers at class N</td><td class="num">3 — ET-06, FU_MULTI_TREND, R13</td><td class="num"><b>3 — R13, FU_MULTI_TREND, HRV-ETF-1</b></td></tr>
+<tr><td>DSR passers at class N</td><td class="num">3 — ET-06, FU_MULTI_TREND, R13</td><td class="num"><b>2 — R13, FU_MULTI_TREND</b> (HRV-ETF-1 drops on n_eff, see §12)</td></tr>
 <tr><td>DSR passers at N=296</td><td class="num">1 (R13, ELIMINATED)</td><td class="num"><b>1 (R13, ELIMINATED, 0.988)</b></td></tr>
 <tr><td>ET-06</td><td class="num">n 405, mean +0.996%, DSR 0.9997</td><td class="num"><b>n 292, mean −0.154%, DSR 0.000</b></td></tr>
 <tr><td>Duplicate fills remaining in hub</td><td class="num">2,305 across 5 rows</td><td class="num"><b>0</b> — the fleet's <code>_dedupe_trades()</code> is complete</td></tr></table>
@@ -302,4 +302,40 @@ orthogonal to the conclusion.</div>
 whole trade sequences, regime-aware volatility scaling and redefining purge windows; those change the estimand and none
 was corroborated by a second source. Per the protocol, the <i>defect</i> is what converges; a <i>fix</i> is a single
 suggestion until re-derived. The one remedy I did adopt is the leave-one-out test, because it is arithmetic, not opinion.</p>
+<h2>12 · Round 3 — n_eff, and the PBO number that moved when the data changed</h2>
+<div class="callout bad"><b>HRV-ETF-1 leaves the pass set: its n is 417 trades but only ~139 independent entry bets.</b>
+An independent ledger audit found 99.3% of its trades overlap at least one same-symbol hold, and 417 entries collapse
+into <b>139 distinct entry clusters</b>. Recomputed DSR at class N:
+<table style="margin-top:10px"><tr><th>Effective sample size</th><th class N</th><th class="num">DSR</th><th>Verdict</th></tr>
+<tr><td>raw n (417)</td><td>46</td><td class="num">0.9713</td><td>passes — <b>but this n is not independent</b></td></tr>
+<tr><td>entry clusters (139)</td><td>46</td><td class="num">0.8630</td><td><b>fails</b></td></tr>
+<tr><td>overlap-adjusted (37, the row's own <code>n_overlap</code>)</td><td>46</td><td class="num">0.7119</td><td>fails</td></tr>
+<tr><td colspan="2">at N=296, all three conventions</td><td class="num">0.43–0.48</td><td>fails badly</td></tr></table>
+So the honest count of class-N passers is <b>two</b>, not three: R13_meme_rev (ELIMINATED) and FU_MULTI_TREND
+(CANDIDATE, and INDETERMINATE at N=296 per §11). The row's own metadata already discloses the overlap
+(<code>t_overlap 3.35</code> on <code>n_overlap 37</code>), so this is a reporting gap, not a fabrication.</div>
+
+<div class="callout bad"><b>PBO on the current hub is 3.6–9.7%, not 9.1–31% — and the 5% gate is no longer reliably
+cleared. I withdraw "always above the gate".</b> A second, independently written implementation produced
+<b>9.69%</b> (N=10,k=5, purge only), <b>9.69%</b> (same with 5% embargo) and <b>3.64%</b> (N=8,k=4). My own re-run on
+the same hub gives <b>7.14%</b> and <b>9.09%</b>. The three-way comparison resolves the earlier 19–27% figures: those
+were computed on the <b>pre-dedupe 79,440-trade snapshot</b>. Removing 2,305 duplicate fills lowered measured
+overfitting, so the statistic moved with the data — not with the code. Two independent implementations agree within
+~2.6 pp on the N=10,k=5 design; the N=8,k=4 design has only 55 usable combinations, so 2/55 vs 5/55 is granularity,
+not disagreement.
+<table style="margin-top:10px"><tr><th>Design</th><th class="num">This page (current hub)</th><th class="num">Independent impl.</th><th class="num">Pre-dedupe snapshot</th></tr>
+<tr><td>N=10, k=5, purge only</td><td class="num">7.14%</td><td class="num">9.69%</td><td class="num">19.0%</td></tr>
+<tr><td>N=10, k=5, + 5% embargo</td><td class="num">—</td><td class="num">9.69%</td><td class="num">27.0%</td></tr>
+<tr><td>N=8, k=4, purge only</td><td class="num">9.09%</td><td class="num">3.64%</td><td class="num">24.3%</td></tr></table>
+<b>Consequence:</b> on current data the overfitting statistic sits <i>at</i> the 5% threshold rather than 2–6× above
+it. That is weaker evidence of overfitting than this page previously claimed, and it strengthens the case for
+treating PBO as a diagnostic that must be re-measured per snapshot rather than a fixed verdict.</div>
+
+<div class="callout ok"><b>A worker claim I checked and refuted: PC-01 is <i>not</i> a hollow ledger.</b> One audit reported
+all 43 of its trades had null symbol, timestamps and prices. They do not — every trade carries
+<code>ticker, entry_date, exit_date, entry_price, exit_price, exit_reason</code>. The degenerate finding stands on its
+own evidence (6 distinct returns across 43 trades, −5.284573% repeated 20×), and the gate rule the audit proposed is
+sound and adopted: <b>block when n≥10 AND distinct returns ≤ 20 AND distinct &lt; n</b> — which selects exactly PC-01
+across all 224 rows with zero false positives, because a legitimate fixed stop such as HNB4-PENNY-DIPBUY still carries
+199 distinct outcomes.</div>
 </main><footer>2026-12-06T19:36:28+00:00 · paper only, no orders, no capital</footer></body></html>
