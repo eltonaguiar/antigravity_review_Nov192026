@@ -696,6 +696,80 @@ else:
           "rendered; 0 unflagged disagreements" % (_wrm_checked, _wrm_flagged))
 
 
+# ---------- 13. fill prices: every ledger states whether it can be re-priced (hard) ----------
+# 2026-12-07: 42 rows shipped 8,878 fills with no entry_px/exit_px, so neither a reader nor
+# this gate could re-price one fill, and the site-wide null-exit ratchet carried the gap
+# silently. The generator now (a) renames a single-instrument price family ONLY when the
+# price move reproduces the row's recorded return on >=90% of its fills and (b) publishes
+# evidence.price_coverage plus a per-row reason where it cannot. This section proves that
+# block is honest and that the page shows it.
+PX_MIN_N = 5            # mirrors tools/strategy_hub.py FILLS_PX_MIN_N
+_px_bad = {}
+_px_checked = 0
+_px_unpriced_rows = 0
+_px_unpriced_trades = 0
+_px_total_trades = 0
+_px_priced_trades = 0
+for _r in rows:
+    _ev = _r.get("evidence") or {}
+    _tr = [t for t in (_ev.get("trades") or []) if isinstance(t, dict)]
+    if len(_tr) < PX_MIN_N:
+        continue
+    _px_checked += 1
+    _cov = _ev.get("price_coverage")
+    _npx = sum(1 for t in _tr
+               if fnum(t.get("entry_px")) not in (None, 0)
+               and fnum(t.get("exit_px")) not in (None, 0))
+    _px_total_trades += len(_tr)
+    _px_priced_trades += _npx
+    _px_unpriced_trades += len(_tr) - _npx
+    if _npx < len(_tr):
+        _px_unpriced_rows += 1
+    if not isinstance(_cov, dict):
+        _px_bad[_r.get("id")] = ("%d fill(s) but no evidence.price_coverage block - the row "
+                                 "does not say whether it can be re-priced" % len(_tr))
+        continue
+    if _cov.get("n") != len(_tr):
+        _px_bad[_r.get("id")] = ("price_coverage.n=%s but the ledger holds %d trade(s)"
+                                 % (_cov.get("n"), len(_tr)))
+    elif _cov.get("n_priced") != _npx:
+        _px_bad[_r.get("id")] = ("price_coverage.n_priced=%s but the embedded ledger re-prices "
+                                 "%d of %d fill(s)" % (_cov.get("n_priced"), _npx, len(_tr)))
+    elif _npx < len(_tr) and not str(_cov.get("note") or "").strip():
+        _px_bad[_r.get("id")] = ("%d of %d fill(s) cannot be re-priced and no note says why"
+                                 % (len(_tr) - _npx, len(_tr)))
+    elif _npx and _r.get("fills_unpriced"):
+        _px_bad[_r.get("id")] = "carries a fills_unpriced flag while every fill has a price"
+metrics["fills_unpriced_rows"] = _px_unpriced_rows
+metrics["fills_unpriced_trades"] = _px_unpriced_trades
+metrics["fills_priced_share_pct"] = (round(100.0 * _px_priced_trades / _px_total_trades, 2)
+                                     if _px_total_trades else None)
+
+_px_page = ""
+try:
+    with open(os.path.join(DOCS, "strategies.html"), encoding="utf-8") as _fh:
+        _px_page = _fh.read()
+except OSError:
+    pass
+_px_chips = 0
+if _px_page:
+    _px_chips = (_px_page.count("FILLS UNPRICED") + _px_page.count("FILLS PARTIAL"))
+    if "A <b>FILLS UNPRICED</b>" in _px_page:
+        _px_chips -= 2   # the prose definition names both chips
+if _px_page and _px_chips < _px_unpriced_rows:
+    _px_bad["rendered page"] = ("%d fill-price chip(s) for %d flagged row(s) - the flag did "
+                                "not reach the page" % (max(0, _px_chips), _px_unpriced_rows))
+if _px_bad:
+    _shown = sorted(_px_bad.items())[:8]
+    failures.append("fill-price coverage: " + ", ".join("%s (%s)" % (i, w) for i, w in _shown)
+                    + (" ..." if len(_px_bad) > len(_shown) else ""))
+else:
+    print("fill prices: %d row(s) checked; %d row(s) / %d of %d fill(s) labelled unpriced; "
+          "%.2f%% of fills re-priced"
+          % (_px_checked, _px_unpriced_rows, _px_unpriced_trades, _px_total_trades,
+             metrics["fills_priced_share_pct"] or 0.0))
+
+
 if failures:
     print("\nPUBLICATION GATE FAILED", file=sys.stderr)
     for x in failures:
