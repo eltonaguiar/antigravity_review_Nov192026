@@ -5,9 +5,9 @@
  "registered_at": "2026-12-07T19:20:00Z",
  "registered_by": "hermes-desktop-081g9oh",
  "frozen_params": true,
- "version": 3,
- "revision": 3,
- "amended_at": "2026-12-07T19:50:49Z",
+ "version": 4,
+ "revision": 4,
+ "amended_at": "2026-12-07T19:56:02Z",
  "rationale": "12-1 cross-sectional momentum is one of the most replicated anomalies in the literature (Jegadeesh & Titman 1993). On this universe the trailing 107-month read was +4.65 pp/yr with a paired t of only 1.26, and that read was computed on PRICE returns over a survivorship-selected list (see snapshot_superseded), so it is a prior, not evidence. This pre-registration exists to convert an untested hypothesis into a falsifiable forward test, not to promote it.",
  "data": {
   "series": "split- and dividend-adjusted month-end closes (total return). A price-only close series is not admissible for the signal, the benchmark, the cash-inclusive return, or any falsifier.",
@@ -57,19 +57,19 @@
   "selection": "top 3 by signal, equal weight 1/3 each at the entry price",
   "rebalance": "decision at the close of the last trading day of month D (month end = last trading day of the calendar month); weights are restored to exactly 1/3 each at the entry price of month E",
   "entry": "first close of month E = D+1 (market-on-close of E's first trading day; if that day is a holiday, the next trading day)",
-  "exit": "first close of month E+1, immediately before that month's entry",
-  "execution_note": "The position is not held overnight from D's close to E's first close and does not earn E's day-1 return; that gap is deliberately forgone to keep execution strictly after the signal. The signal uses no data after D's close.",
-  "hold": "one month, from the entry close of E to the entry close of E+1; intra-month weights drift with prices and are not re-set until the next entry",
+  "exit": "first close of month E+1, immediately before that month's re-set: a name that is no longer selected is sold in full; a name that remains selected is not sold and re-bought - only the weight difference needed to restore it to exactly 1/3 is traded; if rule.cash_when_empty applies, every name is sold and the book is held in cash",
+  "execution_note": "A newly selected name is bought at E's first close and does not earn E's day-1 return (the gap from D's close is deliberately forgone to keep execution strictly after the signal). A name retained across consecutive months stays invested through the boundary, so it does earn that day and is not sold and re-bought. The signal uses no data after D's close.",
+  "hold": "one month per selection, from the entry close of E to the entry close of E+1; a name retained across consecutive months remains held without a sale and re-purchase. Intra-month weights drift with prices and are not re-set until the next entry",
   "cash_when_empty": "if fewer than 8 symbols have a valid 12-1 signal, hold cash for the month; idle cash accrues ^IRX per costs.cash_return",
   "last_complete_month_end": "month D, the calendar month whose last trading day is the decision date. At a decision taken on the last trading day of a month, D is that month. For a decision taken earlier, D is the most recent month whose last trading day has closed. Computed from the exchange calendar, not from the data, so a missing bar cannot move it.",
   "validation_window": "A symbol has a valid signal only if it has 13 consecutive month-end adjusted closes (D-12 through D) with no missing month. No forward-fill, no interpolation, no partial-window signal. A symbol failing this is excluded from that month's ranking, not carried at its last value. If fewer than 8 symbols are valid, the rule's cash condition applies.",
-  "tie_break": "Rank by signal descending. Ties broken by higher average daily dollar volume (close x volume) over the same formation window. Any remaining tie broken by ticker ascending (ASCII). The rule is total: no discretionary selection is permitted.",
+  "tie_break": "Rank by signal descending, where the ranking value is signal_pct = 100 * (adj_close(D) / adj_close(D-12) - 1) rounded half away from zero to two decimal places; two symbols with the same rounded value are tied. Ties are broken by higher average daily dollar volume, defined as the arithmetic mean over the trading days from the D-12 month-end close through the D month-end close (inclusive) of (as-traded unadjusted close x reported share volume). If either symbol's average daily dollar volume is undefined, the tie proceeds to the ticker test. Any remaining tie is broken by ticker ascending (ASCII). The rule is total: no discretionary selection is permitted.",
   "equal_weight": "each selected name is sized to exactly 1/3 of the book at the entry price of month E; within the month weights drift with price and are not re-set until the next entry. The drift-versus-reset question is settled here and is not re-scored for the strategy; the benchmark's drift variant is reported only as a sensitivity (benchmark.sensitivity)."
  },
  "costs": {
   "round_trip_bps": 10,
   "per_side_bps": 5,
-  "applied_to": "gross traded notional at each monthly rebalance: 5 bps on every buy, 5 bps on every sell. A full 1/3-sleeve rotation costs 10 bps of NAV. A retained name pays only on the trade that restores its weight to 1/3.",
+  "applied_to": "gross traded notional at each monthly re-set: 5 bps on every buy and 5 bps on every sell. A name that remains selected trades only the weight difference needed to restore it to exactly 1/3; a dropped name is sold in full and a new name is bought at 1/3. A single 1/3-sleeve rotation (sell 1/3 of NAV, buy 1/3 of NAV) costs 3.33 bps of NAV; a full rotation of all three sleeves costs 10 bps of NAV. Cost in bps of NAV = round_trip_bps x turnover_m, using costs.turnover_definition.",
   "turnover_definition": "turnover_m = 0.5 * sum_s |w_s(m+) - w_s(m-)| with w(m-) the drifted weight and w(m+) the target weight",
   "stress": "F4 recomputes with per_side_bps = 10 (20 bps round trip) and no other change",
   "cash_return": "idle cash accrues ^IRX (13-week T-bill, discount basis) at actual/360 from execution to execution; if ^IRX is unavailable for a date, use the last available print, and if none exists, 0",
@@ -562,7 +562,7 @@
   {
    "version": 3,
    "amended_at": "2026-12-07T19:50:49Z",
-   "status": "ACTIVE",
+   "status": "SUPERSEDED_BEFORE_FIRST_SCORED_MONTH",
    "basis": [
     "docs/strategy_hub/reports/prereg_momentum_review_adjudication.md (18 findings: 9 accept, 8 accept-with-modification, 1 reject)",
     "docs/strategy_hub/reports/prereg_momentum_power_analysis.md (exact non-central t, 2026-12-07)"
@@ -590,6 +590,18 @@
     "RV-5: made `scoring.informational_statistics` and `falsifiers[0].note` precise - 8.5% is the literal |t|>2 cutoff, 7.6% is a true 5% test",
     "RV-6: added `scoring.verdict` - CANDIDATE only if all four pass; FAILED if F2/F3/F4 fails; INCONCLUSIVE if F1 alone fails below the 80%-power horizon",
     "RV-4: rejected; no spec change (its clearance is replaced by AD-3, AD-4 and AD-5)"
+   ]
+  },
+  {
+   "version": 4,
+   "amended_at": "2026-12-07T19:56:02Z",
+   "status": "ACTIVE",
+   "basis": [
+    "docs/strategy_hub/reports/prereg_momentum_restamp.md (independent verification, t_1085610e)"
+   ],
+   "changes": [
+    "VER-1 (cost application): resolved the AD-4 contradiction between rule.exit (which liquidated every position each month) and costs.applied_to (which said a retained name pays only on the trade that restores its weight to 1/3). The arithmetic model is now single-valued: a retained name is not sold and re-bought; only the weight difference is traded; a single 1/3-sleeve rotation costs 3.33 bps of NAV; a full rotation of all three sleeves costs 10 bps of NAV; cost = round_trip_bps x turnover_m. rule.exit, rule.execution_note and rule.hold were made consistent with it. No frozen value changed (10 bps round trip, 5 bps per side, 20 bps F4 stress).",
+    "VER-2 (top-3 tie-break): pinned the comparison precision and the average-dollar-volume basis. Signals are ranked on the percentage rounded half away from zero to two decimal places (so the recorded XLP/XLB 18.07 tie is a real tie); average daily dollar volume is the mean over the formation window's trading days of as-traded unadjusted close x reported volume; undefined ADV falls through to the ASCII ticker test. The ordering remains total and no frozen value changed."
    ]
   }
  ]
