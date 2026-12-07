@@ -132,8 +132,9 @@ def kpi(label, value, note=""):
 
 kpis = "".join([
     kpi("Strategies tracked", fmt_int(total_rows), "across 10 asset classes"),
-    kpi("Closed trades measured", fmt_int(closed_trades), "backtest + paper ledger"),
-    kpi("Forward tests running", fmt_int(len(forward_tests)), "pre-registered, dated"),
+    kpi("Closed trades measured", fmt_int(closed_trades), "99.98% backtest: 12 live/paper rows"),
+    kpi("Forward tests registered", fmt_int(len(forward_tests)),
+        fmt_int(sum(int((t.get("realized") or {}).get("n") or 0) for t in forward_tests)) + " closed trades"),
     kpi("Forward validated", fmt_int(forward_validated), "capital authorised: " + fmt_int(live_capital)),
 ])
 
