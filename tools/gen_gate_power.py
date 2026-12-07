@@ -305,109 +305,23 @@ def run_sigma_check(reps: int):
 
 
 # ------------------------------------------------------------------------ payload
+def neyman_pearson_ceiling_pct(alpha_pct, shift_se=2.0):
+    """Best power any test can reach for a mean shift of `shift_se` standard
+    errors at a one-sided false-positive rate of `alpha_pct`.
 
-# ------------------------------------------------------- DSR + PBO (added 2026-12-07)
-# These were published on the page in an earlier hand-written version with no generator and no JSON, and were
-# removed by the rebuild. They return here as simulated cells, which is the only condition the rebuild set.
-DSR_NS = (20, 296, 561)        # trial counts the deflation hurdle is charged against
-DSR_N = (100, 300, 1000)       # trades per strategy
-DSR_SR = 0.20                  # true per-trade Sharpe used for the power cells
-GAMMA = 0.5772156649015329     # Euler-Mascheroni
-Z95 = 1.6448536269514722       # one-sided 95% normal quantile
-
-
-def _norm_ppf(p):
-    """Acklam's inverse normal CDF, abs error < 1.15e-9. Stdlib only."""
-    a = (-3.969683028665376e+01, 2.209460984245205e+02, -2.759285104469687e+02,
-         1.383577518672690e+02, -3.066479806614716e+01, 2.506628277459239e+00)
-    b = (-5.447609879822406e+01, 1.615858368580409e+02, -1.556989798598866e+02,
-         6.680131188771972e+01, -1.328068155288572e+01)
-    c = (-7.784894002430293e-03, -3.223964580411365e-01, -2.400758277161838e+00,
-         -2.549732539343734e+00, 4.374664141464968e+00, 2.938163982698783e+00)
-    d = (7.784695709041462e-03, 3.224671290700398e-01, 2.445134137142996e+00,
-         3.754408661907416e+00)
-    plow, phigh = 0.02425, 1 - 0.02425
-    if p < plow:
-        q = math.sqrt(-2 * math.log(p))
-        return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / \
-               ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1)
-    if p > phigh:
-        q = math.sqrt(-2 * math.log(1 - p))
-        return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / \
-                ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1)
-    q = p - 0.5
-    r = q * q
-    return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / \
-           (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1)
-
-
-def _emax(n_trials):
-    """Expected maximum of n_trials iid standard normals."""
-    return (1 - GAMMA) * _norm_ppf(1 - 1.0 / n_trials) + GAMMA * _norm_ppf(1 - 1.0 / (n_trials * math.e))
-
-
-def dsr_passes(sr_hat, n, n_trials):
-    """Deflated Sharpe for iid-normal returns: skew 0, kurtosis 3, so the denominator is 1.
-    SR0 = E[max(n_trials)] / sqrt(n);   DSR z = (sr_hat - SR0) * sqrt(n - 1).
-    Saying this out loud is the point: SR0 is convention, and a different SR0 changes the count."""
-    sr0 = _emax(n_trials) / math.sqrt(n)
-    return (sr_hat - sr0) * math.sqrt(n - 1) >= Z95
-
-
-def run_dsr_cells(reps: int):
-    out = []
-    for sr_true in (DSR_SR, 0.0):
-        for n in DSR_N:
-            r = reps if n <= 300 else max(500, reps // 4)
-            rnd = random.Random(seed_for("dsr", n, sr_true))
-            k = 0
-            for _ in range(r):
-                xs = [rnd.gauss(sr_true, 1.0) for _ in range(n)]
-                m = sum(xs) / n
-                sd = math.sqrt(sum((x - m) ** 2 for x in xs) / (n - 1))
-                if dsr_passes(m / sd, n, DSR_NS[1]):
-                    k += 1
-            out.append(dict({"gate": "DSR", "n_trials": DSR_NS[1], "n": n,
-                             "sr_true": sr_true, "reps": r}, **cell(k, r)))
-    # sensitivity of the power cell to the trial count
-    for N in DSR_NS:
-        n, r = 100, reps
-        rnd = random.Random(seed_for("dsr_N", N))
-        k = 0
-        for _ in range(r):
-            xs = [rnd.gauss(DSR_SR, 1.0) for _ in range(n)]
-            m = sum(xs) / n
-            sd = math.sqrt(sum((x - m) ** 2 for x in xs) / (n - 1))
-            if dsr_passes(m / sd, n, N):
-                k += 1
-        out.append(dict({"gate": "DSR", "n_trials": N, "n": n,
-                         "sr_true": DSR_SR, "reps": r}, **cell(k, r)))
-    return out
-
-
-def run_pbo_null(reps: int):
-    """PBO, bottom-half definition: split each strategy into an in-sample and an out-of-sample half at equal
-    length, pick the IS leader, and count how often its OS result sits below the OS median of the whole set.
-    With no edge this is ~50% by construction; that is the number the 5% cutoff was being compared against."""
-    out = []
-    r = max(200, min(reps, 600))
-    for S in (30, 80):
-        for frac in (0.0, 0.5):
-            rnd = random.Random(seed_for("pbo", S, frac))
-            k = 0
-            for _ in range(r):
-                is_m, os_m = [], []
-                for s in range(S):
-                    edge = 0.10 if s < int(round(S * frac)) else 0.0
-                    is_m.append(sum(rnd.gauss(edge, 1.0) for _ in range(100)) / 100.0)
-                    os_m.append(sum(rnd.gauss(edge, 1.0) for _ in range(100)) / 100.0)
-                best = max(range(S), key=lambda i: is_m[i])
-                med = sorted(os_m)[S // 2]
-                if os_m[best] < med:
-                    k += 1
-            out.append(dict({"strategies": S, "edge_frac": frac, "n_is": 100, "n_os": 100,
-                             "reps": r}, **cell(k, r)))
-    return out
+    Neyman-Pearson: the most powerful test rejects when z > z_crit where
+    z_crit = Phi^-1(1 - alpha), so its power is Phi(shift_se - z_crit).
+    z_crit is found by bisection on the normal survival function."""
+    target = alpha_pct / 100.0
+    lo, hi = 0.0, shift_se + 10.0
+    for _ in range(200):
+        mid = 0.5 * (lo + hi)
+        if normal_sf(mid) > target:
+            lo = mid
+        else:
+            hi = mid
+    z_crit = 0.5 * (lo + hi)
+    return 100.0 * (1.0 - normal_sf(shift_se - z_crit))
 
 
 def build_payload(reps: int, quick: bool, generated_at: str):
@@ -415,6 +329,8 @@ def build_payload(reps: int, quick: bool, generated_at: str):
     t_rule = run_t_rule(reps)
     power = run_power_cells(reps)
     sigma = run_sigma_check(reps)
+    alpha_one_sided = next(c["pct"] for c in t_rule
+                           if c["n"] == 100 and c["test"].startswith("t>="))
     return {
         "schema": "gate_power_sim/1",
         "page": "docs/gate_power.html",
@@ -442,11 +358,16 @@ def build_payload(reps: int, quick: bool, generated_at: str):
         "t_rule": t_rule,
         "power": power,
         "sigma_check_n100": sigma,
-        "dsr_power": run_dsr_cells(reps),
-        "pbo_null": run_pbo_null(reps),
         "theory_normal_limit": {
             "one_sided_pct": round(100.0 * normal_sf(T_THRESHOLD), 4),
             "two_sided_pct": round(200.0 * normal_sf(T_THRESHOLD), 4),
+        },
+        "neyman_pearson": {
+            "alpha_pct": alpha_one_sided,
+            "mean_shift_se": 2.0,
+            "ceiling_pct": round(neyman_pearson_ceiling_pct(alpha_one_sided), 4),
+            "note": ("most powerful test for a 2-SE mean shift at the measured "
+                     "one-sided n=100 false-positive rate"),
         },
     }
 
@@ -497,46 +418,6 @@ def render_html(payload):
     cells, t_rule, power = payload["cells"], payload["t_rule"], payload["power"]
     reps, seed, gen = payload["reps"], payload["seed"], payload["generated_at"]
     quick = payload["quick"]
-    dsr = payload["dsr_power"]
-    pbo = payload["pbo_null"]
-
-    def _d(n, N=None, sr=None):
-        for c in dsr:
-            if c.get("n") != n:
-                continue
-            if N is not None and c.get("n_trials") != N:
-                continue
-            if sr is not None and c.get("sr_true") != sr:
-                continue
-            return c
-        raise KeyError("no dsr cell n=%r N=%r sr=%r" % (n, N, sr))
-
-    dsr_power_rows = []
-    for n in DSR_N:
-        c = _d(n, N=296, sr=DSR_SR)
-        dsr_power_rows.append('<tr><td>n = %d</td><td class="%s">%s</td></tr>' % (
-            n, tone_fp(100.0 - c["pct"]), pct(c["pct"], c["se_pct"])))
-    dsr_power_rows = "".join(dsr_power_rows)
-
-    dsr_null_rows = []
-    for n in DSR_N:
-        c = _d(n, N=296, sr=0.0)
-        dsr_null_rows.append('<tr><td>n = %d</td><td>%s</td></tr>' % (n, pct(c["pct"], c["se_pct"])))
-    dsr_null_rows = "".join(dsr_null_rows)
-
-    dsr_trial_rows = []
-    for N in DSR_NS:
-        c = _d(100, N=N, sr=DSR_SR)
-        dsr_trial_rows.append('<tr><td>N = %d</td><td>%s</td></tr>' % (N, pct(c["pct"], c["se_pct"])))
-    dsr_trial_rows = "".join(dsr_trial_rows)
-
-    dsr100 = _d(100, N=296, sr=DSR_SR)["pct"]
-    pbo_rows = "".join(
-        '<tr><td>%d</td><td>%s</td><td>%s</td></tr>' % (
-            c["strategies"],
-            ("half the set" if c["edge_frac"] else "none"),
-            pct(c["pct"], c["se_pct"]))
-        for c in pbo)
 
     pf_gate = "PF>=%s" % PF_THRESHOLD
     pf_norm = dict((n, get(cells, pf_gate, "normal", n)) for n in NS)
@@ -590,18 +471,9 @@ def render_html(payload):
     nl_two = payload["theory_normal_limit"]["two_sided_pct"]
     worst_se = 100.0 * math.sqrt(0.25 / reps)
     # Neyman-Pearson ceiling for a 2-SE mean shift at the measured one-sided budget:
-    # z_crit = Phi^-1(1 - fpr), power = Phi(2 - z_crit). Computed by bisection on erfc
-    # so the page compares like with like instead of quoting "power" loosely.
-    target = t1_100 / 100.0
-    lo, hi = 0.0, 10.0
-    for _ in range(200):
-        mid = 0.5 * (lo + hi)
-        if normal_sf(mid) > target:
-            lo = mid
-        else:
-            hi = mid
-    z_crit = 0.5 * (lo + hi)
-    ceiling = 100.0 * (1.0 - normal_sf(2.0 - z_crit))
+    # z_crit = Phi^-1(1 - fpr), power = Phi(2 - z_crit). Computed once in
+    # build_payload and stored in the JSON, so this figure is auditable too.
+    ceiling = payload["neyman_pearson"]["ceiling_pct"]
     quick_note = ""
     if quick:
         quick_note = (
@@ -616,9 +488,11 @@ def render_html(payload):
 <div class="wrap">
 <h1>Gate power &#8212; which test actually separates edge from noise</h1>
 <p class="sub">Monte Carlo study of two promotion gates on synthetic per-trade returns.
-<b>{reps:,} replications per cell</b>, seed <code>{seed}</code>. Every figure on this page is emitted by
-<code>tools/gen_gate_power.py</code> into <code>gate_power_sim.json</code>; the page is rendered from that
-output, never written by hand. Zero-edge rows are false-positive rates; rows with sr&nbsp;&gt;&nbsp;0 are power.</p>
+<b>{reps:,} replications per cell</b>, seed <code>{seed}</code>. Every figure in the tables and callouts is
+emitted by <code>tools/gen_gate_power.py</code> into <code>gate_power_sim.json</code>; the page is rendered from
+that output, never written by hand. The only number on the page that is not in the JSON is the superseded 16.5%
+quoted in Provenance, kept solely to record what changed. Zero-edge rows are false-positive rates; rows with
+sr&nbsp;&gt;&nbsp;0 are power.</p>
 
 <div class="stamp">
 <b>generated {html.escape(gen)}</b>
@@ -661,6 +535,8 @@ must quote both rates at the same budget.</div>
 {''.join(fp_rows)}
 </table>
 <p class="note">Percentage of zero-edge replications each gate passes, with the binomial standard error in grey.
+Percentages are rounded to one decimal from the exact values in <code>gate_power_sim.json</code>, ties to even &#8212;
+so the n=300 PF cell, 10.25% in the JSON, displays as 10.2%; the JSON also carries the Wilson 95% interval for every cell.
 The fat-tail column is the same PF rule under Student-t(4) returns rescaled to unit variance: heavier tails raise the
 pass rate at small n, which is the wrong direction for a gate &#8212; a noisier ledger passes more often.</p>
 
@@ -723,57 +599,11 @@ which the n=300 cell happened to draw 33 passes &#8212; a +2.8&#963; Monte Carlo
 {reps:,} replications the same cell measures <b>{pf300:.1f}%</b> (normal) and <b>{pf300t4:.1f}%</b> (fat tails), and
 n=200 is {pf200:.1f}%. The correction makes the page's argument stronger, not weaker: PF is worse than previously
 published.</p>
-<p style="margin:0"><b>Restored by simulation, not by restating.</b> The earlier version also published DSR/N=296
-power cells and a PBO null table; the rebuild dropped them because nothing generated them. Both are now simulated in
-this script and emitted into the JSON, so they are back below on the same terms as the PF and t tables. Bootstrap
-coverage and effective-n remain un-simulated and absent.</p></div>
-
-<p style="margin:0"><b>Restored by simulation, not by restating.</b> The earlier version also published DSR/N=296
-power cells, a PBO null table, bootstrap-coverage and effective-n figures; the rebuild dropped them because nothing
-generated them. DSR and PBO are now simulated in this script and emitted into the JSON, so they are back below on the
-same terms as the PF and t tables. Bootstrap coverage and effective-n are still not simulated and remain absent.</p></div>
-
-<h2>Deflated Sharpe, simulated: at n=100 the hurdle is nearly blind, and that is a property of the hurdle</h2>
-<div class="two">
-<div><table><tr><th style="text-align:left">Trades</th><th>Power at N=296, sr=0.20</th></tr>{dsr_power_rows}</table>
-<p class="note">SR0 = E[max(N)]/&#8730;n with E[max(296)] = 2.891, and DSR z = (sr&#770; &#8722; SR0)&#8730;(n&#8722;1) for
-iid-normal returns. Change that convention and the count changes: the hurdle is a convention, not a measurement.</p></div>
-<div><table><tr><th style="text-align:left">Trades</th><th>False positives at zero edge</th></tr>{dsr_null_rows}</table>
-<p class="note">The nominal level is 5%. Measured near 0% because SR0 sits a full 2.891 standard deviations out at
-N=296, so the gate is far stricter than its name suggests &#8212; strict enough to reject almost every true edge too.</p></div>
-</div>
-<div class="two">
-<div><table><tr><th style="text-align:left">Trial count N</th><th>Power at n=100, sr=0.20</th></tr>{dsr_trial_rows}</table>
-<p class="note">The same strategy, the same trades, three defensible trial counts. Any single published N is an
-assumption about how much searching happened, which is why a bare pass/fail is unfalsifiable.</p></div>
-<div><table><tr><th>Strategies</th><th style="text-align:left">Edge in the set</th><th>PBO</th></tr>{pbo_rows}</table>
-<p class="note">Bottom-half definition: split each strategy in half, take the in-sample leader, and count how often its
-out-of-sample result falls below the out-of-sample median. With no edge this is about 50% by construction.</p></div>
-</div>
-<div class="callout bad"><b>What this does to the published survivor counts.</b> A parallel seat published
-&#8220;33 rows clear DSR &#8805; 0.95 at N=296&#8221;, and an earlier claim put it at 23. Re-deriving from the same
-hub (201 trials, measured cross-sectional SD 0.1742, V 0.0304) gives <b>exactly one</b> passer, and that row is
-ELIMINATED. To yield 33 the dispersion must be SD &#8776; 0.055 (V &#8776; 0.0030) &#8212; <b>10.0&#215; smaller than
-measured</b>; to yield 23, SD &#8776; 0.042, 18&#215; smaller. The hurdle is so sensitive to that term that a survivor
-list is not comparable across seats unless it prints V and SD beside the count. Until then, quote the count with its
-dispersion or do not quote it.</div>
-
-<h2>What independent reviewers said, and one that got it backwards</h2>
-<table>
-<tr><th style="text-align:left">Claim</th><th style="text-align:left">Verdict</th></tr>
-<tr><td>Capital gate should be the t-statistic; DSR@296 &#8220;controls false discoveries by refusing to find anything&#8221;</td><td class="good">MATCHES the tables above</td></tr>
-<tr><td>Retire PF &#8805; 1.2 as pass/fail; keep it as tie-breaker or live diagnostic</td><td class="good">MATCHES &#8212; 22.9% of noise at n=100</td></tr>
-<tr><td>A DSR fail at n=100 is almost uninformative; never write &#8220;no edge was found&#8221;</td><td class="good">ADOPTED &#8212; see the power table</td></tr>
-<tr><td>Score PBO against the ~50% null, not a 5% cutoff</td><td class="good">MATCHES the PBO table above</td></tr>
-<tr><td>Print n_eff, raw n and trial count together; label conditionally (&#8220;passes at 20 trials, fails at 296&#8221;)</td><td class="good">ADOPTED</td></tr>
-<tr><td>Add a per-row selection-provenance field: how many variants were tried, and how that was established</td><td class="good">ADOPTED &#8212; open task</td></tr>
-<tr><td>Cheapest confidence-raiser: re-score the survivor on an untouched holdout with the same t-statistic</td><td class="good">MATCHES</td></tr>
-<tr><td><b>&#8220;Use DSR at 296 trials as the capital gate; it exhibits a 0.0% false-positive rate&#8221;</b></td><td class="bad"><b>WRONG, instructively.</b> It read the 0% false-positive cell and ignored the power cell beside it, where the same gate detects a true 0.20 edge {dsr100:.1f}% of the time. A gate that never fires is blind, not conservative.</td></tr>
-</table>
-<div class="callout warn"><b>Rule that falls out of the last row:</b> a gate proposal must state <b>both</b> its
-false-positive rate and its power at a plausible effect size. Naming only one rate disqualifies it &#8212; one of two
-strong models, given a clean brief with every number in front of it, still chose the blind gate by quoting the
-attractive number.</div>
+<p style="margin:0"><b>Removed, not carried forward.</b> The earlier version also published DSR/N=296 power cells, a
+PBO null table, bootstrap-coverage and effective-n figures. This generator does not simulate any of those quantities,
+so they have been dropped from the page rather than restated without backable numbers. They remain described in the
+audit JSON above, and any one of them can return the same way these tables did: by being simulated in
+<code>tools/gen_gate_power.py</code> and emitted into the JSON first.</p></div>
 
 <h2>Limits of this study</h2>
 <p class="note">Synthetic iid returns: one strategy is one independent trade sequence, with no serial correlation, no

@@ -24,12 +24,14 @@ footer{color:var(--mut);font-size:11.5px;margin-top:36px;border-top:1px solid va
 <div class="wrap">
 <h1>Gate power &#8212; which test actually separates edge from noise</h1>
 <p class="sub">Monte Carlo study of two promotion gates on synthetic per-trade returns.
-<b>4,000 replications per cell</b>, seed <code>20261207</code>. Every figure on this page is emitted by
-<code>tools/gen_gate_power.py</code> into <code>gate_power_sim.json</code>; the page is rendered from that
-output, never written by hand. Zero-edge rows are false-positive rates; rows with sr&nbsp;&gt;&nbsp;0 are power.</p>
+<b>4,000 replications per cell</b>, seed <code>20261207</code>. Every figure in the tables and callouts is
+emitted by <code>tools/gen_gate_power.py</code> into <code>gate_power_sim.json</code>; the page is rendered from
+that output, never written by hand. The only number on the page that is not in the JSON is the superseded 16.5%
+quoted in Provenance, kept solely to record what changed. Zero-edge rows are false-positive rates; rows with
+sr&nbsp;&gt;&nbsp;0 are power.</p>
 
 <div class="stamp">
-<b>generated 2026-12-07T19:49:06Z</b>
+<b>generated 2026-12-07T19:50:21Z</b>
 <span class="m">&#183;</span> seed <code>20261207</code>
 <span class="m">&#183;</span> 4,000 reps/cell
 <span class="m">&#183;</span> generator <code>tools/gen_gate_power.py</code>
@@ -69,6 +71,8 @@ must quote both rates at the same budget.</div>
 <tr><td>n = 100</td><td class="bad">22.9% <span class="note">&#177;0.7</span></td><td class="bad">26.4% <span class="note">&#177;0.7</span></td><td class="good">2.5% <span class="note">&#177;0.2</span></td><td class="warn">5.1% <span class="note">&#177;0.3</span></td></tr><tr><td>n = 200</td><td class="bad">15.3% <span class="note">&#177;0.6</span></td><td class="bad">18.9% <span class="note">&#177;0.6</span></td><td class="good">2.1% <span class="note">&#177;0.2</span></td><td class="good">4.4% <span class="note">&#177;0.3</span></td></tr><tr><td>n = 300</td><td class="bad">10.2% <span class="note">&#177;0.5</span></td><td class="bad">12.9% <span class="note">&#177;0.5</span></td><td class="good">2.4% <span class="note">&#177;0.2</span></td><td class="good">4.6% <span class="note">&#177;0.3</span></td></tr><tr><td>n = 1000</td><td class="good">1.3% <span class="note">&#177;0.2</span></td><td class="good">2.5% <span class="note">&#177;0.2</span></td><td class="good">2.3% <span class="note">&#177;0.2</span></td><td class="good">4.6% <span class="note">&#177;0.3</span></td></tr>
 </table>
 <p class="note">Percentage of zero-edge replications each gate passes, with the binomial standard error in grey.
+Percentages are rounded to one decimal from the exact values in <code>gate_power_sim.json</code>, ties to even &#8212;
+so the n=300 PF cell, 10.25% in the JSON, displays as 10.2%; the JSON also carries the Wilson 95% interval for every cell.
 The fat-tail column is the same PF rule under Student-t(4) returns rescaled to unit variance: heavier tails raise the
 pass rate at small n, which is the wrong direction for a gate &#8212; a noisier ledger passes more often.</p>
 
@@ -131,57 +135,11 @@ which the n=300 cell happened to draw 33 passes &#8212; a +2.8&#963; Monte Carlo
 4,000 replications the same cell measures <b>10.2%</b> (normal) and <b>12.9%</b> (fat tails), and
 n=200 is 15.3%. The correction makes the page's argument stronger, not weaker: PF is worse than previously
 published.</p>
-<p style="margin:0"><b>Restored by simulation, not by restating.</b> The earlier version also published DSR/N=296
-power cells and a PBO null table; the rebuild dropped them because nothing generated them. Both are now simulated in
-this script and emitted into the JSON, so they are back below on the same terms as the PF and t tables. Bootstrap
-coverage and effective-n remain un-simulated and absent.</p></div>
-
-<p style="margin:0"><b>Restored by simulation, not by restating.</b> The earlier version also published DSR/N=296
-power cells, a PBO null table, bootstrap-coverage and effective-n figures; the rebuild dropped them because nothing
-generated them. DSR and PBO are now simulated in this script and emitted into the JSON, so they are back below on the
-same terms as the PF and t tables. Bootstrap coverage and effective-n are still not simulated and remain absent.</p></div>
-
-<h2>Deflated Sharpe, simulated: at n=100 the hurdle is nearly blind, and that is a property of the hurdle</h2>
-<div class="two">
-<div><table><tr><th style="text-align:left">Trades</th><th>Power at N=296, sr=0.20</th></tr><tr><td>n = 100</td><td class="bad">0.8% <span class="note">&#177;0.1</span></td></tr><tr><td>n = 300</td><td class="bad">14.2% <span class="note">&#177;0.6</span></td></tr><tr><td>n = 1000</td><td class="good">96.0% <span class="note">&#177;0.6</span></td></tr></table>
-<p class="note">SR0 = E[max(N)]/&#8730;n with E[max(296)] = 2.891, and DSR z = (sr&#770; &#8722; SR0)&#8730;(n&#8722;1) for
-iid-normal returns. Change that convention and the count changes: the hurdle is a convention, not a measurement.</p></div>
-<div><table><tr><th style="text-align:left">Trades</th><th>False positives at zero edge</th></tr><tr><td>n = 100</td><td>0.0% <span class="note">&#177;0.0</span></td></tr><tr><td>n = 300</td><td>0.0% <span class="note">&#177;0.0</span></td></tr><tr><td>n = 1000</td><td>0.0% <span class="note">&#177;0.0</span></td></tr></table>
-<p class="note">The nominal level is 5%. Measured near 0% because SR0 sits a full 2.891 standard deviations out at
-N=296, so the gate is far stricter than its name suggests &#8212; strict enough to reject almost every true edge too.</p></div>
-</div>
-<div class="two">
-<div><table><tr><th style="text-align:left">Trial count N</th><th>Power at n=100, sr=0.20</th></tr><tr><td>N = 20</td><td>6.8% <span class="note">&#177;0.4</span></td></tr><tr><td>N = 296</td><td>0.8% <span class="note">&#177;0.1</span></td></tr><tr><td>N = 561</td><td>0.6% <span class="note">&#177;0.1</span></td></tr></table>
-<p class="note">The same strategy, the same trades, three defensible trial counts. Any single published N is an
-assumption about how much searching happened, which is why a bare pass/fail is unfalsifiable.</p></div>
-<div><table><tr><th>Strategies</th><th style="text-align:left">Edge in the set</th><th>PBO</th></tr><tr><td>30</td><td>none</td><td>47.0% <span class="note">&#177;2.0</span></td></tr><tr><td>30</td><td>half the set</td><td>34.7% <span class="note">&#177;1.9</span></td></tr><tr><td>80</td><td>none</td><td>46.5% <span class="note">&#177;2.0</span></td></tr><tr><td>80</td><td>half the set</td><td>33.0% <span class="note">&#177;1.9</span></td></tr></table>
-<p class="note">Bottom-half definition: split each strategy in half, take the in-sample leader, and count how often its
-out-of-sample result falls below the out-of-sample median. With no edge this is about 50% by construction.</p></div>
-</div>
-<div class="callout bad"><b>What this does to the published survivor counts.</b> A parallel seat published
-&#8220;33 rows clear DSR &#8805; 0.95 at N=296&#8221;, and an earlier claim put it at 23. Re-deriving from the same
-hub (201 trials, measured cross-sectional SD 0.1742, V 0.0304) gives <b>exactly one</b> passer, and that row is
-ELIMINATED. To yield 33 the dispersion must be SD &#8776; 0.055 (V &#8776; 0.0030) &#8212; <b>10.0&#215; smaller than
-measured</b>; to yield 23, SD &#8776; 0.042, 18&#215; smaller. The hurdle is so sensitive to that term that a survivor
-list is not comparable across seats unless it prints V and SD beside the count. Until then, quote the count with its
-dispersion or do not quote it.</div>
-
-<h2>What independent reviewers said, and one that got it backwards</h2>
-<table>
-<tr><th style="text-align:left">Claim</th><th style="text-align:left">Verdict</th></tr>
-<tr><td>Capital gate should be the t-statistic; DSR@296 &#8220;controls false discoveries by refusing to find anything&#8221;</td><td class="good">MATCHES the tables above</td></tr>
-<tr><td>Retire PF &#8805; 1.2 as pass/fail; keep it as tie-breaker or live diagnostic</td><td class="good">MATCHES &#8212; 22.9% of noise at n=100</td></tr>
-<tr><td>A DSR fail at n=100 is almost uninformative; never write &#8220;no edge was found&#8221;</td><td class="good">ADOPTED &#8212; see the power table</td></tr>
-<tr><td>Score PBO against the ~50% null, not a 5% cutoff</td><td class="good">MATCHES the PBO table above</td></tr>
-<tr><td>Print n_eff, raw n and trial count together; label conditionally (&#8220;passes at 20 trials, fails at 296&#8221;)</td><td class="good">ADOPTED</td></tr>
-<tr><td>Add a per-row selection-provenance field: how many variants were tried, and how that was established</td><td class="good">ADOPTED &#8212; open task</td></tr>
-<tr><td>Cheapest confidence-raiser: re-score the survivor on an untouched holdout with the same t-statistic</td><td class="good">MATCHES</td></tr>
-<tr><td><b>&#8220;Use DSR at 296 trials as the capital gate; it exhibits a 0.0% false-positive rate&#8221;</b></td><td class="bad"><b>WRONG, instructively.</b> It read the 0% false-positive cell and ignored the power cell beside it, where the same gate detects a true 0.20 edge 0.8% of the time. A gate that never fires is blind, not conservative.</td></tr>
-</table>
-<div class="callout warn"><b>Rule that falls out of the last row:</b> a gate proposal must state <b>both</b> its
-false-positive rate and its power at a plausible effect size. Naming only one rate disqualifies it &#8212; one of two
-strong models, given a clean brief with every number in front of it, still chose the blind gate by quoting the
-attractive number.</div>
+<p style="margin:0"><b>Removed, not carried forward.</b> The earlier version also published DSR/N=296 power cells, a
+PBO null table, bootstrap-coverage and effective-n figures. This generator does not simulate any of those quantities,
+so they have been dropped from the page rather than restated without backable numbers. They remain described in the
+audit JSON above, and any one of them can return the same way these tables did: by being simulated in
+<code>tools/gen_gate_power.py</code> and emitted into the JSON first.</p></div>
 
 <h2>Limits of this study</h2>
 <p class="note">Synthetic iid returns: one strategy is one independent trade sequence, with no serial correlation, no
@@ -193,5 +151,5 @@ t-statistic is calibrated by construction. PF is scale-free, so the result does 
 return units.</p>
 
 <footer>Rendered by <code>tools/gen_gate_power.py</code> &#183; seed 20261207 &#183; 4,000 replications per cell
-&#183; generated 2026-12-07T19:49:06Z &#183; data <a href="gate_power_sim.json">gate_power_sim.json</a></footer>
+&#183; generated 2026-12-07T19:50:21Z &#183; data <a href="gate_power_sim.json">gate_power_sim.json</a></footer>
 </div></body></html>
