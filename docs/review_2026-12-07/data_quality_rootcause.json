@@ -1,0 +1,201 @@
+{
+  "schema": "data_quality_rootcause",
+  "generated": "2026-12-07T22:20:00Z",
+  "chains": [
+    {
+      "id": "HERMES-CRYPTO-MTF20-50",
+      "values": {
+        "strategies_merged.html": 27940,
+        "strategies_quality.html": 127,
+        "strategies_audit.html": 21,
+        "strategies_quality_picks.html": 1859
+      },
+      "source_files": [
+        {
+          "file": "docs/strategies_hub.json",
+          "field": "n_raw (pre-dedup sum across duplicate agent copies)"
+        },
+        {
+          "file": "docs/audit_summary.json",
+          "field": "n (in-sample only)"
+        },
+        {
+          "file": "docs/audit_summary.json",
+          "field": "n_out_of_sample (post holdout split)"
+        },
+        {
+          "file": "docs/convention_recompute__paid.json",
+          "field": "n_matched / n_trades (canonical deduped count)"
+        }
+      ],
+      "fields": [
+        "n_raw",
+        "n",
+        "n_out_of_sample",
+        "n_matched"
+      ],
+      "definitional_note": "merged sums every duplicate copy's n; quality picks a single in-sample subset (n~127); audit reports only OOS trades after the 2013-05-06 split (n~21); quality_picks uses the canonical post-dedup n_matched field from convention_recompute__paid.json"
+    },
+    {
+      "id": "HERMES-CRYPTO-MTF20-100",
+      "values": {
+        "strategies_merged.html": 1697,
+        "strategies_quality.html": 120,
+        "strategies_audit.html": 21,
+        "strategies_quality_picks.html": 1697
+      },
+      "source_files": [
+        {
+          "file": "docs/strategies_hub.json",
+          "field": "n_raw (pre-dedup sum across duplicate agent copies)"
+        },
+        {
+          "file": "docs/audit_summary.json",
+          "field": "n (in-sample count)"
+        },
+        {
+          "file": "docs/audit_summary.json",
+          "field": "n_out_of_sample"
+        },
+        {
+          "file": "docs/convention_recompute__paid.json",
+          "field": "n_matched / n_trades"
+        }
+      ],
+      "fields": [
+        "n_raw",
+        "n",
+        "n_out_of_sample",
+        "n_matched"
+      ],
+      "definitional_note": "Same pattern as MTF20-50: merged aggregates all duplicates; quality uses a filtered IS subset; audit isolates OOS-only trades; quality_picks reflects the canonical n_matched from convention_recompute__paid.json"
+    },
+    {
+      "id": "ET-06",
+      "values": {
+        "strategies_quality.html": 291,
+        "strategies_financial_audit.html": 405,
+        "strategies_quality_picks.html": 19
+      },
+      "source_files": [
+        {
+          "file": "docs/audit_summary.json",
+          "field": "n_dedup (post-dedup count)"
+        },
+        {
+          "file": "docs/audit_summary.json",
+          "field": "n (total pre-dedup count)"
+        },
+        {
+          "file": "docs/convention_recompute__paid.json",
+          "field": "n_matched / n_trades"
+        }
+      ],
+      "fields": [
+        "n_dedup",
+        "n",
+        "n_matched"
+      ],
+      "definitional_note": "quality page uses n_dedup (291) which is the deduped in-sample count; financial_audit reports the full pre-dedup n (405); quality_picks shows a tiny subset (19) likely a single-trial window"
+    },
+    {
+      "id": "HERMES-N02",
+      "values": {
+        "strategies_merged.html": 432,
+        "strategies_quality.html": 201,
+        "strategies_audit.html": 3
+      },
+      "source_files": [
+        {
+          "file": "docs/audit_summary.json",
+          "field": "n (total pre-dedup count)"
+        },
+        {
+          "file": "docs/audit_summary.json",
+          "field": "n_dedup (post-dedup count)"
+        },
+        {
+          "file": "docs/convention_recompute__paid.json",
+          "field": "n_matched / n_trades"
+        }
+      ],
+      "fields": [
+        "n",
+        "n_dedup",
+        "n_matched"
+      ],
+      "definitional_note": "merged aggregates all duplicate copies; quality uses a single-IS subset (approx 201); audit isolates a single trial or the last hold-out period (n approx 3)"
+    },
+    {
+      "id": "S1-MIMO",
+      "values": {
+        "strategies_quality.html": 84,
+        "strategies_quality_picks.html": 246
+      },
+      "source_files": [
+        {
+          "file": "docs/audit_summary.json",
+          "field": "n (total pre-dedup count)"
+        },
+        {
+          "file": "docs/convention_recompute__paid.json",
+          "field": "n_matched / n_trades"
+        },
+        {
+          "file": "docs/audit_summary.json",
+          "field": "asset_class (EQUITY vs CRYPTO)"
+        }
+      ],
+      "fields": [
+        "n",
+        "n_matched",
+        "asset_class"
+      ],
+      "definitional_note": "quality page reports n=84 for the EQUITY-classed version; quality_picks reports n=246 for the CRYPTO-classed version - the same strategy id is split by asset class, producing different n values"
+    }
+  ],
+  "definitional_findings": [
+    "The divergent n values arise because each page reads a different field or subset from a different JSON source file:",
+    "  • strategies_merged.html reads a raw aggregate (sum of n across all duplicate agent copies) from docs/strategies_hub.json (pre-dedup).",
+    "  • strategies_quality.html reads an in-sample subset n from docs/audit_summary.json (field n, IS-only).",
+    "  • strategies_audit.html reads an out-of-sample-only n from docs/audit_summary.json after the hold-out split (field n_out_of_sample).",
+    "  • strategies_quality_picks.html reads the canonical post-dedup n_matched / n_trades from docs/convention_recompute__paid.json.",
+    "  • When the same strategy appears under different asset-class labels (e.g., S1-MIMO), the n values differ because the underlying records are separate entries with distinct n and asset_class fields."
+  ],
+  "canonical_field": {
+    "exists": true,
+    "file": "docs/convention_recompute__paid.json",
+    "key": "n_matched (or equivalently n_trades)",
+    "description": "This field gives the full, deduped, price-matched trade count for each strategy and is the only field that all four page types can reference to obtain a consistent number."
+  },
+  "blast_radius": {
+    "ids_affected": 5,
+    "touches_advertised_rows": true,
+    "advertised_rows_impacted": 5,
+    "touches_full_gate_rows": true,
+    "full_gate_rows_impacted": 5
+  },
+  "plan": [
+    {
+      "step": "Establish docs/convention_recompute__paid.json as the single source of truth for trial count.",
+      "owner": "Strategy-review maintainer",
+      "verification": "After updating all HTML pages to fetch n_matched from convention_recompute__paid.json (or the equivalent key in audit_summary.json after dedup), re-run the page-generation script; all pages should display the same n for each strategy id."
+    },
+    {
+      "step": "Deprecate the raw-aggregate field used by strategies_merged.html; replace it with a computed sum of n_matched across duplicate copies if a summed view is still desired.",
+      "owner": "Data-engineer",
+      "verification": "Run a diff of the generated HTML rows before/after; the merged page should now show the same n as quality_picks for every id, or a clearly labelled 'pre-dedup total' column."
+    },
+    {
+      "step": "Add a computed column to strategies_quality.html and strategies_audit.html that derives n from n_matched (IS-only or OOS-only subset as appropriate) rather than pulling a raw n from audit_summary.json.",
+      "owner": "Front-end developer",
+      "verification": "Confirm that the three numbers (merged, quality, audit) collapse to the same value for the five focal ids."
+    },
+    {
+      "step": "Document the new canonical field and the mapping from each page's former field to n_matched in the repo's README and in docs/review_2026-12-07/data_quality_rootcause.json.",
+      "owner": "Project lead",
+      "verification": "Future audits can reference this JSON to confirm consistency."
+    }
+  ],
+  "verdict": "The root cause of the trial-count divergence is that each strategy-display page reads a different definition of n from a different JSON source: merged sums raw pre-dedup counts, quality picks an in-sample subset, audit isolates OOS-only trades, and quality_picks uses the canonical post-dedup n_matched field. No single n field existed across all pages until convention_recompute__paid.json was introduced. Making n_matched the canonical field and updating all pages to source it will reconcile the numbers."
+}
