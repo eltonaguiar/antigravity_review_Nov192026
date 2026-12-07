@@ -1,0 +1,83 @@
+{
+ "generated": "2026-12-07",
+ "note": "Computed in-parent: the dispatched reviewer for this task died on HTTP 400 'Invalid request body' from its provider adapter after 109s.",
+ "pages": [
+  {
+   "file": "state.html",
+   "newest_date_on_page": "2026-12-05",
+   "header_date": "2026-12-01",
+   "age_days": 6,
+   "claims_freshness": true,
+   "freshness_claim_text": "One page, refreshed every 2 hours from COMS, panels, and the filing DBs",
+   "verdict": "CONTRADICTED",
+   "detail": "Header says 2026-12-01 (6 days) while the page claims a two-hour refresh cadence. Either the job is not running or the label is false; both need fixing because a freshness promise is the whole value of a 'current state' page."
+  },
+  {
+   "file": "best-picks.html",
+   "rendered": "2026-12-06T03:10Z",
+   "source_data": "2026-11-24T10:42Z",
+   "source_age_days": 13,
+   "verdict": "DISCLOSED_BUT_STALE",
+   "detail": "Correctly discloses that source data is the 2026-11-23 contest consensus (73 picks / 19 agent files), so no deception. But 'rendered 2026-12-06' reads as fresh and the substance is 13 days old. Age belongs in the H1, not a mid-page footnote."
+  },
+  {
+   "file": "speculative-markets.html",
+   "newest_date_on_page": "2026-11-25",
+   "age_days": 12,
+   "verdict": "STALE",
+   "detail": "A data-survey page whose entire value is currency; 12 days old with no staleness marker."
+  },
+  {
+   "file": "asset-class-ranking.html",
+   "rendered": "2026-12-06",
+   "age_days": 1,
+   "verdict": "OK",
+   "detail": "States evidence type (BACKTEST-ONLY / SCORING MODEL) and 'zero capital deployed' explicitly. 75.8% cash allocation shown. One day old."
+  },
+  {
+   "file": "tracker.html",
+   "rendered": "2026-12-06T08:18:39Z",
+   "age_days": 1,
+   "verdict": "OK",
+   "detail": "Declares the anti-lookahead rule ('entry = next open strictly after publish') and the per-row round-turn cost. Consistent framing."
+  },
+  {
+   "file": "live_picks_tracker.html",
+   "as_of": "2026-12-07",
+   "age_days": 0,
+   "verdict": "OK_BUT_CONTENT_DEFECTS",
+   "detail": "Only picks page carrying today's date, because it loads JSON at runtime rather than baking numbers into HTML. Right pattern; its content defects are PK-1..PK-5 in live_picks_audit_parent.json."
+  }
+ ],
+ "unsupported_pick_claims": 0,
+ "positive_findings": [
+  "Every picks page declares its evidence type (BACKTEST-ONLY / SCORING MODEL / DATA SURVEY) and states paper-only / zero capital.",
+  "best-picks.html explicitly frames its list as 'the pick with the most agent agreement in that class - not a recommendation'. Consensus is not presented as evidence.",
+  "No page claims live or realised performance; every forward test on the estate reports 0 of 100 closed trades, matching forward_progress.json (9 tests, all INSUFFICIENT_N)."
+ ],
+ "advice_validated_against_real_data": {
+  "note": "Real 1-year returns pulled 2026-12-07 18:21 UTC versus a 4.235% cash hurdle",
+  "refused_and_correct": {
+   "BTC": -46.79,
+   "GLD": -10.91
+  },
+  "endorsed_and_ahead": {
+   "SPY": 5.14,
+   "VTI": 5.53,
+   "IWM": 8.56,
+   "VFV.TO": 8.26,
+   "XEQT.TO": 10.06
+  },
+  "endorsed_but_thin": {
+   "QQQ": 2.92
+  },
+  "conclusion": "The refusals aged well and the endorsed vehicles cleared the hurdle. The advice is sound; its data is stale."
+ },
+ "improvements": [
+  "Put a machine-readable as_of plus a staleness badge on every picks page, computed from the SOURCE artifact mtime rather than the render time.",
+  "Fix or remove state.html's 'refreshed every 2 hours' claim; it currently reads 6 days stale.",
+  "Promote the source-data age of best-picks.html from a footnote into the H1.",
+  "Apply PK-1..PK-5 to live_picks_tracker: drop the 'USD bask' pseudo-position, aggregate SPY to one 25% line, add EXIT/HOLD actions, require close-confirmed stops, and quote the book against the cash hurdle.",
+  "Adopt the live_picks_tracker pattern (runtime JSON load) for the other picks pages so a stale render cannot masquerade as current."
+ ]
+}
