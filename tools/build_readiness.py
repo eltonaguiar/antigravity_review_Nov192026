@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Score the 12 review pass-criteria plus Grok's 5 additional gates, from artifacts.
+"""Score the 12 review pass-criteria plus the hardening-plan gates (G1-G12), from artifacts.
 
 Writes docs/readiness.html and docs/readiness.json. Stdlib only.
 
@@ -19,6 +19,55 @@ from statistics import NormalDist
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = os.path.join(ROOT, "docs")
 ND = NormalDist()
+
+
+def ledger_of_record(rows_read, live_rows=None, clean_rows=None):
+    """One header line naming the ledger of record, so a stale row count cannot read as current."""
+    canon = {}
+    try:
+        with open(os.path.join(DOCS, "ledger_reconciliation.json"), "r", encoding="utf-8") as fh:
+            canon = json.load(fh).get("rows", {}) or {}
+    except (OSError, ValueError):
+        canon = {}
+    raw, valid = canon.get("raw_total"), canon.get("total")
+    undated, dups = canon.get("quarantined_undated"), canon.get("quarantined_duplicates")
+    ok = all(isinstance(v, int) for v in (raw, valid, undated, dups)) and raw - undated - dups == valid
+    parts = []
+    if ok:
+        parts.append(
+            "<b>Canonical ledger:</b> <code>docs/all_trades.json</code> &mdash; "
+            f"<b>{raw:,} closed trades</b>, <b>{valid:,} valid</b> after quarantining "
+            f"{undated:,} undated and {dups} duplicate row{'' if dups == 1 else 's'} "
+            "(<code>docs/ledger_reconciliation.json</code>)."
+        )
+        if isinstance(rows_read, int) and rows_read != raw:
+            parts.append(
+                f"<b>Warning:</b> this page read {rows_read:,} rows, not the canonical {raw:,} &mdash; treat it as a partial snapshot."
+            )
+    else:
+        parts.append(
+            "<b>Canonical ledger:</b> <code>docs/all_trades.json</code> "
+            "(<code>docs/ledger_reconciliation.json</code>)."
+        )
+    parts.append(
+        f"This page recomputes from <code>docs/trade_log.csv</code> (<b>{rows_read:,} rows</b>)."
+        if isinstance(rows_read, int) else
+        "This page recomputes from <code>docs/trade_log.csv</code>."
+    )
+    if isinstance(clean_rows, int):
+        parts.append(f"The repaired export <code>trade_log_clean.csv</code> has {clean_rows:,} rows.")
+    if isinstance(live_rows, int):
+        parts.append(f"<b>{live_rows}</b> ledger rows are live/paper; the rest are backtest.")
+    parts.append("Quote the canonical ledger, never a bare row count from an older snapshot.")
+    return " ".join(parts)
+
+
+def _clean_rows():
+    try:
+        with open(os.path.join(DOCS, "trade_log_clean.csv"), "r", encoding="utf-8", newline="") as fh:
+            return sum(1 for _ in fh) - 1
+    except OSError:
+        return None
 
 
 def load(name):
@@ -482,6 +531,29 @@ passes = sum(1 for c in cands if c[2] == "PASS")
 fails = sum(1 for c in cands if c[2] == "FAIL")
 unwired = sum(1 for c in cands if c[2] == "NOT WIRED")
 
+NGATES = len(cands)
+NGADD = NGATES - 12
+_action = {}
+try:
+    with open(os.path.join(DOCS, "action_status.json"), "r", encoding="utf-8") as fh:
+        _action = json.load(fh)
+except (OSError, ValueError):
+    _action = {}
+_stamp = {}
+try:
+    with open(os.path.join(DOCS, "gate_stamp.json"), "r", encoding="utf-8") as fh:
+        _stamp = json.load(fh)
+except (OSError, ValueError):
+    _stamp = {}
+AC = _action.get("checks") or []
+ASUM = _action.get("summary") or {}
+ACHECKS = str(len(AC)) if AC else "—"
+AP = str(ASUM.get("pass", "—"))
+AF = str(ASUM.get("fail", "—"))
+ASTATE = _stamp.get("status") or "—"
+_blocking = _stamp.get("blocking") or []
+ABLOCK = (" on " + "/".join(str(b) for b in _blocking)) if _blocking else ""
+
 stats = {
     "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "summary": {"pass": passes, "fail": fails, "not_wired": unwired, "total": len(cands)},
@@ -520,7 +592,7 @@ page = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Readiness scorecard — 17 gates, scored from the artifacts</title>
+<title>Readiness scorecard — {{NGATES}} gates, scored from the artifacts</title>
 <style>
   :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#8b949e;
           --accent:#58a6ff; --ok:#3fb950; --bad:#f85149; --warn:#d29922; }
@@ -558,16 +630,24 @@ page = """<!DOCTYPE html>
 </style>
 </head>
 <body>
-<div id="snapshot-banner" style="margin:0 0 14px;padding:10px 14px;border:1px solid #d29922;border-radius:8px;background:#2d2410;color:#e6edf3;font:13px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif"><b style="color:#d29922">Snapshot page.</b> Figures below were computed from <code>docs/trade_log.csv</code> (79,440 rows). The current published hub carries <b>106,779 closed trades</b> across 296 rows; only 12 of 69,629 ledger rows are live/paper, and the forward book has <b>9 tests with 0 closed trades</b>. Do not quote this page's trade count as current.</div>
+<div id="snapshot-banner" style="margin:0 0 14px;padding:10px 14px;border:1px solid #d29922;border-radius:8px;background:#2d2410;color:#e6edf3;font:13px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif">{{CANON}}</div>
 <div class="wrap">
-  <h1>Readiness scorecard — 17 gates, scored from the artifacts</h1>
+  <h1>Readiness scorecard — {{NGATES}} gates, scored from the artifacts</h1>
   <div class="sub">Generated {{GEN}} from strategies_hub.json, strategies.json, audit_summary.json, state.json, forward_progress.json and trade_log.csv.
-  Rows 1–12 are the pass criteria the next review will re-check; rows G1–G5 are the additional gates added after an external critique of the hardening plan.
+  Rows 1–12 are the pass criteria the next review will re-check; rows G1–G{{NGADD}} are the additional gates added after an external critique of the hardening plan, so the sheet scores {{NGATES}} gates in total.
   Regenerated by <code>python tools/build_readiness.py</code>.</div>
 
-  <div class="banner"><b>Current standing: {{P}} pass · {{F}} fail · {{N}} not wired.</b>
+  <div class="banner"><b>Current standing: {{P}} pass · {{F}} fail · {{N}} not wired across {{NGATES}} gates.</b>
   A strategy that fails any gate stays CANDIDATE with zero capital — which is the honest, review-passing position today.
   The purpose of this page is to make each failure mechanical and dated, so progress is visible without anyone having to trust prose.</div>
+
+  <div class="sub" style="border-left:3px solid #58a6ff;padding-left:12px;margin:0 0 16px;">
+  <b>Two scorecards, deliberately separate.</b> This page scores research readiness across <b>{{NGATES}} gates</b>
+  ({{P}} pass / {{F}} fail / {{N}} not wired). The deployment gate in <a href="action_status.json">action_status.json</a>
+  and <a href="gate_stamp.json">gate_stamp.json</a> scores <b>{{ACHECKS}} checks</b> ({{AP}} pass / {{AF}} fail,
+  {{ASTATE}}{{ABLOCK}}). Readiness asks whether the evidence is publishable; action status asks whether the deployment
+  checks pass. {{NGATES}} readiness gates are not comparable to {{ACHECKS}} action checks &mdash; quote the framework with the count.
+  </div>
 
   <div class="score">
     <div class="kpi"><div class="v">{{P}}</div><div class="l">gates passing</div></div>
@@ -668,7 +748,7 @@ page = """<!DOCTYPE html>
   </section>
 
   <footer>Sources: <a href="readiness.json">readiness.json</a> · <a href="regime_drawdown.json">regime_drawdown.json</a> · <a href="trade_log.csv">trade_log.csv</a> ·
-  <a href="audit_summary.json">audit_summary.json</a> · <a href="evidence.html">evidence.html</a> · <a href="review_response.html">review_response.html</a>.
+  <a href="audit_summary.json">audit_summary.json</a> · <a href="action_status.json">action_status.json</a> · <a href="gate_stamp.json">gate_stamp.json</a> · <a href="ledger_reconciliation.json">ledger_reconciliation.json</a> · <a href="evidence.html">evidence.html</a> · <a href="review_response.html">review_response.html</a>.
   PAPER ONLY — no orders, no capital, not investment advice.</footer>
 </div>
 </body>
@@ -679,6 +759,14 @@ page = (page.replace("{{GEN}}", stats["generated_at"])
             .replace("{{P}}", str(passes))
             .replace("{{F}}", str(fails))
             .replace("{{N}}", str(unwired))
+            .replace("{{NGATES}}", str(NGATES))
+            .replace("{{NGADD}}", str(NGADD))
+            .replace("{{ACHECKS}}", ACHECKS)
+            .replace("{{AP}}", AP)
+            .replace("{{AF}}", AF)
+            .replace("{{ASTATE}}", str(ASTATE))
+            .replace("{{ABLOCK}}", ABLOCK)
+            .replace("{{CANON}}", ledger_of_record(n_trades, len(live), _clean_rows()))
             .replace("{{TR}}", f"{n_trades:,}")
             .replace("{{LIVE}}", str(len(live)))
             .replace("{{ROWS}}", rows_html)

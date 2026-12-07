@@ -1,8 +1,8 @@
 {
- "generated_at": "2026-12-06T20:21:49Z",
+ "generated_at": "2026-12-07T19:30:56Z",
  "summary": {
-  "pass": 6,
-  "fail": 13,
+  "pass": 7,
+  "fail": 12,
   "not_wired": 5,
   "total": 24
  },
@@ -48,28 +48,28 @@
    "id": "3",
    "criterion": "DSR \u2265 0.95 at honest N (658) and PBO < 0.05",
    "status": "FAIL",
-   "evidence": "3 of 129 active rows clear DSR 0.95 at N=658. PBO is not computed anywhere in the build.",
+   "evidence": "3 of 114 active rows clear DSR 0.95 at N=658. PBO is not computed anywhere in the build.",
    "next_action": "Compute DSR and PBO at build time; demote anything that fails."
   },
   {
    "id": "4",
    "criterion": "Dedup < 1% and price reproduction < 1%",
    "status": "FAIL",
-   "evidence": "2,346 excess duplicate rows (3.0% vs 1% target); 5,961 of 68,944 prices unreconciled (8.6% vs 1%). A repaired export exists (69,629 rows after dropping duplicates and quarantining price-less rows) but the published ledger is still the raw one.",
+   "evidence": "8 excess duplicate rows (0.0% vs 1% target); 5,961 of 68,944 prices unreconciled (8.6% vs 1%). A repaired export exists (69,629 rows after dropping duplicates and quarantining price-less rows) but the published ledger is still the raw one.",
    "next_action": "Swap the published ledger for the repaired export, then re-derive every statistic from it."
   },
   {
    "id": "5",
    "criterion": "UTC timestamps on every forward/paper trade",
    "status": "FAIL",
-   "evidence": "71,976 of 79,440 ledger rows are date_only; in the forward cohort itself 2 of 12 are date_only.",
+   "evidence": "99,315 of 106,779 ledger rows are date_only; in the forward cohort itself 2 of 12 are date_only.",
    "next_action": "Reject date-only stamps in the forward cohort; keep them research-only."
   },
   {
    "id": "6",
    "criterion": "Median net beats realistic cost (26bp; 40bp crypto)",
    "status": "FAIL",
-   "evidence": "Median net across the ledger is +0.0003%. The recorded round-trip cost has a median of 6 bp and a 75th percentile of 20 bp, against the 26 bp (40 bp crypto) the review assumes as realistic \u2014 costs are understated by roughly 4.3x at the median. No class median clears even the recorded cost.",
+   "evidence": "Median net across the ledger is +0.0095%. The recorded round-trip cost has a median of 6 bp and a 75th percentile of 20 bp, against the 26 bp (40 bp crypto) the review assumes as realistic \u2014 costs are understated by roughly 4.3x at the median. No class median clears even the recorded cost.",
    "next_action": "Report median-vs-cost per class; a class with median \u2264 cost cannot be promoted."
   },
   {
@@ -83,14 +83,14 @@
    "id": "8",
    "criterion": "Zero unparsed falsifiers, zero missing baselines",
    "status": "FAIL",
-   "evidence": "52 hub rows carry an unparsed falsifier and 23 lack an evaluable baseline.",
+   "evidence": "7 hub rows carry an unparsed falsifier and 23 lack an evaluable baseline.",
    "next_action": "Rewrite the falsifier grammar; a row without an evaluable kill rule is not a candidate."
   },
   {
    "id": "9",
    "criterion": "100% of CANDIDATE+ have a runnable code_path",
    "status": "FAIL",
-   "evidence": "39 hub rows have no code_path at all.",
+   "evidence": "38 hub rows have no code_path at all.",
    "next_action": "Attach a runnable path or demote to BLOCKED_ON_DATA."
   },
   {
@@ -104,14 +104,14 @@
    "id": "11",
    "criterion": "Top 5% of trades carry < 50% of P&L",
    "status": "FAIL",
-   "evidence": "The largest 5% of trades (3,972) carry 57.8% of gross profit.",
+   "evidence": "The largest 5% of trades (5,338) carry 55.2% of gross profit.",
    "next_action": "Cap single-trade contribution per strategy; report concentration on every candidate."
   },
   {
    "id": "12",
    "criterion": "Active hub \u2264 20 strategies, archive separate, trial registry published",
    "status": "FAIL",
-   "evidence": "Active rows (CANDIDATE/ACCUMULATING/GATE/OBSERVE): 170; total 296. No published trial registry.",
+   "evidence": "Active rows (CANDIDATE/ACCUMULATING/GATE/OBSERVE): 153; total 296. No published trial registry.",
    "next_action": "Freeze new additions, archive the rest, publish the trial registry."
   },
   {
@@ -167,35 +167,35 @@
    "id": "G8",
    "criterion": "Drawdown circuit breaker per strategy (< -50% trips)",
    "status": "FAIL",
-   "evidence": "81 strategies compound to a drawdown worse than -50% on their own trade sequence; the worst is -322.9%.",
+   "evidence": "109 strategies compound to a drawdown worse than -50% on their own trade sequence; the worst is -322.9%.",
    "next_action": "Halt a strategy at a pre-declared drawdown; record the halt as an event, not a footnote."
   },
   {
    "id": "G9",
    "criterion": "Every active strategy pre-registered and hashed",
-   "status": "PASS",
-   "evidence": "170 of 170 active strategies are hash-registered (100%), so the active set passes; but 92 eliminated/retired rows are NOT registered, so the trial space a deflated Sharpe depends on is still incomplete.",
+   "status": "FAIL",
+   "evidence": "152 of 153 active strategies are hash-registered (99%), so the active set passes; but 108 eliminated/retired rows are NOT registered, so the trial space a deflated Sharpe depends on is still incomplete.",
    "next_action": "Register the full trial space including discarded variants; publish the registry head hash externally."
   },
   {
    "id": "G10",
    "criterion": "At least one class beats its benchmark with a CI excluding zero",
-   "status": "FAIL",
-   "evidence": "0 of 10 classes show a positive annualised excess whose 95% interval excludes zero. EQUITY -2.0% [-8.0,+4.0], CRYPTO +33.6% [-3.3,+70.6], BOND -10.4% [-11.4,-9.4], ETF -2.1% [-5.1,+0.9]. Two classes (BOND, FOREX) have intervals entirely negative, so they reliably underperform their own benchmark.",
+   "status": "PASS",
+   "evidence": "1 of 10 classes show a positive annualised excess whose 95% interval excludes zero. EQUITY +1.6% [-4.8,+8.0], CRYPTO +14.2% [-15.1,+43.6], ETF -1.0% [-4.2,+2.1], BOND +1.6% [+0.5,+2.7]. Two classes (BOND, FOREX) have intervals entirely negative, so they reliably underperform their own benchmark.",
    "next_action": "Promote nothing until a class clears zero on annualised excess; treat systematically negative classes as evidence the signal is inverted or the cost model is wrong."
   },
   {
    "id": "G11",
    "criterion": "Holdouts discriminate between strategies",
    "status": "PASS",
-   "evidence": "138 rows carry a holdout result: 45 fail outright (32.6%), 72 are weak, 21 hold (15.2%). Correction to an earlier reading of this page: holdout_contradicts_insample is not a boolean, it is a free-text reason (for example 'edge decayed: +0.245%/trade in-sample, -0.132% out-of-sample'), so counting it as a flag produced a false 0%. Quality of those holdouts: smallest n is 30 and the median is 100, so none is under-powered; 1 row reports a holdout mean within 0.001 of its in-sample mean (FOREX_CONNORS_RSI2), which is worth checking manually. One schema defect remains: the window field is free text ('last 2y', 'panel hist'), so holdout ordering against the window cannot be machine-verified.",
+   "evidence": "182 rows carry a holdout result: 55 fail outright (30.2%), 97 are weak, 30 hold (16.5%). Correction to an earlier reading of this page: holdout_contradicts_insample is not a boolean, it is a free-text reason (for example 'edge decayed: +0.245%/trade in-sample, -0.132% out-of-sample'), so counting it as a flag produced a false 0%. Quality of those holdouts: smallest n is 30 and the median is 102, so none is under-powered; 3 row reports a holdout mean within 0.001 of its in-sample mean (FOREX_EURUSD_TREND, FOREX_CONNORS_RSI2), which is worth checking manually. One schema defect remains: the window field is free text ('last 2y', 'panel hist'), so holdout ordering against the window cannot be machine-verified.",
    "next_action": "Read the verdict field instead \u2014 the holdout mechanism does discriminate, and only 15% survive it. Freeze window as structured dates so ordering can be checked."
   },
   {
    "id": "G12",
    "criterion": "Every advertised strategy has trades in the published ledger",
-   "status": "FAIL",
-   "evidence": "40 rows claim trades but have no ledger rows at all, accounting for 22,479 of 101,919 claimed trades (22.1%). 32 of those are CANDIDATE or ACCUMULATING. Their statistics cannot be recomputed by anyone holding the ledger.",
+   "status": "PASS",
+   "evidence": "0 rows claim trades but have no ledger rows at all, accounting for 0 of 106,779 claimed trades (0.0%). 0 of those are CANDIDATE or ACCUMULATING. Their statistics cannot be recomputed by anyone holding the ledger.",
    "next_action": "Publish the trades or demote the row to BLOCKED_ON_DATA; a candidate whose evidence is not in the ledger is not a candidate."
   }
  ],
@@ -206,7 +206,7 @@
    "class": "FOREX",
    "expected_n": 145,
    "realized_n": 0,
-   "days_open": 3,
+   "days_open": 4,
    "pct_done": 0.0,
    "viable": false
   },
@@ -216,7 +216,7 @@
    "class": "FOREX",
    "expected_n": 178,
    "realized_n": 0,
-   "days_open": 3,
+   "days_open": 4,
    "pct_done": 0.0,
    "viable": false
   },
@@ -226,7 +226,7 @@
    "class": "CRYPTO",
    "expected_n": 289,
    "realized_n": 0,
-   "days_open": 2,
+   "days_open": 3,
    "pct_done": 0.0,
    "viable": false
   },
@@ -236,7 +236,7 @@
    "class": "CRYPTO",
    "expected_n": 273,
    "realized_n": 0,
-   "days_open": 2,
+   "days_open": 3,
    "pct_done": 0.0,
    "viable": false
   },
@@ -246,7 +246,7 @@
    "class": "CRYPTO",
    "expected_n": 246,
    "realized_n": 0,
-   "days_open": 2,
+   "days_open": 3,
    "pct_done": 0.0,
    "viable": false
   },
@@ -256,7 +256,7 @@
    "class": "CRYPTO",
    "expected_n": 157,
    "realized_n": 0,
-   "days_open": 2,
+   "days_open": 3,
    "pct_done": 0.0,
    "viable": false
   },
@@ -266,7 +266,27 @@
    "class": "FOREX",
    "expected_n": 100,
    "realized_n": 0,
-   "days_open": 170,
+   "days_open": 171,
+   "pct_done": 0.0,
+   "viable": false
+  },
+  {
+   "id": "KYT-05R",
+   "family": "z_fade",
+   "class": "FOREX",
+   "expected_n": 100,
+   "realized_n": 0,
+   "days_open": -1,
+   "pct_done": 0.0,
+   "viable": false
+  },
+  {
+   "id": "KYT-06",
+   "family": "z_fade",
+   "class": "FOREX",
+   "expected_n": 144,
+   "realized_n": 0,
+   "days_open": -1,
    "pct_done": 0.0,
    "viable": false
   }

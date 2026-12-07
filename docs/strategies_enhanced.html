@@ -596,6 +596,9 @@ async function init() {
   try {
     showLoading(true);
     await loadData();
+    if (!allStrategies.length) {
+      throw new Error('strategies_hub.json loaded 0 strategies (hub count=' + (window.hubCount ?? '?') + '). Refusing to render an empty audit — check that the hub file is served beside this page and still carries a strategies[] array.');
+    }
     renderSummaryCards();
     populateFilters();
     renderOverview();
@@ -654,6 +657,8 @@ async function loadData() {
   const hub = await readJSON(strategiesRes, 'strategies_hub.json');
   allStrategies = hub.strategies || [];
   window.hubOpenPicks = hub.open_picks || [];
+  window.hubGeneratedAt = hub.generated_at || null;
+  window.hubCount = (typeof hub.count === 'number') ? hub.count : allStrategies.length;
   
   // Regime series sidecar (SPY OHLC + ^VIX closes, keyless Yahoo fetch).
   // powers the Regime Analysis tab and the "current px" column of Open Picks.
@@ -747,7 +752,7 @@ function renderSummaryCards() {
     { title: 'Total Trades', value: totalTrades.toLocaleString(), icon: '📋' },
     { title: 'With Code Path', value: withCode, icon: '🔗', sub: `${total - withCode} missing` },
     { title: 'Agents', value: new Set(allStrategies.map(s => s.agent)).size, icon: '🤖' },
-    { title: 'Data Freshness', value: getLatestBarDate(), icon: '📅' },
+    { title: 'Data Freshness', value: (window.hubGeneratedAt ? String(window.hubGeneratedAt).slice(0, 10) : getLatestBarDate()), icon: '📅', sub: (window.hubGeneratedAt ? 'hub generated_at' : '') },
   ];
   
   document.getElementById('summary-cards').innerHTML = cards.map(c => `
@@ -760,7 +765,7 @@ function renderSummaryCards() {
   
   document.getElementById('total-strategies').textContent = total;
   document.getElementById('total-agents').textContent = new Set(allStrategies.map(s => s.agent)).size;
-  document.getElementById('generated-at').textContent = new Date().toISOString().split('T')[0];
+  document.getElementById('generated-at').textContent = window.hubGeneratedAt ? String(window.hubGeneratedAt).slice(0, 10) : '—';
 }
 
 function getLatestBarDate() {
