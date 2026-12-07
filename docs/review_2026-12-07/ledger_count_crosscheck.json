@@ -1,0 +1,158 @@
+{
+ "schema": "ledger-count-crosscheck/2",
+ "generated_utc": "2026-12-07T23:25:45Z",
+ "question": "Which closed-trade count may a picks/strategy page quote, and do the pages agree with the ledger each one reads?",
+ "answer": "Two artifacts carry two counts and both are ledger-backed. docs/all_trades.csv (a mirror of the upstream export) has 106,781 rows; the review hub of record (docs/strategies_hub.json), docs/all_trades.json, docs/trade_log.csv and docs/ledger_reconciliation.json have 106,779. The site-wide defect was that the snapshot banner read its 'current published hub' number from the CSV, so 8 pages told the reader the hub had 106,781 and that any other count was stale. The banner now reads the hub.",
+ "upstream_canonical": {
+  "source_repo": "eltonaguiar/findtorontoevents_antigravity.ca",
+  "commit_measured": "eb0e72f8f31afe53f17fa370c524e8201756fd11 (main tip at measurement)",
+  "hub_generated_at": "2026-12-07T23:06:41.948925+00:00",
+  "all_trades_json": {
+   "rows": 106781,
+   "bytes": 38794612,
+   "sha256": "c815740bba58d58ac287001da318eef589bb9e3760f875c8513e0a98c2a1d01a"
+  },
+  "trade_log_csv": {
+   "rows": 106781,
+   "bytes": 24649086,
+   "sha256": "d7cbf857e40565830051ad3ebdeb6523e27746ec71342a09aba8c286a98772c4"
+  },
+  "strategies_hub_json": {
+   "bytes": 48960927,
+   "sha256": "5ed4a94a8ee3ce926bb31146deef51a9184c31f0429f5d2566b350b799697032",
+   "closed_trade_count": 106781,
+   "sum_evidence_n": 106781
+  },
+  "agreement": "four-way exact agreement upstream -> 106,781 is the canonical count of the strategy ledger upstream"
+ },
+ "site_ledger_of_record": {
+  "note": "the review site's hub is its own ledger of record: it carries the price-identity quarantine and the PBO/DSR demotions the upstream generator does not apply (commit f70b11b)",
+  "hub_generated_at": "2026-12-07T12:03:56.429031+00:00",
+  "hub_closed_trade_count": 106779,
+  "hub_sum_evidence_n": 106779,
+  "all_trades_json_rows": 106779,
+  "all_trades_json_sha256_prefix": "d7ac20a252198466",
+  "trade_log_csv_rows": 106779,
+  "trade_log_csv_sha256_prefix": "c1abdc09061eae16",
+  "ledger_reconciliation": {
+   "raw_total": 106779,
+   "valid": 105026,
+   "generated_at": "2026-12-07T19:07:41+00:00"
+  },
+  "all_trades_csv_rows": 106781,
+  "all_trades_csv_sha256_prefix": "cce01930e15af7ae"
+ },
+ "divergence": {
+  "count": 2,
+  "why": "docs/all_trades.csv was refreshed from the upstream export later in the day; the hub, docs/all_trades.json and docs/trade_log.csv were not re-mirrored because a blind re-mirror re-unmasks the 4 quarantined rows and drops the review-side restatement (card t_a31425ab).",
+  "trades_missing_from_the_hub_of_record": [
+   {
+    "strategy_id": "ET-05",
+    "symbol": "SPY",
+    "side": "LONG",
+    "entry_ts": "2026-12-01",
+    "exit_ts": "2026-12-07",
+    "net_pct": -0.6302,
+    "note": "ET-05 is QUARANTINED on price identity; its new close is still a ledger row"
+   },
+   {
+    "strategy_id": "ET-12",
+    "symbol": "GLD",
+    "side": "LONG",
+    "entry_ts": "2026-12-07",
+    "exit_ts": "2026-12-07",
+    "net_pct": 0.0302,
+    "note": "new same-day GLD close; ET-12 also has one exit advanced (SPY 2026-12-04..2026-12-04 -> 2026-12-04..2026-12-07), which is the trade listed under exit_dates_refreshed_only_in_the_csv"
+   }
+  ],
+  "exit_dates_refreshed_only_in_the_csv": [
+   {
+    "strategy_id": "BD-06",
+    "symbol": "TLT",
+    "hub": "2026-12-03..2026-12-04",
+    "csv": "2026-12-04..2026-12-07"
+   },
+   {
+    "strategy_id": "BD-07",
+    "symbol": "TLT",
+    "hub": "2026-12-01..2026-12-04",
+    "csv": "2026-12-01..2026-12-07"
+   },
+   {
+    "strategy_id": "EQ-08",
+    "symbol": "SPY",
+    "hub": "2026-11-27..2026-12-04",
+    "csv": "2026-11-27..2026-12-07"
+   },
+   {
+    "strategy_id": "ET-03",
+    "symbol": "SPY",
+    "hub": "2026-12-02..2026-12-04",
+    "csv": "2026-12-02..2026-12-07"
+   },
+   {
+    "strategy_id": "ET-12",
+    "symbol": "SPY",
+    "hub": "2026-12-04..2026-12-04",
+    "csv": "2026-12-04..2026-12-07"
+   }
+  ],
+  "cost_basis_split": "the CSV is the upstream emission basis; docs/all_trades.json is the review's declared-cost restatement. 4,471 common rows carry different net_pct between the two."
+ },
+ "pages_before": {
+  "pages_carrying_the_token": 17,
+  "pages_quoting_106781": 8,
+  "pages_quoting_106779": 9,
+  "source_of_the_106781_pages": "all eight carried <div id=\"snapshot-banner\"> emitted by tools/snapshot_banner.py, which counted data rows of docs/all_trades.csv and called it 'Current published hub'. The 106,779 pages were the hub-derived builders plus static snapshots already quoting the hub.",
+  "overview_html_banner": "shipped the literal placeholder {CANON}: tools/build_overview.py templated {{CANON}} (an escaped brace in str.format) and never passed canon=, so the page displayed the placeholder instead of a count claim."
+ },
+ "action_taken": {
+  "tools/snapshot_banner.py": [
+   "closed-trade count now comes from docs/strategies_hub.json closed_trade_count, cross-checked against the sum of embedded evidence.n",
+   "live/paper rows counted from the hub's own trades (10 LIVE_PAPER + 2 PAPER_FORWARD), not the CSV",
+   "when the CSV sits at another vintage the banner names it ('The flat export docs/all_trades.csv mirrors the upstream repository at a different vintage (106,781 rows) and is not the published hub count') and the sentence disappears once the two agree",
+   "a hub whose closed_trade_count disagrees with its own embedded ledgers is printed in the banner as an integrity failure",
+   "check() now also covers the builder pages (evidence/overview must carry the hub count; state/readiness carry no banner and are skipped) and fails an unsubstituted placeholder"
+  ],
+  "pages": "re-stamped all 9 banner pages (audit_hardening, repair, strategies_audit, strategies_merged, review_response, feedback_round2, hardening_backlog, strategies_financial_audit, deepdive) with the hub count; regenerated overview.html with a real ledger-of-record banner",
+  "tools/build_overview.py": "templates {canon} and passes snapshot_banner.canon_html(rows_read=closed_trade_count, clean_rows=ledger_reconciliation.rows.total)",
+  "prose": "strategies_merged.html and what_works.html now name docs/all_trades.csv as the flat export and state that the review hub's snapshot is 2 closes behind it; strategies_quality_picks.html keeps its PBO citation (artifact sha cce01930..., 106,781 rows) because that analysis was run on the export and the artifact still carries that input sha",
+  "gate": ".github/workflows/gates.yml runs tools/snapshot_banner.py --check and tests/test_snapshot_banner.py (5 cases, both directions)"
+ },
+ "pages_after": {
+  "every_page_states_which_artifact_its_number_belongs_to": true,
+  "hub_derived_pages": 9,
+  "hub_count_on_those_pages": 106779,
+  "export_citing_pages": [
+   "strategies_merged.html",
+   "what_works.html",
+   "strategies_quality_picks.html"
+  ],
+  "token_present_on_all_17_memory": "after the change the 106,781 token appears on every page that carries the banner, only inside the attributed sentence naming the export, never as the published-hub count"
+ },
+ "not_done_deliberately": [
+  "the review hub, docs/all_trades.json and docs/trade_log.csv were NOT relabelled to 106,781: the hub's per-row statistics (benchmark vintage 8.7 vs upstream 8.6, price_reproduction 'no panel', DSR sr0) are computed by review-side paths that have no committed tool - importing upstream's row block would import upstream's price-reproduction verdict, which contradicts ET-05's quarantine reason ('damped SPY return ratio 0.77, undeclared - price identity fails')",
+  "docs/all_trades.csv was NOT rewritten down to 106,779: it is the newest upstream mirror and the input stamped on docs/pbo_permutation_null.json (sha cce01930..., 106,781 rows). Rewriting it would invalidate that artifact's recorded input",
+  "the four quarantine rows were not re-mirrored (card t_a31425ab owns making the quarantine travel with the data)"
+ ],
+ "residual_risks": [
+  "the site still publishes two ledgers: docs/all_trades.csv (upstream vintage, emission cost basis) and docs/all_trades.json (review snapshot, declared-cost basis), 4,471 rows apart on net_pct. One ledger per site is still needed (ledger-rebuild cards t_a2d9aca2 / t_8472bf97)",
+  "the hub of record is 2 closed trades behind upstream until the mirror refresh lands (blocked by t_a31425ab); once refreshed, the banner's export note disappears by itself",
+  "docs/pbo_permutation_null.json is stamped to the 106,781 export; a re-run on a restated export moves the observed PBO (measured: 9.13% -> 10.71% on the 106,779 restated ledger, still far above the 5% gate) - it must be re-run, not hand-edited, whenever the export basis changes"
+ ],
+ "verification": {
+  "commands_rc0": [
+   "python tools/snapshot_banner.py --check (11/13 pages ok; 9 banner pages + evidence + overview; state/readiness carry no banner)",
+   "python tests/test_snapshot_banner.py (5/5)",
+   "python tools/render_status_gate.py --check",
+   "python tools/reconcile_strategies_status.py --check",
+   "python tools/cost_basis_restatement.py --check",
+   "python tools/check_dsr_disclosure.py --strict",
+   "python tools/check_merged_page.py",
+   "python tools/publish_gate.py",
+   "python tools/verify_action_plan.py (T-checks unchanged; rewrites docs/action_status.json, restored)",
+   "python tools/gate_pbo_dsr.py (rewrites docs/status_gate_report.json, restored)"
+  ],
+  "pre_existing_failures": "python tools/gate_render.py -> BLOCKED on P0 T1 (no closed forward test), T4 (fill reproduction 17.6%) and T5 (trial count 81,911 vs 97,851); identical on parent f70b11b (handoff t_7fb86741 recorded the same step red)"
+ }
+}

@@ -28,6 +28,16 @@ jobs:
       - name: Freshness renderer tests (fail closed)
         run: python tests/test_freshness.py
 
+      # A snapshot banner that quotes a trade count the published hub does not carry is
+      # worse than no banner: on 2026-12-07 the banner quoted 106,781 (the row count of
+      # the newer docs/all_trades.csv mirror) while the hub, trade_log and all_trades.json
+      # carried 106,779, so eight pages claimed a current count no ledger-backed artifact
+      # had. The banner now reads the hub's own closed_trade_count; this stops the drift.
+      - name: Snapshot banners quote the published hub's count
+        run: |
+          python tools/snapshot_banner.py --check
+          python tests/test_snapshot_banner.py
+
       # Hard promotion gate: PBO<=0.05 AND DSR>=0.95 before any CANDIDATE/
       # FORWARD/PROVEN label (docs/DSR_PBO_CONTRACT.md, tools/pbo_dsr_policy.py).
       # Fail closed: a missing or degenerate PBO artifact blocks promotion, it

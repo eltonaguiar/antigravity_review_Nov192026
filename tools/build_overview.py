@@ -13,9 +13,14 @@ from __future__ import annotations
 import html
 import json
 import os
+import sys
 from datetime import datetime, timezone
 
 DOCS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs")
+TOOLS = os.path.join(DOCS, "..", "tools")
+if os.path.abspath(TOOLS) not in (os.path.abspath(p) for p in sys.path):
+    sys.path.insert(0, os.path.abspath(TOOLS))
+import snapshot_banner  # noqa: E402  (one emitter for the ledger-of-record banner)
 
 
 def load(name, default):
@@ -59,6 +64,8 @@ class_perf = hub.get("class_performance") or {}
 closed_trades = hub.get("closed_trade_count")
 generated = hub.get("generated_at") or ""
 
+recon = load("ledger_reconciliation.json", {})
+ledger_valid = (recon.get("rows") or {}).get("total")
 state_summary = state.get("summary") or {}
 forward_validated = state_summary.get("forward_validated", 0)
 live_capital = state_summary.get("live_capital", 0)
@@ -340,7 +347,7 @@ page = """<!DOCTYPE html>
 </style>
 </head>
 <body>
-<div id="snapshot-banner" style="margin:0 0 14px;padding:10px 14px;border:1px solid #d29922;border-radius:8px;background:#2d2410;color:#e6edf3;font:13px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif">{{CANON}}</div>
+{canon}
 <div class="wrap">
   <h1>Overview — what the evidence actually says</h1>
   <div class="sub">Generated {now} from strategies_hub.json ({hub_gen}) · audit_summary.json · state.json · forward_progress.json</div>
@@ -438,6 +445,7 @@ page = """<!DOCTYPE html>
     d_beat=html.escape(HONESTY_DEFS["beat"]),
     d_dup=html.escape(HONESTY_DEFS["dup"]),
     d_price=html.escape(HONESTY_DEFS["price"]),
+    canon=snapshot_banner.canon_html(rows_read=closed_trades, clean_rows=ledger_valid),
     ntests=fmt_int(len(forward_tests)),
     fwd_rows="".join(fwd_rows) or "<tr><td colspan=4>none</td></tr>",
 )
