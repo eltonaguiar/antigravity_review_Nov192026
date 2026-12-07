@@ -363,6 +363,64 @@ if _fill_dup:
 else:
     print("duplicate fills: %d embedded ledger(s) checked, 0 exact duplicate fills" % _fill_rows)
 
+# ---------- 7. side vs price-move sign reconciliation (hard) ----------
+# A directional row's own fill prices and its own return must agree in sign:
+# holding LONG through a -6% move cannot produce a positive gross_pct, and
+# leverage cannot flip a sign. A row whose stamped side contradicts the gross
+# sign on a material share of its trades is mislabelled. Observed 2026-12-05:
+# HERMES-CRYPTO-VOLTREND20 stamped all 4,412 trades LONG while its engine
+# shorted on down-trends (1,973 shorts; 43.7% of material moves contradicted).
+# Exempt surfaces whose price columns are not one instrument's price: pair /
+# spread symbols (ratio legs) and rows that declare leverage_note or
+# instrument_type in {spread, synthetic, pair}.
+SIDE_CONTRA_SHARE = 0.20   # a correct row sits at ~0; slack for costs/timing
+SIDE_CONTRA_MIN = 10       # never judge a row on a handful of trades
+SIDE_MOVE_MIN_PCT = 2.0    # ignore moves too small to determine a sign
+_side_bad = {}
+_side_checked = 0
+for _r in rows:
+    _ev = _r.get("evidence") or {}
+    if _r.get("leverage_note") or _ev.get("leverage_note"):
+        continue
+    if str(_r.get("instrument_type") or "").lower() in ("spread", "synthetic", "pair"):
+        continue
+    _chk = _contra = 0
+    for _t in (_ev.get("trades") or []):
+        if not isinstance(_t, dict):
+            continue
+        _sym = str(_t.get("symbol") or _t.get("ticker") or "")
+        if "/" in _sym:
+            continue
+        _e, _x, _g = fnum(_t.get("entry_px")), fnum(_t.get("exit_px")), fnum(_t.get("gross_pct"))
+        if not (_e and _x and _e > 0 and _x > 0) or _g is None:
+            continue
+        _pm = (_x / _e - 1.0) * 100.0
+        if abs(_pm) < SIDE_MOVE_MIN_PCT:
+            continue
+        _sd = str(_t.get("side") or "").strip().upper()
+        if _sd not in ("LONG", "BUY", "SHORT", "SELL"):
+            continue
+        _chk += 1
+        _long_ok = (_g > 0) == (_pm > 0)
+        if _sd in ("LONG", "BUY"):
+            _contra += 0 if _long_ok else 1
+        else:
+            _contra += 0 if not _long_ok else 1
+    if _chk:
+        _side_checked += 1
+        if _chk >= SIDE_CONTRA_MIN and _contra > _chk * SIDE_CONTRA_SHARE:
+            _side_bad[_r.get("id")] = (_contra, _chk)
+metrics["side_sign_contradictions"] = len(_side_bad)
+if _side_bad:
+    _shown = sorted(_side_bad.items(), key=lambda kv: -kv[1][0] / kv[1][1])[:6]
+    failures.append("side/price sign contradiction: row(s) whose stamped side disagrees with the "
+                    "sign of the price move behind the reported return (side label or fill prices wrong): "
+                    + ", ".join("%s (%d/%d trades, %.0f%%)" % (i, c, n, 100.0 * c / n) for i, (c, n) in _shown)
+                    + (" ..." if len(_side_bad) > len(_shown) else ""))
+else:
+    print("side sign: %d row(s) checked, 0 side/price sign contradictions" % _side_checked)
+
+
 if failures:
     print("\nPUBLICATION GATE FAILED", file=sys.stderr)
     for x in failures:
