@@ -1327,20 +1327,27 @@ def write_record(payload):
     a("## Per row")
     a("")
     a("| row | class | declared | applied | basis | direction | mean before | mean after | "
-      "t before | t after | PF before | PF after | win% before | win% after | t=2 at |")
-    a("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+      "t before | t after | PF before | PF after | win% before | win% after | full t=2 at | "
+      "OOS t=2 at |")
+    a("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for m in sorted(payload["rows"], key=lambda x: (x["direction"], x["id"])):
         b, f = m["before"], m["after"]
         be = (m["breakeven_cost"]["full_sample"] or {}).get("t_two_bps")
-        a("| %s | %s | %g | %.2f | %g | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |"
+        bo = (m["breakeven_cost"]["gated_holdout_oos"] or {}).get("t_two_bps")
+        a("| %s | %s | %g | %.2f | %g | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |"
           % (m["id"], m["asset_class"], m["declared_bps_rt"], m["measured_applied_bps"],
              m["basis_bps_rt"], m["direction"].replace("_", " "),
              _fmt(b["mean_pct"]), _fmt(f["mean_pct"]), _fmt(b["t"]), _fmt(f["t"]),
              _fmt(b["pf"]), _fmt(f["pf"]), _fmt(b["winrate_pct"]), _fmt(f["winrate_pct"]),
-             ("%s bps" % be) if be is not None else "unreachable"))
+             ("%s bps" % be) if be is not None else "unreachable",
+             ("%s bps" % bo) if bo is not None else
+             ("n/a" if not (f.get("holdout") or {}) else "<=2 at basis")))
     a("")
-    a("`t=2 at` is the round-trip cost at which the row's full-sample t falls to 2 under the same "
-      "uniform shift (the mean moves, the standard error does not).")
+    a("`t=2 at` is the round-trip cost at which that subset's t falls to 2 under the same uniform "
+      "shift (the mean moves, the standard error does not). `unreachable` means the row's mean is "
+      "already <= 0 at its basis; `<=2 at basis` means the out-of-sample t is already below 2 at "
+      "the declared cost, so no cost at or above it restores significance; `n/a` means the row has "
+      "no gated holdout (fewer than 40 dated trades, or neither side reaching 30).")
     a("")
     a("## Rows whose declaration was understated (evidence kept, declaration raised)")
     a("")
