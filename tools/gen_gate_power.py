@@ -39,6 +39,7 @@ Usage:
   python tools/gen_gate_power.py --quick                # 1000 reps/cell (noisy, marked)
   python tools/gen_gate_power.py --generated-at 2026-12-07T20:00:00Z
   SOURCE_DATE_EPOCH=1796673600 python tools/gen_gate_power.py
+  python tools/gen_gate_power.py --check   # fast: is the committed HTML the render of the JSON?
 """
 from __future__ import annotations
 
@@ -625,7 +626,33 @@ def main():
                     help="override the generated_at stamp (ISO-8601); SOURCE_DATE_EPOCH also honoured")
     ap.add_argument("--out-html", default=OUT_HTML)
     ap.add_argument("--out-json", default=OUT_JSON)
+    ap.add_argument("--check", action="store_true",
+                    help="do not simulate: render --out-html from --out-json and fail if it differs "
+                         "(catches a hand-edited page)")
     a = ap.parse_args()
+
+    if a.check:
+        # Verification path: the page must be exactly what the JSON renders to.
+        # No simulation runs, so this is safe to call from CI or a pre-commit hook.
+        with open(a.out_json, encoding="utf-8") as fh:
+            payload = json.load(fh)
+        rendered = render_html(payload)
+        try:
+            with open(a.out_html, encoding="utf-8", newline="") as fh:
+                current = fh.read()
+        except OSError as exc:
+            print("FAIL: cannot read %s (%s)" % (a.out_html, exc))
+            return 2
+        current = current.replace("\r\n", "\n")
+        if current == rendered:
+            print("OK: %s is the exact render of %s" % (
+                os.path.relpath(a.out_html, ROOT).replace(os.sep, "/"),
+                os.path.relpath(a.out_json, ROOT).replace(os.sep, "/")))
+            return 0
+        print("FAIL: %s differs from the render of %s (hand-edited, or the JSON moved on)"
+              % (a.out_html, a.out_json))
+        print("      fix: re-run python tools/gen_gate_power.py (regenerates from the simulation)")
+        return 1
 
     reps = a.reps if a.reps else (QUICK_REPS if a.quick else REPS)
     if reps < 1:
