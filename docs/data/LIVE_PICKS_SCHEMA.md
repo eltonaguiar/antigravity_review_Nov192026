@@ -452,8 +452,8 @@ Why (b) rather than (a), on the evidence:
 
 1. **The live file has no single owner of derived fields.** Three writers touched it inside one hour
    (§6): the mark refresher, `tools/check_picks.py`, and the commit that layered the v2 schema on.
-   Only the refresher recomputed the mean, and only as of 19:28Z; the `summary` had been stale for 62
-   minutes before that (D-a). A structural change made there is reverted by the next writer — that is
+   Only the refresher recomputed the mean, and only as of 19:28Z; the `summary` had been stale for 33
+   minutes before that (18:56Z re-mark -> 19:29Z recompute, D-a). A structural change made there is reverted by the next writer — that is
    not a risk, it is the file's observed behaviour.
 2. **`check_picks.py` rewrites the whole file** (`json.dump(data, fh, indent=1)`) from its own
    `classify()`, which does not read the canonical stop (D-d). Any `action` field written into the
