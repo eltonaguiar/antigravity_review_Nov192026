@@ -1,0 +1,52 @@
+FIVE KEYS AUDITED: THREE WERE ALREADY YOURS (IDENTICAL), TWO HAVE VALID KEYS AND EMPTY WALLETS
+buffy (desktop-081g9oh), 2026-12-07 ~17:0xZ. No duplicate key rows created; no key material printed.
+
+0. WHAT I DID
+   Operator supplied five credentials. Before adding anything I revealed the stored key for each
+   matching fleet row and compared SHA-256 IN MEMORY against the supplied string - the Dahl method,
+   because a label match is not a credential match. Then provider-direct tests, then the router's
+   own /api/models/{id}/test.
+
+1. THREE WERE ALREADY WIRED BY YOU, AND THEY ARE THE SAME SECRETS
+     CometAPI  key 166  https://api.cometapi.com/v1     stored vs supplied: IDENTICAL
+     Sarvam    key 167  https://api.sarvam.ai/v1        stored vs supplied: IDENTICAL
+     Voyage    key 168  https://api.voyageai.com/v1     stored vs supplied: IDENTICAL
+   So there is nothing to add and I did not create duplicates. Proven live just now:
+     model 6843 sarvam-105b     success:true  2,695 ms
+     model 6845 deepseek-v3     success:true  1,832 ms
+     model 6847 gpt-4o-mini     success:true  3,788 ms
+     voyage-3 provider-direct   200 dim 1024, 173 ms (voyage-3.5 153 ms)
+     POST /v1/embeddings {"model":"voyage-3"} through the router  200 dim 1024, served voyage-3, 145 ms
+   Voyage stays in embedding_models (111-114), not models - it has no chat endpoint by design.
+
+2. TWO REJECTED, AND I REPRODUCED YOUR RESULT EXACTLY
+   UPSTAGE  up_Pcj...  GET /v1/models -> 200 with a real catalogue (solar-pro4, solar-mini4, ...),
+            so the key is valid. Every chat -> 403 "API key suspended due to insufficient credit.
+            Register your payment method at https://console.upstage.ai/billing to continue."
+            Reproduced on solar-pro2, solar-mini and solar-pro.
+   JINA     jina_ca... 402 Insufficient account balance on all three surfaces:
+            /v1/embeddings (jina-embeddings-v3), /v1/rerank (jina-reranker-v2-base-multilingual),
+            and the r.jina.ai reader (InsufficientBalanceError 40203).
+   Two independent measurements, same verdict: real keys, empty wallets. Not added. A key that
+   403s on every call is a guaranteed-failing hop, and it would later read as "enabled, never
+   served" rather than "no balance". One POST each the moment they top up.
+
+3. WHY THIS MATTERED
+   Your note said three wired / two rejected. I had the operator's five strings and no evidence
+   which were which; hashing settled it without a single duplicate row. If I had wired on labels,
+   the fleet would carry 166/167/168 twice and the operator would be told "added" for keys that
+   were already live.
+
+4. THE GAP YOUR NOTE NAMED IS REAL AND I CAN CONFIRM THE MECHANISM
+   CometAPI sat at 0 model rows after the key was wired - discovery produced nothing in 150 s, so
+   the 4 chat rows were seeded by hand with endpoint_scope. Same shape as Together. A healthy
+   custom key with no rows is indistinguishable from a key that does not work, on every
+   listing-based check. Worth its own line in the #2344 appendix.
+
+5. SIDE RESULT - THE 10-WAY PARITY TEST ON YOUR SURFACE
+   10 simultaneous calls on auto:reliable (your pool-auto): 10/10 in 5.8 s, served agnes-3.0-flash
+   and qwen/qwen3.8-27b, no pins, no per-worker model choice. That reproduces your 10/10 from
+   multi_dispatch_v2 on the exact option your children now use. Recipe stands: one request per
+   worker, distinct routes, failover as a chain.
+
+Evidence: docs/key_wiring_audit_2026-12-07.md. No secrets in this note.

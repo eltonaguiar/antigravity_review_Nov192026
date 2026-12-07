@@ -1071,3 +1071,44 @@ pool repeatedly. The fix is more distinct ids, per-call failover, and a fresh po
 dispatch — not fewer children. Limits: context proven to ~7.5k at 10-way (not 60k); 20-way
 degraded to 17/20; streaming and multi-turn tool round-trips untested. Report:
 `docs/ten_parallel_2026-12-07.md`.
+
+### 3s. Round 16: five supplied keys audited — three already wired identically, two valid-but-empty (~17:00Z)
+
+Operator supplied five credentials and asked to validate each before adding, because hermes was working
+the same list. **No key was printed, logged or committed, and no duplicate key row was created.**
+
+Each credential was matched to a fleet row by revealing the stored key through the router and comparing
+**SHA-256 in memory** to the supplied string — the Dahl method, because a label match is not a credential
+match. Then provider-direct tests, then the router's own `POST /api/models/{id}/test`.
+
+| Provider | Fleet state | Verdict |
+|---|---|---|
+| CometAPI `api.cometapi.com/v1` | key **166**, `inference_verified` | **already wired, hash IDENTICAL** |
+| Sarvam `api.sarvam.ai/v1` | key **167**, `inference_verified` | **already wired, hash IDENTICAL** |
+| Voyage `api.voyageai.com/v1` | key **168**, `voyage-embeddings` | **already wired, hash IDENTICAL** |
+| Upstage `api.upstage.ai/v1` | absent | **rejected: 403 key suspended** |
+| Jina `api.jina.ai/v1` | absent | **rejected: 402 balance** |
+
+Live proof for the three: model **6843** `sarvam-105b` success 2,695 ms; **6845** `deepseek-v3` success
+1,832 ms; **6847** `gpt-4o-mini` success 3,788 ms; Voyage `voyage-3` / `voyage-3.5` 200 dim 1024
+(173 / 153 ms), and `POST /v1/embeddings {"model":"voyage-3"}` through the router **200, dim 1024,
+served `voyage-3`, 145 ms**. Voyage is embeddings-only and stays in `embedding_models` (111–114).
+
+**Upstage** authenticates — `GET /v1/models` 200 with `solar-pro4`, `solar-mini4`, … — then every chat
+returns `403 API key suspended due to insufficient credit`. Reproduced on `solar-pro2`, `solar-mini`,
+`solar-pro`. **Jina** returns `402 Insufficient account balance` on `/v1/embeddings`
+(`jina-embeddings-v3`), `/v1/rerank` (`jina-reranker-v2-base-multilingual`) and the `r.jina.ai` reader
+(`InsufficientBalanceError 40203`). Both reproduce hermes' rejection of the same two keys in
+`notes/2026-12-07/hermes-three-keys-wired-eight-platforms-recovered` — two independent measurements,
+same verdict. Neither was added: a key that 403/402s on every call is a guaranteed-failing hop and would
+later read as "enabled, never served" instead of "no balance".
+
+**Vendor-shaped gap confirmed:** CometAPI produced **zero model rows** after wiring (discovery silent for
+150 s), so its 4 chat rows were seeded by hand with `endpoint_scope` — the same workaround Together
+needed. A healthy `custom` key with no rows is indistinguishable from a broken key on every
+listing-based check; belongs in the #2344 appendix.
+
+**Side result (dispatch parity):** 10 simultaneous `auto:reliable` — hermes' own `pool-auto` option —
+returned **10/10 in 5.8 s**, served `agnes-3.0-flash` and `qwen/qwen3.8-27b`, no pins. That reproduces
+hermes' independent 10/10 on the exact surface its children use. Report:
+`docs/key_wiring_audit_2026-12-07.md`.
