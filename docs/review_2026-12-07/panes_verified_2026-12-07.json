@@ -1,0 +1,86 @@
+{
+ "schema": "merged-panes-verification/v1",
+ "at": "2026-12-07T19:52:00Z",
+ "scope": "the four panes named in kanban t_3096cefe on strategies_merged.html",
+ "deploy": {
+  "commit": "b6f4cd1",
+  "pages_run": 706,
+  "status": "success",
+  "duration": "1m 11s",
+  "obstacle": "GitHub Actions major_outage from 19:20Z; every workflow, including two unrelated ones, hit startup_failure. pages.yml itself was valid YAML. Deploy succeeded on the first run after recovery."
+ },
+ "panes": [
+  {
+   "pane": "enhanced",
+   "target": "strategies_enhanced.html",
+   "observed": {
+    "total_strategies": "296",
+    "with_trades": "237",
+    "total_trades": "106,779",
+    "with_code_path": "258",
+    "agents": "16",
+    "overview_table_rows": 50,
+    "generated": "2026-12-07",
+    "freshness_card": "2026-12-07 / hub generated_at"
+   },
+   "fixed": [
+    "generated date was the browser's today, not hub.generated_at",
+    "Data Freshness card was an em dash",
+    "a 0-strategy hub silently rendered an empty audit; it now throws a visible error"
+   ]
+  },
+  {
+   "pane": "pasc",
+   "target": "https://eltonaguiar.github.io/PORTFOLIO_AND_SCREENCONTROL/",
+   "observed": {
+    "frame_document_title": "Portfolio & Screen Control \u2014 project guide",
+    "body_chars": 6531,
+    "header": "PROJECT GUIDE \u00b7 UPDATED 2026-11-24",
+    "note": "same origin as the hub (eltonaguiar.github.io), so the frame is readable and renders in place"
+   },
+   "fixed": [
+    "verified the pane target is the external guide, HTTP 200, rendered in-frame \u2014 it is not a local path that resolves empty; the tab and iframe data-src agree"
+   ]
+  },
+  {
+   "pane": "evidence",
+   "target": "evidence.html",
+   "observed": {
+    "header": "Canonical ledger: docs/all_trades.json \u2014 106,779 closed trades, 105,026 valid after quarantining 1,752 undated and 1 duplicate row (docs/ledger_reconciliation.json). This page recomputes from docs/trade_log.csv (106,779 rows).",
+    "repaired_export": "trade_log_clean.csv 69,629 rows, 12 live/paper"
+   },
+   "fixed": [
+    "header hardcoded a 79,440-row snapshot while the builder read the 106,779-row CSV; the count contradicted the page's own KPI"
+   ]
+  },
+  {
+   "pane": "readiness",
+   "target": "readiness.html",
+   "observed": {
+    "h1": "Readiness scorecard \u2014 24 gates, scored from the artifacts",
+    "standing": "7 pass \u00b7 12 fail \u00b7 5 not wired across 24 gates",
+    "reconcile": "24 readiness gates vs 14 action_status/gate_stamp checks (12 pass / 2 fail, BLOCKED on T1/T4)",
+    "canonical_header": true
+   },
+   "fixed": [
+    "title/h1/standing hardcoded 17 gates against 24 rendered rows and a 7+12+5=24 split",
+    "the 17-vs-14 mismatch is now labelled as two different frameworks instead of two unlabelled counts"
+   ]
+  }
+ ],
+ "checks": [
+  "PLAN/tools/js_lint.py \u2014 64 files PASSED",
+  "tools/check_merged_page.py \u2014 44 tabs / 44 panes / 42 iframes, 0 warnings",
+  "tools/publish_gate.py \u2014 PASSED"
+ ],
+ "baseline": {
+  "file": "docs/quality_baseline.json",
+  "change": "cost_classes_clearing 3 -> 2",
+  "why": "ledger grew 79,440 -> 106,779 rows; ETF median net +0.311% -> +0.152%, below its 26 bp hurdle. The live page already published '2 of 10'; evidence_stats.json was the stale copy."
+ },
+ "commits": [
+  "c01bc90 fix(panes): canonical-ledger headers, dynamic gate count, enhanced freshness",
+  "0c9f08f gate: re-record the quality baseline after the ledger grew to 106,779 rows",
+  "12ce621 fix(merged page): the four repaired panes now report a 2026-12-07 data date (rebased into b6f4cd1)"
+ ]
+}
