@@ -26,13 +26,35 @@ def main():
         return 0
     d = json.load(open(SCAN, encoding="utf-8"))
     signups = [r for r in d.get("signup_needed", []) if not r.get("already_held") and not r.get("cn_only")]
+    merged = {}
+    mp = os.path.join(REPO, "signup_check_merged.json")
+    if os.path.exists(mp):
+        try:
+            for p_ in json.load(open(mp, encoding="utf-8")).get("providers", []):
+                merged[p_["name"].lower()] = p_
+        except Exception:
+            merged = {}
+    def verdict_for(host):
+        for name, rec in merged.items():
+            if name.split()[0] in host or host.split(".")[0] in name:
+                return rec
+        return None
+    signups = [r for r in signups if (verdict_for(r["host"]) or {}).get("verdict") != "skip"]
+    signups.sort(key=lambda r: 0 if (verdict_for(r["host"]) or {}).get("verdict") == "signup" else 1)
     proven = [r for r in d.get("candidates", []) if not r.get("already_held")]
     if not signups and not proven:
         return 0
     lines = [f"Free LLM providers worth a signup ({time.strftime('%H:%M')}, scanned {d.get('scanned')} hosts):"]
-    for r in signups[:8]:
+    for r in signups[:10]:
         api = r.get("api") or {}
-        lines.append(f"- {r['host']}  base {api.get('base','?')}  (auth-gated = real API)")
+        rec = verdict_for(r["host"]) or {}
+        tag = "CONFIRMED" if rec.get("verdict") == "signup" else "auth-gated"
+        extra = ""
+        if rec.get("models_seen"):
+            extra = "  models: " + ", ".join(rec["models_seen"][:3])
+        if rec.get("reason") and rec.get("verdict") == "signup":
+            extra += "  — " + rec["reason"][:70]
+        lines.append(f"- {r['host']}  {api.get('base','?')}  [{tag}]{extra}")
     if proven:
         lines.append("")
         lines.append("Keyless and actually answering (no signup needed):")
