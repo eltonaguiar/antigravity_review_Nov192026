@@ -41,5 +41,39 @@
  "unverified_subclaim": "the lead also claimed three CANDIDATEs at 401.6/344.4/257.0 %/yr. I could not reproduce that through strategies_hub.json ann_pct_per_year (0 rows > 200). Left UNVERIFIED rather than confirmed or denied.",
  "why_it_matters": "readiness.html is the page a reader consults to decide whether the apparatus is trustworthy. It currently scores a PASS on the exact gate that gate_stamp.json says is BLOCKING, and misstates the drawdown population by 29 strategies. A readiness page that overstates readiness is the single most expensive kind of error on this site.",
  "action": "verified-issues banner added to the page; page not deleted or rewritten (the owner regenerates it); kanban t_44879cac family tracks the freshness fix and this is recorded as new work",
- "owner_action": "regenerate readiness.html from gate_stamp.json + action_status.json + regime_drawdown.json + strategies_hub.json in one pass so the four sources cannot drift apart"
+ "owner_action": "regenerate readiness.html from gate_stamp.json + action_status.json + regime_drawdown.json + strategies_hub.json in one pass so the four sources cannot drift apart",
+ "status": "RESOLVED",
+ "resolved": true,
+ "resolution": {
+  "date": "2026-12-07",
+  "commit": "8a6f0f541eddd445c28148f276e1e30da17d9026",
+  "statement": "All four contradictions were removed by regenerating docs/readiness.html in one pass from gate_stamp.json, action_status.json, regime_drawdown.json and strategies_hub.json; the verified-issues banner was then deleted.",
+  "page": "docs/readiness.html",
+  "renderer": "tools/gen_readiness.py",
+  "validator": "tools/verify_readiness.py",
+  "checks": {
+   "RD-1": "PASS",
+   "RD-2": "PASS",
+   "RD-3": "PASS",
+   "RD-4": "PASS",
+   "RD-BANNER": "PASS (banner absent)"
+  },
+  "page_sha256_at_resolution": "3d5e43492a2865d98281105163977056addbc4fc7d776e7a0eb70a27325d800f",
+  "source_sha256_at_resolution": {
+   "gate_stamp.json": "e02b69c5f07bdc8aa253471d0c2e311a6ab86a62c07d003d37f15f298b66559f",
+   "action_status.json": "e800bac9d0e94b80daabaaab4ab2fb06cf8d2d0c7ac70259208a8ca8e52ed45b",
+   "regime_drawdown.json": "7a08f948a24b1e33456f417032165b22cf4a5997b447f40030e0ddb64f995866",
+   "strategies_hub.json": "198b0034bec9ecb0dd5d3a80214476711b0556d3cd1c04c8f7039efe275be0b5"
+  },
+  "banner": "docs/readiness_verified_issues.html deleted; tools/templates/readiness.html has no {{BANNER}} slot and tools/gen_readiness.py has no banner code path.",
+  "regenerate": "python tools/gen_readiness.py",
+  "verify": "python tools/verify_readiness.py --page docs/readiness.html --docs docs  # exit 0 required",
+  "stale_check": "python tools/gen_readiness.py --check  # exit 0 means the checked-in page still matches the four sources",
+  "drift_detection": "RD-1..RD-4 are covered by tools/verify_readiness.py. Any future source change or hand edit that breaks one of them makes the validator exit 1; the fix is to re-run the renderer, never to hand-edit the page.",
+  "changes": [
+   "G1 now scores FAIL (not NOT WIRED) when the forward registry is non-empty and closed_tests is 0: the count is carried by action_status T1, so the gate is measured and failing, matching forward_progress.json's wired-but-unschedulable state.",
+   "The page's standing moved from 5 pass / 12 fail / 7 not wired to 5 pass / 13 fail / 6 not wired because G1 moved from NOT WIRED to FAIL.",
+   "The hashes above are a point-in-time snapshot; gate_stamp.json and action_status.json are rewritten by live tools, so re-render after any source change."
+  ]
+ }
 }
