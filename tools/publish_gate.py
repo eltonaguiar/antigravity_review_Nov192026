@@ -560,6 +560,77 @@ else:
           "capital-scaled drawdown that agree" % _cp_checked)
 
 
+# ---------- 11. headline claim vs recomputed ledger (hard) ----------
+# The hub publishes its own recompute (n / mean / PF from the deduplicated per-trade
+# ledger) and keeps the submission's published numbers as evidence.headline. When the
+# two disagree materially the reader must be told: measured 2026-12-07, 9 rows differed
+# by more than 0.25 pp/trade on the mean and 20 by more than 0.10 on PF, and the page
+# showed only the recompute with no sign that a different number had been published
+# elsewhere. The generator now stamps row["headline_mismatch"] beyond the tolerance and
+# renders a HEADLINE OFF chip plus a tooltip naming both numbers. This gate refuses a
+# hub that carries a material disagreement without the flag, a flag that is spurious,
+# or a rendered page with fewer chips than flagged rows (a silent drop).
+HM_MEAN_TOL = 0.25   # percentage points per trade - same constant as tools/strategy_hub.py
+HM_PF_TOL = 0.10     # profit-factor units
+HM_SLACK = 0.01      # hysteresis: the gate never fights the generator over a boundary
+_hm_bad = {}
+_hm_flagged = 0
+_hm_checked = 0
+for _r in rows:
+    _ev = _r.get("evidence") or {}
+    _hl = _ev.get("headline") if isinstance(_ev.get("headline"), dict) else None
+    _nets = [fnum(t.get("net_pct")) for t in (_ev.get("trades") or []) if isinstance(t, dict)]
+    _nets = [x for x in _nets if x is not None]
+    if not _hl or len(_nets) < 5:
+        continue
+    _claim_m = fnum(_hl.get("mean_net_pct"))
+    if _claim_m is None:
+        continue
+    _hm_checked += 1
+    _led_m = sum(_nets) / len(_nets)
+    _w = sum(x for x in _nets if x > 0)
+    _l = abs(sum(x for x in _nets if x <= 0))
+    _led_pf = (_w / _l) if _l else None
+    _claim_pf = fnum(_hl.get("pf"))
+    _dm = _led_m - _claim_m
+    _dp = ((_led_pf - _claim_pf)
+           if (_led_pf is not None and _claim_pf is not None) else None)
+    _flag = _r.get("headline_mismatch")
+    _material = (abs(_dm) > HM_MEAN_TOL + HM_SLACK
+                 or (_dp is not None and abs(_dp) > HM_PF_TOL + HM_SLACK))
+    _inside = (abs(_dm) < HM_MEAN_TOL - HM_SLACK
+               and (_dp is None or abs(_dp) < HM_PF_TOL - HM_SLACK))
+    if _material:
+        _hm_flagged += 1
+        if not isinstance(_flag, dict):
+            _hm_bad[_r.get("id")] = ("headline differs by %+.3f pp/trade (PF %s) with "
+                                     "no headline_mismatch flag"
+                                     % (_dm, ("%+.2f" % _dp) if _dp is not None else "n/a"))
+    elif isinstance(_flag, dict) and _inside:
+        _hm_bad[_r.get("id")] = "carries a HEADLINE OFF flag but is inside the tolerance"
+metrics["headline_mismatch_rows"] = _hm_flagged
+metrics["headline_mismatch_unflagged"] = len(_hm_bad)
+
+_hm_page = ""
+try:
+    with open(os.path.join(DOCS, "strategies.html"), encoding="utf-8") as _fh:
+        _hm_page = _fh.read()
+except OSError:
+    pass
+_hm_chips = _hm_page.count("HEADLINE OFF") - (1 if "A <b>HEADLINE OFF</b> chip" in _hm_page else 0)
+if _hm_page and _hm_chips < _hm_flagged:
+    _hm_bad["rendered page"] = ("%d HEADLINE OFF chip(s) for %d flagged row(s) - the "
+                                "flag did not reach the page" % (max(0, _hm_chips), _hm_flagged))
+if _hm_bad:
+    _shown = sorted(_hm_bad.items())[:8]
+    failures.append("headline claim vs ledger: "
+                    + ", ".join("%s (%s)" % (i, w) for i, w in _shown)
+                    + (" ..." if len(_hm_bad) > len(_shown) else ""))
+else:
+    print("headline claim: %d row(s) checked against their ledger; %d flagged and "
+          "rendered; 0 unflagged disagreements" % (_hm_checked, _hm_flagged))
+
+
 if failures:
     print("\nPUBLICATION GATE FAILED", file=sys.stderr)
     for x in failures:
