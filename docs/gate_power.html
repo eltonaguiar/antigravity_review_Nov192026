@@ -31,7 +31,7 @@ quoted in Provenance, kept solely to record what changed. Zero-edge rows are fal
 sr&nbsp;&gt;&nbsp;0 are power.</p>
 
 <div class="stamp">
-<b>generated 2026-12-07T20:07:48Z</b>
+<b>generated 2026-12-07T20:15:54Z</b>
 <span class="m">&#183;</span> seed <code>20261207</code>
 <span class="m">&#183;</span> 4,000 reps/cell
 <span class="m">&#183;</span> generator <code>tools/gen_gate_power.py</code>
@@ -158,16 +158,22 @@ much searching happened, which is why a bare pass/fail is unfalsifiable.</p></di
 <p class="note">Bottom-half definition: split each strategy in half, take the in-sample leader, count how often its out-of-sample
 result falls below the out-of-sample median. With no edge this is about 50% by construction.</p></div>
 </div>
-<div class="callout bad"><b>What this does to published survivor counts.</b> A parallel seat published &#8220;33 rows clear
-DSR &#8805; 0.95 at N=296&#8221;; an earlier claim put it at 23. Cross-sectional dispersion computed from the hub itself is
-<b>SD 0.1733</b> over the 201 rows with &#8805;30 trades (V 0.0300), and <b>SD 0.1650</b> over the 195 that also have
-&#8805;3 entry months (V 0.0272). At either figure <b>exactly one</b> row passes at N=296, and that row is ELIMINATED.
-Producing 33 passers requires SD &#8776; 0.055 &#8212; <b>3.0&#215; smaller in SD, 9&#8211;10&#215; smaller in V</b>; producing
-23 requires SD &#8776; 0.042. The hurdle is that sensitive to the dispersion term, so a survivor list is not comparable across
-seats unless it prints V and SD beside the count. <i>Provenance: an earlier revision quoted 0.1742/0.0304; that figure was
-checked against the hub and matches no FU-05 field (its mean_net_pct is 0.0832, and it carries no
-holdout_mean_net_pct_per_trade), so the &#8220;category error&#8221; reading of it is not reproducible &#8212; it was a
-different row filter on the same computation. The row sets are stated above so anyone can re-derive them.</i></div>
+<div class="callout bad"><b>Published survivor counts: three constructions, three answers, and a retraction.</b>
+The same 296-row hub yields <b>33</b>, <b>73</b> or <b>76</b> passers at DSR &#8805; 0.95 depending only on construction:
+<table style="margin:10px 0"><tr><th style="text-align:left">Construction</th><th>Passers</th><th style="text-align:left">Status</th></tr>
+<tr><td>A. Hub's own published <code>dsr</code> field (per-row sr0, N=237)</td><td>33</td><td class="good">reproduced exactly: 33 of the 224 rows carrying the field</td></tr>
+<tr><td>B. Cross-sectional SD 0.1733, SR0 = SD&#183;E[max]/&#8730;n, Gaussian denominator</td><td>73</td><td>reproducible</td></tr>
+<tr><td>C. Same as B with each row's empirical skew/kurtosis in the denominator</td><td>76</td><td>reproducible</td></tr>
+<tr><td>D. Cross-sectional SD <b>without</b> the 1/&#8730;n normalisation (an earlier revision of this page)</td><td class="bad">1</td><td class="bad">MISCALIBRATED &#8212; see below</td></tr>
+</table>
+<b>Retraction.</b> An earlier revision of this callout computed the hurdle as SD&#183;E[max] without dividing by &#8730;n, obtained a
+single passer, and reported a parallel seat's count of 33 as implying a dispersion &#8220;ten times too small&#8221;. That was wrong
+on both counts. The 33 reproduces <b>exactly</b> from the hub's own published <code>dsr</code> field at N=237, so that seat read
+its source faithfully; and construction D implies a hurdle SR0 &#8776; 0.50 per-trade Sharpe at n=300, which no strategy can clear
+&#8212; that is a miscalibrated hurdle, not a strict one. D is shown above only so the error is visible rather than quietly deleted.
+<b>What follows:</b> a survivor count is meaningless without its construction, which is why the repo now enforces
+V/SD/N/construction beside every published count (<code>tools/check_dsr_disclosure.py</code>, 27 of 38 counts still failing when
+it was introduced). The disagreement between seats was never arithmetic; it was an unstated convention.</div>
 
 <h2>What independent reviewers said, and one that got it backwards</h2>
 <table>
@@ -195,5 +201,5 @@ t-statistic is calibrated by construction. PF is scale-free, so the result does 
 return units.</p>
 
 <footer>Rendered by <code>tools/gen_gate_power.py</code> &#183; seed 20261207 &#183; 4,000 replications per cell
-&#183; generated 2026-12-07T20:07:48Z &#183; data <a href="gate_power_sim.json">gate_power_sim.json</a></footer>
+&#183; generated 2026-12-07T20:15:54Z &#183; data <a href="gate_power_sim.json">gate_power_sim.json</a></footer>
 </div></body></html>
