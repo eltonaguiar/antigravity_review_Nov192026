@@ -1,0 +1,89 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Contracts — DSR/PBO and forward claims</title>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--bd:#30363d;--fg:#e6edf3;--mut:#8b949e;--acc:#58a6ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.6 -apple-system,"Segoe UI",Roboto,sans-serif}
+header{padding:16px 22px;border-bottom:1px solid var(--bd);background:var(--card)}
+h1{font-size:18px;margin:0 0 4px}.sub{color:var(--mut);font-size:12px}
+main{padding:18px 22px 44px;max-width:1000px}
+h2{font-size:16px;margin:28px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--bd)}
+h3{font-size:14px;margin:18px 0 6px;color:var(--acc)}
+table{width:100%;border-collapse:collapse;font-size:12.5px;margin:10px 0}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--bd);vertical-align:top}
+th{color:var(--mut);font-weight:600}code{background:#1f242c;padding:1px 5px;border-radius:4px;font-size:12px}
+pre{background:#1f242c;padding:10px;border-radius:6px;overflow:auto}li{margin:3px 0}
+.warn{border-left:3px solid #f85149;background:rgba(248,81,73,.08);padding:10px 14px;margin:12px 0;border-radius:4px}
+</style></head><body>
+<header><h1>Contracts — what each statistic means</h1>
+<div class="sub">binding definitions; if a page or artifact disagrees with this one, the page is wrong · PAPER ONLY, no capital authorised</div></header>
+<main>
+<div class="warn"><b>1 &minus; DSR is not PBO.</b> DSR is a selection-bias correction under a null. PBO is the probability that
+the in-sample winner ranks below median out of sample, and it needs the complete trial-return matrix. PBO is
+<b>UNAVAILABLE</b> on this site, so every row is capped at research-only.</div>
+<h2>Survivor count by trial count</h2>
+<table><tr><th>N</th><th>46</th><th>100</th><th>296</th><th>522</th><th>702</th><th>1009</th><th>48577</th></tr><tr><td>survivors (DSR&#8805;0.95)</td><td>1</td><td>1</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>SR0 per trade</td><td>0.374</td><td>0.422</td><td>0.482</td><td>0.511</td><td>0.525</td><td>0.543</td><td>0.705</td></tr></table>
+<p class="sub">Zero survivors from N=296 upward, spanning the enumerated (522) and reported (48,577) counts. The
+conclusion does not hold below N=296, so any claim of "zero survivors" must state its N.</p>
+<section><h1>DSR and PBO contract (what each number is, and what it is not)</h1>
+<p>Written after an external review pointed out that the site was using one number for two questions.</p>
+<p>This page is the definition of record: if an artifact or a page disagrees with it, the page is wrong.</p>
+<h2>The two questions are different</h2>
+<table>
+<tr><th>quantity</th><th>question it answers</th><th>what it needs</th><th>what it cannot tell you</th></tr>
+<tr><td><b>Deflated Sharpe Ratio (DSR)</b></td><td>&quot;Given that I searched N configurations, is this Sharpe distinguishable from the best one chance would produce?&quot;</td><td>per-trial Sharpe, n, skew, kurtosis, the trial count N</td><td>nothing about out-of-sample rank; it is not an overfitting probability</td></tr>
+<tr><td><b>Probability of Backtest Overfitting (PBO)</b></td><td>&quot;If I split the return matrix into in-sample and out-of-sample halves, how often does the winner rank below the median out of sample?&quot;</td><td>the COMPLETE trial-return matrix across CSCV splits</td><td>nothing about the trial count; it is not a selection-bias correction</td></tr>
+</table>
+<p><b>1 − DSR is not PBO.</b> DSR corrects for selection bias under a null; PBO estimates the probability</p>
+<p>that the selected configuration ranks badly out of sample. They use different inputs and can disagree</p>
+<p>in both directions. Any artifact that prints <code>1 − DSR</code> under a PBO heading is mislabelled — including</p>
+<p>anything produced before this page existed.</p>
+<h2>Status of PBO on this site: <b>UNAVAILABLE</b></h2>
+<li>No complete trial-return matrix is retained. The ledger stores executed trades, not the return series</li>
+<p>of every configuration that was evaluated, so CSCV splits cannot be formed from what exists.</p>
+<li><code>tools/gate_dsr_pbo.py</code> (another seat&#x27;s artifact) emits a 0/1 verdict. A degenerate binary output is</li>
+<p><b>failed validation</b>, not a passing score: a gate that can only return 0 or 1 cannot express a</p>
+<p>probability, and its 0 must not be read as &quot;no overfitting&quot;.</p>
+<li>Consequence, and it is binding: **no strategy may be labelled PROVEN or CANDIDATE on the strength of a</li>
+<p>DSR-derived number alone.** Until a real PBO runs on a retained matrix with a threshold declared in</p>
+<p>advance, every row is capped at <b>research-only</b>.</p>
+<h2>PBO has no universal cutoff</h2>
+<p>The chance-like value of PBO is about <b>0.5</b> — a coin flip on whether the in-sample winner beats the</p>
+<p>out-of-sample median. That is a baseline, not a release criterion. A cutoff must be declared from a</p>
+<p>documented risk policy before the test is run, and then tested in validation. A number picked after</p>
+<p>seeing the result is not a gate.</p>
+<h2>Trial count: report a range, never a single number</h2>
+<p><code>296</code> is a <b>label count</b> (rows in the hub), not the number of independent hypotheses examined.</p>
+<p><code>702</code> is a candidate universe of database names — aliases need deduplication before it means anything.</p>
+<p><code>522</code> is the enumerated count in <code>docs/trial_registry.jsonl</code>. <code>48,577</code> is the sum of <code>trials_total</code></p>
+<p>reported by <code>results.jsonl</code>. None of these is definitive.</p>
+<p>Measured sensitivity of the survivor count (DSR ≥ 0.95, full skew/kurt denominator):</p>
+<table>
+<tr><th>N</th><th>46</th><th>100</th><th>296</th><th>522</th><th>702</th><th>1009</th><th>48,577</th></tr>
+<tr><td>survivors</td><td>1</td><td>1</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
+<tr><td>SR0 (per-trade)</td><td>0.374</td><td>0.422</td><td>0.482</td><td>0.511</td><td>0.525</td><td>0.543</td><td>0.705</td></tr>
+</table>
+<p>The conclusion — zero survivors — is stable from N=296 upward, which spans both the enumerated (522)</p>
+<p>and the reported (48,577) counts. It is <b>not</b> stable below 296, so a claim of &quot;zero survivors&quot; must</p>
+<p>state the N it was computed at. <code>docs/dsr_sensitivity.json</code> carries the whole grid.</p></section>
+<section><h1>Forward-test claim language and kill rules</h1>
+<h2>What may be claimed today</h2>
+<p>pre-registered tests            7   (all realized_n = 0)</p>
+<p>open paper legs                13   (not closed observations)</p>
+<p>closed forward observations     0</p>
+<p>Therefore the strongest defensible claim is <b>&quot;forward monitored&quot;</b> / <b>&quot;paper-tested&quot;</b>. The phrase</p>
+<p><b>&quot;forward validated&quot;</b> is not supported: validation needs independent, closed observations that clear a</p>
+<p>pre-declared sample minimum and performance criterion. An open leg is not an observation; a test with</p>
+<p><code>realized_n = 0</code> is a clock, not a result. Any page still saying &quot;forward validated&quot; is wrong and should</p>
+<p>read &quot;forward monitored (paper)&quot;.</p>
+<h2>Named kill rules (declared before the window, not after)</h2>
+<table>
+<tr><th>rule</th><th>trigger</th><th>consequence</th></tr>
+<tr><td><b>Data-integrity kill</b></td><td>missing, stale or inconsistent market/order data</td><td>run invalidated, evaluation paused until the feed is repaired</td></tr>
+<tr><td><b>Execution kill</b></td><td>realised slippage, spread, fees or rejected orders breach the pre-set cost budget</td><td>stop; the strategy is not executable at this size</td></tr>
+<tr><td><b>Risk-limit kill</b></td><td>drawdown, exposure or loss breaches a hard cap</td><td>stop trading pending review</td></tr>
+<tr><td><b>Thesis/implementation kill</b></td><td>material code, parameter or rule change</td><td>the forward clock resets; a new pre-registration is required and counts as a new trial</td></tr>
+<tr><td><b>Evidence kill</b></td><td>at the fixed horizon, the sample minimum or the pre-declared criterion is unmet</td><td>remain research-only; no post-hoc extension, no relabelling</td></tr>
+</table>
+<p>Rules are frozen with the test. Extending a horizon after seeing the result is the failure mode these</p>
+<p>rules exist to prevent, and it is equivalent to adding trials.</p></section>
+</main></body></html>
