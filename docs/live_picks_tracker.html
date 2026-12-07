@@ -11,15 +11,24 @@
   body { margin:0; font-family:-apple-system,"Segoe UI",Roboto,Arial,sans-serif; background:var(--bg);
          color:var(--fg); padding:20px; }
   h1 { font-size:18px; }
+  h2 { font-size:14px; margin:0 0 10px; }
   .sub { color:var(--muted); font-size:12px; margin-bottom:16px; }
   .card { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:14px 16px; margin-bottom:12px; }
+  .banner { border:1px solid #d9534f; background:rgba(217,83,79,.08); padding:8px 12px; margin:10px 0;
+            border-radius:4px; font-size:14px; line-height:1.5; }
   table { width:100%; border-collapse:collapse; font-size:12px; }
   th, td { padding:6px 8px; text-align:left; border-bottom:1px solid var(--border); }
   th { color:var(--muted); font-weight:600; }
+  .num { text-align:right; font-variant-numeric:tabular-nums; }
   .pos { color:var(--green); font-weight:700; }
   .neg { color:var(--red); font-weight:700; }
   .flat { color:var(--muted); }
+  .act { font-weight:700; }
+  .act-exit { color:var(--red); }
+  .act-hold { color:var(--green); }
+  .act-partial_exit { color:var(--amber); }
   .src { color:var(--muted); font-size:11px; margin-top:10px; }
+  .note { color:#c9d1d9; font-size:12px; line-height:1.5; margin-top:8px; }
   .ch-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:10px; }
   .ch-tile { background:#0d1117; border:1px solid var(--border); border-radius:6px; padding:10px 12px; }
   .ch-k { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.04em; }
@@ -28,50 +37,181 @@
   .ch-sub { color:var(--muted); font-size:11px; line-height:1.4; }
   .ch-note { margin-top:10px; font-size:12px; line-height:1.5; color:#c9d1d9; }
   .ch-note b { color:#e6edf3; }
+  details summary { cursor:pointer; color:var(--accent); font-size:13px; margin-bottom:10px; }
 </style>
 </head>
 <body>
-<h1>Live Picks Tracker</h1><div style="border:1px solid #d9534f;background:rgba(217,83,79,.08);padding:8px 12px;margin:10px 0;border-radius:4px;font-size:14px">⚠ <b>Stop discipline (2026-12-07 close):</b> 5 of 11 real paper picks are below their stop: SPY −5.1%, QQQ −7.5%, DIA −3.1%, EFA −2.1%, EEM −6.5% &mdash; all R2_best_six_months calendar legs. IWM (+0.17 above its 271.95 stop) is no longer breached on the fresh close; EFA’s breach is 0.04, inside print noise. A stop rule would have exited these. 1 row (USD basket) has no entry price and no stop. Paper only; zero capital.</div>
-<div class="sub">Open picks consolidated from the forward book + hub open_picks · marks = yfinance closes · paper only</div>
-<div class="card" style="font-size:12.5px;line-height:1.55;color:#c9d1d9;"><b style="color:#e6edf3;">What this page is.</b> These are the <b>active picks</b>: the best candidates the backtests produced, now being <b>forward tested</b> on real market data since the rules were frozen. Each row shows the entry, the latest close, and the paper profit or loss if you had taken it. Nothing here is executed and no capital is committed &mdash; the strategy gate is <b style="color:#f85149;">BLOCKED</b> (12 pass / 2 fail) and 0 strategies are proven, so this is the pretend-but-real-data book.<br><br><b style="color:#e6edf3;">Where the rest of it lives.</b> <i>Forward progress</i> tracks the registered tests that have not filled a position yet (0 closed forward trades so far). <i>Pick tracker</i> scores what past published picks did. <i>Best picks</i> is the per-asset-class shortlist. Hover any column heading for its definition; <b>bp</b> means basis points, <b>100 bp = 1%</b>.</div>
-<div class="card"><div id="info">Loading…</div></div>
+<h1>Live Picks Tracker</h1>
+<div id="banner" class="banner">Loading the corrected book…</div>
+<div class="sub">Corrected book (PK-1…PK-5) · one line per instrument · EXIT/HOLD per leg · cash-hurdle comparison · paper only</div>
+<div class="card" style="font-size:12.5px;line-height:1.55;color:#c9d1d9;"><b style="color:#e6edf3;">What this page is.</b> These are the <b>active picks</b>: the best candidates the backtests produced, now being <b>forward tested</b> on real market data since the rules were frozen. Each line shows the entry, the latest close, and the paper profit or loss if you had taken it. Nothing here is executed and no capital is committed &mdash; the strategy gate is <b style="color:#f85149;">BLOCKED</b> (12 pass / 2 fail) and 0 strategies are proven, so this is the pretend-but-real-data book.<br><br><b style="color:#e6edf3;">Where the rest of it lives.</b> <i>Forward progress</i> tracks the registered tests that have not filled a position yet (0 closed forward trades so far). <i>Pick tracker</i> scores what past published picks did. <i>Best picks</i> is the per-asset-class shortlist. Hover any column heading for its definition; <b>bp</b> means basis points, <b>100 bp = 1%</b>.</div>
+<div class="card"><div id="info">Loading the corrected book…</div></div>
 <div class="card">
-  <h2 style="font-size:14px;margin:0 0 10px">Return vs cash hurdle</h2>
+  <h2>Return vs cash hurdle</h2>
   <div id="ch-hurdle"><span class="ch-sub">Loading cash hurdle…</span></div>
 </div>
 <div class="card">
+  <h2>By instrument — 9 instruments, 11 legs</h2>
   <table id="tbl">
-    <thead><tr><th>Symbol</th><th>Side</th><th>Entry</th><th>Mark</th><th>PnL %</th><th>Strategy</th><th>Signal</th></tr></thead>
-    <tbody id="tbody"></tbody>
+    <thead><tr><th>Symbol</th><th class="num">Legs</th><th class="num">Weight</th><th class="num">Mean entry</th><th class="num">Mark</th><th class="num">PnL %</th><th>Action</th></tr></thead>
+    <tbody id="tbody"><tr><td colspan="7" class="flat">Loading…</td></tr></tbody>
   </table>
 </div>
-<div class="src">Source: docs/data/live_picks_tracker.json (schema v2, marks = yfinance daily closes) · unpriced rows are synthetic baskets with no listed ticker · paper only, no capital authorised</div>
+<div class="card">
+  <details>
+    <summary>Leg detail — 11 legs with a per-leg EXIT/HOLD action</summary>
+    <table id="legtbl">
+      <thead><tr><th>Symbol</th><th>Strategy</th><th class="num">Entry</th><th class="num">Mark</th><th class="num">Stop</th><th class="num">PnL %</th><th>Action</th><th>Basis</th></tr></thead>
+      <tbody id="legbody"><tr><td colspan="8" class="flat">Loading…</td></tr></tbody>
+    </table>
+  </details>
+</div>
+<div class="src" id="src">Source of truth: <b>docs/data/live_picks_effective.json</b> (schema live-picks-effective/v2) · paper only, no capital authorised</div>
+
+<!--
+  CUT-OVER (t_c182fee0) — ADOPTED PATH (b): this page reads the DERIVED ARTIFACT.
+  ================================================================================
+  SOURCE OF TRUTH: docs/data/live_picks_effective.json
+      schema live-picks-effective/v2, built by tools/build_live_picks_effective.py
+      from the pinned mark snapshot (git a892cac, as_of 2026-12-07T18:56:34Z).
+      It carries book / post_exit / positions[].action / by_instrument / excluded.
+
+  MARKS-ONLY INPUT: docs/data/live_picks_tracker.json
+      Another seat's writer refreshes marks in that file but rewrites summary.positions
+      (it reports 12) and drops any derived `book` block. Do NOT read its picks[] or
+      summary{} for the position count, the mean, the by-instrument table or the action.
+      Re-run `python tools/build_live_picks_effective.py --source pinned` after a mark
+      refresh instead of "fixing" this page back to the live file.
+
+  Guards: tools/check_picks_guard.py (non-clobber + invariants, 11 legs / 9 instruments /
+  -2.972% / 6 EXIT / SPY 27.273%), tools/check_cash_hurdle.py (single hurdle source).
+  The cash-hurdle math/render lives only in docs/js/cash_hurdle.js and mounts below.
+-->
 <script src="js/cash_hurdle.js"></script>
 <script>
-  // Cash-hurdle comparison: the rate comes from data/cash_hurdle.json only (see
-  // data/CASH_HURDLE.md). The corrected book is read from the effective artifact;
-  // the seam for live aggregation is CashHurdle.renderComparison(el, book, hurdle).
-  if (window.CashHurdle) { CashHurdle.mount(document.getElementById('ch-hurdle')); }
-  fetch('data/live_picks_tracker.json').then(function(r){return r.json()}).then(function(d){
-    var s = d.summary || {};
-    var warn = '<div style="color:#f85149;font-weight:700;margin-bottom:6px">PAPER ONLY — strategy gate BLOCKED (12 pass / 2 fail). 0 strategies proven. No capital authorised.</div>';
-    document.getElementById('info').innerHTML = warn +
-      'As of <b>' + d.as_of_utc + '</b> · ' + d.picks.length + ' open positions · ' + (s.priced||0) + ' priced · ' +
-      'mean PnL <b>' + (s.mean_pnl_pct===null||s.mean_pnl_pct===undefined?'—':s.mean_pnl_pct.toFixed(2)+'%') + '</b> · ' +
-      (s.winners||0) + ' up / ' + (s.losers||0) + ' down';
-    var html = '';
-    d.picks.forEach(function(p){
-      var pnl = parseFloat(p.pnl_pct);
-      var cls = isNaN(pnl) ? 'flat' : (pnl > 0 ? 'pos' : (pnl < 0 ? 'neg' : 'flat'));
-      html += '<tr><td>' + (p.symbol||'USD basket') + '</td><td>' + p.side + '</td><td>' +
-        (p.entry_px ?? '—') + '</td><td>' + (p.mark_px ?? '—') + '</td><td class="' + cls + '">' +
-        (isNaN(pnl) ? '—' : pnl.toFixed(2) + '%') + '</td><td>' + (p.strategy||'') + '</td><td>' +
-        (p.signal||'') + '</td></tr>';
+(function () {
+  'use strict';
+
+  var ARTIFACT = 'data/live_picks_effective.json';
+
+  function esc(s) {
+    return String(s === null || s === undefined ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function pct(x) {
+    var n = Number(x);
+    if (!isFinite(n)) return '—';
+    return (n > 0 ? '+' : '') + n.toFixed(2) + '%';
+  }
+  function money(x) {
+    var n = Number(x);
+    if (!isFinite(n)) return '—';
+    return n.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function pnlClass(x) {
+    var n = Number(x);
+    return !isFinite(n) ? 'flat' : (n > 0 ? 'pos' : (n < 0 ? 'neg' : 'flat'));
+  }
+  function actionClass(a) {
+    return 'act act-' + String(a || '').toLowerCase();
+  }
+
+  function fetchArtifact() {
+    return fetch(ARTIFACT, { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error(ARTIFACT + ' -> HTTP ' + r.status);
+      return r.json();
     });
-    document.getElementById('tbody').innerHTML = html;
-  }).catch(function(e){
-    document.getElementById('info').textContent = 'Failed to load tracker: ' + e;
-  });
+  }
+
+  function render(a) {
+    var book = a.book || {};
+    var post = a.post_exit || {};
+    var legs = a.positions || [];
+    var instr = a.by_instrument || [];
+    var excluded = a.excluded || [];
+    var basis = a.source_as_of || a.as_of_utc || 'unknown';
+    var ref = a.source_ref || 'pinned snapshot';
+
+    var nLegs = (book.n_legs === undefined || book.n_legs === null) ? legs.length : book.n_legs;
+    var nInst = (book.n_instruments === undefined || book.n_instruments === null) ? instr.length : book.n_instruments;
+    var nExit = (book.n_exit === undefined || book.n_exit === null)
+      ? legs.filter(function (p) { return p.action === 'EXIT'; }).length : book.n_exit;
+    var nHold = (book.n_hold === undefined || book.n_hold === null) ? nLegs - nExit : book.n_hold;
+    var mean = book.mean_pnl_pct;
+    var survivors = (post.n_survivors === undefined || post.n_survivors === null) ? nHold : post.n_survivors;
+
+    // One basis for the whole page: the artifact's source_as_of. No second, live mark date.
+    document.getElementById('banner').innerHTML =
+      '<b>Stop discipline (basis ' + esc(basis) + '):</b> <b id="banner-exit">' + nExit + '</b> of ' +
+      nLegs + ' legs are through their stop on the daily close, so the rule records <b>EXIT</b>; ' +
+      nHold + ' hold. The ' + survivors + ' survivors average <b id="banner-survivors">' + pct(post.mean_pnl_pct) +
+      '</b> while the exits realise <b id="banner-exits">' + pct(post.realised_on_exits_mean_pct) +
+      '</b> — the blended headline flatters the book because the worst names are still carried as open. ' +
+      'Action is the record; nothing is executed.';
+
+    document.getElementById('info').innerHTML =
+      '<div style="color:#f85149;font-weight:700;margin-bottom:6px">PAPER ONLY — strategy gate BLOCKED (12 pass / 2 fail). 0 strategies proven. No capital authorised.</div>' +
+      'As of <b id="info-basis">' + esc(basis) + '</b> · <b id="info-legs">' + nLegs + '</b> positions (legs) · ' +
+      '<b id="info-instruments">' + nInst + '</b> instruments · ' + excluded.length + ' non-position row excluded · ' +
+      'mean PnL <b id="info-mean">' + pct(mean) + '</b> · <b id="info-exits">' + nExit + '</b> of ' + nLegs + ' EXIT · ' +
+      '<b id="info-holds">' + nHold + '</b> HOLD' +
+      '<div class="note">Derived view of <b>' + esc(ref) + '</b>; marks refreshed separately in the live tracker are not mixed into this page. ' +
+      'The position set excludes rows with no entry price (the USD basket), so the mean is over real instruments only.</div>';
+
+    var html = '';
+    instr.forEach(function (i) {
+      html += '<tr data-symbol="' + esc(i.symbol) + '">' +
+        '<td>' + esc(i.symbol) + '</td>' +
+        '<td class="num">' + i.legs + '</td>' +
+        '<td class="num" data-weight="' + i.symbol + '">' + Number(i.weight_pct).toFixed(1) + '%</td>' +
+        '<td class="num">' + money(i.mean_entry) + '</td>' +
+        '<td class="num">' + money(i.mark_px) + '</td>' +
+        '<td class="num ' + pnlClass(i.mean_pnl_pct) + '">' + pct(i.mean_pnl_pct) + '</td>' +
+        '<td class="' + actionClass(i.action) + '">' + esc(i.action) + '</td></tr>';
+    });
+    document.getElementById('tbody').innerHTML = html || '<tr><td colspan="7" class="flat">No instrument lines in the artifact.</td></tr>';
+
+    var legHtml = '';
+    legs.forEach(function (p) {
+      legHtml += '<tr data-leg="' + esc(p.leg_id) + '" data-action="' + esc(p.action) + '">' +
+        '<td>' + esc(p.symbol) + '</td>' +
+        '<td>' + esc(p.strategy) + '</td>' +
+        '<td class="num">' + money(p.entry_px) + '</td>' +
+        '<td class="num">' + money(p.mark_px) + '</td>' +
+        '<td class="num">' + money(p.stop_px) + '</td>' +
+        '<td class="num ' + pnlClass(p.pnl_pct) + '">' + pct(p.pnl_pct) + '</td>' +
+        '<td class="' + actionClass(p.action) + '">' + esc(p.action) + '</td>' +
+        '<td>' + esc(p.action_basis) + '</td></tr>';
+    });
+    document.getElementById('legbody').innerHTML = legHtml || '<tr><td colspan="8" class="flat">No legs in the artifact.</td></tr>';
+
+    document.getElementById('src').innerHTML =
+      'Source of truth: <b>docs/data/live_picks_effective.json</b> (' + esc(a.schema || 'live-picks-effective/v2') +
+      ', source ' + esc(ref) + ') · marks as of ' + esc(basis) +
+      ' · docs/data/live_picks_tracker.json is a marks-only input, never the book · paper only, no capital authorised';
+  }
+
+  function fail(err) {
+    var msg = 'Corrected book unavailable: ' + (err && err.message ? err.message : err) + '. No stale number is shown.';
+    document.getElementById('banner').textContent = msg;
+    document.getElementById('info').innerHTML = '<b style="color:#f85149;">' + esc(msg) + '</b>' +
+      '<div class="note">The page reads the derived artifact, not the live tracker. Rebuild with ' +
+      '<code>python tools/build_live_picks_effective.py</code> and redeploy.</div>';
+    document.getElementById('tbody').innerHTML = '<tr><td colspan="7" class="flat">Unavailable</td></tr>';
+    document.getElementById('legbody').innerHTML = '<tr><td colspan="8" class="flat">Unavailable</td></tr>';
+  }
+
+  // Mount the hurdle comparison (its module fetches config + artifact), then reuse the
+  // same artifact payload for the banner, #info and both tables so one basis wins.
+  var mounted = (window.CashHurdle && document.getElementById('ch-hurdle'))
+    ? CashHurdle.mount(document.getElementById('ch-hurdle'))
+    : Promise.resolve(null);
+
+  mounted.then(function (x) {
+    if (x && x.artifact) return x.artifact;
+    return fetchArtifact();
+  }).then(render).catch(fail);
+})();
 </script>
 </body>
 </html>

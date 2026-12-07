@@ -62,8 +62,12 @@ def main():
 
     # 3. recompute on the corrected denominator
     positions = art.get("positions") or []
-    legs = [p for p in positions
-            if isinstance(p.get("entry"), (int, float)) and p.get("entry") is not None]
+    # v2 positions use entry_px; v1 used entry. A rebuilt artifact must not read as 0 legs.
+    def entry_of(p):
+        value = p.get("entry_px")
+        return value if isinstance(value, (int, float)) and not isinstance(value, bool) else p.get("entry")
+
+    legs = [p for p in positions if isinstance(entry_of(p), (int, float)) and entry_of(p) is not None]
     n_legs = len(legs)
     n_inst = len({p.get("symbol") for p in legs})
     mean = sum(float(p["pnl_pct"]) for p in legs) / n_legs if n_legs else None

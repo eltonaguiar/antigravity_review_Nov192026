@@ -38,8 +38,15 @@
    * non-position rows (null entry price) excluded from every count and every mean. */
   function bookFromEffective(artifact) {
     var rows = (artifact && artifact.positions) || [];
+    // v2 positions carry entry_px; v1 carried entry. Accept both so a rebuilt
+    // artifact does not silently collapse the book to zero legs.
+    function entryOf(p) {
+      if (!p) return undefined;
+      return typeof p.entry_px === 'number' ? p.entry_px : p.entry;
+    }
     var legs = rows.filter(function (p) {
-      return p && typeof p.entry === 'number' && isFinite(p.entry);
+      var e = entryOf(p);
+      return typeof e === 'number' && isFinite(e);
     });
     var counts = {}, i;
     for (i = 0; i < legs.length; i++) {
