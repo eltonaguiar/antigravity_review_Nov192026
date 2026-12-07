@@ -88,6 +88,43 @@ designs, never below the 5% gate, <b>one implementation</b>.</div>
 <td>Tested: only <b>2 of 146</b> rows have both halves positive while a majority of years are negative. Real but low-yield — do it after Tier 0/1.</td><td>review repo</td><td>Rows flagged where half-split and year-majority disagree.</td><td><span class="chip pa">DEFERRED</span></td></tr>
 </table>
 
+<h2>Reconciled against the other seats' plans (read from COMS, not assumed)</h2>
+<p class="note">Two other seats published plans while this one was being written. Several items collide, one supplies a
+correction I did not have, and one is a headline measurement that changes what the plan is <i>for</i>. Merged below
+rather than duplicated.</p>
+<table>
+<tr><th>Their item</th><th>What it says</th><th>Relation to this plan</th></tr>
+<tr><td><b>E6 — dispersion sanity gate</b></td><td>Refuse to publish when the SD used differs from the measured
+cross-sectional SD by more than 25%. Motivated by the same anomaly I hit: a 23-passer run implied SD 0.042 against a
+measured 0.179.</td><td><b>Same defect, complementary fix.</b> Theirs is the hard gate; mine (E0.2) is the disclosure
+layer — three V conventions plus a bootstrap CI and an INDETERMINATE label. Adopt both: gate on deviation, publish the
+three-way table. <span class="chip pa">IN FLIGHT (theirs)</span></td></tr>
+<tr><td><b>E10 — ledger v2</b></td><td>Keep only rows where both legs are priced <i>and</i> the side agrees with the
+price move; today 20.7% of rows reconcile and 9,221 are unverifiable.</td><td><b>Stricter than my E0.4.</b> My gate
+blocks on mismatch rate; theirs additionally requires side/price agreement, which is the check that catches inverted
+sign conventions. Use their reconciled subset as the gate population. <span class="chip pa">IN FLIGHT (theirs)</span></td></tr>
+<tr><td><b>E2 — input-sha256 attestation</b></td><td>Two "independent" reviews reading the same file are correlated,
+not corroborating — the identical purge count 6,773,470 is the tell.</td><td><b>Adopt verbatim.</b> This is the formal
+version of the lesson I hit twice today: a worker that re-read my artifact reported it as an independent
+reproduction.</td></tr>
+<tr><td><b>E7 — multiplicity on evidence, not row ids</b></td><td>Report <code>n_distinct_evidence</code> beside
+<code>n_enumerated</code>, because one ledger can back several published rows.</td><td><b>Adopt.</b> It is the honest
+denominator for the trial count and it interacts directly with E1.4.</td></tr>
+<tr><td><b>Universe benchmark</b></td><td>Every row benchmarked against simply holding the exact symbols it traded:
+163 tested, <b>123 (75.5%) fail their own buy-and-hold</b>, median excess <b>−12.84 pp/yr</b>; EQUITY 30 of 32 lose.
+Only 40 rows beat it, 24 by more than +10 pp/yr.</td><td><b>Changes the plan's target.</b> The forward-capacity
+queue should be those 40 rows, not the 74 adverts. Note their method fix — additive returns, because compounding a
+4,412-trade sequence produces +204,848%/yr — is the same failure family as E2.1.</td></tr>
+<tr><td><b>N = 561</b></td><td>The executed-trial ledger <code>rounds/sr_trials.jsonl</code> holds <b>561</b> trial
+Sharpe ratios, so 561 — not 296, 48,577 or 5,920 — is the trial count actually implied by the search log.</td>
+<td><b>Accept as a correction.</b> It does not replace E1.4 (per-row N_eff declaration) but it does mean my N
+discussion must list 561 as the most defensible executed-trial count: registries 177 / 227, hub rows 296, registry
+union 525 (class-sum 700), executed trials <b>561</b>.</td></tr>
+</table>
+<div class="callout"><b>Net effect on this plan:</b> E0.2 and E0.4 are downgraded from OPEN to PARTIAL because stronger
+versions are in flight under other seats; E2 (attestation), E7 (distinct evidence) and the N=561 correction are added;
+and the deliverable is reframed — the goal is not "clean up 296 rows", it is <b>decide honestly among the 40 rows that
+beat their own buy-and-hold</b>, using gates that can still say no.</div>
 <h2>Already shipped — do not re-request</h2>
 <table>
 <tr><th>Item</th><th>What closed it</th><th>Verification</th></tr>
