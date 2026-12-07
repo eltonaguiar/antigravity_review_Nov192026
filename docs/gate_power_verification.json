@@ -1,0 +1,42 @@
+{
+ "generated": "2026-12-07",
+ "page": "docs/gate_power.html",
+ "status": "UNVERIFIED / SELF-CONTRADICTORY",
+ "verified_in_parent": true,
+ "defects": [
+  {
+   "id": "GP-1",
+   "severity": "high",
+   "finding": "no generator, no backing artifact, no date",
+   "evidence": "no file in tools/ writes gate_power.html; gate_power_sim.py does not exist anywhere in the repo; gate_power.json absent; page carries no timestamp"
+  },
+  {
+   "id": "GP-2",
+   "severity": "high",
+   "finding": "the page contradicts itself on a single cell",
+   "evidence": "power at n=100, sr=0.20, DSR@N=296 = 1.5% in table 1 and 2.3% in table 2; same for DSR@N=20 (11.5% vs 13.0%) and DSR@N=110 (2.0% vs 2.7%)"
+  },
+  {
+   "id": "GP-3",
+   "severity": "high",
+   "finding": "its dispersion figure is a misread per-trade field",
+   "evidence": "'SD 0.1742 measured from the 201 rows' equals strategies.json row FU-05 holdout_mean_net_pct_per_trade = 0.1742 exactly; authoritative values are sd_cross_sectional 0.1654108 (dsr_sensitivity.json) and sd_cs 0.2397938 (dsr_convention_sim.json); the page matches neither"
+  },
+  {
+   "id": "GP-4",
+   "severity": "medium",
+   "finding": "one headline cell does not reproduce",
+   "evidence": "PF>=1.2 false-positive at n=100: page 24.0% vs measured 24.07% (agrees). At n=300: page 16.5% vs measured 10.65% normal / 12.70% fat-tail; 16.5% corresponds to n~200 (15.32%)"
+  },
+  {
+   "id": "GP-5",
+   "severity": "low",
+   "finding": "t>=2 calibration labelled 4% without stating sidedness",
+   "evidence": "two-sided 5% is 4.55%; one-sided measures 2.27% (theory 2.28%). The page's 4% is only defensible if it means two-sided, which it does not say"
+  }
+ ],
+ "what_survives": "The qualitative argument is corroborated: a naive profit-factor gate does pass roughly a quarter of pure noise at n=100 (24.07% measured independently), and the 'do not use PF as a gate' conclusion stands. Only the supporting dispersion and power figures are unsound.",
+ "cross_reference": "docs/dsr_sensitivity.json (sd 0.1654, 195 rows, 1 survivor at N=296), docs/dsr_convention_sim.json (sd_cs 0.2398, bracket296 2.8913), docs/strategies.json (FU-05 0.1742)",
+ "action": "warning banner added to the page; kanban t_c9603ded tracks regeneration by the owner",
+ "owner_action": "commit the generator + seed + output JSON with generated_at, then restate the n=300 cell and replace SD 0.1742 with the real cross-sectional dispersion"
+}

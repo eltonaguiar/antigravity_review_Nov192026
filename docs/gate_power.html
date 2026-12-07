@@ -14,7 +14,32 @@ td:first-child,th:first-child{text-align:left}
 .callout{border-left:3px solid var(--acc);background:var(--card);padding:12px 16px;margin:16px 0;border-radius:0 6px 6px 0}
 .callout.bad{border-left-color:var(--bad)}.callout.ok{border-left-color:var(--ok)}.callout.warn{border-left-color:var(--warn)}
 .note{color:var(--mut);font-size:13px}code{background:#21262d;padding:1px 5px;border-radius:4px;font-size:12.5px}
-</style></head><body><div class="wrap">
+</style></head><body>
+<div id="gate_power-verification" style="max-width:1000px;margin:16px auto 0;padding:16px 18px;border-left:4px solid #f85149;background:#161b22;color:#e6edf3;border-radius:0 8px 8px 0;font:14px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif">
+<b style="color:#f85149">⚠ UNVERIFIED — this page contradicts itself and parts of it are demonstrably wrong.</b>
+An independent audit on 2026-12-07 could not reproduce this page from anything in the repository, and found
+four specific defects. Read every number below with that in mind.<br><br>
+<b>1. No generator, no artifact, no date.</b> Nothing in <span style="font-family:ui-monospace,monospace">tools/</span>
+writes this page, <span style="font-family:ui-monospace,monospace">gate_power_sim.py</span> does not exist, and there is no
+<span style="font-family:ui-monospace,monospace">gate_power.json</span>. The page carries no timestamp, so it cannot be aged.<br>
+<b>2. The page disagrees with itself on one cell.</b> Power at n=100, sr=0.20, DSR@N=296 appears as
+<b>1.5%</b> in the first table and <b>2.3%</b> in the second. Identical cell, two values.<br>
+<b>3. Its dispersion figure is a misread field.</b> The "SD 0.1742 — measured from the 201 rows" is not a
+cross-sectional dispersion at all: it is exactly <span style="font-family:ui-monospace,monospace">FU-05</span>'s
+<span style="font-family:ui-monospace,monospace">holdout_mean_net_pct_per_trade</span> (0.1742) from
+<span style="font-family:ui-monospace,monospace">strategies.json</span> — a per-trade mean return used as a
+Sharpe dispersion. The authoritative dispersions are <b>0.1654</b> (dsr_sensitivity.json) and <b>0.2398</b>
+(dsr_convention_sim.json); the page matches neither.<br>
+<b>4. One headline cell does not reproduce.</b> PF≥1.2 at n=100 gives 24.07% under an independent
+iid-null simulation (page: 24.0%, so that cell is sound), but at n=300 the page claims 16.5% against a
+measured 10.65% (normal) / 12.70% (fat-tail) — 16.5% corresponds to n≈200.<br><br>
+<b>What to do:</b> treat this page as a claim, not evidence, until its generator, seed and output JSON are
+committed with a date. The direction of its argument (a naive PF gate passes a quarter of pure noise) is
+still likely right and is corroborated elsewhere; the supporting figures on this page are not.
+<span style="display:block;margin-top:8px;color:#8b949e">Verification artifact:
+<span style="font-family:ui-monospace,monospace">gate_power_verification.json</span>. Tracked as kanban
+<span style="font-family:ui-monospace,monospace">t_c9603ded</span>.</span>
+</div><div class="wrap">
 <h1>Gate power — which test actually separates edge from noise</h1>
 <p class="sub">Monte Carlo, 200 replications per cell, synthetic per-trade returns. V estimated per n from 80 null strategies. Each cell is the share of simulated strategies the gate passes: the <b>sr_true = 0.00</b> row is the false-positive rate, every other row is power.</p>
 
