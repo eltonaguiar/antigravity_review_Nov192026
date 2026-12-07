@@ -16,6 +16,16 @@ UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.3
       "Accept": "application/json,text/html;q=0.9,*/*;q=0.8"}
 CTX = ssl.create_default_context()
 
+HELD_HOSTS = set()
+HELD_BASES = set()
+
+
+def registrable(host):
+    """Last two labels: api.voidai.app -> voidai.app, so a key stored as 'api.voidai.app' matches 'voidai.app'."""
+    h = str(host or "").lower().replace("https://", "").replace("http://", "").split("/")[0]
+    parts = [p for p in h.split(".") if p]
+    return ".".join(parts[-2:]) if len(parts) >= 2 else h
+
 SEEDS = """yuanbao.tencent.com coarena.ai agent.minimax.io kimi.com rusherai.com ptero.pro cloudy.chat gjam.in
 freeaimodels.online freemodels.pro ai-sister.com chagpt.ai freetochat.app ai.cehpoint.co.in xeg.io chatmultipleai.com
 yiaho.com aeliusai.com chatfreeai.com glm5.app flaq.ai aihubmix.com zenmux.ai use.ai duck.ai gmicloud.ai b.ai free.ai
@@ -142,6 +152,30 @@ def main():
         print(f"repo harvest added {len(extra)} hosts", file=sys.stderr)
     except Exception as e:
         print("harvest skipped:", e, file=sys.stderr)
+    try:
+        import sqlite3
+        db2 = os.path.join(os.environ["APPDATA"], "FreeLLMAPI", "freeapi.db")
+        c2 = sqlite3.connect(f"file:{db2}?mode=ro", uri=True, timeout=20)
+        hosts = set()
+        for (esc,) in c2.execute("SELECT DISTINCT endpoint_scope FROM models WHERE endpoint_scope IS NOT NULL AND endpoint_scope != ''"):
+            h = str(esc).replace("https://", "").replace("http://", "").split("/")[0].lower()
+            if h:
+                hosts.add(h)
+        for (bu, lb) in c2.execute("SELECT base_url, label FROM api_keys"):
+            for v in (bu, lb):
+                if not v:
+                    continue
+                v = str(v).replace("https://", "").replace("http://", "").split("/")[0].lower()
+                if "." in v:
+                    hosts.add(v)
+        c2.close()
+        HELD_HOSTS = hosts
+        HELD_BASES = {registrable(h) for h in hosts}
+        print(f"held endpoints loaded: {len(HELD_HOSTS)} ({len(HELD_BASES)} registrable)", file=sys.stderr)
+    except Exception as e:
+        HELD_HOSTS = set()
+        HELD_BASES = set()
+        print("held-endpoint load failed:", e, file=sys.stderr)
     results = []
     for host in seeds:
         rec = {"host": host, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
@@ -167,8 +201,9 @@ def main():
         else:
             rec["status"] = "no_api_found"
         # already held?
-        stem = host.replace("api.", "").split(".")[0].lower()
-        rec["already_held"] = stem in known or any(stem in k for k in HAVE if k)
+        # dedupe on ANY endpoint we already hold, not just platform names:
+        # most of our providers live as platform='custom' with the host in base_url/label/endpoint_scope
+        rec["already_held"] = registrable(host) in HELD_BASES or any(registrable(host) == registrable(h) for h in HELD_HOSTS)
         results.append(rec)
     results.sort(key=lambda r: (not r.get("candidate"), r["host"]))
     summary = {

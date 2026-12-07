@@ -1,0 +1,56 @@
+{
+ "schema": "already-held-correction/v1",
+ "at": "2026-12-07T15:36:40Z",
+ "my_error": "I listed VoidAI, Atessa, MegaNova and FastRouter as 'worth signing up'. Three of those were already in FreeLLMAPI, and FastRouter had just been added by the operator.",
+ "root_cause": "my scanner deduped on PLATFORM NAME only. Every one of these providers lives as platform='custom' with the host in base_url/label/endpoint_scope, so the name check could never see them. A second, related failure: I treated 'not in the platform list' as 'not held' without querying endpoint_scope.",
+ "fixed": "scan_providers.py now loads 52 held endpoints from models.endpoint_scope + api_keys.base_url/label, normalises both sides to the registrable domain, and compares those. Re-run: the signup list dropped from 13 to 8, and voidai/atessa/meganova/apertis/fastrouter no longer appear.",
+ "held_and_their_real_state": [
+  {
+   "provider": "voidai",
+   "key": 148,
+   "status": "healthy",
+   "7d": "0/12",
+   "block": "403 'To use the Free plan, link a Discord account that is at least 90 days old' - eligibility, not a key problem"
+  },
+  {
+   "provider": "atessa",
+   "key": 149,
+   "status": "healthy",
+   "7d": "0/8",
+   "block": "429 'Quota and bonus credits exhausted. Resets at 2026-12-08 00:00:00' - daily quota, back tomorrow"
+  },
+  {
+   "provider": "meganova",
+   "key": 117,
+   "status": "healthy",
+   "7d": "0/12",
+   "block": "403 'Insufficient credits to use this model. Please top up your balance'"
+  },
+  {
+   "provider": "zenmux",
+   "key": 146,
+   "status": "healthy",
+   "7d": "0/7",
+   "block": "402 'this model is only available to accounts with a balance greater than\u2026' - anti-abuse"
+  },
+  {
+   "provider": "tokeness",
+   "key": 147,
+   "status": "healthy",
+   "7d": "44/52",
+   "block": "none - it works"
+  },
+  {
+   "provider": "fastrouter",
+   "key": 165,
+   "status": "healthy",
+   "7d": "new",
+   "block": "none - verified: anthropic/claude-4.5-sonnet 200 in 0.9 s through the router, request row on key 165"
+  }
+ ],
+ "so_the_real_signup_list": [
+  "api.zukijourney.com (free key via Discord /key, 12 rpm)"
+ ],
+ "everything_else_in_the_scan_is_a_known_skip": "agentrouter (MCP not OpenAI), flowbar (paid), hetzner (expires 2026-12-08), superapp (no API), nebius (paid only), hpc-ai (key rejected 401)",
+ "lesson": "dedupe on the ENDPOINT, not the platform name - we hold 52 endpoints under platform='custom', and a name-only check will re-recommend providers we already pay for or already have keys for"
+}
