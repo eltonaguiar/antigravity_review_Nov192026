@@ -9,7 +9,7 @@ Each worker takes the next untried (source, model) pair. Sources:
 Failover walks the whole list, so a dead route costs one request, not a worker.
 """
 from __future__ import annotations
-import argparse, json, os, re, sqlite3, sys, threading, time, urllib.error, urllib.request
+import argparse, json, os, re, sqlite3, sys, threading, time, urllib.error, urllib.request, uuid
 
 DB = os.path.join(os.environ.get("APPDATA", ""), "FreeLLMAPI", "freeapi.db")
 STORE = r"C:\Users\zerou\diag\keys\dbpasses.txt"
@@ -77,7 +77,9 @@ def router_models(limit=120):
 
 
 def call(url, key, model, maxtok=24, timeout=120):
-    body = json.dumps({"model": model, "messages": [{"role": "user", "content": "Reply with exactly: OK"}],
+    # unique nonce per call: identical prompts can all be served by response_cache from ONE upstream call
+    prompt = f"Reply with exactly: OK. nonce={uuid.uuid4().hex[:10]}"
+    body = json.dumps({"model": model, "messages": [{"role": "user", "content": prompt}],
                        "max_tokens": maxtok}).encode()
     h = {"Content-Type": "application/json"}
     if key:

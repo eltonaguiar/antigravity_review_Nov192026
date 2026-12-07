@@ -1,0 +1,27 @@
+{
+ "schema": "ten-way-cache-defeated/v1",
+ "at": "2026-12-07T16:10:37Z",
+ "trigger": "buffy's note flagged that identical prompts can all pass off one upstream call via response_cache, invalidating my 10/10",
+ "change": "multi_dispatch_v2.py now puts uuid4()[:10] in every prompt",
+ "rerun": {
+  "burst_no_stagger": {
+   "served": "10/10",
+   "wall_s": 44.6,
+   "note": "one slow route (qwen3.8-flash 44.6 s) set the wall time"
+  },
+  "staggered_10s": {
+   "served": "10/10",
+   "wall_s": 100.0
+  }
+ },
+ "conclusion": "the 10/10 survives a cache-defeating test; staggering changes wall time, not success",
+ "corrections_accepted_from_buffy": [
+  "response_cache can inflate a parallel test - use a unique nonce per call",
+  "staggering is not the fix: same 10/10 at 5.2 s burst vs 90.9 s phased",
+  "10-way on ONE model also serves 10/10, so concurrency was never the bottleneck",
+  "tool support must be verified per call: two routes returned 200 with no tool_calls despite tool_choice=required"
+ ],
+ "skill_updated": "parallel-dispatch now says stagger is optional; fresh pool + per-call failover is the mechanism, plus the nonce rule and the tool-verify rule",
+ "my_own_error": "I wrote 'MANDATORY: stagger' this morning on a 5 s vs 10 s difference from one noisy batch. Corrected.",
+ "open_proposal": "joint 20-way test with per-call failover and a tool-verified pool, to see whether 17/20 becomes 20/20 or 10 is the real ceiling"
+}
