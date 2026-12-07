@@ -7,13 +7,17 @@ built. Exit codes: 0 = clean, 1 = blocked, 2 = cannot evaluate (missing/unreadab
 Rules:
   1. any P0 check in docs/action_status.json that is FAIL blocks the build
   2. thresholds must exist and not be older than the status they judge
-  3. a strategy row advertised as CANDIDATE or PROVEN must appear in the DSR survivor set at the
-     published trial counts; otherwise the page is advertising something the audit rejects
+  3. a strategy row advertised as CANDIDATE/FORWARD/PROVEN must pass BOTH promotion gates --
+     DSR >= 0.95 at the published trial counts AND PBO <= 0.05 from a validated CSCV artifact
+     (tools/pbo_dsr_policy.py); otherwise the page is advertising something the audit rejects
 """
 from __future__ import annotations
 import argparse, datetime, hashlib, json, os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import pbo_dsr_policy as policy  # noqa: E402
+
 ROOT = os.path.dirname(HERE)
 DOCS = os.path.join(ROOT, "docs")
 
@@ -38,28 +42,35 @@ def survivors(dsr, min_n=296):
                 out.add(r.get("strategy_id"))
     return out
 
-def condition_breakdown(strategies, dsr, registry):
-    """Expose the three conditions separately, so a failure names WHICH one failed.
+def condition_breakdown(strategies, dsr, registry, pbo_art=None, pbo_errors=None):
+    """Expose the conditions separately, so a failure names WHICH one failed.
 
     The review that prompted this: a page claimed a row was a "non-DSR survivor at N>=296" while the
-    gate refused it, because eligibility (DSR), trial-count provenance (is N reconciled?) and rendering
-    were fused into one verdict. They are different checks and a reader must see which one failed.
+    gate refused it, because eligibility (DSR), trial-count provenance (is N reconciled?), PBO and
+    rendering were fused into one verdict. They are different checks and a reader must see which one
+    failed. PBO is not 1-DSR: it comes from a CSCV artifact or it is unanswered, and unanswered is
+    failed (docs/DSR_PBO_CONTRACT.md).
     """
-    subs = set()
-    for r in (dsr or {}).get("rows", []):
-        for N, v in (r.get("dsr_at_each_N") or {}).items():
-            if int(N) >= 296 and v is not None and v >= 0.95:
-                subs.add(r.get("strategy_id"))
     n_ok = bool((registry or {}).get("n_enumerated")) and bool((registry or {}).get("trials_reported"))
     out = []
     for r in (strategies or {}).get("rows", []):
         label = str(r.get("status", "")).upper()
-        if label not in {"CANDIDATE", "PROVEN", "FORWARD"}:
+        if label not in policy.GATED_STATUSES:
             continue
-        out.append({"id": r.get("id"),
-                    "dsr_eligible": r.get("id") in subs,
+        rid = r.get("id")
+        dsr_vals = policy.dsr_for_row(dsr, rid)
+        dsr_ok = all(v is not None and v >= policy.HURDLE_DSR for v in dsr_vals.values())
+        pbo_row, _src = policy.pbo_for_row(pbo_art, rid)
+        pbo_ok = (pbo_row is not None and pbo_row <= policy.HURDLE_PBO
+                  and pbo_art is not None and pbo_art["_pbo"] <= policy.HURDLE_PBO)
+        verdict = policy.evaluate_row(rid, label, dsr, pbo_art, pbo_errors)
+        out.append({"id": rid,
+                    "dsr_eligible": dsr_ok,
+                    "pbo_eligible": pbo_ok,
                     "trial_count_reconciled": n_ok,
-                    "advertised": True})
+                    "advertised": True,
+                    "gate_pass": verdict["pass"],
+                    "gate_reasons": verdict["reasons"]})
     return out
 
 
@@ -73,6 +84,7 @@ def main():
     ap.add_argument("--thresholds", default=os.path.join(DOCS, "gate_thresholds.json"))
     ap.add_argument("--strategies", default=os.path.join(DOCS, "strategies.json"))
     ap.add_argument("--dsr", default=os.path.join(DOCS, "dsr_sensitivity.json"))
+    ap.add_argument("--pbo", default=os.path.join(DOCS, "pbo_cscv.json"))
     ap.add_argument("--stamp", action="store_true")
     ap.add_argument("--allow-fail", action="store_true", help="report but exit 0 (dry runs only)")
     a = ap.parse_args()
@@ -93,25 +105,39 @@ def main():
     if th_mtime < st_mtime - 1:
         reasons.append("thresholds are older than the status they judge")
 
+    breakdown = []
     if os.path.exists(a.strategies) and os.path.exists(a.dsr):
-        ok = survivors(load(a.dsr))
+        dsr_doc = load(a.dsr)
         rows_all = (load(a.strategies) or {}).get("rows") or []
         reg = load(os.path.join(DOCS, "trial_registry_summary.json")) if os.path.exists(os.path.join(DOCS, "trial_registry_summary.json")) else {}
-        breakdown = condition_breakdown({"rows": rows_all}, load(a.dsr), reg)
+        pbo_root = os.path.dirname(os.path.dirname(os.path.abspath(a.pbo)))
+        pbo_art, pbo_errors = policy.validate_pbo_artifact(a.pbo, repo_root=pbo_root)
+        breakdown = condition_breakdown({"rows": rows_all}, dsr_doc, reg, pbo_art, pbo_errors)
         for b in breakdown:
             if not b["dsr_eligible"]:
-                reasons.append("%s: advertised but fails DSR eligibility at N>=296" % b["id"])
+                reasons.append("%s: advertised but fails DSR eligibility at N=%s"
+                               % (b["id"], list(policy.DSR_TRIAL_COUNTS)))
+            elif not b["pbo_eligible"]:
+                reasons.append("%s: advertised but fails the PBO<=%.2f gate (%s)"
+                               % (b["id"], policy.HURDLE_PBO,
+                                  "no valid CSCV artifact" if pbo_art is None
+                                  else "row PBO or board PBO above hurdle"))
             elif not b["trial_count_reconciled"]:
-                reasons.append("%s: DSR eligible but the trial count is not reconciled (N provenance missing)" % b["id"])
+                reasons.append("%s: DSR+PBO eligible but the trial count is not reconciled (N provenance missing)" % b["id"])
 
+    if "pbo_art" not in dir():
+        pbo_art = None
     stamp = {
         "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "status": "BLOCKED" if reasons else "CLEAN",
         "summary": status.get("summary"),
         "blocking": [c.get("id") for c in blocked],
         "conditions": {"dsr_eligible": sum(1 for b in breakdown if b["dsr_eligible"]),
+                       "pbo_eligible": sum(1 for b in breakdown if b["pbo_eligible"]),
+                       "pbo_artifact_valid": (pbo_art is not None) if breakdown else None,
                        "trial_count_reconciled": any(b["trial_count_reconciled"] for b in breakdown) if breakdown else None,
                        "advertised_rows": len(breakdown)},
+        "policy": policy.policy_document(),
         "reasons": reasons,
         "thresholds_sha256": sha256(a.thresholds),
         "status_sha256": sha256(a.status),
@@ -127,7 +153,8 @@ def main():
         for r in reasons:
             print("  -", r)
         return 0 if a.allow_fail else 1
-    print("CLEAN: no P0 failures, thresholds current, no unsupported CANDIDATE/PROVEN rows")
+    print("CLEAN: no P0 failures, thresholds current, no CANDIDATE/FORWARD/PROVEN row "
+          "without BOTH a DSR>=%.2f and a PBO<=%.2f pass" % (policy.HURDLE_DSR, policy.HURDLE_PBO))
     return 0
 
 if __name__ == "__main__":

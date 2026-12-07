@@ -52,3 +52,66 @@ Measured sensitivity of the survivor count (DSR ≥ 0.95, full skew/kurt denomin
 The conclusion of zero survivors is stable from N=296 upward, which spans both the enumerated (522)
 and the reported (48,577) counts. It is **not** stable below 296, so a claim of "zero survivors" must
 state the N it was computed at. `docs/dsr_sensitivity.json` carries the whole grid.
+
+## Implementation: the gate is now code, not prose
+
+Written 2026-12-07. Until this section existed, every statement above was a
+policy with no enforcement: `tools/derive_status.py` still promoted a row at
+`DSR >= 0.75`, and the hub advertised 74 CANDIDATE rows against 0 derived
+survivors. The rule is now a single module with one definition of "pass".
+
+    tools/pbo_dsr_policy.py    the policy of record (thresholds, artifact validation, row verdict)
+    tools/gate_pbo_dsr.py      CLI gate: exit 1 while any row claims a gated status without both gates
+    tools/gate_render.py       render-time gate; blocks a page advertising an ungated claim
+    tools/render_status_gate.py keeps the static HTML in step with the data of record
+    docs/status_gate_report.json  machine-readable verdict: inputs, hashes, per-row reasons
+
+What "both gates" means, exactly:
+
+| gate | requirement | source |
+|---|---|---|
+| DSR | >= 0.95 at N=110 **and** N=296 | `docs/dsr_sensitivity.json` |
+| PBO | <= 0.05 board-wide **and** for the row | `docs/pbo_cscv.json`, validated |
+
+N is reported as a range, so the gate binds both denominators: 110 is the
+evidence-based count of distinct `family+params_hash` payloads and 296 is the
+published row count. A row must clear the smaller denominator and the published
+one, which removes the "pick the friendlier N" degree of freedom.
+
+The PBO artifact is validated, not trusted. It must declare
+`schema: pbo-cscv/v1`, name CSCV, carry `n_splits >= 8`, a `ranks_oos` map per
+split, `selected_by_split`, and the sha256 of the retained matrix it was computed
+from. The gate recomputes the reported PBO from the splits and rejects a
+disagreement, a hash mismatch, or a degenerate rank output. Absent artifact =
+unanswered question = failed gate. This is the mechanism that makes the
+"PBO unavailable" standing above binding instead of advisory.
+
+Consequence, measured: the 27 rows the hub still carried as CANDIDATE on
+2026-12-07 were demoted to OBSERVE by `gate_pbo_dsr.py --repair`; 26 failed DSR
+(and none had a PBO). FU_MULTI_TREND is the single row that clears DSR at both
+N=110 (0.9826) and N=296 (0.9516) and it is still not promotable: its PBO is
+unavailable, so the gate answers one of two questions. That is the honest state,
+and it is now the only state CI will deploy.
+
+`docs/status_gate_report.json` is the artifact to quote for this count. It is
+regenerated on every gate run and carries the sha256 of the exact hub and
+strategy files it judged, so a reader can tell whether the verdict applies to
+the page in front of them.
+
+### Why the gate uses 0.05 when the CSCV module's canonical decision point is 0.50
+
+`tools/pbo_cscv.py` in the hub repo sets `PBO_CANONICAL_THRESHOLD = 0.50` and is
+explicit that 0.50, not a smaller number, is the point at which a selection
+procedure becomes indistinguishable from chance. That is the *interpretation*
+threshold and it is not being redefined here.
+
+The *release* criterion for calling a row a candidate is a policy choice, and
+this programme sets it at 0.05 -- ten times stricter than the coin-flip
+baseline. The two numbers answer different questions ("is this selection
+informative?" vs "is this good enough to publish as a candidate?"), and the gate
+is always the stricter of the pair. It is declared prospectively in
+`docs/gate_thresholds.json` (`promotion_gate.pbo.threshold = 0.05`) with the
+rationale recorded, and it is not moved after a result is seen. If 0.05 proves
+unreachable in practice, the documented fix is to run fewer pre-registered
+trials so the hurdle is achievable (see the power design in the same file), not
+to relax the criterion once the answer is known.

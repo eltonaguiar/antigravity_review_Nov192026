@@ -83,5 +83,39 @@
     "policy": "rows are capped at research-only until a real PBO runs with a pre-declared threshold",
     "baseline": 0.5,
     "note": "1-DSR is NOT PBO"
-  }
+  },
+  "thresholds_updated_at": "2026-12-07T19:27:22+00:00",
+  "promotion_gate": {
+    "policy": "docs/DSR_PBO_CONTRACT.md + tools/pbo_dsr_policy.py",
+    "statement": "A row may carry CANDIDATE/FORWARD/PROVEN only when BOTH gates pass: DSR >= 0.95 and PBO <= 0.05.",
+    "gated_statuses": [
+      "PROVEN",
+      "FORWARD",
+      "CANDIDATE"
+    ],
+    "dsr": {
+      "threshold": 0.95,
+      "trial_counts": [
+        110,
+        296
+      ],
+      "why_both": "110 is the evidence-based count (distinct family+params_hash payloads, docs/evidence_dedupe__e7b2.json); 296 is the published hub row count. Requiring both stops a convention being chosen after seeing the result."
+    },
+    "pbo": {
+      "threshold": 0.05,
+      "requires": "docs/pbo_cscv.json: schema pbo-cscv/v1, CSCV method, >=8 splits, ranks_oos per split, selected_by_split, matrix sha256 matching the retained matrix",
+      "current_status": "unavailable: no synchronised T x N trial-return matrix is retained, so no PBO can be computed",
+      "fail_closed": true,
+      "note": "An unavailable or degenerate (0/1) PBO is a FAILED gate, not a waived one. 1-DSR is never read as PBO."
+    },
+    "demotion_target": "OBSERVE (watched only; no promotable evidence exists)",
+    "enforced_by": [
+      "tools/gate_pbo_dsr.py",
+      "tools/gate_render.py",
+      "tools/render_status_gate.py",
+      ".github/workflows/gates.yml",
+      ".github/workflows/pages.yml"
+    ]
+  },
+  "frozen_note": "The DSR hurdle (0.95) was frozen at 2026-12-07T04:58:48Z before this round. The PBO hurdle (0.05) was declared in docs/DSR_PBO_CONTRACT.md while PBO was already measured as UNAVAILABLE, so no PBO result was seen before the threshold was written. This block records the policy; it does not re-tune either number."
 }

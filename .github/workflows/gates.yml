@@ -17,6 +17,26 @@ jobs:
           python-version: "3.12"
       - name: Verify action plan
         run: python tools/verify_action_plan.py
+
+      # Hard promotion gate: PBO<=0.05 AND DSR>=0.95 before any CANDIDATE/
+      # FORWARD/PROVEN label (docs/DSR_PBO_CONTRACT.md, tools/pbo_dsr_policy.py).
+      # Fail closed: a missing or degenerate PBO artifact blocks promotion, it
+      # does not waive the gate. Exit 1 while any row claims more than OBSERVE
+      # without both gates passing.
+      - name: PBO/DSR promotion gate (hard)
+        run: python tools/gate_pbo_dsr.py
+
+      # The site is served from static renders, so the JSON can be clean while a
+      # page still advertises the old status. That is how "74 rows advertised vs
+      # 0 derived" survived a data fix.
+      - name: Published pages may not advertise an ungated claim
+        run: python tools/render_status_gate.py --check
+
+      - name: Gate acceptance tests
+        run: |
+          python tests/test_gate_pbo_dsr.py
+          python tests/test_gate_render.py
+
       - name: Render-time gate (fail closed)
         run: python tools/gate_render.py --stamp
 
