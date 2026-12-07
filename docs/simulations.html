@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What actually works — cost-adjusted financial analysis</title>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--border:#30363d;--fg:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--green:#3fb950;--red:#f85149;--yellow:#e3b341;--purple:#d2a8ff;}
+*{box-sizing:border-box;margin:0;padding:0;}
+body{background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;padding:24px;line-height:1.55;}
+h1{font-size:1.45rem;margin-bottom:4px;}
+h2{font-size:1.15rem;margin:22px 0 10px;color:var(--accent);}
+.sub{color:var(--muted);font-size:.9rem;margin-bottom:18px;}
+.verdict{background:var(--card);border:1px solid var(--border);border-left:4px solid var(--accent);padding:14px 16px;border-radius:6px;margin:14px 0;}
+.verdict b{color:var(--accent);}
+table{width:100%;border-collapse:collapse;margin:10px 0;font-size:.86rem;}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--border);}
+th{color:var(--muted);font-weight:600;position:sticky;top:0;background:var(--bg);}
+tr:hover td{background:rgba(88,166,255,.05);}
+.num{font-variant-numeric:tabular-nums;}
+.pos{color:var(--green);} .neg{color:var(--red);} .flat{color:var(--muted);}
+.tag{display:inline-block;padding:1px 8px;border-radius:10px;font-size:.75rem;font-weight:600;margin-right:4px;}
+.tag.ok{background:rgba(63,185,80,.15);color:var(--green);border:1px solid var(--green);}
+.tag.warn{background:rgba(227,179,65,.15);color:var(--yellow);border:1px solid var(--yellow);}
+.tag.bad{background:rgba(248,81,73,.15);color:var(--red);border:1px solid var(--red);}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin:10px 0;}
+.kpi{background:var(--card);border:1px solid var(--border);border-radius:6px;padding:10px 12px;}
+.kpi .v{font-size:1.35rem;font-weight:700;}
+.kpi .l{font-size:.78rem;color:var(--muted);}
+.foot{margin-top:26px;color:var(--muted);font-size:.78rem;border-top:1px solid var(--border);padding-top:10px;}
+.eli5{background:#101827;border:1px solid var(--border);border-radius:6px;padding:12px 14px;font-size:.9rem;margin:10px 0;}
+.note{color:var(--muted);font-size:.82rem;}
+</style>
+</head>
+<body>
+<h1>What actually works — cost-adjusted financial analysis</h1>
+<div class="sub">296-strategy hub · additive (non-compounded) returns · 26 bps round-trip cost floor · gated OOS holdouts · generated 2026-12-07</div>
+
+<div class="verdict"><b>Headline:</b> Of 296 strategies, only <b>73 survive a realistic 26 bps cost floor</b>, and only <b>21 clear the full gate</b> (live status + gated OOS + profitability + benchmark BEATS). Crypto and equity carry most of the survivors; penny and bond classes are net losers after cost.</div>
+
+<div class="eli5"><b>ELI5:</b> Each row is a strategy that was backtested and then held out a portion of time to check it wasn't just a lucky fit. We then charged a realistic trading cost (26 bps per round trip) and kept only strategies that still made money. 21 of 296 passed. CRYPTO/COMMODITY classes show the strongest average returns; PENNY and BOND lose money on average.</div>
+
+<h2>Survival at a realistic cost floor (26 bps)</h2>
+<div class="grid" id="simA_kpis"></div>
+<table id="simA_table"><thead><tr><th>Strategy</th><th>Class</th><th>Status</th><th>OOS n</th><th>OOS mean %</th><th>PF</th><th>OOS verdict</th><th>Benchmark verdict</th><th>Excess ann %</th><th>Cost-margin bps</th></tr></thead><tbody></tbody></table>
+
+<h2>Class breakdown (rows, after cost)</h2>
+<table id="class_table"><thead><tr><th>Class</th><th>Survive</th><th>Fragile</th><th>Fail</th><th>No OOS</th><th>Total</th><th>Pooled additive ann % (mean)</th></tr></thead><tbody></tbody></table>
+
+<h2>Clear survivors — full gate</h2>
+<div class="note">Live status + gated OOS (n≥40) + mean>0 + PF≥1.2 + cluster_t≥2 + benchmark BEATS with positive excess. Strongest per class listed.</div>
+<div class="grid" id="simB_strong"></div>
+
+<h2>Regime robustness (rows with ≥40 dated trades)</h2>
+<div class="grid" id="regime_kpis"></div>
+<div class="note">DECAY = second half of the trade history earns <50% of the first half (or goes negative). 54 rows decay; 30 stay stable.</div>
+
+<h2>Cost margin & weak-PF warning</h2>
+<div class="grid" id="costmargin_kpis"></div>
+<div class="note">120 rows have a thick OOS edge (>50 bps cushion). <b id="weakpf_note"></b> rows have a positive mean but PF<1.2 (win rate may be riding on few large wins).</div>
+
+<div class="foot">Evidence JSON: simulations_evidence.json (sibling of this page). Every headline number was recomputed independently from the raw hub rows/trades; simulation subagent outputs were verified against the raw data before inclusion.</div>
+
+<script>
+const E = {"title": "What actually works \u2014 cost-adjusted financial analysis of the 296-strategy hub", "generated_at": "2026-12-07", "hub_generated_at": "2026-12-07T12:03:56Z", "method": "Additive (non-compounded) returns; 26 bps round-trip cost floor; gated OOS holdouts; independent recompute of all headline numbers from raw hub rows/trades.", "sim_a": {"rows_total": 296, "cost_bps_rt": 26, "survives": 73, "fragile": 14, "fails": 95, "no_oos": 114, "top_survivors": [{"id": "PC-09", "asset_class": "PENNY", "status": "CANDIDATE", "oos_n": 62, "oos_mean": 7.5113, "oos_pf": 2.14, "oos_verdict": "OOS_WEAK", "bench_verdict": "LAGS_BENCHMARK", "excess_ann_pct": -0.8, "adjusted_mean": 7.5513, "breaker_bps": 75113.0}, {"id": "R3-MIMO", "asset_class": "CRYPTO", "status": "CANDIDATE", "oos_n": 132, "oos_mean": 6.0248, "oos_pf": 2.33, "oos_verdict": "OOS_HOLDS", "bench_verdict": "BEATS_BENCHMARK", "excess_ann_pct": 282.7, "adjusted_mean": 6.1648, "breaker_bps": 60248.0}, {"id": "HRV-ETF-1", "asset_class": "ETF", "status": "CANDIDATE", "oos_n": 167, "oos_mean": 4.9389, "oos_pf": 3.39, "oos_verdict": "OOS_HOLDS", "bench_verdict": "BEATS_BENCHMARK", "excess_ann_pct": 36.8, "adjusted_mean": 4.758900000000001, "breaker_bps": 49389.0}, {"id": "HERMES-EQUITY-BRKOUT-TSLA20", "asset_class": "EQUITY", "status": "CANDIDATE", "oos_n": 242, "oos_mean": 4.9184, "oos_pf": 2.79, "oos_verdict": "OOS_HOLDS", "bench_verdict": "BEATS_BENCHMARK", "excess_ann_pct": 12.4, "adjusted_mean": 4.9584, "breaker_bps": 49184.0}, {"id": "HRV-EQU-1", "asset_class": "EQUITY", "status": "CANDIDATE", "oos_n": 94, "oos_mean": 4.8145, "oos_pf": 5.29, "oos_verdict": "OOS_WEAK", "bench_verdict": "BEATS_BENCHMARK", "excess_ann_pct": 54.1, "adjusted_mean": 4.6545, "breaker_bps": 48145.0}, {"id": "R2_best_six_months", "asset_class": "EQUITY", "status": "CANDIDATE", "oos_n": 41, "oos_mean": 4.7087, "oos_pf": 2.05, "oos_verdict": "OOS_WEAK", "bench_verdict": "LAGS_BENCHMARK", "excess_ann_pct": -6.8, "adjusted_mean": 4.7487, "breaker_bps": 47087.0}, {"id": "CRYPTO_BB_BREAKOUT", "asset_class": "CRYPTO", "status": "CANDIDATE", "oos_n": 150, "oos_mean": 4.377, "oos_pf": 2.17, "oos_verdict": "OOS_WEAK", "bench_verdict": "BEATS_BENCHMARK", "excess_ann_pct": 347.0, "adjusted_mean": 4.5169999999999995, "breaker_bps": 43770.0}, {"id": "S1-MIMO", "asset_class": "EQUITY", "status": "OBSERVE", "oos_n": 99, "oos_mean": 4.0307, "oos_pf": 3.37, "oos_verdict": "OOS_WEAK", "bench_verdict": "BEATS_BENCHMARK", "excess_ann_pct": 14.6, "adjusted_mean": 4.0707, "breaker_bps": 40307.0}, {"id": "HERMES-EQUITY-RSI-LLY14-30", "asset_class": "EQUITY", "status": "CANDIDATE", "oos_n": 164, "oos_mean": 3.5963, "oos_pf": 4.03, "oos_verdict": "OOS_HOLDS", "bench_verdict": "LAGS_BENCHMARK", "excess_ann_pct": -6.0, "adjusted_mean": 3.6363, "breaker_bps": 35963.0}, {"id": "HRV-FUT-1", "asset_class": "FUTURES", "status": "ACCUMULATING", "oos_n": 88, "oos_mean": 3.5284, "oos_pf": 2.01, "oos_verdict": "OOS_WEAK", "bench_verdict": "LAGS_BENCHMARK", "excess_ann_pct": -1.4, "adjusted_mean": 3.3684, "breaker_bps": 35284.0}, {"id": "PC-11", "asset_class": "PENNY", "status": "OBSERVE", "oos_n": 118, "oos_mean": 3.5012, "oos_pf": 1.83, "oos_verdict": "OOS_WEAK", "bench_verdict": "BEATS_BENCHMARK", "excess_ann_pct": 39.0, "adjusted_mean": 3.5412, "breaker_bps": 35012.0}, {"id": "KYT-04", "asset_class": "CRYPTO", "status": "CANDIDATE", "oos_n": 63, "oos_mean": 3.4505, "oos_pf": 2.36, "oos_verdict": "OOS_WEAK", "bench_verdict": "BEATS_BENCHMARK", "excess_ann_pct": 13.9, "adjusted_mean": 3.3905, "breaker_bps": 34505.0}, {"id": "HEN-TAC-CRY-VOLBRK", "asset_class": "CRYPTO", "status": "CANDIDATE", "oos_n": 63, "oos_mean": 3.4505, "oos_pf": 2.36, "oos_verdict": "OOS_WEAK", "bench_verdict": "BEATS_BENCHMARK", "excess_ann_pct": 13.9, "adjusted_mean": 3.2504999999999997, "breaker_bps": 34505.0}, {"id": "CM-09", "asset_class": "COMMODITY", "status": "ACCUMULATING", "oos_n": 67, "oos_mean": 3.3247, "oos_pf": 1.91, "oos_verdict": "OOS_WEAK", "bench_verdict": "LAGS_BENCHMARK", "excess_ann_pct": -9.1, "adjusted_mean": 3.1847, "breaker_bps": 33247.0}, {"id": "HRV-MEM-1", "asset_class": "MEMECOIN", "status": "OBSERVE", "oos_n": 66, "oos_mean": 3.3182, "oos_pf": 1.67, "oos_verdict": "OOS_WEAK", "bench_verdict": "BEATS_BENCHMARK", "excess_ann_pct": 58.2, "adjusted_mean": 3.1582, "breaker_bps": 33182.0}]}, "sim_b": {"clear_survivors": 21, "ids": ["CM-05", "EQ-03", "EQ-05", "EQ-09", "ET-10", "ETF-SWEEP-1", "ETF-SWEEP-2", "HEN-ETF_MOM_126_21_42", "HEN-TAC-EQ-DONCH55", "HEN-TAC-EQ-MOM12", "HEN-TAC-EQ-RSI2", "HEN-TAC-ETF-MOM12", "HEN-Z_FADE_200_09_VIX25", "HERMES-EQUITY-BRKOUT-NVDA10", "HERMES-EQUITY-BRKOUT-TSLA20", "HERMES-N01", "HERMES-N02", "HRV-EQU-1", "HRV-ETF-1", "R3-MIMO", "S1-MIMO"], "strongest_per_class": {"EQUITY": {"id": "HERMES-EQUITY-BRKOUT-TSLA20", "oos_mean": 4.9184}, "ETF": {"id": "HRV-ETF-1", "oos_mean": 4.9389}, "COMMODITY": {"id": "CM-05", "oos_mean": 3.0715}, "CRYPTO": {"id": "R3-MIMO", "oos_mean": 6.0248}, "FOREX": {"id": "HEN-Z_FADE_200_09_VIX25", "oos_mean": 1.3617}}, "class_tally": {"EQUITY": 11, "ETF": 6, "COMMODITY": 1, "CRYPTO": 2, "FOREX": 1}, "near_miss": 59, "no_oos": 114, "ungated": 0}, "sim_c": {"class_pooled_additive_ann_pct": {"BOND": {"mean": -0.15383570679226743, "median": -0.04143680144677176, "rows": 21, "trades": 3013}, "COMMODITY": {"mean": 17.24774301443027, "median": 4.587526622751948, "rows": 14, "trades": 1925}, "CRYPTO": {"mean": 56.75015808501805, "median": 29.793491300967517, "rows": 31, "trades": 5076}, "EQUITY": {"mean": 9.775895773775444, "median": 6.312907940982722, "rows": 32, "trades": 5052}, "ETF": {"mean": 8.518751912197462, "median": 3.3059903529067145, "rows": 28, "trades": 5293}, "FOREX": {"mean": 1.0402598459341639, "median": -0.026139591367546643, "rows": 21, "trades": 3529}, "FUTURES": {"mean": 0.9614175787119481, "median": 0.9640611416666665, "rows": 13, "trades": 2014}, "MEMECOIN": {"mean": 26.337308105509962, "median": 9.78780234932137, "rows": 5, "trades": 563}, "OPTIONS": {"mean": 1.4028637199237064, "median": -1.5889624367935749, "rows": 5, "trades": 725}, "PENNY": {"mean": -20.82292565616867, "median": -1.7186709660414954, "rows": 6, "trades": 791}}}, "sim_d": {"regime_totals": {"STABLE": 30, "DECAY": 54, "IMPROVING": 34, "UNSTABLE": 54}, "min_n_40_plus_202": 172}, "sim_e": {"cost_margin": {"thick": 120, "medium": 5, "thin": 2, "no_edge": 55}, "weak_pf_positive_mean": 30, "class_thick": {"CRYPTO": 28, "EQUITY": 24, "PENNY": 3, "ETF": 25, "FOREX": 9, "COMMODITY": 10, "BOND": 6, "MEMECOIN": 3, "FUTURES": 8, "OPTIONS": 4}}, "class_breakdown": {"CRYPTO": {"survives": 19, "fragile": 2, "fails": 14, "no_oos": 15, "total": 50}, "EQUITY": {"survives": 20, "fragile": 2, "fails": 8, "no_oos": 19, "total": 49}, "PENNY": {"survives": 2, "fragile": 0, "fails": 3, "no_oos": 11, "total": 16}, "ETF": {"survives": 16, "fragile": 2, "fails": 10, "no_oos": 9, "total": 37}, "FOREX": {"survives": 2, "fragile": 2, "fails": 19, "no_oos": 8, "total": 31}, "COMMODITY": {"survives": 5, "fragile": 1, "fails": 9, "no_oos": 9, "total": 24}, "BOND": {"survives": 1, "fragile": 1, "fails": 24, "no_oos": 10, "total": 36}, "MEMECOIN": {"survives": 3, "fragile": 0, "fails": 1, "no_oos": 11, "total": 15}, "OPTIONS": {"survives": 3, "fragile": 0, "fails": 2, "no_oos": 11, "total": 16}, "FUTURES": {"survives": 2, "fragile": 4, "fails": 5, "no_oos": 11, "total": 22}}};
+const fmt = (x,d=2)=> x==null?"—":Number(x).toFixed(d);
+const cls = x => x>0?'pos':x<0?'neg':'flat';
+const statusTag = s => {
+  s = s || "";
+  if (["CANDIDATE","ACCUMULATING","OBSERVE"].includes(s)) return `<span class="tag ok">${s}</span>`;
+  if (["ELIMINATED","BLOCKED_ON_DATA"].includes(s)) return `<span class="tag bad">${s}</span>`;
+  return `<span class="tag warn">${s}</span>`;
+};
+const vtag = v => v==="OOS_HOLDS" ? `<span class="tag ok">HOLDS</span>` : (v==="OOS_WEAK" ? `<span class="tag warn">WEAK</span>` : `<span class="tag bad">${v||"—"}</span>`);
+
+// Sim A kpis
+const A = E.sim_a;
+document.getElementById('simA_kpis').innerHTML = [
+  ['Total rows', A.rows_total], ['Survive at 26bps', A.survives, 'ok'], ['Fragile', A.fragile, 'warn'], ['Fail', A.fails, 'bad'], ['No OOS', A.no_oos]
+].map(([l,v,c])=>`<div class="kpi"><div class="v ${c||''}">${v}</div><div class="l">${l}</div></div>`).join('');
+
+const tbody = document.querySelector('#simA_table tbody');
+A.top_survivors.forEach(t=>{
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td><b>${t.id}</b></td><td>${t.asset_class}</td><td>${statusTag(t.status)}</td><td class="num">${t.oos_n??"—"}</td>`+
+    `<td class="num ${cls(t.oos_mean)}">${fmt(t.oos_mean)}</td><td class="num">${fmt(t.oos_pf)}</td><td>${vtag(t.oos_verdict)}</td>`+
+    `<td>${t.bench_verdict||"—"}</td><td class="num ${cls(t.excess_ann_pct)}">${fmt(t.excess_ann_pct)}</td><td class="num">${fmt(t.breaker_bps,0)}</td>`;
+  tbody.appendChild(tr);
+});
+
+// class table
+const CB = E.class_breakdown; const CC = E.sim_c.class_pooled_additive_ann_pct;
+const ctbody = document.querySelector('#class_table tbody');
+Object.keys(CB).sort().forEach(c=>{
+  const d = CB[c]; const p = CC[c]||{};
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td><b>${c}</b></td><td class="num ${cls(d.survives)}">${d.survives}</td><td class="num">${d.fragile}</td><td class="num ${cls(-d.fails)}">${d.fails}</td><td class="num">${d.no_oos}</td><td class="num">${d.total}</td><td class="num ${cls(p.mean)}">${fmt(p.mean)}</td>`;
+  ctbody.appendChild(tr);
+});
+
+// Sim B strongest
+const B = E.sim_b;
+document.getElementById('simB_strong').innerHTML = Object.entries(B.strongest_per_class).map(([c,v])=>
+  `<div class="kpi"><div class="v" style="font-size:.95rem">${v.id}</div><div class="l">${c} · OOS mean ${fmt(v.oos_mean)}%</div></div>`).join('');
+document.getElementById('simB_strong').insertAdjacentHTML('beforeend', `<div class="kpi"><div class="v">${B.clear_survivors}</div><div class="l">Clear survivors (full gate) of 296</div></div>`);
+
+// regime
+const D = E.sim_d;
+document.getElementById('regime_kpis').innerHTML = Object.entries(D.regime_totals).map(([k,v])=>
+  `<div class="kpi"><div class="v ${k==='DECAY'?'bad':k==='STABLE'?'ok':'warn'}">${v}</div><div class="l">${k}</div></div>`).join('');
+
+// cost margin
+const M = E.sim_e;
+document.getElementById('costmargin_kpis').innerHTML = [
+  ['Thick margin (>50bps)', M.cost_margin.thick, 'ok'], ['Medium (10-50bps)', M.cost_margin.medium], ['Thin (<10bps)', M.cost_margin.thin, 'warn'], ['No edge', M.cost_margin.no_edge, 'bad'], ['Weak PF (<1.2) but + mean', M.weak_pf_positive_mean, 'warn']
+].map(([l,v,c])=>`<div class="kpi"><div class="v ${c||''}">${v}</div><div class="l">${l}</div></div>`).join('');
+document.getElementById('weakpf_note').textContent = M.weak_pf_positive_mean;
+</script>
+</body>
+</html>
