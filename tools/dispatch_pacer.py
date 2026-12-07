@@ -74,6 +74,18 @@ def quota_domain(model):
     return "key:%s/%s" % (row[0], row[1]) if row and row[0] is not None else ("platform:%s" % (row[1] if row else "?"))
 
 
+def strike_count(model, window_min=60):
+    """How often this model has been benched recently. A route that re-benches after its cooldown
+    expires is exhausted, not unlucky - order the wave so the least-struck backends go first."""
+    if not os.path.exists(DB):
+        return 0
+    con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+    n = con.execute("SELECT count(*) FROM rate_limit_cooldowns WHERE model_id=? AND set_at_ms>?",
+                    (model, int(time.time() * 1000) - window_min * 60000)).fetchone()[0]
+    con.close()
+    return n
+
+
 def one_per_domain(live_models, domains):
     """One child per QUOTA DOMAIN, not per model name. Six model names on one key self-throttle."""
     seen, out = set(), []
@@ -84,7 +96,8 @@ def one_per_domain(live_models, domains):
             continue
         seen.add(d)
         out.append((r, m, d))
-    return out
+    # least-benched first: a fresh backend is worth more than a recently capped one
+    return sorted(out, key=lambda x: strike_count(x[1]))
 
 
 def probe(model, key, timeout=45):
@@ -141,10 +154,11 @@ def main():
     wave = min(distinct, MAX_CONCURRENT, a.need or distinct)
     domains = {rs[0]: quota_domain(m) for m, rs in live_models.items()}
     dup_domains = {d: [r for r, dd in domains.items() if dd == d] for d in set(domains.values()) if list(domains.values()).count(d) > 1}
-    assign = [{"route": r, "served": m, "quota_domain": d}
+    assign = [{"route": r, "served": m, "quota_domain": d, "strikes_60m": strike_count(m)}
               for r, m, d in one_per_domain(live_models, domains)][:wave]
     plan = {"schema": "dispatch-plan/v1", "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "quota_domains": domains, "shared_quota_domains": dup_domains,
+            "distinct_quota_domains": len({a["quota_domain"] for a in assign}),
             "routes_probed": len(routes), "routes_live": sum(1 for x in results if x["ok"]),
             "distinct_served_models": distinct, "collapsed": collapsed,
             "wave_size": wave, "spacing_s": SPACING_S, "max_concurrent": MAX_CONCURRENT,
