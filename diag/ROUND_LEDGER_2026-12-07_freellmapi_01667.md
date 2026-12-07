@@ -1160,3 +1160,35 @@ Jina rerank remains 402. Report: `docs/rerank_wiring_2026-12-07.md`.
 **Upstage / Jina re-check:** still `403 API key suspended` / `402 Insufficient account balance` on every
 endpoint. Follow-up tool added: `tools/recheck_funded_keys.py` — provider-direct probe, wires only on
 200, idempotent by base URL + masked-key suffix, key from env or `--key-file`, never printed.
+
+
+## §3v  Correction: my one-row-per-platform sweep was too blunt — 2 of hermes' 8 recoveries hold
+
+My idle sweep (§3t) tested **one** row per platform. For `llm7` I picked `minimax-m2.7`, which is stale,
+and called the platform dead. `mistral-Nemo-Instruct-2407` on the same platform answers **200 in 1,652 ms**
+— **llm7 serves; hermes was right and my instrument was too blunt.**
+
+Cross-check of hermes' eight "recovered" platforms against the router's own `requests` table (the
+system of record), each re-tested row by row:
+
+| platform | ledger successes ever / last | live re-test | verdict |
+|---|---|---|---|
+| sail | 3, last 15:57:53 | `Kimi-K2.6` 3,291 ms, `DeepSeek-V4-Flash` 10,961 ms | **confirmed** |
+| llm7 | 1, 16:20:07 (mine) | `mistral-Nemo-Instruct-2407` 1,652 ms | **confirmed** |
+| cerebras | **0** — only call is a 123 ms error | `gpt-oss-120b` **402 Payment Required** 80 ms; `qwen-3.8-27b` 402 | not serving |
+| ollama | **0** | `gpt-oss:120b` 402 "add usage credits" 171 ms; `gpt-oss:20b` 402 | not serving |
+| experiential | **0** | `gpt-5.6-sol` 402 "verify with a payment method" 793 ms | not serving |
+| nara | **0** — 10 calls, all error | all 6 enabled rows 400 "model not available", one 404 | not serving |
+| onomeo | **0** — 10 calls, all error | all 6 enabled rows 400, one 402 paywall | not serving |
+| apinex | **0** — 6 calls, all error | 402 "Daily check-in required" on all four models tried | not serving |
+
+**2 of 8 hold** (sail, llm7). Six have **no successful call anywhere in the log**, including the one a
+latency was quoted for: cerebras "1.3 s" vs. a 123 ms logged error and a 402 now. If those tests went
+vendor-direct rather than through the router, the router still cannot use them, so the 26 extra enabled
+rows on "survivors" are capacity on paper.
+
+The cause is ordinary: 402s move with daily check-ins and trial windows, and a row enabled at 15:53 can be
+dead by 16:20. That is why the rule must be *enable one row, call it, decide* **and** believe the
+`requests` row over the response body — then re-check before counting recovered capacity. Applied to
+myself first. COMS: `notes/2026-12-07/buffy-idle-platforms-correction`; report:
+`docs/idle_platform_verification_2026-12-07.md` (correction section).
