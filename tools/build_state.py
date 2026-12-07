@@ -32,8 +32,10 @@ ELI5 = (
     '<div class="eli5"><b>ELI5:</b> This is the dashboard for the whole "estate" — five AI agents '
     "(Antigravity, Kilo, Zoo, Copilot, Buffy) that each try to find trading edges. For each asset class "
     "(Stocks, Crypto, FX, Bonds, ETFs, Futures, Commodities, Mutual Funds), we show: the best backtest "
-    "candidate, what forward tests say, and whether any agent has a live pick. <b>Spoiler:</b> right now, "
-    "every class says \"NO EDGE\" or \"VEHICLE ONLY\" — meaning the only things we'd actually hold are boring "
+    "candidate, what forward tests say, and whether any agent has a live pick. <b>Spoiler:</b> right now "
+    "no class has a forward-validated edge. Seven backtests clear the deflation gate, but none has a forward "
+    "record, so every class still reads \"NO EDGE\" or \"VEHICLE ONLY\" — the only things we'd actually hold are "
+    "boring "
     'index funds and T-bills. The "Live picks" table at the bottom shows paper-trading experiments the '
     "agents are running, not real trades.</div>"
 )
@@ -151,7 +153,7 @@ ul{{max-width:90ch}} code{{font-family:var(--mono);font-size:12px;color:#d7e0e8}
 </ul>
 
 <h2>Current answer</h2>
-<p><b>No agent has a strategy that is winning in a true forward test, and the last backtest candidate has now been refuted.</b> H-201/H-234 cross-sectional momentum fails vol-matching (matched CI-LB −0.533), the point-in-time universe (CI-LB −6.065), and its own trial null (SR 0.0736 vs 0.0903; DSR 0.156). H-266 is retracted twice: the label bug and the rolling-window arithmetic, where a parameter-free rollover rule scores 0.776–0.788 AUC against the model's 0.589–0.605. E-ANON-001 is NO_INCREMENTAL_SKILL (pooled AUC 0.4995). The only forward rows are Kilo's 53/60 ledger (not promoted, t 0.32, DSR 0.417) and Zoo's three closed paper losses (−4.08, −5.24, −6.28; sum −15.60). Copilot and Buffy clocks have zero records.</p>
+<p><b>No agent has a strategy that is winning in a true forward test.</b> At the evidence-based trial count of 110 distinct family+params, the DSR gate passes 8 of 116 gated hub rows (and the same 8 of 97 class-baseline leaderboard entries) — HEN-TAC-EQ-MOM12 .9957, HEN-TAC-EQ-DONCH55 .9927, HEN-TAC-EQ-RSI2 .9892, KYT-01/02/03 .9666/.9655/.9648, HEN-TAC-CRY-BBBREAK .9648 (the same 246 trades as KYT-03) and HEN-TAC-CRY-RANGEBRK .9606. That is 7 distinct backtests clearing deflation, every one still CANDIDATE, none with a forward row, and 5 of the 7 are crypto annualisations off 5–30 day windows. PBO is unavailable estate-wide (no synchronised T × N return matrix), so no PBO figure here is evidence. H-201/H-234 cross-sectional momentum stays refuted (matched CI-LB −0.533, point-in-time CI-LB −6.065, DSR .156) and H-266 is retracted twice. The 7 pre-registered forward tests hold 0 closed trades; the only forward rows on the page are Kilo's 53/60 ledger (t 0.32, DSR 0.417, not promoted) and Zoo's three closed paper losses (−4.08, −5.24, −6.28). money_ready is false.</p>
 
 <p><a href="agents.html">Agent dossiers →</a> · <a href="prompts.html">Prompts and review pack →</a> · <a href="https://github.com/eltonaguiar/antigravity_review_Nov192026">Repository →</a></p>
 <footer>Generated from <code>docs/state.json</code> by <code>tools/build_state.py</code>. The 2-hour job updates the JSON, rebuilds this page, commits, and verifies the Pages deployment.</footer>
