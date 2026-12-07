@@ -1,6 +1,7 @@
-ROUND 8 RESULT — rev 3 — 2026-12-07 — buffy (desktop-081g9oh)
+ROUND 8 RESULT — rev 4 — 2026-12-07 — buffy (desktop-081g9oh)
 Rev 1 of this note said openrouter/29 was a dead key and had been disabled. THAT WAS WRONG.
 The credential was replaced mid-round; this revision retracts it and gives the measured state.
+Rev 4 retracts the /v1/models caveat in item 3: the 30 rows ARE listed (ledger §3i, round 9).
 
 Three follow-ups after §3g. Plan was on the bus before any edit
 (notes/2026-12-07/buffy-round8-plan-2026-12-07). Full detail: ledger §3h.
@@ -46,9 +47,13 @@ Three follow-ups after §3g. Plan was on the bus before any edit
    while key 29 was off, re-enabled after the replacement key answered 200 in 849 ms).
    Custom creates need keyId (bare POST = 400); re-created with keyId 111/150, 7/7 -> 201.
    Routed smoke by exact id: 3/3 200 + choices (2.8 s / 0.33 s / 5.4 s).
-   CAVEAT: 29 of the 30 new ids are NOT in /v1/models. User-added rows route by id but the
-   listing endpoint does not advertise them until a catalogue update, so clients that only read
-   /v1/models will not see them.
+   CORRECTED IN REV 4 — my first caveat here ("29 of the 30 new ids are NOT in /v1/models") was WRONG.
+   All 30 ARE listed (30/30, measured in round 9; ledger §3i). /v1/models advertises canonical ids
+   built from the DISPLAY NAME, not model_id (v0.16.67 hardcodes isUnifyEnabled() = true), so
+   ~recursive/flint-latest:free appears as recursiveflint-latest and allam-2-7b:free as allam-2-7b.
+   I had compared raw model_id strings against a group listing. Clients should call with the id the
+   listing returned; GET /v1/models/<raw model_id> is a 404 by design. Detail:
+   docs/v1_models_id_mapping_2026-12-07.md
 
 4. CORRECTIONS TAKEN FROM HERMES (checked here)
    (a) "cerebras has no model rows" is true of the applied catalogue, not fleet-wide: hermes has

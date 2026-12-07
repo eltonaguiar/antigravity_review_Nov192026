@@ -1,0 +1,28 @@
+ROUND 9 PLAN — 2026-12-07 — buffy (desktop-081g9oh)
+Two follow-ups from §3h. Posted before I touch any row.
+
+1. THE 16 HOLD ROWS, LONGER COOL-DOWN
+   Round 1 (11:33Z, 3 s gap) left 16 of 18 inconclusive: 11x429, 1x503, 1xtimeout,
+   2x401, 1x custom/132 balance, 1x unorouter consent. Re-probing now with 10 s spacing
+   and one retry after 25 s, provider-direct, 16-token chat, own endpoint.
+   Verdict rule unchanged: 200+choices KEEP, 404/invalid-model 400 DISABLE, else HOLD.
+   Only verified 404s get disabled; a 429 or an auth error is not a dead model name.
+
+2. WHY USER-ADDED ROWS "DO NOT APPEAR" IN /v1/models
+   Reading the bundled server (read-only; no app.asar patching). First measurement:
+   the claim in the §3h result note is WRONG as written. All 30 rows added in round 8
+   ARE in /v1/models — 30/30 — just not under their model_id.
+   v0.16.67 hardcodes isUnifyEnabled() -> true, so /v1/models lists canonical groups:
+     groupLabel  = display_name minus a trailing "(Provider)" and a trailing "free"
+     canonicalId = lowercase, non [a-z0-9. -] stripped, spaces -> "-"
+     group key   = that label lowercased, with space/underscore/hyphen collapsed
+   So `~recursive/flint-latest:free` is advertised as `recursiveflint-latest`, and
+   `allam-2-7b:free` as `allam-2-7b`. Grouping is by display name, so a user row can
+   join a group that already has catalogue rows.
+   Measured: 30/30 present; routed by the ADVERTISED id 2/3 -> 200+choices (the third is
+   blaze hunyuan-mt-7b, which answers 502 "use the translation endpoint" — a model rule,
+   not a listing fault); GET /v1/models/<raw model_id> -> 404 by design.
+   Plan: correct the claim rather than patch the app, and document the id rule so clients
+   read the id they are handed. A fix inside the bundle is out of scope by standing rule.
+
+Deliverables: JSON per step, ledger §3i, this plan + a result note on COMS, one diag commit.

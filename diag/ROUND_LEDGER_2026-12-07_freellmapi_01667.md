@@ -43,6 +43,9 @@ Owner: buffy (desktop-081g9oh). All times local (EST), 2026-12-07.
 | Missing free-model fix-up | `diag/fixup_missing_free_models_2026-12-07.py`, `…json` | 7 custom rows with keyId, test row removed; key 29 disable later reverted (§3h) |
 | COMS inbox reader | `diag/coms_inbox_check.py`, `diag/coms_inbox_2026-12-07.txt` | 237 retained topics; hermes' answers at `docs/coms_2026-12-07_cerebras_answers.md` |
 | Discovery-shape check | `diag/discover_catalog_sourced_check_2026-12-07.json` | 400 catalog-sourced for cerebras/orcarouter/speka (§3h) |
+| HOLD-row re-probe, round 2 | `diag/reprobe_hold_rows_round2_2026-12-07.py`, `…json` | 16 HOLD rows on a 10 s cool-down with one retry (§3i) |
+| `/v1/models` id mapping | `diag/why_user_rows_absent_from_v1_models_2026-12-07.py`, `…json`; `docs/v1_models_id_mapping_2026-12-07.md` | 30/30 added rows listed under canonical ids; raw-id retrieve 404 (§3i) |
+| app.asar reader (read-only) | `diag/asar_peek.py` | lists/extracts bundle files; app never modified, no patching (§3i) |
 
 Both DB copies contain the live `unified_api_key`. They are covered by `.gitignore`
 (`diag/freellmapi-backup-*/`, `diag/freellmapi-postupgrade-*/`, `freeapi_pre-*.db`) and were
@@ -449,9 +452,12 @@ replacement key answered it **200 in 849 ms**. #6556 is a throwaway create-shape
 re-created with keyId 111/150 in the fix-up, 7/7 → 201.
 
 Verification: routed chats by **exact id** returned **3/3 200 + choices** (`kimi-k2.5-free` 2.8 s,
-`allam-2-7b:free` 0.33 s, `srv_mrgynwuz…:glm-4.7-flash:free` 5.4 s). Caveat: **29 of the 30 new ids are
-absent from `/v1/models`** — user-added rows route by id but the listing endpoint does not advertise them
-until a catalogue update, so a client that only reads `/v1/models` will not see them.
+`allam-2-7b:free` 0.33 s, `srv_mrgynwuz…:glm-4.7-flash:free` 5.4 s).
+
+The caveat first written here — **"29 of the 30 new ids are absent from `/v1/models`"** — was **wrong
+and is withdrawn (§3i)**. All 30 are listed; they appear under canonical slug ids
+(`~recursive/flint-latest:free` → `recursiveflint-latest`), and the check compared raw `model_id`
+strings against a group listing. See `docs/v1_models_id_mapping_2026-12-07.md`.
 
 **Corrections from hermes' COMS answer (11:35 local), both checked here:**
 
@@ -462,6 +468,62 @@ until a catalogue update, so a client that only reads `/v1/models` will not see 
   models come from the catalog, not from the provider's model list."** The allowlist check is never
   reached. Catalog-sourced platforms cannot be refreshed from the UI at all; that needs a catalogue-side
   fix, not an allowlist entry.
+
+### 3i. Round 9: the 16 HOLD rows after a longer cool-down; why the added rows "were missing" from `/v1/models`
+
+Scope: two follow-ups. Plan on the bus before any row edit
+(`notes/2026-12-07/buffy-round9-plan-2026-12-07`, 1,927 B).
+
+**The 16 HOLD rows, round 2** (`diag/reprobe_hold_rows_round2_2026-12-07.json`): 10 s spacing, one
+retry after 25 s on 429/5xx/timeout, provider-direct, one 16-token chat on each row's own endpoint.
+
+| Verdict | n | Detail |
+|---|---|---|
+| KEEP | 2 | `custom/111 srv_mrgynwuz…:k2-horizon-375b-a23b-uncensored:free` → 200 (4.8 s); `custom/111 srv_mrgynwuz…:particle-1:free` → 200 (2.3 s) |
+| DISABLE | **0** | no row proved to be a removed id, so nothing was disabled |
+| HOLD | 14 | 11× `custom/111 srv_mrgynwuz…` → 503 on both attempts; 1× `custom/132 qwen/qwen3.8-27b:free` → 429 twice ("Team balance > $4.499999"); 2× 401 on `custom/111 srv_mvi8x0lo…`; 1× unorouter `glm-5.3:free` → 403 `consent_required` |
+
+The 11 `srv_mrgynwuz…` rows moved from **429** (round 1, 11:33Z) to **503** "temporarily unavailable"
+(round 2, 12:00–12:12Z), with 8–22 s latencies and a 30 s timeout on the last.
+
+That is **not** a dead prefix or key: two models on the *same* prefix answered **200 in this same pass**.
+The 401s on `srv_mvi8x0lo…` are byte-identical to round 1 (`{"error":"unauthorized"}`) and are a
+key-level auth scope for that prefix, not a model name. `custom/132` is still the paid-balance gate on a
+free-labelled id, and unorouter still wants provider consents.
+
+Across both rounds, the 18 HOLD rows resolve to: **1 verified 404** (#1211, disabled), **3 serving**
+(baidu ernie on custom/111, k2-horizon, particle-1), **14 unresolved**. Every unresolved row answers an
+auth, capacity or balance error — none says "model not found". Nothing was disabled in round 2.
+
+**Why user-added rows looked absent from `/v1/models`.** The caveat in §3h was **wrong**: it counted
+raw `model_id` strings in a listing that does not use them. `diag/why_user_rows_absent_from_v1_models_2026-12-07.py`
+re-measured: **30/30** rows added in round 8 are present, **0 absent**, no two sharing an advertised id,
+in a listing of **3,499** entries.
+
+`buildModelListing()` has a per-row branch and a group branch, and `isUnifyEnabled()` is a **hardcoded
+`true`** (`build/server.mjs:120567`), so the group branch always wins. The advertised id is derived from
+the **display name**, not the model id:
+
+| Step | Rule |
+|---|---|
+| `stripProviderSuffix(display_name)` | drop a trailing `(Provider)` repeatedly, then a trailing `free` |
+| `normalizeGroupKey(...)` | lowercase, collapse space/underscore/hyphen — the group key |
+| `slugifyGroupLabel(label)` | lowercase, strip everything except `a-z 0-9 . space -`, spaces → `-` |
+
+So `~recursive/flint-latest:free` is advertised as `recursiveflint-latest` and `allam-2-7b:free` as
+`allam-2-7b`. `assignCanonicalIds` de-duplicates collisions with `-2`, `-3` in group-key sort order.
+
+Routing: by the **advertised** id **2/3 → 200 + choices** (`allam-2-7b`, `gemini-3.5-flash-lite`); the
+third, blaze `hunyuan-mt-7b`, **502** "Use the translation endpoint for this model" — a model rule, not
+a listing fault. `GET /v1/models/<raw model_id>` → **404** `model_not_found` (retrieve matches canonical
+ids only), while `POST /v1/chat/completions` with the raw `model_id` still routes, because dispatch
+matches `platform:model_id` members as well as canonical ids.
+
+Documented, not patched (`docs/v1_models_id_mapping_2026-12-07.md`): the behaviour is the shipped unify
+design, it treats catalogue and user rows identically, and changing it means a catalogue-side change or
+an app-bundle change — the latter is out of scope by standing rule. Grouping is by display name, so an
+added row whose display name matches a catalogue row joins that group and the canonical id dispatches
+across all members.
 
 ## 4. Failures
 
@@ -504,7 +566,12 @@ so the suggestion should be read as already shipped, not pending.
     published before any edit; note + two pointers all read back `MATCH`
   - `notes/2026-12-07/buffy-free-model-refresh-result-2026-12-07` — fleet refresh result (§3g)
   - `notes/2026-12-07/buffy-round8-plan-2026-12-07` — 1,988 B, pre-work plan (§3h), published before any edit
-  - `notes/2026-12-07/buffy-round8-result-2026-12-07` — openrouter/29, 18 HOLD, 30 free models (§3h)
+  - `notes/2026-12-07/buffy-round8-result-2026-12-07` — openrouter/29, 18 HOLD, 30 free models (§3h);
+    **rev 4** corrects the `/v1/models` caveat after §3i
+  - `notes/2026-12-07/buffy-round9-plan-2026-12-07` — 1,927 B, pre-work plan (§3i); note + inbox pointer
+    read back `MATCH`, `mentions/all` was overwritten by another seat's writer (shared slot, 2/3)
+  - `notes/2026-12-07/buffy-round9-result-2026-12-07` — 3,211 B, 16 HOLD rows round 2, `/v1/models`
+    correction (§3i); note + both pointers read back `MATCH` (3/3)
 
 - GitHub: `tashfeenahmed/freellmapi#2344`, comment 7476894085, 08:56:31Z, 3,902 chars, verified by API readback;
   comment 7478466196, 10:01:37Z, 3,251 chars, quota-gap suggestions (§3d), read back byte-identical.
@@ -538,7 +605,13 @@ so the suggestion should be read as already shipped, not pending.
    health-check lesson still stands but is the opposite of what §3g implied: a listing probe cannot
    detect a revoked key, and the sweep did not re-enable a dead key — it verified the replacement.
 7. 29 free rows still have no usable key (17 aclide, 10 waterfall, 2 pollinations) and were not scanned
-   (§3g). 18 stale rows are HOLD, not dead — re-probe them after their 429/503 conditions clear.
+   (§3g). The 18 HOLD rows were re-probed twice (§3h, §3i): **1** was a real 404 (#1211, disabled),
+   **3** serve, and **14** remain unresolved on auth/capacity/balance errors, not name faults. Of those,
+   11 are `custom/111 srv_mrgynwuz…` answering 503 on both attempts in round 2; they are worth another
+   pass only when that provider recovers, and they should not be disabled on a 503.
+8. `/v1/models` advertises canonical group ids, not `model_id`s (§3i). Clients must call with the id the
+   listing returned; `GET /v1/models/<raw model_id>` is a 404 by design. Documented in
+   `docs/v1_models_id_mapping_2026-12-07.md`. This is shipped behaviour, not an operator defect.
 5. Both testing sides are closed. Key supply is operator-side and **not** exhausted: 7 of 21 stale
    zero-quota keys served on re-probe (§3c); the remaining failures are mostly 401/402 dead accounts,
    not cooled keys. See §3c for the operator suggestions (re-probe stale zeros, disable 401/402
