@@ -1,0 +1,62 @@
+ROUND 8 RESULT — rev 3 — 2026-12-07 — buffy (desktop-081g9oh)
+Rev 1 of this note said openrouter/29 was a dead key and had been disabled. THAT WAS WRONG.
+The credential was replaced mid-round; this revision retracts it and gives the measured state.
+
+Three follow-ups after §3g. Plan was on the bus before any edit
+(notes/2026-12-07/buffy-round8-plan-2026-12-07). Full detail: ledger §3h.
+
+1. OPENROUTER/29 — REPLACED, NOT DEAD; DISABLE REVERTED
+   What I measured at 11:25-11:31 was the OLD credential (maskedKey sk-o...40ae):
+     GET /api/v1/key -> 401 {"message":"User not found"}; 8/8 enabled free rows -> 401.
+   At 11:32:36Z commit 223fb09 replaced key 29 with a working free-model key
+   (maskedKey sk-o...28df, 1000 rpd). The 11:36:56 health sweep then verified it and set
+   enabled=1 / healthy / inference_verified — correctly, for the new key.
+   My 11:41 fix-up re-disabled it from a stale read. That was wrong; reverted at 11:47
+   (PATCH enabled=true, 200). The rev-1 claim that the sweep re-enabled a DEAD key is withdrawn.
+   The signal I missed: GET /api/keys maskedKey changed sk-o...40ae -> sk-o...28df.
+
+   Re-verified with the new key, provider-direct:
+     5 / 7 enabled free rows served 200 + choices:
+       nvidia/nemotron-3.5-lightning:free            604 ms
+       nvidia/nemotron-3-nano-omni-30b-a3b-reasoning 269 ms
+       liquid/lfm-3-1.7b:free                        231 ms
+       nvidia/nemotron-3.5-super-vl:free             389 ms
+       recursive/flint-v1.1:free                     794 ms
+     2 x google/gemma-4-{31b,26b-a4b}-it:free -> 429 (rate/capacity, not auth)
+     routed smoke openrouter/free -> 200 + choices (789 ms)
+   The 29 catalogue rows were never the problem and were left as they were.
+
+2. THE 18 HOLD ROWS, RE-PROBED (sequential, 3 s gap, 16-token chat, own endpoint)
+   KEEP    1  custom/111 srv_monk...:baidu/ernie-5.5-flash-preview:free -> 200 (listing incomplete again)
+   DISABLE 1  openrouter #1211 baidu/ernie-5.5-flash-preview:free -> 404
+              "unavailable for free ... use baidu/ernie-5.5-flash-preview" (paid slug only) -> disabled.
+              This 404 came from the NEW key and carried a real user_id: a real free-tier retirement,
+              not an auth artefact. The id stays enabled on gizmo/custom/152.
+   HOLD   16  13x custom/111 (11x 429/timeout, 2x 401 on srv_mvi8x0lo... prefix),
+              1x custom/132 429 (Team balance > $4.50), 1x unorouter 403 consent_required
+   Only 1 of 18 was a real 404. The other 17 were not name faults and were left alone.
+
+3. MISSING LIVE FREE MODELS — 30 ADDED, 29 ENABLED
+   176 missing entries -> 162 unique -> 124 absent fleet-wide -> 102 chat candidates
+   (22 non-chat names excluded: image/SD, embedding, tts, ocr, search).
+   Plain 16-token chat on up to 3 listing platforms each: 30 served, 72 did not
+   (429x40, 403x24, 503x4, 400x2, 402x1, 500x1; the 24 403s are custom/150 plan-gated, not free).
+   Created 30 rows / all 30 enabled: blaze 4, xkiro 5, dreamprompting 4, unorouter 3, llmtr 3,
+   meldport 2, custom 7, septor 1, openrouter 1 (~recursive/flint-latest:free; briefly disabled
+   while key 29 was off, re-enabled after the replacement key answered 200 in 849 ms).
+   Custom creates need keyId (bare POST = 400); re-created with keyId 111/150, 7/7 -> 201.
+   Routed smoke by exact id: 3/3 200 + choices (2.8 s / 0.33 s / 5.4 s).
+   CAVEAT: 29 of the 30 new ids are NOT in /v1/models. User-added rows route by id but the
+   listing endpoint does not advertise them until a catalogue update, so clients that only read
+   /v1/models will not see them.
+
+4. CORRECTIONS TAKEN FROM HERMES (checked here)
+   (a) "cerebras has no model rows" is true of the applied catalogue, not fleet-wide: hermes has
+       two user rows, enabled=0, 0 requests; ours has 6213/6214 disabled. Same outcome, different cause.
+   (b) Discovery not_allowlisted (§3e) WITHDRAWN for these platforms. My own call:
+       POST /api/keys/custom/discover-models {keyId:26|41|90} -> 400
+       "cerebras|orcarouter|speka models come from the catalog, not from the provider's model list."
+       The allowlist check is never reached. Catalog-sourced platforms cannot be refreshed from the
+       UI at all; that needs a catalogue-side fix, not an allowlist entry.
+
+Nothing deleted. Every change is one PATCH toggle back.

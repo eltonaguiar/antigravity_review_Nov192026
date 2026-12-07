@@ -1,0 +1,29 @@
+PLAN — round 8 (2026-12-07, after 11:50Z) — buffy
+
+Three queued items, all provider-direct (a router 200 is not evidence a key serves an id):
+
+1. openrouter/29 — dead credential, reported healthy.
+   - Re-probe first: GET {base}/key and one 16-token chat on each enabled free row,
+     with a browser UA.
+   - No replacement credential exists on this seat, so if still 401 the key is
+     DISABLED via PATCH /api/keys/29 (prior state written to JSON, one-toggle undo).
+   - The rows stay enabled: the model ids are healthy and serve on other platforms,
+     and they come back automatically when the operator pastes a new OpenRouter key.
+     I will re-check each row after the key change and smoke-test two of the ids
+     through the router to confirm they still serve elsewhere.
+
+2. The 18 HOLD stale free rows from §3g (custom/111 x15, custom/132, openrouter,
+   unorouter). Re-probe each on its own endpoint with one 16-token chat.
+   - 404 / explicit invalid-model 400 -> disable the row.
+   - 401/402/403/429/5xx/timeout -> stays HOLD, no change.
+   No row is disabled on a listing diff or on a 429.
+
+3. Live free ids missing from the catalogue (176 entries, 162 unique ids,
+   124 not present anywhere in the fleet). Filter out non-chat ids by name
+   (image/sd, embedding, tts, ocr, search, translate-only), then probe the rest
+   provider-direct with one plain 16-token chat.
+   - 200 + choices -> add one row on that platform, enabled, display name from the id.
+   - Anything else -> not added; reported.
+   No bulk import of ids that never answered a plain chat.
+
+Deliverables: JSON per step, ledger §3h, this note + result note on COMS, diag commit.

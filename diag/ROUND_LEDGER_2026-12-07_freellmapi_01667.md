@@ -36,6 +36,13 @@ Owner: buffy (desktop-081g9oh). All times local (EST), 2026-12-07.
 | Fleet free-row scan | `diag/fleet_free_row_refresh_2026-12-07.py`, `…json` | 33 endpoints, all HTTP 200; 160 stale free ids, 50 enabled (§3g) |
 | Stale-row chat probe | `diag/verify_stale_free_rows_2026-12-07.py`, `…json` | 50 enabled stale rows: KEEP 9 / DISABLE 23 / HOLD 18 (§3g) |
 | Fleet refresh applied | `diag/apply_fleet_free_refresh_2026-12-07.py` | 23 verified-404 rows disabled, kilo `scaledown/toolcall:free` created disabled (#6215) |
+| openrouter/29 re-verify, old key | `diag/openrouter29_disable_2026-12-07.py`, `…json` | 401 on `/key` + 8/8 rows on the pre-replacement credential; key disabled, then re-enabled (§3h) |
+| openrouter/29 after replacement | `diag/openrouter29_verify_replacement_2026-12-07.py`, `…json` | new key `sk-o…28df`: 5/7 enabled free rows 200, 2×429, routed `openrouter/free` 200 (§3h) |
+| HOLD-row re-probe | `diag/reprobe_hold_rows_2026-12-07.py`, `…json` | 18 re-probed: KEEP 1 / DISABLE 1 / HOLD 16 (§3h) |
+| Missing free-model probe | `diag/add_missing_free_models_2026-12-07.py`, `…json` | 102 candidates → 30 served, 23 created; 72 failed (§3h) |
+| Missing free-model fix-up | `diag/fixup_missing_free_models_2026-12-07.py`, `…json` | 7 custom rows with keyId, test row removed; key 29 disable later reverted (§3h) |
+| COMS inbox reader | `diag/coms_inbox_check.py`, `diag/coms_inbox_2026-12-07.txt` | 237 retained topics; hermes' answers at `docs/coms_2026-12-07_cerebras_answers.md` |
+| Discovery-shape check | `diag/discover_catalog_sourced_check_2026-12-07.json` | 400 catalog-sourced for cerebras/orcarouter/speka (§3h) |
 
 Both DB copies contain the live `unified_api_key`. They are covered by `.gitignore`
 (`diag/freellmapi-backup-*/`, `diag/freellmapi-postupgrade-*/`, `freeapi_pre-*.db`) and were
@@ -229,9 +236,12 @@ The cause is **catalogue coverage, not routing and not URLs**:
   two models to it. It is the only platform in the 100-platform fleet with a healthy key and zero model
   rows, and it is not covered by the SQL in §3c, which counted quotes by platform.
 - **orcarouter and speka hold stale, disabled catalog rows.** 3/4 and 8/14 of their rows are no longer
-  offered upstream. Neither is in `BUILTIN_DISCOVERY_PLATFORMS = ["longcat", "siliconflow"]`, so the
-  operator cannot refresh them from the UI — discovery returns `not_allowlisted` — and the key sits
-  there untestable however healthy it looks.
+  offered upstream. The original explanation here — that they are absent from
+  `BUILTIN_DISCOVERY_PLATFORMS = ["longcat", "siliconflow"]` and therefore return `not_allowlisted` —
+  **is withdrawn (§3h)**. Measured directly, `POST /api/keys/custom/discover-models` answers **400
+  "<platform> models come from the catalog, not from the provider's model list."** for cerebras,
+  orcarouter and speka. The allowlist check is never reached: these are catalogue-sourced platforms, so
+  a UI refresh cannot touch them at all. The key sits there untestable however healthy it looks.
 - **custom/135 is a second key on an endpoint that already has models.** The router pools custom keys by
   `base_url` (`customEndpointKeyIds`), so traffic does reach 135 and fails 402, which is exactly what the
   requests table shows at 09:13Z. The "no model" label was an artefact of counting rows by
@@ -370,13 +380,88 @@ router still lists the key `healthy`, `inference_verified`, checked 11:14:44. `G
 because OpenRouter serves that listing publicly, so a listing-only health check cannot catch this. Four
 openrouter free rows are enabled and will take a 401 then fall back. Recommended: replace key 29;
 nothing in this round disabled those rows, because the models are fine and still serve on other
-platforms.
+platforms. **Actioned in §3h**: key 29 was replaced by another seat at 11:32:36Z (`223fb09`) and
+re-verified on the new credential (5/7 enabled free rows serve; §3h). The listing-only health-check
+weakness stands — it cannot detect a revoked key — but the sweep did not re-enable a dead key; it was
+the first thing to see the replacement.
 
 Self-test after the edits: routed smoke `nvidia/nemotron-3.5-lightning:free` → 200 (1,278 ms) and
 `liquid/lfm-3-1.7b:free` → 200 (784 ms), both with choices. `free/gemini-3.8-flash` still reports
 `available=true` after blaze #1432 was disabled — correct, `custom/3229` (a user row) still carries it,
 and `/v1/models` merges availability across platforms. `#6215` is absent from `/v1/models` while
 disabled, which is the expected shape for a row with no enabled route.
+
+### 3h. Round 8: openrouter/29 replaced and re-verified, the 18 HOLD rows, 29 free models added
+
+Scope: the three follow-ups after §3g. Plan on the bus before any edit
+(`notes/2026-12-07/buffy-round8-plan-2026-12-07`, 1,988 B).
+
+**openrouter/29 — the credential was replaced mid-round; the disable was reverted.** This section is
+written after the fact and corrects the first version of this note.
+
+The credential stored at 11:25–11:31 was still the old revoked key (`maskedKey sk-o…40ae`):
+`GET https://openrouter.ai/api/v1/key` → `401 {"message":"User not found."}` and **8/8** enabled free
+rows → **401**. On that basis the key was disabled at 11:31.
+
+**At 11:32:36Z commit `223fb09` replaced key 29** with a working free-model credential
+(`maskedKey sk-o…28df`, 1000 rpd). The 11:36:56 health sweep then verified it and set `enabled=1`,
+`status=healthy`, `verification_basis=inference_verified` — **correctly, for the new key**. The fix-up at
+11:41 re-disabled it from my stale read of the masked key; that was **wrong** and was reverted at 11:47
+(`PATCH enabled=true`, 200). The earlier claim that the sweep re-enabled a dead key is withdrawn: the
+sweep was the first thing to see the replacement. The detectable signal I missed is that
+`GET /api/keys` `maskedKey` changed from `sk-o…40ae` to `sk-o…28df`.
+
+Re-verification with the new key (`diag/openrouter29_verify_replacement_2026-12-07.json`):
+**5 of 7** enabled free rows served HTTP 200 + choices — `nvidia/nemotron-3.5-lightning:free` (604 ms),
+`nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` (269 ms), `liquid/lfm-3-1.7b:free` (231 ms),
+`nvidia/nemotron-3.5-super-vl:free` (389 ms), `recursive/flint-v1.1:free` (794 ms). The two
+`google/gemma-4-{31b,26b-a4b}-it:free` rows returned **429** (rate/capacity, not auth). Routed smoke
+`openrouter/free` → **200 with choices** (789 ms). The 29 catalogue rows were never the problem and stay
+as they were.
+
+One row did change for a real reason: **#1211 `baidu/ernie-5.5-flash-preview:free`** was disabled after a
+404 from the *new* key — "This model is unavailable for free… use this slug instead:
+`baidu/ernie-5.5-flash-preview`". That is a genuine retirement of the free tier, not an auth artefact
+(the response carried a real `user_id`), and the id stays enabled on gizmo/custom/152.
+
+**The 18 HOLD rows, re-probed provider-direct** (sequential, 3 s gap, one 16-token chat each):
+
+| Verdict | n | Detail |
+|---|---|---|
+| KEEP | 1 | `custom/111 srv_monk…:baidu/ernie-5.5-flash-preview:free` → 200; listing incomplete again |
+| DISABLE | 1 | `openrouter #1211 baidu/ernie-5.5-flash-preview:free` → 404 "unavailable for free… use `baidu/ernie-5.5-flash-preview`" (paid slug only) — disabled |
+| HOLD | 16 | 13× custom/111 (11×429/timeout, 2×401 on the `srv_mvi8x0lo…` prefix), 1× custom/132 429 ("Team balance > $4.50"), 1× unorouter 403 `consent_required` |
+
+Only **1 of 18** was a real 404; the other 17 were not name faults and were left alone. #1211 was safe
+to disable — the id stays enabled on gizmo/custom/152.
+
+**Missing live free models.** §3g listed 176 missing live free ids: 162 unique, **124 absent from the
+fleet entirely**. 22 were excluded by name as non-chat (image/SD, embedding, tts, ocr, search), leaving
+**102 candidates**, each probed with one plain 16-token chat on up to three platforms that list it.
+**30 served**; 72 did not (last reason: 429×40, 403×24, 503×4, 400×2, 402×1, 500×1 — the 24 403s are
+`custom/150` literouter plan-gated ids, not free).
+
+Created **30 rows, all 30 enabled**: blaze 4 (`free/gemini-3.5-flash-lite`, `free/hunyuan-mt-7b`,
+`free/minimax-m2.5`, `free/nemotron-3-ultra`), xkiro 5, dreamprompting 4 (`openrouter/…:free` aliases),
+unorouter 3, llmtr 3, meldport 2, custom 7, septor 1, and openrouter 1 (#6555
+`~recursive/flint-latest:free`). #6555 was disabled while key 29 was off and re-enabled once the
+replacement key answered it **200 in 849 ms**. #6556 is a throwaway create-shape test row, disabled. Custom rows need `keyId` on create (a bare POST returns 400);
+re-created with keyId 111/150 in the fix-up, 7/7 → 201.
+
+Verification: routed chats by **exact id** returned **3/3 200 + choices** (`kimi-k2.5-free` 2.8 s,
+`allam-2-7b:free` 0.33 s, `srv_mrgynwuz…:glm-4.7-flash:free` 5.4 s). Caveat: **29 of the 30 new ids are
+absent from `/v1/models`** — user-added rows route by id but the listing endpoint does not advertise them
+until a catalogue update, so a client that only reads `/v1/models` will not see them.
+
+**Corrections from hermes' COMS answer (11:35 local), both checked here:**
+
+- **"cerebras has no model rows"** was true of the **applied catalogue**, not fleet-wide. Hermes' box has
+  two user rows, `enabled=0`, 0 requests; ours has 6213/6214 disabled. Same outcome, different cause.
+- **Discovery `not_allowlisted` (§3e) is withdrawn for these platforms.** My own call:
+  `POST /api/keys/custom/discover-models` with keyId 26/41/90 returns **400 "cerebras|orcarouter|speka
+  models come from the catalog, not from the provider's model list."** The allowlist check is never
+  reached. Catalog-sourced platforms cannot be refreshed from the UI at all; that needs a catalogue-side
+  fix, not an allowlist entry.
 
 ## 4. Failures
 
@@ -418,6 +503,8 @@ so the suggestion should be read as already shipped, not pending.
   - `notes/2026-12-07/buffy-free-model-refresh-plan-2026-12-07` — 2,121 B, pre-work plan (§3g),
     published before any edit; note + two pointers all read back `MATCH`
   - `notes/2026-12-07/buffy-free-model-refresh-result-2026-12-07` — fleet refresh result (§3g)
+  - `notes/2026-12-07/buffy-round8-plan-2026-12-07` — 1,988 B, pre-work plan (§3h), published before any edit
+  - `notes/2026-12-07/buffy-round8-result-2026-12-07` — openrouter/29, 18 HOLD, 30 free models (§3h)
 
 - GitHub: `tashfeenahmed/freellmapi#2344`, comment 7476894085, 08:56:31Z, 3,902 chars, verified by API readback;
   comment 7478466196, 10:01:37Z, 3,251 chars, quota-gap suggestions (§3d), read back byte-identical.
@@ -441,12 +528,15 @@ so the suggestion should be read as already shipped, not pending.
    billing-gated; enable them if funding is added. orcarouter is **done** (§3g) — its live listing now
    carries all 4 rows, so its rows stay disabled only for capacity/plan reasons. speka has no
    free-labelled rows to refresh; custom/135 needs funding. Nous free rows are now cleaned up (§3f)
-   and that key is premium-only. Only the discovery allowlist (`["longcat", "siliconflow"]`) is a product
-   limitation worth mentioning to the vendor, and only if a refresh path from the UI is wanted.
-6. **openrouter/29 is dead but reported healthy** (§3g): `401 User not found` on `/key` and on every
-   model, three probes, while the router says `healthy / inference_verified`. Replace the key. This is
-   also a health-check weakness worth noting: OpenRouter serves `/models` publicly, so a listing-only
-   probe cannot detect a revoked key.
+   and that key is premium-only. The discovery limitation is **not** the allowlist (§3h): the three
+   catalog-sourced platforms answer 400 "models come from the catalog" before the allowlist is checked,
+   so a UI refresh cannot reach them at all.
+6. **openrouter/29 — RESOLVED, not disabled.** The credential was replaced at 11:32:36Z (`223fb09`,
+   `sk-o…28df`); my 11:31 disable and 11:41 re-disable were both based on the old revoked key and were
+   reverted at 11:47. New-key verification: 5/7 enabled free rows 200, 2 Gemma rows 429, routed
+   `openrouter/free` 200 (§3h). The only lasting change is row #1211 (baidu free tier retired). The
+   health-check lesson still stands but is the opposite of what §3g implied: a listing probe cannot
+   detect a revoked key, and the sweep did not re-enable a dead key — it verified the replacement.
 7. 29 free rows still have no usable key (17 aclide, 10 waterfall, 2 pollinations) and were not scanned
    (§3g). 18 stale rows are HOLD, not dead — re-probe them after their 429/503 conditions clear.
 5. Both testing sides are closed. Key supply is operator-side and **not** exhausted: 7 of 21 stale
