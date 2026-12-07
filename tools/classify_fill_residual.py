@@ -509,7 +509,10 @@ def main(argv=None):
                    "(per-cell basis medians, 2% fit); outside means the stamped fill price "
                    "is outside that day's low..high by more than 0.5%. Each outside fill is "
                    "then tested in order: cache bar self-consistency, the other panel on the "
-                   "same day (only where the panels differ >=2% that date), bars within "
+                   "same day (only where the panels differ >=2% that date), the stop-fill "
+                   "convention (a STOP exit stamped at the stop level on a bar that opened "
+                   "through it = gap_through_stop; a stop exit on a high==low print = "
+                   "vendor_flat_bar), bars within "
                    "+/-2 and +/-20 sessions, exact adjacent prints, then the near-miss bands. "
                    "The controls section publishes the discrimination rate of each test."),
     }
