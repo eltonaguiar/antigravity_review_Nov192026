@@ -102,11 +102,24 @@ def case_range_wording_preserved():
     assert "101\u2013295" in txt or "101-295" in txt, "the unspecified 101..295 gap is not stated"
 
 
-def case_banner_still_present():
-    """The banner is removed only by the final verification task, not by this one."""
+def case_banner_removed_only_with_record():
+    """The final gate removed the banner; the record must say so and name its gates.
+
+    This flips the earlier assertion: while the fixes were landing the banner had
+    to stay. Now that tools/verify_audit_hardening.py --final-gate has run green,
+    the banner must be gone and the removal must be recorded with the checks that
+    gated it.
+    """
     txt = page()
-    assert 'id="audit_hardening-verification"' in txt, "AH banner was removed prematurely"
-    assert "AH-1 remediated 2026-12-07" in txt, "banner lacks the AH-1 remediation note"
+    assert 'id="audit_hardening-verification"' not in txt, "AH banner is still on the page"
+    ver = load(os.path.join(ROOT, "docs", "audit_hardening_verification.json"))
+    run = (ver.get("verification_runs") or [{}])[-1]
+    assert run.get("verdict") == "PASS", "verification record is not a green run"
+    banner = run.get("banner") or {}
+    assert banner.get("state") == "REMOVED", "record does not record the removal"
+    assert banner.get("removed_on"), "record has no removal date"
+    assert len(banner.get("gated_by") or []) >= 10, "removal lists too few gating checks"
+    assert not [c for c in run["checks"] if c["status"] != "PASS"], "record carries failing checks"
 
 
 def case_frozen_citation_present():

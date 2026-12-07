@@ -47,27 +47,6 @@
 </style>
 </head>
 <body>
-<div id="audit_hardening-verification" style="max-width:1000px;margin:16px auto 0;padding:16px 18px;border-left:4px solid #f85149;background:#161b22;color:#e6edf3;border-radius:0 8px 8px 0;font:14px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif">
-<b style="color:#f85149">⚠ Every survivor count on this page now reads from the frozen threshold record (AH-1 remediated 2026-12-07).</b><br><br>
-<b>1. Survivor counts.</b> The frozen threshold file
-(<span style="font-family:ui-monospace,monospace">gate_thresholds.json</span>, <span style="font-family:ui-monospace,monospace">frozen_at 2026-12-07T04:58:48+00:00</span>, <span style="font-family:ui-monospace,monospace">dsr.threshold 0.95</span>)
-states verbatim: <i>"Survivor count is a RANGE test: 1 at N≤100, <b>0 from N=296 through 48,577</b>"</i>
-(<span style="font-family:ui-monospace,monospace">dsr.note</span>). Its <span style="font-family:ui-monospace,monospace">dsr.trial_count_sensitivity</span> table gives <b>0 at N=296, 522, 702, 1009 and 48,577</b> and 1 at N=46 and N=100. The locally recomputed counts this page used to carry at N=296, N=522 and N=48,577 are withdrawn: at N=296 the frozen count is <b>ZERO</b>.
-<b style="color:#d29922">[AH-1 remediated 2026-12-07: every survivor count below was replaced with the value copied verbatim from <span style="font-family:ui-monospace,monospace">docs/audit_hardening_survivor_counts.json</span>, whose numbers trace to the frozen keys above, and the range-test wording is reproduced verbatim in T1. This banner stays until the final verification pass removes it.]</b><br>
-<b>2. The "zero-cost survivors" claim is false.</b> The page says KYT-01..04 have
-<span style="font-family:ui-monospace,monospace">cost_bps_rt=0</span> so "the cost gate is a no-op for them".
-<span style="font-family:ui-monospace,monospace">strategies_hub.json</span> gives all four
-<b>cost_bps_rt = 20</b>. The gate is live. FU_MULTI_TREND carried <b>null</b> before remediation, which is a different and worse problem
-than zero. <b style="color:#d29922">[AH-2 remediated 2026-12-07: the T3 paragraph now states <span style="font-family:ui-monospace,monospace">cost_bps_rt=20</span> for KYT-01..04, and FU_MULTI_TREND now carries an explicit <span style="font-family:ui-monospace,monospace">cost_bps_rt=8</span>, so null can no longer read as zero. Re-verified end to end on 2026-12-07: the gate that reads this row prices it at <span style="font-family:ui-monospace,monospace">8.00 bps</span> (it read 6.00 bps until the gate's own hub copy was corrected), and a fixture row with a null cost is rejected at gate entry with <span style="font-family:ui-monospace,monospace">MissingCostError</span> instead of being repriced at zero &mdash; evidence in <span style="font-family:ui-monospace,monospace">docs/audit_hardening_fu_cost_verification.json</span>. AH-1 is covered by item 1.]</b><br><br>
-<b>Cite the frozen record, not this page.</b> Every survivor number below is copied from
-<span style="font-family:ui-monospace,monospace">docs/audit_hardening_survivor_counts.json</span>, which traces to
-<span style="font-family:ui-monospace,monospace">gate_thresholds.json</span> keys <span style="font-family:ui-monospace,monospace">dsr.threshold</span> (0.95),
-<span style="font-family:ui-monospace,monospace">dsr.trial_count_sensitivity</span> (46→1, 100→1, 296→0, 522→0, 702→0, 1009→0, 48577→0) and
-<span style="font-family:ui-monospace,monospace">dsr.note</span> (the range test), frozen <span style="font-family:ui-monospace,monospace">2026-12-07T04:58:48+00:00</span>.
-Where <span style="font-family:ui-monospace,monospace">dsr_sensitivity.json → survivors</span> disagrees (N=296: 1 vs frozen 0; N=46: 2 vs frozen 1), the frozen record governs.
-<span style="display:block;margin-top:8px;color:#8b949e">Evidence:
-<span style="font-family:ui-monospace,monospace">audit_hardening_verification.json</span>. The other 4 findings on this page were not re-checked.</span>
-</div>
 <div id="snapshot-banner" style="margin:0 0 14px;padding:10px 14px;border:1px solid #d29922;border-radius:8px;background:#2d2410;color:#e6edf3;font:13px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif"><b style="color:#d29922">Snapshot page.</b> The figures below were computed on the <b>79,440-trade / 296-row</b> hub snapshot of 2026-12-06 and are kept as a record. Current published hub: <b>296 rows, 106,779 closed trades</b>; status 27 CANDIDATE / 57 ACCUMULATING / 65 OBSERVE / 100 ELIMINATED / 35 BLOCKED_ON_DATA / 8 RETIRED / 4 GATE; <b>9 forward tests registered, 0 closed trades</b>. Only 12 of the 69,629 ledger rows are live/paper. Do not quote the older trade count as current.</div>
 
 <div class="wrap">
@@ -95,7 +74,7 @@ Where <span style="font-family:ui-monospace,monospace">dsr_sensitivity.json → 
   <!-- T1: DSR Trial Count -->
   <section>
     <h2>T1 — DSR Survivors by Trial Count N (frozen record)</h2>
-    <p>Deflated Sharpe Ratio per Bailey &amp; Lopez de Prado (2014), SSRN 2460551. Every surviving count below is copied verbatim from <code>gate_thresholds.json → dsr.trial_count_sensitivity</code> (frozen <code>2026-12-07T04:58:48+00:00</code>, <code>dsr.threshold</code> = 0.95). None is recomputed on this page.</p>
+    <p>Deflated Sharpe Ratio per Bailey &amp; Lopez de Prado (2014), SSRN 2460551. Every surviving count below is copied verbatim from <code>gate_thresholds.json → dsr.trial_count_sensitivity</code> (frozen <code>2026-12-07T04:58:48+00:00</code>, <code>dsr.threshold</code> = 0.95). None is recomputed on this page. The same table is mirrored in <code>docs/audit_hardening_survivor_counts.json</code>, which <code>tools/derive_survivor_counts.py</code> regenerates from these frozen keys.</p>
     <div class="banner" style="background:#2d2410; border-color:#d29922; color:#e6edf3;">
       <b>The frozen record states a RANGE test, not a point series.</b> <code>dsr.note</code> says verbatim: <i>"Survivor count is a RANGE test: 1 at N≤100, 0 from N=296 through 48,577 (docs/dsr_sensitivity.json)."</i> The same note says to quote both trial counts: 522 distinct (round, family, variant) hypotheses and 48,577 evaluations reported by <code>results.jsonl</code>. The record samples N=100 and then N=296 and states no count for the gap 101–295.
     </div>
