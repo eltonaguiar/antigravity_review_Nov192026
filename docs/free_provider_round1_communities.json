@@ -1,0 +1,65 @@
+{
+ "schema": "free-provider-round1-communities/v1",
+ "at": "2026-12-07T15:39:47Z",
+ "executed_in_parent": true,
+ "why": "the dispatched child died at 93 s with '17 keys are paused by provider free limits' after the pool-apertis route throttled; this angle is cheap enough to run deterministically, so it was done here instead of re-dispatching a third time",
+ "method": "5 web searches -> 30 result hosts -> the one real repo (github.com/mnfst/awesome-free-llm-apis, 30,016 chars README) parsed for provider hosts -> deduped against the 52 endpoints we hold -> /v1/models + keyless chat on what survived",
+ "headline": "the public lists are saturated: 39 hosts in the README, 31 not in our held set, and almost all of those 31 are aliases of providers we already run",
+ "already_held_among_results": [
+  "google (ai.google.dev, aistudio, generativelanguage)",
+  "siliconflow (api/siliconflow.cn)",
+  "modelscope",
+  "cloudflare",
+  "cohere",
+  "groq",
+  "kilo",
+  "llm7",
+  "z.ai (bigmodel)",
+  "nvidia (integrate.api.nvidia.com)",
+  "openrouter",
+  "ovh (oai.endpoints.kepler.ai.cloud.ovh.net)"
+ ],
+ "genuinely_new": [
+  {
+   "name": "Aion Labs",
+   "host": "api.aionlabs.ai",
+   "http_models": 200,
+   "models_count": 6,
+   "models_sample": [
+    "aion-labs/aion-2.0",
+    "aion-labs/aion-3.0",
+    "aion-labs/aion-3.0-mini",
+    "aion-labs/aion-3.5",
+    "aion-labs/aion-3.5-mini"
+   ],
+   "keyless_chat": {
+    "http": 401,
+    "error": "Authentication credentials were not provided."
+   },
+   "verdict": "real auth-gated chat provider, 6 first-party models, worth a signup page read"
+  },
+  {
+   "name": "Inpherio",
+   "host": "inpherio.co.uk",
+   "http_models": 200,
+   "models_count": 175,
+   "models_sample": [
+    "whisper-tiny",
+    "whisper-base",
+    "whisper-small",
+    "whisper-large-v3-turbo"
+   ],
+   "keyless_chat": {
+    "http": 401,
+    "error": "Missing authorization"
+   },
+   "verdict": "real but AUDIO - 175 models are Whisper variants (STT), no chat tier seen; skip for LLM dispatch"
+  }
+ ],
+ "rejected_on_sight": [
+  "blog/listicle hosts (freellmapi.co, flatkey.ai, promptt.dev, benchlm.ai, etc.) - content sites, not providers",
+  "reddit/youtube/substack - discussion, not endpoints"
+ ],
+ "lesson": "a search-driven sweep mostly re-finds what we already hold; the marginal value now is in first-party providers that no list carries, not in more lists",
+ "next": "read aionlabs' own signup/pricing page in the browser to establish free-key terms before anything is wired"
+}
