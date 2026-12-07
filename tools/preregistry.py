@@ -63,10 +63,19 @@ def forward_entries(fwd):
     return out
 
 
-def hub_entries(hub):
+def hub_entries(hub, keep_ids=()):
+    """Active hub rows, plus any id that was registered by an earlier filing.
+
+    Registration is append-only. A row that is demoted, quarantined or retired must keep
+    its entry: dropping it would delete the record of a trial that has already been counted
+    in the multiplicity denominator, and `tools/publish_gate.py` fails a rebuild whose
+    registry shrinks (metric ``registry_entries`` is a ratchet). Status is part of the
+    spec, so a demotion shows up as MUTATED, which is the audit trail we want.
+    """
     out = []
     for r in hub.get("strategies") or []:
-        if r.get("status") not in ("CANDIDATE", "ACCUMULATING", "GATE", "OBSERVE"):
+        if (r.get("status") not in ("CANDIDATE", "ACCUMULATING", "GATE", "OBSERVE")
+                and r.get("id") not in keep_ids):
             continue
         spec = {
             "kind": "hub_row",
@@ -86,10 +95,10 @@ def hub_entries(hub):
     return out
 
 
-def build():
+def build(keep_ids=()):
     fwd = load("forward_progress.json")
     hub = load("strategies_hub.json")
-    entries = forward_entries(fwd) + hub_entries(hub)
+    entries = forward_entries(fwd) + hub_entries(hub, keep_ids)
     entries.sort(key=lambda e: (e[0] or ""))
 
     chain_prev = "0" * 64
@@ -123,7 +132,16 @@ if os.path.isfile(OUT_JSON):
 
 prev_by_id = {e["id"]: e for e in (prev.get("entries") or []) if e.get("id")}
 
-rows, head = build()
+PINS = os.path.join(DOCS, "preregistry_pins.json")
+prev_pins = {}
+if os.path.isfile(PINS):
+    try:
+        with open(PINS, "r", encoding="utf-8") as fh:
+            prev_pins = (json.load(fh) or {}).get("pins") or {}
+    except ValueError:
+        prev_pins = {}
+
+rows, head = build(keep_ids=set(prev_pins))
 status_counts = {"UNCHANGED": 0, "NEW": 0, "MUTATED": 0}
 for e in rows:
     p = prev_by_id.get(e["id"])
@@ -134,15 +152,6 @@ for e in rows:
     else:
         e["verify"] = "MUTATED"
     status_counts[e["verify"]] += 1
-
-PINS = os.path.join(DOCS, "preregistry_pins.json")
-prev_pins = {}
-if os.path.isfile(PINS):
-    try:
-        with open(PINS, "r", encoding="utf-8") as fh:
-            prev_pins = (json.load(fh) or {}).get("pins") or {}
-    except ValueError:
-        prev_pins = {}
 
 cur_pins = {e["id"]: e["spec_sha256"] for e in rows}
 pin_changes = [i for i, h in cur_pins.items() if i in prev_pins and prev_pins[i] != h]
@@ -270,7 +279,7 @@ page = """<!DOCTYPE html>
   <section>
     <h2>What is still missing</h2>
     <ul>
-      <li><b>Only forward tests and active hub rows are registered.</b> Eliminated rows are not, so the registry does not yet cover the full trial space — which is required before a deflated Sharpe means anything.</li>
+      <li><b>Only forward tests, active hub rows, and rows registered by an earlier filing are registered.</b> Registration is append-only, so a demoted or quarantined row keeps its entry, but a row eliminated before its first filing was never registered: the registry does not yet cover the full trial space, which is required before a deflated Sharpe means anything.</li>
       <li><b>No external timestamp.</b> The chain proves consistency across publishes, not priority in time.</li>
       <li><b>Enforced, with a caveat.</b> <code>tools/publish_gate.py</code> now runs in the Pages build and compares every registered spec hash against
       <code>preregistry_pins.json</code>, a separate pinned map. A registry rewritten end to end is internally consistent — the chain alone cannot catch it — but it cannot match the pins,
