@@ -17,10 +17,12 @@ Two kinds of check:
 from __future__ import annotations
 
 import csv
+import datetime as _dt
 import hashlib
 import json
 import math
 import os
+import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -247,6 +249,79 @@ if _elim_bad:
 else:
     print("elimination provenance: %d ELIMINATED row(s), all name a cause"
           % sum(1 for _r in rows if str(_r.get("status")) == "ELIMINATED"))
+
+# ---------- 5. declared window vs ledger span (hard) ----------
+# evidence.window is a submission CLAIM ("2017-11 to 2026-12"); the ledger's first
+# entry and last exit are the span the evidence actually covers. The generator now
+# publishes the ledger span and moves a contradicting claim to declared_window.
+# A shipped row that still repeats a contradicting claim has no declared_window
+# marker - it was built by a pre-reconcile generator, so fail here rather than let
+# a stale regen re-publish the mismatch (observed 2026-12-06: 15 rows claimed a
+# window up to 1,400 days away from their own ledger).
+_WIN_RE = re.compile(r"(\d{4})-(\d{2})(?:-(\d{2}))?")
+
+
+def _window_span(w):
+    ds = _WIN_RE.findall(str(w or ""))
+    if len(ds) < 2:
+        return None
+
+    def _mk(x):
+        try:
+            return _dt.date(int(x[0]), int(x[1]), int(x[2] or 1))
+        except ValueError:
+            return None
+
+    a, b = _mk(ds[0]), _mk(ds[-1])
+    return (a, b) if a and b else None
+
+
+def _entry_key(t):
+    for k in ("entry_ts", "entry_date", "entry_utc"):
+        if t.get(k):
+            return str(t[k])[:10]
+    return None
+
+
+def _exit_key(t):
+    for k in ("exit_ts", "exit_date", "exit_utc"):
+        if t.get(k):
+            return str(t[k])[:10]
+    return None
+
+
+_win_bad = {}
+_win_checked = 0
+for _r in rows:
+    _ev = _r.get("evidence") or {}
+    if _ev.get("declared_window"):
+        continue
+    _sp = _window_span(_ev.get("window"))
+    if _sp is None:
+        continue
+    _tr = [t for t in (_ev.get("trades") or []) if isinstance(t.get("net_pct"), (int, float))]
+    _ent = [_entry_key(t) for t in _tr if _entry_key(t)]
+    _ext = [_exit_key(t) for t in _tr if _exit_key(t)]
+    if not _ent:
+        continue
+    try:
+        _a = _dt.date.fromisoformat(min(_ent))
+        _b = _dt.date.fromisoformat(max(_ext) if _ext else max(_ent))
+    except ValueError:
+        continue
+    _win_checked += 1
+    _gap = max(abs((_sp[0] - _a).days), abs((_sp[1] - _b).days))
+    if _gap > 31:
+        _win_bad[_r.get("id")] = _gap
+metrics["window_claim_mismatch"] = len(_win_bad)
+if _win_bad:
+    _shown = sorted(_win_bad.items(), key=lambda x: -x[1])[:8]
+    failures.append("window claim: row(s) whose dated evidence.window contradicts the ledger span "
+                    "by more than 31 days and was not reconciled: "
+                    + ", ".join("%s (%dd)" % (i, g) for i, g in _shown)
+                    + (" ..." if len(_win_bad) > len(_shown) else ""))
+else:
+    print("window claim vs ledger span: %d dated window(s) checked, all consistent" % _win_checked)
 
 if failures:
     print("\nPUBLICATION GATE FAILED", file=sys.stderr)
