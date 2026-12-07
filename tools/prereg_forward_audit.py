@@ -24,13 +24,15 @@ DOCS = os.path.join(ROOT, "docs")
 #: does not depend on another clone's working tree (that checkout can sit on a branch that
 #: predates the file); --registry still points at the fte source when you want to diff them.
 REG = os.path.join(DOCS, "kyt_preregistrations.json")
-REG_FTE = r"C:/Users/zerou/fte_repo/docs/strategy_hub/kyt_preregistrations.json"
+REG_FTE = r"C:/Users/zerou/findtorontoevents_repo/docs/strategy_hub/kyt_preregistrations.json"
 HUB = os.path.join(DOCS, "strategies_hub.json")
 OUT = os.path.join(DOCS, "prereg_forward_audit.json")
 
 #: Must match tools/hub_prereg_forward.py in the fte repo. An unknown family is refused
 #: by the runner, so it cannot be counted runnable here.
 IMPLEMENTED = {"z_fade", "kyt_breakout"}
+#: Must match tools/hub_prereg_forward.py IMPLEMENTED_FILTERS.
+IMPLEMENTED_FILTERS = {"vix_below"}
 REQUIRED = ("id", "family", "params", "universe", "forward_start", "registered_at")
 GATE_KEYS = ("min_n", "t_min", "pf_min")  # canonical; legacy min_closed_trades/min_t/min_pf accepted and mapped
 
@@ -78,6 +80,19 @@ def audit_row(t, hub_ids):
         reasons.append("strategy_id %s absent from hub" % sid)
     if t.get("measurement_void_reason"):
         reasons.append("measurement void: " + t["measurement_void_reason"])
+    # Entry filters: the runner refuses an unknown key or a filter on a family with no
+    # filter path, so the audit must refuse the same two cases or the two disagree.
+    ef = (t.get("params") or {}).get("entry_filter")
+    if ef is not None:
+        if not isinstance(ef, dict) or not ef:
+            reasons.append("entry_filter is not a non-empty object")
+        else:
+            unknown = [k for k in ef if k not in IMPLEMENTED_FILTERS]
+            if unknown:
+                reasons.append("entry_filter keys %s are not implemented"
+                               % ", ".join(sorted(map(str, unknown))))
+            if fam and fam != "z_fade":
+                reasons.append("entry_filter implemented for z_fade only (family %s)" % fam)
     return (not reasons), reasons, {"missing_required": missing,
                                     "missing_gate": missing_gate,
                                     "family_implemented": (fam in IMPLEMENTED) if fam else False,
