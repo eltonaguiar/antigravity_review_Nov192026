@@ -6,7 +6,10 @@ built. Exit codes: 0 = clean, 1 = blocked, 2 = cannot evaluate (missing/unreadab
 
 Rules:
   1. any P0 check in docs/action_status.json that is FAIL blocks the build
-  2. thresholds must exist and not be older than the status they judge
+  2. thresholds must exist and carry a DECLARED revision at least as new as the status they
+     judge. The comparison uses the artifacts' own timestamp fields on the COMMITTED files,
+     never mtimes: verify_action_plan.py rewrites docs/action_status.json on every CI run, so
+     its mtime is build time and an mtime rule can never hold in CI (it fired on every run).
   3. a strategy row advertised as CANDIDATE/FORWARD/PROVEN must pass BOTH promotion gates --
      DSR >= 0.95 at the published trial counts AND PBO <= 0.05 from a validated CSCV artifact
      (tools/pbo_dsr_policy.py); otherwise the page is advertising something the audit rejects
@@ -16,6 +19,9 @@ Rules:
      UNEVALUABLE blocks too -- no panel is not a pass, and neither is an advertised row the artifact
      does not rate. The rows judged are the ones THIS run advertises; a run pointed at fixtures must
      never be judged against the repo's hub or the repo's artifact.
+     NOT_APPLICABLE is accepted only for a row that DECLARES it makes no return claim (a GATE row
+     with no closed trades whose artifact records the design-gate basis it read). Any row that
+     claims trades must still be rated PASS; there is no other way through rule 4.
 """
 from __future__ import annotations
 import argparse, datetime, hashlib, json, os, sys
@@ -33,6 +39,62 @@ def load(path):
 
 def sha256(path):
     return hashlib.sha256(open(path, "rb").read()).hexdigest()
+
+def _ts(value):
+    """Parse a declared ISO timestamp; None when absent or unparsable."""
+    try:
+        return datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except Exception:
+        return None
+
+def thresholds_revision(thr):
+    """Latest declared revision of the threshold file.
+
+    gate_thresholds.json carries a prospective freeze (frozen_at) plus later policy blocks
+    (thresholds_updated_at). The file's revision is the newer of the two.
+    """
+    vals = [t for t in (_ts(thr.get("thresholds_updated_at")), _ts(thr.get("frozen_at"))) if t]
+    return max(vals) if vals else None
+
+def status_as_published(path, status):
+    """Declared timestamp of the status as COMMITTED, and where it came from.
+
+    verify_action_plan.py rewrites the working copy of docs/action_status.json at the start of
+    the CI job, so its mtime and its generated_at are build time. Comparing those against the
+    committed thresholds fails on every run for a reason that says nothing about the board
+    (t_dee8e919). Read the committed blob instead; fall back to the working copy only when the
+    file is outside the repo (a fixture) or git is unavailable, and say which was used.
+    """
+    try:
+        rel = os.path.relpath(os.path.abspath(path), ROOT).replace(os.sep, "/")
+    except ValueError:
+        rel = None
+    if rel and not rel.startswith("../") and rel != "..":
+        try:
+            import subprocess
+            r = subprocess.run(["git", "-C", ROOT, "show", "HEAD:" + rel],
+                               capture_output=True, text=True, timeout=60)
+            if r.returncode == 0 and r.stdout.strip():
+                ts = _ts((json.loads(r.stdout) or {}).get("generated_at"))
+                if ts is not None:
+                    return ts, "HEAD:" + rel
+        except Exception:
+            pass
+    return _ts(status.get("generated_at")), "working copy"
+
+def design_gate_exempt(row, rating):
+    """True only when a GATE row declares, on both sides, that it makes no return claim.
+
+    The artifact must have recorded the design-gate basis it read from the hub (data_kind
+    CONTROL, required_n 0, "gate, not a signal"), AND this run's strategy row must claim no
+    closed trades. A row that claims trades can never use this path.
+    """
+    if str(row.get("status", "")).upper() != "GATE":
+        return False
+    if "design gate" not in str(rating.get("basis") or "").lower():
+        return False
+    claimed = [row.get(k) for k in ("n_closed_trades", "is_n", "oos_n", "holdout_n_trades")]
+    return all(v in (None, 0) for v in claimed) and not row.get("last_closed_trade")
 
 def blocking_tasks(status):
     return [c for c in status.get("checks", [])
@@ -108,10 +170,18 @@ def main():
     for c in blocked:
         reasons.append("P0 %s is FAIL: %s" % (c.get("id"), str(c.get("evidence"))[:120]))
 
-    st_mtime = os.path.getmtime(a.status)
-    th_mtime = os.path.getmtime(a.thresholds)
-    if th_mtime < st_mtime - 1:
-        reasons.append("thresholds are older than the status they judge")
+    # Rule 2: declared revisions, not mtimes. A checkout rewrites mtimes; CI rewrites the
+    # status itself, so mtimes cannot express "the thresholds are current for this board".
+    th_rev = thresholds_revision(thr)
+    st_asof, st_src = status_as_published(a.status, status)
+    if th_rev is None or st_asof is None:
+        reasons.append("thresholds or status carry no declared timestamp: their ages cannot be compared")
+    else:
+        print("thresholds: revised %s; status as published %s (%s)"
+              % (th_rev.isoformat(), st_asof.isoformat(), st_src))
+        if th_rev < st_asof:
+            reasons.append("thresholds are older than the status they judge (thresholds %s, status %s)"
+                           % (th_rev.isoformat(), st_asof.isoformat()))
 
     breakdown = []
     if os.path.exists(a.strategies) and os.path.exists(a.dsr):
@@ -139,6 +209,7 @@ def main():
     # by its own fixtures. Reading the repo hub here is what made a clean fixture report four repo
     # GATE rows as BLOCKED (tests/test_gate_render.py).
     ADVERTISED = ("CANDIDATE", "FORWARD", "PROVEN", "GATE")
+    price_identity = []
     if not os.path.exists(a.strategies):
         reasons.append("strategies input missing: %s (no advertised row set to price-check)" % a.strategies)
     else:
@@ -146,7 +217,7 @@ def main():
         for r in (load(a.strategies) or {}).get("rows") or []:
             st = str(r.get("status", "")).upper()
             if st in ADVERTISED:
-                adv.append((r.get("id"), st))
+                adv.append((r.get("id"), st, r))
         if not adv:
             print("price identity: no advertised row in %s -- rule 4 not applicable"
                   % os.path.basename(a.strategies))
@@ -160,10 +231,26 @@ def main():
                 pid_rows = pid.get("rows") or {}
                 print("price identity: judged %d advertised row(s) against %s"
                       % (len(adv), os.path.basename(pid_path)))
-                for rid, adv_status in adv:
+                for rid, adv_status, row in adv:
                     st_map = pid_rows.get(rid) or {}
                     st = st_map.get("status")
                     if st == "PASS":
+                        price_identity.append({"id": rid, "status": adv_status, "rating": st,
+                                               "verdict": "pass"})
+                        continue
+                    if st == "NOT_APPLICABLE":
+                        if design_gate_exempt(row, st_map):
+                            print("price identity: %s (%s) is a declared design gate with no trades -- "
+                                  "not applicable, and not counted as a pass" % (rid, adv_status))
+                            price_identity.append({"id": rid, "status": adv_status, "rating": st,
+                                                   "verdict": "not_applicable_design_gate",
+                                                   "basis": st_map.get("basis")})
+                            continue
+                        reasons.append("%s (%s): advertised but price identity is NOT_APPLICABLE and it "
+                                       "is not a declared design gate -- excluded, not passed"
+                                       % (rid, adv_status))
+                        price_identity.append({"id": rid, "status": adv_status, "rating": st,
+                                               "verdict": "blocked_not_declared_design_gate"})
                         continue
                     if st == "PRICE_INCONSISTENT":
                         reasons.append("%s (%s): advertised but PRICE_INCONSISTENT -- only %s%% of its "
@@ -173,9 +260,13 @@ def main():
                         reasons.append("%s (%s): advertised but %s carries no rating for it -- "
                                        "UNEVALUABLE, excluded, not passed"
                                        % (rid, adv_status, os.path.basename(pid_path)))
+                        price_identity.append({"id": rid, "status": adv_status, "rating": None,
+                                               "verdict": "blocked_unrated"})
                     else:
                         reasons.append("%s (%s): advertised but price identity is %s -- excluded, not passed"
                                        % (rid, adv_status, st))
+                        price_identity.append({"id": rid, "status": adv_status, "rating": st,
+                                               "verdict": "blocked"})
 
     if "pbo_art" not in dir():
         pbo_art = None
@@ -193,7 +284,12 @@ def main():
         "reasons": reasons,
         "thresholds_sha256": sha256(a.thresholds),
         "status_sha256": sha256(a.status),
+        "price_identity": price_identity,
         "thresholds_frozen_at": thr.get("frozen_at"),
+        "thresholds_updated_at": thr.get("thresholds_updated_at"),
+        "thresholds_revision": th_rev.isoformat() if th_rev else None,
+        "status_as_published_at": st_asof.isoformat() if st_asof else None,
+        "status_timestamp_source": st_src,
     }
     if a.stamp:
         out = os.path.join(DOCS, "gate_stamp.json")

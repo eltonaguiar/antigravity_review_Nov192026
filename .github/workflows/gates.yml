@@ -82,7 +82,14 @@ jobs:
       # Pick-list hygiene: a violation is reported, not build-breaking, because one
       # malformed pick must not stop every seat's CI. The tool still exits 1 so the
       # violation is visible in the run summary instead of buried in a JSON file.
+      #
+      # if: always() -- this step reports; it must not be starved by the fail-closed gate
+      # above it. While the render gate is red on a real P0 (it is: T1 has no closed forward
+      # trade and T4's fills do not reproduce), a plain step after it is skipped and the
+      # hygiene report never runs at all, so the violation is invisible instead of reported.
+      # The gate still decides the job's status; this step only stops hiding its own output.
       - name: Pick-list hygiene (reports, does not block)
+        if: always()
         run: |
           set +e
           python tools/check_picks.py

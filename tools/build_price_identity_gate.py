@@ -8,6 +8,13 @@ and a pct return. UNEVALUABLE is not a pass: fail-closed, those rows are exclude
 DSR, PBO and survivor counts (enforced downstream by tools/gate_render.py rule 4).
 
 A t-stat or DSR computed on a series that fails this gate measures the bug, not the market.
+
+A row that declares it makes NO return claim -- a design/cost/safety GATE (data_kind CONTROL,
+required_n 0, n 0, "gate, not a signal") -- is recorded NOT_APPLICABLE with the declaration it
+read, not UNEVALUABLE. There is no price identity to fail: it has no trades by design, so calling
+it unevaluable says a gate is a broken measurement. The exemption is narrow and it is recorded on
+both sides: the artifact stamps the basis, and tools/gate_render.py rule 4 accepts
+NOT_APPLICABLE only while the strategy row it is judging still claims no closed trades.
 """
 from __future__ import annotations
 import argparse, datetime, json, os, statistics as st
@@ -40,6 +47,28 @@ def _dir(t):
     return -1.0 if s.startswith(("SHORT", "SELL")) else 1.0
 
 
+def _design_gate(r):
+    """The row's own declaration that it is a design gate with no trades, or None.
+
+    Every clause must hold, so a row that merely looks empty is still UNEVALUABLE.
+    """
+    ev = r.get("evidence") or {}
+    if str(r.get("status") or "").upper() != "GATE":
+        return None
+    if str(r.get("data_kind") or "").upper() != "CONTROL":
+        return None
+    if r.get("required_n") not in (0, "0"):
+        return None
+    if (ev.get("n") or 0) != 0 or (ev.get("trades") or []):
+        return None
+    text = " ".join(str(r.get(k) or "") for k in ("status_note", "blocked_reason", "falsifier_state")).lower()
+    if "not a signal" not in text and "no trades by design" not in text:
+        return None
+    return {"status": r.get("status"), "data_kind": r.get("data_kind"),
+            "required_n": r.get("required_n"), "n": ev.get("n"),
+            "status_note": r.get("status_note"), "blocked_reason": r.get("blocked_reason")}
+
+
 def audit(hub):
     rows_out = {}
     for r in hub.get("strategies") or []:
@@ -62,8 +91,18 @@ def audit(hub):
             else:
                 gaps.append(abs(implied - g))
         if tot == 0:
-            rows_out[r["id"]] = {"status": "UNEVALUABLE", "n_trades": len(trades),
-                                 "reason": "no trade carries a usable entry/exit price pair and a pct return"}
+            gate = _design_gate(r)
+            if gate:
+                rows_out[r["id"]] = {
+                    "status": "NOT_APPLICABLE", "n_trades": len(trades),
+                    "basis": ("design gate: data_kind=%s, required_n=%s, n=%s; the row declares %r "
+                              "-- it makes no return claim, so there is no price identity to test"
+                              % (gate["data_kind"], gate["required_n"], gate["n"],
+                                 (gate.get("status_note") or gate.get("blocked_reason") or "").strip())),
+                    "declaration": gate}
+            else:
+                rows_out[r["id"]] = {"status": "UNEVALUABLE", "n_trades": len(trades),
+                                     "reason": "no trade carries a usable entry/exit price pair and a pct return"}
         else:
             share = 100.0 * ok / tot
             rows_out[r["id"]] = {
@@ -80,7 +119,9 @@ def audit(hub):
         "generator": "tools/build_price_identity_gate.py",
         "rule": ("implied = (exit_px/entry_px - 1)*100*direction; match when |implied - recorded_pct| <= "
                  "max(0.10 pp, 10% of |recorded_pct|). PASS at >=95% match; PRICE_INCONSISTENT below; "
-                 "UNEVALUABLE when untestable -- and UNEVALUABLE is not a pass."),
+                 "UNEVALUABLE when untestable -- and UNEVALUABLE is not a pass. "
+                 "NOT_APPLICABLE only for a declared design gate (data_kind CONTROL, required_n 0, "
+                 "n 0, 'gate, not a signal'): no return claim, so no price identity to test."),
         "inputs": {"hub": "docs/strategies_hub.json", "hub_generated_at": hub.get("generated_at")},
         "counts": dict(counts),
         "rows": rows_out,

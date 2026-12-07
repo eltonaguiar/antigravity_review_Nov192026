@@ -5,6 +5,9 @@ Rule 4 (price identity) is judged against the fixture's OWN advertised rows and 
 price-identity artifact beside the fixture -- never the repo's docs/ hub or artifact.
 The cases pin the pass path (advertised row rated PASS -> exit 0) and every
 fail-closed branch: UNEVALUABLE, PRICE_INCONSISTENT, unrated, and no artifact.
+Rule 2 compares DECLARED timestamps on the artifacts, never mtimes (a CI checkout rewrites
+both files, so an mtime rule fires on every run); a stale freeze must still block.
+NOT_APPLICABLE is accepted only for a GATE row that declares no trades on BOTH sides.
 """
 from __future__ import annotations
 import json, os, subprocess, sys, tempfile
@@ -38,10 +41,11 @@ def run(paths, explicit_artifact=False):
     return subprocess.run(cmd, capture_output=True, text=True)
 
 
-def case(status, strategies, price_identity=None, want_rc=0, want_text=(), explicit_artifact=False):
+def case(status, strategies, price_identity=None, want_rc=0, want_text=(), explicit_artifact=False,
+         thresholds=None):
     """Run one fixture; pass when the exit code matches and every want_text appears."""
     with tempfile.TemporaryDirectory() as d:
-        files = {"status.json": status, "thresholds.json": THR,
+        files = {"status.json": status, "thresholds.json": thresholds or THR,
                  "strategies.json": strategies, "dsr.json": DSR}
         if price_identity is not None:
             files["price_identity_gate.json"] = price_identity
@@ -54,6 +58,24 @@ def case(status, strategies, price_identity=None, want_rc=0, want_text=(), expli
 
 def rating(status, **extra):
     return {"rows": {"S1": dict({"status": status}, **extra)}}
+
+
+def ci_timestamp_case():
+    """Rule 2 must judge the COMMITTED status, not the working copy CI rewrote at step 1.
+
+    verify_action_plan.py rewrites docs/action_status.json before the gate runs, so a rule that
+    reads the working copy's timestamp can never hold in CI. The gate has to resolve the declared
+    timestamp from the committed blob (HEAD) and say so.
+    """
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import gate_render
+    path = os.path.join(ROOT, "docs", "action_status.json")
+    ts, src = gate_render.status_as_published(path, json.load(open(path, encoding="utf-8")))
+    if ts is None:
+        return False, "no declared timestamp for the status"
+    if not src.startswith("HEAD:"):
+        return False, ("read the status timestamp from %s; a working-copy/mtime rule cannot hold in CI" % src)
+    return True, "status timestamp read from %s" % src
 
 
 def cases():
@@ -91,6 +113,42 @@ def cases():
         # fail closed: no artifact beside the fixture -- and it must NOT fall back to the repo's
         ("advertised row with no artifact exits 1",
          case(BASE_STATUS, repo_row, None, 1, ("artifact missing",))),
+        # rule 2: declared revisions, not mtimes. A freeze that predates the status it judges blocks.
+        ("thresholds frozen before the status they judge exits 1",
+         case(BASE_STATUS, clean, None, 1, ("older than the status they judge",),
+              thresholds={"frozen_at": "2026-12-05T00:00:00Z", "dsr": {"threshold": 0.95}})),
+        # rule 2: a threshold file revised after the status passes (equal timestamps pass too)
+        ("thresholds revised after the status exits 0",
+         case(BASE_STATUS, clean, None, 0, (),
+              thresholds={"frozen_at": "2026-12-05T00:00:00Z",
+                          "thresholds_updated_at": "2026-12-07T00:00:00Z",
+                          "dsr": {"threshold": 0.95}})),
+        # rule 4: a declared design gate (no trades by design) is NOT_APPLICABLE, not a blocker --
+        # but the artifact must record the basis and the row must still claim no closed trades.
+        ("declared design gate rated NOT_APPLICABLE exits 0",
+         case(BASE_STATUS, {"rows": [{"id": "S1", "status": "GATE", "n_closed_trades": 0}]},
+              {"rows": {"S1": {"status": "NOT_APPLICABLE", "n_trades": 0,
+                               "basis": "design gate: data_kind CONTROL, required_n 0"}}},
+              0, ("declared design gate",))),
+        # a bare NOT_APPLICABLE with no recorded basis is not an exemption
+        ("NOT_APPLICABLE without a recorded basis exits 1",
+         case(BASE_STATUS, {"rows": [{"id": "S1", "status": "GATE", "n_closed_trades": 0}]},
+              {"rows": {"S1": {"status": "NOT_APPLICABLE", "n_trades": 0}}},
+              1, ("not a declared design gate",))),
+        # ... and neither is a row that claims closed trades
+        ("NOT_APPLICABLE with claimed trades exits 1",
+         case(BASE_STATUS, {"rows": [{"id": "S1", "status": "GATE", "n_closed_trades": 12}]},
+              {"rows": {"S1": {"status": "NOT_APPLICABLE", "n_trades": 0,
+                               "basis": "design gate: data_kind CONTROL, required_n 0"}}},
+              1, ("not a declared design gate",))),
+        # the exemption is GATE-only: a CANDIDATE cannot borrow it
+        ("CANDIDATE rated NOT_APPLICABLE exits 1",
+         case(BASE_STATUS, {"rows": [{"id": "S1", "status": "CANDIDATE", "n_closed_trades": 0}]},
+              {"rows": {"S1": {"status": "NOT_APPLICABLE", "n_trades": 0,
+                               "basis": "design gate: data_kind CONTROL, required_n 0"}}},
+              1, ("not a declared design gate",))),
+        # rule 2 in the real CI order: the status is rebuilt in place before the gate reads it
+        ("rule 2 reads the committed status, not the CI-rebuilt copy", ci_timestamp_case()),
     ]
 
 
