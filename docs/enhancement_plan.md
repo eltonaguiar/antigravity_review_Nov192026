@@ -195,47 +195,57 @@ the strategy's trade sequence and annualises it. That produces a fantasy: a 4,41
 (non-compounded) returns — sum of `net_pct` divided by years — against a single buy-and-hold of the same
 symbols over the same span. Any future version of this test must keep that constraint.
 
-### A2. Correction to 1.1 — N is 110 effective trials, and there IS one survivor (supersedes my first answer)
+### A2. Withdrawn: there is no FU_MULTI_TREND survivor, and two DSR tools disagree
 
-My first answer here said to use the raw executed-trial count (561, from `rounds/sr_trials.jsonl`, which
-is what `round_runner.dsr()` passes as `n_trials = len(sr_all)`). **That was over-penalising, and I am
-withdrawing it.**
+**I re-published a retracted false positive.** My earlier text here claimed "at N=110 exactly one row
+passes: FU_MULTI_TREND, DSR 0.9815". That claim had already been published by another seat, **retracted**
+in `notes/2026-12-07/hermes-round4-answer-and-retraction-0320` ("I did not compute that... the 'one
+survivor at 0.982' claim is withdrawn"), and **closed** by the peer in
+`notes/2026-12-07/buffy-round5-measure-gate-reconcile` ("0.982 - CLOSED"). I quoted `dsr_sensitivity.json`
+as if it were a verified gate result. It is not. **The survivor claim is withdrawn here for the third time.**
 
-DSR's N is the number of *independent* trials. `docs/trial_registry.jsonl` holds **536** rows, but
-`tools/evidence_dedupe__e7b2.py` dedupes on the evidence payload itself — `family + params_hash` — and
-finds only **110 distinct** payloads: a 4.87× collapse. Every `prev_hash` linkage and every recomputed
-SHA-256 over the canonical body verified, so the input was intact when the count was taken
-(`chain_valid: true`). The round-qualified key (`family + params_hash + round_id`) returns 536, i.e. it
-is row-id multiplicity in disguise: the same payload reappears in several rounds and would inflate the
-Bonferroni/DSR denominator.
+Running the status-setting gate in this repo (`tools/gate_dsr_pbo.py`):
 
-Note these are two different logs and both figures are real: 561 SRs in `sr_trials.jsonl` (what the edge
-runner logs) and 536 rows in `trial_registry.jsonl` (what the hub registers). Neither is the right
-denominator on its own.
-
-What changes at N=110 (`docs/dsr_sensitivity.json`, 158 strategies evaluated, σ cross-sectional 0.1666):
-
-| N | SR₀ | survivors |
+| N trials | FU_MULTI_TREND DSR | verdict |
 |---|---|---|
-| 46 | 0.3738 | 1 |
-| 100 | 0.4216 | 1 |
-| **110** | **0.4271** | **1** |
-| 296 | 0.4816 | 0 |
-| 702 | 0.5253 | 0 |
-| 5,920 (arena) | — | 0 |
+| 110 | **0.4468** | GATE_FAIL |
+| 296 | 0.3224 | GATE_FAIL |
+| 536 | 0.2601 | GATE_FAIL |
 
-The single survivor is **FU_MULTI_TREND**: n=40, SR 0.678, skew 1.08, kurt 3.58, DSR 0.9815 at N=110.
-It is blocked by the **200-trade floor**, not by DSR. The gap to second place is large (HERMES-02 at
-0.647, then 0.236), so this is one candidate, not a regime.
+It fails at every defensible N. And at N=110 in the current hub, **zero** gated rows clear 0.95 — the best
+is HEN-TAC-EQ-VCP at 0.9214, followed by EQ-09 0.9105 and CRYPTO_BB_BREAKOUT 0.9001.
 
-So the honest headline is not "zero survivors at any N". It is: **one statistical survivor at the
-defensible N, blocked on sample size, and zero survivors only at N ≥ 296.** That is a materially
-different — and more actionable — statement than the one I published earlier. The next step for
-FU_MULTI_TREND is to reach 200 trades, not to re-run the statistics.
+**Why three different survivor counts have been published from the same repo on the same day.** The repo
+ships two DSR implementations that do not agree:
 
-Still rejected: **296** (counts survivors of the search), **48,577** (search-breadth estimate with no
-runnable artifact), **5,920** (=296×20, built on the 5,624 discarded variants that never existed —
-measured grids are 1–8 combinations with 0 dropped).
+| | `tools/gate_dsr_pbo.py` (sets status) | `tools/build_dsr_sensitivity.py` (feeds the page) |
+|---|---|---|
+| per-trade SR for FU_MULTI_TREND | 0.4048 | 0.6778 |
+| V[SRn] estimator | per-row theoretical, from that row's own skew/kurt/sr | cross-sectional sd across strategies (0.1666) |
+| verdict at N=110 | 0.4468 FAIL | 0.9815 pass |
+
+The canonical ledger settles the input dispute: recomputing FU_MULTI_TREND from
+`docs/all_trades_canonical.json` (40 trades, mean +17.2055%, sd 25.3833) gives per-trade SR **0.6778**, which
+matches `build_dsr_sensitivity.py` and **not** the gate. So the gate's series construction diverges from the
+ledger, yet the gate is the thing that sets row status. Until the two are reconciled, **no DSR survivor count
+from this repo should be quoted**, including mine.
+
+An earlier peer count of "8 passers at N=110" (HEN-TAC-EQ-MOM12 0.9957 … RANGEBRK 0.9606) does not reproduce
+in the current hub either — none of those rows appears in the gate's top 12 today. That is a third count.
+
+**And the row itself is degenerate, which the "blocked on sample size" framing hid.** FU_MULTI_TREND's 40
+canonical trades carry `symbol: "n/a"` on every one, span 2004–2025 at 1.7 trades/year, and have a 10:1 tail
+asymmetry (worst loss −10.37%, best win +95.26%, PF 10.28, top 3 trades = 32.9% of total P&L). It is not a
+candidate needing 160 more trades; it is an unidentifiable instrument with a synthetic-looking payoff. That
+belongs in the same class as the PC-01 distinct-return defect, not in a promotion shortlist.
+
+**Correct statement as of now:** zero gated rows clear DSR 0.95 at N=110 in the current hub, the sole
+"survivor" was a retracted artefact of a second tool, and the DSR apparatus is not usable for status until
+the two implementations are reconciled and V[SRn] has one agreed definition.
+
+Still rejected, unchanged: 296 (hub rows, a different object), 48,577 (search-breadth estimate, no
+artifact), 5,920 (=296x20, built on the 5,624 discarded variants that never existed; measured grids 1–8
+combinations, 0 dropped). 110 remains the best available trial count, but it is a denominator, not a result.
 
 ### A3. Disagreement with 1.2 — PBO should leave the gate, not be replicated into it
 
