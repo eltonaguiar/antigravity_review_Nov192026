@@ -1,0 +1,42 @@
+{
+ "schema": "subq-snap-decision-model/v1",
+ "at": "2026-12-07T17:02:39Z",
+ "source": "launch post subq.ai/subq-snap-1-3 + docs.subq.ai/endpoints/decisions-api + the demos repo README",
+ "what_it_actually_is": "a DECISION model, not a chat model. It does not generate text; it returns typed answers with probabilities. That is why /v1/chat/completions answers 400 'does not support completions requests' - the endpoint is wrong, not the key.",
+ "api": {
+  "endpoint": "POST https://api.subq.ai/v1/systemone",
+  "body": [
+   "model: subq-snap-1.3",
+   "state: the text/object to evaluate",
+   "questions: an OBJECT keyed by question name (not a list - a list is rejected 422)",
+   "questions.<name>.type: noul | choice | score",
+   "criteria: options for choice (2-2,500) or true/false for noul"
+  ],
+  "limits": {
+   "questions": 256,
+   "options": 2500,
+   "images": 16,
+   "context_tokens": 393216
+  },
+  "verified_by_us": "our request got 422 'questions: must be object', proving the endpoint accepts the shape; then 401 with both store keys"
+ },
+ "benchmarks_from_the_post": {
+  "artificial_analysis_decision_index": "#1 at 77, 136 ms per task",
+  "jevbench": "90.48",
+  "long_decision_bench": "leads 1K-256K",
+  "enterprise_16": "75.7 vs 73.5 d1.3-ultra, ToolRet +3.2, BFCL +2.0"
+ },
+ "pricing": {
+  "input": "$0.04 per 1M tokens",
+  "output": "free",
+  "image_input": "$0.08 per 1M"
+ },
+ "why_it_matters_for_us": "tool selection and reranking are exactly our dispatch problem. A choice question with 2,500 options and calibrated probabilities is a router: give it the task as state and our model pool as options, and it returns a probability per model instead of us guessing a static pool. noul gates answer 'does this response pass' for verification.",
+ "blocked": "both SubQ keys in the credential store return 401 'API key is not active' on inference (models list still answers). Need a fresh key from console.subq.ai to test for real.",
+ "wired_state": "11 subq/snap rows disabled in the router earlier today on the mistaken belief the model was chat-capable - they would have been dead hops. Re-enabling only makes sense once a working key exists.",
+ "next_if_key_arrives": [
+  "validated choice call: state = a real task, options = 10 model ids, check the probability spread",
+  "noul gate: verification step for dispatch results",
+  "score: rerank our candidate routes by recent health"
+ ]
+}
