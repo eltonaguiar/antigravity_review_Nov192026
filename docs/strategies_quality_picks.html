@@ -206,6 +206,12 @@ clears the gate by 2–6×, while the exact percentage depends on how the panel 
 <p class="note">Method: N=10 chronological blocks, all C(10,5)=252 combinations; rank strategies by in-sample mean
 per combination and count where the in-sample winner lands in the bottom half out of sample. Caveat unchanged:
 this re-splits the embedded trade series, not engine re-runs.</p>
+<p class="note" style="border-left:3px solid #3fb950;padding-left:10px"><b>Current-hub calibration (§12):</b> the
+hub&rsquo;s own construction has now been run against a permutation null on the real 296-row hub, not a synthetic one.
+The no-edge centre is <b>49.5&ndash;50.1%</b>, not an assumed 47&ndash;50%, and the published <b>9.7%</b> sits at the
+<b>0.0th percentile</b> of the direct IS&rarr;OOS pairing shuffle and the <b>2.0th percentile</b> of the conservative
+whole-hub relabeling (2,000 permutations). Source: <code>docs/pbo_permutation_null.json</code>,
+<code>tools/pbo_permutation_null.py</code>.</p>
 
 <h2>7 · Data quality: the field swap</h2>
 <div class="callout warn"><b>415 trades carry the wrong fields.</b> S1-MIMO (n=246) and E1-MIMO (n=169) put win/loss in
@@ -306,7 +312,7 @@ suggestion until re-derived. The one remedy I did adopt is the leave-one-out tes
 <div class="callout bad"><b>HRV-ETF-1 leaves the pass set: its n is 417 trades but only ~139 independent entry bets.</b>
 An independent ledger audit found 99.3% of its trades overlap at least one same-symbol hold, and 417 entries collapse
 into <b>139 distinct entry clusters</b>. Recomputed DSR at class N:
-<table style="margin-top:10px"><tr><th>Effective sample size</th><th class N</th><th class="num">DSR</th><th>Verdict</th></tr>
+<table style="margin-top:10px"><tr><th>Effective sample size</th><th>class N</th><th class="num">DSR</th><th>Verdict</th></tr>
 <tr><td>raw n (417)</td><td>46</td><td class="num">0.9713</td><td>passes — <b>but this n is not independent</b></td></tr>
 <tr><td>entry clusters (139)</td><td>46</td><td class="num">0.8630</td><td><b>fails</b></td></tr>
 <tr><td>overlap-adjusted (37, the row's own <code>n_overlap</code>)</td><td>46</td><td class="num">0.7119</td><td>fails</td></tr>
@@ -355,6 +361,35 @@ reports that pooling all trades into <b>global chronological blocks</b> reproduc
 So the spread is 3.6% → 19% driven by one design decision, and the 5% gate is cleared or missed depending on that
 choice. My earlier claim that the statistic is "always above the 5% gate" is withdrawn; so is the implicit claim that
 a single PBO number means anything without naming the block construction.</div>
+<div class="callout ok"><b>Permutation null on the real hub: the no-edge centre is 49.5&ndash;50.1%, and 9.7% sits at
+the 0.0th percentile of the direct pairing shuffle (2.0th under the conservative whole-hub relabeling).</b>
+The synthetic null (50.3%/49.5% with no edge, 36.3%/37.4% with half the set edged) was simulated on iid Gaussian
+strategies and had never been calibrated on the hub&rsquo;s own construction. It now has been. The 296-row hub is cut
+with the same construction as the published PBO &mdash; trades ordered by exit time within each row, N=10 equal-trade-count
+blocks, all C(10,5)=252 combinations, in-sample trades purged where their holding interval overlaps an out-of-sample
+block, rows with n&ge;30 (201 ranked, 200 complete cases) &mdash; and the cross-sectional in-sample&rarr;out-of-sample
+label pairing is shuffled 2,000 times. Two nulls are reported:
+<table style="margin-top:10px">
+<tr><th style="text-align:left">Null (2,000 shuffles)</th><th class="num">mean</th><th class="num">sd</th><th class="num">5th pct</th><th class="num">95th pct</th><th class="num">9.7% at</th><th class="num">9.13% at</th></tr>
+<tr><td>Direct pairing shuffle (independent permutation per split)</td><td class="num">50.01%</td><td class="num">3.15%</td><td class="num">44.84%</td><td class="num">55.56%</td><td class="num"><b>0.0th</b> (0/2,000)</td><td class="num">0.0th</td></tr>
+<tr><td>Whole-hub relabeling (one permutation for all 252 splits)</td><td class="num">49.52%</td><td class="num">21.18%</td><td class="num">15.48%</td><td class="num">84.52%</td><td class="num"><b>2.05th</b> (41/2,000)</td><td class="num">1.90th</td></tr>
+</table>
+<b>Both nulls centre on a coin flip</b>, so the synthetic ~47&ndash;50% benchmark was right about the <i>level</i>: the
+hub construction is not biased low. What the calibration changes is the reading of 9.7%. It is not &ldquo;near the 5% gate&rdquo;
+in the sense of being unremarkable: under the direct shuffle <b>no</b> permutation of the pairing produced a PBO as low
+as 9.7% (0/2,000, p&lt;0.001), and under the conservative whole-hub relabeling <b>41 of 2,000</b> did (2.05th
+percentile, p=0.019). The observed statistic says the in-sample winner&rsquo;s out-of-sample rank is better than a random
+pairing would give in about <b>91%</b> of splits (its OOS mean is below the median in 23 of 252 combinations and not
+below it in the other 229), against 50% under no pairing. That is <b>persistence</b> &mdash; and persistence is what this
+PBO measures. It is not by itself evidence of tradeable skill: a row with a persistently higher mean (for example a
+structurally long exposure) produces the same signature without any timing edge.
+<br><b>Design sensitivity.</b> The per-split null centre is stable at 49.8&ndash;50.1% across N=8 (sd 6.05%) and
+entry- instead of exit-time block ordering; the whole-hub null centre moves only 49.0&ndash;50.4%. The observed value
+moves 7.1&ndash;9.1% and its per-split percentile stays 0.0th. If rows
+with as few as 10 trades are admitted, the whole-hub relabeling null widens enough that 9.7% sits at the 17.4th
+percentile &mdash; which is why the row floor is n&ge;30, the same trial set the DSR uses. Reproduce:
+<code>python tools/pbo_permutation_null.py --reps 2000</code>; artifact <a href="pbo_permutation_null.json"><code>docs/pbo_permutation_null.json</code></a>
+(hub generated_at 2026-12-07T12:03:56Z, all_trades sha256 cce01930&hellip;, 106,781 rows).</div>
 <div class="callout warn"><b>Population drift, measured with a 2-minute timestamp gap.</b> Canonical review hub and fte
 main are <b>byte-identical</b> (296 rows, 106,779 trades, sha 1b753863…). The served host instance is <b>263 rows,
 33 ids missing, 32 statuses different</b> — and it regenerated two minutes later, having dropped <b>38,489 trades</b>,
