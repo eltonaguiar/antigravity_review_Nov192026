@@ -49,6 +49,10 @@ def candidates(per_platform=3, hours=6):
                            (plat, MIN_CTX)).fetchall()
         picked = 0
         for (m,) in rows:
+            # @cf/* ids are Workers AI deployments whose SERVED window (6,553 on this host) is smaller
+            # than the catalogue row claims; Hermes rejects them at spawn, so exclude them here
+            if m.startswith("@cf/"):
+                continue
             if m in capped or m in benched or m in seen:
                 continue
             out.append({"platform": plat, "model": m})
