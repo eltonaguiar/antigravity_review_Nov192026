@@ -27,7 +27,7 @@ ROUTE_MODEL = {
     "paid": "agnes-3.0-flash", "fr-chaiku": "claude-haiku-5.5", "fr-luna": "gpt-6-luna",
     "fr-mm": "minimax-m3.1-flash", "fr-nv": "nvidia/nemotron-3-ultra-550b-a55b",
     "fr-ds-direct": "deepseek-v4.1-flash-1017", "fr-qw4": "qwen4-max", "fr-hy4": "hy4-flash",
-    "fr-cmd": "command-a", "fr-glm54": "glm-5.4", "fr-kimi": "moonshotai/kimi-k2.6",
+    "fr-cmd": "command-a", "fr-glm54": "glm-5.4", "fr-kimi": "kimi-k2.6",
     "fr-step": "stepfun/step-3.7-flash", "fr-q37": "qwen3.7-flash", "fr-omni": "qwen3.8-omni-flash",
 }
 
