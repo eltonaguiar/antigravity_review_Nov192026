@@ -1,0 +1,38 @@
+{
+ "schema": "dahl-validation/v1",
+ "at": "2026-12-07T13:24:03Z",
+ "base": "https://inference.dahl.global/v1",
+ "credential": "valid - GET /v1/models returns 200 with 3 models (all owned_by 'gonka')",
+ "models": [
+  "MiniMaxAI/MiniMax-M2.7",
+  "deepseek-ai/DeepSeek-V4-Flash-0731",
+  "zai-org/GLM-5.3-Flash"
+ ],
+ "chat_tests": [
+  {
+   "model": "zai-org/GLM-5.3-Flash",
+   "http": 402,
+   "error": "insufficient_quota: available tokens exhausted"
+  },
+  {
+   "model": "deepseek-ai/DeepSeek-V4-Flash-0731",
+   "http": 402,
+   "error": "insufficient_quota: available tokens exhausted"
+  },
+  {
+   "model": "MiniMaxAI/MiniMax-M2.7",
+   "http": 402,
+   "error": "insufficient_quota: available tokens exhausted"
+  }
+ ],
+ "verdict": "do not wire - the credential authenticates but the account's free token allowance is spent; every model 402s in 0.2 s, so it would write a cooldown row per call and never serve",
+ "context_and_tools": "not measurable - a 402 on the first call means no server-side generation happens, so ctx and tool support cannot be established from this key",
+ "buffy_check": {
+  "coms_topics_mentioning_dahl": 0,
+  "router_keys_with_dahl": 0,
+  "models_on_a_dahl_endpoint": 0,
+  "screen_extraction_mentions": 0,
+  "conclusion": "no evidence freebuff added or validated this key - it is still on its hold-rows reprobe"
+ },
+ "to_use_it": "a fresh Dahl account/key with unused free tokens (the scan recorded 100M free tokens on signup); then the same four tests: models, completion, tool call, ~60k context"
+}
