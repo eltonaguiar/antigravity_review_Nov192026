@@ -421,6 +421,46 @@ else:
     print("side sign: %d row(s) checked, 0 side/price sign contradictions" % _side_checked)
 
 
+# ---------- 8. published win rate vs its own ledger (hard) ----------
+# A win rate is the easiest headline to state without evidence: it can be computed
+# on GROSS returns, over a different sample, or left over from a pre-dedupe ledger.
+# Observed 2026-12-07: 3 of the 5 rows that shipped one contradicted their own
+# trades by up to 7.1 pp, and R6_crypto_rp_mom_top3 published exactly its GROSS
+# rate (55.42%) on a row whose every other statistic is net. The generator now
+# derives winrate_pct from the deduped net ledger, so the invariant this gate
+# enforces is simple: any published winrate_pct must equal the ledger's.
+# Absence is not a failure (a row with no ledger cannot state a rate) - coverage
+# is printed so the gap stays visible.
+WR_TOL_PP = 0.5
+_wr_bad = {}
+_wr_checked = 0
+_wr_missing = 0
+for _r in rows:
+    _ev = _r.get("evidence") or {}
+    _nets = [fnum(t.get("net_pct")) for t in (_ev.get("trades") or []) if isinstance(t, dict)]
+    _nets = [x for x in _nets if x is not None]
+    if len(_nets) < 5:
+        continue
+    _published = fnum(_ev.get("winrate_pct"))
+    if _published is None:
+        _wr_missing += 1
+        continue
+    _wr_checked += 1
+    _ledger = 100.0 * sum(1 for x in _nets if x > 0) / len(_nets)
+    if abs(_ledger - _published) > WR_TOL_PP:
+        _wr_bad[_r.get("id")] = (round(_published, 2), round(_ledger, 2))
+metrics["winrate_claim_mismatch"] = len(_wr_bad)
+metrics["winrate_published_rows"] = _wr_checked
+if _wr_bad:
+    _shown = sorted(_wr_bad.items(), key=lambda kv: -abs(kv[1][0] - kv[1][1]))[:6]
+    failures.append("win rate contradicts the row's own ledger (published vs net ledger): "
+                    + ", ".join("%s (%.2f%% vs %.2f%%)" % (i, a, b) for i, (a, b) in _shown)
+                    + (" ..." if len(_wr_bad) > len(_shown) else ""))
+else:
+    print("win rate: %d published rate(s) match their ledger; %d row(s) with a ledger publish none"
+          % (_wr_checked, _wr_missing))
+
+
 if failures:
     print("\nPUBLICATION GATE FAILED", file=sys.stderr)
     for x in failures:
