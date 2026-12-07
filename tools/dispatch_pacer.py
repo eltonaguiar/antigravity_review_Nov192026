@@ -26,7 +26,7 @@ PROBE_TOKENS = 12
 ROUTE_MODEL = {
     "paid": "agnes-3.0-flash", "fr-chaiku": "claude-haiku-5.5", "fr-luna": "gpt-6-luna",
     "fr-mm": "minimax-m3.1-flash", "fr-nv": "nvidia/nemotron-3-ultra-550b-a55b",
-    "fr-ds-direct": "deepseek-v4.1-flash-1017", "fr-qw4": "qwen4-max", "fr-hy4": "agnes-3.0-flash",
+    "fr-ds-direct": "deepseek-v4.1-flash-1017", "fr-qw4": "qwen4-max", "fr-hy4": "Hy4-flash",
     "fr-cmd": "command-a", "fr-glm54": "glm-5.4", "fr-kimi": "moonshotai/kimi-k2.6",
     "fr-step": "stepfun/step-3.7-flash", "fr-q37": "qwen3.7-flash", "fr-omni": "qwen3.8-omni-flash",
 }
@@ -49,10 +49,42 @@ def benched():
     # Only provider-stated Retry-After ('authoritative') is respected. 'credit' and 'tier' rows are
     # routinely written by the router's key-wide bench on a model-tier error, and clearing them is the
     # routine hygiene step - skipping them would make a recoverable fleet look dead.
-    rows = con.execute("SELECT DISTINCT model_id FROM rate_limit_cooldowns "
-                       "WHERE expires_at_ms>? AND source='authoritative'", (now,)).fetchall()
+    rows = con.execute("SELECT model_id, source FROM rate_limit_cooldowns "
+                       "WHERE expires_at_ms>?", (now,)).fetchall()
     con.close()
-    return {r[0] for r in rows}
+    return dict(rows)
+
+
+def quota_domain(model):
+    """Which credential actually serves this model? Distinct model NAMES are not distinct QUOTA.
+
+    A peer measured this: six different model names on one free key self-throttle, because the key - not
+    the vendor - is the quota unit. The router's own history tells us the binding: the key_id that has
+    been writing cooldowns for this model. Fall back to the platform when there is no history.
+    """
+    if not os.path.exists(DB):
+        return None
+    con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+    row = con.execute("SELECT key_id, platform, count(*) FROM rate_limit_cooldowns "
+                      "WHERE model_id=? GROUP BY key_id, platform ORDER BY 3 DESC LIMIT 1",
+                      (model,)).fetchone()
+    if not row:
+        row = con.execute("SELECT NULL, platform, 0 FROM models WHERE model_id=? LIMIT 1", (model,)).fetchone()
+    con.close()
+    return "key:%s/%s" % (row[0], row[1]) if row and row[0] is not None else ("platform:%s" % (row[1] if row else "?"))
+
+
+def one_per_domain(live_models, domains):
+    """One child per QUOTA DOMAIN, not per model name. Six model names on one key self-throttle."""
+    seen, out = set(), []
+    for m, routes in live_models.items():
+        r = routes[0]
+        d = domains.get(r)
+        if d in seen:
+            continue
+        seen.add(d)
+        out.append((r, m, d))
+    return out
 
 
 def probe(model, key, timeout=45):
@@ -74,6 +106,8 @@ def main():
     ap.add_argument("--routes", default="")
     ap.add_argument("--need", type=int, default=0)
     ap.add_argument("--catalog", action="store_true")
+    ap.add_argument("--probe-benched", action="store_true",
+                    help="probe routes with an active cooldown row (writes another bench on failure)")
     a = ap.parse_args()
     if a.catalog:
         for k, v in sorted(ROUTE_MODEL.items()):
@@ -89,10 +123,12 @@ def main():
     blocked = benched()
     for r in routes:
         model = ROUTE_MODEL.get(r, r)
-        if model in blocked or model.split("/")[-1] in {b.split("/")[-1] for b in blocked}:
-            res = {"ok": False, "code": "BENCHED", "err": "active cooldown row; not probed to avoid writing another bench"}
+        if (model in blocked or model.split("/")[-1] in {b.split("/")[-1] for b in blocked}) and not a.probe_benched:
+            src = blocked.get(model) or next((v for k, v in blocked.items()
+                                              if k.split("/")[-1] == model.split("/")[-1]), "?")
+            res = {"ok": False, "code": "BENCHED", "err": f"active {src} cooldown; set --probe-benched to override"}
             res.update({"route": r, "model": model}); results.append(res)
-            print(f"  {r:14s} {model:34s} SKIP benched")
+            print(f"  {r:14s} {model:34s} SKIP benched ({src})")
             continue
         res = probe(model, key)
         res.update({"route": r, "model": model})
@@ -103,17 +139,25 @@ def main():
     distinct = len(live_models)
     collapsed = {m: rs for m, rs in live_models.items() if len(rs) > 1}
     wave = min(distinct, MAX_CONCURRENT, a.need or distinct)
+    domains = {rs[0]: quota_domain(m) for m, rs in live_models.items()}
+    dup_domains = {d: [r for r, dd in domains.items() if dd == d] for d in set(domains.values()) if list(domains.values()).count(d) > 1}
+    assign = [{"route": r, "served": m, "quota_domain": d}
+              for r, m, d in one_per_domain(live_models, domains)][:wave]
     plan = {"schema": "dispatch-plan/v1", "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "quota_domains": domains, "shared_quota_domains": dup_domains,
             "routes_probed": len(routes), "routes_live": sum(1 for x in results if x["ok"]),
             "distinct_served_models": distinct, "collapsed": collapsed,
             "wave_size": wave, "spacing_s": SPACING_S, "max_concurrent": MAX_CONCURRENT,
-            "assign": [{"route": rs[0], "served": m} for m, rs in live_models.items()][:wave],
+            "assign": assign,
             "refuse": []}
     if a.need and distinct < a.need:
         plan["refuse"].append("only %d distinct live backends for %d tasks - stage %d now, re-probe later"
                               % (distinct, a.need, distinct))
     if collapsed:
         plan["refuse"].append("collapsed routes: %s" % json.dumps(collapsed))
+    if dup_domains:
+        plan["refuse"].append("shared quota domains: %s - a wave on one key self-throttles"
+                              % json.dumps(dup_domains))
     print("\n" + json.dumps(plan, indent=1))
     return 0 if distinct else 1
 

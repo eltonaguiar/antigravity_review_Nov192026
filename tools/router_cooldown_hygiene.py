@@ -52,15 +52,37 @@ def main():
     if a.apply:
         bak = DB + ".bak-hygiene-" + time.strftime("%Y%m%dT%H%M%S")
         shutil.copy2(DB, bak)
-        n1 = con.execute("DELETE FROM rate_limit_cooldowns WHERE source='credit' AND set_at_ms<?",
-                         (now - a.credit_minutes * 60000,)).rowcount
-        n2 = con.execute("DELETE FROM rate_limit_cooldowns WHERE source='heuristic' AND set_at_ms<?",
-                         (now - a.heuristic_minutes * 60000,)).rowcount
+        # Evidence-based, not age-based. A credit bench is deleted only when:
+        #   LEGACY  - its written duration exceeds 1.5x the configured ceiling, i.e. it was written
+        #             before the ceiling existed (the 24h key-wide rows) and can never be honest;
+        #   RECOVERED - the same platform+model_id has a SUCCESSFUL request created after the bench was
+        #             set, which is direct proof the claim "this account is out of credit" was wrong.
+        # A genuine credit bench therefore stays until it expires.
+        ceiling = 600000
+        row = con.execute("SELECT value FROM settings WHERE key='routing_cooldown_ceiling_ms'").fetchone()
+        if row:
+            try: ceiling = int(row[0])
+            except (TypeError, ValueError): pass
+        cand = con.execute("SELECT rowid, platform, model_id, set_at_ms, created_at, source, expires_at_ms "
+                           "FROM rate_limit_cooldowns WHERE source IN ('credit','heuristic') "
+                           "AND expires_at_ms>?", (now,)).fetchall()
+        legacy, recovered = [], []
+        for rid, plat, model, set_at, created, src, exp in cand:
+            if (exp - set_at) > 1.5 * ceiling:
+                legacy.append(rid); continue
+            ok = con.execute("SELECT 1 FROM requests WHERE platform=? AND model_id=? AND status='success' "
+                             "AND created_at>? LIMIT 1", (plat, model, created)).fetchone()
+            if ok:
+                recovered.append(rid)
+        for rid in legacy + recovered:
+            con.execute("DELETE FROM rate_limit_cooldowns WHERE rowid=?", (rid,))
         con.commit()
+        n1, n2 = len(legacy), len(recovered)
         after = snapshot(con, now)
-        report.update({"backup": os.path.basename(bak), "deleted_credit": n1,
-                       "deleted_heuristic": n2, "after": after})
-        print("deleted credit=%d heuristic=%d -> active now %d" % (n1, n2, after["active"]))
+        report.update({"backup": os.path.basename(bak), "ceiling_ms": ceiling,
+                       "deleted_legacy_duration": n1, "deleted_evidence_recovered": n2, "after": after})
+        print("deleted legacy=%d recovered=%d (ceiling %dms) -> active now %d"
+              % (n1, n2, ceiling, after["active"]))
     con.close()
     json.dump(report, open(OUT, "w", encoding="utf-8"), indent=1)
     stale = before["active"] > 300 or any(b["rows"] >= 50 for b in before["largest_bursts"])

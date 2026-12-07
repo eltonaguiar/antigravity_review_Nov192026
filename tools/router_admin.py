@@ -19,6 +19,16 @@ import argparse, hashlib, json, os, secrets, sqlite3, sys, time, urllib.request,
 DB = os.path.join(os.environ.get("APPDATA", ""), "FreeLLMAPI", "freeapi.db")
 BASE = "http://127.0.0.1:31415"
 
+def sweep_stale(db, keep_ms=3600_000):
+    """Interrupted runs strand desktop sessions. Expire them on the way in, not just on the way out."""
+    cutoff = int(time.time() * 1000) - keep_ms
+    con = sqlite3.connect(db, timeout=30)
+    n = con.execute("DELETE FROM sessions WHERE auth_source='desktop' AND created_at < ?",
+                    (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(cutoff / 1000)),)).rowcount
+    con.commit(); con.close()
+    return n
+
+
 def mint_session(db):
     token = secrets.token_urlsafe(32)
     h = hashlib.sha256(token.encode()).hexdigest()
@@ -54,6 +64,9 @@ def main():
     a = ap.parse_args()
     if not os.path.exists(DB):
         print("router db missing:", DB); return 2
+    swept = sweep_stale(DB)
+    if swept:
+        print("swept %d stale desktop session(s)" % swept)
     token, h = mint_session(DB)
     try:
         s, b = call("/api/fallback/routing", token)
