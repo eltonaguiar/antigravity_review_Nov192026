@@ -10,6 +10,9 @@ Rules:
   3. a strategy row advertised as CANDIDATE/FORWARD/PROVEN must pass BOTH promotion gates --
      DSR >= 0.95 at the published trial counts AND PBO <= 0.05 from a validated CSCV artifact
      (tools/pbo_dsr_policy.py); otherwise the page is advertising something the audit rejects
+  4. an advertised row must also pass PRICE IDENTITY (docs/price_identity_gate.json): a t-stat or
+     DSR computed on a series whose prices do not reproduce its own recorded returns measures the bug,
+     not the market. UNEVALUABLE blocks too -- no panel is not a pass
 """
 from __future__ import annotations
 import argparse, datetime, hashlib, json, os, sys
@@ -85,6 +88,7 @@ def main():
     ap.add_argument("--strategies", default=os.path.join(DOCS, "strategies.json"))
     ap.add_argument("--dsr", default=os.path.join(DOCS, "dsr_sensitivity.json"))
     ap.add_argument("--pbo", default=os.path.join(DOCS, "pbo_cscv.json"))
+    ap.add_argument("--price-identity", default=os.path.join(DOCS, "price_identity_gate.json"))
     ap.add_argument("--stamp", action="store_true")
     ap.add_argument("--allow-fail", action="store_true", help="report but exit 0 (dry runs only)")
     a = ap.parse_args()
@@ -124,6 +128,33 @@ def main():
                                   else "row PBO or board PBO above hurdle"))
             elif not b["trial_count_reconciled"]:
                 reasons.append("%s: DSR+PBO eligible but the trial count is not reconciled (N provenance missing)" % b["id"])
+
+    # rule 4: price identity. Fail closed -- a missing artifact is a blocker, and UNEVALUABLE is not a pass.
+    pid = load(a.price_identity) if os.path.exists(a.price_identity) else None
+    if pid is None:
+        reasons.append("price identity artifact missing: %s (no panel is not a pass)" % a.price_identity)
+    else:
+        pid_rows = pid.get("rows") or {}
+        hub_path = os.path.join(DOCS, "strategies_hub.json")
+        hub_status = {}
+        if os.path.exists(hub_path):
+            for r in (load(hub_path) or {}).get("strategies") or []:
+                hub_status[r.get("id")] = (r.get("status") or "").upper()
+        ADVERTISED = ("CANDIDATE", "FORWARD", "PROVEN", "GATE")
+        judged = 0
+        for rid, st_map in pid_rows.items():
+            if hub_status.get(rid) not in ADVERTISED:
+                continue
+            judged += 1
+            st = (st_map or {}).get("status")
+            if st == "PRICE_INCONSISTENT":
+                reasons.append("%s (%s): advertised but PRICE_INCONSISTENT -- only %s%% of its trades "
+                               "reproduce from their own prices"
+                               % (rid, hub_status[rid], (st_map or {}).get("share_pct")))
+            elif st is None or st == "UNEVALUABLE":
+                reasons.append("%s (%s): advertised but price identity is UNEVALUABLE -- excluded, not passed"
+                               % (rid, hub_status[rid]))
+        print("price identity: judged %d advertised row(s) against %s" % (judged, os.path.basename(a.price_identity)))
 
     if "pbo_art" not in dir():
         pbo_art = None
