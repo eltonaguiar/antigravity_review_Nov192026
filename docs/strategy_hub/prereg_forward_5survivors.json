@@ -35,7 +35,7 @@
  "gate_state": "BLOCKED",
  "capital": 0,
  "purpose": "pre-register the five strategies that clear the IN-SAMPLE Bonferroni bar and the out-of-sample split gate, so the forward test is fixed before the first live bar. The Bonferroni bar is a multiplicity correction on the search that produced the shortlist; it is never re-applied to the holdout (see multiple_testing). Survivor means: 9 of 219 distinct series clear the bar in-sample, 0 of those 9 clear the same bar out-of-sample, and the five filed here are the subset of the 9 whose holdout half is positive with t>=2 - they are provisional forward candidates, not OOS-confirmed edges.",
- "acceptance_rule": "A strategy graduates only when forward evidence reaches its required_n with mean net > 0 AND t >= 2 AND its stated falsifier has not triggered.",
+ "acceptance_rule": "A strategy graduates only when forward-only evidence reaches its required_n, measured in the unit declared on that candidate (default: closed forward trades), with mean net > 0 - or, for a benchmark-relative rule, mean net excess vs its declared benchmark > 0 - AND t >= 2 AND its stated falsifier has not triggered. In-sample, backtest and non-overlapping historical trades never count toward the forward required_n.",
  "multiple_testing": {
   "family": {
    "definition": "distinct evidence series (identical per-trade net-return list), restricted to n_nonoverlap>=50 - the population docs/review_2026-12-07/dedupe_multiple_testing.json scored",
@@ -133,7 +133,19 @@
      "oos_t": 1.65,
      "clears_same_bar_oos": false
     }
-   ]
+   ],
+   "at_declared_cost": {
+    "count": 8,
+    "note": "9 clear on the ledger series as filed (E1-MIMO at the mixed 2.66bps cost). At its declared 30bps E1-MIMO's full-sample t falls to 2.77, below 3.69, so 8 of the 9 clear at their declared cost. E1-MIMO is withdrawn from the forward set.",
+    "fails": [
+     {
+      "id": "E1-MIMO",
+      "t": 2.77,
+      "bar": 3.69,
+      "cost_bps_rt": 30
+     }
+    ]
+   }
   },
   "survivors_on_the_same_numeric_bar_out_of_sample": {
    "count": 0,
@@ -148,7 +160,7 @@
     "EQ-05",
     "E1-MIMO"
    ],
-   "basis": "in-sample Bonferroni survivor AND holdout half positive with t>=2 (the split gate), not a Bonferroni-OOS survivor"
+   "basis": "5 filed historically; EQ-05 and E1-MIMO are now withdrawn, so the forward set is 3 - in-sample Bonferroni survivors at their declared costs whose holdout half is positive with t>=2, not a Bonferroni-OOS survivor"
   },
   "bars_are_not_interchangeable": {
    "3.69": "selection bar, in-sample, corrects 219 comparisons",
@@ -162,22 +174,25 @@
   "not": "OOS-Bonferroni survivors",
   "in_sample_bonferroni_survivors": 9,
   "of_those_clearing_the_same_bar_oos": 0,
-  "statement": "All five filed candidates clear 3.69 on their full-sample non-overlapping t and none clears it on its holdout half. One of the five (EQ-05) clears it only because 77 of its 405 trades are SPY buy-and-hold from before QQQ existed; on the rule's own 328 trades its t is 2.84, so it is withdrawn and the forward set is four. The forward test is a confirmation attempt on provisional candidates, and the registration must not be cited as a set of OOS-validated edges.",
+  "statement": "Nine distinct series clear 3.69 on their full-sample non-overlapping t as the ledger was filed, and none clears it on its holdout half. Five were filed as provisional forward candidates; two are now withdrawn: EQ-05 (77 of its 405 trades are SPY buy-and-hold before QQQ existed, and on its own 328 trades t is 2.84) and E1-MIMO (at its declared 30bps its restated t is 2.77, below 3.69, and its 70/30 OOS t is 1.763, below 2). The forward set is three: MOM12, DONCH55 and EQ-09, each of which clears the in-sample bar at the cost it declares. The forward test is a confirmation attempt on provisional candidates, and the registration must not be cited as a set of OOS-validated edges.",
   "after_withdrawal": {
-   "count": 4,
+   "count": 3,
    "ids": [
     "HEN-TAC-EQ-MOM12",
     "HEN-TAC-EQ-DONCH55",
-    "EQ-09",
-    "E1-MIMO"
+    "EQ-09"
    ],
    "dropped": [
     {
      "id": "EQ-05",
      "why": "rule-as-implemented is a different strategy (QQQ vs SPY); t 2.84 on its own trades; sector restart shows no edge vs SPY"
+    },
+    {
+     "id": "E1-MIMO",
+     "why": "at the declared 30bps, t 2.77 < the 3.69 selection bar and OOS t 1.763 < 2; the original pass was at a mixed 2.66bps cost"
     }
    ],
-   "note": "count_filed=5 is the historical filing; the forward clock, if it ever starts, covers four."
+   "note": "count_filed=5 is the historical filing; the forward clock, if it ever starts, covers three."
   }
  },
  "candidates": [
@@ -325,8 +340,8 @@
    "data_source": "yfinance",
    "cost_bps_rt": 10,
    "hold": "1m",
-   "required_n": 24,
-   "falsifier": "excess vs SPY <= 0 for 12 months",
+   "required_n": 72,
+   "falsifier": "If forward mean net excess vs SPY <= 0, or forward t < 2, at n>=72 forward monthly rebalance bars, the low-vol edge is falsified. Interim reads at n=24 and n=48 are reported but do not stop the clock and do not replace the n>=72 decision.",
    "in_sample": {
     "n": 406,
     "mean_net_pct": 1.4408,
@@ -360,7 +375,7 @@
      "expected_t_for_this_n_at_the_full_sample_effect": 2.2
     },
     "own_falsifier": {
-     "bar": "excess vs SPY <= 0 for 12 months",
+     "bar": "If forward mean net excess vs SPY <= 0, or forward t < 2, at n>=72 forward monthly rebalance bars, the low-vol edge is falsified. Interim reads at n=24 and n=48 are reported but do not stop the clock and do not replace the n>=72 decision.",
      "evaluated_on": "forward closed trades, not on the historical holdout",
      "evaluable_from_history": false
     },
@@ -381,8 +396,35 @@
     "verdict": "OOS-OK"
    },
    "registration_notes": [
-    "required_n in hub is 24 while evidence already has 298 non-overlapping trades - the falsifier window should be restated before the forward clock starts."
-   ]
+    "AMENDED 2026-12-07 (t_d58c28bd): required_n raised 24 -> 72 forward monthly bars. The old 24 (2 years) contradicted both the 298 non-overlapping backtest trades and the t>=2 acceptance rule: at the filed OOS effect (mean +1.488%, implied sd 6.19%, n=90) 24 bars gives expected t=1.177 and power 0.204.",
+    "72 bars is the smallest whole-year count at or above the reviewer's >=60-bar floor at which the filed OOS effect makes t>=2 the expected outcome (expected t=2.039, power 0.521). 60 bars would still be underpowered (t=1.862, power 0.449); 80% power needs 138 bars (11.5y), which the review's falsifier-reachability rule rejects, so the gate is stated as t>=2-expected, not 80%-powered. Reproduce: docs/strategy_hub/reports/power_eq09.py.",
+    "The 298 non-overlapping trades are not forward credit: they span 1993-02-01..2026-12-02 (~33 years, ~9-12 trades/yr across up to four names), while the forward clock counts only monthly bars after registration. Evidence and forward n are different units, which is why 298 does not satisfy required_n.",
+    "Falsifier window aligned to required_n: the previous 'excess vs SPY <= 0 for 12 months' terminated 60 bars before the acceptance window; the terminal read is now n>=72 and interim n=24/48 are diagnostic only.",
+    "SUPERSEDED note (kept for the record): 'required_n in hub is 24 while evidence already has 298 non-overlapping trades - the falsifier window should be restated before the forward clock starts.'"
+   ],
+   "required_n_unit": "forward monthly rebalance bars (months); one bar per monthly rebalance, not per-symbol closed trades",
+   "power_basis": {
+    "source": "docs/strategy_hub/reports/prereg_eq09_required_n_power.json",
+    "reproduce": "python docs/strategy_hub/reports/power_eq09.py",
+    "oos_n": 90,
+    "oos_mean_net_pct": 1.488,
+    "oos_t": 2.28,
+    "implied_sd_pct": 6.1914,
+    "test": "two-sided one-sample t, exact non-central t power, alpha=0.05",
+    "expected_t_at_n": {
+     "24": 1.177,
+     "60": 1.862,
+     "72": 2.039
+    },
+    "power_alpha05_at_n": {
+     "24": 0.204,
+     "60": 0.449,
+     "72": 0.521
+    },
+    "n_for_expected_t_2": 70,
+    "n_for_power_080": 138,
+    "reading": "At the filed OOS effect, n=24 makes t>=2 a noise decision (expected t 1.177, power 0.204). n=60 still leaves the gate underpowered (expected t 1.862). n=72 is the smallest whole-year count at or above the reviewer's 60-bar floor where t>=2 is the expected outcome (2.039). 80% power would need 138 bars (11.5 years), which the review's falsifier-reachability rule rejects; the gate is therefore stated as t>=2-expected, not 80%-powered."
+   }
   },
   {
    "id": "EQ-05",
@@ -738,15 +780,17 @@
    "cost_bps_rt": 30,
    "hold": "21d-rot",
    "required_n": 100,
-   "falsifier": "micro-adjusted mean net <=0 or t<2 at n>=100 non-overlapping (MIMO-05); horizon till 21d mesh rules maintained",
+   "falsifier": "micro-adjusted mean net <=0 or t<2 at n>=100 non-overlapping (MIMO-05); horizon till 21d mesh rules maintained; or realised round-trip cost >18.2bps, the level at which the 70/30 OOS t of the filed evidence falls to 2.0 at this mean",
    "in_sample": {
     "n": 169,
-    "mean_net_pct": 1.0078,
-    "t": 3.8,
-    "window": "2012-10-05 to 2026-10-20"
+    "mean_net_pct": 0.7344,
+    "t": 2.77,
+    "window": "2012-10-05 to 2026-10-20",
+    "cost_basis_bps_rt": 30,
+    "note": "restated at the declared 30bps basis; the previously filed 1.0078%/3.80 was at the ledger's mixed 2.66bps cost"
    },
    "selection_statistics": {
-    "survivor_label": "IN-SAMPLE-BONFERRONI + OOS-SPLIT-GATE (not an OOS-Bonferroni survivor)",
+    "survivor_label": "IN-SAMPLE-BONFERRONI AT THE LEDGER MIXED COST; WITHDRAWN AT THE DECLARED 30BPS (not an OOS-Bonferroni survivor)",
     "bonferroni_in_sample": {
      "statistic": "two-sided one-sample t on per-trade net returns, FULL sample, greedy non-overlapping subset",
      "n": 169,
@@ -772,7 +816,7 @@
      "expected_t_for_this_n_at_the_full_sample_effect": 2.09
     },
     "own_falsifier": {
-     "bar": "micro-adjusted mean net <=0 or t<2 at n>=100 non-overlapping (MIMO-05); horizon till 21d mesh rules maintained",
+     "bar": "micro-adjusted mean net <=0 or t<2 at n>=100 non-overlapping (MIMO-05); horizon till 21d mesh rules maintained; or realised round-trip cost >18.2bps, the level at which the 70/30 OOS t of the filed evidence falls to 2.0 at this mean",
      "evaluated_on": "forward closed trades, not on the historical holdout",
      "evaluable_from_history": false
     },
@@ -780,21 +824,174 @@
      "source": "docs/strategies_hub.json evidence.trades",
      "max_abs_t_diff": 0.0,
      "reproduced_utc": "2026-12-07T22:42:52Z"
+    },
+    "declared_cost_restatement": {
+     "cost_bps_rt": 30,
+     "why": "the selection statistics above were computed on the ledger series at a mixed 2.66bps cost; at the declared 30bps the full-sample t falls to 2.77 and the 70/30 OOS t to 1.763",
+     "full_sample": {
+      "n": 169,
+      "mean_net_pct": 0.7344,
+      "t": 2.77,
+      "clears_bonferroni_3_69": false
+     },
+     "oos_70_30": {
+      "n": 51,
+      "mean_net_pct": 0.8761,
+      "t": 1.763,
+      "clears_split_gate_t2": false
+     },
+     "artifact": "docs/review_2026-12-07/e1mimo_cost_basis_remeasure.json",
+     "reproduce": "python tools/e1mimo_cost_basis.py --check"
     }
    },
    "non_overlap_and_oos": {
+    "split": "chronological 70/30 over non-overlapping trades (the split this registration used)",
+    "cost_basis_bps_rt": 30,
     "n": 169,
     "in_n": 118,
-    "in_t": 3.02,
-    "in_mean": 0.949,
+    "in_t": 2.141,
+    "in_mean": 0.6732,
     "oos_n": 51,
-    "oos_t": 2.3,
-    "oos_mean": 1.143,
-    "verdict": "OOS-OK"
+    "oos_t": 1.763,
+    "oos_mean": 0.8761,
+    "oos_winrate_pct": 62.75,
+    "verdict": "OOS-COST-SENSITIVE",
+    "gated_60_40_crosscheck": {
+     "cutoff": "2021-03-15 (the hub row's own gated split, re-measured here so the two agree)",
+     "in_n": 101,
+     "in_mean": 0.8512,
+     "in_t": 2.724,
+     "oos_n": 68,
+     "oos_mean": 0.5609,
+     "oos_t": 1.194,
+     "oos_winrate_pct": 58.82,
+     "fails": [
+      "OOS n 68 < 100",
+      "OOS t 1.194 < 2",
+      "OOS t is below 2 at zero cost (1.83), so no cost level fixes this split"
+     ]
+    },
+    "breakeven_cost_bps_rt": {
+     "oos_mean_zero_70_30": 117.61,
+     "oos_t_two_70_30": 18.23,
+     "oos_mean_zero_60_40": 86.09,
+     "oos_t_two_60_40": null,
+     "whole_sample_t_two": 50.42,
+     "reading": "the OOS mean stays positive until 117.6bps of round-trip cost, so slippage on 5 liquid ETFs does not erase the edge; the t>=2 bar is what the cost erodes - it is cleared only at or below 18.2bps in the 70/30 half and never in the 60/40 half"
+    },
+    "as_ledger_mixed_cost": {
+     "note": "the numbers this row carried before the amendment, kept for reconciliation only - they are at 2.66bps, not at any declared cost",
+     "in_n": 118,
+     "in_t": 3.021,
+     "in_mean": 0.9494,
+     "oos_n": 51,
+     "oos_t": 2.296,
+     "oos_mean": 1.1427,
+     "verdict": "OOS-OK (withdrawn: t=2.296 was at 2.66bps, below the declared basis)"
+    },
+    "verdict_at_declared_cost": "not OOS-OK: the mean survives (+0.734%% full, +0.876%% OOS) but OOS t is 1.763 (70/30) and 1.194 (60/40), below the t>=2 this registration's OOS-OK label required; the edge is small relative to noise, not relative to cost"
    },
    "registration_notes": [
-    "mean is small (+1.008% in-sample, +1.143% OOS) relative to a 10bps cost, so slippage tolerance matters more here than for the others."
-   ]
+    "At the single declared cost of 30 bps round trip the mean survives: +0.734% per trade over n=169 (t 2.77, +0.876% in the 70/30 OOS half, +0.561% in the hub's 60/40 gated half). What does not survive is the OOS significance bar: t is 1.76 (70/30) and 1.19 (60/40), both below 2. The gated 60/40 half does not clear t=2 even at zero cost (t=1.83), so no cost figure rescues that split. The edge is small relative to noise, not relative to cost: the OOS mean does not reach zero until 117.61 bps (70/30) / 86.09 bps (60/40).",
+    "cost figure is now one value, 30bps, applied to every trade; it is an UNMEASURED assumption (spread sampler live, zero samples), so the break-even - mean survives to 117.6bps, t>=2 only to 18.2bps - is the operative number, not the cost itself",
+    "if the intended basis is the 8bps this repo uses for faber_tactical, that is a different registration and must be filed as one; do not edit this row back down after seeing the re-measurement"
+   ],
+   "cost_basis": {
+    "single_figure_bps_rt": 30,
+    "amended_utc": "2026-12-07T22:46:24Z",
+    "amends": "E1_MIMO_COST_INCONSISTENCY (docs/review_2026-12-07/prereg_review_5survivors.json)",
+    "why_30": "kept at the value the field and the hub row already declared, because it is the conservative end of the plausible 10-30bps range for a 21d rotation of SPY/QQQ/IEF/GLD/BIL and the row's own headline_submitted was already re-computed at it (0.7344%). The 10bps in the old note was never a declaration and was applied to 45 of 169 ledger trades; lowering the cost after seeing the result is the failure mode this registration exists to prevent.",
+    "cost_is_measured": false,
+    "cost_measurement_status": "UNMEASURED: the ETF spread sampler is live with zero samples and three estimators were refuted, so 30bps is an assumption; the break-even cost is published beside it so the assumption's reach is explicit.",
+    "reproducible_record": {
+     "tool": "tools/e1mimo_cost_basis.py",
+     "rerun": "python tools/e1mimo_cost_basis.py && python tools/e1mimo_cost_basis.py --check",
+     "artifact": "docs/review_2026-12-07/e1mimo_cost_basis_remeasure.json",
+     "per_trade": "docs/review_2026-12-07/e1mimo_cost_basis_trades.csv",
+     "formula": "net_pct = gross_pct - 30/100 on every non-overlapping trade; no bar re-priced"
+    },
+    "what_was_wrong": {
+     "field_vs_note": "cost_bps_rt=30 in the field, 10bps in the registration note - two bases, one strategy",
+     "ledger_vs_both": "the ledger emitted cost_bps_rt=0 on 124 trades and 10 on 45 (mean 2.66 bps), so the published mean_net 1.0078% / t 3.80 / winrate 71.6% were measured at 2.66 bps - not at 10 and not at 30"
+    },
+    "superseded_figures": {
+     "registration_note_10bps": "withdrawn - superseded by the single 30bps basis",
+     "ledger_mixed_cost_statistics": {
+      "note": "what the published pages quote today, at the undeclared mixed cost - kept only for reconciliation",
+      "full": {
+       "n": 169,
+       "mean_pct": 1.0078,
+       "t": 3.8,
+       "sd_pct": 3.4472,
+       "winrate_pct": 71.6,
+       "pf": 2.175
+      },
+      "prereg_70_30": {
+       "in": {
+        "n": 118,
+        "mean_pct": 0.9494,
+        "t": 3.021,
+        "sd_pct": 3.4135,
+        "winrate_pct": 71.19,
+        "pf": 2.082
+       },
+       "oos": {
+        "n": 51,
+        "mean_pct": 1.1427,
+        "t": 2.296,
+        "sd_pct": 3.5548,
+        "winrate_pct": 72.55,
+        "pf": 2.407
+       }
+      },
+      "gated_60_40": {
+       "in": {
+        "n": 101,
+        "mean_pct": 1.1274,
+        "t": 3.609,
+        "sd_pct": 3.1392,
+        "winrate_pct": 74.26,
+        "pf": 2.597
+       },
+       "oos": {
+        "n": 68,
+        "mean_pct": 0.83,
+        "t": 1.765,
+        "sd_pct": 3.8775,
+        "winrate_pct": 67.65,
+        "pf": 1.766
+       }
+      }
+     }
+    },
+    "competing_conventions": {
+     "why_listed": "three figures circulate for this ETF set. The registration states one instead of letting a reader infer one; the others are measured in the artifact",
+     "declared_30bps": {
+      "oos_t_70_30": 1.763,
+      "oos_mean_70_30": 0.8761,
+      "oos_t_60_40": 1.194,
+      "status": "the basis of this registration; OOS t<2 in both splits"
+     },
+     "class_convention_etf_10bps": {
+      "source": "docs/review_2026-12-07/normalized_cost_ranking.json (ETF=10)",
+      "oos_t_70_30": 2.166,
+      "oos_mean_70_30": 1.0761,
+      "oos_t_60_40": 1.62,
+      "status": "clears t>=2 in the 70/30 half only (1.62 in the 60/40 half); adopting it is a NEW registration at 10bps, not an edit to this one"
+     },
+     "faber_row_8bps": {
+      "source": "docs/analysis/etf_reversal_analysis.md (faber_tactical row cost_bps_rt=8; two observed ETF fills at 8 bps)",
+      "oos_t_70_30": 2.206,
+      "oos_t_60_40": 1.662,
+      "status": "same fork as the class convention, one step cheaper"
+     },
+     "boundary_bps": 18.23,
+     "reading": "the t>=2 boundary (18.2bps) sits between the declared figure and both cheaper conventions, so the verdict flips on a choice that is currently unmeasured - the honest state is: edge confirmed in mean, unconfirmed in significance, and a spread sample decides it"
+    }
+   },
+   "status": "WITHDRAWN_FROM_SURVIVOR_SET",
+   "withdrawn_utc": "2026-12-07T22:46:24Z",
+   "withdrawal_reason": "At the single declared 30bps cost the full-sample mean is +0.7344% (n=169, t 2.77), below the 3.69 in-sample Bonferroni bar, and the 70/30 OOS t is 1.763 (mean +0.8761%), below the t>=2 split gate. The 3.80/2.30 selection pass was measured at the ledger's mixed 2.66bps cost (124/169 trades at 0bps, 45 at 10bps), so it cannot be carried as a survivor at the cost the row now declares. The mean survives cost; the significance does not."
   }
  ],
  "validity_checks": {
@@ -896,23 +1093,73 @@
   },
   {
    "id": "EQ09_REQUIRED_N_MISMATCH",
-   "status": "OPEN",
+   "status": "RESOLVED",
    "severity": "BLOCKER",
-   "note": "unchanged: required_n=24 contradicts 298 non-overlapping trades and the t>=2 acceptance rule; restatement to >=60 monthly bars with an aligned falsifier window is still owed"
+   "note": "unchanged: required_n=24 contradicts 298 non-overlapping trades and the t>=2 acceptance rule; restatement to >=60 monthly bars with an aligned falsifier window is still owed",
+   "resolved_utc": "2026-12-07T23:01:17Z",
+   "resolution": "required_n raised 24 -> 72 forward monthly bars; falsifier restated from 'excess vs SPY <= 0 for 12 months' to n>=72 aligned with required_n (interim n=24/48 diagnostic); acceptance_rule now counts forward-only n in each candidate's declared unit and accepts a benchmark-relative metric.",
+   "artifact": "docs/strategy_hub/reports/prereg_eq09_required_n_power.json",
+   "gate_check": "python docs/strategy_hub/reports/power_eq09.py"
   },
   {
    "id": "E1_MIMO_COST_INCONSISTENCY",
-   "status": "OPEN",
+   "status": "RESOLVED",
    "severity": "HIGH",
-   "note": "unchanged: cost_bps_rt=30 while registration_notes cite 10bps; one figure must be fixed and the edge re-measured against it"
+   "note": "unchanged: cost_bps_rt=30 while registration_notes cite 10bps; one figure must be fixed and the edge re-measured against it",
+   "resolved_utc": "2026-12-07T22:46:24Z",
+   "resolution": "single declared cost fixed at 30bps and every statistic restated at it. Full sample +0.7344% / t 2.77; 70/30 OOS +0.8761% / t 1.763; 60/40 gated OOS +0.5609% / t 1.194. Mean survives cost, significance does not: E1-MIMO is therefore withdrawn from the forward set (see candidate withdrawal_reason).",
+   "artifact": "docs/review_2026-12-07/e1mimo_cost_basis_remeasure.json",
+   "gate_check": "python tools/e1mimo_cost_basis.py --check"
   },
   {
    "id": "SURVIVORSHIP_UNIVERSE",
    "status": "OPEN",
    "severity": "CRITICAL",
    "note": "unchanged: universe_audit found MOM12/DONCH55 trade only AAPL/MSFT/NVDA, so the measured edge is inseparable from hindsight universe selection"
+  },
+  {
+   "id": "E1_MIMO_WITHDRAWN_AT_DECLARED_COST",
+   "status": "RESOLVED",
+   "severity": "HIGH",
+   "resolved_utc": "2026-12-07T22:46:24Z",
+   "note": "At the declared 30bps E1-MIMO's full-sample t is 2.77 (<3.69) and its 70/30 OOS t is 1.763 (<2); the selection pass was at the ledger's mixed 2.66bps. Withdrawn from the forward set rather than carried on a cost basis it does not clear.",
+   "resolution": "withdrawn; forward set 5 -> 3 (EQ-05 and E1-MIMO withdrawn)",
+   "artifact": "docs/review_2026-12-07/e1mimo_cost_basis_remeasure.json"
   }
  ],
- "status": "PROVISIONAL - blocked on data and on universe independence",
- "status_note": "BLOCKED. This revision re-scopes EQ-05 (5 -> 4 candidates); the three remaining open_blockers above still stop a forward clock."
+ "status": "PROVISIONAL - blocked on data and on universe independence; forward set is 3 after the EQ-05 and E1-MIMO withdrawals (see amendments/open_blockers)",
+ "status_note": "BLOCKED. This revision consolidates the parallel Bonferroni correction, the EQ-05 withdrawal, the E1-MIMO cost restatement and withdrawal, and the EQ-09 required_n amendment. The forward set is three: MOM12, DONCH55 and EQ-09. SURVIVORSHIP_UNIVERSE still stops a forward clock.",
+ "required_n_unit_default": "closed forward trades (applies unless the candidate declares required_n_unit)",
+ "amendments": [
+  {
+   "amended_utc": "2026-12-07T22:46:24Z",
+   "finding": "E1_MIMO_COST_INCONSISTENCY (docs/review_2026-12-07/prereg_review_5survivors.json)",
+   "candidate": "E1-MIMO",
+   "change": "cost basis fixed to the single declared 30bps and every statistic restated at it (mean_net 1.0078->0.7344, t 3.80->2.77, OOS 1.143/2.30 -> 0.876/1.763); OOS verdict downgraded from OOS-OK to OOS-COST-SENSITIVE and the row withdrawn from the forward set because t 2.77 < 3.69 and OOS t 1.763 < 2 at the declared cost",
+   "prior_cost_note": "10bps",
+   "sha256_before": "4d6a65bf6da78ee8f6b50145bde7026a7ea6e6972f10581378c27755fc20242b",
+   "artifact": "docs/review_2026-12-07/e1mimo_cost_basis_remeasure.json",
+   "reproduce": "python tools/e1mimo_cost_basis.py --check"
+  },
+  {
+   "amended_utc": "2026-12-07T22:55:16Z",
+   "finding": "EQ05_PROXY_INVALIDATES_TRANSFER (docs/review_2026-12-07/prereg_review_5survivors.json)",
+   "candidate": "EQ-05",
+   "change": "renamed/re-scoped to growth_vs_market_rotation and WITHDRAWN_FROM_SURVIVOR_SET; the real nine-Select-Sector-SPDR rule was measured and shows no excess vs SPY in any cell; forward set 5 -> 4 at that point",
+   "sha256_before": "781da116a544650e97990da72f1085a9e6e7e675f1f7c2abd54acfb8a45a7416",
+   "artifact": "docs/review_2026-12-07/eq05_sector_restart.json",
+   "reproduce": "python tools/eq05_sector_proxy_audit.py --check"
+  },
+  {
+   "amended_utc": "2026-12-07T23:01:17Z",
+   "finding": "EQ09_REQUIRED_N_MISMATCH (docs/review_2026-12-07/prereg_review_5survivors.json)",
+   "candidate": "EQ-09",
+   "change": "required_n 24 -> 72 forward monthly bars; falsifier restated from 'excess vs SPY <= 0 for 12 months' to n>=72 aligned with required_n (interim n=24/48 diagnostic); acceptance_rule now counts forward-only n in each candidate's declared unit and accepts a benchmark-relative metric; power basis filed",
+   "prior_required_n": 24,
+   "prior_falsifier": "excess vs SPY <= 0 for 12 months",
+   "sha256_before": "e2fd4b3355202f3379615df6dd3f12c0f61d612f4f938aae4e1cd9dd0619daf9",
+   "artifact": "docs/strategy_hub/reports/prereg_eq09_required_n_power.json",
+   "reproduce": "python docs/strategy_hub/reports/power_eq09.py"
+  }
+ ]
 }
