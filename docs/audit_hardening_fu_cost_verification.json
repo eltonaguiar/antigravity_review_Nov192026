@@ -1,0 +1,74 @@
+{
+ "generated": "2026-12-07",
+ "task": "t_45497ca3 (parent t_9b1f4a4e, finding AH-2 on docs/audit_hardening.html)",
+ "question": "Does FU_MULTI_TREND carry 8 bps everywhere it is surfaced, and does a null cost fail loudly at gate entry?",
+ "verdict": "YES, after correcting the gate's own hub copy. FU_MULTI_TREND row cost_bps_rt=8; the rigor gate now resolves 8.00 bps for it (it resolved 6.00 bps before); a null-cost fixture row is rejected with MissingCostError and the CLI exits 2.",
+ "gate": {
+  "tool": "tools/pick_rigor_gates.py (repo eltonaguiar/findtorontoevents_antigravity.ca)",
+  "input": "docs/strategy_hub/strategies_hub.json + docs/strategy_hub/trade_log.csv",
+  "command": "python tools/pick_rigor_gates.py --json <out>.json",
+  "before": {
+   "hub_commit": "8cf9acea8e01",
+   "row_cost_bps_rt": 6,
+   "COST_DECLARED": "6.00 bps from row.cost_bps_rt",
+   "COST_STRESS_2X": "mean +17.1455% at 2x cost (base +17.2055%) using row.cost_bps_rt",
+   "note": "the price fix had reached the deploy copy but NOT the hub the gate reads, so downstream repricing still used 6 bps"
+  },
+  "after": {
+   "hub_commit": "936405949106",
+   "row_cost_bps_rt": 8,
+   "COST_DECLARED": "8.00 bps from row.cost_bps_rt",
+   "COST_STRESS_2X": "mean +17.1255% at 2x cost (base +17.2055%) using row.cost_bps_rt",
+   "stress_delta_pp": -0.02,
+   "verdict": "BLOCKED on MIN_TRADES (n=40 < 100) and NO_SYMBOL_DOMINANCE, not on cost; COST_STRESS_2X still passes",
+   "cost_undeclared_rows": 42,
+   "FU_MULTI_TREND_in_cost_undeclared": false
+  }
+ },
+ "null_rejection": {
+  "fixture": "a copy of the real hub with only FU_MULTI_TREND.cost_bps_rt set to null, plus that row's 40 ledger rows; the real files were never written (SHA-256 re-checked identical after the run)",
+  "real_hub_sha256": "3845b6ac44630a58ba19e07416e8bbbc33f7fcae7c2290dc64b4458c14907808",
+  "resolver_result": "RAISED tools.cost_gate_validation.MissingCostError: strategies_hub.json: FU_MULTI_TREND has null cost_bps_rt; explicit class-appropriate cost is required",
+  "gate_result": "CLI --check exit 2; row verdict BLOCKED; failed=['COST_DECLARED']; cost_undeclared grew 42 -> 43 and names FU_MULTI_TREND",
+  "no_zero_pricing": "the row's gate record contains no '0.00 bps' and no free-cost pass; missing cost never becomes a number",
+  "unit_tests": "pytest -p no:cacheprovider tests/test_cost_gate_validation.py -> 21 passed"
+ },
+ "surfaces_checked": [
+  {
+   "file": "docs/strategies_hub.json (this repo, deploy copy)",
+   "FU cost_bps_rt": 8,
+   "state": "8"
+  },
+  {
+   "file": "docs/strategies.json (this repo, machine summary linked from strategies.html)",
+   "FU cost_bps_round_trip": 8,
+   "state": "was null at generated_at 2026-12-07T12:03:56Z; field copied from the hub row (tools/strategy_hub.py write_units_summary: \"cost_bps_round_trip\": s.get(\"cost_bps_rt\"))"
+  },
+  {
+   "file": "docs/audit_hardening.html",
+   "FU cost": "cost_bps_rt=8 in T3 and in the AH-2 remediation note",
+   "state": "8; the pre-remediation null is now stated in the past tense"
+  },
+  {
+   "file": "fte docs/strategy_hub/strategies_hub.json (gate input)",
+   "FU cost_bps_rt": 8,
+   "state": "8 at commit 936405949106"
+  },
+  {
+   "file": "live https://eltonaguiar.github.io/antigravity_review_Nov192026/strategies_hub.json",
+   "FU cost_bps_rt": 8,
+   "state": "8 before this commit"
+  }
+ ],
+ "residual_findings": [
+  "75 of 296 hub rows still have a null row-level cost_bps_rt (42 have no cost on the row, in evidence, or on any trade); the estate-wide blanket assertion 'every row has a numeric cost' is FALSE. FU_MULTI_TREND is one of the rows fixed, not proof the rest are.",
+  "the fte hub generator tools/strategy_hub.py still declares COST['FUTURES']=6 while docs/cost_stress_parent.json floors and tools/build_evidence.py REAL_COST_BPS charge FUTURES at 8; a future ingest can mint new FUTURES rows at 6 unless that constant is aligned (the FU_MULTI_TREND row itself is now explicitly 8 and is what the gate reads).",
+  "docs/code/docs/strategy_hub/strategies.json is a stale archive copy (FU cost_bps_round_trip null) and docs/code/docs/strategy_hub/strategies_hub.json has no cost key at all; neither is linked from a live page except an archive link.",
+  "docs/feedback/backlog/deepdive/mc_results_parent.json cost_correction still records recorded_cost_bp 0.0 for FU_MULTI_TREND; that is the measured fill-model input for T3, a historical measurement, not a cost declaration, so it was not rewritten."
+ ],
+ "files_changed_by_this_verification": [
+  "docs/audit_hardening.html",
+  "docs/strategies.json",
+  "docs/audit_hardening_fu_cost_verification.json"
+ ]
+}
