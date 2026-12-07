@@ -1,102 +1,128 @@
 {
-  "schema": "free-provider-rounds/v1",
-  "at": "2026-12-07T16:39:44Z",
-  "note": "10 rounds; rounds 1-2 dispatched in-session, 3-10 continue by cron free-provider-rounds-45m",
-  "four_tests": "(1) a model id that exists on that provider only, (2) one chat completion, (3) one tool call, (4) ~60k-token context probe",
-  "dedupe": "registrable domain against the 52 endpoints we hold, never platform name",
-  "angles": [
-    {
-      "round": 1,
-      "angle": "aggregator repos + GitHub lists",
-      "status": "done-in-parent",
-      "delegation": "deleg_df1b9afd task0",
-      "note": "child died on 429 at 97 s; 4 repos, 148 hosts, 117 not held, 12 probed, 0 new usable providers"
-    },
-    {
-      "round": 1,
-      "angle": "community threads (Reddit/HN/PH)",
-      "status": "done-in-parent",
-      "delegation": "deleg_df1b9afd task1",
-      "note": "child died on 429 after 93 s; angle completed deterministically - result: lists are saturated, 2 new candidates (aionlabs chat, inpherio audio)"
-    },
-    {
-      "round": 1,
-      "angle": "credit programs (startup/student/hackathon)",
-      "status": "done-in-parent",
-      "delegation": "deleg_ba7554bb task0",
-      "note": "2 dispatches died on 429; completed deterministically: no individual-usable free LLM key, only company/student-gated cloud credits"
-    },
-    {
-      "round": 2,
-      "angle": "regional providers (India/SEA/ME/JP/KR)",
-      "status": "done-verified",
-      "delegation": "deleg_b5d710df task0",
-      "note": "child completed with 5 providers; my re-probe corrected 2 (Krutrim unreachable, Lelapa is STT) and found OpenTyphoon was already ours and serving 200 in 5.0s"
-    },
-    {
-      "round": 2,
-      "angle": "open-weight hosters + serverless GPU",
-      "status": "done-in-parent",
-      "delegation": "deleg_b5d710df task1",
-      "note": "child died on 429 at 88 s; completed deterministically: the whole class is pay-per-use, no free tier"
-    },
-    {
-      "round": 2,
-      "angle": "openrouter-class aggregators",
-      "status": "closed-saturated",
-      "delegation": "deleg_ba7554bb task1",
-      "note": "two dispatches died (429 then gpt-oss context overflow); the class is already covered - BYOK gateways are not providers and the non-BYOK ones are what we hold"
-    },
-    {
-      "round": 3,
-      "angle": "Model-specific hosts: DeepSeek/Kimi/Qwen/GLM official free tiers",
-      "status": "dispatched",
-      "delegation": "deleg_5e57f412 task0 (half A) + task1 (half B)",
-      "dispatched_at": "2026-12-07T11:41:00-05:00",
-      "hosts_file": "docs/round_hosts_3.txt",
-      "outputs": [
-        "docs/sweep_round3_a.jsonl",
-        "docs/sweep_round3_b.jsonl"
-      ],
-      "note": "both Runners (pool-auto) returned in-session, 99s and 83s; 24 hosts swept, 12 not-held auth-gated (moonshot.ai/.cn, minimax.io/minimaxi.com/minimax.chat, stepfun.com/.ai, baichuan, hunyuan, volces ark, spark, siliconflow, mistral, x.ai, openai), 0 keyless works; open catalogues: qianfan (17 models, max ctx 1,048,576, chat 404), modelscope (40), gitee (185), qwen chat/bigmodel/z.ai (no model ids); dead: api.01.ai (DNS), api.sensenova.cn, api.lingyiwanwu.com (no /v1 api)",
-      "dispatchers_note": "api.01.ai dns_fail row was missing from child A's jsonl - provider_sweep.py skipped the write on the dns_fail continue path; patched + row reconstructed"
-    },
-    {
-      "round": 4,
-      "angle": "Edge/CDN AI: Cloudflare, Fastly, Akamai, Deno, Vercel, Netlify free AI",
-      "status": "pending"
-    },
-    {
-      "round": 5,
-      "angle": "Browser/local bridges: WebLLM, Ollama, LM Studio, llamafile, Jan",
-      "status": "pending"
-    },
-    {
-      "round": 6,
-      "angle": "Search vendors with LLM endpoints: Brave, Exa, Tavily, You.com, Kagi",
-      "status": "pending"
-    },
-    {
-      "round": 7,
-      "angle": "Enterprise trial keys: Cohere, AI21, Writer, Glean, Contextual",
-      "status": "pending"
-    },
-    {
-      "round": 8,
-      "angle": "Academic/research: NCSA, PSC, ACCESS, EuroHPC, national labs",
-      "status": "pending"
-    },
-    {
-      "round": 9,
-      "angle": "Rebranded relays: resellers of OpenRouter/Groq with free tiers",
-      "status": "pending"
-    },
-    {
-      "round": 10,
-      "angle": "Verification round: re-probe every candidate from rounds 1-9 with the four tests",
-      "status": "pending"
-    }
-  ],
-  "failure_mode": "two children died instantly with 'conversation too long for gpt-oss-120b'. Root cause: pool-groq pointed at the BARE id gpt-oss-120b, which resolves to custom relays with no context metadata; every gpt-oss-120b call in the last 2 h errored (5 custom + 1 electronhub). Fix: pool-groq repointed to openai/gpt-oss-120b (groq platform, 131,072 ctx, 4/7 successes in 7 d), and every child now gets an explicit budget: write the file early, append in chunks, cap at 20 page reads.",
-  "capacity_note": "three of round 1's children died within 100 s on '16-17 keys are paused'. Only 21 cooldowns / 10 paused keys were active afterwards, so the trigger is concurrent fan-out, not a dead fleet: 6 children at once each issuing many calls. Mitigation: 2 children per round from here, not 3."
+ "schema": "free-provider-rounds/v1",
+ "at": "2026-12-07T20:53:40Z",
+ "note": "10 rounds; rounds 1-2 dispatched in-session, 3-10 continue by cron free-provider-rounds-45m",
+ "four_tests": "(1) a model id that exists on that provider only, (2) one chat completion, (3) one tool call, (4) ~60k-token context probe",
+ "dedupe": "registrable domain against the 52 endpoints we hold, never platform name",
+ "angles": [
+  {
+   "round": 1,
+   "angle": "aggregator repos + GitHub lists",
+   "status": "done-in-parent",
+   "delegation": "deleg_df1b9afd task0",
+   "note": "child died on 429 at 97 s; 4 repos, 148 hosts, 117 not held, 12 probed, 0 new usable providers"
+  },
+  {
+   "round": 1,
+   "angle": "community threads (Reddit/HN/PH)",
+   "status": "done-in-parent",
+   "delegation": "deleg_df1b9afd task1",
+   "note": "child died on 429 after 93 s; angle completed deterministically - result: lists are saturated, 2 new candidates (aionlabs chat, inpherio audio)"
+  },
+  {
+   "round": 1,
+   "angle": "credit programs (startup/student/hackathon)",
+   "status": "done-in-parent",
+   "delegation": "deleg_ba7554bb task0",
+   "note": "2 dispatches died on 429; completed deterministically: no individual-usable free LLM key, only company/student-gated cloud credits"
+  },
+  {
+   "round": 2,
+   "angle": "regional providers (India/SEA/ME/JP/KR)",
+   "status": "done-verified",
+   "delegation": "deleg_b5d710df task0",
+   "note": "child completed with 5 providers; my re-probe corrected 2 (Krutrim unreachable, Lelapa is STT) and found OpenTyphoon was already ours and serving 200 in 5.0s"
+  },
+  {
+   "round": 2,
+   "angle": "open-weight hosters + serverless GPU",
+   "status": "done-in-parent",
+   "delegation": "deleg_b5d710df task1",
+   "note": "child died on 429 at 88 s; completed deterministically: the whole class is pay-per-use, no free tier"
+  },
+  {
+   "round": 2,
+   "angle": "openrouter-class aggregators",
+   "status": "closed-saturated",
+   "delegation": "deleg_ba7554bb task1",
+   "note": "two dispatches died (429 then gpt-oss context overflow); the class is already covered - BYOK gateways are not providers and the non-BYOK ones are what we hold"
+  },
+  {
+   "round": 3,
+   "angle": "Model-specific hosts: DeepSeek/Kimi/Qwen/GLM official free tiers",
+   "status": "dispatched",
+   "delegation": "deleg_5e57f412 task0 (half A) + task1 (half B)",
+   "dispatched_at": "2026-12-07T11:41:00-05:00",
+   "hosts_file": "docs/round_hosts_3.txt",
+   "outputs": [
+    "docs/sweep_round3_a.jsonl",
+    "docs/sweep_round3_b.jsonl"
+   ],
+   "note": "both Runners (pool-auto) returned in-session, 99s and 83s; 24 hosts swept, 12 not-held auth-gated (moonshot.ai/.cn, minimax.io/minimaxi.com/minimax.chat, stepfun.com/.ai, baichuan, hunyuan, volces ark, spark, siliconflow, mistral, x.ai, openai), 0 keyless works; open catalogues: qianfan (17 models, max ctx 1,048,576, chat 404), modelscope (40), gitee (185), qwen chat/bigmodel/z.ai (no model ids); dead: api.01.ai (DNS), api.sensenova.cn, api.lingyiwanwu.com (no /v1 api)",
+   "dispatchers_note": "api.01.ai dns_fail row was missing from child A's jsonl - provider_sweep.py skipped the write on the dns_fail continue path; patched + row reconstructed"
+  },
+  {
+   "round": 4,
+   "angle": "Edge/CDN AI: Cloudflare, Fastly, Akamai, Deno, Vercel, Netlify free AI",
+   "status": "dispatched",
+   "delegation": "deleg_e3037972 task0 (half A sa-0-23014a8f) + task1 (half B sa-1-95b363c4)",
+   "dispatched_at": "2026-12-07T14:07:30-05:00",
+   "hosts_file": "docs/round_hosts_4.txt",
+   "outputs": [
+    "docs/sweep_round4_a.jsonl",
+    "docs/sweep_round4_b.jsonl"
+   ],
+   "note": "both Runners (pool-auto, auto:reliable) returned: A in 43s, B in 202s. 24 complementary edge/CDN hosts swept (hosts already probed at 12:35 excluded, so no duplicate rows). 0 keyless works. Verified us: api.edgee.ai open catalogue 199 models, chat 401; ai-gateway.helicone.ai + api.helicone.ai open catalogue 111 models (claude-opus-4-1/sonnet-4/gpt class), chat 401 = BYOK gateway. Account-gated (401/403): inference.do-ai.run, api.portkey.ai, api.unify.ai, api.fastly.com. Dead/DNS: api.requesty.ai, api.deta.sh, api.lambda.ai, api.crusoe.ai. False-open (200 HTML at a /models path, models=None): ai.cloudflare.com, deno.land, ai-gateway.vercel.sh (from 12:35 row), app.koyeb.com, cloud.fermyon.com, api.gcore.com. Conclusion: edge/CDN class is BYOK or account-gated, no free keyless inference."
+  },
+  {
+   "round": 5,
+   "angle": "Browser/local bridges: WebLLM, Ollama, LM Studio, llamafile, Jan",
+   "status": "dispatched",
+   "stale_outputs_note": "sweep_round5_a.jsonl (10 rows, 13:21) and _b.jsonl (12 rows, 13:20) already exist on disk from an unrecorded earlier sweep; next run must dedupe against those host lists (api.ollama.com, ollama.com, chatboxai.app 73 models, koboldai.net, cortex.so open; lmstudio.ai auth_gated) instead of re-probing.",
+   "delegation": "deleg_f771336e task0 (half A, sa-0-35065cc5) + task1 (half B, sa-1-4ac9c4e4)",
+   "dispatched_at": "2026-12-07T15:02:20-05:00",
+   "hosts_file": "docs/round_hosts_5.txt",
+   "outputs": [
+    "docs/sweep_round5_a.jsonl",
+    "docs/sweep_round5_b.jsonl"
+   ],
+   "note": "continuation on 24 NEW hosts (the 20 from the 13:20 sweep excluded, so no duplicate rows). Both Runners (pool-auto, auto:reliable) returned 'exit 0 / empty stdout' but wrote nothing - their terminal calls all came back as 45-byte failures, so parent re-ran the identical commands via subprocess: A 64.9s, B 19.8s, rows 10->22 and 12->24. 0 keyless works. Open catalogues with real model ids, chat 401: featherless.ai (50 models, max ctx 1,048,576), nano-gpt.com (300 models, reseller catalogue incl. particle-1/ember-1). Account-gated: api.lmstudio.ai 401, lobehub.com 401. False-open (200 HTML, models=None): msty.app, cherry-ai.com, infermatic.ai, exolabs.ai. Held already: hyperbolic.xyz, sambanova.ai. DNS dead: api.jan.ai, api.nexa.ai, inference.xorbits.io. No API: gpt4all.io, nomic.ai, vllm.ai, lmsys.org, health.petals.de"
+  },
+  {
+   "round": 6,
+   "angle": "Search vendors with LLM endpoints: Brave, Exa, Tavily, You.com, Kagi",
+   "status": "dispatched",
+   "delegation": "deleg_3acaf572 task0 (half A, sa-0-214940bd) + task1 (half B, sa-1-be6b1791)",
+   "dispatched_at": "2026-12-07T15:52:00-05:00",
+   "hosts_file": "docs/round_hosts_6.txt",
+   "outputs": [
+    "docs/sweep_round6_a.jsonl",
+    "docs/sweep_round6_b.jsonl",
+    "docs/sweep_round6_notes.json"
+   ],
+   "note": "both Runners (pool-auto, auto:reliable) returned and wrote real rows: A 12 rows in 184s, B 12 unique in 216s (B re-ran the command 3x -> 36 rows, parent deduped to 12). 24 new hosts, 0 dupes vs rounds 1-5. 0 keyless CHAT works. KEYLESS RETRIEVAL FOUND: api.firecrawl.dev /v1/scrape and /v1/search return real payloads with no auth header (/v1/extract and /v1/crawl are key-only). Account-gated with real free signup tiers: api.search.brave.com (422 validation = live, key needed), api.tavily.com 401, api.exa.ai 402 x402 pay-per-call, api.you.com 401, api.ydc-index.io 403, api.perplexity.ai 401, api.langsearch.com 400 missing key, api.linkup.so 402, api.dify.ai 401, google.serper.dev 403 (api.serper.dev has no /search route), kagi.com/api/v0 401. Dead: api.kagi.com (DNS), api.algolia.com (DNS - app-scoped keys by design), api.zeroentropy.dev (DNS, TLS mismatch). False-open: api.brave.com (200 HTML), api.opper.ai (200 empty list). Held: api.voyageai.com. Conclusion: search-vendor class sells search, not free chat; the one durable gain is Firecrawl keyless scrape/search."
+  },
+  {
+   "round": 7,
+   "angle": "Enterprise trial keys: Cohere, AI21, Writer, Glean, Contextual",
+   "status": "pending"
+  },
+  {
+   "round": 8,
+   "angle": "Academic/research: NCSA, PSC, ACCESS, EuroHPC, national labs",
+   "status": "pending"
+  },
+  {
+   "round": 9,
+   "angle": "Rebranded relays: resellers of OpenRouter/Groq with free tiers",
+   "status": "pending"
+  },
+  {
+   "round": 10,
+   "angle": "Verification round: re-probe every candidate from rounds 1-9 with the four tests",
+   "status": "pending"
+  }
+ ],
+ "failure_mode": "two children died instantly with 'conversation too long for gpt-oss-120b'. Root cause: pool-groq pointed at the BARE id gpt-oss-120b, which resolves to custom relays with no context metadata; every gpt-oss-120b call in the last 2 h errored (5 custom + 1 electronhub). Fix: pool-groq repointed to openai/gpt-oss-120b (groq platform, 131,072 ctx, 4/7 successes in 7 d), and every child now gets an explicit budget: write the file early, append in chunks, cap at 20 page reads.",
+ "capacity_note": "three of round 1's children died within 100 s on '16-17 keys are paused'. Only 21 cooldowns / 10 paused keys were active afterwards, so the trigger is concurrent fan-out, not a dead fleet: 6 children at once each issuing many calls. Mitigation: 2 children per round from here, not 3."
 }

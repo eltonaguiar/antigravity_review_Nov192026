@@ -1,0 +1,160 @@
+{
+ "schema": "free-provider-round-notes/v1",
+ "round": 6,
+ "at": "2026-12-07T15:53:19-05:00",
+ "why": "provider_sweep.py only tests /v1/models + /v1/chat/completions. Round 6 vendors are largely NON-OpenAI search APIs, so 9 of 24 rows came back no_api/dns_fail and needed a documented-endpoint probe before calling them dead.",
+ "probes": [
+  {
+   "host": "api.exa.ai",
+   "endpoint": "POST /search",
+   "http": 402,
+   "body": "Payment required to access this resource (tag X402)",
+   "verdict": "pay-per-request (x402/crypto), no keyless free tier"
+  },
+  {
+   "host": "api.tavily.com",
+   "endpoint": "POST /search, POST /extract",
+   "http": 401,
+   "body": "Unauthorized: missing or invalid API key",
+   "verdict": "account-gated, free key 1000 credits/mo exists but needs signup"
+  },
+  {
+   "host": "api.search.brave.com",
+   "endpoint": "GET /res/v1/web/search",
+   "http": 422,
+   "body": "VALIDATION error on missing params, not an auth error",
+   "verdict": "live search API, key required (free tier 2000 q/mo on signup)"
+  },
+  {
+   "host": "api.you.com",
+   "endpoint": "GET /v1/models",
+   "http": 401,
+   "verdict": "account-gated (You API, free trial credits)"
+  },
+  {
+   "host": "api.ydc-index.io",
+   "endpoint": "GET /v1/models",
+   "http": 403,
+   "verdict": "account-gated (You.com search index API)"
+  },
+  {
+   "host": "api.perplexity.ai",
+   "endpoint": "GET /v1/models",
+   "http": 401,
+   "verdict": "account-gated; no keyless"
+  },
+  {
+   "host": "api.langsearch.com",
+   "endpoint": "POST /v1/web-search",
+   "http": 400,
+   "body": "The API KEY is missing",
+   "verdict": "account-gated (free key on signup)"
+  },
+  {
+   "host": "api.linkup.so",
+   "endpoint": "POST /v1/search",
+   "http": 402,
+   "verdict": "payment required, no free keyless"
+  },
+  {
+   "host": "google.serper.dev",
+   "endpoint": "POST /search",
+   "http": 403,
+   "body": "Unauthorized. Sign up for a free account.",
+   "verdict": "account-gated; api.serper.dev itself has no /search route"
+  },
+  {
+   "host": "api.firecrawl.dev",
+   "endpoint": "POST /v1/scrape + /v2/scrape",
+   "http": 200,
+   "body": "{\"success\":true,\"data\":{\"markdown\":\"This domain is for use in documentation examples...\"}}",
+   "verdict": "KEYLESS WORKS - real markdown returned, no auth header sent"
+  },
+  {
+   "host": "api.firecrawl.dev",
+   "endpoint": "POST /v1/search",
+   "http": 200,
+   "body": "{\"success\":true,\"data\":[{\"url\":\"https://github.com/mnfst/awesome-free-llm-apis\"...}]}",
+   "verdict": "KEYLESS WORKS - web search results, no auth header"
+  },
+  {
+   "host": "api.firecrawl.dev",
+   "endpoint": "POST /v1/extract, /v1/crawl",
+   "http": 401,
+   "body": "This endpoint is not supported by the keyless free tier",
+   "verdict": "keyless tier limited to scrape+search"
+  },
+  {
+   "host": "api.dify.ai",
+   "endpoint": "GET /v1/parameters",
+   "http": 401,
+   "body": "Authorization header must be provided and start with 'Bearer'",
+   "verdict": "account-gated (app key)"
+  },
+  {
+   "host": "kagi.com",
+   "endpoint": "POST /api/v0/summarize",
+   "http": 401,
+   "body": "meta.api_balance:null",
+   "verdict": "account-gated (Kagi API needs paid plan); api.kagi.com does not resolve"
+  },
+  {
+   "host": "api.chatbase.co",
+   "endpoint": "GET /api/v1/get-chatbots",
+   "http": 404,
+   "body": "HTML error page",
+   "verdict": "no public /v1 surface"
+  },
+  {
+   "host": "api.mixedbread.ai",
+   "endpoint": "GET /v1/models",
+   "http": 503,
+   "body": "HTML 503",
+   "verdict": "unreachable; api.mixedbread.com returns JSON 404 for /v1/models"
+  },
+  {
+   "host": "api.algolia.com",
+   "endpoint": "DNS",
+   "http": null,
+   "verdict": "does not resolve - Algolia keys are app-scoped ({appid}.algolia.net), by design not a keyless provider"
+  },
+  {
+   "host": "api.zeroentropy.dev",
+   "endpoint": "DNS",
+   "http": null,
+   "verdict": "does not resolve; zeroentropy.dev fails TLS hostname match -> dead"
+  },
+  {
+   "host": "api.valyu.ai",
+   "endpoint": "GET /v1/models",
+   "http": 403,
+   "verdict": "account-gated"
+  },
+  {
+   "host": "api.parallel.ai",
+   "endpoint": "GET /v1/models",
+   "http": 401,
+   "verdict": "account-gated"
+  },
+  {
+   "host": "api.opper.ai",
+   "endpoint": "GET /v1/models",
+   "http": 200,
+   "verdict": "false-open: 200 with an empty model list"
+  },
+  {
+   "host": "api.brave.com",
+   "endpoint": "GET /v1/models",
+   "http": 200,
+   "verdict": "false-open: 200 HTML, models=None"
+  },
+  {
+   "host": "api.voyageai.com",
+   "endpoint": "GET /v1/models",
+   "http": null,
+   "verdict": "already held"
+  }
+ ],
+ "result": "0 new keyless CHAT providers; 1 new keyless retrieval provider (Firecrawl scrape+search); 9 account-gated with real free signup tiers (brave, tavily, exa(x402), you.com, ydc-index, perplexity, langsearch, linkup, dify, serper, kagi); 3 dead (api.kagi.com, api.algolia.com, api.zeroentropy.dev)",
+ "runner_note": "half A runner (sa-0-214940bd) wrote 12 rows. half B runner (sa-1-be6b1791) re-ran the same command 3x and appended 36 rows -> parent deduped to 12 unique hosts, no data lost."
+}
