@@ -558,6 +558,7 @@ page = """<!DOCTYPE html>
 </style>
 </head>
 <body>
+<div id="snapshot-banner" style="margin:0 0 14px;padding:10px 14px;border:1px solid #d29922;border-radius:8px;background:#2d2410;color:#e6edf3;font:13px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif"><b style="color:#d29922">Snapshot page.</b> Figures below were computed from <code>docs/trade_log.csv</code> (79,440 rows). The current published hub carries <b>106,779 closed trades</b> across 296 rows; only 12 of 69,629 ledger rows are live/paper, and the forward book has <b>9 tests with 0 closed trades</b>. Do not quote this page's trade count as current.</div>
 <div class="wrap">
   <h1>Readiness scorecard — 17 gates, scored from the artifacts</h1>
   <div class="sub">Generated {{GEN}} from strategies_hub.json, strategies.json, audit_summary.json, state.json, forward_progress.json and trade_log.csv.
