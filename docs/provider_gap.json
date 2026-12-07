@@ -393,6 +393,33 @@
    "why": "274 models incl. deepseek-ai/DeepSeek-V4.1-Flash-1017, moonshotai/Kimi-K3.1-Pro, MiniMaxAI/MiniMax-M3.1-Flash",
    "platform": "custom",
    "base": "https://api.together.xyz/v1"
+  },
+  "correction": {
+   "at": "2026-12-07T10:23:39Z",
+   "what_i_said": "no free-tier models exist on Together; it is pay-as-you-go",
+   "why_that_was_wrong": "I tested by id suffix (-Free / :free), which is a bad test. The authoritative field is models[].pricing.",
+   "what_is_true": {
+    "zero_priced_chat_models": 98,
+    "of_those_running": 0,
+    "example": {
+     "id": "Prism-ML/Ternary-Bonsai-27B",
+     "ctx": 262144,
+     "pricing": {
+      "input": 0,
+      "output": 0
+     },
+     "running": false
+    },
+    "note": "98 zero-priced chat models exist on paper (incl. nim/meta/llama-3.3-70b-instruct, nim/nvidia/llama-3.1-nemotron-70b-instruct) but zero of them report running=true"
+   },
+   "call_result": {
+    "model": "Prism-ML/Ternary-Bonsai-27B",
+    "http": 402,
+    "error_type": "credit_limit"
+   },
+   "account_gate": "operator research: Together has no free trial and requires a >= $15 credit purchase. Our 402 credit_limit on a $0-priced model is consistent with that gate - the block is funding, not the model.",
+   "revised_decision": "still excluded while unfunded, but the trade is different from what I wrote: a one-time $15 unlock would expose 98 zero-priced chat models plus a 262K-context model. Worth doing only if a funded test confirms those endpoints actually run (running=false today, which may mean they need dedicated deployment).",
+   "bad_test_lesson": "price is a field, not a name - never infer free tier from an id suffix"
   }
  }
 }
