@@ -37,11 +37,22 @@ live trade</b> — the forward trackers that would create one are themselves bro
 answer is cash or a broad index, with the strategies tracked on paper until forward evidence exists.</div>
 
 <div class="kpis"><div class="kpi bad"><div class="v">0</div><div class="l">deployable strategies today</div></div>
-<div class="kpi warn"><div class="v">8/164</div><div class="l">pass DSR≥0.95 at class N</div></div>
-<div class="kpi bad"><div class="v">0</div><div class="l">pass at N=100 trials</div></div>
+<div class="kpi warn"><div class="v">3/164</div><div class="l">pass DSR≥0.95 at class N (unverified claim — see note)</div></div>
+<div class="kpi bad"><div class="v">0</div><div class="l">pass DSR≥0.95 at N=100 trials</div></div>
 <div class="kpi warn"><div class="v">18/296</div><div class="l">pass full realism</div></div>
 <div class="kpi bad"><div class="v">41.5%</div><div class="l">prediction win rate (z=−51)</div></div>
 <div class="kpi bad"><div class="v">83%</div><div class="l">trades without UTC stamps</div></div></div>
+
+<p class="note"><b>Survivor counts and their basis.</b> The class-N figure <b>3/164</b> (pre-correction 8/164, the
+figure the earlier snapshot printed) is an <b>unverified claim, not a survivor count</b>: the computation that produced
+it never recorded its dispersion, so it is not comparable with any other seat's number and it is not used in the verdict.
+The reproducible 195-row record is <code>docs/dsr_sensitivity.json</code> — V = 0.0273537, SD = 0.165411,
+N = 46/100/296/48577, construction = cross-sectional (195 canonical rows with ≥30 dated trades) — which reports 2 at
+N=46, 1 at N=100, 1 at N=110, 1 at N=296 and 0 from N=522 upward. The one count this site publishes with a full basis is
+<b>8 rows clearing 0.95 at N=110</b>: V = 0.0047170, SD = 0.0686803, N = 110, construction = row-variance (median
+per-row variance V_row = 1/(n−1) over the 97 gated leaderboard rows, <code>docs/dsr_pbo_gate_report.json</code>). That is
+8 rather than the 1 the cross-sectional record gives at the same N because the null's dispersion is ~6× smaller
+(V = 0.0047 vs 0.0274) and the row set differs (97 gated leaderboard rows vs 195 canonical rows).</p>
 
 <h2>1 · What was tested — two different populations</h2>
 <table><tr><th>Population</th><th>Size</th><th>What it measures</th><th>Result</th></tr>
@@ -50,7 +61,8 @@ answer is cash or a broad index, with the strategies tracked on paper until forw
 <td><span style="color:var(--bad)">41.53% win, z = −51 vs 50%</span></td></tr>
 <tr><td><b>Strategy hub</b> (296 rows)</td><td class="num">79,440 trades</td>
 <td>Backtested rules with embedded ledgers, split IS/OOS</td>
-<td><span style="color:var(--warn)">8/164 pass DSR at class N; 0 at N≥100</span></td></tr></table>
+<td><span style="color:var(--warn)">3/164 pass DSR at class N (unverified claim — see the basis note in §2);
+0 at N≥100</span></td></tr></table>
 <p class="note">They are not the same thing and should never be quoted interchangeably: one is a live track record,
 the other is a backtest registry. Both, independently, fail to support funding.</p>
 
@@ -68,8 +80,17 @@ per-trade Sharpes inside the asset class, N = rows with n≥30 in that class. Ra
 <tr><td class='id'>ETF-SWEEP-2</td><td>ETF</td><td class='num'>753</td><td class='num'>0.961</td><td class='num'>0.181</td><td class='num'>0.000</td><td class='num'>0.000</td></tr>
 <tr><td class='id'>OPTIONS_VXX_CONTANGO_TREND</td><td>OPTIONS</td><td class='num'>136</td><td class='num'>0.939</td><td class='num'>0.217</td><td class='num'>0.044</td><td class='num'>0.000</td></tr>
 <tr><td class='id'>R2_best_six_months</td><td>EQUITY</td><td class='num'>102</td><td class='num'>0.933</td><td class='num'>0.784</td><td class='num'>0.335</td><td class='num'>0.000</td></tr></table>
-<div class="callout warn"><b>The pass set is a trial-count artifact.</b> 8 rows clear 0.95 at their
-class count; at N=46 only 1 survives; at N=100 and above, <b>zero</b>. A result that
+<p class="note">The <i>DSR (class N)</i> column above is the <b>pre-correction</b> computation (E[max] implemented as
+γ·z², which inflated the hurdle at larger N), so it shows eight cells at 0.95 or above. After the fix its class-N pass
+set is three rows — ET-06, FU_MULTI_TREND and R13_meme_rev — and that count still carries no recorded dispersion, which
+is why it is reported above as an unverified claim rather than as a survivor count.</p>
+<div class="callout warn"><b>The pass set is a trial-count artifact.</b> <b>3 rows</b> clear 0.95 at their
+class count (pre-correction 8) — an <b>unverified claim, not a survivor count</b>, because the computation recorded no
+dispersion. Reproducible record: <code>docs/dsr_sensitivity.json</code> — V = 0.0273537, SD = 0.165411,
+N = 46/100/296/48577, construction = cross-sectional (195 canonical rows with ≥30 dated trades) — which leaves 2 at
+N=46, 1 at N=100, 1 at N=296 and <b>zero</b> from N=522 upward. The disclosed count is <b>8 rows clearing 0.95 at
+N=110</b>: V = 0.0047170, SD = 0.0686803, N = 110, construction = row-variance
+(<code>docs/dsr_pbo_gate_report.json</code>). A result that
 disappears when you count how many things were tried is not an edge — it is the best of many tries.
 <i>Correction:</i> a parallel analysis reported "a pass set of 12, deployable YES"; that computation used SR₀ = 0
 (PSR, not DSR) — it passed <i>more</i> rows at a larger trial count, which a true deflation cannot do.</div>

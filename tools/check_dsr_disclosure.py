@@ -15,6 +15,9 @@ measurement.
 Detection (text a reader can see; comments/scripts/styles/attributes are
 masked and cannot satisfy the rule):
   * prose: "N rows pass DSR ...", "DSR ... N passers", "N survivors", "zero survivors"
+  * prose, the phrasings a reader actually published: "N of D rows reach DSR",
+    "N/D rows pass DSR", "N/D pass DSR", "the pass count is N/D",
+    "N rows clear .95 at their class count"
   * tables, both orientations (count columns and count rows)
   * KPI cells: <div class="v">24</div><div class="l">Pass DSR>=0.95 at N=296</div>
 
@@ -63,7 +66,9 @@ WINDOW = 1400
 SKIP_DIRS = ("archive", "code", "feedback", "review_2026-12-07")
 SKIP_GLOBS = ("changelog-*.html",)
 
-PASS_WORD = r"(?:pass(?:es|ed|ing)?|clear(?:s|ed|ing)?)"
+#: "reach" is included because "3 of 164 rows reach DSR >= 0.95 at their class N"
+#: is a survivor count phrased without the word "pass".
+PASS_WORD = r"(?:pass(?:es|ed|ing)?|clear(?:s|ed|ing)?|reach(?:es|ed|ing)?)"
 #: \x01 = hard boundary (cell/row end): a claim may not span it.
 #: \x02 = soft boundary (block end): a KPI value and its label may be split by it.
 HARD, SOFT = "\x01", "\x02"
@@ -79,6 +84,17 @@ CLAIM_PATTERNS = [
     re.compile(r"(?<![\d(,.N=])(?P<num>\d{1,6})\s+(?:DSR\s+)?survivors?\b", re.I),
     # "zero survivors", "no DSR survivors"
     re.compile(r"\b(?:zero|no|none)\s+(?:DSR\s+)?survivors?\b", re.I),
+    # fraction form: "8/164 pass DSR>=0.95", "3/164 rows pass DSR", "8/97 clear DSR .95"
+    # ("18/296 pass full realism" is deliberately NOT matched: the DSR word is required)
+    re.compile(r"(?<![\d.,])(?P<num>\d{1,6})\s*/\s*(?P<den>\d{1,6})[\s\x02]{1,40}"
+               r"(?:(?:rows?|strateg(?:y|ies)|configs?)[\s\x02]+)?"
+               + PASS_WORD + r"\b[\s\x02][^\x01/;]{0,60}?(?:DSR|deflated)\b", re.I),
+    # "the pass count is 8/164 at class N", "the pass count is 3"
+    re.compile(r"pass(?:ing)?[\s\x02]+count[\s\x02]+(?:is|was|reads|sits[\s\x02]+at)[\s\x02]+"
+               r"(?P<num>\d{1,6})(?:[\s\x02]*/[\s\x02]*(?P<den>\d{1,6}))?", re.I),
+    # "8 rows clear 0.95 at their class count", "3 rows clearing .95 at N=110"
+    re.compile(r"(?<![\d.])(?P<num>\d{1,6})[\s\x02]+(?:rows?|strateg(?:y|ies)|configs?)[\s\x02]+"
+               r"clear(?:s|ed|ing)?[\s\x02]+(?:DSR[\s\x02]*[>=≤<]+[\s\x02]*)?(?:0?\.)?9[0-9]\b", re.I),
 ]
 
 CLAIM_HEADER = re.compile(r"(?:pass|surviv|clear|survive).{0,32}(?:DSR|deflated)|"
@@ -212,6 +228,12 @@ def prose_claims(masked):
     return found
 
 
+#: Where a disclosure begins.  A claim's own span must never swallow the basis
+#: printed beside it: "... leaves 1 rows clearing 0.95. DSR basis: V = ..." would
+#: otherwise blank the very fields that disclose it.
+BASIS_MARK = re.compile(r"(?:\bV\b|\bSD\b|\bconstruction\b|\bbasis\b)\s*(?:=|\u2014|:)", re.I)
+
+
 def extend_span(masked, start, end, limit=320):
     """Stretch a claim's span to the end of its sentence/block.
 
@@ -224,6 +246,8 @@ def extend_span(masked, start, end, limit=320):
     while j < stop:
         ch = masked[j]
         if ch in (HARD, SOFT):
+            break
+        if BASIS_MARK.match(masked, j):
             break
         if ch == "." and (j + 1 >= len(masked) or masked[j + 1] in " \n\r\t" + HARD + SOFT):
             break
@@ -259,7 +283,11 @@ def check_page(path, rel, verbose=False):
         # The claim's own text ("... at N=296") is not a disclosure: blank it before
         # parsing, otherwise a page could satisfy the N requirement with the claim itself.
         a, b = c.get("span") or (i, i + 1)
-        a, b = extend_span(masked, a, b)
+        m_basis = BASIS_MARK.search(masked, a, min(b, len(masked)))
+        if m_basis:                      # the match itself already reached the disclosure
+            b = m_basis.start()
+        else:
+            a, b = extend_span(masked, a, b)
         kept_span = (a, b)
         if lo <= a < hi:
             window = window[:a - lo] + " " * (min(b, hi) - a) + window[min(b, hi) - lo:]

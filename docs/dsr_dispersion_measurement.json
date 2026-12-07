@@ -1,6 +1,6 @@
 {
   "schema": "dsr-dispersion-measurement/v1",
-  "generated_at": "2026-12-07T20:20:48Z",
+  "generated_at": "2026-12-07T20:36:08Z",
   "generator": "tools/measure_dsr_dispersion.py",
   "purpose": "Reproducible measurement of V, the dispersion of trial Sharpes that sets the deflated-Sharpe hurdle. A survivor count is only comparable across seats when published with this dispersion (see docs/DSR_PBO_CONTRACT.md, Disclosure).",
   "construction": "cross-sectional",
@@ -60,6 +60,46 @@
       "v": 0.0038692369523173186,
       "sd": 0.06220319085318147,
       "v_definition": "median of the per-row variances V_row over the eligible rows"
+    },
+    "published_sr0_backsolved": {
+      "label": "published_sr0_backsolved (median V_row back-solved from each row's published hurdle)",
+      "inputs": {
+        "path": "docs/dsr_cluster_neff.json",
+        "sha256": "a68fc80f48fa4ee752112186920924cda1ef647faa3d1c1042d3ced3a4bc1987",
+        "bytes": 256931,
+        "rows": 201,
+        "row_artifact_of": "docs/strategies_hub.json (evidence.dsr / .dsr_sr0 / .dsr_trials)"
+      },
+      "row_rule": "hub rows carrying evidence.dsr_sr0 AND evidence.dsr_trials (the rows the cluster-neff page evaluates)",
+      "rows_eligible": 201,
+      "construction": "row-variance",
+      "construction_text": "V_row = (sr0_row / bracket(N))^2, SR0 = sqrt(V_row) * bracket(N), bracket(N) = (1-g)*PhiInv(1-1/N) + g*PhiInv(1-1/(N*e)); the entry is the median V_row",
+      "n": [
+        237
+      ],
+      "v": 0.004291823684512715,
+      "sd": 0.06551201175748395,
+      "v_definition": "median of the per-row V_row back-solved from each row's published sr0; NOT a cross-sectional spread of trial Sharpes and NOT the own-skew/kurt/n row variance published as canonical_row_variance_median"
+    },
+    "pooled_cluster_hurdle": {
+      "label": "pooled_cluster_hurdle (one hurdle re-derived from the clustered per-trade Sharpe spread)",
+      "inputs": {
+        "path": "docs/dsr_cluster_neff.json",
+        "sha256": "a68fc80f48fa4ee752112186920924cda1ef647faa3d1c1042d3ced3a4bc1987",
+        "bytes": 256931,
+        "rows": 201,
+        "row_artifact_of": "docs/strategies_hub.json (entry-month clustered per-trade Sharpe)"
+      },
+      "row_rule": "hub rows with a clustered per-trade Sharpe (>= 30 dated trades, >= 2 entry months)",
+      "rows_eligible": 201,
+      "construction": "cross-sectional",
+      "construction_text": "SR0(N) = SD_cs * bracket(N) for every row, SD_cs = cross-sectional sd of the clustered per-trade Sharpe; bracket(N) = (1-g)*PhiInv(1-1/N) + g*PhiInv(1-1/(N*e))",
+      "n": [
+        237
+      ],
+      "v": 0.022101734646268655,
+      "sd": 0.14866652160546656,
+      "v_definition": "V = SD_cs^2, the square of the cross-sectional sd of the clustered per-trade Sharpe across the evaluated rows"
     }
   },
   "missing_inputs": [],

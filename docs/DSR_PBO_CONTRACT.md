@@ -57,6 +57,12 @@ state the N it was computed at. `docs/dsr_sensitivity.json` carries the whole gr
 
 Why the row set belongs in the disclosure: the same hub measured on the flat export (`docs/all_trades.json`, 201 eligible rows) gives SD 0.1737 and V 0.0302. Moving six rows and ~1,750 trades moves V by 10%. For scale, 33 passers at N=296 implies V around 0.0030 (ten times smaller than either measurement) and 23 passers implies V around 0.0018; neither is reproducible from either ledger, so neither number is a measurement of this hub.
 
+**A count with no recorded dispersion is not a survivor count (binding).** The class-N figures that circulate ("8 of 164 rows at class N", later corrected to 3) were produced by a computation that never recorded its V, SD or N, so no reader can tell which null they were deflated with. They are published as an *unverified claim, not a survivor count*, beside the reproducible `docs/dsr_sensitivity.json` record, or they are deleted. Do not invent a dispersion to rescue them.
+
+**Both halves of a comparison must print their construction, because the same N gives different counts.** At N=110, construction = cross-sectional over the 195 canonical rows (V = 0.0274, SD = 0.1654) leaves **1** survivor, while at the same N=110 construction = row-variance over the promotion gate's 97 evaluated leaderboard rows (V = 0.0047170, SD = 0.0686803, `docs/dsr_pbo_gate_report.json`) leaves **8** survivors. Neither number is wrong; they answer different questions, which is exactly why a bare number is unusable.
+
+Detection is wider than "N rows pass DSR". `tools/check_dsr_disclosure.py` also matches "N of D rows reach DSR", "N/D rows pass DSR", "pass count is N/D", "N rows clear .95 at their class count", and the fraction form in a KPI cell; each phrasing has a seeded-fail case in `tests/test_dsr_disclosure.py`. `docs/dsr_dispersion_measurement.json` additionally publishes `published_sr0_backsolved` (the V recovered from each row's published hurdle, N=237, V = 0.00429182 / SD = 0.065512) and `pooled_cluster_hurdle` (V = 0.022102 / SD = 0.148667) so no page has to cite an SD that no measurement carries.
+
 ## Implementation: the gate is now code, not prose
 
 Written 2026-12-07. Until this section existed, every statement above was a

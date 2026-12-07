@@ -332,6 +332,21 @@ def build():
         if d >= DSR_PASS:
             pooled_pass.append({"id": r["id"], "dsr_clustered_pooled": round(d, 6)})
 
+    POOLED_BASIS = {
+        "v": sd_cs_cluster ** 2,
+        "sd": sd_cs_cluster,
+        "n": sorted({int(r["dsr_trials"]) for r in rows_out if r.get("dsr_trials")}) or [MIN_TRADES],
+        "construction": "cross-sectional",
+        "construction_text": ("sr0 re-derived for every row as SR0(N) = SD_cs * bracket(N), SD_cs = the "
+                              "cross-sectional sd of the clustered per-trade Sharpe across the evaluated "
+                              "rows; bracket(N) = (1-g)*PhiInv(1-1/N) + g*PhiInv(1-1/(N*e)); "
+                              "DSR = Phi((sr - SR0) * sqrt(n_eff - 1) / denom)"),
+        "v_definition": ("V = SD_cs^2, the square of the population cross-sectional sd of the clustered "
+                         "per-trade Sharpe (the 'same convention for every row' variant)"),
+    }
+    rule_dsr.require_basis(POOLED_BASIS, context="pooled-hurdle sensitivity count "
+                                                 "(docs/dsr_cluster_neff.html)")
+
     summary = {
         "eligible_rows": len(rows_out),
         "min_trades": MIN_TRADES,
@@ -366,6 +381,8 @@ def build():
             "sd_cross_sectional_cluster": round(sd_cs_cluster, 6),
             "rows_clearing_0p95": len(pooled_pass),
             "ids": [p["id"] for p in pooled_pass[:10]],
+            # a count is published only with the dispersion that produced it
+            "basis": POOLED_BASIS,
         },
     }
     # cross-check: our raw t must reproduce the hub's own evidence.t_iid
@@ -580,7 +597,23 @@ def page(art):
         "<a href=\"dsr_cluster_neff.json\"><code>docs/dsr_cluster_neff.json</code></a>.</div>" + \
         rule_dsr.html_basis_note(art["survivor_count_basis"],
                                  extra="These are the counts on this page; a count that does not print "
-                                       "V, SD, N and the construction is not comparable with them.") + \
+                                       "V, SD, N and the construction is not comparable with them. "
+                                       "<b>Why this V differs from the published row-variance median:</b> "
+                                       "the V above is the median of V_row = (sr0_row / bracket(237))^2 "
+                                       "back-solved from each row's <i>published</i> hurdle over the 201 "
+                                       "evaluated hub rows, while the measurement entry "
+                                       "canonical_row_variance_median is the median of "
+                                       "(1 - skew*sr + (kurt-1)/4*sr^2)/(n-1) over the 195 canonical "
+                                       "ledger rows with &ge;30 dated trades at the N=296 bracket, so it "
+                                       "reports a different number: V = 0.00386924; SD = 0.0622032; "
+                                       "N = 296; construction = row-variance. The "
+                                       "two are different V_row definitions on different row sets at "
+                                       "different N, and both are published: see "
+                                       "<a href=\"dsr_dispersion_measurement.json\">docs/"
+                                       "dsr_dispersion_measurement.json</a>, entries "
+                                       "published_sr0_backsolved (this page: V = 0.00429182, SD = 0.065512) "
+                                       "and canonical_row_variance_median (V = 0.00386924, "
+                                       "SD = 0.0622032).") + \
         "<div class=\"verdict\"><b>Verdict:</b> of the <b>" + str(s["advertised_survivors"]) + \
         "</b> rows the hub currently treats as DSR survivors (published DSR &gt;= 0.95 and raw <i>t</i> &gt;= 2), <b>" + \
         str(s["survivors_full_clustered_rule"]) + "</b> clear the same test once entry-month clustering is required: " + \
@@ -642,7 +675,8 @@ def page(art):
         "<li>Sibling entry-month artifact (<code>clustered_t.json</code>): " + esc(xline) + ".</li>" \
         "<li>Hurdle sensitivity: re-deriving sr0 from the population dispersion of the clustered per-trade Sharpe " \
         "(sd " + fmt(pooled["sd_cross_sectional_cluster"], 4) + ", the 'same convention for every row' variant) " \
-        "leaves <b>" + str(pooled["rows_clearing_0p95"]) + "</b> rows clearing 0.95. This page does not use that " \
+        "leaves <b>" + str(pooled["rows_clearing_0p95"]) + "</b> rows clearing 0.95. " \
+        + esc(rule_dsr.basis_line(pooled["basis"])) + ". This page does not use that " \
         "variant: each row keeps the hurdle its published DSR used, so every difference is attributable to " \
         "clustering, not to a new deflation rule.</li>" \
         "<li>" + str(len(art["skipped"])) + " hub rows were not evaluable (no embedded ledger or fewer than " + \

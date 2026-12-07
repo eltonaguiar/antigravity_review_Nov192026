@@ -34,6 +34,22 @@ convention (each row's own skew/kurt/n sets its variance):
         convention itself has no single shared variance.  A page quoting a
         row-variance survivor count cites this entry and says "median".
 
+A fourth measurement covers the hurdle that the hub actually PUBLISHED per row.
+docs/dsr_cluster_neff.json keeps each row's evidence.dsr_sr0 and re-derives the
+variance the hurdle was built with, V_row = (sr0_row / bracket(N))^2:
+
+  pooled_cluster_hurdle
+        V = SD_cs^2 where SD_cs is the cross-sectional sd of the CLUSTERED
+        per-trade Sharpe across the same hub rows (the "same convention for every
+        row" sensitivity that docs/dsr_cluster_neff.html publishes one count for).
+
+  published_sr0_backsolved
+        median V_row across the hub rows that carry a published sr0, at that
+        row's published N.  This is a DIFFERENT V_row definition on a different
+        row set from canonical_row_variance_median (own skew/kurt/n, canonical
+        ledger rows, N=296), so the two medians are not required to agree and
+        neither is "the" dispersion -- quote the entry, its row count and its N.
+
 Usage:
   python tools/measure_dsr_dispersion.py            # write the artifact
   python tools/measure_dsr_dispersion.py --check    # exit 1 if drift, 2 if input missing
@@ -45,13 +61,18 @@ import collections
 import hashlib
 import json
 import os
+import math
 import statistics
 import sys
 from datetime import datetime, timezone
+from statistics import NormalDist
 
 MIN_TRADES = 30
 OUT_PATH = "docs/dsr_dispersion_measurement.json"
 CONSTRUCTION = "cross-sectional"
+CLUSTER_PATH = "docs/dsr_cluster_neff.json"
+G = 0.5772156649015329   # Euler-Mascheroni, the E[max] weight
+_NORM = NormalDist()
 CONSTRUCTION_TEXT = ("SR0(N) = SD_cs * [(1 - g) * PhiInv(1 - 1/N) + g * PhiInv(1 - 1/(N*e))], "
                      "g = 0.5772156649; DSR = Phi((sr - SR0) * sqrt(n - 1) / denom), "
                      "denom = sqrt(1 - skew*sr + (kurt - 1)/4 * sr^2)")
@@ -175,6 +196,96 @@ def measure(path, require_dates, label):
     }
 
 
+def bracket(n_trials):
+    """E[max Z_N] scale factor: (1-g)*PhiInv(1-1/N) + g*PhiInv(1-1/(N*e))."""
+    return (1.0 - G) * _NORM.inv_cdf(1.0 - 1.0 / n_trials) + G * _NORM.inv_cdf(1.0 - 1.0 / (n_trials * math.e))
+
+
+def published_sr0_backsolved(path):
+    """Median V_row recovered from each row's PUBLISHED hurdle sr0.
+
+    docs/dsr_cluster_neff.json keeps each hub row's evidence.dsr_sr0 and its
+    evidence.dsr_trials.  Because SR0 = sqrt(V_row) * bracket(N), the variance the
+    published hurdle was built with is V_row = (sr0 / bracket(N))^2.  The median of
+    those per-row variances is the dispersion a page is citing when it reuses the
+    published sr0s instead of re-deriving one shared hurdle.
+    """
+    with open(path, encoding="utf-8") as fh:
+        doc = json.load(fh)
+    rows = doc.get("rows") or []
+    vs, trials = [], set()
+    for r in rows:
+        sr0, n = r.get("dsr_sr0"), r.get("dsr_trials")
+        if sr0 is None or not n:
+            continue
+        trials.add(int(n))
+        vs.append((float(sr0) / bracket(int(n))) ** 2)
+    if len(vs) < 2:
+        raise SystemExit("measure_dsr_dispersion: %s has %d rows with a published sr0; need >= 2"
+                         % (path, len(vs)))
+    med = statistics.median(vs)
+    return {
+        "label": "published_sr0_backsolved (median V_row back-solved from each row's published hurdle)",
+        "inputs": {
+            "path": os.path.relpath(path, REPO).replace("\\", "/"),
+            "sha256": sha256_file(path),
+            "bytes": os.path.getsize(path),
+            "rows": len(rows),
+            "row_artifact_of": "docs/strategies_hub.json (evidence.dsr / .dsr_sr0 / .dsr_trials)",
+        },
+        "row_rule": ("hub rows carrying evidence.dsr_sr0 AND evidence.dsr_trials "
+                     "(the rows the cluster-neff page evaluates)"),
+        "rows_eligible": len(vs),
+        "construction": "row-variance",
+        "construction_text": ("V_row = (sr0_row / bracket(N))^2, SR0 = sqrt(V_row) * bracket(N), "
+                              "bracket(N) = (1-g)*PhiInv(1-1/N) + g*PhiInv(1-1/(N*e)); the entry is "
+                              "the median V_row"),
+        "n": sorted(trials),
+        "v": med,
+        "sd": med ** 0.5,
+        "v_definition": ("median of the per-row V_row back-solved from each row's published sr0; "
+                         "NOT a cross-sectional spread of trial Sharpes and NOT the "
+                         "own-skew/kurt/n row variance published as canonical_row_variance_median"),
+    }
+
+
+def pooled_cluster_hurdle(path):
+    """Cross-sectional sd of the clustered per-trade Sharpe (the pooled-hurdle variant).
+
+    docs/dsr_cluster_neff.json records sr_cluster_per_trade per row; the page's
+    sensitivity count re-derives ONE hurdle for every row from their spread.
+    """
+    with open(path, encoding="utf-8") as fh:
+        doc = json.load(fh)
+    rows = doc.get("rows") or []
+    vals = [float(r["sr_cluster_per_trade"]) for r in rows if r.get("sr_cluster_per_trade") is not None]
+    if len(vals) < 2:
+        raise SystemExit("measure_dsr_dispersion: %s has %d rows with sr_cluster_per_trade; need >= 2"
+                         % (path, len(vals)))
+    sd = statistics.stdev(vals)
+    return {
+        "label": "pooled_cluster_hurdle (one hurdle re-derived from the clustered per-trade Sharpe spread)",
+        "inputs": {
+            "path": os.path.relpath(path, REPO).replace("\\", "/"),
+            "sha256": sha256_file(path),
+            "bytes": os.path.getsize(path),
+            "rows": len(rows),
+            "row_artifact_of": "docs/strategies_hub.json (entry-month clustered per-trade Sharpe)",
+        },
+        "row_rule": "hub rows with a clustered per-trade Sharpe (>= %d dated trades, >= 2 entry months)" % MIN_TRADES,
+        "rows_eligible": len(vals),
+        "construction": "cross-sectional",
+        "construction_text": ("SR0(N) = SD_cs * bracket(N) for every row, SD_cs = cross-sectional sd of the "
+                              "clustered per-trade Sharpe; bracket(N) = (1-g)*PhiInv(1-1/N) + "
+                              "g*PhiInv(1-1/(N*e))"),
+        "n": sorted({int(r["dsr_trials"]) for r in rows if r.get("dsr_trials")}) or None,
+        "v": sd * sd,
+        "sd": sd,
+        "v_definition": ("V = SD_cs^2, the square of the cross-sectional sd of the clustered per-trade "
+                         "Sharpe across the evaluated rows"),
+    }
+
+
 def build():
     measurements, missing = {}, []
     for key, rel, dates, label in (
@@ -194,6 +305,13 @@ def build():
     canon = os.path.join(REPO, "docs/all_trades_canonical.json")
     if os.path.exists(canon):
         measurements["canonical_row_variance_median"] = row_variance_median(canon)
+    cluster = os.path.join(REPO, CLUSTER_PATH)
+    if os.path.exists(cluster):
+        measurements["published_sr0_backsolved"] = published_sr0_backsolved(cluster)
+        measurements["pooled_cluster_hurdle"] = pooled_cluster_hurdle(cluster)
+    else:
+        missing.append({"key": "published_sr0_backsolved", "path": CLUSTER_PATH,
+                        "reason": "input absent (regenerate with tools/build_dsr_cluster_neff.py)"})
     return {
         "schema": "dsr-dispersion-measurement/v1",
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

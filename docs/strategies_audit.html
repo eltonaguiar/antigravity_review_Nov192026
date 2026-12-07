@@ -48,8 +48,8 @@
 
 <div class="kpis">
   <div class="kpi bad"><div class="v">0</div><div class="l">deployable picks right now</div></div>
-  <div class="kpi warn"><div class="v">3/164</div><div class="l">rows pass DSR ≥ 0.95 at class-N</div></div>
-  <div class="kpi bad"><div class="v">0/164</div><div class="l">pass at N=100 trials</div></div>
+  <div class="kpi warn"><div class="v">3/164</div><div class="l">rows pass DSR ≥ 0.95 at class-N (unverified claim — see note)</div></div>
+  <div class="kpi bad"><div class="v">0/164</div><div class="l">pass DSR ≥ 0.95 at N=100 trials</div></div>
   <div class="kpi warn"><div class="v">18/296</div><div class="l">rows pass full realism</div></div>
   <div class="kpi bad"><div class="v">39</div><div class="l">rows with no code_path</div></div>
   <div class="kpi bad"><div class="v">41.5%</div><div class="l">prediction win rate (z = −51)</div></div>
@@ -57,9 +57,21 @@
   <div class="kpi bad"><div class="v">83%</div><div class="l">trades lacking UTC timestamps</div></div>
 </div>
 
+<p class="note"><b>Survivor counts and their basis.</b> The class-N figure <b>3/164</b> (pre-correction 8/164) is an
+<b>unverified claim, not a survivor count</b>: the computation that produced it never recorded its dispersion, so it is
+not comparable with any other seat's number and it is not used in the verdict. The reproducible 195-row record is
+<code>docs/dsr_sensitivity.json</code> — V = 0.0273537, SD = 0.165411, N = 46/100/296/48577, construction =
+cross-sectional (195 canonical rows with ≥30 dated trades) — which reports 2 at N=46, 1 at N=100, 1 at N=110, 1 at
+N=296 and 0 from N=522 upward. The one count this site publishes with a full basis is <b>8 rows clearing 0.95 at
+N=110</b>: V = 0.0047170, SD = 0.0686803, N = 110, construction = row-variance (median per-row variance
+V_row = 1/(n−1) over the 97 gated leaderboard rows, <code>docs/dsr_pbo_gate_report.json</code>). That is 8 rather than
+the 1 the cross-sectional record gives at the same N because the null's dispersion is ~6× smaller (V = 0.0047 vs 0.0274)
+and the row set differs (97 gated leaderboard rows vs 195 canonical rows) — the reason both counts print their basis.</p>
+
 <div class="callout bad">
-  <b>Verdict: nothing is deployable.</b> The DSR pass set survives only at tiny class-level trial counts;
-  at any honest multiple-testing count (N ≥ 46) it collapses to 1 row, and to 0 at N = 100.
+  <b>Verdict: nothing is deployable.</b> The DSR pass set survives only at tiny class-level trial counts: the
+  reproducible record above puts it at 2 rows at N=46, 1 at N=100, 1 at N=296 and 0 from N=522 upward, and the disclosed
+  N=110 count is 8.
   All live crypto candidates are <code>FLAT</code> (BTC ≈ $44,846, below its 200-day SMA).
 </div>
 
@@ -67,8 +79,13 @@
 <div class="callout warn"><b>Correction:</b> the expected-maximum term was implemented as <code>γ·z²</code>
 instead of <code>γ·Φ⁻¹(1−1/(N·e))</code>, which inflated E[max] at larger N (4.80 vs 2.87 Monte Carlo at N=296).
 Recomputed and validated against Monte Carlo: <b>class-N passers fall from 8 to 3</b> (ET-06 0.9997,
-FU_MULTI_TREND 0.9925, R13_meme_rev 0.9808); at N=46 2 survives, at N=100 2. The five rows previously listed as
-passers (ETF-SWEEP-1/2, PC-09, PC-11, HERMES-N05) are withdrawn.</div>
+FU_MULTI_TREND 0.9925, R13_meme_rev 0.9808); at N=46 2 survive and at N=100 2 (class-N re-runs — no dispersion was
+recorded for them, so they are not published as survivor counts; the reproducible record in the note above differs at
+N=100). The five rows previously listed as
+passers (ETF-SWEEP-1/2, PC-09, PC-11, HERMES-N05) are withdrawn. The <i>DSR (class N)</i> column in the table below is
+the <b>pre-correction</b> computation (E[max] implemented as γ·z²), so it still shows eight 0.95+ cells; the corrected
+pass set is the three rows named here. Neither figure carries a recorded dispersion, which is why the class-N count is
+reported as an unverified claim in the note above rather than as a survivor count.</div>
 <p class="note">DSR per Bailey–López de Prado (2014): SR₀* = √V·E[max Z<sub>N</sub>], V = cross-sectional variance of
 per-trade Sharpes within the asset class, N = class rows with n ≥ 30. Kurtosis is raw Pearson. “N=46/100/1000”
 columns re-run the same formula with fixed trial counts.</p>
@@ -89,8 +106,13 @@ columns re-run the same formula with fixed trial counts.</p>
 <tr><td>13</td><td class='id'>HERMES-02</td><td>FOREX</td><td class='num'>86</td><td class='num'>0.486</td><td class='num'>-1.33</td><td class='num'>9.10</td><td class='num '>0.9090</td><td class='num'>0.508</td><td class='num'>0.152</td><td class='num'>0.000</td></tr>
 <tr><td>14</td><td class='id'>ETF_MOM_126_3_42_21</td><td>ETF</td><td class='num'>249</td><td class='num'>0.252</td><td class='num'>0.22</td><td class='num'>3.22</td><td class='num '>0.9086</td><td class='num'>0.373</td><td class='num'>0.036</td><td class='num'>0.000</td></tr>
 </table>
-<p class="note">3 of 164 rows reach DSR ≥ 0.95 at their class N; at N=46 only
-1 remain; at N=100 and above: 0.</p>
+<p class="note"><b>Class-N count — reported as an unverified claim, not a survivor count.</b> <b>3 of 164 rows</b>
+reach DSR ≥ 0.95 at their class N (pre-correction 8, the eight shaded cells above), and the computation recorded no
+dispersion (no V, SD or N artifact exists for it), so it is not used in the verdict. The reproducible record is
+<code>docs/dsr_sensitivity.json</code> — V = 0.0273537, SD = 0.165411, N = 46/100/296/48577, construction =
+cross-sectional (195 canonical rows with ≥30 dated trades) — which reports 2 at N=46, 1 at N=100, 1 at N=296 and 0 at
+N≥522. The disclosed count is <b>8 rows clearing 0.95 at N=110</b>: V = 0.0047170, SD = 0.0686803, N = 110,
+construction = row-variance (<code>docs/dsr_pbo_gate_report.json</code>).</p>
 
 <h2>2 · Realism — cost floors, edge floors, code, freshness</h2>
 <p class="note">Cost floors (bps RT): CRYPTO/MEMECOIN 40 · EQUITY/ETF/COMMODITY/BOND/FUTURES 30 · FOREX 25.
@@ -213,7 +235,13 @@ forward_window ids.</td></tr>
 <td>Forward rows = 140 of 296 (oos_n&gt;0). A parallel analysis reported "a pass set of 12, deployable YES" — that
 computation is <b>PSR, not DSR</b>: it sets SR₀ = 0 and uses only sqrt(N−1), so larger trial counts <i>raise</i>
 the score (it "passed" 21 rows at N_class vs 12 at N_forward, which a true deflation cannot do). Under the
-deflated DSR (SR₀* = √V·E[max Z<sub>N</sub>]) the pass count is <b>8/164 at class N, 1 at N=46, 0 at N≥100</b>.
+deflated DSR (SR₀* = √V·E[max Z<sub>N</sub>]) the pass count is <b>3/164 at class N</b> (pre-correction 8/164) — an
+<b>unverified claim, not a survivor count</b>, because that computation recorded no dispersion. The reproducible record
+is <code>docs/dsr_sensitivity.json</code>: V = 0.0273537, SD = 0.165411, N = 46/100/296/48577, construction =
+cross-sectional (195 canonical rows with ≥30 dated trades), which reports 2 at N=46, 1 at N=100, 1 at N=296 and 0 from
+N=522 upward. The count this page does stand behind is <b>8 rows clearing 0.95 at N=110</b>: V = 0.0047170,
+SD = 0.0686803, N = 110, construction = row-variance (<code>docs/dsr_pbo_gate_report.json</code>, 97 gated rows
+evaluated).
 The "deployable YES" claim is withdrawn.</td></tr>
 <tr><td class="id">Cycle-16/17 hub claims</td><td>VERIFYING</td>
 <td>Sibling seats report ETF/EQ forward trackers committed (a8d25ee250), 296 rows, validation_errors [].

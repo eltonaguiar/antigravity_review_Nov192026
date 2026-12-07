@@ -10,6 +10,9 @@ sets, so the gate is tested the way CI runs it:
   * a disclosure hidden in an HTML comment or a data-* attribute FAILS
   * V and SD that contradict each other (V != SD^2) FAIL
   * a claim "at N=296" disclosed as "N=48577" FAILS
+  * every phrasing a page actually published ("N/D rows pass DSR", "N of D rows reach
+    DSR", "pass count is N/D", "N rows clear .95 at their class count") is detected
+  * a basis printed in the same sentence as the count is not blanked with the claim
   * the ratchet allows recorded debt and FAILS a new bare count
   * the gate scripts refuse to emit a count without a basis (SystemExit 2)
 
@@ -128,6 +131,36 @@ def case_missing_construction_fails():
     record("basis without construction: exit 1", rc == 1, "rc=%d\n%s" % (rc, out))
 
 
+def case_unmatched_phrasings():
+    """Every phrasing a page actually published must be detected, not just "N rows pass DSR".
+
+    These four forms all published survivor counts with no basis and were invisible
+    to the gate before it was widened; each is seeded bare (must FAIL) and then with
+    a basis beside it (must PASS), so the fix cannot regress into a needle search.
+    """
+    seed = [
+        "3/164 rows pass DSR {ge} 0.95 at class N.",
+        "3 of 164 rows reach DSR {ge} 0.95 at their class N.",
+        "Under the deflated DSR the pass count is 8/164 at class N.",
+        "8 rows clear 0.95 at their class count.",
+    ]
+    for i, claim in enumerate(seed, 1):
+        claim = claim.replace("{ge}", "&ge;")
+        repo = make_repo({"phrase%d.html" % i: "<p>" + claim + "</p>"})
+        rc, out = run(repo, "--strict")
+        record("phrasing %d is detected bare: exit 1" % i, rc == 1, "rc=%d\n%s" % (rc, out))
+        repo = make_repo({"phrase%d.html" % i: "<p>" + claim + "</p>" + GOOD_BASIS})
+        rc, out = run(repo, "--strict")
+        record("phrasing %d with a basis beside it: exit 0" % i, rc == 0, "rc=%d\n%s" % (rc, out))
+    # a disclosure that starts in the same sentence as the count must not be blanked
+    # away with the claim ("... leaves 1 rows clearing 0.95. DSR basis: V = ...")
+    inline = ('<p>That variant leaves <b>1</b> rows clearing 0.95. DSR basis: V = 0.0221017; '
+              'SD = 0.148667; N = 237; construction = cross-sectional (sr0 = SD_cs * bracket(N)).</p>')
+    repo = make_repo({"inline.html": inline})
+    rc, out = run(repo, "--strict")
+    record("count immediately followed by its basis: exit 0", rc == 0, "rc=%d\n%s" % (rc, out))
+
+
 def case_ratchet():
     repo = make_repo({"debt.html": BAD_CLAIM})
     base = os.path.join(repo, "docs", "baseline.json")
@@ -195,8 +228,8 @@ def case_measurement_artifact():
 def main():
     for fn in (case_bad_page_fails, case_corrected_page_passes,
                case_comment_and_attribute_do_not_count, case_v_sd_inconsistent_fails,
-               case_n_mismatch_fails, case_missing_construction_fails, case_ratchet,
-               case_gate_scripts_refuse, case_measurement_artifact):
+               case_n_mismatch_fails, case_missing_construction_fails, case_unmatched_phrasings,
+               case_ratchet, case_gate_scripts_refuse, case_measurement_artifact):
         try:
             fn()
         except Exception as exc:  # noqa: BLE001 - report, do not mask
