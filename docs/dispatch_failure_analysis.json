@@ -1,0 +1,47 @@
+{
+ "schema": "dispatch-failure-analysis/v1",
+ "at": "2026-12-07T15:44:14Z",
+ "question": "why do subagents die, and what dispatch method actually works",
+ "measured_failures_today": {
+  "429_keys_paused": 6,
+  "context_overflow_small_window": 4,
+  "spawn_validation_refusals": 1,
+  "completed_deliverable": 10,
+  "note": "every 429 arrived between 34 s and 100 s into the run, never at spawn"
+ },
+ "cause_1_calls_per_child": "a subagent is a full agent loop - every tool call is another LLM request. A research child that reads 20 pages issues 30+ requests. Six of them at once = 150-200 requests in minutes against per-model free quotas.",
+ "cause_2_pinned_ids_share_quota": "an option pins ONE model id, so every child on that option competes for the same (key, model) budget. The router cannot spread them.",
+ "cause_3_fake_context_windows": "bare ids resolve to relays advertising far more context than they serve. gpt-oss-120b claimed 128,000 and died in 1.2 s with 'conversation too long'. The child cannot know this; the pin hides it.",
+ "cause_4_no_failover_on_a_pin": "fallback_providers exists in config but a pinned option has nothing to fail over to - the id either works or the task aborts.",
+ "evidence_fleet_was_healthy": "after a 3-of-3 failed batch: 21 active cooldowns, 10 paused keys, 148 requests in 30 min. The router recovered within the minute - so the failure is concurrency and call volume, not a dead fleet.",
+ "what_works": [
+  {
+   "method": "RUNNER pattern",
+   "how": "move the deterministic work into a script; the child only runs it and pastes the last 12 stdout lines",
+   "cost": "2-4 LLM calls per child instead of 30",
+   "implemented": "~/AppData/Local/hermes/scripts/provider_sweep.py + two test runners dispatched"
+  },
+  {
+   "method": "pool-auto (auto:reliable)",
+   "how": "router-side reliability routing, no pinned id, so a 429 fails over to whichever model is healthy",
+   "implemented": "new config option pool-auto; children in the test use pool-auto and pool-apertis"
+  },
+  {
+   "method": "2 children per round, not 6",
+   "how": "concurrency was the trigger; two runners on disjoint batches never contend",
+   "implemented": "cron 370247a9eab0 rewritten to dispatch TWO runners per round"
+  },
+  {
+   "method": "verify in-parent when a child dies",
+   "how": "the same work deterministic and free - this is how rounds 1 and 2 were actually closed",
+   "implemented": "provider_sweep.py does the whole sweep with no LLM"
+  }
+ ],
+ "skill_updated": "parallel-dispatch now opens with the failure taxonomy table and the runner template",
+ "what_does_not_work": [
+  "re-dispatching the same shape after a 429 ('the task is hard' is the wrong read; the child was throttled)",
+  "pinning a bare model id for research work",
+  "6+ children from one fan-out on free relays",
+  "budgeting an agent loop of 30 calls per child"
+ ]
+}
