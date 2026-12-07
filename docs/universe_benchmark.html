@@ -1,48 +1,2323 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Own-universe benchmark — does the signal beat holding its own names?</title>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Universe Benchmark — Own-Universe Buy-and-Hold Comparison</title>
 <style>
-:root{--bg:#0d1117;--card:#161b22;--bd:#30363d;--fg:#e6edf3;--mut:#8b949e;--acc:#58a6ff;--bad:#f85149;--warn:#d29922;--good:#3fb950}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;padding:28px}
-.wrap{max-width:1180px;margin:0 auto}
-h1{font-size:26px;margin:0 0 6px}
-.sub{color:var(--mut);margin-bottom:22px}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:26px}
-.kpi{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:14px 16px}
-.kpi .v{font-size:27px;font-weight:700}
-.kpi .l{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.5px}
-.kpi.b .v{color:var(--bad)} .kpi.g .v{color:var(--good)} .kpi.w .v{color:var(--warn)}
-h2{font-size:18px;margin:30px 0 10px;border-bottom:1px solid var(--bd);padding-bottom:7px}
-table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--bd);border-radius:10px;overflow:hidden;font-size:13px}
-th{background:#1c2128;text-align:left;padding:9px 10px;font-weight:600;color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.4px;position:sticky;top:0}
-td{padding:7px 10px;border-top:1px solid #21262d}
-.n{text-align:right;font-variant-numeric:tabular-nums}
-.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
-.bad{color:var(--bad)} .warn{color:var(--warn)} .good{color:var(--good)}
-.note{background:#1c2128;border-left:3px solid var(--acc);padding:13px 16px;border-radius:0 8px 8px 0;margin:16px 0;font-size:14px}
-.note.w{border-left-color:var(--warn)}
-.scroll{max-height:640px;overflow:auto;border-radius:10px}
-.wrap2{overflow-x:auto}
-</style></head><body><div class="wrap">
-<h1>Own-universe benchmark</h1>
-<div class="sub">Does each strategy beat simply buying and holding the exact names it traded? Computed from 163 embedded ledgers, equal-weight, additive (non-compounded) returns, span &ge; 1 year.</div>
+  :root { --foreground: #e2e8f0; --muted-foreground: #94a3b8; --accent: #3b82f6; --border: #334155; --card: #1e293b; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0f172a; color: var(--foreground); line-height: 1.6; padding: 20px; }
+  .container { max-width: 1200px; margin: 0 auto; }
+  h1 { font-size: 1.75rem; margin-bottom: 0.5rem; color: var(--accent); }
+  h2 { font-size: 1.25rem; margin: 1.5rem 0 0.75rem; color: #cbd5e1; }
+  p { color: var(--muted-foreground); margin-bottom: 1rem; }
+  .summary { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 1.5rem; margin-bottom: 1.5rem; }
+  .stat { display: inline-block; margin-right: 2rem; }
+  .stat-value { font-size: 1.5rem; font-weight: bold; color: var(--accent); }
+  .stat-label { font-size: 0.875rem; color: var(--muted-foreground); }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  th { background: #334155; color: #e2e8f0; text-align: left; padding: 0.75rem 1rem; font-size: 0.875rem; text-transform: uppercase; letter-spacing: 0.05em; }
+  td { padding: 0.625rem 1rem; border-bottom: 1px solid var(--border); font-size: 0.875rem; }
+  tr:hover { background: #334155; }
+  .positive { color: #22c55e; }
+  .negative { color: #ef4444; }
+  .neutral { color: var(--muted-foreground); }
+  .flag-needs-data { color: #f59e0b; }
+  .method-warning { background: #7f1d1d; color: #fecaca; padding: 1rem; border-radius: 6px; margin: 1rem 0; font-size: 0.875rem; }
+  .asset-class { text-transform: uppercase; font-size: 0.75rem; font-weight: bold; letter-spacing: 0.05em; }
+  .crypto { color: #fbbf24; } .equity { color: #3b82f6; } .etf { color: #8b5cf6; }
+  .forex { color: #10b981; } .commodity { color: #ef4444; } .bond { color: #ec4899; }
+  .futures { color: #f97316; } .penny { color: #a855f7; } .memecoin { color: #06b6d4; } .options { color: #84cc16; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Universe Benchmark — Own-Universe Buy-and-Hold Comparison</h1>
+  
+  <div class="method-warning">
+    <strong>Method warning:</strong> The obvious implementation compounds the strategy's trade sequence and annualises it — that produces a fantasy where high-turnover rows "win" by construction. This page uses <strong>additive (non-compounded) returns</strong> — sum of net_pct divided by years — against a zero baseline. A true own-universe buy-and-hold comparison requires price data for each symbol in the universe over the same span; that data is not yet available in this snapshot. All 188 strategies below are flagged <span class="flag-needs-data">NEEDS_PRICE_DATA</span> until price feeds are connected.
+  </div>
 
-<div class="kpis">
-<div class="kpi b"><div class="v">75.5%</div><div class="l">fail their own buy-and-hold</div></div>
-<div class="kpi b"><div class="v">123/163</div><div class="l">rows underperforming</div></div>
-<div class="kpi b"><div class="v">-12.8</div><div class="l">median excess pp/yr</div></div>
-<div class="kpi g"><div class="v">40</div><div class="l">rows that DO beat it</div></div>
+  <div class="summary">
+    <div class="stat"><div class="stat-value">188</div><div class="stat-label">Strategies analysed</div></div>
+    <div class="stat"><div class="stat-value">125/188 (66.5%)</div><div class="stat-label">Beat additive zero baseline</div></div>
+    <div class="stat"><div class="stat-value">+2.00</div><div class="stat-label">Median additive pp/yr</div></div>
+    <div class="stat"><div class="stat-value">69,142</div><div class="stat-label">Total trades in ledger</div></div>
+  </div>
+
+  <h2>All Strategies — Additive Return vs Zero Baseline</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>ID</th><th>Name</th><th>Class</th><th>Status</th><th>Trades</th><th>Years</th><th>Universe</th><th>Additive pp/yr</th><th>Benchmark</th>
+      </tr>
+    </thead>
+    <tbody>
+
+      <tr>
+        <td><code>R18_crypto_monthly_rp_mom</code></td>
+        <td>Crypto monthly risk-parity momentum (BTC/ETH/SOL/BNB)</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>ACCUMULATING</td>
+        <td>213</td>
+        <td>1.0</td>
+        <td>BNBUSDT, BTCUSDT, ETHUSDT (+1)</td>
+        <td class="positive">+1423.09</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>R6_crypto_rp_mom_top3</code></td>
+        <td>Crypto weekly top-3 risk-parity momentum</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>CANDIDATE</td>
+        <td>803</td>
+        <td>1.0</td>
+        <td>BNBUSDT, BTCUSDT, ETHUSDT (+1)</td>
+        <td class="positive">+1261.11</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>R2_best_six_months</code></td>
+        <td>Best-six-months seasonality (Nov-Apr, US equity ETFs)</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>CANDIDATE</td>
+        <td>102</td>
+        <td>1.0</td>
+        <td>DIA, EEM, EFA (+3)</td>
+        <td class="positive">+547.48</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>HERMES-07</code></td>
+        <td>claude_ml_moderate_mut</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>ELIMINATED</td>
+        <td>160</td>
+        <td>0.36</td>
+        <td>BTCUSDT, ETHUSDT, SOLUSDT (+4)</td>
+        <td class="positive">+383.14</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>CRYPTO_BB_BREAKOUT</code></td>
+        <td>Bollinger(20,2) breakout long (v3 universe-extended)</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>CANDIDATE</td>
+        <td>375</td>
+        <td>11.96</td>
+        <td>BTCUSDT, ETHUSDT, SOLUSDT (+3)</td>
+        <td class="positive">+368.03</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>R3-MIMO</code></td>
+        <td>R3 BTC-regime-gated breakout (v3 universe-extended)</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>CANDIDATE</td>
+        <td>329</td>
+        <td>11.39</td>
+        <td>BTCUSDT, ETHUSDT, SOLUSDT (+3)</td>
+        <td class="positive">+324.48</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>R13_meme_rev</code></td>
+        <td>Memecoin RSI(14)<25 below 50d SMA mean-reversion</td>
+        <td class="asset-class memecoin">MEMECOIN</td>
+        <td>ELIMINATED</td>
+        <td>53</td>
+        <td>1.0</td>
+        <td>DOGEUSDT, PEPEUSDT, SHIBUSDT</td>
+        <td class="positive">+315.66</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>HERMES-N02</code></td>
+        <td>sma50_trend_h20_2atr</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>CANDIDATE</td>
+        <td>386</td>
+        <td>11.96</td>
+        <td>BTC-USD, ETH-USD, SOL-USD</td>
+        <td class="positive">+205.76</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BH-BTC</code></td>
+        <td>buyhold_btc</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>ACCUMULATING</td>
+        <td>12</td>
+        <td>11.0</td>
+        <td>BTC-USD</td>
+        <td class="positive">+180.48</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>KYT-01</code></td>
+        <td>keltner_up_h10</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>CANDIDATE</td>
+        <td>289</td>
+        <td>11.89</td>
+        <td>B, T, C (+20)</td>
+        <td class="positive">+117.49</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>KYT-02</code></td>
+        <td>donchian20_h10</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>CANDIDATE</td>
+        <td>273</td>
+        <td>11.89</td>
+        <td>B, T, C (+20)</td>
+        <td class="positive">+113.68</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>HERMES-N05</code></td>
+        <td>doge_btc_ratio_lb10</td>
+        <td class="asset-class memecoin">MEMECOIN</td>
+        <td>CANDIDATE</td>
+        <td>125</td>
+        <td>9.03</td>
+        <td>DOGE-USD</td>
+        <td class="positive">+112.30</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>PC-09</code></td>
+        <td>January microcap effect via sub-$3 proxy (fixed)</td>
+        <td class="asset-class penny">PENNY</td>
+        <td>CANDIDATE</td>
+        <td>154</td>
+        <td>16.09</td>
+        <td>penny_universe_59_syms</td>
+        <td class="positive">+107.82</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>KYT-03</code></td>
+        <td>bb_break_up_h10</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>CANDIDATE</td>
+        <td>246</td>
+        <td>11.89</td>
+        <td>B, T, C (+20)</td>
+        <td class="positive">+103.89</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>HERMES-CRYPTO-ALT-CROSS-MOM</code></td>
+        <td>Altcoin cross-sectional momentum (weekly top-1 long / bottom-1 short)</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>ACCUMULATING</td>
+        <td>361</td>
+        <td>6.92</td>
+        <td>n/a</td>
+        <td class="positive">+92.08</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>HERMES-08</code></td>
+        <td>etf_dual_momentum</td>
+        <td class="asset-class etf">ETF</td>
+        <td>ACCUMULATING</td>
+        <td>15</td>
+        <td>1.45</td>
+        <td>SPY, QQQ, GLD (+4)</td>
+        <td class="positive">+91.07</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BH-NVDA</code></td>
+        <td>buyhold_nvda</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>ACCUMULATING</td>
+        <td>12</td>
+        <td>11.0</td>
+        <td>NVDA</td>
+        <td class="positive">+90.51</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>EQ-03</code></td>
+        <td>post_earnings_drift</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>FORWARD_WINDOW</td>
+        <td>211</td>
+        <td>4.97</td>
+        <td>AAPL, MSFT, NVDA (+47)</td>
+        <td class="positive">+83.66</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>KYT-04</code></td>
+        <td>vol_break_h10</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>CANDIDATE</td>
+        <td>157</td>
+        <td>11.89</td>
+        <td>B, T, C (+20)</td>
+        <td class="positive">+80.20</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>PC-11</code></td>
+        <td>Cheap oversold-uptrend pullback: $1-2 band, RSI<50, 10d hold</td>
+        <td class="asset-class penny">PENNY</td>
+        <td>CANDIDATE</td>
+        <td>293</td>
+        <td>17.63</td>
+        <td>penny_universe_59_syms</td>
+        <td class="positive">+74.27</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>ETF-SWEEP-1</code></td>
+        <td>top3_mom126_skip21_hold42</td>
+        <td class="asset-class etf">ETF</td>
+        <td>CANDIDATE</td>
+        <td>765</td>
+        <td>21.37</td>
+        <td>GLD, IWM, QQQ (+2)</td>
+        <td class="positive">+62.54</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>CR-05</code></td>
+        <td>stablecoin_supply_expansion</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>FORWARD_WINDOW</td>
+        <td>488</td>
+        <td>8.72</td>
+        <td>BTC-USD, ETH-USD</td>
+        <td class="positive">+61.02</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>ETF-SWEEP-2</code></td>
+        <td>top3_mom231_skip0_hold42</td>
+        <td class="asset-class etf">ETF</td>
+        <td>CANDIDATE</td>
+        <td>753</td>
+        <td>21.04</td>
+        <td>GLD, IWM, QQQ (+2)</td>
+        <td class="positive">+58.78</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>HERMES-03</code></td>
+        <td>commodity_momentum</td>
+        <td class="asset-class commodity">COMMODITY</td>
+        <td>ACCUMULATING</td>
+        <td>30</td>
+        <td>1.71</td>
+        <td>GC=F, SI=F, CL=F (+4)</td>
+        <td class="positive">+55.95</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>CR-09</code></td>
+        <td>memecoin_lead_lag</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>FORWARD_WINDOW</td>
+        <td>147</td>
+        <td>6.41</td>
+        <td>SOL-USD</td>
+        <td class="positive">+51.64</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>HERMES-N03</code></td>
+        <td>sma200_trend_h60_3atr</td>
+        <td class="asset-class commodity">COMMODITY</td>
+        <td>CANDIDATE</td>
+        <td>637</td>
+        <td>25.41</td>
+        <td>CL=F, GC=F, GLD (+3)</td>
+        <td class="positive">+47.85</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>HERMES-04</code></td>
+        <td>commodity_rsi_divergence</td>
+        <td class="asset-class commodity">COMMODITY</td>
+        <td>ELIMINATED</td>
+        <td>516</td>
+        <td>1.97</td>
+        <td>GC=F, SI=F, CL=F (+4)</td>
+        <td class="positive">+43.36</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>S1-MIMO</code></td>
+        <td>S1_mega_rsi30_20d</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>CANDIDATE</td>
+        <td>246</td>
+        <td>14.97</td>
+        <td>m, e, g (+36)</td>
+        <td class="positive">+42.20</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>LAB-MEMECOIN-oversold_rsi</code></td>
+        <td>oversold_rsi (live paper book)</td>
+        <td class="asset-class memecoin">MEMECOIN</td>
+        <td>ACCUMULATING</td>
+        <td>1</td>
+        <td>0.1</td>
+        <td>BONK-USD</td>
+        <td class="positive">+39.00</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>HERMES-N04</code></td>
+        <td>donchian20_breakout_h40_2atr</td>
+        <td class="asset-class futures">FUTURES</td>
+        <td>CANDIDATE</td>
+        <td>625</td>
+        <td>26.05</td>
+        <td>CL=F, GC=F, HG=F (+2)</td>
+        <td class="positive">+36.43</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>HERMES-N01</code></td>
+        <td>vol_squeeze_trend</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>CANDIDATE</td>
+        <td>841</td>
+        <td>44.14</td>
+        <td>AAPL, MSFT, NVDA (+2)</td>
+        <td class="positive">+35.97</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>OPTIONS_VXX_CONTANGO_TREND</code></td>
+        <td>Short VXX only when VIX < VIX3M (contango) and VXX below its 20-day SMA; 10-day hold</td>
+        <td class="asset-class options">OPTIONS</td>
+        <td>CANDIDATE</td>
+        <td>136</td>
+        <td>6.92</td>
+        <td>n/a</td>
+        <td class="positive">+33.86</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>CR_BTC_DOMINANCE_ROTATION</code></td>
+        <td>BTC Dominance Rotation</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>CANDIDATE</td>
+        <td>335</td>
+        <td>8.92</td>
+        <td>ETH</td>
+        <td class="positive">+33.12</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>HERMES-ETF-MOM63-T3</code></td>
+        <td>etf_sector_rotation_top3_mom63</td>
+        <td class="asset-class etf">ETF</td>
+        <td>ELIMINATED</td>
+        <td>297</td>
+        <td>8.17</td>
+        <td>XLK, XLF, XLE (+8)</td>
+        <td class="positive">+32.16</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FU_MULTI_TREND</code></td>
+        <td>Fu Multi Trend</td>
+        <td class="asset-class futures">FUTURES</td>
+        <td>CANDIDATE</td>
+        <td>40</td>
+        <td>22.18</td>
+        <td>n/a</td>
+        <td class="positive">+31.03</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>HERMES-02</code></td>
+        <td>forex_zscore_200d_fade</td>
+        <td class="asset-class forex">FOREX</td>
+        <td>CANDIDATE</td>
+        <td>86</td>
+        <td>1.15</td>
+        <td>EURUSD=X, GBPUSD=X, USDJPY=X (+4)</td>
+        <td class="positive">+28.97</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>ET-02</code></td>
+        <td>sector_momentum_12_1</td>
+        <td class="asset-class etf">ETF</td>
+        <td>CANDIDATE</td>
+        <td>753</td>
+        <td>20.95</td>
+        <td>GLD, IWM, QQQ (+2)</td>
+        <td class="positive">+27.67</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>HERMES-ETF-MOM126-T3</code></td>
+        <td>Select-Sector SPDR momentum rotation top-3 (mom126, 42d hold)</td>
+        <td class="asset-class etf">ETF</td>
+        <td>CANDIDATE</td>
+        <td>294</td>
+        <td>16.36</td>
+        <td>XLY, XLP, XLE (+8)</td>
+        <td class="positive">+27.63</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BH-MSFT</code></td>
+        <td>buyhold_msft</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>ACCUMULATING</td>
+        <td>12</td>
+        <td>11.0</td>
+        <td>MSFT</td>
+        <td class="positive">+26.71</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FU-06-V1</code></td>
+        <td>trend_vol_filter_optimized</td>
+        <td class="asset-class futures">FUTURES</td>
+        <td>ACCUMULATING</td>
+        <td>151</td>
+        <td>4.76</td>
+        <td>CL=F, GC=F, HG=F (+1)</td>
+        <td class="positive">+23.23</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>HERMES-N06</code></td>
+        <td>vxx_short_contango_h10</td>
+        <td class="asset-class options">OPTIONS</td>
+        <td>ACCUMULATING</td>
+        <td>194</td>
+        <td>8.83</td>
+        <td>VXX</td>
+        <td class="positive">+21.97</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BH-QQQ</code></td>
+        <td>buyhold_qqq</td>
+        <td class="asset-class etf">ETF</td>
+        <td>ACCUMULATING</td>
+        <td>12</td>
+        <td>11.0</td>
+        <td>QQQ</td>
+        <td class="positive">+21.23</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FU-05</code></td>
+        <td>gap_fill</td>
+        <td class="asset-class futures">FUTURES</td>
+        <td>ACCUMULATING</td>
+        <td>6487</td>
+        <td>26.24</td>
+        <td>CL=F, GC=F, HG=F (+1)</td>
+        <td class="positive">+20.62</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>EQ-09</code></td>
+        <td>low_vol_anomaly</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>CANDIDATE</td>
+        <td>406</td>
+        <td>33.83</td>
+        <td>AAPL, IWM, MSFT (+1)</td>
+        <td class="positive">+17.29</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>CM-03</code></td>
+        <td>ng_seasonality</td>
+        <td class="asset-class commodity">COMMODITY</td>
+        <td>ACCUMULATING</td>
+        <td>27</td>
+        <td>26.21</td>
+        <td>NG=F</td>
+        <td class="positive">+16.81</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>ET-06</code></td>
+        <td>hyg_lqd_carry</td>
+        <td class="asset-class etf">ETF</td>
+        <td>ELIMINATED</td>
+        <td>405</td>
+        <td>24.29</td>
+        <td>HYG, LQD</td>
+        <td class="positive">+16.61</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>COP-RSI-EQUITY</code></td>
+        <td>bracket_rsi14_reversion_equity</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>ACCUMULATING</td>
+        <td>76</td>
+        <td>4.88</td>
+        <td>AAPL, MSFT, NVDA</td>
+        <td class="positive">+16.59</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>MC-08</code></td>
+        <td>death_spiral_short</td>
+        <td class="asset-class memecoin">MEMECOIN</td>
+        <td>ACCUMULATING</td>
+        <td>162</td>
+        <td>8.82</td>
+        <td>DOGE-USD, SOL-USD</td>
+        <td class="positive">+15.86</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BH-SPY</code></td>
+        <td>buyhold_spy</td>
+        <td class="asset-class etf">ETF</td>
+        <td>ACCUMULATING</td>
+        <td>12</td>
+        <td>11.0</td>
+        <td>SPY</td>
+        <td class="positive">+15.28</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FU-06</code></td>
+        <td>trend_vol_filter</td>
+        <td class="asset-class futures">FUTURES</td>
+        <td>ACCUMULATING</td>
+        <td>1818</td>
+        <td>25.08</td>
+        <td>CL=F, GC=F, HG=F (+1)</td>
+        <td class="positive">+15.20</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>CR-08</code></td>
+        <td>basis_carry</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>ACCUMULATING</td>
+        <td>21</td>
+        <td>0.44</td>
+        <td>BTCUSDT</td>
+        <td class="positive">+14.18</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FU_NQ_TREND</code></td>
+        <td>Fu Nq Trend</td>
+        <td class="asset-class futures">FUTURES</td>
+        <td>ACCUMULATING</td>
+        <td>14</td>
+        <td>22.07</td>
+        <td>n/a</td>
+        <td class="positive">+12.72</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>CM-10</code></td>
+        <td>ag_weather_premium_fade</td>
+        <td class="asset-class commodity">COMMODITY</td>
+        <td>ELIMINATED</td>
+        <td>104</td>
+        <td>4.61</td>
+        <td>GC=F, CL=F, SI=F (+2)</td>
+        <td class="positive">+12.53</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>ET-10</code></td>
+        <td>gold_silver_ratio</td>
+        <td class="asset-class etf">ETF</td>
+        <td>CANDIDATE</td>
+        <td>170</td>
+        <td>26.02</td>
+        <td>GC=F, SI=F</td>
+        <td class="positive">+12.52</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BH-GLD</code></td>
+        <td>buyhold_gld</td>
+        <td class="asset-class etf">ETF</td>
+        <td>ACCUMULATING</td>
+        <td>12</td>
+        <td>11.0</td>
+        <td>GLD</td>
+        <td class="positive">+12.49</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>CM-05</code></td>
+        <td>gold_silver_ratio</td>
+        <td class="asset-class commodity">COMMODITY</td>
+        <td>CANDIDATE</td>
+        <td>170</td>
+        <td>26.02</td>
+        <td>GC=F, SI=F</td>
+        <td class="positive">+12.26</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>E1-MIMO</code></td>
+        <td>E1_faber_top2</td>
+        <td class="asset-class etf">ETF</td>
+        <td>CANDIDATE</td>
+        <td>169</td>
+        <td>14.12</td>
+        <td>S, P, Y (+16)</td>
+        <td class="positive">+12.06</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>EQ-05</code></td>
+        <td>sector_relative_strength</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>FORWARD_WINDOW</td>
+        <td>405</td>
+        <td>33.79</td>
+        <td>QQQ, SPY</td>
+        <td class="positive">+11.73</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>HERMES-N10</code></td>
+        <td>dff_low_regime_long_spy_h21</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>RETIRED</td>
+        <td>124</td>
+        <td>13.53</td>
+        <td>SPY</td>
+        <td class="positive">+10.69</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>CM-09</code></td>
+        <td>usd_inverse</td>
+        <td class="asset-class commodity">COMMODITY</td>
+        <td>ACCUMULATING</td>
+        <td>166</td>
+        <td>22.83</td>
+        <td>CL=F</td>
+        <td class="positive">+8.86</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>LAB-EQUITY-SPY200</code></td>
+        <td>eq_spy_200d_trend</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>ACCUMULATING</td>
+        <td>30</td>
+        <td>9.16</td>
+        <td>SPY</td>
+        <td class="positive">+8.81</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>CR-06</code></td>
+        <td>eta_squeeze_breakout</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>ACCUMULATING</td>
+        <td>85</td>
+        <td>10.97</td>
+        <td>BTC-USD, ETH-USD</td>
+        <td class="positive">+8.51</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FU-04</code></td>
+        <td>es_nq_relative</td>
+        <td class="asset-class futures">FUTURES</td>
+        <td>ACCUMULATING</td>
+        <td>464</td>
+        <td>4.56</td>
+        <td>ES=F, NQ=F</td>
+        <td class="positive">+8.41</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>ET-07</code></td>
+        <td>rsp_spy_rotation</td>
+        <td class="asset-class etf">ETF</td>
+        <td>CANDIDATE</td>
+        <td>405</td>
+        <td>33.79</td>
+        <td>IWM, SPY</td>
+        <td class="positive">+8.06</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FU_ES_TREND</code></td>
+        <td>Fu Es Trend</td>
+        <td class="asset-class futures">FUTURES</td>
+        <td>ACCUMULATING</td>
+        <td>11</td>
+        <td>22.08</td>
+        <td>n/a</td>
+        <td class="positive">+7.87</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>ET-03</code></td>
+        <td>trend_filter_200d</td>
+        <td class="asset-class etf">ETF</td>
+        <td>CANDIDATE</td>
+        <td>113</td>
+        <td>33.05</td>
+        <td>SPY</td>
+        <td class="positive">+7.74</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>EQ-04</code></td>
+        <td>52w_high_breakout</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>FORWARD_WINDOW</td>
+        <td>218</td>
+        <td>44.12</td>
+        <td>AAPL, MSFT, NVDA</td>
+        <td class="positive">+6.89</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>ET-08</code></td>
+        <td>gold_real_yield</td>
+        <td class="asset-class etf">ETF</td>
+        <td>CANDIDATE</td>
+        <td>149</td>
+        <td>20.9</td>
+        <td>GLD</td>
+        <td class="positive">+6.32</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>ET-01</code></td>
+        <td>dual_momentum</td>
+        <td class="asset-class etf">ETF</td>
+        <td>ACCUMULATING</td>
+        <td>251</td>
+        <td>20.95</td>
+        <td>GLD, SHY, SPY (+1)</td>
+        <td class="positive">+5.90</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>EQ-07</code></td>
+        <td>vix_term_structure</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>CANDIDATE</td>
+        <td>56</td>
+        <td>20.22</td>
+        <td>SPY</td>
+        <td class="positive">+5.56</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>ET-05</code></td>
+        <td>vol_targeting</td>
+        <td class="asset-class etf">ETF</td>
+        <td>CANDIDATE</td>
+        <td>406</td>
+        <td>33.83</td>
+        <td>SPY</td>
+        <td class="positive">+4.99</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>T-CRYPTO-08</code></td>
+        <td>Session VWAP Deviation Reversion</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>ELIMINATED</td>
+        <td>100</td>
+        <td>4.9</td>
+        <td>ETH-USD, BTC-USD</td>
+        <td class="positive">+4.93</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>COPPER_GOLD_RATIO_MR</code></td>
+        <td>Copper/gold ratio 60d z-score mean-reversion (30d hold)</td>
+        <td class="asset-class commodity">COMMODITY</td>
+        <td>ACCUMULATING</td>
+        <td>2</td>
+        <td>0.28</td>
+        <td>n/a</td>
+        <td class="positive">+4.83</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>T-EQUITY-01</code></td>
+        <td>equity_confluence_sleeve</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>ACCUMULATING</td>
+        <td>3</td>
+        <td>0.1</td>
+        <td>GOOGL, NVDA, ORCL</td>
+        <td class="positive">+4.40</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>CR-04</code></td>
+        <td>weekend_gap_fade</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>ACCUMULATING</td>
+        <td>74</td>
+        <td>12.0</td>
+        <td>BTC-USD, ETH-USD</td>
+        <td class="positive">+4.10</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FX_TRIANGULAR_RELATIVE_VALUE</code></td>
+        <td>Triangular Relative Value</td>
+        <td class="asset-class forex">FOREX</td>
+        <td>ACCUMULATING</td>
+        <td>5</td>
+        <td>2.98</td>
+        <td>EURGBP</td>
+        <td class="positive">+4.05</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>CM-04</code></td>
+        <td>gold_real_yield_inverse</td>
+        <td class="asset-class commodity">COMMODITY</td>
+        <td>ACCUMULATING</td>
+        <td>97</td>
+        <td>23.82</td>
+        <td>GC=F</td>
+        <td class="positive">+3.78</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>HERMES-N07</code></td>
+        <td>turn_of_month_long_spy</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>CANDIDATE</td>
+        <td>407</td>
+        <td>33.84</td>
+        <td>SPY</td>
+        <td class="positive">+3.78</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>EQ-08</code></td>
+        <td>turn_of_month</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>CANDIDATE</td>
+        <td>406</td>
+        <td>33.77</td>
+        <td>SPY</td>
+        <td class="positive">+3.59</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>CR-02</code></td>
+        <td>liquidation_wick_reclaim</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>ACCUMULATING</td>
+        <td>13</td>
+        <td>11.89</td>
+        <td>BTC-USD, DOGE-USD, ETH-USD (+1)</td>
+        <td class="positive">+3.57</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BD-CREDIT-SPREAD-V2</code></td>
+        <td>bond_credit_spread_mean_reversion_v2</td>
+        <td class="asset-class bond">BOND</td>
+        <td>ACCUMULATING</td>
+        <td>72</td>
+        <td>11.52</td>
+        <td>n/a</td>
+        <td class="positive">+3.48</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>HERMES-FX-RSI2</code></td>
+        <td>forex_connors_rsi2</td>
+        <td class="asset-class forex">FOREX</td>
+        <td>ELIMINATED</td>
+        <td>4306</td>
+        <td>30.06</td>
+        <td>EURUSD=X, GBPUSD=X, USDJPY=X (+2)</td>
+        <td class="positive">+3.37</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>HERMES-01</code></td>
+        <td>forex_rsi2_mean_reversion</td>
+        <td class="asset-class forex">FOREX</td>
+        <td>ELIMINATED</td>
+        <td>465</td>
+        <td>1.98</td>
+        <td>EURUSD=X, GBPUSD=X, USDJPY=X (+4)</td>
+        <td class="positive">+3.29</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BOND_DUAL_MOM_ABS</code></td>
+        <td>BOND_DUAL_MOM_ABS</td>
+        <td class="asset-class bond">BOND</td>
+        <td>ACCUMULATING</td>
+        <td>92</td>
+        <td>16.41</td>
+        <td>HYG, IEF, TLT</td>
+        <td class="positive">+3.25</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>CM-07</code></td>
+        <td>copper_gold_growth</td>
+        <td class="asset-class commodity">COMMODITY</td>
+        <td>ACCUMULATING</td>
+        <td>83</td>
+        <td>24.95</td>
+        <td>HG=F</td>
+        <td class="positive">+3.11</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>VIX_MEAN_REVERSION_SPY</code></td>
+        <td>VIX mean-reversion (z>2 & VIX>30 -> long SPY 5d)</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>ACCUMULATING</td>
+        <td>16</td>
+        <td>6.08</td>
+        <td>n/a</td>
+        <td class="positive">+3.10</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>ET-04</code></td>
+        <td>three_down_days</td>
+        <td class="asset-class etf">ETF</td>
+        <td>CANDIDATE</td>
+        <td>273</td>
+        <td>33.0</td>
+        <td>SPY</td>
+        <td class="positive">+3.04</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BOND_CREDIT_MOMENTUM</code></td>
+        <td>BOND_CREDIT_MOMENTUM</td>
+        <td class="asset-class bond">BOND</td>
+        <td>ACCUMULATING</td>
+        <td>254</td>
+        <td>16.66</td>
+        <td>HYG, TLT</td>
+        <td class="positive">+2.60</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BOND_TLT_TREND</code></td>
+        <td>Bond Tlt Trend</td>
+        <td class="asset-class bond">BOND</td>
+        <td>ACCUMULATING</td>
+        <td>21</td>
+        <td>22.29</td>
+        <td>n/a</td>
+        <td class="positive">+2.45</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BOND_DUAL_MOMENTUM</code></td>
+        <td>Bond Dual Momentum</td>
+        <td class="asset-class bond">BOND</td>
+        <td>ELIMINATED</td>
+        <td>147</td>
+        <td>22.78</td>
+        <td>n/a</td>
+        <td class="positive">+2.33</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BD-04</code></td>
+        <td>tips_breakeven</td>
+        <td class="asset-class bond">BOND</td>
+        <td>RETIRED</td>
+        <td>85</td>
+        <td>18.02</td>
+        <td>TLT</td>
+        <td class="positive">+2.28</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>PC-01</code></td>
+        <td>pc01_volume_explosion_sub5</td>
+        <td class="asset-class penny">PENNY</td>
+        <td>ACCUMULATING</td>
+        <td>43</td>
+        <td>8.19</td>
+        <td>n/a</td>
+        <td class="positive">+2.28</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>HERMES-N09</code></td>
+        <td>vix_collapse_long_spy_h10</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>CANDIDATE</td>
+        <td>141</td>
+        <td>33.37</td>
+        <td>SPY</td>
+        <td class="positive">+2.23</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BD-08</code></td>
+        <td>carry_roll_down</td>
+        <td class="asset-class bond">BOND</td>
+        <td>RETIRED</td>
+        <td>143</td>
+        <td>19.4</td>
+        <td>TLT</td>
+        <td class="positive">+2.00</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FX-07</code></td>
+        <td>rate_differential_momentum</td>
+        <td class="asset-class forex">FOREX</td>
+        <td>ELIMINATED</td>
+        <td>166</td>
+        <td>4.76</td>
+        <td>EURUSD=X, GBPUSD=X, USDJPY=X (+1)</td>
+        <td class="positive">+1.93</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>EQ-06</code></td>
+        <td>breadth_thrust</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>ACCUMULATING</td>
+        <td>248</td>
+        <td>33.7</td>
+        <td>SPY</td>
+        <td class="positive">+1.91</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BOND_AGGREGATE_CREDIT_MOMENTUM</code></td>
+        <td>Aggregate credit duration momentum: LQD-HYG 20d return spread >1% -> long LQD/short HYG, reverse at <-1%</td>
+        <td class="asset-class bond">BOND</td>
+        <td>ACCUMULATING</td>
+        <td>125</td>
+        <td>6.81</td>
+        <td>n/a</td>
+        <td class="positive">+1.56</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>ET-09</code></td>
+        <td>duration_rotation</td>
+        <td class="asset-class etf">ETF</td>
+        <td>ELIMINATED</td>
+        <td>405</td>
+        <td>24.29</td>
+        <td>SHY, TLT</td>
+        <td class="positive">+1.50</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BOND_TLT_RSI</code></td>
+        <td>Bond Tlt Rsi</td>
+        <td class="asset-class bond">BOND</td>
+        <td>ACCUMULATING</td>
+        <td>160</td>
+        <td>23.0</td>
+        <td>n/a</td>
+        <td class="positive">+1.50</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BOND_FOMC_RATE_DIRECTION_DRIFT</code></td>
+        <td>FOMC post-meeting drift conditional on fed-funds direction: long TLT after cuts, short after hikes (5d, 2010-2026)</td>
+        <td class="asset-class bond">BOND</td>
+        <td>ELIMINATED</td>
+        <td>39</td>
+        <td>16.52</td>
+        <td>n/a</td>
+        <td class="positive">+1.03</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>CRYPTO_BTC_TREND</code></td>
+        <td>Long BTC when above 50/200 SMA, exit below 50-SMA</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>CANDIDATE</td>
+        <td>69</td>
+        <td>11.26</td>
+        <td>BTC-USD</td>
+        <td class="positive">+0.98</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>CR-07</code></td>
+        <td>rsi2_extreme_above_200d</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>ACCUMULATING</td>
+        <td>81</td>
+        <td>11.24</td>
+        <td>BTC-USD, ETH-USD</td>
+        <td class="positive">+0.93</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BOND_TIPS_BREAKEVEN_MOMENTUM</code></td>
+        <td>TIPS breakeven-proxy momentum: TIP-TLT 20d return spread >0.5% -> long TIP/short TLT, reverse at <-0.5%</td>
+        <td class="asset-class bond">BOND</td>
+        <td>ELIMINATED</td>
+        <td>195</td>
+        <td>6.81</td>
+        <td>n/a</td>
+        <td class="positive">+0.90</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>PC_JANUARY_MICROCAP</code></td>
+        <td>January Microcap</td>
+        <td class="asset-class penny">PENNY</td>
+        <td>ACCUMULATING</td>
+        <td>11</td>
+        <td>10.1</td>
+        <td>IWC</td>
+        <td class="positive">+0.83</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>ETF_MOM_126_3_42_21</code></td>
+        <td>Top-3 ETF Momentum (LB=126, top=3, hold=42, skip=21)</td>
+        <td class="asset-class etf">ETF</td>
+        <td>CANDIDATE</td>
+        <td>249</td>
+        <td>7.0</td>
+        <td>DIA, EEM, EFA (+12)</td>
+        <td class="positive">+0.72</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>HERMES-N08</code></td>
+        <td>late_sept_slump_short_h10_stop35</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>ACCUMULATING</td>
+        <td>36</td>
+        <td>33.03</td>
+        <td>n/a</td>
+        <td class="positive">+0.71</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>CRYPTO_ETH_TREND</code></td>
+        <td>Long ETH when above 50/200 SMA, exit below 50-SMA</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>ACCUMULATING</td>
+        <td>50</td>
+        <td>7.52</td>
+        <td>ETH-USD</td>
+        <td class="positive">+0.70</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FOREX_ZSCORE_REVERSION</code></td>
+        <td>20-day z-score mean reversion on EURUSD/GBPUSD: z<-1.5 long, z>+1.5 short; exit at z=0 or 10d</td>
+        <td class="asset-class forex">FOREX</td>
+        <td>ELIMINATED</td>
+        <td>244</td>
+        <td>6.9</td>
+        <td>EURUSD=X, GBPUSD=X</td>
+        <td class="positive">+0.45</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>CRYPTO_MACD_CROSS</code></td>
+        <td>MACD Crossover (BTC)</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>CANDIDATE</td>
+        <td>87</td>
+        <td>6.65</td>
+        <td>BTC-USD</td>
+        <td class="positive">+0.45</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BOND-YC-STEEPENER-DGS2-10-TLT</code></td>
+        <td>Treasury yield-curve steepener (DGS10-DGS2 60d z-score -> TLT)</td>
+        <td class="asset-class bond">BOND</td>
+        <td>ELIMINATED</td>
+        <td>146</td>
+        <td>23.91</td>
+        <td>D, G, S (+14)</td>
+        <td class="positive">+0.41</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FU-08</code></td>
+        <td>event_drift</td>
+        <td class="asset-class futures">FUTURES</td>
+        <td>ACCUMULATING</td>
+        <td>56</td>
+        <td>6.78</td>
+        <td>n/a</td>
+        <td class="positive">+0.38</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>ETF_SECTOR_ROT_63</code></td>
+        <td>Top-3 sector ETF momentum, 63d lookback, monthly rebalance</td>
+        <td class="asset-class etf">ETF</td>
+        <td>CANDIDATE</td>
+        <td>420</td>
+        <td>11.59</td>
+        <td>XLB, XLE, XLF (+7)</td>
+        <td class="positive">+0.30</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>VIX_HIGH_SHORT</code></td>
+        <td>Short UVXY when VIX > 25, hold 5 days (VIX mean reversion)</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>ELIMINATED</td>
+        <td>89</td>
+        <td>11.29</td>
+        <td>UVXY</td>
+        <td class="positive">+0.28</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BD-07</code></td>
+        <td>term_premium_reversion</td>
+        <td class="asset-class bond">BOND</td>
+        <td>ELIMINATED</td>
+        <td>350</td>
+        <td>24.25</td>
+        <td>TLT</td>
+        <td class="positive">+0.22</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>MA_CROSS_RIBBON_QQQ</code></td>
+        <td>Multi-MA Ribbon Trend QQQ</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>CANDIDATE</td>
+        <td>63</td>
+        <td>10.99</td>
+        <td>QQQ</td>
+        <td class="positive">+0.13</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FX-01</code></td>
+        <td>carry_long_high_yield</td>
+        <td class="asset-class forex">FOREX</td>
+        <td>ACCUMULATING</td>
+        <td>83</td>
+        <td>6.84</td>
+        <td>n/a</td>
+        <td class="positive">+0.13</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>COMMODITY_GOLD_TREND</code></td>
+        <td>Long Gold when above 50/200 SMA, exit below 50-SMA</td>
+        <td class="asset-class commodity">COMMODITY</td>
+        <td>ELIMINATED</td>
+        <td>78</td>
+        <td>10.93</td>
+        <td>GC=F</td>
+        <td class="positive">+0.07</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>EQUITY_RSI35_HOLD30_SMA</code></td>
+        <td>RSI14<35 + SMA200 filter, hold 30d</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>ACCUMULATING</td>
+        <td>8</td>
+        <td>4.6</td>
+        <td>SPY</td>
+        <td class="positive">+0.04</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FOREX_CONNORS_RSI2</code></td>
+        <td>FOREX Connors RSI(2) mean-reversion</td>
+        <td class="asset-class forex">FOREX</td>
+        <td>ELIMINATED</td>
+        <td>987</td>
+        <td>11.9</td>
+        <td>AUDUSD=X, EURUSD=X, GBPUSD=X (+1)</td>
+        <td class="positive">+0.03</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>EQUITY_MACD_CROSS</code></td>
+        <td>MACD Crossover with SMA200 filter (SPY)</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>ELIMINATED</td>
+        <td>57</td>
+        <td>5.94</td>
+        <td>SPY</td>
+        <td class="positive">+0.03</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>EQUITY_BB_BREAKOUT</code></td>
+        <td>Bollinger Band Breakout (SPY)</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>ACCUMULATING</td>
+        <td>27</td>
+        <td>6.24</td>
+        <td>SPY</td>
+        <td class="positive">+0.02</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FU_GAP_REVERSAL</code></td>
+        <td>Futures overnight gap reversal (ES=F)</td>
+        <td class="asset-class futures">FUTURES</td>
+        <td>ELIMINATED</td>
+        <td>113</td>
+        <td>6.82</td>
+        <td>ES=F</td>
+        <td class="positive">+0.02</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>TLT_OVERSOLD_BOUNCE</code></td>
+        <td>Long TLT when RSI<30 and above SMA200, 5d hold</td>
+        <td class="asset-class bond">BOND</td>
+        <td>RETIRED</td>
+        <td>1</td>
+        <td>0.1</td>
+        <td>TLT</td>
+        <td class="positive">+0.02</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>EQUITY_EARNINGS_GAP_FADE</code></td>
+        <td>Fade QQQ gaps >5% (earnings-gap proxy), 5d hold</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>ACCUMULATING</td>
+        <td>9</td>
+        <td>11.27</td>
+        <td>QQQ</td>
+        <td class="positive">+0.01</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FOREX_EURUSD_TREND</code></td>
+        <td>Long EURUSD when above 50/200 SMA, exit below 50-SMA</td>
+        <td class="asset-class forex">FOREX</td>
+        <td>ELIMINATED</td>
+        <td>64</td>
+        <td>10.94</td>
+        <td>EURUSD=X</td>
+        <td class="positive">+0.00</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>SPY_GAP_FADE</code></td>
+        <td>Fade SPY gaps >1% at open, exit at close same day</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>ELIMINATED</td>
+        <td>209</td>
+        <td>6.9</td>
+        <td>SPY</td>
+        <td class="negative">-0.01</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BOND_CURVE_STEEPENER</code></td>
+        <td>TLT/IEF ratio z-score mean reversion, z>1.5 short TLT, z<-1.5 long TLT, 30d hold</td>
+        <td class="asset-class bond">BOND</td>
+        <td>ELIMINATED</td>
+        <td>66</td>
+        <td>11.53</td>
+        <td>TLT</td>
+        <td class="negative">-0.03</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>GOLD_SILVER_RATIO_MR</code></td>
+        <td>Gold/Silver ratio z-score mean reversion, z>1.5 short gold, z<-1.5 long gold, 30d hold</td>
+        <td class="asset-class commodity">COMMODITY</td>
+        <td>ELIMINATED</td>
+        <td>60</td>
+        <td>11.53</td>
+        <td>GC=F</td>
+        <td class="negative">-0.03</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>PC_VOL_DIP_BUY</code></td>
+        <td>Penny volume-weighted dip-buy</td>
+        <td class="asset-class penny">PENNY</td>
+        <td>ELIMINATED</td>
+        <td>39</td>
+        <td>6.18</td>
+        <td>ACB, ACHR, ACP (+15)</td>
+        <td class="negative">-0.10</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>EQ-01</code></td>
+        <td>gap_up_continuation</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>ELIMINATED</td>
+        <td>211</td>
+        <td>45.84</td>
+        <td>AAPL, MSFT, NVDA</td>
+        <td class="negative">-0.12</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>VRP_VIX_SHORT</code></td>
+        <td>Volatility Risk Premium Short VIX</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>ELIMINATED</td>
+        <td>101</td>
+        <td>6.79</td>
+        <td>^VIX</td>
+        <td class="negative">-0.21</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BD-01</code></td>
+        <td>duration_momentum</td>
+        <td class="asset-class bond">BOND</td>
+        <td>ELIMINATED</td>
+        <td>118</td>
+        <td>22.81</td>
+        <td>TLT</td>
+        <td class="negative">-0.52</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>T-BOND-DURATION</code></td>
+        <td>bond_duration_short_weak_tape</td>
+        <td class="asset-class bond">BOND</td>
+        <td>ACCUMULATING</td>
+        <td>1</td>
+        <td>0.1</td>
+        <td>TLT</td>
+        <td class="negative">-0.56</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>MEMECOIN_RSI_REVERSAL</code></td>
+        <td>Memecoin RSI reversal (DOGE+SHIB)</td>
+        <td class="asset-class memecoin">MEMECOIN</td>
+        <td>ELIMINATED</td>
+        <td>71</td>
+        <td>6.81</td>
+        <td>DOGE-USD, SHIB-USD</td>
+        <td class="negative">-0.67</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>OPTIONS_PC_CONTRARIAN</code></td>
+        <td>Put/call ratio contrarian (SPY proxy): P/C>1.3 long 5d, P/C<0.7 short 5d</td>
+        <td class="asset-class options">OPTIONS</td>
+        <td>ELIMINATED</td>
+        <td>40</td>
+        <td>6.56</td>
+        <td>SPY</td>
+        <td class="negative">-0.69</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>ET-11</code></td>
+        <td>inside_bar_continuation</td>
+        <td class="asset-class etf">ETF</td>
+        <td>ELIMINATED</td>
+        <td>401</td>
+        <td>29.53</td>
+        <td>GLD, IWM, QQQ (+2)</td>
+        <td class="negative">-0.79</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FX_CARRY_LONG_HIGH_YIELD</code></td>
+        <td>Carry Long High Yield</td>
+        <td class="asset-class forex">FOREX</td>
+        <td>BLOCKED_ON_DATA</td>
+        <td>414</td>
+        <td>11.84</td>
+        <td>USDCHF=X, USDJPY=X</td>
+        <td class="negative">-0.86</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BD-10</code></td>
+        <td>fed_funds_divergence</td>
+        <td class="asset-class bond">BOND</td>
+        <td>ELIMINATED</td>
+        <td>122</td>
+        <td>24.34</td>
+        <td>TLT</td>
+        <td class="negative">-0.93</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BD-06</code></td>
+        <td>month_end_extension</td>
+        <td class="asset-class bond">BOND</td>
+        <td>ELIMINATED</td>
+        <td>293</td>
+        <td>24.27</td>
+        <td>TLT</td>
+        <td class="negative">-1.00</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FX-06</code></td>
+        <td>usdjpy_risk_proxy</td>
+        <td class="asset-class forex">FOREX</td>
+        <td>BLOCKED_ON_DATA</td>
+        <td>230</td>
+        <td>29.94</td>
+        <td>USDJPY=X</td>
+        <td class="negative">-1.00</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FX-02</code></td>
+        <td>zscore_200d_fade</td>
+        <td class="asset-class forex">FOREX</td>
+        <td>BLOCKED_ON_DATA</td>
+        <td>502</td>
+        <td>29.0</td>
+        <td>AUDUSD=X, EURUSD=X, GBPUSD=X (+1)</td>
+        <td class="negative">-1.05</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>ET-12</code></td>
+        <td>gap_down_reclaim</td>
+        <td class="asset-class etf">ETF</td>
+        <td>ELIMINATED</td>
+        <td>1105</td>
+        <td>33.28</td>
+        <td>GLD, IWM, QQQ (+2)</td>
+        <td class="negative">-1.09</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FX-09</code></td>
+        <td>month_end_rebalance</td>
+        <td class="asset-class forex">FOREX</td>
+        <td>BLOCKED_ON_DATA</td>
+        <td>1104</td>
+        <td>22.93</td>
+        <td>EURUSD=X, GBPUSD=X</td>
+        <td class="negative">-1.09</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>OP-10</code></td>
+        <td>put_call_ratio_extreme</td>
+        <td class="asset-class options">OPTIONS</td>
+        <td>ELIMINATED</td>
+        <td>518</td>
+        <td>22.11</td>
+        <td>n/a</td>
+        <td class="negative">-1.14</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BD-02</code></td>
+        <td>curve_steepener</td>
+        <td class="asset-class bond">BOND</td>
+        <td>ELIMINATED</td>
+        <td>105</td>
+        <td>21.48</td>
+        <td>TLT</td>
+        <td class="negative">-1.19</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BD-09</code></td>
+        <td>credit_equity_divergence</td>
+        <td class="asset-class bond">BOND</td>
+        <td>ELIMINATED</td>
+        <td>108</td>
+        <td>19.23</td>
+        <td>HYG</td>
+        <td class="negative">-1.46</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FX-05</code></td>
+        <td>cot_extreme_fade</td>
+        <td class="asset-class forex">FOREX</td>
+        <td>BLOCKED_ON_DATA</td>
+        <td>933</td>
+        <td>30.08</td>
+        <td>n/a</td>
+        <td class="negative">-1.47</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BOND_RATE_ANTICIPATION</code></td>
+        <td>BOND_RATE_ANTICIPATION</td>
+        <td class="asset-class bond">BOND</td>
+        <td>ELIMINATED</td>
+        <td>156</td>
+        <td>16.12</td>
+        <td>n/a</td>
+        <td class="negative">-1.55</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BD-05</code></td>
+        <td>flight_to_quality</td>
+        <td class="asset-class bond">BOND</td>
+        <td>ACCUMULATING</td>
+        <td>48</td>
+        <td>24.25</td>
+        <td>TLT</td>
+        <td class="negative">-1.66</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BOND_FOMC_POSTMEETING_DRIFT</code></td>
+        <td>FOMC post-meeting drift: long TLT 5 trading days after each FOMC statement date (2020-2026)</td>
+        <td class="asset-class bond">BOND</td>
+        <td>ELIMINATED</td>
+        <td>56</td>
+        <td>6.77</td>
+        <td>n/a</td>
+        <td class="negative">-1.72</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BOND_YIELD_TREND</code></td>
+        <td>Regime-conditioned duration: long TLT when ^TNX is below its 50-day SMA, else flat; 5-day hold</td>
+        <td class="asset-class bond">BOND</td>
+        <td>ELIMINATED</td>
+        <td>139</td>
+        <td>6.72</td>
+        <td>n/a</td>
+        <td class="negative">-1.85</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FX-10</code></td>
+        <td>doji_break</td>
+        <td class="asset-class forex">FOREX</td>
+        <td>BLOCKED_ON_DATA</td>
+        <td>1644</td>
+        <td>29.85</td>
+        <td>AUDUSD=X, EURUSD=X, USDJPY=X</td>
+        <td class="negative">-1.96</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>LAB-BOND-TLT200</code></td>
+        <td>bond_tlt_200d_trend</td>
+        <td class="asset-class bond">BOND</td>
+        <td>ACCUMULATING</td>
+        <td>48</td>
+        <td>8.47</td>
+        <td>TLT</td>
+        <td class="negative">-1.97</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>COMMODITY_USO_RSI2_MR</code></td>
+        <td>Crude oil mean reversion on USO RSI(2) extremes: RSI(2)<10 long, RSI(2)>90 short, 5d hold</td>
+        <td class="asset-class commodity">COMMODITY</td>
+        <td>ELIMINATED</td>
+        <td>254</td>
+        <td>6.9</td>
+        <td>n/a</td>
+        <td class="negative">-2.08</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BD-03</code></td>
+        <td>hy_oas_gate</td>
+        <td class="asset-class bond">BOND</td>
+        <td>ELIMINATED</td>
+        <td>117</td>
+        <td>19.36</td>
+        <td>HYG</td>
+        <td class="negative">-2.08</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FU_ES_DONCHIAN</code></td>
+        <td>Fu Es Donchian</td>
+        <td class="asset-class futures">FUTURES</td>
+        <td>ELIMINATED</td>
+        <td>376</td>
+        <td>23.81</td>
+        <td>n/a</td>
+        <td class="negative">-2.29</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>BOND_IEF_MR</code></td>
+        <td>Bond Ief Mr</td>
+        <td class="asset-class bond">BOND</td>
+        <td>ELIMINATED</td>
+        <td>394</td>
+        <td>23.06</td>
+        <td>n/a</td>
+        <td class="negative">-2.33</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FX-03</code></td>
+        <td>asian_range_breakout</td>
+        <td class="asset-class forex">FOREX</td>
+        <td>BLOCKED_ON_DATA</td>
+        <td>111</td>
+        <td>4.89</td>
+        <td>EURUSD=X, GBPUSD=X, USDJPY=X (+1)</td>
+        <td class="negative">-2.56</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>EQ-02</code></td>
+        <td>gap_down_reversal</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>ELIMINATED</td>
+        <td>169</td>
+        <td>45.79</td>
+        <td>AAPL, MSFT, NVDA</td>
+        <td class="negative">-3.08</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>T-FOREX-04</code></td>
+        <td>fx_confluence_half_size</td>
+        <td class="asset-class forex">FOREX</td>
+        <td>BLOCKED_ON_DATA</td>
+        <td>2</td>
+        <td>0.1</td>
+        <td>EURGBP=X, EURUSD=X</td>
+        <td class="negative">-3.42</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>T-COMMODITY-02</code></td>
+        <td>gold_gc_real_rates_proxy</td>
+        <td class="asset-class commodity">COMMODITY</td>
+        <td>ACCUMULATING</td>
+        <td>1</td>
+        <td>0.1</td>
+        <td>GLD</td>
+        <td class="negative">-3.69</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>COMMODITY-GOLD-SILVER-Z60-MR</code></td>
+        <td>gold-silver ratio 60d z-score mean-reversion (GLD/SLV pair)</td>
+        <td class="asset-class commodity">COMMODITY</td>
+        <td>ELIMINATED</td>
+        <td>136</td>
+        <td>20.27</td>
+        <td>G, L, D (+4)</td>
+        <td class="negative">-4.60</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>CM-02</code></td>
+        <td>cot_commercial_net_long</td>
+        <td class="asset-class commodity">COMMODITY</td>
+        <td>ELIMINATED</td>
+        <td>894</td>
+        <td>30.09</td>
+        <td>n/a</td>
+        <td class="negative">-4.73</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FX-11</code></td>
+        <td>cb_divergence_trend</td>
+        <td class="asset-class forex">FOREX</td>
+        <td>BLOCKED_ON_DATA</td>
+        <td>478</td>
+        <td>4.23</td>
+        <td>EURUSD=X, GBPUSD=X, USDJPY=X (+1)</td>
+        <td class="negative">-5.04</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>COMMODITY_CROSS_SECTIONAL_MOMENTUM</code></td>
+        <td>Cross-sectional commodity momentum: each 21 trading days long top-1 / short bottom-1 of GLD/SLV/CPER/USO/DBA by trailing 63d return, 21d hold</td>
+        <td class="asset-class commodity">COMMODITY</td>
+        <td>ELIMINATED</td>
+        <td>79</td>
+        <td>6.6</td>
+        <td>n/a</td>
+        <td class="negative">-5.42</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>OP-01-PROXY</code></td>
+        <td>iv_rank_low_long_vol_vxx_proxy</td>
+        <td class="asset-class options">OPTIONS</td>
+        <td>ELIMINATED</td>
+        <td>138</td>
+        <td>8.65</td>
+        <td>V, X, X (+12)</td>
+        <td class="negative">-6.00</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>T-ETF-01</code></td>
+        <td>sector_momentum_rotation_peer_probe</td>
+        <td class="asset-class etf">ETF</td>
+        <td>ACCUMULATING</td>
+        <td>2</td>
+        <td>0.1</td>
+        <td>XLE, XLV</td>
+        <td class="negative">-6.08</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>HERMES-EQUITY-EARNINGS-GAP-FADE</code></td>
+        <td>equity_earnings_gap_fade</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>ELIMINATED</td>
+        <td>294</td>
+        <td>7.95</td>
+        <td>AAPL, MSFT, NVDA (+47)</td>
+        <td class="negative">-8.16</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>OP-07</code></td>
+        <td>term_structure_backwardation</td>
+        <td class="asset-class options">OPTIONS</td>
+        <td>ACCUMULATING</td>
+        <td>57</td>
+        <td>8.82</td>
+        <td>VXX</td>
+        <td class="negative">-9.41</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>OP-02-PROXY</code></td>
+        <td>iv_rank_high_short_vol_vxx_proxy</td>
+        <td class="asset-class options">OPTIONS</td>
+        <td>OBSERVE</td>
+        <td>15</td>
+        <td>8.8</td>
+        <td>V, X, X (+12)</td>
+        <td class="negative">-12.46</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>CM-12</code></td>
+        <td>three_black_crows_commodity</td>
+        <td class="asset-class commodity">COMMODITY</td>
+        <td>ELIMINATED</td>
+        <td>600</td>
+        <td>26.16</td>
+        <td>CL=F, GC=F, HG=F</td>
+        <td class="negative">-12.63</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FU-02</code></td>
+        <td>opening_range_breakout</td>
+        <td class="asset-class futures">FUTURES</td>
+        <td>ACCUMULATING</td>
+        <td>22</td>
+        <td>0.19</td>
+        <td>ES=F, NQ=F</td>
+        <td class="negative">-13.14</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FU_CRUDE_MR</code></td>
+        <td>Fu Crude Mr</td>
+        <td class="asset-class futures">FUTURES</td>
+        <td>ELIMINATED</td>
+        <td>390</td>
+        <td>23.09</td>
+        <td>n/a</td>
+        <td class="negative">-13.41</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>HNB4-FUT-GAP-REV</code></td>
+        <td>ES overnight gap reversal (gap>+0.5% short / gap<-0.5% long, 1d hold)</td>
+        <td class="asset-class futures">FUTURES</td>
+        <td>RETIRED</td>
+        <td>234</td>
+        <td>1.0</td>
+        <td>ES=F</td>
+        <td class="negative">-15.11</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>HERMES-06</code></td>
+        <td>luxalgo_confluence</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>ELIMINATED</td>
+        <td>439</td>
+        <td>0.43</td>
+        <td>BTCUSDT, ETHUSDT, SOLUSDT (+4)</td>
+        <td class="negative">-15.31</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FX-04</code></td>
+        <td>ny_reversal</td>
+        <td class="asset-class forex">FOREX</td>
+        <td>BLOCKED_ON_DATA</td>
+        <td>75</td>
+        <td>0.22</td>
+        <td>EURUSD=X, GBPUSD=X, USDJPY=X (+1)</td>
+        <td class="negative">-16.90</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>HERMES-CRYPTO-ETHBTC-RATIO-MR</code></td>
+        <td>ETH/BTC ratio 30d z-score mean reversion (long BTC/short ETH or reverse)</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>ELIMINATED</td>
+        <td>75</td>
+        <td>6.85</td>
+        <td>BTC/ETH (pair LONG SHORT), ETH/BTC (pair LONG SHORT)</td>
+        <td class="negative">-19.17</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>MC-01</code></td>
+        <td>new_listing_fade</td>
+        <td class="asset-class memecoin">MEMECOIN</td>
+        <td>ACCUMULATING</td>
+        <td>41</td>
+        <td>4.84</td>
+        <td>DOGE-USD</td>
+        <td class="negative">-21.00</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>CR-01</code></td>
+        <td>funding_extreme_fade</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>ELIMINATED</td>
+        <td>109</td>
+        <td>4.9</td>
+        <td>BTC-USD, ETH-USD, SOL-USD</td>
+        <td class="negative">-32.49</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>TREASURY_DURATION_MOMENTUM</code></td>
+        <td>Treasury duration momentum: TLT-IEF 20d return spread >1% -> long TLT/short IEF 10d</td>
+        <td class="asset-class bond">BOND</td>
+        <td>ACCUMULATING</td>
+        <td>2</td>
+        <td>0.16</td>
+        <td>n/a</td>
+        <td class="negative">-33.18</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>HERMES-CRYPTO-FUNDING-CARRY</code></td>
+        <td>crypto_funding_rate_carry</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>ELIMINATED</td>
+        <td>429</td>
+        <td>6.29</td>
+        <td>BTCUSDT, ETHUSDT, SOLUSDT</td>
+        <td class="negative">-35.46</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FU-01</code></td>
+        <td>overnight_intraday_split</td>
+        <td class="asset-class futures">FUTURES</td>
+        <td>ELIMINATED</td>
+        <td>15166</td>
+        <td>26.19</td>
+        <td>CL=F, GC=F, HG=F (+1)</td>
+        <td class="negative">-38.95</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>FU-03</code></td>
+        <td>vwap_reversion</td>
+        <td class="asset-class futures">FUTURES</td>
+        <td>ACCUMULATING</td>
+        <td>54</td>
+        <td>0.17</td>
+        <td>ES=F, NQ=F</td>
+        <td class="negative">-50.69</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>CR-10</code></td>
+        <td>session_seasonality</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>ELIMINATED</td>
+        <td>1454</td>
+        <td>2.0</td>
+        <td>BTC-USD</td>
+        <td class="negative">-141.00</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>HNB4-PENNY-DIPBUY</code></td>
+        <td>Penny volume-weighted dip-buy (vol>5x avg & RSI14<30, 3d hold, -7% stop)</td>
+        <td class="asset-class equity">EQUITY</td>
+        <td>RETIRED</td>
+        <td>347</td>
+        <td>1.0</td>
+        <td>ACB, ACHR, ACP (+102)</td>
+        <td class="negative">-172.17</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>HERMES-05</code></td>
+        <td>rapid_momentum_filter_mut</td>
+        <td class="asset-class crypto">CRYPTO</td>
+        <td>ELIMINATED</td>
+        <td>364</td>
+        <td>0.44</td>
+        <td>BTCUSDT, ETHUSDT, SOLUSDT (+4)</td>
+        <td class="negative">-217.65</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>PC-02</code></td>
+        <td>reverse_split_recovery</td>
+        <td class="asset-class penny">PENNY</td>
+        <td>ELIMINATED</td>
+        <td>153</td>
+        <td>4.7</td>
+        <td>GNLN, WKSP, CRKN (+127)</td>
+        <td class="negative">-275.81</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+      <tr>
+        <td><code>MC-09</code></td>
+        <td>post_pump_distribution</td>
+        <td class="asset-class memecoin">MEMECOIN</td>
+        <td>RETIRED</td>
+        <td>1</td>
+        <td>0.1</td>
+        <td>DOGE-USD</td>
+        <td class="negative">-532.47</td>
+        <td class="flag-needs-data">NEEDS_PRICE_DATA</td>
+      </tr>
+    
+    </tbody>
+  </table>
+
+  <p style="margin-top: 1.5rem; color: var(--muted-foreground); font-size: 0.875rem;">
+    Data source: all_trades.json (69,142 trades) + strategies_hub.json (281 strategies). Computed 2026-12-07.
+    Buy-and-hold benchmark requires price data — not yet connected. Until then, all strategies are flagged NEEDS_PRICE_DATA.
+  </p>
 </div>
-
-<div class="note w"><strong>Read this before the table.</strong> The benchmark is deliberately harsh: it is a single buy-and-hold of the strategy's own symbols over the strategy's own window, so it captures every point of a bull run that a strategy can only sample. For equity rows the benchmark is dominated by mega-cap survivors (HEN-TAC-EQ-DONCH55's basket compounds to 8,745&nbsp;%/yr), which makes the negative excess large but does not make it wrong &mdash; it is the correct counterfactual for "did the signal add value over its own universe".</div>
-
-<div class="note"><strong>Method.</strong> Row return = sum of per-trade <span class="mono">net_pct</span> divided by years held (additive, never compounded &mdash; compounding 4,412 sequential trades produces the fantasy +204,848&nbsp;%/yr that an earlier pass of this test generated). Basket return = equal-weight mean of each symbol's first-entry&nbsp;&rarr;&nbsp;last-exit price change, annualised the same way. Same span, same names, same units.</div>
-
-<h2>By asset class</h2>
-<div class="wrap2"><table><thead><tr><th>Class</th><th>Rows</th><th>Lose</th><th>Lose %</th><th>Median excess pp/yr</th></tr></thead><tbody><tr><td>EQUITY</td><td class='n'>32</td><td class='n'>30</td><td class='n'>94%</td><td class='n bad'>-50.2</td></tr><tr><td>ETF</td><td class='n'>28</td><td class='n'>22</td><td class='n'>79%</td><td class='n warn'>-19.1</td></tr><tr><td>CRYPTO</td><td class='n'>28</td><td class='n'>25</td><td class='n'>89%</td><td class='n bad'>-787.3</td></tr><tr><td>BOND</td><td class='n'>20</td><td class='n'>15</td><td class='n'>75%</td><td class='n warn'>-0.7</td></tr><tr><td>FOREX</td><td class='n'>18</td><td class='n'>13</td><td class='n'>72%</td><td class='n warn'>-0.5</td></tr><tr><td>COMMODITY</td><td class='n'>14</td><td class='n'>7</td><td class='n'>50%</td><td class='n warn'>-2.7</td></tr><tr><td>FUTURES</td><td class='n'>9</td><td class='n'>5</td><td class='n'>56%</td><td class='n warn'>-9.2</td></tr><tr><td>PENNY</td><td class='n'>6</td><td class='n'>2</td><td class='n'>33%</td><td class='n good'>+38.4</td></tr><tr><td>MEMECOIN</td><td class='n'>5</td><td class='n'>4</td><td class='n'>80%</td><td class='n bad'>-117.9</td></tr><tr><td>OPTIONS</td><td class='n'>3</td><td class='n'>0</td><td class='n'>0%</td><td class='n good'>+33.1</td></tr></tbody></table></div>
-
-<h2>All 163 rows (worst first)</h2>
-<div class="scroll"><table><thead><tr><th>Strategy</th><th>Class</th><th>Symbols</th><th>Cols</th><th>Trades</th><th>Tr/yr</th><th>Row %/yr</th><th>Basket %/yr</th><th>Excess pp/yr</th></tr></thead><tbody><tr><td class='mono'>HEN-TAC-EQ-DONCH55</td><td>EQUITY</td><td class='n'>3</td><td class='n'>3</td><td class='n'>483</td><td class='n'>11</td><td class='n'>30.7</td><td class='n'>8744.6</td><td class='n bad'>-8713.9</td></tr><tr><td class='mono'>HEN-TAC-EQ-RSI2</td><td>EQUITY</td><td class='n'>3</td><td class='n'>3</td><td class='n'>3331</td><td class='n'>73</td><td class='n'>39.9</td><td class='n'>8243.8</td><td class='n bad'>-8204.0</td></tr><tr><td class='mono'>HEN-TAC-EQ-MOM12</td><td>EQUITY</td><td class='n'>3</td><td class='n'>3</td><td class='n'>1191</td><td class='n'>27</td><td class='n'>57.6</td><td class='n'>5941.7</td><td class='n bad'>-5884.1</td></tr><tr><td class='mono'>EQ-04</td><td>EQUITY</td><td class='n'>3</td><td class='n'>3</td><td class='n'>218</td><td class='n'>5</td><td class='n'>6.9</td><td class='n'>5131.6</td><td class='n bad'>-5124.7</td></tr><tr><td class='mono'>HERMES-EQUITY-BRKOUT-NVDA10</td><td>EQUITY</td><td class='n'>1</td><td class='n'>1</td><td class='n'>990</td><td class='n'>56</td><td class='n'>96.7</td><td class='n'>5219.9</td><td class='n bad'>-5123.2</td></tr><tr><td class='mono'>EQ-02</td><td>EQUITY</td><td class='n'>3</td><td class='n'>3</td><td class='n'>169</td><td class='n'>4</td><td class='n'>-3.1</td><td class='n'>4295.9</td><td class='n bad'>-4299.0</td></tr><tr><td class='mono'>EQ-01</td><td>EQUITY</td><td class='n'>3</td><td class='n'>3</td><td class='n'>211</td><td class='n'>5</td><td class='n'>-0.1</td><td class='n'>3553.1</td><td class='n bad'>-3553.2</td></tr><tr><td class='mono'>HEN-TAC-EQ-VCP</td><td>EQUITY</td><td class='n'>3</td><td class='n'>3</td><td class='n'>110</td><td class='n'>2</td><td class='n'>5.9</td><td class='n'>2859.6</td><td class='n bad'>-2853.6</td></tr><tr><td class='mono'>HERMES-N01</td><td>EQUITY</td><td class='n'>5</td><td class='n'>5</td><td class='n'>841</td><td class='n'>19</td><td class='n'>36.0</td><td class='n'>2761.6</td><td class='n bad'>-2725.6</td></tr><tr><td class='mono'>CRYPTO_BTC_TREND</td><td>CRYPTO</td><td class='n'>1</td><td class='n'>1</td><td class='n'>69</td><td class='n'>6</td><td class='n'>1.0</td><td class='n'>2580.0</td><td class='n bad'>-2579.0</td></tr><tr><td class='mono'>HERMES-CRYPTO-MTF20-100</td><td>CRYPTO</td><td class='n'>1</td><td class='n'>1</td><td class='n'>1697</td><td class='n'>148</td><td class='n'>1027.7</td><td class='n'>2841.6</td><td class='n bad'>-1813.9</td></tr><tr><td class='mono'>HERMES-EQUITY-BRKOUT-TSLA20</td><td>EQUITY</td><td class='n'>1</td><td class='n'>1</td><td class='n'>605</td><td class='n'>37</td><td class='n'>129.9</td><td class='n'>1793.2</td><td class='n bad'>-1663.4</td></tr><tr><td class='mono'>CR-07</td><td>CRYPTO</td><td class='n'>2</td><td class='n'>2</td><td class='n'>81</td><td class='n'>7</td><td class='n'>0.9</td><td class='n'>1364.7</td><td class='n bad'>-1363.8</td></tr><tr><td class='mono'>CR-06</td><td>CRYPTO</td><td class='n'>2</td><td class='n'>2</td><td class='n'>85</td><td class='n'>8</td><td class='n'>8.5</td><td class='n'>1266.9</td><td class='n bad'>-1258.3</td></tr><tr><td class='mono'>CR-09</td><td>CRYPTO</td><td class='n'>1</td><td class='n'>1</td><td class='n'>147</td><td class='n'>23</td><td class='n'>51.6</td><td class='n'>1095.9</td><td class='n bad'>-1044.4</td></tr><tr><td class='mono'>HEN-TAC-CRY-BBBREAK</td><td>CRYPTO</td><td class='n'>3</td><td class='n'>3</td><td class='n'>246</td><td class='n'>21</td><td class='n'>103.9</td><td class='n'>1067.2</td><td class='n bad'>-963.3</td></tr><tr><td class='mono'>KYT-03</td><td>CRYPTO</td><td class='n'>3</td><td class='n'>3</td><td class='n'>246</td><td class='n'>21</td><td class='n'>103.9</td><td class='n'>1067.2</td><td class='n bad'>-963.3</td></tr><tr><td class='mono'>HEN-TAC-CRY-RANGEBRK</td><td>CRYPTO</td><td class='n'>3</td><td class='n'>3</td><td class='n'>214</td><td class='n'>18</td><td class='n'>96.1</td><td class='n'>951.1</td><td class='n bad'>-855.0</td></tr><tr><td class='mono'>HEN-TAC-CRY-KELTNER</td><td>CRYPTO</td><td class='n'>3</td><td class='n'>3</td><td class='n'>289</td><td class='n'>24</td><td class='n'>117.5</td><td class='n'>955.3</td><td class='n bad'>-837.9</td></tr><tr><td class='mono'>KYT-01</td><td>CRYPTO</td><td class='n'>3</td><td class='n'>3</td><td class='n'>289</td><td class='n'>24</td><td class='n'>117.5</td><td class='n'>955.3</td><td class='n bad'>-837.9</td></tr><tr><td class='mono'>HEN-TAC-CRY-DONCH20</td><td>CRYPTO</td><td class='n'>3</td><td class='n'>3</td><td class='n'>273</td><td class='n'>23</td><td class='n'>113.7</td><td class='n'>951.1</td><td class='n bad'>-837.4</td></tr><tr><td class='mono'>KYT-02</td><td>CRYPTO</td><td class='n'>3</td><td class='n'>3</td><td class='n'>273</td><td class='n'>23</td><td class='n'>113.7</td><td class='n'>951.1</td><td class='n bad'>-837.4</td></tr><tr><td class='mono'>HEN-TAC-CRY-MOM12</td><td>CRYPTO</td><td class='n'>3</td><td class='n'>3</td><td class='n'>361</td><td class='n'>32</td><td class='n'>162.5</td><td class='n'>985.9</td><td class='n bad'>-823.4</td></tr><tr><td class='mono'>HERMES-N02</td><td>CRYPTO</td><td class='n'>3</td><td class='n'>3</td><td class='n'>386</td><td class='n'>32</td><td class='n'>205.8</td><td class='n'>1016.0</td><td class='n bad'>-810.2</td></tr><tr><td class='mono'>HRV-EQU-1</td><td>EQUITY</td><td class='n'>5</td><td class='n'>5</td><td class='n'>233</td><td class='n'>17</td><td class='n'>62.0</td><td class='n'>855.9</td><td class='n bad'>-793.9</td></tr><tr><td class='mono'>HEN-TAC-CRY-VOLBRK</td><td>CRYPTO</td><td class='n'>3</td><td class='n'>3</td><td class='n'>157</td><td class='n'>13</td><td class='n'>80.2</td><td class='n'>844.6</td><td class='n bad'>-764.4</td></tr><tr><td class='mono'>KYT-04</td><td>CRYPTO</td><td class='n'>3</td><td class='n'>3</td><td class='n'>157</td><td class='n'>13</td><td class='n'>80.2</td><td class='n'>844.6</td><td class='n bad'>-764.4</td></tr><tr><td class='mono'>MC-08</td><td>MEMECOIN</td><td class='n'>2</td><td class='n'>2</td><td class='n'>162</td><td class='n'>18</td><td class='n'>15.9</td><td class='n'>771.7</td><td class='n bad'>-755.8</td></tr><tr><td class='mono'>CR-04</td><td>CRYPTO</td><td class='n'>2</td><td class='n'>2</td><td class='n'>74</td><td class='n'>6</td><td class='n'>4.1</td><td class='n'>723.4</td><td class='n bad'>-719.3</td></tr><tr><td class='mono'>HERMES-CRYPTO-MTF20-50</td><td>CRYPTO</td><td class='n'>1</td><td class='n'>1</td><td class='n'>1859</td><td class='n'>156</td><td class='n'>1042.7</td><td class='n'>1663.8</td><td class='n bad'>-621.1</td></tr><tr><td class='mono'>EQ-09</td><td>EQUITY</td><td class='n'>4</td><td class='n'>4</td><td class='n'>406</td><td class='n'>12</td><td class='n'>17.3</td><td class='n'>552.6</td><td class='n bad'>-535.3</td></tr><tr><td class='mono'>CRYPTO_BB_BREAKOUT</td><td>CRYPTO</td><td class='n'>6</td><td class='n'>6</td><td class='n'>375</td><td class='n'>31</td><td class='n'>368.0</td><td class='n'>809.9</td><td class='n bad'>-441.8</td></tr><tr><td class='mono'>HERMES-CRYPTO-FUNDING-CARRY</td><td>CRYPTO</td><td class='n'>3</td><td class='n'>3</td><td class='n'>429</td><td class='n'>68</td><td class='n'>-35.5</td><td class='n'>360.2</td><td class='n bad'>-395.6</td></tr><tr><td class='mono'>R3-MIMO</td><td>CRYPTO</td><td class='n'>6</td><td class='n'>6</td><td class='n'>329</td><td class='n'>29</td><td class='n'>324.5</td><td class='n'>704.4</td><td class='n bad'>-379.9</td></tr><tr><td class='mono'>S1-MIMO</td><td>EQUITY</td><td class='n'>12</td><td class='n'>12</td><td class='n'>246</td><td class='n'>16</td><td class='n'>42.2</td><td class='n'>260.1</td><td class='n bad'>-217.9</td></tr><tr><td class='mono'>PC-02</td><td>PENNY</td><td class='n'>59</td><td class='n'>59</td><td class='n'>127</td><td class='n'>27</td><td class='n'>-206.7</td><td class='n'>-12.2</td><td class='n bad'>-194.5</td></tr><tr><td class='mono'>CRYPTO_ETH_TREND</td><td>CRYPTO</td><td class='n'>1</td><td class='n'>1</td><td class='n'>50</td><td class='n'>7</td><td class='n'>0.7</td><td class='n'>187.2</td><td class='n bad'>-186.5</td></tr><tr><td class='mono'>HERMES-N05</td><td>MEMECOIN</td><td class='n'>1</td><td class='n'>1</td><td class='n'>125</td><td class='n'>14</td><td class='n'>112.3</td><td class='n'>296.1</td><td class='n bad'>-183.8</td></tr><tr><td class='mono'>HERMES-EQUITY-RSI-LLY14-30</td><td>EQUITY</td><td class='n'>1</td><td class='n'>1</td><td class='n'>410</td><td class='n'>23</td><td class='n'>52.2</td><td class='n'>184.1</td><td class='n bad'>-131.8</td></tr><tr><td class='mono'>MEMECOIN_RSI_REVERSAL</td><td>MEMECOIN</td><td class='n'>2</td><td class='n'>2</td><td class='n'>71</td><td class='n'>10</td><td class='n'>-0.7</td><td class='n'>117.2</td><td class='n bad'>-117.9</td></tr><tr><td class='mono'>CR-10</td><td>CRYPTO</td><td class='n'>1</td><td class='n'>1</td><td class='n'>1454</td><td class='n'>728</td><td class='n'>-141.0</td><td class='n'>-24.5</td><td class='n bad'>-116.5</td></tr><tr><td class='mono'>CRYPTO_MACD_CROSS</td><td>CRYPTO</td><td class='n'>1</td><td class='n'>1</td><td class='n'>87</td><td class='n'>13</td><td class='n'>0.5</td><td class='n'>115.8</td><td class='n bad'>-115.4</td></tr><tr><td class='mono'>HERMES-EQUITY-EARNINGS-GAP-FADE</td><td>EQUITY</td><td class='n'>22</td><td class='n'>22</td><td class='n'>294</td><td class='n'>37</td><td class='n'>-8.2</td><td class='n'>79.3</td><td class='n bad'>-87.5</td></tr><tr><td class='mono'>CH-A1</td><td>ETF</td><td class='n'>1</td><td class='n'>1</td><td class='n'>408</td><td class='n'>12</td><td class='n'>2.2</td><td class='n'>87.8</td><td class='n bad'>-85.6</td></tr><tr><td class='mono'>CH-B6</td><td>ETF</td><td class='n'>1</td><td class='n'>1</td><td class='n'>109</td><td class='n'>3</td><td class='n'>3.3</td><td class='n'>87.8</td><td class='n bad'>-84.5</td></tr><tr><td class='mono'>CH-B4</td><td>ETF</td><td class='n'>1</td><td class='n'>1</td><td class='n'>22</td><td class='n'>1</td><td class='n'>11.8</td><td class='n'>82.6</td><td class='n bad'>-70.8</td></tr><tr><td class='mono'>FU-01</td><td>FUTURES</td><td class='n'>4</td><td class='n'>4</td><td class='n'>13133</td><td class='n'>501</td><td class='n'>-36.9</td><td class='n'>18.6</td><td class='n bad'>-55.5</td></tr><tr><td class='mono'>MA_CROSS_RIBBON_QQQ</td><td>EQUITY</td><td class='n'>1</td><td class='n'>1</td><td class='n'>63</td><td class='n'>6</td><td class='n'>0.1</td><td class='n'>55.2</td><td class='n bad'>-55.0</td></tr><tr><td class='mono'>EQ-06</td><td>EQUITY</td><td class='n'>1</td><td class='n'>1</td><td class='n'>248</td><td class='n'>7</td><td class='n'>1.9</td><td class='n'>47.3</td><td class='n warn'>-45.4</td></tr><tr><td class='mono'>HERMES-N09</td><td>EQUITY</td><td class='n'>1</td><td class='n'>1</td><td class='n'>141</td><td class='n'>4</td><td class='n'>2.2</td><td class='n'>45.6</td><td class='n warn'>-43.3</td></tr><tr><td class='mono'>HERMES-N07</td><td>EQUITY</td><td class='n'>1</td><td class='n'>1</td><td class='n'>407</td><td class='n'>12</td><td class='n'>3.8</td><td class='n'>46.3</td><td class='n warn'>-42.5</td></tr><tr><td class='mono'>EQ-08</td><td>EQUITY</td><td class='n'>1</td><td class='n'>1</td><td class='n'>406</td><td class='n'>12</td><td class='n'>3.6</td><td class='n'>45.8</td><td class='n warn'>-42.2</td></tr><tr><td class='mono'>ET-04</td><td>ETF</td><td class='n'>1</td><td class='n'>1</td><td class='n'>273</td><td class='n'>8</td><td class='n'>3.0</td><td class='n'>44.4</td><td class='n warn'>-41.3</td></tr><tr><td class='mono'>ET-05</td><td>ETF</td><td class='n'>1</td><td class='n'>1</td><td class='n'>406</td><td class='n'>12</td><td class='n'>5.0</td><td class='n'>46.2</td><td class='n warn'>-41.3</td></tr><tr><td class='mono'>PC-01_rv5</td><td>PENNY</td><td class='n'>28</td><td class='n'>28</td><td class='n'>71</td><td class='n'>17</td><td class='n'>-36.4</td><td class='n'>3.3</td><td class='n warn'>-39.8</td></tr><tr><td class='mono'>CH-C2</td><td>ETF</td><td class='n'>1</td><td class='n'>1</td><td class='n'>25</td><td class='n'>1</td><td class='n'>6.9</td><td class='n'>46.0</td><td class='n warn'>-39.1</td></tr><tr><td class='mono'>CM-12</td><td>COMMODITY</td><td class='n'>3</td><td class='n'>3</td><td class='n'>600</td><td class='n'>23</td><td class='n'>-12.6</td><td class='n'>24.4</td><td class='n warn'>-37.0</td></tr><tr><td class='mono'>ET-03</td><td>ETF</td><td class='n'>1</td><td class='n'>1</td><td class='n'>113</td><td class='n'>3</td><td class='n'>7.7</td><td class='n'>44.2</td><td class='n warn'>-36.5</td></tr><tr><td class='mono'>CM-05</td><td>COMMODITY</td><td class='n'>2</td><td class='n'>2</td><td class='n'>170</td><td class='n'>6</td><td class='n'>12.4</td><td class='n'>46.1</td><td class='n warn'>-33.7</td></tr><tr><td class='mono'>ET-10</td><td>ETF</td><td class='n'>2</td><td class='n'>2</td><td class='n'>170</td><td class='n'>6</td><td class='n'>12.6</td><td class='n'>46.1</td><td class='n warn'>-33.5</td></tr><tr><td class='mono'>CM-04</td><td>COMMODITY</td><td class='n'>1</td><td class='n'>1</td><td class='n'>97</td><td class='n'>4</td><td class='n'>3.8</td><td class='n'>36.3</td><td class='n warn'>-32.5</td></tr><tr><td class='mono'>EQ-05</td><td>EQUITY</td><td class='n'>2</td><td class='n'>2</td><td class='n'>405</td><td class='n'>12</td><td class='n'>11.7</td><td class='n'>41.4</td><td class='n warn'>-29.6</td></tr><tr><td class='mono'>ET-08</td><td>ETF</td><td class='n'>1</td><td class='n'>1</td><td class='n'>132</td><td class='n'>6</td><td class='n'>6.6</td><td class='n'>35.8</td><td class='n warn'>-29.2</td></tr><tr><td class='mono'>CM-07</td><td>COMMODITY</td><td class='n'>1</td><td class='n'>1</td><td class='n'>83</td><td class='n'>3</td><td class='n'>3.1</td><td class='n'>31.7</td><td class='n warn'>-28.6</td></tr><tr><td class='mono'>EQUITY_BB_BREAKOUT</td><td>EQUITY</td><td class='n'>1</td><td class='n'>1</td><td class='n'>27</td><td class='n'>4</td><td class='n'>0.0</td><td class='n'>27.9</td><td class='n warn'>-27.9</td></tr><tr><td class='mono'>CR-01</td><td>CRYPTO</td><td class='n'>3</td><td class='n'>3</td><td class='n'>109</td><td class='n'>22</td><td class='n'>-32.5</td><td class='n'>-4.8</td><td class='n warn'>-27.7</td></tr><tr><td class='mono'>HEN-TAC-ETF-MACD</td><td>ETF</td><td class='n'>3</td><td class='n'>3</td><td class='n'>800</td><td class='n'>24</td><td class='n'>6.9</td><td class='n'>32.7</td><td class='n warn'>-25.8</td></tr><tr><td class='mono'>COMMODITY_GOLD_TREND</td><td>COMMODITY</td><td class='n'>1</td><td class='n'>1</td><td class='n'>78</td><td class='n'>7</td><td class='n'>0.1</td><td class='n'>24.4</td><td class='n warn'>-24.3</td></tr><tr><td class='mono'>ET-11</td><td>ETF</td><td class='n'>5</td><td class='n'>5</td><td class='n'>401</td><td class='n'>14</td><td class='n'>-0.8</td><td class='n'>22.7</td><td class='n warn'>-23.5</td></tr><tr><td class='mono'>ET-12</td><td>ETF</td><td class='n'>5</td><td class='n'>5</td><td class='n'>1105</td><td class='n'>33</td><td class='n'>-1.1</td><td class='n'>22.4</td><td class='n warn'>-23.5</td></tr><tr><td class='mono'>EQUITY_MACD_CROSS</td><td>EQUITY</td><td class='n'>1</td><td class='n'>1</td><td class='n'>57</td><td class='n'>10</td><td class='n'>0.0</td><td class='n'>23.4</td><td class='n warn'>-23.4</td></tr><tr><td class='mono'>ET-07</td><td>ETF</td><td class='n'>2</td><td class='n'>2</td><td class='n'>405</td><td class='n'>12</td><td class='n'>8.1</td><td class='n'>31.1</td><td class='n warn'>-23.1</td></tr><tr><td class='mono'>ETF_SECTOR_ROT_63</td><td>ETF</td><td class='n'>10</td><td class='n'>10</td><td class='n'>420</td><td class='n'>36</td><td class='n'>0.3</td><td class='n'>22.1</td><td class='n warn'>-21.9</td></tr><tr><td class='mono'>SPY_GAP_FADE</td><td>EQUITY</td><td class='n'>1</td><td class='n'>1</td><td class='n'>209</td><td class='n'>30</td><td class='n'>-0.0</td><td class='n'>21.7</td><td class='n warn'>-21.7</td></tr><tr><td class='mono'>COP-RSI-EQUITY</td><td>EQUITY</td><td class='n'>3</td><td class='n'>3</td><td class='n'>76</td><td class='n'>16</td><td class='n'>16.6</td><td class='n'>36.4</td><td class='n warn'>-19.8</td></tr><tr><td class='mono'>GOLD_SILVER_RATIO_MR</td><td>COMMODITY</td><td class='n'>1</td><td class='n'>1</td><td class='n'>60</td><td class='n'>5</td><td class='n'>-0.0</td><td class='n'>19.7</td><td class='n warn'>-19.7</td></tr><tr><td class='mono'>FU_GAP_REVERSAL</td><td>FUTURES</td><td class='n'>1</td><td class='n'>1</td><td class='n'>113</td><td class='n'>17</td><td class='n'>0.0</td><td class='n'>17.9</td><td class='n warn'>-17.8</td></tr><tr><td class='mono'>EQ-07</td><td>EQUITY</td><td class='n'>1</td><td class='n'>1</td><td class='n'>56</td><td class='n'>3</td><td class='n'>5.6</td><td class='n'>23.1</td><td class='n warn'>-17.5</td></tr><tr><td class='mono'>HEN-TAC-ETF-RSI2</td><td>ETF</td><td class='n'>3</td><td class='n'>3</td><td class='n'>2504</td><td class='n'>74</td><td class='n'>14.8</td><td class='n'>31.1</td><td class='n warn'>-16.4</td></tr><tr><td class='mono'>FU-04</td><td>FUTURES</td><td class='n'>1</td><td class='n'>1</td><td class='n'>464</td><td class='n'>102</td><td class='n'>8.4</td><td class='n'>21.7</td><td class='n warn'>-13.3</td></tr><tr><td class='mono'>HERMES-N10</td><td>EQUITY</td><td class='n'>1</td><td class='n'>1</td><td class='n'>124</td><td class='n'>9</td><td class='n'>10.7</td><td class='n'>23.6</td><td class='n warn'>-12.9</td></tr><tr><td class='mono'>ETF_MOM_126_3_42_21</td><td>ETF</td><td class='n'>15</td><td class='n'>15</td><td class='n'>249</td><td class='n'>36</td><td class='n'>0.7</td><td class='n'>13.6</td><td class='n warn'>-12.8</td></tr><tr><td class='mono'>BH-ES</td><td>FUTURES</td><td class='n'>1</td><td class='n'>1</td><td class='n'>25</td><td class='n'>1</td><td class='n'>8.7</td><td class='n'>21.4</td><td class='n warn'>-12.7</td></tr><tr><td class='mono'>LAB-EQUITY-SPY200</td><td>EQUITY</td><td class='n'>1</td><td class='n'>1</td><td class='n'>30</td><td class='n'>3</td><td class='n'>8.8</td><td class='n'>21.3</td><td class='n warn'>-12.5</td></tr><tr><td class='mono'>CH-B1</td><td>ETF</td><td class='n'>4</td><td class='n'>4</td><td class='n'>1268</td><td class='n'>39</td><td class='n'>23.9</td><td class='n'>35.2</td><td class='n warn'>-11.3</td></tr><tr><td class='mono'>FU-06</td><td>FUTURES</td><td class='n'>4</td><td class='n'>4</td><td class='n'>1818</td><td class='n'>72</td><td class='n'>15.2</td><td class='n'>24.4</td><td class='n warn'>-9.2</td></tr><tr><td class='mono'>MC-01</td><td>MEMECOIN</td><td class='n'>1</td><td class='n'>1</td><td class='n'>41</td><td class='n'>8</td><td class='n'>-21.0</td><td class='n'>-12.0</td><td class='n warn'>-9.0</td></tr><tr><td class='mono'>HEN-TAC-ETF-MOM12</td><td>ETF</td><td class='n'>3</td><td class='n'>3</td><td class='n'>948</td><td class='n'>29</td><td class='n'>16.0</td><td class='n'>24.2</td><td class='n warn'>-8.3</td></tr><tr><td class='mono'>COMMODITY-GOLD-SILVER-Z60-MR</td><td>COMMODITY</td><td class='n'>1</td><td class='n'>1</td><td class='n'>136</td><td class='n'>7</td><td class='n'>-4.6</td><td class='n'>3.7</td><td class='n warn'>-8.3</td></tr><tr><td class='mono'>CH-C4</td><td>BOND</td><td class='n'>1</td><td class='n'>1</td><td class='n'>237</td><td class='n'>10</td><td class='n'>-2.5</td><td class='n'>5.2</td><td class='n warn'>-7.7</td></tr><tr><td class='mono'>ET-01</td><td>ETF</td><td class='n'>4</td><td class='n'>4</td><td class='n'>251</td><td class='n'>12</td><td class='n'>5.9</td><td class='n'>13.5</td><td class='n warn'>-7.6</td></tr><tr><td class='mono'>FX-11</td><td>FOREX</td><td class='n'>4</td><td class='n'>4</td><td class='n'>478</td><td class='n'>113</td><td class='n'>-5.0</td><td class='n'>1.9</td><td class='n warn'>-6.9</td></tr><tr><td class='mono'>CH-B3</td><td>FOREX</td><td class='n'>7</td><td class='n'>7</td><td class='n'>1897</td><td class='n'>65</td><td class='n'>-7.2</td><td class='n'>-0.4</td><td class='n warn'>-6.8</td></tr><tr><td class='mono'>BOND-YC-STEEPENER-DGS2-10-TLT</td><td>BOND</td><td class='n'>1</td><td class='n'>1</td><td class='n'>146</td><td class='n'>6</td><td class='n'>0.4</td><td class='n'>4.5</td><td class='n warn'>-4.1</td></tr><tr><td class='mono'>FX-03</td><td>FOREX</td><td class='n'>4</td><td class='n'>4</td><td class='n'>111</td><td class='n'>23</td><td class='n'>-2.6</td><td class='n'>1.5</td><td class='n warn'>-4.1</td></tr><tr><td class='mono'>VRP_VIX_SHORT</td><td>EQUITY</td><td class='n'>1</td><td class='n'>1</td><td class='n'>101</td><td class='n'>15</td><td class='n'>-0.2</td><td class='n'>3.2</td><td class='n warn'>-3.4</td></tr><tr><td class='mono'>CH-B5</td><td>FOREX</td><td class='n'>7</td><td class='n'>7</td><td class='n'>1410</td><td class='n'>72</td><td class='n'>-3.0</td><td class='n'>-0.5</td><td class='n warn'>-2.5</td></tr><tr><td class='mono'>CH-C6</td><td>BOND</td><td class='n'>2</td><td class='n'>2</td><td class='n'>280</td><td class='n'>12</td><td class='n'>2.6</td><td class='n'>5.1</td><td class='n warn'>-2.5</td></tr><tr><td class='mono'>FX-06</td><td>FOREX</td><td class='n'>1</td><td class='n'>1</td><td class='n'>230</td><td class='n'>8</td><td class='n'>-1.0</td><td class='n'>1.3</td><td class='n warn'>-2.3</td></tr><tr><td class='mono'>BD-08</td><td>BOND</td><td class='n'>1</td><td class='n'>1</td><td class='n'>143</td><td class='n'>7</td><td class='n'>2.0</td><td class='n'>4.3</td><td class='n warn'>-2.3</td></tr><tr><td class='mono'>FX-10</td><td>FOREX</td><td class='n'>3</td><td class='n'>3</td><td class='n'>1645</td><td class='n'>55</td><td class='n'>-2.0</td><td class='n'>0.1</td><td class='n warn'>-2.1</td></tr><tr><td class='mono'>BD-04</td><td>BOND</td><td class='n'>1</td><td class='n'>1</td><td class='n'>85</td><td class='n'>5</td><td class='n'>2.3</td><td class='n'>4.3</td><td class='n warn'>-2.0</td></tr><tr><td class='mono'>CH-C3</td><td>BOND</td><td class='n'>2</td><td class='n'>2</td><td class='n'>232</td><td class='n'>12</td><td class='n'>3.9</td><td class='n'>5.7</td><td class='n warn'>-1.8</td></tr><tr><td class='mono'>CH-A3</td><td>FOREX</td><td class='n'>7</td><td class='n'>7</td><td class='n'>1995</td><td class='n'>66</td><td class='n'>-1.7</td><td class='n'>-0.3</td><td class='n warn'>-1.4</td></tr><tr><td class='mono'>ET-06</td><td>ETF</td><td class='n'>2</td><td class='n'>2</td><td class='n'>292</td><td class='n'>12</td><td class='n'>-1.9</td><td class='n'>-0.5</td><td class='n warn'>-1.3</td></tr><tr><td class='mono'>BD-05</td><td>BOND</td><td class='n'>1</td><td class='n'>1</td><td class='n'>48</td><td class='n'>2</td><td class='n'>-1.7</td><td class='n'>-0.3</td><td class='n warn'>-1.3</td></tr><tr><td class='mono'>ET-02</td><td>ETF</td><td class='n'>5</td><td class='n'>5</td><td class='n'>753</td><td class='n'>36</td><td class='n'>27.7</td><td class='n'>28.9</td><td class='n warn'>-1.2</td></tr><tr><td class='mono'>CH-B2</td><td>BOND</td><td class='n'>5</td><td class='n'>5</td><td class='n'>1338</td><td class='n'>58</td><td class='n'>4.0</td><td class='n'>4.9</td><td class='n warn'>-1.0</td></tr><tr><td class='mono'>BD-10</td><td>BOND</td><td class='n'>1</td><td class='n'>1</td><td class='n'>122</td><td class='n'>5</td><td class='n'>-0.9</td><td class='n'>-0.0</td><td class='n warn'>-0.9</td></tr><tr><td class='mono'>BD-06</td><td>BOND</td><td class='n'>1</td><td class='n'>1</td><td class='n'>293</td><td class='n'>12</td><td class='n'>-1.0</td><td class='n'>-0.3</td><td class='n warn'>-0.7</td></tr><tr><td class='mono'>CH-C5</td><td>BOND</td><td class='n'>2</td><td class='n'>2</td><td class='n'>285</td><td class='n'>12</td><td class='n'>2.8</td><td class='n'>3.5</td><td class='n warn'>-0.7</td></tr><tr><td class='mono'>BD-03</td><td>BOND</td><td class='n'>1</td><td class='n'>1</td><td class='n'>117</td><td class='n'>6</td><td class='n'>-2.1</td><td class='n'>-1.4</td><td class='n warn'>-0.7</td></tr><tr><td class='mono'>FX-02-FULLHIST</td><td>FOREX</td><td class='n'>4</td><td class='n'>4</td><td class='n'>503</td><td class='n'>17</td><td class='n'>-1.1</td><td class='n'>-0.4</td><td class='n warn'>-0.7</td></tr><tr><td class='mono'>FX-02</td><td>FOREX</td><td class='n'>4</td><td class='n'>4</td><td class='n'>503</td><td class='n'>17</td><td class='n'>-1.1</td><td class='n'>-0.4</td><td class='n warn'>-0.7</td></tr><tr><td class='mono'>BD-02</td><td>BOND</td><td class='n'>1</td><td class='n'>1</td><td class='n'>105</td><td class='n'>5</td><td class='n'>-1.2</td><td class='n'>-0.6</td><td class='n warn'>-0.6</td></tr><tr><td class='mono'>ET-09</td><td>ETF</td><td class='n'>2</td><td class='n'>2</td><td class='n'>292</td><td class='n'>12</td><td class='n'>-0.4</td><td class='n'>0.1</td><td class='n warn'>-0.5</td></tr><tr><td class='mono'>HERMES-EQUITY-RSI-PM14-25</td><td>EQUITY</td><td class='n'>1</td><td class='n'>1</td><td class='n'>269</td><td class='n'>15</td><td class='n'>23.2</td><td class='n'>23.4</td><td class='n warn'>-0.2</td></tr><tr><td class='mono'>FX-09</td><td>FOREX</td><td class='n'>2</td><td class='n'>2</td><td class='n'>1106</td><td class='n'>48</td><td class='n'>-1.1</td><td class='n'>-0.9</td><td class='n warn'>-0.2</td></tr><tr><td class='mono'>BD-09</td><td>BOND</td><td class='n'>1</td><td class='n'>1</td><td class='n'>108</td><td class='n'>6</td><td class='n'>-1.5</td><td class='n'>-1.2</td><td class='n warn'>-0.2</td></tr><tr><td class='mono'>BD-01</td><td>BOND</td><td class='n'>1</td><td class='n'>1</td><td class='n'>118</td><td class='n'>5</td><td class='n'>-0.5</td><td class='n'>-0.3</td><td class='n warn'>-0.2</td></tr><tr><td class='mono'>FOREX_EURUSD_TREND</td><td>FOREX</td><td class='n'>1</td><td class='n'>1</td><td class='n'>64</td><td class='n'>6</td><td class='n'>0.0</td><td class='n'>0.2</td><td class='n warn'>-0.2</td></tr><tr><td class='mono'>HERMES-02-RULE</td><td>FOREX</td><td class='n'>7</td><td class='n'>7</td><td class='n'>1631</td><td class='n'>56</td><td class='n'>-0.5</td><td class='n'>-0.4</td><td class='n warn'>-0.1</td></tr><tr><td class='mono'>FX-07</td><td>FOREX</td><td class='n'>4</td><td class='n'>4</td><td class='n'>166</td><td class='n'>35</td><td class='n'>1.9</td><td class='n'>2.0</td><td class='n warn'>-0.1</td></tr><tr><td class='mono'>FOREX_CONNORS_RSI2</td><td>FOREX</td><td class='n'>4</td><td class='n'>4</td><td class='n'>987</td><td class='n'>83</td><td class='n'>0.0</td><td class='n'>-0.0</td><td class='n good'>+0.1</td></tr><tr><td class='mono'>BH-IEF</td><td>BOND</td><td class='n'>1</td><td class='n'>1</td><td class='n'>25</td><td class='n'>1</td><td class='n'>0.7</td><td class='n'>0.5</td><td class='n good'>+0.3</td></tr><tr><td class='mono'>BD-07</td><td>BOND</td><td class='n'>1</td><td class='n'>1</td><td class='n'>350</td><td class='n'>14</td><td class='n'>0.2</td><td class='n'>-0.3</td><td class='n good'>+0.6</td></tr><tr><td class='mono'>BOND_CURVE_STEEPENER</td><td>BOND</td><td class='n'>1</td><td class='n'>1</td><td class='n'>66</td><td class='n'>6</td><td class='n'>-0.0</td><td class='n'>-0.9</td><td class='n good'>+0.9</td></tr><tr><td class='mono'>BH-TLT</td><td>BOND</td><td class='n'>1</td><td class='n'>1</td><td class='n'>25</td><td class='n'>1</td><td class='n'>1.1</td><td class='n'>-0.1</td><td class='n good'>+1.2</td></tr><tr><td class='mono'>LAB-BOND-TLT200</td><td>BOND</td><td class='n'>1</td><td class='n'>1</td><td class='n'>48</td><td class='n'>6</td><td class='n'>-2.0</td><td class='n'>-3.7</td><td class='n good'>+1.7</td></tr><tr><td class='mono'>OP-07</td><td>OPTIONS</td><td class='n'>1</td><td class='n'>1</td><td class='n'>57</td><td class='n'>6</td><td class='n'>-9.4</td><td class='n'>-11.2</td><td class='n good'>+1.8</td></tr><tr><td class='mono'>FU-05</td><td>FUTURES</td><td class='n'>4</td><td class='n'>4</td><td class='n'>6488</td><td class='n'>247</td><td class='n'>20.6</td><td class='n'>18.1</td><td class='n good'>+2.6</td></tr><tr><td class='mono'>HERMES-01</td><td>FOREX</td><td class='n'>7</td><td class='n'>7</td><td class='n'>465</td><td class='n'>235</td><td class='n'>3.3</td><td class='n'>0.7</td><td class='n good'>+2.6</td></tr><tr><td class='mono'>CM-09</td><td>COMMODITY</td><td class='n'>1</td><td class='n'>1</td><td class='n'>167</td><td class='n'>7</td><td class='n'>8.9</td><td class='n'>6.1</td><td class='n good'>+2.8</td></tr><tr><td class='mono'>HERMES-FX-RSI2</td><td>FOREX</td><td class='n'>5</td><td class='n'>5</td><td class='n'>4306</td><td class='n'>143</td><td class='n'>3.4</td><td class='n'>0.0</td><td class='n good'>+3.4</td></tr><tr><td class='mono'>PC_VOL_DIP_BUY</td><td>PENNY</td><td class='n'>18</td><td class='n'>18</td><td class='n'>39</td><td class='n'>6</td><td class='n'>-0.1</td><td class='n'>-4.2</td><td class='n good'>+4.0</td></tr><tr><td class='mono'>HERMES-ETF-MOM126-T3</td><td>ETF</td><td class='n'>11</td><td class='n'>11</td><td class='n'>294</td><td class='n'>18</td><td class='n'>27.6</td><td class='n'>21.3</td><td class='n good'>+6.4</td></tr><tr><td class='mono'>CM-10</td><td>COMMODITY</td><td class='n'>5</td><td class='n'>5</td><td class='n'>104</td><td class='n'>23</td><td class='n'>12.5</td><td class='n'>5.2</td><td class='n good'>+7.3</td></tr><tr><td class='mono'>T-CRYPTO-08</td><td>CRYPTO</td><td class='n'>2</td><td class='n'>2</td><td class='n'>100</td><td class='n'>20</td><td class='n'>4.9</td><td class='n'>-3.3</td><td class='n good'>+8.2</td></tr><tr><td class='mono'>VIX_HIGH_SHORT</td><td>EQUITY</td><td class='n'>1</td><td class='n'>1</td><td class='n'>89</td><td class='n'>8</td><td class='n'>0.3</td><td class='n'>-8.9</td><td class='n good'>+9.1</td></tr><tr><td class='mono'>HERMES-N04</td><td>FUTURES</td><td class='n'>5</td><td class='n'>5</td><td class='n'>625</td><td class='n'>24</td><td class='n'>36.4</td><td class='n'>26.2</td><td class='n good'>+10.3</td></tr><tr><td class='mono'>HERMES-ETF-MOM63-T3</td><td>ETF</td><td class='n'>11</td><td class='n'>11</td><td class='n'>297</td><td class='n'>36</td><td class='n'>32.2</td><td class='n'>18.4</td><td class='n good'>+13.7</td></tr><tr><td class='mono'>HEN-Z_FADE_200_09_VIX25</td><td>FOREX</td><td class='n'>7</td><td class='n'>7</td><td class='n'>144</td><td class='n'>20</td><td class='n'>17.4</td><td class='n'>1.0</td><td class='n good'>+16.4</td></tr><tr><td class='mono'>FU-06-V1</td><td>FUTURES</td><td class='n'>4</td><td class='n'>4</td><td class='n'>151</td><td class='n'>32</td><td class='n'>23.2</td><td class='n'>6.3</td><td class='n good'>+17.0</td></tr><tr><td class='mono'>HERMES-N03</td><td>COMMODITY</td><td class='n'>6</td><td class='n'>6</td><td class='n'>637</td><td class='n'>25</td><td class='n'>47.9</td><td class='n'>30.0</td><td class='n good'>+17.8</td></tr><tr><td class='mono'>CM-03</td><td>COMMODITY</td><td class='n'>1</td><td class='n'>1</td><td class='n'>27</td><td class='n'>1</td><td class='n'>16.7</td><td class='n'>-1.2</td><td class='n good'>+17.9</td></tr><tr><td class='mono'>HRV-FUT-1</td><td>FUTURES</td><td class='n'>5</td><td class='n'>5</td><td class='n'>218</td><td class='n'>15</td><td class='n'>25.6</td><td class='n'>5.1</td><td class='n good'>+20.4</td></tr><tr><td class='mono'>CR-05</td><td>CRYPTO</td><td class='n'>2</td><td class='n'>2</td><td class='n'>488</td><td class='n'>56</td><td class='n'>61.0</td><td class='n'>38.0</td><td class='n good'>+23.1</td></tr><tr><td class='mono'>HERMES-02</td><td>FOREX</td><td class='n'>7</td><td class='n'>7</td><td class='n'>86</td><td class='n'>75</td><td class='n'>29.0</td><td class='n'>1.7</td><td class='n good'>+27.3</td></tr><tr><td class='mono'>HRV-COM-1</td><td>COMMODITY</td><td class='n'>6</td><td class='n'>6</td><td class='n'>289</td><td class='n'>20</td><td class='n'>32.6</td><td class='n'>5.0</td><td class='n good'>+27.7</td></tr><tr><td class='mono'>ETF-SWEEP-2</td><td>ETF</td><td class='n'>5</td><td class='n'>5</td><td class='n'>753</td><td class='n'>36</td><td class='n'>58.8</td><td class='n'>29.6</td><td class='n good'>+29.2</td></tr><tr><td class='mono'>ETF-SWEEP-1</td><td>ETF</td><td class='n'>5</td><td class='n'>5</td><td class='n'>765</td><td class='n'>36</td><td class='n'>62.5</td><td class='n'>31.5</td><td class='n good'>+31.1</td></tr><tr><td class='mono'>HERMES-N06</td><td>OPTIONS</td><td class='n'>1</td><td class='n'>1</td><td class='n'>194</td><td class='n'>22</td><td class='n'>22.0</td><td class='n'>-11.2</td><td class='n good'>+33.1</td></tr><tr><td class='mono'>HERMES-04</td><td>COMMODITY</td><td class='n'>7</td><td class='n'>7</td><td class='n'>516</td><td class='n'>262</td><td class='n'>43.4</td><td class='n'>9.4</td><td class='n good'>+34.0</td></tr><tr><td class='mono'>HRV-OPT-1</td><td>OPTIONS</td><td class='n'>1</td><td class='n'>1</td><td class='n'>136</td><td class='n'>16</td><td class='n'>24.7</td><td class='n'>-11.4</td><td class='n good'>+36.1</td></tr><tr><td class='mono'>HRV-MEM-1</td><td>MEMECOIN</td><td class='n'>1</td><td class='n'>1</td><td class='n'>164</td><td class='n'>19</td><td class='n'>138.1</td><td class='n'>96.9</td><td class='n good'>+41.2</td></tr><tr><td class='mono'>HERMES-03</td><td>COMMODITY</td><td class='n'>7</td><td class='n'>7</td><td class='n'>30</td><td class='n'>18</td><td class='n'>56.0</td><td class='n'>14.6</td><td class='n good'>+41.4</td></tr><tr><td class='mono'>HEN-ETF_MOM_126_21_42</td><td>ETF</td><td class='n'>10</td><td class='n'>10</td><td class='n'>372</td><td class='n'>36</td><td class='n'>60.8</td><td class='n'>15.4</td><td class='n good'>+45.4</td></tr><tr><td class='mono'>EQ-03</td><td>EQUITY</td><td class='n'>47</td><td class='n'>47</td><td class='n'>211</td><td class='n'>42</td><td class='n'>83.7</td><td class='n'>20.3</td><td class='n good'>+63.4</td></tr><tr><td class='mono'>PC-11</td><td>PENNY</td><td class='n'>31</td><td class='n'>31</td><td class='n'>293</td><td class='n'>17</td><td class='n'>74.3</td><td class='n'>1.4</td><td class='n good'>+72.8</td></tr><tr><td class='mono'>PC-11_rsi50</td><td>PENNY</td><td class='n'>53</td><td class='n'>53</td><td class='n'>3427</td><td class='n'>687</td><td class='n'>79.4</td><td class='n'>2.9</td><td class='n good'>+76.5</td></tr><tr><td class='mono'>HRV-ETF-1</td><td>ETF</td><td class='n'>5</td><td class='n'>5</td><td class='n'>417</td><td class='n'>30</td><td class='n'>129.5</td><td class='n'>24.0</td><td class='n good'>+105.5</td></tr><tr><td class='mono'>PC-09</td><td>PENNY</td><td class='n'>37</td><td class='n'>37</td><td class='n'>154</td><td class='n'>10</td><td class='n'>107.8</td><td class='n'>1.2</td><td class='n good'>+106.7</td></tr><tr><td class='mono'>HERMES-CRYPTO-VOLTREND20</td><td>CRYPTO</td><td class='n'>1</td><td class='n'>1</td><td class='n'>4412</td><td class='n'>365</td><td class='n'>1206.2</td><td class='n'>976.1</td><td class='n good'>+230.1</td></tr></tbody></table></div>
-<div class="sub" style="margin-top:14px">Excess &lt; 0 (red) = the strategy earned less per year than holding its own symbols. Generated 2026-12-07 from deepdive_v2 ledgers.</div>
-</div></body></html>
+</body>
+</html>

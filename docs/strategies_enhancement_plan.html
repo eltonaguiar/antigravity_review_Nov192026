@@ -90,6 +90,20 @@ designs, never below the 5% gate, <b>one implementation</b>.</div>
 <td>Tested: only <b>2 of 146</b> rows have both halves positive while a majority of years are negative. Real but low-yield — do it after Tier 0/1.</td><td>review repo</td><td>Rows flagged where half-split and year-majority disagree.</td><td><span class="chip pa">DEFERRED</span></td></tr>
 </table>
 
+
+<h2>Tier 3 — CI/CD hard gates (fail-closed pipeline gates)</h2>
+<table>
+<tr><th style="width:52px">Gate</th><th>Pass condition</th><th style="width:120px">Pass / Total</th><th style="width:96px">Status</th></tr>
+<tr><td><b>DSR</b></td><td>dsr &ge; 0.95 at cumulative N</td><td class="num">0 / 281</td><td><span class="chip op">FAIL</span></td></tr>
+<tr><td><b>CPCV</b></td><td>OOS neg-frac &lt; 0.5 (embargoed)</td><td class="num">0 / 281</td><td><span class="chip op">FAIL</span></td></tr>
+<tr><td><b>2&times; cost</b></td><td>t-stat(net_pct &minus; 2&times;cost) &ge; 2.0</td><td class="num">60 / 281</td><td><span class="chip op">FAIL</span></td></tr>
+<tr><td><b>CUSUM</b></td><td>halt-frac &lt; 0.35</td><td class="num">166 / 281</td><td><span class="chip op">FAIL</span></td></tr>
+</table>
+<p class="note">Cumulative N = 296 (hub rows); honest search breadth N = 48,577; best available N = 110. Artifact: <code>hard_gates.json</code> (281 strategies, 1,124 gate evaluations). Zero rows pass all four gates — consistent with the 0 PROVEN / 0 FORWARD audit verdict. Pipeline: <code>python tools/strategy_hub.py --check &amp;&amp; python tools/strategy_hub.py &amp;&amp; python tools/check_hard_gates.py --hub ... --artifact ...</code> Exit 0 = all pass, 1 = any fail, 2 = bad artifact.</p>
+
+<h2>Tier 4 — model risk (Phase 5, in simulation)</h2>
+<p class="note">Simulations dispatched: inverted ML calibration (conf &ge; 0.90 &rarr; 14.4% WR), TIME_EXIT phantom closes (62% exits at entry), MDD/CVaR unit bug (CVaR &le; MDD invariant), pooled-t overlap (3,932 crypto trades / 149 days). Results land in <code>deepdive_v2/model_risk_simulation.json</code>.</p>
+
 <h2>Reconciled against the other seats' plans (read from COMS, not assumed)</h2>
 <p class="note">Two other seats published plans while this one was being written. Several items collide, one supplies a
 correction I did not have, and one is a headline measurement that changes what the plan is <i>for</i>. Merged below

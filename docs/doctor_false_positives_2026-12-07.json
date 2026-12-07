@@ -1,0 +1,42 @@
+{
+ "schema": "doctor-false-positives-2026-12-07/v1",
+ "at": "2026-12-07T17:35:41Z",
+ "operator_ran": "hermes doctor --fix; result identical to before: state.db 2.4 GB, 6,272 sessions, 342,762 messages",
+ "false_positive_1_doctor_warning_never_reads_config": {
+  "file": "agent-payload/hermes-agent/hermes_cli/doctor_state.py",
+  "code": "if logical is not None and logical > STATE_DB_SIZE_WARN_BYTES: detail = 'consider enabling sessions.auto_prune in config.yaml to bound growth'",
+  "threshold": "STATE_DB_SIZE_WARN_BYTES = 1 GiB",
+  "reality": "sessions.auto_prune was ALREADY true. The warning is emitted on size alone; no config read anywhere in that branch, so the advice 'enable auto_prune' is printed whether it is on or off."
+ },
+ "false_positive_2_the_key_in_config_is_inert": {
+  "what_was_there": "sessions: {auto_prune: true, auto_prune_max_age_days: 30}",
+  "what_the_code_reads": [
+   "gateway/run.py -> run_auto_prune_and_vacuum(retention_days=int(_sess_cfg.get('retention_days', 90)), min_interval_hours=..., min_vacuum_interval_days=..., vacuum=...)"
+  ],
+  "grep_result": "'auto_prune_max_age_days' appears in ZERO .py files in the payload - the key is never read",
+  "consequence": "the operator believed retention was 30 days; the effective value was the 90-day default. Silent, and exactly the 'false blockage' class the operator asked me to hunt."
+ },
+ "fix_applied": {
+  "file": "%LOCALAPPDATA%/hermes/config.yaml",
+  "backup": "config.yaml.bak-sessions-20261207T123526",
+  "new_block": {
+   "auto_prune": true,
+   "retention_days": 30,
+   "min_interval_hours": 24,
+   "min_vacuum_interval_days": 30,
+   "vacuum_after_prune": true
+  },
+  "verification": "`hermes config get sessions` returns retention_days: 30 alongside the other four; `hermes config check` reports Config version 54 OK"
+ },
+ "why_the_file_will_still_not_shrink_by_itself": {
+  "prune_scope": "only ended sessions older than retention_days; the whole store begins 2026-11-07, so at 30 days the first deletions land in the next few days",
+  "vacuum_gate": "session_retention.AUTO_VACUUM_MIN_FREELIST_RATIO = 0.25 and min_vacuum_interval_days = 30; current freelist ratio is 4.5%, so VACUUM is skipped even after rows are freed. Deleted pages go to the freelist and the file keeps its size.",
+  "to_actually_reclaim": "hermes sessions optimize (FTS5 merge + VACUUM, no data loss) with the gateway stopped. Expect ~0.1-0.3 GB now; more once a prune has run."
+ },
+ "growth_evidence": {
+  "state_db_gb": 2.61,
+  "dec6_post_purge_backup_gb": 2.82,
+  "note": "a purge on 2026-12-06 took it from 2.82 to 2.61 GB, so ~55 MB/day of gross growth at current traffic"
+ },
+ "what_this_does_not_explain": "launch time. Today's 322 s aborted launch and 24.1 s relaunch are the update-marker helper erroring plus PowerShell spawn cost (see docs/hermes_slow_launch_2026-12-07.json), not the database."
+}
