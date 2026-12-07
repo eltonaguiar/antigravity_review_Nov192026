@@ -99,7 +99,7 @@ and at top level:
 
 > "No treatment of 12-month window gaps: if a symbol has missing bars (e.g., delisting, suspension), the total-return calculation is unspecified"
 
-**Adjudication.** This is material because the spec's only validity gate is "fewer than 8 symbols have a valid 12-1 signal", and "valid" is never defined. A scorer can truncate the window (inflating or deflating the signal), forward-fill the last print (a stale price), or drop the name — three different selections. The universe includes ETFs launched after 2015 (XLRE, XLC), so short windows are not hypothetical for any back-extension.
+**Adjudication.** This is material because the spec's only validity gate is "fewer than 8 symbols have a valid 12-1 signal", and "valid" is never defined. A scorer can truncate the window (inflating or deflating the signal), forward-fill the last print (a stale price), or drop the name — three different selections. The universe includes funds with short histories (XLRE, listed 2015; XLC, listed 2018), so short windows are not hypothetical for any back-extension.
 
 **Decision: accept.** Define validity by data completeness only.
 
