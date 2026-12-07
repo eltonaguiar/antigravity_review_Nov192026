@@ -48,7 +48,13 @@ def check_T1():
     except Exception:
         pass
     closed = sum(1 for t in d.get("tests", []) if (t.get("realized") or {}).get("n"))
-    return (fresh and closed > 0), f"fresh={fresh} closed_tests={closed}"
+    # Report the registry legs beside the closed-trade leg: after 2026-12-07 the registry is
+    # runnable (7 of 8; one measurement-void row), so a bare "closed_tests=0" would read as a
+    # schema failure it no longer is. The PASS condition is unchanged: a forward trade must close.
+    reg = ""
+    if summ:
+        reg = "; registry runnable=%s/%s blocked=%s" % (summ.get("runnable"), summ.get("tests"), summ.get("blocked"))
+    return (fresh and closed > 0), f"fresh={fresh} closed_tests={closed}{reg}"
 
 def check_T2():
     """Behaviour contract: expand() must not slice its result, and must return the full grid.
