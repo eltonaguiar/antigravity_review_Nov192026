@@ -1,0 +1,134 @@
+{
+ "id": "PR-2026-12-07-MOM121",
+ "family": "xs_momentum",
+ "status": "PRE_REGISTERED_NOT_STARTED",
+ "registered_at": "2026-12-07T19:20:00Z",
+ "registered_by": "hermes-desktop-081g9oh",
+ "frozen_params": true,
+ "rationale": "12-1 cross-sectional momentum is one of the most replicated anomalies in the literature (Jegadeesh & Titman 1993). On this universe it showed +4.65 pp/yr excess over 107 months but a paired t of only 1.26, so it is NOT evidence of an edge. This pre-registration exists to convert an untested hypothesis into a falsifiable forward test, not to promote it.",
+ "rule": {
+  "signal": "total return over the 12 months ending at the last COMPLETE month end, skipping the most recent month (12-1)",
+  "universe": [
+   "SPY",
+   "QQQ",
+   "IWM",
+   "EFA",
+   "EEM",
+   "TLT",
+   "IEF",
+   "SHY",
+   "GLD",
+   "SLV",
+   "HYG",
+   "LQD",
+   "VNQ",
+   "XLK",
+   "XLF",
+   "XLE",
+   "XLV",
+   "XLI",
+   "XLY",
+   "XLP",
+   "XLU",
+   "XLB",
+   "XLRE",
+   "XLC",
+   "SMH",
+   "XBI",
+   "IBB",
+   "KRE",
+   "ITB",
+   "XME"
+  ],
+  "selection": "top 3 by signal, equal weight",
+  "rebalance": "at each month end, after the close",
+  "entry": "first close of the next month (no look-ahead)",
+  "hold": "one month, then rebalance",
+  "cash_when_empty": "if fewer than 8 symbols have a valid 12-1 signal, hold cash for the month"
+ },
+ "costs": {
+  "round_trip_bps": 10,
+  "applied_to": "every entered and exited name at each rebalance",
+  "note": "10 bps round trip is deliberately worse than the 8 bps ETF class floor"
+ },
+ "hurdle": {
+  "series": "^IRX (13-week T-bill, discount basis)",
+  "value_at_registration_pct": 4.235,
+  "rule": "report excess against the hurdle, never against zero"
+ },
+ "benchmark": {
+  "primary": "equal-weight buy-and-hold of the same 30-symbol universe over the same window",
+  "secondary": "SPY buy-and-hold",
+  "why": "the universe benchmark isolates selection skill from beta"
+ },
+ "scoring": {
+  "minimum_run_months": 24,
+  "primary_statistic": "paired monthly excess vs the equal-weight universe, annualised",
+  "significance": "two-sided t on the paired monthly differences; require |t| > 2",
+  "also_report": [
+   "bootstrap 5th percentile of annual excess",
+   "P(annual excess <= 0)",
+   "hit rate",
+   "worst month",
+   "max drawdown",
+   "turnover"
+  ]
+ },
+ "falsifiers": [
+  {
+   "id": "F1",
+   "test": "|t| > 2 on paired monthly excess after >= 24 months",
+   "fails_if": "|t| <= 2"
+  },
+  {
+   "id": "F2",
+   "test": "annualised excess net of 10 bps costs > 0",
+   "fails_if": "excess <= 0"
+  },
+  {
+   "id": "F3",
+   "test": "annualised excess exceeds the dated cash hurdle",
+   "fails_if": "excess <= hurdle"
+  },
+  {
+   "id": "F4",
+   "test": "survives a 2x cost reprice (20 bps round trip)",
+   "fails_if": "excess <= 0 at 2x cost"
+  }
+ ],
+ "disqualifiers": [
+  "any parameter change after this registration => OVERFIT_DISQUALIFIED",
+  "scoring on any month before 2026-12-31",
+  "reporting a point estimate without the t-statistic and P(excess<=0)"
+ ],
+ "first_eligible_decision": "2026-12-31 month end (first rebalance after registration)",
+ "expected_fail_note": "Base rate says this probably fails: the trailing 107-month read was t=1.26, the trend and turn-of-month rules both failed outright, and 123 of 163 estate strategies lose to their own buy-and-hold. Failing cleanly is a useful result.",
+ "artifacts": [
+  "docs/strategy_hub/prereg_momentum_12_1.json",
+  "momentum_test_10y_parent.json (trailing test that motivated this)",
+  "momentum_test_parent.json (current ranking snapshot)"
+ ],
+ "current_ranking_at_registration": [
+  {
+   "symbol": "XLE",
+   "mom_12_1_pct": 37.58
+  },
+  {
+   "symbol": "XBI",
+   "mom_12_1_pct": 30.12
+  },
+  {
+   "symbol": "SMH",
+   "mom_12_1_pct": 27.52
+  },
+  {
+   "symbol": "IBB",
+   "mom_12_1_pct": 26.84
+  },
+  {
+   "symbol": "XLV",
+   "mom_12_1_pct": 16.27
+  }
+ ],
+ "note_on_ranking": "The top-3 above is what the frozen rule selects TODAY and is recorded only so the forward test can be checked against this snapshot. It is not a recommendation and the rule's own significance test failed."
+}

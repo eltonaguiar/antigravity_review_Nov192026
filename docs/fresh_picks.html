@@ -124,4 +124,44 @@ trades, reporting the paired t-statistic against the dated cash hurdle. Until th
 question, not a finding. Combined with the estate's own result &mdash; 123 of 163 rows losing to their own
 buy-and-hold &mdash; the honest position is unchanged: hold cheap index exposure, and treat every anomaly as
 unproven until it survives a forward test.</div>
+
+<h2>8. The active book, corrected — and a forward test finally pre-registered</h2>
+<p class="sub">All five PK defects were still live in the tracker at 18:56Z (the owning seat refreshes marks but has not
+fixed structure), so the correction ships as a <b>derived view</b> — <span class="mono">docs/data/live_picks_effective.json</span>
+— so their writer cannot clobber it.</p>
+<div class="kpi">
+<div><b>12 &rarr; 11</b><span>positions, after excluding the currency-base row</span></div>
+<div><b class="bad">-2.97%</b><span>corrected book (reported -2.82%)</span></div>
+<div><b class="bad">-7.21 pp</b><span>vs the 4.235% cash hurdle</span></div>
+<div><b class="bad">6 of 11</b><span>through their stop on a daily CLOSE</span></div>
+</div>
+<table><thead><tr><th>Instrument</th><th>Legs</th><th>Weight</th><th>Mean P&amp;L</th><th>Action</th></tr></thead><tbody><tr><td class='mono'>SPY</td><td class='n'>3</td><td class='n'>27.3%</td><td class='n bad'>-2.98%</td><td class='bad'>PARTIAL_EXIT</td></tr><tr><td class='mono'>QQQ</td><td class='n'>1</td><td class='n'>9.1%</td><td class='n bad'>-7.53%</td><td class='bad'>EXIT</td></tr><tr><td class='mono'>DIA</td><td class='n'>1</td><td class='n'>9.1%</td><td class='n bad'>-3.24%</td><td class='bad'>EXIT</td></tr><tr><td class='mono'>IWM</td><td class='n'>1</td><td class='n'>9.1%</td><td class='n bad'>-3.53%</td><td class='bad'>EXIT</td></tr><tr><td class='mono'>EFA</td><td class='n'>1</td><td class='n'>9.1%</td><td class='n bad'>-2.09%</td><td class='bad'>EXIT</td></tr><tr><td class='mono'>EEM</td><td class='n'>1</td><td class='n'>9.1%</td><td class='n bad'>-6.54%</td><td class='bad'>EXIT</td></tr><tr><td class='mono'>XLE</td><td class='n'>1</td><td class='n'>9.1%</td><td class='n bad'>-0.08%</td><td class='good'>HOLD</td></tr><tr><td class='mono'>XLV</td><td class='n'>1</td><td class='n'>9.1%</td><td class='n bad'>-0.31%</td><td class='good'>HOLD</td></tr><tr><td class='mono'>COST</td><td class='n'>1</td><td class='n'>9.1%</td><td class='n bad'>-0.42%</td><td class='good'>HOLD</td></tr></tbody></table>
+<div class="note r"><b>Two things the headline number hides.</b> First, <b>SPY is
+27.3% of the book</b> in three separate legs at three different entries — the "12 positions"
+are really 9 instruments, and one of them is a quarter of the risk. Second, excluding the
+currency-base row makes the reported loss <i>worse</i> (-2.82% &rarr;
+-2.97%), because a +0.00% pseudo-position was diluting it.</div>
+<div class="note b"><b>IWM has crossed its stop since this morning's audit.</b> Earlier it sat 0.39 above; the close is now
+below. That moves the breach count from 5 to <b>6</b> of 11. If the rule is obeyed,
+the five survivors average <b>-0.91%</b> while the exits realise <b>-4.69%</b>
+— the blended figure flatters the book precisely because the worst names are still counted as open.</div>
+<h3 style="margin-top:26px;font-size:16px">The momentum test is now pre-registered, not promised</h3>
+<p class="sub">Section 2 showed 12-1 momentum failing significance (t = 1.26). Rather than drop it or promote it on a
+point estimate, the rule is now frozen before any forward month is scored:
+<span class="mono">docs/strategy_hub/prereg_momentum_12_1.json</span>.</p>
+<table><thead><tr><th>Frozen element</th><th>Value</th></tr></thead><tbody>
+<tr><td>Universe</td><td class="mono">30 liquid ETFs / sector funds</td></tr>
+<tr><td>Signal</td><td>12-month return ending at the last complete month, skipping the most recent month</td></tr>
+<tr><td>Selection &amp; weight</td><td>top 3, equal weight</td></tr>
+<tr><td>Rebalance / entry</td><td>month end, entered at the next month's first close (no look-ahead)</td></tr>
+<tr><td>Costs</td><td>10 bps round trip (deliberately worse than the 8 bps ETF floor)</td></tr>
+<tr><td>Hurdle</td><td>^IRX (13-week T-bill, discount basis) at 4.235% — excess quoted against this, never zero</td></tr>
+<tr><td>Minimum run</td><td>24 months, paired monthly t, require |t| &gt; 2</td></tr>
+<tr><td>Falsifiers</td><td>4: significance, net-positive excess, beating cash, surviving 2&times; cost</td></tr>
+<tr><td>First decision</td><td>2026-12-31 month end (first rebalance after registration)</td></tr>
+</tbody></table>
+<div class="note"><b>Registered with the expectation that it fails.</b> The trailing read was t = 1.26, the trend and
+turn-of-month rules both failed outright, and 123 of 163 estate strategies lose to their own buy-and-hold. Recording
+that expectation up front is the point: if it fails, that was the base rate, not bad luck — and a clean failure is a
+useful result.</div>
 </div></body></html>
