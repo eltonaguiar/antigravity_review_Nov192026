@@ -1,0 +1,82 @@
+name: picks-guard
+
+# Non-clobber guard for the corrected live-picks book.
+#
+# The live tracker is written by a marks-only refresher; the correction ships as the
+# derived docs/data/live_picks_effective.json. This workflow fails the build when:
+#   * the derivation pipeline changes one byte of the live file,
+#   * the artifact is not regenerable from / consistent with its source,
+#   * the artifact's source_as_of is stale (older than the 12h window),
+#   * the reconciliation invariants regress (11 legs, 9 instruments, SPY 1x3 @27.3%,
+#     6 of 11 EXIT) - e.g. a hand-revert to 12 positions or 3 SPY instruments.
+#
+# fetch-depth: 0 is REQUIRED: the guard reproduces the pinned snapshot a892cac with
+# `git show`. A shallow clone turns that into a false failure.
+
+on:
+  pull_request:
+    paths:
+      - 'docs/data/live_picks_tracker.json'
+      - 'docs/data/live_picks_effective.json'
+      - 'docs/data/LIVE_PICKS_SCHEMA.md'
+      - 'docs/data/LIVE_PICKS_GUARD.md'
+      - 'tools/live_picks_book.py'
+      - 'tools/build_live_picks_effective.py'
+      - 'tools/check_picks_guard.py'
+      - 'tools/verify_live_picks_effective.py'
+      - 'tests/test_live_picks_guard.py'
+      - '.github/workflows/picks-guard.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'docs/data/live_picks_tracker.json'
+      - 'docs/data/live_picks_effective.json'
+      - 'docs/data/LIVE_PICKS_SCHEMA.md'
+      - 'docs/data/LIVE_PICKS_GUARD.md'
+      - 'tools/live_picks_book.py'
+      - 'tools/build_live_picks_effective.py'
+      - 'tools/check_picks_guard.py'
+      - 'tools/verify_live_picks_effective.py'
+      - 'tests/test_live_picks_guard.py'
+      - '.github/workflows/picks-guard.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: picks-guard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # a892cac must be reachable for the pinned-snapshot check
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Non-clobber guard (read-only + regenerable + invariants + staleness)
+        run: |
+          set -euo pipefail
+          python3 tools/check_picks_guard.py
+
+      - name: Prove the guard has teeth (negative controls)
+        run: |
+          set -euo pipefail
+          python3 tools/check_picks_guard.py --selftest
+
+      - name: Reference verifier (pinned snapshot a892cac)
+        run: |
+          set -euo pipefail
+          python3 tools/verify_live_picks_effective.py
+
+      - name: Acceptance tests
+        run: |
+          set -euo pipefail
+          python3 tests/test_live_picks_guard.py
