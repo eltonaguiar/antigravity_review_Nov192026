@@ -172,7 +172,7 @@ on rows where both keys agree, and ET-06's post-dedupe mean differs between keys
 <div class="callout bad">7 CANDIDATE/ACCUMULATING rows keep a positive mean only while non-reproducible trades
 are counted. Worst: CRYPTO_BTC_TREND +0.160 → −0.003 (87% fail), CRYPTO_ETH_TREND +0.106 → −0.005 (88%),
 CRYPTO_MACD_CROSS (93%), ETF_SECTOR_ROT_63 (85%), EQUITY_BB_BREAKOUT (78%), FU-04 (74%), MA_CROSS_RIBBON_QQQ (68%).
-Overall 5,876 of 71,936 trades (8.17%) fail; an independent recomputation put it at 5,871 of 70,935 (8.28%) with the same worst row (VOLTREND20 +3.302 → −0.484). A further <b>7,504 trades (9.44% of all)</b> carry no usable entry/exit prices, so they can never be checked at all. <b>Sixteen rows have no prices at all</b> — their gate is UNKNOWN, not
+Overall 5,876 of 71,936 trades (8.17%) fail; an independent recomputation put it at 5,871 of 70,935 (8.28%) with the worst row VOLTREND20 (recomputed sharply against published on 81.9% of its trades). A further <b>7,504 trades (9.44% of all)</b> carry no usable entry/exit prices, so they can never be checked at all. <b>Sixteen rows have no prices at all</b> — their gate is UNKNOWN, not
 passed (this also corrects an earlier "94 of 104" figure).</div>
 <table><tr><th>Row</th><th class="num">Fail rate</th><th class="num">Mean (all)</th><th class="num">Mean (reproducible)</th><th class="num">Trades</th></tr><tr><td class='id'>CRYPTO_MACD_CROSS</td><td class='num'>93%</td><td class='num'>0.034</td><td class='num'>-0.001</td><td class='num'>87</td></tr>
 <tr><td class='id'>CRYPTO_ETH_TREND</td><td class='num'>88%</td><td class='num'>0.106</td><td class='num'>-0.005</td><td class='num'>50</td></tr>
@@ -338,4 +338,26 @@ own evidence (6 distinct returns across 43 trades, −5.284573% repeated 20×), 
 sound and adopted: <b>block when n≥10 AND distinct returns ≤ 20 AND distinct &lt; n</b> — which selects exactly PC-01
 across all 224 rows with zero false positives, because a legitimate fixed stop such as HNB4-PENNY-DIPBUY still carries
 199 distinct outcomes.</div>
+<div class="callout"><b>Two corrections from the gate and drift runs.</b>
+<br>• <b>The VOLTREND20 pair I quoted (+3.302% recomputed vs −0.484% published) does not exist in the current hub.</b>
+That figure came from an earlier snapshot. The reproducible statement is worse and simpler: <b>3,613 of its 4,412
+trades (81.9%)</b> cannot reproduce their own published return from their own prices, worst gap <b>243 pp</b>. The row
+is unambiguously bad; the specific pair was not verifiable and is withdrawn.
+<br>• <b>Fail-closed gate results on the live hub:</b> the degenerate-ledger gate blocks <b>exactly one row — PC-01</b>
+(6 distinct returns, ratio 0.14) and correctly spares HNB4-PENNY-DIPBUY (199 distinct) and HERMES-N07 (311 distinct).
+The price-reproduction gate blocks <b>51 rows</b> — 25 on mismatch rate, 26 on unusable prices (several 100%
+unusable: FX-05, CM-02, the BOND family, FU-08). Pooled across the hub the rates are 5.9% mismatch and 6.2%
+unusable, which is why a hub-level average hides the row-level failures.</div>
+<div class="callout bad"><b>PBO is not reproducible across block-construction conventions — that is now the finding,
+not the percentage.</b> Three independently written implementations on this same hub give
+<b>3.6%–9.7%</b> when blocks are cut <i>per strategy</i> (equal trade counts within each row). One of them also
+reports that pooling all trades into <b>global chronological blocks</b> reproduces the old <b>18.4% (ref 19.0%)</b>.
+So the spread is 3.6% → 19% driven by one design decision, and the 5% gate is cleared or missed depending on that
+choice. My earlier claim that the statistic is "always above the 5% gate" is withdrawn; so is the implicit claim that
+a single PBO number means anything without naming the block construction.</div>
+<div class="callout warn"><b>Population drift, measured with a 2-minute timestamp gap.</b> Canonical review hub and fte
+main are <b>byte-identical</b> (296 rows, 106,779 trades, sha 1b753863…). The served host instance is <b>263 rows,
+33 ids missing, 32 statuses different</b> — and it regenerated two minutes later, having dropped <b>38,489 trades</b>,
+with HRV-ETF-1 present in one and absent from the other and <b>no pruned-id list in the payload</b>. This is E0.1
+happening live: whichever instance a reader happens to hit decides what the numbers say.</div>
 </main><footer>2026-12-06T19:36:28+00:00 · paper only, no orders, no capital</footer></body></html>
