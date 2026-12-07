@@ -1447,6 +1447,11 @@ def write_record(payload):
     a("- `PC-01_rv5` and `PC-11_rsi50` sit 0.58 and 0.08 bps away from their declared 30 bps because "
       "their `gross_pct` was reconstructed from prices independently of `net_pct`. The gate's "
       "tolerance is 1 bp; a genuine basis contradiction is a whole-bps-scale difference.")
+    a("- `docs/strategies.html` is a static render produced by the generator's `render()` and "
+      "copied into this repo; it is not rebuilt here. The 15 repriced rows therefore still show "
+      "their pre-restatement cells in that table until the next render. The JSON (which the page "
+      "is rendered FROM), the flat export, the canonical ledger and this record carry the corrected "
+      "figures, and `--check` runs on the JSON; the drilldown panel reads that JSON too.")
     a("- The 55 rows with partial `gross_pct` coverage remain unverifiable from the public artifact. "
       "They are counted, not claimed: closing them needs each engine to emit `gross_pct` on every "
       "trade, which is the upstream change in `findtorontoevents_repo/tools/cost_basis.py`.")
