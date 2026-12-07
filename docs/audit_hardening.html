@@ -47,6 +47,24 @@
 </style>
 </head>
 <body>
+<div id="audit_hardening-verification" style="max-width:1000px;margin:16px auto 0;padding:16px 18px;border-left:4px solid #f85149;background:#161b22;color:#e6edf3;border-radius:0 8px 8px 0;font:14px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif">
+<b style="color:#f85149">⚠ The survivor counts on this page contradict the frozen threshold record (verified 2026-12-07).</b><br><br>
+<b>1. Survivor counts are overstated.</b> This page says <b>24 pass DSR≥0.95 at N=296</b>, <b>13 at N=48,577</b>, and that
+<b>5 survivors (KYT-01..04 + FU_MULTI_TREND) pass at N≤522</b>. The frozen threshold file
+(<span style="font-family:ui-monospace,monospace">gate_thresholds.json</span>, frozen 04:58:48Z before the review round)
+states verbatim: <i>"Survivor count is a RANGE test: 1 at N≤100, <b>0 from N=296 through 48,577</b>"</i>. Its
+sensitivity table gives 0 at 296, 522, 702, 1009 and 48,577. <b>So the correct answer at N=296 is zero, not 24.</b><br>
+<b>2. The "zero-cost survivors" claim is false.</b> The page says KYT-01..04 have
+<span style="font-family:ui-monospace,monospace">cost_bps_rt=0</span> so "the cost gate is a no-op for them".
+<span style="font-family:ui-monospace,monospace">strategies_hub.json</span> gives all four
+<b>cost_bps_rt = 20</b>. The gate is live. FU_MULTI_TREND carries <b>null</b>, which is a different and worse problem
+than zero.<br><br>
+<b>Do not quote the survivor counts on this page.</b> Use
+<span style="font-family:ui-monospace,monospace">gate_thresholds.json → dsr.trial_count_sensitivity</span> and
+<span style="font-family:ui-monospace,monospace">dsr_sensitivity.json → survivors</span>.
+<span style="display:block;margin-top:8px;color:#8b949e">Evidence:
+<span style="font-family:ui-monospace,monospace">audit_hardening_verification.json</span>. The other 4 findings on this page were not re-checked.</span>
+</div>
 <div id="snapshot-banner" style="margin:0 0 14px;padding:10px 14px;border:1px solid #d29922;border-radius:8px;background:#2d2410;color:#e6edf3;font:13px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif"><b style="color:#d29922">Snapshot page.</b> The figures below were computed on the <b>79,440-trade / 296-row</b> hub snapshot of 2026-12-06 and are kept as a record. Current published hub: <b>296 rows, 106,779 closed trades</b>; status 27 CANDIDATE / 57 ACCUMULATING / 65 OBSERVE / 100 ELIMINATED / 35 BLOCKED_ON_DATA / 8 RETIRED / 4 GATE; <b>9 forward tests registered, 0 closed trades</b>. Only 12 of the 69,629 ledger rows are live/paper. Do not quote the older trade count as current.</div>
 
 <div class="wrap">

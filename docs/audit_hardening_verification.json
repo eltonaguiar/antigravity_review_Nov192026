@@ -1,0 +1,29 @@
+{
+ "generated": "2026-12-07",
+ "page": "docs/audit_hardening.html",
+ "verified_in_parent": true,
+ "headline": "2 verified contradictions, both material. The page overstates survivors by 24 rows at N=296 and claims 5 alive at N=522 where the frozen record says 0.",
+ "confirmed": [
+  {
+   "id": "AH-1",
+   "severity": "critical",
+   "page_claim": "'5 survivors (KYT-01..04 + FU_MULTI_TREND) pass at N<=522', '24 Pass DSR>=0.95 at N=296', '13 Pass DSR>=0.95 at N=48,577'",
+   "authoritative": "docs/gate_thresholds.json (frozen 2026-12-07T04:58:48+00:00, threshold 0.95) states verbatim: 'Survivor count is a RANGE test: 1 at N<=100, 0 from N=296 through 48,577 (docs/dsr_sensitivity.json)'. Its trial_count_sensitivity = {46:1, 100:1, 296:0, 522:0, 702:0, 1009:0, 48577:0}. docs/dsr_sensitivity.json survivors = {46:2, 100:1, 110:1, 296:1, 522:0, 702:0, 1009:0, 48577:0}.",
+   "delta": "page says 24 survivors at N=296 where the record says 0; 13 at N=48,577 where the record says 0; 5 alive at N=522 where the record says 0",
+   "why_not_a_definitional_difference": "the threshold file was frozen BEFORE the review round explicitly so a survivor could not be certified by a threshold chosen after seeing it; the page contradicts the frozen record, not a rival convention",
+   "verdict": "CONTRADICTED"
+  },
+  {
+   "id": "AH-2",
+   "severity": "high",
+   "page_claim": "'The 5 zero-cost survivors: KYT-01..04 + FU_MULTI_TREND have cost_bps_rt=0 - the cost gate is a no-op for them'",
+   "authoritative": "docs/strategies_hub.json: KYT-01, KYT-02, KYT-03, KYT-04 each carry cost_bps_rt = 20 (not 0). FU_MULTI_TREND carries cost_bps_rt = null.",
+   "delta": "four rows declared zero-cost are actually charged 20 bps, so the cost gate is live for them; the fifth row has no cost set at all, which is a different and worse defect than zero",
+   "verdict": "CONTRADICTED"
+  }
+ ],
+ "unverified": "the remaining 4 findings on this page (2 UNTRACEABLE, 1 STALE, 1 SUPPORTED) were not re-checked",
+ "why_it_matters": "This page is where the estate's survivor claims are made, and a 24x overstatement at N=296 has already been repeated in COMS notes and peer summaries. A reader would conclude the book has two dozen DSR passers when the frozen record says none survive from N=296 upward.",
+ "action": "verified-issues banner added; page not deleted or rewritten",
+ "owner_action": "regenerate the survivor counts directly from gate_thresholds.dsr.trial_count_sensitivity and dsr_sensitivity.survivors, and set FU_MULTI_TREND's cost_bps_rt explicitly (null must not read as zero)"
+}
