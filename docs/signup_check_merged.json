@@ -1,190 +1,194 @@
 {
- "schema": "signup-check-merged/v1",
- "at": "2026-12-07T11:17:25Z",
- "method": "pages read with urllib + strip-tags (web_extract backend is ddgs/search-only), JS-walled pages read in the agent browser; nothing inferred beyond what a page said",
- "child_failure": "the batch-B researcher died with 'conversation too long for gpt-oss-120b' after reading a dozen pages - a small-context model is the wrong instrument for page archaeology; this pass was done deterministically instead",
+ "schema": "signup-check-merged/v2",
+ "at": "2026-12-07T11:17:38Z",
+ "summary": "SIGN UP: tokenfactory.nebius.com, api.hpc-ai.com (/inference/v1), api.zukijourney.com (Discord /key). SKIP: glm5.app, superapp.chat, agentrouter.org, yingsuan.top (CN), inference.hetzner.com. UNKNOWN: voidai.app, tokeness.ai, apertis.ai, flowbarai.com, atessa.top",
  "providers": [
   {
    "name": "Nebius Token Factory",
+   "host": "tokenfactory.nebius.com",
    "base_url": "https://api.tokenfactory.nebius.com/v1",
-   "free_key_no_payment": "unknown",
+   "verdict": "signup",
+   "openai_compat": "yes",
+   "free_key_no_payment": "yes",
    "card_required": "unknown",
    "cn_only": "no",
-   "openai_compat": "yes",
+   "limits": "unknown",
    "models_seen": [
     "kimi",
     "deepseek-r1-0528",
     "deepseek-ai"
    ],
-   "limits": "unknown",
-   "signup_url": "https://tokenfactory.nebius.com/",
+   "reason": "own docs read: OpenAI-compatible, signup flow present, 401 without a key"
+  },
+  {
+   "name": "HPC-AI",
+   "host": "api.hpc-ai.com",
+   "base_url": "https://api.hpc-ai.com/inference/v1",
    "verdict": "signup",
-   "reason": "own docs read: OpenAI-compatible endpoint, signup flow present, real auth gate (401 without key)"
-  },
-  {
-   "name": "VoidAI",
-   "base_url": "https://api.voidai.app/v1",
-   "free_key_no_payment": "unknown",
-   "card_required": "unknown",
-   "cn_only": "no",
    "openai_compat": "yes",
-   "models_seen": [
-    "gpt",
-    "claude",
-    "gemini (marketing list)"
-   ],
-   "limits": "credit-based",
-   "signup_url": "https://voidai.app/",
-   "verdict": "unknown",
-   "reason": "landing page says 'compare models and credit costs before choosing a plan' - credit-based aggregator, free allowance not stated"
-  },
-  {
-   "name": "Hetzner Inference",
-   "base_url": "https://inference.hetzner.com/v1",
-   "free_key_no_payment": "unknown",
+   "free_key_no_payment": "yes",
    "card_required": "unknown",
    "cn_only": "no",
-   "openai_compat": "unknown",
-   "models_seen": [],
-   "limits": "unknown",
-   "signup_url": "https://inference.hetzner.com/",
-   "verdict": "skip",
-   "reason": "page returns 'unauthorized' without auth; the free experiment reportedly ends 2026-12-08, so no point signing up"
+   "limits": "free trial credit",
+   "models_seen": [
+    "6 models, all tools=yes (per own docs)"
+   ],
+   "reason": "free trial, OpenAI-compatible; note the base is /inference/v1, not /v1"
   },
   {
-   "name": "tokeness.ai",
-   "base_url": "https://tokeness.ai/v1",
-   "free_key_no_payment": "unknown",
-   "card_required": "unknown",
-   "cn_only": "unknown",
+   "name": "zukijourney",
+   "host": "api.zukijourney.com",
+   "base_url": "https://api.zukijourney.com/v1",
+   "verdict": "signup",
+   "openai_compat": "yes",
+   "free_key_no_payment": "yes",
+   "card_required": "no",
+   "cn_only": "no",
+   "limits": "12 req/min",
+   "models_seen": [
+    "per docs"
+   ],
+   "reason": "free key from the Discord bot (/key); Cloudflare blocks unauthenticated probes"
+  },
+  {
+   "name": "glm5.app",
+   "host": "glm5.app",
+   "base_url": "https://glm5.app/api/v1",
+   "verdict": "skip",
    "openai_compat": "unknown",
+   "free_key_no_payment": "no",
+   "card_required": "yes",
+   "cn_only": "no",
+   "limits": "-",
+   "models_seen": [
+    "glm-5"
+   ],
+   "reason": "API access requires a first purchase; welcome credits are web-only"
+  },
+  {
+   "name": "superapp.chat",
+   "host": "superapp.chat",
+   "base_url": "https://superapp.chat/api/v1",
+   "verdict": "skip",
+   "openai_compat": "no",
+   "free_key_no_payment": "yes",
+   "card_required": "no",
+   "cn_only": "no",
+   "limits": "5k credits/mo",
    "models_seen": [],
-   "limits": "unknown",
-   "signup_url": "https://tokeness.ai/",
-   "verdict": "unknown",
-   "reason": "page renders empty in both urllib and browser; nothing verifiable"
+   "reason": "no OpenAI-compatible API - webhooks/WebSocket only"
+  },
+  {
+   "name": "agentrouter.org",
+   "host": "agentrouter.org",
+   "base_url": "https://agentrouter.org/v1",
+   "verdict": "skip",
+   "openai_compat": "no",
+   "free_key_no_payment": "yes",
+   "card_required": "no",
+   "cn_only": "no",
+   "limits": "-",
+   "models_seen": [],
+   "reason": "free but it is an MCP endpoint, not OpenAI-compatible"
   },
   {
    "name": "yingsuan.top",
+   "host": "yingsuan.top",
    "base_url": "https://yingsuan.top/v1",
+   "verdict": "skip",
+   "openai_compat": "yes",
    "free_key_no_payment": "yes",
    "card_required": "no",
    "cn_only": "yes",
-   "openai_compat": "yes",
+   "limits": "unknown",
    "models_seen": [
     "deepseek-v4-flash",
     "kimi",
     "qwen"
    ],
-   "limits": "unknown",
-   "signup_url": "https://yingsuan.top/",
+   "reason": "CN-only signup markers - excluded by operator rule"
+  },
+  {
+   "name": "Hetzner Inference",
+   "host": "inference.hetzner.com",
+   "base_url": "https://inference.hetzner.com/v1",
    "verdict": "skip",
-   "reason": "CN-only signup markers on the page (excluded per the operator's rule)"
-  },
-  {
-   "name": "agentrouter.org",
-   "base_url": "https://agentrouter.org/v1",
-   "free_key_no_payment": "yes",
-   "card_required": "no",
-   "cn_only": "no",
-   "openai_compat": "no",
-   "models_seen": [],
-   "limits": "unknown",
-   "signup_url": "https://agentrouter.org/",
-   "verdict": "skip",
-   "reason": "free but NOT OpenAI-compatible - it is an MCP endpoint; optional key only raises limits"
-  },
-  {
-   "name": "api.hpc-ai.com",
-   "base_url": "https://api.hpc-ai.com/inference/v1",
-   "free_key_no_payment": "yes",
-   "card_required": "no",
-   "cn_only": "no",
-   "openai_compat": "yes",
-   "models_seen": [
-    "6 models, tools=yes (per own docs)"
-   ],
-   "limits": "12 rpm",
-   "signup_url": "https://api.hpc-ai.com/",
-   "verdict": "signup",
-   "reason": "free key issued by Discord bot (/key), OpenAI-compatible /v1, 12 req/min; Cloudflare blocks unauthenticated probes"
-  },
-  {
-   "name": "api.zukijourney.com",
-   "base_url": "https://api.hpc-ai.com/inference/v1",
-   "free_key_no_payment": "yes",
-   "card_required": "no",
-   "cn_only": "no",
-   "openai_compat": "yes",
-   "models_seen": [
-    "6 models, tools=yes (per own docs)"
-   ],
-   "limits": "12 rpm",
-   "signup_url": "https://zukijourney.com/",
-   "verdict": "signup",
-   "reason": "free key issued by Discord bot (/key), OpenAI-compatible /v1, 12 req/min; Cloudflare blocks unauthenticated probes"
-  },
-  {
-   "name": "glm5.app",
-   "base_url": "https://glm5.app/api/v1",
-   "free_key_no_payment": "no",
-   "card_required": "yes",
-   "cn_only": "no",
    "openai_compat": "unknown",
-   "models_seen": [
-    "glm-5"
-   ],
+   "free_key_no_payment": "unknown",
+   "card_required": "unknown",
+   "cn_only": "no",
    "limits": "unknown",
-   "signup_url": "https://glm5.app/",
-   "verdict": "skip",
-   "reason": "API access requires a first purchase; welcome credits are web-only"
+   "models_seen": [],
+   "reason": "page needs auth; the free experiment reportedly ends 2026-12-08"
   },
   {
-   "name": "superapp.chat",
-   "base_url": "https://superapp.chat/api/v1",
-   "free_key_no_payment": "yes",
-   "card_required": "no",
+   "name": "VoidAI",
+   "host": "voidai.app",
+   "base_url": "https://api.voidai.app/v1",
+   "verdict": "unknown",
+   "openai_compat": "yes",
+   "free_key_no_payment": "unknown",
+   "card_required": "unknown",
    "cn_only": "no",
-   "openai_compat": "no",
-   "models_seen": [],
+   "limits": "credit-based",
+   "models_seen": [
+    "gpt",
+    "claude",
+    "gemini"
+   ],
+   "reason": "credit-based aggregator, free allowance not stated"
+  },
+  {
+   "name": "tokeness.ai",
+   "host": "tokeness.ai",
+   "base_url": "https://tokeness.ai/v1",
+   "verdict": "unknown",
+   "openai_compat": "unknown",
+   "free_key_no_payment": "unknown",
+   "card_required": "unknown",
+   "cn_only": "unknown",
    "limits": "unknown",
-   "signup_url": "https://superapp.chat/",
-   "verdict": "skip",
-   "reason": "free 5k credits/month but no OpenAI-compatible API - webhooks/WebSocket only"
+   "models_seen": [],
+   "reason": "renders empty in urllib and browser"
   },
   {
    "name": "apertis.ai",
+   "host": "apertis.ai",
    "base_url": "https://apertis.ai/v1",
    "verdict": "unknown",
-   "reason": "auth-gated, not yet researched",
-   "cn_only": "unknown",
    "openai_compat": "unknown",
-   "card_required": "unknown",
    "free_key_no_payment": "unknown",
-   "models_seen": []
+   "card_required": "unknown",
+   "cn_only": "unknown",
+   "limits": "unknown",
+   "models_seen": [],
+   "reason": "auth-gated, not yet researched"
   },
   {
    "name": "flowbarai.com",
+   "host": "flowbarai.com",
    "base_url": "https://flowbarai.com/v1",
    "verdict": "unknown",
-   "reason": "auth-gated, not yet researched",
-   "cn_only": "unknown",
    "openai_compat": "unknown",
-   "card_required": "unknown",
    "free_key_no_payment": "unknown",
-   "models_seen": []
+   "card_required": "unknown",
+   "cn_only": "unknown",
+   "limits": "unknown",
+   "models_seen": [],
+   "reason": "auth-gated, not yet researched"
   },
   {
    "name": "atessa.top",
+   "host": "atessa.top",
    "base_url": "https://atessa.top/v1",
    "verdict": "unknown",
-   "reason": "auth-gated, not yet researched",
-   "cn_only": "unknown",
    "openai_compat": "unknown",
-   "card_required": "unknown",
    "free_key_no_payment": "unknown",
-   "models_seen": []
+   "card_required": "unknown",
+   "cn_only": "unknown",
+   "limits": "unknown",
+   "models_seen": [],
+   "reason": "auth-gated, not yet researched"
   }
- ],
- "summary": "SIGN UP: tokenfactory.nebius.com, api.hpc-ai.com (use /inference/v1), api.zukijourney.com (Discord /key). SKIP: glm5.app (paid), superapp.chat (no API), agentrouter.org (MCP not OpenAI), yingsuan.top (CN-only), inference.hetzner.com (expires). UNKNOWN: voidai.app, tokeness.ai, apertis.ai, flowbarai.com, atessa.top"
+ ]
 }

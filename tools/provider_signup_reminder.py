@@ -31,13 +31,18 @@ def main():
     if os.path.exists(mp):
         try:
             for p_ in json.load(open(mp, encoding="utf-8")).get("providers", []):
-                merged[p_["name"].lower()] = p_
+                merged[p_.get("host") or p_["name"].lower()] = p_
         except Exception:
             merged = {}
+    by_host = {p_.get("host"): p_ for p_ in merged.values()}
+
     def verdict_for(host):
-        for name, rec in merged.items():
-            if name.split()[0] in host or host.split(".")[0] in name:
-                return rec
+        rec = by_host.get(host)
+        if rec:
+            return rec
+        for h, r in by_host.items():
+            if h and (host.endswith(h) or h.endswith(host)):
+                return r
         return None
     signups = [r for r in signups if (verdict_for(r["host"]) or {}).get("verdict") != "skip"]
     signups.sort(key=lambda r: 0 if (verdict_for(r["host"]) or {}).get("verdict") == "signup" else 1)
@@ -54,7 +59,8 @@ def main():
             extra = "  models: " + ", ".join(rec["models_seen"][:3])
         if rec.get("reason") and rec.get("verdict") == "signup":
             extra += "  — " + rec["reason"][:70]
-        lines.append(f"- {r['host']}  {api.get('base','?')}  [{tag}]{extra}")
+        base = (rec or {}).get("base_url") or api.get("base", "?")
+        lines.append(f"- {r['host']}  {base}  [{tag}]{extra}")
     if proven:
         lines.append("")
         lines.append("Keyless and actually answering (no signup needed):")
