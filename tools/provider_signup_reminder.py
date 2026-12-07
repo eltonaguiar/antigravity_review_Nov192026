@@ -44,7 +44,7 @@ def main():
             if h and (host.endswith(h) or h.endswith(host)):
                 return r
         return None
-    signups = [r for r in signups if (verdict_for(r["host"]) or {}).get("verdict") != "skip"]
+    signups = [r for r in signups if (verdict_for(r["host"]) or {}).get("verdict") not in ("skip", "working")]
     signups.sort(key=lambda r: 0 if (verdict_for(r["host"]) or {}).get("verdict") == "signup" else 1)
     proven = [r for r in d.get("candidates", []) if not r.get("already_held")]
     if not signups and not proven:
