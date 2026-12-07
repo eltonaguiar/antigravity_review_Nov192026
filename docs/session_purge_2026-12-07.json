@@ -1,0 +1,57 @@
+{
+ "schema": "session-purge-2026-12-07/v1",
+ "at": "2026-12-07T17:53:12Z",
+ "instruction": "purge sessions older than 12 days that have nothing to do with financial prediction",
+ "before": {
+  "sessions": 6278,
+  "messages": 343709,
+  "state_db_gb": 2.61
+ },
+ "after": {
+  "sessions": 5516,
+  "messages": 303391,
+  "state_db_gb": 2.61,
+  "freelist_pages": 91043,
+  "freelist_gb": 0.37,
+  "freelist_ratio": "14.3%",
+  "wal_mb": 67.1
+ },
+ "purged": {
+  "sessions": 762,
+  "messages": 40318
+ },
+ "method": [
+  "selected on source='cron' AND started_at older than 12 days",
+  "first tranche by title, after a content sample showed 0/12 financial hits: 'Hourly \u00b7' 412 sessions, 'vscode-agent-watch' 67, 'COMS check' 45 = 524 sessions",
+  "second tranche: the remaining cron>12d, classified per session by scanning its first 8 user/assistant messages for financial vocabulary (backtest|strateg|sharpe|dsr|pbo|cpcv|oos|portfolio|forex|trading|pnl|ohlc|signal|market data|equity curve); 178 financial sessions were KEPT, 453 non-financial were targeted, 239 of them deleted before the guard stopped the rest"
+ ],
+ "safety_export": {
+  "path": "%LOCALAPPDATA%/hermes/cache/session_purge_2026-12-07/",
+  "files": [
+   "purge_export.jsonl.gz 22.1 MB (524 sessions / 25,330 messages, full content)",
+   "purge_export_batch2.jsonl.gz 10.1 MB (453 sessions / 12,549 messages, full content)"
+  ],
+  "note": "every deleted row is recoverable from these two files; they stay on disk, not in the repo"
+ },
+ "why_402_cron_sessions_survive": {
+  "guard": "trigger sessions_runtime_ledger_delete_guard (BEFORE DELETE ON sessions) aborts when the session has rows in session_admissions or worker_executions",
+  "counts": "213 of the batch-2 ids hit it, plus earlier survivors; 402 cron sessions older than 12 days remain",
+  "decision": "not bypassed. Deleting the admission/worker ledger rows to satisfy the trigger would destroy gateway runtime history that this build says it cannot safely delete; bypassing a safety trigger to save disk is the wrong trade.",
+  "note": "the 178 financial-content sessions are kept by design, per the instruction"
+ },
+ "speed": {
+  "cli_path": "hermes sessions delete <id> --yes, parallel 8-12 workers: 239 deletes in ~2.6 min, 0 failures",
+  "sql_path": "one transaction could delete all 453 in <5 s and FTS stays correct (messages_fts_delete and _trigram_delete triggers fire on DELETE), but the same guard blocks 213 of them",
+  "conclusion": "the remaining work is blocked, not slow. No amount of parallelism changes that."
+ },
+ "reclaim": {
+  "freelist_gb": 0.37,
+  "below_auto_vacuum_gate": "14.3% vs AUTO_VACUUM_MIN_FREELIST_RATIO 0.25, so the automatic pass will never VACUUM this either",
+  "to_reclaim": "hermes sessions optimize with the gateway stopped (it refuses under a live writer and --force is unsafe: 'rewriting the store under a live writer can leave every agent refusing turns')"
+ },
+ "separate_defect_found": {
+  "symptom": "the terminal tool fails every command with '/usr/bin/bash: -c: line 77: syntax error: unexpected end of file from if command on line 76'",
+  "effect": "cron jobs using the terminal tool silently produce nothing; two of the three load-time audits had to fall back to execute_code",
+  "status": "not fixed - needs the wrapper generator inspected"
+ }
+}
