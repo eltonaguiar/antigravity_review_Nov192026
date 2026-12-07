@@ -32,7 +32,7 @@ MIN_N = 30
 G = 0.5772156649          # Euler-Mascheroni constant
 E = math.e                 # Euler's number
 DSR_THRESHOLD = 0.95
-N_VALUES = [46, 100, 296, 522, 702, 1009, 48577]  # SENSITIVITY: label count, DB names, enumerated, reported
+N_VALUES = [46, 100, 110, 296, 522, 702, 1009, 48577]  # 110 = distinct evidence payloads (E7)  # SENSITIVITY: label count, DB names, enumerated, reported
 Z_95 = None  # filled below
 
 # ---------------- normal CDF (erf) and inverse CDF (Acklam) ----------------

@@ -42,11 +42,13 @@ reported by `results.jsonl`. None of these is definitive.
 
 Measured sensitivity of the survivor count (DSR ≥ 0.95, full skew/kurt denominator):
 
-| N | 46 | 100 | 296 | 522 | 702 | 1009 | 48,577 |
-|---|---|---|---|---|---|---|---|
-| survivors | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
+| N | 46 | 100 | **110** | 296 | 522 | 702 | 1009 | 48,577 |
+|---|---|---|---|---|---|---|---|---|
+| survivors | 1 | 1 | **1** | 0 | 0 | 0 | 0 | 0 |
 | SR0 (per-trade) | 0.374 | 0.422 | 0.482 | 0.511 | 0.525 | 0.543 | 0.705 |
 
-The conclusion — zero survivors — is stable from N=296 upward, which spans both the enumerated (522)
+**At the evidence-based count (N=110, distinct `family+params_hash` payloads, E7) exactly one strategy clears DSR: FU_MULTI_TREND, n=40 trades, per-trade Sharpe 0.678, DSR 0.982.** It is blocked from promotion by the sample floor (40 non-overlapping trades against a 200 minimum), not by the deflation. Zero survivors is therefore a statement at N>=296, not a universal claim — and the earlier headline that said "zero" at every N was too broad.
+
+The conclusion of zero survivors is stable from N=296 upward, which spans both the enumerated (522)
 and the reported (48,577) counts. It is **not** stable below 296, so a claim of "zero survivors" must
 state the N it was computed at. `docs/dsr_sensitivity.json` carries the whole grid.
