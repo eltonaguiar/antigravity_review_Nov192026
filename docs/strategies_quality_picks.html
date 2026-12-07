@@ -30,7 +30,7 @@ Every number below has been recomputed on this snapshot; the older 79,440-trade 
 <p class="note">The dispersion V barely moves (0.0319 → 0.0304) even though the ledger grew by 27,339 trades, and the
 pass set changes only by swapping the deduped ET-06 for a newly ledger-backed <b>HRV-ETF-1</b> (n=417, sr 0.495,
 class DSR 0.985 but only 0.435 at N=296). The structural conclusion is unchanged and now rests on a larger sample:
-at honest trial counts nothing non-eliminated survives.</p></div>
+at honest trial counts <b>at most one non-eliminated row is even close</b> — see §11, where that claim turns out to be V-convention-dependent.</p></div>
 <div class="callout bad"><b>New data-integrity finding — PC-01 is degenerate, not merely duplicated.</b> Its 43 trades
 take only <b>six distinct net_pct values</b>, with <b>−5.284573% repeated 20 times</b> across different tickers and
 dates (APPS 2024-08-08 and APPS 2025-02-06 both return −5.284573%). So "n=43" carries about six independent
@@ -273,4 +273,33 @@ They disagreed on remedies, which by this protocol means neither remedy is corro
 actionable residue is a gate, not a statistic: <b>flag any row whose distinct-return ratio is below ~0.35 while its
 distinct count is under ~20</b>. On the current hub that catches PC-01 (0.14, six distinct) and clears
 HNB4-PENNY-DIPBUY (0.57, 199 distinct, a genuine fixed stop).</div>
+<h2>11 · External review, round 2 — the circularity test, and where my own claim breaks</h2>
+<p class="note">Three independent models (via a multi-model chat room) were asked to attack this audit. All three named the
+same defect: <b>V is estimated from the same cross-section that contains the winners, so the deflation may be circular</b>.
+One supplied a cheap decisive test — leave-one-out V. I ran it. The result cuts both ways.</p>
+<table><tr><th>V convention</th><th class="num">V</th><th class="num">R13_meme_rev @N=296</th><th class="num">FU_MULTI_TREND @N=296</th><th class="num">HRV-ETF-1 @N=296</th></tr>
+<tr><td>All 201 trials (my published run)</td><td class="num">0.03037</td><td class="num">0.9881</td><td class="num">0.9371</td><td class="num">0.4348</td></tr>
+<tr><td>Leave-R13-out</td><td class="num">0.02781</td><td class="num">0.9921</td><td class="num">0.9500</td><td class="num">0.4744</td></tr>
+<tr><td>Leave-FU-out</td><td class="num">0.02876</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+<tr><td>Excluding all three passers</td><td class="num">0.02545</td><td class="num">0.9947</td><td class="num"><b>0.9705</b></td><td class="num">0.7308</td></tr>
+<tr><td>Bootstrap 90% CI on V</td><td class="num">[0.0239, 0.0376]</td><td class="num">0.9688–0.9961</td><td class="num">0.8538–0.9776</td><td class="num">—</td></tr></table>
+<div class="callout bad"><b>The reviewers' concern has the wrong sign, and my headline claim is weaker than I stated.</b>
+Both directions matter:
+<br>• <b>Circularity runs conservatively, not favourably.</b> Removing the surviving row <i>lowers</i> V (0.0304 → 0.0278),
+which lowers the hurdle, which <i>raises</i> its DSR (0.9881 → 0.9921). So including a winner in V makes the test
+<i>harder</i> for that winner. The models predicted inflation; the arithmetic gives deflation.
+<br>• <b>But that same movement breaks my "nothing non-eliminated survives N≥296" claim.</b> At the all-trials V,
+FU_MULTI_TREND sits at 0.9371 and fails. Exclude the three passers from the V estimate and it reads
+<b>0.9705 — a clear pass</b>. Its DSR at N=296 sweeps 0.854–0.978 across the bootstrap 90% confidence interval for V,
+which straddles the 0.95 line. <b>FU_MULTI_TREND's status at N=296 is therefore indeterminate, not failing.</b>
+The honest restatement: at class-level trial counts FU passes under every convention; at N=296 it passes under some
+defensible V conventions and fails under others.</div>
+<div class="callout ok"><b>The "goalpost-moving" objection to PC-01 is factually void.</b> A reviewer objected that excluding
+PC-01 for degenerate data after it had cleared other hurdles would be post-hoc. PC-01's DSR at N=296 is <b>0.002</b> —
+it is not a survivor under any convention, so excluding it cannot change the pass set by even one row. The exclusion is
+orthogonal to the conclusion.</div>
+<p class="note">What I did <b>not</b> do: I did not adopt the reviewers' remedies. They proposed bootstrap resampling of
+whole trade sequences, regime-aware volatility scaling and redefining purge windows; those change the estimand and none
+was corroborated by a second source. Per the protocol, the <i>defect</i> is what converges; a <i>fix</i> is a single
+suggestion until re-derived. The one remedy I did adopt is the leave-one-out test, because it is arithmetic, not opinion.</p>
 </main><footer>2026-12-06T19:36:28+00:00 · paper only, no orders, no capital</footer></body></html>
