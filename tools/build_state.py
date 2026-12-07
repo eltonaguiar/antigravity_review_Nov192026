@@ -169,7 +169,7 @@ def paper_book_clause():
         f"mean {s.get('mean_pnl_pct', 0):.3f}%, {s.get('winners', 0)} up / {s.get('losers', 0)} down / "
         f"{s.get('flat', 0)} flat, worst {worst.get('symbol', '?')} {worst.get('pnl_pct', 0):.2f}%. "
         f"{s.get('n_exit', 0)} legs are at or through their 2xATR stop and carried as STOP_BREACHED ({breached}); "
-        f"the {pe.get('n_survivors', 0)} survivors mean {pe.get('mean_pnl_pct', 0):.3f}% while the realised exits "
+        f"the {pe.get('n_survivors', 0)} legs not yet stopped mean {pe.get('mean_pnl_pct', 0):.3f}% while the realised exits "
         f"mean {pe.get('realised_on_exits_mean_pct', 0):.3f}% &mdash; a blend is flattered by carried losers. "
         f"{beta.get('legs', 0)} of {s.get('positions', 0)} legs ({beta.get('share_of_legs_pct', 0):.1f}%) are broad-index "
         f"beta averaging {beta.get('beta_mean_pnl_pct', 0):.3f}%, so the ex-beta line "
