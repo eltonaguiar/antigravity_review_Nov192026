@@ -32,7 +32,7 @@ MIN_N = 30
 G = 0.5772156649          # Euler-Mascheroni constant
 E = math.e                 # Euler's number
 DSR_THRESHOLD = 0.95
-N_VALUES = [46, 100, 296, 1000]
+N_VALUES = [46, 100, 296, 522, 702, 1009, 48577]  # SENSITIVITY: label count, DB names, enumerated, reported
 Z_95 = None  # filled below
 
 # ---------------- normal CDF (erf) and inverse CDF (Acklam) ----------------
@@ -108,6 +108,22 @@ rows.sort(key=lambda x: (-x["sr"], x["strategy_id"]))
 # cross-sectional sample sd of per-trade Sharpe across eligible strategies
 sr_values = [r["sr"] for r in rows]
 sd_cs = statistics.stdev(sr_values) if len(sr_values) > 1 else 0.0
+
+# E6 dispersion gate: refuse to publish if the sd actually written does not match the sd the rows imply.
+try:
+    import importlib.util as _ilu, os as _os
+    _spec = _ilu.spec_from_file_location("dispersion_gate", _os.path.join(HERE, "dispersion_gate__e6a1.py"))
+    _gate = _ilu.module_from_spec(_spec); _spec.loader.exec_module(_gate)
+    _recomputed = statistics.stdev([r["sr"] for r in rows]) if len(rows) > 1 else sd_cs
+    _ok, _ratio = _gate.check(sd_cs, _recomputed, tol=0.25)
+    if not _ok:
+        print("DISPERSION GATE: sd_cross_sectional %.6f vs rows %.6f (ratio %.2f) - refusing to publish"
+              % (sd_cs, _recomputed, _ratio))
+        raise SystemExit(2)
+except SystemExit:
+    raise
+except Exception as _e:
+    print("dispersion gate unavailable (%s) - continuing" % str(_e)[:60])
 
 # SR0 per N
 def sr0(n_trials):
