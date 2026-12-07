@@ -1,0 +1,622 @@
+{
+ "schema": "forward_registration/v1",
+ "created_utc": "2026-12-07T23:35Z",
+ "revised_utc": "2026-12-07T22:43:38Z",
+ "revision": {
+  "n": 1,
+  "resolves_finding": "BONFERRONI_OOS_SHORTFALL in docs/review_2026-12-07/prereg_review_5survivors.json",
+  "kind": "correction of a multiplicity claim, filed before any forward bar exists (gate_state stays BLOCKED, capital stays 0)",
+  "withdrawn_claim": "the earlier wording ('survived dedupe, non-overlap, Bonferroni and out-of-sample split') read as if all five had passed the Bonferroni bar. They pass it IN-SAMPLE only. None of the nine in-sample Bonferroni survivors clears the same numeric bar on its out-of-sample half.",
+  "what_changed": [
+   "purpose reworded to name the bar's basis",
+   "added multiple_testing: family, threshold derivation, the exact statistic the bar applies to, and why it is not re-applied to the holdout",
+   "added survivors: in-sample count 9 of 219, OOS-same-bar count 0, and the five filed candidates' own basis",
+   "added selection_statistics per candidate: the selection statistic, the published hub t and its basis, the OOS split t, and explicit clears/does-not-clear flags",
+   "added open_blockers so the four remaining review blockers are not lost by this revision"
+  ],
+  "unchanged": [
+   "candidate rules",
+   "universes",
+   "cost assumptions",
+   "falsifiers",
+   "required_n",
+   "gate_state=BLOCKED",
+   "capital=0",
+   "validity_checks",
+   "universe_audit"
+  ],
+  "source_artifacts": [
+   "docs/review_2026-12-07/dedupe_multiple_testing.json (the bar and its 9 survivors)",
+   "docs/review_2026-12-07/oos_split_survivors.json (the split numbers)",
+   "docs/review_2026-12-07/prereg_review_5survivors.json (the review this revision answers)"
+  ],
+  "stamp_note": "Source stamps preserved verbatim, but they are inconsistent with the wall clock at revision time (2026-12-07T22:43:38Z): created_utc 23:35Z, validity_checks checked_utc 23:50Z and universe_audit checked_utc 2026-12-08T00:05Z all sit after this revision. Recorded as a labelling defect, not an evidence defect - gate_state is BLOCKED and no forward bar has been taken, so no measurement depends on the ordering."
+ },
+ "gate_state": "BLOCKED",
+ "capital": 0,
+ "purpose": "pre-register the five strategies that clear the IN-SAMPLE Bonferroni bar and the out-of-sample split gate, so the forward test is fixed before the first live bar. The Bonferroni bar is a multiplicity correction on the search that produced the shortlist; it is never re-applied to the holdout (see multiple_testing). Survivor means: 9 of 219 distinct series clear the bar in-sample, 0 of those 9 clear the same bar out-of-sample, and the five filed here are the subset of the 9 whose holdout half is positive with t>=2 - they are provisional forward candidates, not OOS-confirmed edges.",
+ "acceptance_rule": "A strategy graduates only when forward evidence reaches its required_n with mean net > 0 AND t >= 2 AND its stated falsifier has not triggered.",
+ "multiple_testing": {
+  "family": {
+   "definition": "distinct evidence series (identical per-trade net-return list), restricted to n_nonoverlap>=50 - the population docs/review_2026-12-07/dedupe_multiple_testing.json scored",
+   "rows_in_hub_when_artifact_built": 231,
+   "distinct_series_when_artifact_built": 219,
+   "rows_in_hub_at_recompute": 296,
+   "distinct_series_at_recompute": 224,
+   "min_nonoverlap_trades": 50,
+   "duplicate_groups": "4 crypto pairs (KYT-01/KELTNER, KYT-02/DONCH20, KYT-03/BBBREAK, KYT-04/VOLBRK); one representative per group"
+  },
+  "threshold": {
+   "alpha_family": 0.05,
+   "alpha_per_test": 0.00022831050228310504,
+   "t_threshold": 3.69,
+   "derivation": "two-sided normal/t quantile at 1 - 0.05/(2*219) = 3.6854, rounded up to 3.69. Insensitive to the family size at this precision: 3.6912 for 224 series, 3.6990 for 231 rows.",
+   "source": "docs/review_2026-12-07/dedupe_multiple_testing.json bonferroni_t_threshold"
+  },
+  "statistic_the_bar_is_applied_to": "two-sided one-sample t on per-trade net returns over the FULL sample, computed on a greedy non-overlapping subset (keep a trade only when entry_ts >= the previous kept exit_ts). An IN-SAMPLE statistic.",
+  "applied_to": "IN-SAMPLE ONLY",
+  "why_not_out_of_sample": "Bonferroni corrects the search that produced the shortlist. The holdout is a replication check, not a second search family. Re-applying 3.69 to a 30% holdout is a different, lower-powered test: at the effect each candidate actually measured, the expected holdout t is 2.06-2.72 (see per-candidate expected_t_for_this_n_at_the_full_sample_effect), so a real edge of this size would usually fail a 3.69 holdout bar. Quoting such a failure as evidence against the edge, or quoting a pass as Bonferroni, would misstate what was measured.",
+  "survivors_in_sample": {
+   "count": 9,
+   "recomputed_utc": "2026-12-07T22:43:38Z",
+   "reproduces_artifact": "dedupe_multiple_testing.json survive_bonferroni = 9. The artifact never printed the n_nonoverlap>=50 floor that produces 9; without it the same bar admits 11 series (adds CH-C2 n=25 t=4.23 and R13_meme_rev n=22 t=3.86, the latter also price-identity quarantined). The artifact names HEN-TAC-CRY-BBBREAK where this file names KYT-03: they are one series (identical 246-trade net-return list), counted once.",
+   "rows": [
+    {
+     "id": "HEN-TAC-EQ-MOM12",
+     "n_nonoverlap": 560,
+     "t_in_sample": 4.96,
+     "oos_n": 168,
+     "oos_t": 3.29,
+     "clears_same_bar_oos": false
+    },
+    {
+     "id": "HRV-EQU-1",
+     "n_nonoverlap": 69,
+     "t_in_sample": 4.08,
+     "oos_n": 21,
+     "oos_t": 1.93,
+     "clears_same_bar_oos": false
+    },
+    {
+     "id": "HEN-TAC-EQ-DONCH55",
+     "n_nonoverlap": 283,
+     "t_in_sample": 4.07,
+     "oos_n": 85,
+     "oos_t": 2.81,
+     "clears_same_bar_oos": false
+    },
+    {
+     "id": "EQ-09",
+     "n_nonoverlap": 298,
+     "t_in_sample": 4.01,
+     "oos_n": 90,
+     "oos_t": 2.28,
+     "clears_same_bar_oos": false
+    },
+    {
+     "id": "KYT-03",
+     "n_nonoverlap": 151,
+     "t_in_sample": 3.89,
+     "oos_n": 46,
+     "oos_t": 1.23,
+     "clears_same_bar_oos": false
+    },
+    {
+     "id": "HEN-TAC-CRY-RANGEBRK",
+     "n_nonoverlap": 134,
+     "t_in_sample": 3.81,
+     "oos_n": 41,
+     "oos_t": 0.98,
+     "clears_same_bar_oos": false
+    },
+    {
+     "id": "E1-MIMO",
+     "n_nonoverlap": 169,
+     "t_in_sample": 3.8,
+     "oos_n": 51,
+     "oos_t": 2.3,
+     "clears_same_bar_oos": false
+    },
+    {
+     "id": "EQ-05",
+     "n_nonoverlap": 405,
+     "t_in_sample": 3.76,
+     "oos_n": 122,
+     "oos_t": 2.94,
+     "clears_same_bar_oos": false
+    },
+    {
+     "id": "CH-B1",
+     "n_nonoverlap": 393,
+     "t_in_sample": 3.75,
+     "oos_n": 118,
+     "oos_t": 1.65,
+     "clears_same_bar_oos": false
+    }
+   ]
+  },
+  "survivors_on_the_same_numeric_bar_out_of_sample": {
+   "count": 0,
+   "detail": "0 of the 9. Highest OOS t is MOM12 3.29; the other eight are 0.98-2.94."
+  },
+  "filed_here": {
+   "count": 5,
+   "ids": [
+    "HEN-TAC-EQ-MOM12",
+    "HEN-TAC-EQ-DONCH55",
+    "EQ-09",
+    "EQ-05",
+    "E1-MIMO"
+   ],
+   "basis": "in-sample Bonferroni survivor AND holdout half positive with t>=2 (the split gate), not a Bonferroni-OOS survivor"
+  },
+  "bars_are_not_interchangeable": {
+   "3.69": "selection bar, in-sample, corrects 219 comparisons",
+   "oos t>=2 with mean>0": "the split gate these five passed; a holdout screen, not a multiplicity-corrected test",
+   "oos t>=3.0 at n>=100": "MOM12/DONCH55 falsifier: a forward withdrawal floor on closed forward trades. A single pre-registered test needs no multiplicity correction, so this floor is deliberately stricter than the 2.0 split gate and separate from the 3.69 selection bar."
+  }
+ },
+ "survivors": {
+  "count_filed": 5,
+  "label": "PROVISIONAL forward candidates (in-sample Bonferroni + OOS split gate)",
+  "not": "OOS-Bonferroni survivors",
+  "in_sample_bonferroni_survivors": 9,
+  "of_those_clearing_the_same_bar_oos": 0,
+  "statement": "All five filed candidates clear 3.69 on their full-sample non-overlapping t and none clears it on its holdout half. The forward test is therefore a confirmation attempt on provisional candidates, and the registration must not be cited as a set of OOS-validated edges."
+ },
+ "candidates": [
+  {
+   "id": "HEN-TAC-EQ-MOM12",
+   "name": "ta_candle_mom_12_1_h20_eq",
+   "asset_class": "EQUITY",
+   "side": "LONG",
+   "rule": "12-month momentum, 20d hold, equity universe. 10bps round trip.",
+   "data_source": "yfinance daily bars; OOS split 2019-01-01",
+   "cost_bps_rt": 10,
+   "hold": null,
+   "required_n": 100,
+   "falsifier": "If OOS t does not stay above 3.0 at n>=100, the pattern is not a replicable edge.",
+   "in_sample": {
+    "n": 1191,
+    "mean_net_pct": 2.135,
+    "t": 5.22,
+    "window": null
+   },
+   "selection_statistics": {
+    "survivor_label": "IN-SAMPLE-BONFERRONI + OOS-SPLIT-GATE (not an OOS-Bonferroni survivor)",
+    "bonferroni_in_sample": {
+     "statistic": "two-sided one-sample t on per-trade net returns, FULL sample, greedy non-overlapping subset",
+     "n": 560,
+     "mean_net_pct": 2.467,
+     "sd_pct": 11.765,
+     "t": 4.96,
+     "threshold": 3.69,
+     "clears": true
+    },
+    "published_hub_t": {
+     "t": 5.22,
+     "basis": "hub evidence.t = overlap-adjusted (n_eff 444 of 1191; 28d hold vs 11d entry gap)",
+     "note": "this is the pipeline's published t, NOT the statistic the Bonferroni bar was applied to; for MOM12/DONCH55/EQ-09 it differs from bonferroni_in_sample.t"
+    },
+    "oos_split": {
+     "statistic": "one-sample t on the last 30% of the same greedy non-overlapping set; cut = floor(0.7*n)",
+     "n": 168,
+     "mean_net_pct": 2.552,
+     "t": 3.29,
+     "threshold_same_numeric_bar": 3.69,
+     "clears_same_numeric_bar": false,
+     "clears_split_gate_t2_and_mean_positive": true,
+     "expected_t_for_this_n_at_the_full_sample_effect": 2.72
+    },
+    "own_falsifier": {
+     "bar": "If OOS t does not stay above 3.0 at n>=100, the pattern is not a replicable edge.",
+     "evaluated_on": "forward closed trades, not on the historical holdout",
+     "evaluable_from_history": false
+    },
+    "reproduced_from": {
+     "source": "docs/strategies_hub.json evidence.trades",
+     "max_abs_t_diff": 0.0,
+     "reproduced_utc": "2026-12-07T22:42:52Z"
+    }
+   },
+   "non_overlap_and_oos": {
+    "n": 560,
+    "in_n": 392,
+    "in_t": 3.87,
+    "in_mean": 2.43,
+    "oos_n": 168,
+    "oos_t": 3.29,
+    "oos_mean": 2.552,
+    "verdict": "OOS-OK"
+   },
+   "registration_notes": [
+    "strongest candidate: n=560 non-overlapping, no OOS decay (in t=3.87 -> oos t=3.29, means +2.430 -> +2.552).",
+    "DEMOTED: universe is AAPL/MSFT/NVDA only - survivorship-selected; see universe_audit.survivorship_verdict."
+   ]
+  },
+  {
+   "id": "HEN-TAC-EQ-DONCH55",
+   "name": "ta_candle_donchian55_h20_eq",
+   "asset_class": "EQUITY",
+   "side": "LONG",
+   "rule": "55d Donchian high breakout, 20d hold, equity universe. 10bps round trip.",
+   "data_source": "yfinance daily bars; OOS split 2019-01-01",
+   "cost_bps_rt": 10,
+   "hold": null,
+   "required_n": 100,
+   "falsifier": "If OOS t does not stay above 3.0 at n>=100, the pattern is not a replicable edge.",
+   "in_sample": {
+    "n": 483,
+    "mean_net_pct": 2.8998,
+    "t": 5.08,
+    "window": null
+   },
+   "selection_statistics": {
+    "survivor_label": "IN-SAMPLE-BONFERRONI + OOS-SPLIT-GATE (not an OOS-Bonferroni survivor)",
+    "bonferroni_in_sample": {
+     "statistic": "two-sided one-sample t on per-trade net returns, FULL sample, greedy non-overlapping subset",
+     "n": 283,
+     "mean_net_pct": 3.096,
+     "sd_pct": 12.788,
+     "t": 4.07,
+     "threshold": 3.69,
+     "clears": true
+    },
+    "published_hub_t": {
+     "t": 5.08,
+     "basis": "hub evidence.t = entry-date clustered (t_iid 5.35)",
+     "note": "this is the pipeline's published t, NOT the statistic the Bonferroni bar was applied to; for MOM12/DONCH55/EQ-09 it differs from bonferroni_in_sample.t"
+    },
+    "oos_split": {
+     "statistic": "one-sample t on the last 30% of the same greedy non-overlapping set; cut = floor(0.7*n)",
+     "n": 85,
+     "mean_net_pct": 2.929,
+     "t": 2.81,
+     "threshold_same_numeric_bar": 3.69,
+     "clears_same_numeric_bar": false,
+     "clears_split_gate_t2_and_mean_positive": true,
+     "expected_t_for_this_n_at_the_full_sample_effect": 2.23
+    },
+    "own_falsifier": {
+     "bar": "If OOS t does not stay above 3.0 at n>=100, the pattern is not a replicable edge.",
+     "evaluated_on": "forward closed trades, not on the historical holdout",
+     "evaluable_from_history": false
+    },
+    "reproduced_from": {
+     "source": "docs/strategies_hub.json evidence.trades",
+     "max_abs_t_diff": 0.0,
+     "reproduced_utc": "2026-12-07T22:42:52Z"
+    }
+   },
+   "non_overlap_and_oos": {
+    "n": 283,
+    "in_n": 198,
+    "in_t": 3.2,
+    "in_mean": 3.169,
+    "oos_n": 85,
+    "oos_t": 2.81,
+    "oos_mean": 2.929,
+    "verdict": "OOS-OK"
+   },
+   "registration_notes": []
+  },
+  {
+   "id": "EQ-09",
+   "name": "low_vol_anomaly",
+   "asset_class": "EQUITY",
+   "side": "LONG",
+   "rule": "Long the bottom quintile of 60d realised vol, monthly rebalance, vs SPY",
+   "data_source": "yfinance",
+   "cost_bps_rt": 10,
+   "hold": "1m",
+   "required_n": 24,
+   "falsifier": "excess vs SPY <= 0 for 12 months",
+   "in_sample": {
+    "n": 406,
+    "mean_net_pct": 1.4408,
+    "t": 3.95,
+    "window": "panel history"
+   },
+   "selection_statistics": {
+    "survivor_label": "IN-SAMPLE-BONFERRONI + OOS-SPLIT-GATE (not an OOS-Bonferroni survivor)",
+    "bonferroni_in_sample": {
+     "statistic": "two-sided one-sample t on per-trade net returns, FULL sample, greedy non-overlapping subset",
+     "n": 298,
+     "mean_net_pct": 1.735,
+     "sd_pct": 7.469,
+     "t": 4.01,
+     "threshold": 3.69,
+     "clears": true
+    },
+    "published_hub_t": {
+     "t": 3.95,
+     "basis": "hub evidence.t = entry-date clustered (equals t_iid: one trade per entry date)",
+     "note": "this is the pipeline's published t, NOT the statistic the Bonferroni bar was applied to; for MOM12/DONCH55/EQ-09 it differs from bonferroni_in_sample.t"
+    },
+    "oos_split": {
+     "statistic": "one-sample t on the last 30% of the same greedy non-overlapping set; cut = floor(0.7*n)",
+     "n": 90,
+     "mean_net_pct": 1.488,
+     "t": 2.28,
+     "threshold_same_numeric_bar": 3.69,
+     "clears_same_numeric_bar": false,
+     "clears_split_gate_t2_and_mean_positive": true,
+     "expected_t_for_this_n_at_the_full_sample_effect": 2.2
+    },
+    "own_falsifier": {
+     "bar": "excess vs SPY <= 0 for 12 months",
+     "evaluated_on": "forward closed trades, not on the historical holdout",
+     "evaluable_from_history": false
+    },
+    "reproduced_from": {
+     "source": "docs/strategies_hub.json evidence.trades",
+     "max_abs_t_diff": 0.0,
+     "reproduced_utc": "2026-12-07T22:42:52Z"
+    }
+   },
+   "non_overlap_and_oos": {
+    "n": 298,
+    "in_n": 208,
+    "in_t": 3.33,
+    "in_mean": 1.842,
+    "oos_n": 90,
+    "oos_t": 2.28,
+    "oos_mean": 1.488,
+    "verdict": "OOS-OK"
+   },
+   "registration_notes": [
+    "required_n in hub is 24 while evidence already has 298 non-overlapping trades - the falsifier window should be restated before the forward clock starts."
+   ]
+  },
+  {
+   "id": "EQ-05",
+   "name": "sector_relative_strength",
+   "asset_class": "EQUITY",
+   "side": "LONG",
+   "rule": "sector_relative_strength [proxy: QQQ vs SPY instead of SPDR sectors]",
+   "data_source": "data/cache/hub_scan (daily OHLC panel)",
+   "cost_bps_rt": 10,
+   "hold": "per registry",
+   "required_n": 100,
+   "falsifier": "mean net <= 0 at n>=100, or PF < 0.8 at n>=100",
+   "in_sample": {
+    "n": 405,
+    "mean_net_pct": 0.9789,
+    "t": 3.76,
+    "window": "1993-01-29..2026-11-12"
+   },
+   "selection_statistics": {
+    "survivor_label": "IN-SAMPLE-BONFERRONI + OOS-SPLIT-GATE (not an OOS-Bonferroni survivor)",
+    "bonferroni_in_sample": {
+     "statistic": "two-sided one-sample t on per-trade net returns, FULL sample, greedy non-overlapping subset",
+     "n": 405,
+     "mean_net_pct": 0.979,
+     "sd_pct": 5.241,
+     "t": 3.76,
+     "threshold": 3.69,
+     "clears": true
+    },
+    "published_hub_t": {
+     "t": 3.76,
+     "basis": "hub evidence.t = entry-date clustered (equals t_iid: one trade per entry date)",
+     "note": "this is the pipeline's published t, NOT the statistic the Bonferroni bar was applied to; for MOM12/DONCH55/EQ-09 it differs from bonferroni_in_sample.t"
+    },
+    "oos_split": {
+     "statistic": "one-sample t on the last 30% of the same greedy non-overlapping set; cut = floor(0.7*n)",
+     "n": 122,
+     "mean_net_pct": 1.355,
+     "t": 2.94,
+     "threshold_same_numeric_bar": 3.69,
+     "clears_same_numeric_bar": false,
+     "clears_split_gate_t2_and_mean_positive": true,
+     "expected_t_for_this_n_at_the_full_sample_effect": 2.06
+    },
+    "own_falsifier": {
+     "bar": "mean net <= 0 at n>=100, or PF < 0.8 at n>=100",
+     "evaluated_on": "forward closed trades, not on the historical holdout",
+     "evaluable_from_history": false
+    },
+    "reproduced_from": {
+     "source": "docs/strategies_hub.json evidence.trades",
+     "max_abs_t_diff": 0.0,
+     "reproduced_utc": "2026-12-07T22:42:52Z"
+    }
+   },
+   "non_overlap_and_oos": {
+    "n": 405,
+    "in_n": 283,
+    "in_t": 2.59,
+    "in_mean": 0.817,
+    "oos_n": 122,
+    "oos_t": 2.94,
+    "oos_mean": 1.355,
+    "verdict": "OOS-OK"
+   },
+   "registration_notes": [
+    "RULE IS A PROXY: QQQ vs SPY stands in for SPDR sector rotation. Forward test must use the same proxy or the evidence does not transfer."
+   ]
+  },
+  {
+   "id": "E1-MIMO",
+   "name": "E1_faber_top2",
+   "asset_class": "ETF",
+   "side": "LONG",
+   "rule": "Faber 10-month telah-style rotation on 5-ETF set (SPY,QQQ,IEF,GLD,BIL): each 21d rebal pick top-2 by 210d momentum if >0 else BIL; equal weight",
+   "data_source": "yfinance closest-fetch (see README staleness)",
+   "cost_bps_rt": 30,
+   "hold": "21d-rot",
+   "required_n": 100,
+   "falsifier": "micro-adjusted mean net <=0 or t<2 at n>=100 non-overlapping (MIMO-05); horizon till 21d mesh rules maintained",
+   "in_sample": {
+    "n": 169,
+    "mean_net_pct": 1.0078,
+    "t": 3.8,
+    "window": "2012-10-05 to 2026-10-20"
+   },
+   "selection_statistics": {
+    "survivor_label": "IN-SAMPLE-BONFERRONI + OOS-SPLIT-GATE (not an OOS-Bonferroni survivor)",
+    "bonferroni_in_sample": {
+     "statistic": "two-sided one-sample t on per-trade net returns, FULL sample, greedy non-overlapping subset",
+     "n": 169,
+     "mean_net_pct": 1.008,
+     "sd_pct": 3.447,
+     "t": 3.8,
+     "threshold": 3.69,
+     "clears": true
+    },
+    "published_hub_t": {
+     "t": 3.8,
+     "basis": "hub evidence.t = entry-date clustered (equals t_iid: one trade per entry date)",
+     "note": "this is the pipeline's published t, NOT the statistic the Bonferroni bar was applied to; for MOM12/DONCH55/EQ-09 it differs from bonferroni_in_sample.t"
+    },
+    "oos_split": {
+     "statistic": "one-sample t on the last 30% of the same greedy non-overlapping set; cut = floor(0.7*n)",
+     "n": 51,
+     "mean_net_pct": 1.143,
+     "t": 2.3,
+     "threshold_same_numeric_bar": 3.69,
+     "clears_same_numeric_bar": false,
+     "clears_split_gate_t2_and_mean_positive": true,
+     "expected_t_for_this_n_at_the_full_sample_effect": 2.09
+    },
+    "own_falsifier": {
+     "bar": "micro-adjusted mean net <=0 or t<2 at n>=100 non-overlapping (MIMO-05); horizon till 21d mesh rules maintained",
+     "evaluated_on": "forward closed trades, not on the historical holdout",
+     "evaluable_from_history": false
+    },
+    "reproduced_from": {
+     "source": "docs/strategies_hub.json evidence.trades",
+     "max_abs_t_diff": 0.0,
+     "reproduced_utc": "2026-12-07T22:42:52Z"
+    }
+   },
+   "non_overlap_and_oos": {
+    "n": 169,
+    "in_n": 118,
+    "in_t": 3.02,
+    "in_mean": 0.949,
+    "oos_n": 51,
+    "oos_t": 2.3,
+    "oos_mean": 1.143,
+    "verdict": "OOS-OK"
+   },
+   "registration_notes": [
+    "mean is small (+1.008% in-sample, +1.143% OOS) relative to a 10bps cost, so slippage tolerance matters more here than for the others."
+   ]
+  }
+ ],
+ "validity_checks": {
+  "HEN-TAC-EQ-MOM12": {
+   "checked_utc": "2026-12-07T23:50Z",
+   "strategy": "HEN-TAC-EQ-MOM12",
+   "trades_in_hub": 1191,
+   "non_overlap": 560,
+   "same_bar_entry": "signal_ts == entry_ts on 1191/1191 trades (100%) - acceptable only if the 12-month signal is computed on data through the prior close and the fill is that day's close; must be stamped in the forward test",
+   "cost_drag_pp": 0.1,
+   "mean_gross_pct": 2.235,
+   "mean_net_pct": 2.135,
+   "block_stability": {
+    "positive_blocks": "14 of 16 three-year blocks",
+    "negatives": {
+     "1983-1985": -3.026,
+     "2010-2012": -0.105
+    },
+    "recent": {
+     "2016-2018": {
+      "n": 115,
+      "mean": 2.451,
+      "t": 2.79
+     },
+     "2019-2021": {
+      "n": 112,
+      "mean": 3.957,
+      "t": 4.27
+     },
+     "2022-2024": {
+      "n": 104,
+      "mean": 1.571,
+      "t": 1.64
+     },
+     "2025-2027": {
+      "n": 72,
+      "mean": 0.736,
+      "t": 0.69
+     }
+    }
+   },
+   "verdict": "historically stable (14/16 blocks positive) but the newest block (2025-2027, n=72, +0.736%, t=0.69) is the weakest since 2010-2012 - the edge is decelerating, not broken. Forward test should carry a deceleration monitor: if the first 24 forward trades show mean < +0.7% the registration is withdrawn."
+  }
+ },
+ "universe_audit": {
+  "checked_utc": "2026-12-08T00:05Z",
+  "finding": "universes are far narrower than the strategy names imply: MOM12 and DONCH55 rest on 3 symbols, EQ-09 on 4, EQ-05 on 2, E1-MIMO on 15. A 'cross-sectional' momentum rule measured on 3 names is not cross-sectional; the registration must state the exact symbol list and the forward test must use it.",
+  "symbols": {
+   "HEN-TAC-EQ-MOM12": [
+    "AAPL",
+    "MSFT",
+    "NVDA"
+   ],
+   "HEN-TAC-EQ-DONCH55": [
+    "AAPL",
+    "MSFT",
+    "NVDA"
+   ],
+   "EQ-09": [
+    "AAPL",
+    "IWM",
+    "MSFT",
+    "QQQ"
+   ],
+   "EQ-05": [
+    "QQQ",
+    "SPY"
+   ],
+   "E1-MIMO": [
+    "BIL",
+    "GLD+BIL",
+    "GLD+IEF",
+    "GLD+QQQ",
+    "GLD+SPY",
+    "IEF",
+    "IEF+BIL",
+    "IEF+GLD",
+    "IEF+QQQ",
+    "QQQ+GLD",
+    "QQQ+IEF",
+    "QQQ+SPY",
+    "SPY+GLD",
+    "SPY+IEF",
+    "SPY+QQQ"
+   ]
+  },
+  "survivorship_verdict": "CRITICAL: MOM12 trades only AAPL (465), MSFT (431) and NVDA (295); DONCH55 the same three. A universe of the three largest equity winners of the entire sample period, chosen with hindsight, makes the measured edge inseparable from universe selection. t=3.87 in-sample and 3.29 held-out do NOT survive that objection. DEMOTE from 'strongest candidate' to PROVISIONAL-UNVERIFIABLE until the rule is re-run on a point-in-time universe (e.g. the ETF panel the hub already models, or a delisting-inclusive equity list) rather than these three names."
+ },
+ "open_blockers": [
+  {
+   "id": "EQ05_PROXY_INVALIDATES_TRANSFER",
+   "status": "OPEN",
+   "severity": "BLOCKER",
+   "note": "unchanged by this revision: EQ-05 is QQQ vs SPY filed under a sector-rotation name; the forward test must trade real SPDR sectors or the row must be renamed and re-scoped"
+  },
+  {
+   "id": "EQ09_REQUIRED_N_MISMATCH",
+   "status": "OPEN",
+   "severity": "BLOCKER",
+   "note": "unchanged: required_n=24 contradicts 298 non-overlapping trades and the t>=2 acceptance rule; restatement to >=60 monthly bars with an aligned falsifier window is still owed"
+  },
+  {
+   "id": "E1_MIMO_COST_INCONSISTENCY",
+   "status": "OPEN",
+   "severity": "HIGH",
+   "note": "unchanged: cost_bps_rt=30 while registration_notes cite 10bps; one figure must be fixed and the edge re-measured against it"
+  },
+  {
+   "id": "SURVIVORSHIP_UNIVERSE",
+   "status": "OPEN",
+   "severity": "CRITICAL",
+   "note": "unchanged: universe_audit found MOM12/DONCH55 trade only AAPL/MSFT/NVDA, so the measured edge is inseparable from hindsight universe selection"
+  }
+ ],
+ "status": "PROVISIONAL - blocked on data and on universe independence",
+ "status_note": "BLOCKED. This revision fixes the multiplicity claim only; the four open_blockers above still stop a forward clock."
+}

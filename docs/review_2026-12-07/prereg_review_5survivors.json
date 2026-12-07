@@ -1,0 +1,46 @@
+{
+ "schema": "prereg-adversarial-review/v1",
+ "generated": "2026-12-07T22:35:27Z",
+ "task": "t_2df7cdfa",
+ "file_reviewed": "docs/strategy_hub/prereg_forward_5survivors.json",
+ "overall_verdict": "NOT FIT to start a forward clock as-is. The registration is honest about several limits, but four blocking issues must be resolved first: (1) OOS t falls below the Bonferroni bar for all five, (2) EQ-05's QQQ/SPY proxy does not test the strategy it names, (3) EQ-09's required_n=24 contradicts the 298-trade evidence and the acceptance rule, (4) E1-MIMO cost basis is internally inconsistent (field 30bps vs note 10bps) and its +1.143% OOS edge is fragile to slippage.",
+ "findings": [
+  {
+   "id": "BONFERRONI_OOS_SHORTFALL",
+   "severity": "BLOCKER",
+   "detail": "Claim: all five passed Bonferroni (t >= 3.69 over 219 tests). Verified: that bar is met ONLY by in-sample t (MOM12 5.22, DONCH55 5.08, EQ-09 3.95, EQ-05 3.76, E1-MIMO 3.80). Out-of-sample t values are 3.29 / 2.81 / 2.28 / 2.94 / 2.30 \u2014 every one below 3.69. If 'survivor' means OOS-surviving, none clears the stated bar; if the bar is IS-only, the registration must say so explicitly."
+  },
+  {
+   "id": "EQ05_PROXY_INVALIDATES_TRANSFER",
+   "severity": "BLOCKER",
+   "detail": "Rule name is sector_relative_strength (SPDR sector rotation) but the implementation is QQQ vs SPY. QQQ (Nasdaq-100) vs SPY (S&P500) is a growth-vs-market proxy, not a sector-rotation test; it cannot stand in for SPDR sector selection. The forward test must either trade the real SPDR sector set (restarting evidence) or the registration must be renamed and re-scoped to what QQQ/SPY actually measures. As-is, the evidence does not transfer to the named strategy."
+  },
+  {
+   "id": "EQ09_REQUIRED_N_MISMATCH",
+   "severity": "BLOCKER",
+   "detail": "required_n=24 but non-overlap+OOS evidence already has 298 trades; acceptance_rule requires mean net > 0 AND t >= 2 at required_n. At n=24 a t>=2 gate is under-powered (t needs large effect); 24 monthly rebalances = 2 years of forward data, while the falsifier 'excess vs SPY <= 0 for 12 months' is a different (shorter) metric than the required_n window. Restate: required_n should be raised to a statistically meaningful forward count (>= 60 monthly bars) and the falsifier window aligned to it."
+  },
+  {
+   "id": "E1_MIMO_COST_INCONSISTENCY",
+   "severity": "HIGH",
+   "detail": "candidate cost_bps_rt = 30 but registration_notes and task brief cite a 10bps cost; +1.143% OOS mean vs 10bps leaves ~1.04% gross margin, but vs 30bps only ~0.84%. At 21d rotation the round-trip cost for SPY/QQQ/IEF/GLD/BIL is plausibly 10-30bps; the note's 10bps is optimistic. Slippage on 5 liquid ETFs is small, but the cost figure must be fixed to one value and the edge re-measured against it, else the survivorship rest on a too-optimistic cost."
+  },
+  {
+   "id": "REPRODUCIBILITY_GAPS",
+   "severity": "MEDIUM",
+   "detail": "Rules are terse: MOM12 ('12-month momentum, 20d hold, equity universe') and DONCH55 ('55d Donchian high breakout, 20d hold') omit universe composition, entry price (close vs next-open), re-entry/cooldown rules, stop usage, and position sizing. A second person could not reproduce identical trades. Add: universe ticker list, entry/exit timing convention, overlap filters, and whether momentum/breakout is computed on close-to-close."
+  },
+  {
+   "id": "FALSIFIER_REACHABILITY",
+   "severity": "MEDIUM",
+   "detail": "falsifier for MOM12/DONCH55 is 'OOS t stays above 3.0 at n>=100'. With 20d holds (approx 12-13 closed trades/yr), 100 trades \u2248 8yr \u2014 not a reasonable forward window to resolve a claim. EQ-05 required_n=100 similarly long. Recommend smaller, staged checkpoints (e.g. interim review at n=30/60) rather than a single n=100 terminal gate."
+  },
+  {
+   "id": "REGISTRATION_HONESTY",
+   "severity": "INFO",
+   "detail": "Credit: file explicitly flags EQ-05 proxy and EQ-09 required_n; gate_state=BLOCKED, capital=0, paper-only \u2014 it is honest about status. The issues are structural, not deceptive."
+  }
+ ],
+ "recommendation": "Do NOT start the forward clock. Blocking fixes: (1) state the Bonferroni bar applies to IS only, or re-derive survivors on OOS t; (2) replace EQ-05 with real SPDR sectors or re-scope; (3) raise EQ-09 required_n and align falsifier window; (4) pick one E1-MIMO cost figure and re-measure. Then re-file with universe/timing/sizing details and staged falsifier checkpoints.",
+ "verification": "Cross-checked against docs/strategies_hub.json status OBSERVE rows and the file's own non_overlap_and_oos numbers; arithmetic re-derived."
+}
