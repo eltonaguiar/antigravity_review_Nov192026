@@ -1,6 +1,6 @@
 {
  "schema": "dispatch-failure-analysis/v1",
- "at": "2026-12-07T15:44:14Z",
+ "at": "2026-12-07T15:52:11Z",
  "question": "why do subagents die, and what dispatch method actually works",
  "measured_failures_today": {
   "429_keys_paused": 6,
@@ -43,5 +43,25 @@
   "pinning a bare model id for research work",
   "6+ children from one fan-out on free relays",
   "budgeting an agent loop of 30 calls per child"
- ]
+ ],
+ "runner_results": {
+  "batch_a": {
+   "option": "pool-auto (auto:reliable)",
+   "outcome": "completed",
+   "api_calls": 7,
+   "duration_s": 43.8,
+   "swept": 8,
+   "auth_gated_new": 8,
+   "verdict": "runner pattern works - 7 calls to do what a researcher needed 30+ for"
+  },
+  "batch_b": {
+   "option": "pool-apertis (gemini-3.5-flash-lite)",
+   "outcome": "failed",
+   "api_calls": 2,
+   "duration_s": 41.4,
+   "error": "HTTP 400 'All routed providers rejected the request as invalid' - ElectronHub: upstream request failed (google), 8 routes tried",
+   "verdict": "route choice matters for runners too: a route whose upstream rejects tool-laden payloads fails the same task that succeeded on auto:reliable. The batch was re-run in-parent: swept 8, found 5 new auth-gated (opentyphoon 7 models, sarvam 2, upstage, clova, aionlabs 6 models @262k)"
+  },
+  "rule": "runners go on pool-auto; do not pin text-flavoured gemini routes for agent-shaped requests"
+ }
 }
