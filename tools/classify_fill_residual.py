@@ -18,6 +18,13 @@
 #
 # Final taxonomy (mutually exclusive, in this order):
 #   cache_self_inconsistent  the offending bar's own close is outside its own high/low
+#   gap_through_stop         a STOP exit stamped at the stop level on a bar that opened
+#                            through it: the tradable fill is the bar's open. Measured by
+#                            tools/audit_stop_fill_gaps.py (63 rows, median 1.82 pp of
+#                            overstatement per affected trade). A stop level is a recent
+#                            price, so the local-window test would otherwise "explain" it.
+#   vendor_flat_bar          a STOP exit on a bar whose high == low: a degenerate print
+#                            that cannot adjudicate the fill either way (<uncertain>).
 #   other_panel_material_fit same-day fit on the other panel where the two panels differ
 #                            by >= 2% on that date (a real basis split, not a knife edge)
 #   date_shift_localised     offending leg fits only bars within +/-2 sessions and nowhere
@@ -219,7 +226,7 @@ def main(argv=None):
     # pass 2: classify every outside fill. The UNIT is a leg (one fill price); a row's
     # class is its worst leg, because a trade with one clean leg and one impossible leg is
     # not "mostly fine". Both counts are published - the leg count is the honest one.
-    SEVERITY = ["cache_self_inconsistent", "unexplained", "other_panel_material_fit",
+    SEVERITY = ["cache_self_inconsistent", "gap_through_stop", "vendor_flat_bar", "unexplained", "other_panel_material_fit",
                 "near_miss_2_5pct", "near_miss_0.5_2pct", "local_window_only",
                 "date_shift_localised"]
     stats = collections.Counter()
@@ -246,6 +253,27 @@ def main(argv=None):
 
     def near(px, other):
         return bool(other) and abs(px / other - 1) <= TOL
+
+    def stop_leg_class(t, tag, px, bar):
+        """Stop-exit fill convention, evaluated before the window tests.
+
+        A stop level is by construction a recent price, so 'the price appears in a bar
+        3-20 sessions away' is what a stop fill looks like even when the bar gapped
+        through the stop. Returns 'gap' (fill is the stop level, but the bar opened
+        beyond it -> tradable fill is the open), 'flat' (high == low, cannot adjudicate),
+        or None (not a stop leg).
+        """
+        if tag != "exit" or "stop" not in str(t.get("exit_reason") or "").lower():
+            return None
+        o, hi, lo = bar[1], bar[2], bar[3]
+        if hi <= lo:
+            return "flat"
+        side = str(t.get("side") or "").upper()
+        if side == "LONG" and px > hi and o < px:
+            return "gap"
+        if side == "SHORT" and px < lo and o > px:
+            return "gap"
+        return None
 
     def leg_windows(sym, dt, px):
         """(near, mid) across BOTH panels for one leg.
@@ -326,6 +354,10 @@ def main(argv=None):
                 cls = "cache_self_inconsistent"
             elif other_in.get(tag) and material:
                 cls = "other_panel_material_fit"
+            elif stop_leg_class(t, tag, px, bar) == "flat":
+                cls = "vendor_flat_bar"
+            elif stop_leg_class(t, tag, px, bar) == "gap":
+                cls = "gap_through_stop"
             else:
                 near2, mid = leg_windows(t["symbol"], dt, px)
                 g = abs(gap_pct(px, bar))
@@ -382,7 +414,8 @@ def main(argv=None):
                               "leg_classes": leg_classes,
                               "bars": [[round(bar[3], 4), round(bar[2], 4)] for _, _, bar in legs]})
 
-    cls_keys = ("cache_self_inconsistent", "other_panel_material_fit",
+    cls_keys = ("cache_self_inconsistent", "gap_through_stop", "vendor_flat_bar",
+                "other_panel_material_fit",
                 "date_shift_localised", "local_window_only",
                 "near_miss_0.5_2pct", "near_miss_2_5pct", "unexplained")
     leg_counts = {k: stats["leg:" + k] for k in cls_keys}
@@ -416,7 +449,8 @@ def main(argv=None):
             "symbol_daily_range_median_pct": round(statistics.median(rngs), 2) if rngs else None,
         }
 
-    cls_keys = ("cache_self_inconsistent", "other_panel_material_fit",
+    cls_keys = ("cache_self_inconsistent", "gap_through_stop", "vendor_flat_bar",
+                "other_panel_material_fit",
                 "date_shift_localised", "local_window_only",
                 "near_miss_0.5_2pct", "near_miss_2_5pct", "unexplained")
     total_outside = sum(stats[k] for k in cls_keys)

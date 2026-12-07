@@ -370,5 +370,73 @@ simple off-by-one fill convention either.
 
 Bottom line for the site: containment stands at **79,358 / 80,570 (98.50%)**, and of the 1,631 outside legs,
 1,628 (99.82%) are explained by the cache, the price basis, a local-range price, a localised date shift or a
-sub-5% near-miss. Three legs remain unexplained; none is a case of a price the instrument never traded near
-its stamped date, and all three are pre-2007 rows on instruments whose vendor history is thin.
+sub-5% near-miss. Three legs remain unexplained in this taxonomy; none is a case of a price the instrument never traded near
+its stamped date, and all three are pre-2007 rows on instruments whose vendor history is thin. **Cycle 57
+supersedes this sentence**: the three are exit legs of STOP trades (see the next section), one a gap-through
+fill and two on degenerate flat prints.
+
+
+## Stop fills: the gap-through-stop class (2026-12-07, cycle 57)
+
+The cycle-56 note ended with "three unexplained legs, all pre-2007 rows on instruments whose vendor history is
+thin". That explanation was wrong, and the class it hid is not a data defect at all.
+
+**What the three legs actually are.** All three are exit legs of STOP trades on a bar that opened *through* the
+stop: MSFT exit 2006-04-28 (stamped 26.536, bar 24.00-24.50), SI=F exit 2004-04-21 from HERMES-N03 (6.5575 on a
+6.165 flat print) and from HERMES-N04 (6.858 on the same flat print). The cycle-56 table listed them by their
+entry dates (2006-04-05, 2004-04-14, 2004-03-10), which is why they read as a vendor-history problem. They are
+not. Two of them sit on a degenerate bar (`high == low`), which no print can be judged against; the MSFT one
+sits on a perfectly normal bar where the engine stamped a fill **8.4% above the day's high**.
+
+**Why the classifier missed it.** The cycle-56 taxonomy tests "does the price appear in a bar 3-20 sessions
+away" and calls a match `local_window_only`. A stop level is *by construction* a recent price (an ATR multiple
+below entry), so that test fires on a gap-through fill every time. The class was structurally blind to stop
+fills: 73 of the 104 outside stop fills were labelled `local_window_only` and one of the three residuals was
+labelled `unexplained`.
+
+**Measured on every stop exit in the canonical ledger** (`tools/audit_stop_fill_gaps.py`, inputs sha256-stamped;
+`docs/stop_fill_gap_audit.json`):
+
+| bucket | rows |
+|---|---|
+| stop exits | 4,859 |
+| fill inside the stamped day's bar | 3,949 (81.3%) |
+| fill outside the chosen basis panel but contained by the other panel | 27 |
+| fill outside the bar on the basis panel | 130 |
+| of those: **`gap_through_stop`** | **85** |
+|   - confirmed gap (previous close still beyond the stop) | 68 |
+|   - unconfirmed (open beyond the stop, prev close not) | 17 |
+|   - also outside the *other* panel (basis-unambiguous) | 53 |
+| flat bar (`high == low`, cannot adjudicate) | 28 |
+| bad bar (open/close outside low..high) | 14 |
+| outside but not a gap and not a bad bar | 3 |
+| no bar on the exit date | 757 |
+| no basis panel resolves for the cell | 23 |
+
+The 85 are engine defects, not vendor artefacts: the stamp is the stop *level* on a bar whose open is already
+beyond it. Each affected trade is overstated by **mean 2.58 pp, median 1.57 pp, max 21.40 pp** (the corrected
+fill is the bar's open, which is inside the bar by construction: 85/85). The previous-close control confirms a
+real gap for 68 of the 85; the other 17 are marginal (the fill sits just outside the 0.5% containment band).
+
+**Consequence in the published rows.** Recomputing each affected trade at the open and republishing the
+per-strategy mean and t (iid): the largest movement is HRV-FUT-1 (-0.10 pp, t 1.83 -> 1.69), then HRV-COM-1
+(-0.054 pp, t 1.65 -> 1.60), HERMES-N04 (-0.038 pp, t 3.26 -> 3.17), HEN-TAC-EQ-MOM12 (-0.022 pp) and
+HEN-TAC-EQ-RSI2 (-0.013 pp, t 5.18 -> 5.03). No row's mean changes sign and no status or benchmark verdict
+flips; the defect is real but small at the strategy level, large at the trade level.
+
+**Fix (9 fill sites in 8 engines).** Every engine that stamped these ledgers filled at `stop` whenever the bar's
+low (LONG) or high (SHORT) breached it. The correct fill is `min(open, stop)` for LONG and `max(open, stop)` for
+SHORT, because a bar that opens through the stop cannot fill at the stop. Patched, with a comment naming the
+convention: `tools/build_hermes_submissions.py::replay`, `tools/ta_candle_sweep.py::backtest`,
+`tools/forward_tracker.py::replay`, `tools/hrv_ledger_recovery.py::replay`, `tools/lab_hermes_edge.py`,
+`tools/lab_hermes_edge_final.py`, `tools/lab_hermes_edge_r2.py`,
+`tools/backtest_crypto_momentum_breakout_swarm.py`, `tools/emit_equity_breakout_pod.py`. Published hub rows keep
+their old fills until the next regen from the corrected engines; the audit artifact is the honest statement of
+the size of that correction.
+
+**Classifier change.** `tools/classify_fill_residual.py` gains two stop-aware classes ahead of the window tests:
+`gap_through_stop` (a stop exit whose bar opened through the stamp) and `vendor_flat_bar` (a stop exit on a
+degenerate `high == low` print, which cannot adjudicate the fill either way). Regenerated: `gap_through_stop`
+78 rows (0 before), `vendor_flat_bar` 27, `local_window_only` 886 -> 795, **`unexplained` 3 -> 0**, total outside
+unchanged at 1,212. The audit measures 85 exit *legs* where the classifier records 78 *rows*; the seven-row gap
+is 5 rows whose basis panel differs between the tools and 2 rows where the other panel explained the fill.
