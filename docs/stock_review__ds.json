@@ -1,0 +1,59 @@
+{
+  "model_self": "deepseek-chat (ds) reviewer - independent read of the 10-name equity/ETF book",
+  "per_strategy": [
+    {
+      "id": "ETF-SWEEP-1",
+      "verdict": "REJECT",
+      "objection": "Headline t=8.04 is an n=765 artifact: it implies SR ~0.291/trade, still 40% below the book's own SR0=0.4816 at N=296, so DSR is 1.05e-6 - six orders of magnitude short, not a near miss. The same row scores SR 0.249 / DSR 1.7e-9 in dsr_sensitivity, a ~600x swing from trade-set choice alone, so even its rank is not reproducible inside the repo."
+    },
+    {
+      "id": "ETF-SWEEP-2",
+      "verdict": "REJECT",
+      "objection": "Strictly dominated by SWEEP-1 on every column (SR 0.287 vs 0.291, t 7.88 vs 8.04, DSR 6.1e-7 vs 1.05e-6, side_bad 6.6% vs 5.4%, n 753 vs 765); it is the same signal re-reported, so it contributes no independent trial while doubling the family's apparent weight, and its own SR is still 0.195 below the 0.4816 hurdle."
+    },
+    {
+      "id": "HERMES-N01",
+      "verdict": "REJECT",
+      "objection": "277 of 841 rows (32.9%) are dropped as unmatched, so the 564-row t=5.90 is a survivor statistic: SR is 0.248 on the matched set and 0.195 on the full canonical set, versus a 0.4816 hurdle, with DSR 9.2e-9 (0.0 at n=841). An edge that only appears after discarding a third of the strategy's own trades is not testable forward as stated."
+    },
+    {
+      "id": "ET-02",
+      "verdict": "REJECT",
+      "objection": "Lowest DSR in the book (2.2e-14) despite the 4th-highest t: SR 0.194 is only 40% of the 0.4816 hurdle, and 8.2% side_bad means the label points against the price move roughly 1 trade in 12. At 0.961% mean next-open (0.770% recorded net) either defect alone wipes out the edge after costs."
+    },
+    {
+      "id": "S1-MIMO",
+      "verdict": "REJECT",
+      "objection": "Best DSR in the book (0.041) is still 23x below the 0.95 gate, and it is unstable: 0.041 on the 175 matched next-open rows vs 0.0025 on the 246 canonical rows - a 16x swing from the matching rule that already discards 71/246 (28.9%). Its relative rank rests on the smallest matched sample in the book, so the one attractive number is the least reliable."
+    },
+    {
+      "id": "HERMES-ETF-MOM126-T3",
+      "verdict": "REJECT",
+      "objection": "46% of the claimed edge exists only in the fill assumption: recorded net 1.309% vs 1.909% next-open. It also carries the book's fattest left tail (skew -0.76, kurt 6.51), 6.4% side_bad, 30/294 matching loss and DSR 7.0e-4 against the 0.4816 SR bar."
+    },
+    {
+      "id": "ET-10",
+      "verdict": "REJECT",
+      "objection": "Joint-smallest sample (n=156) carrying the second-highest mean (2.257%): DSR 0.0098 drops to 0.0020 (4.9x) between the 156 matched and 170 canonical computations, so the ranking is sample-definition dependent, and SR 0.305 still sits 37% under the 0.4816 hurdle on the thinnest evidence in the book."
+    },
+    {
+      "id": "EQ-05",
+      "verdict": "REJECT",
+      "objection": "Worst matching loss in the book - 143/405 (35.3%) dropped - plus 9.2% side_bad (2nd worst), leaving SR 0.232 and DSR 8.5e-5; the 20% gap between recorded 0.952% and next-open 1.141% shows what remains of the edge is partly fill-model, not signal."
+    },
+    {
+      "id": "ETF_MOM_126_3_42_21",
+      "verdict": "REJECT",
+      "objection": "Realized P&L is zero: recorded net 0.020% vs 1.976% on next-open fills - a 99x gap - so the entire claimed edge is a fill-model artifact the ledger never captured. A 0.0% side_bad score makes this worse, not better: labels never disagree yet money never shows up. DSR 6.5e-5, SR 0.236 vs 0.4816."
+    },
+    {
+      "id": "ET-05",
+      "verdict": "REJECT",
+      "objection": "Worst side_bad (11.0%) and lowest mean (0.912%) in the book, with 143/406 (35.2%) dropped and a 2.1x fill-model uplift (recorded 0.431% vs 0.912% next-open); SR 0.202 vs 0.4816 gives DSR 1.7e-5. Direction wrong ~1 trade in 9 means the positive mean is carried by a handful of winners."
+    }
+  ],
+  "pick": "NONE",
+  "pick_reason": "0/10 clear the SR0=0.4816 per-trade hurdle - the best SR is 0.339 and the best DSR 0.041 against a 0.95 gate; PBO is uncomputable because the trial-return matrix is incomplete; zero forward tests have closed; and 9,221 unverifiable rows exceed the book's total 4,195 trades by 2.2x, so even the inputs are not fully reconcilable. No name earns forward-test budget.",
+  "nmece": "A PBO computed on a complete 158-trial return matrix, paired with a pre-registered forward sample of >=100 recorded (not next-open-constructed) fills: if one name showed PBO<0.10 and reproduced >=70% of its backtest mean net edge with >=95% side agreement, I would move from NONE to that name.",
+  "confidence": 0.82
+}
