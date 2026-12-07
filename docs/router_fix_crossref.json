@@ -1,0 +1,77 @@
+{
+ "schema": "router-fix-crossref/v1",
+ "at": "2026-12-07T08:49:05Z",
+ "installed": "0.16.67.0",
+ "previous": "0.16.55.0",
+ "measured_effect": {
+  "one_tier_error_old": "300-891 rows, every model on the key benched",
+  "one_tier_error_new": "~8 rows, one per KEY serving the failing model, all naming that model",
+  "probe_cost_new": "50 probes -> 48 rows (0.96 rows/probe), sources: authoritative 8, credit 12, heuristic 18, tier 11",
+  "durations_new": {
+   "credit": "10.0 min (ceiling)",
+   "tier": "10.0 min (ceiling)",
+   "heuristic": "1.5 min",
+   "authoritative": "2.9-1440 min (provider-stated, exempt)"
+  }
+ },
+ "changes": [
+  {
+   "change": "tools/router_admin.py (mint session, set ceiling, clear penalties)",
+   "status": "KEEP - now an automation wrapper, not a workaround",
+   "why": "the UI exposes the same two actions (Longest automatic cooldown, Clear all); the tool is how a cron/agent does it headlessly, with before/after counts"
+  },
+  {
+   "change": "tools/router_cooldown_hygiene.py evidence-based deletion",
+   "status": "KEEP but SHRINK",
+   "why": "LEGACY rule (duration > 1.5x ceiling) can no longer fire: every credit/tier row is written at the ceiling (10.0 min measured). RECOVERED rule still valid. Retire --credit-minutes/--heuristic-minutes entirely next."
+  },
+  {
+   "change": "tools/dispatch_pacer.py quota-domain dedupe",
+   "status": "KEEP - demoted from correctness to latency",
+   "why": "the router no longer cross-benches across models, so one child per key is about avoiding 'one request at a time per account' 429s, not about protecting the fleet"
+  },
+  {
+   "change": "dispatch_pacer account_capped gate (60-min window, last-attempt semantics)",
+   "status": "KEEP - unchanged in value",
+   "why": "a genuinely out-of-credit model is still out of credit; nothing the router can do about that"
+  },
+  {
+   "change": "dispatch_pacer strikes_60m ordering",
+   "status": "KEEP - cheaper signal now",
+   "why": "with per-model rows, strikes finally measure the model rather than its key, so the ordering is meaningful"
+  },
+  {
+   "change": "wave_guard.py (refuse over-subscription, --max-concurrent/--no-probe/--force passthrough)",
+   "status": "KEEP - unchanged",
+   "why": "capacity binding constraint is tool-capable distinct domains, not the router"
+  },
+  {
+   "change": "route_pool.py forced tool_choice + min(requested,served) ctx + @cf exclusion",
+   "status": "KEEP - now the primary capacity tool",
+   "why": "with the router fixed, the only limit left is the catalogue: 8 live / 4 domains / 23 NO_TOOL_CALL out of 50"
+  },
+  {
+   "change": "cron router-cooldown-hygiene",
+   "status": "STAYS PAUSED",
+   "why": "probes now cost ~1 row instead of ~8, but a scheduled probe still writes rows nobody asked for; probing moves on-demand with a stated reason"
+  },
+  {
+   "change": "config: max_concurrent_children 10, 15 pool-* tokens",
+   "status": "KEEP",
+   "why": "the guard decides actual width; the cap is only a ceiling"
+  },
+  {
+   "change": "fr-kimi = kimi-k2.6 (bare), fr-step = stepfun/step-3.7-flash",
+   "status": "OPEN - vendor says the ids are 'missing the /'",
+   "why": "kimi-k2.6 IS an enabled catalog row here (6 bindings, supports_tools=1) and the slash-less step id is explicitly disabled; asked the vendor which form they consider canonical"
+  }
+ ],
+ "remaining": [
+  "fix fr-kimi id once the vendor names the canonical form",
+  "retire --credit-minutes/--heuristic-minutes and the LEGACY rule (dead post-fix)",
+  "round 5: my half measured (3 children dispatched), buffy's fr-* half pending",
+  "round 6: final feedback, joint close, one amendment comment on #2344",
+  "gate: publish DSR margins (8 passers at N=110, 5 by <0.02, 7 distinct payloads), never the pass/fail word",
+  "pool rebuild cadence: on demand immediately before a wave; never scheduled (capacity decayed 11 -> 5 -> 4 domains in 90 minutes today)"
+ ]
+}
