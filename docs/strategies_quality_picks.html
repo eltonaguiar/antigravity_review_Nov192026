@@ -243,4 +243,34 @@ DSR ≤0.80. <b>Nothing is both defensible and reachable.</b></div>
 γΦ⁻¹(1−1/(N·e)), validated against Monte Carlo. Artifacts: r9_review/review/dsr_corrected.json,
 round4/{scorecards_final21.json, shortlist.json}, deep/{dedupe_impact_mine.json, cpcv_purged_mine.json,
 price_impact_mine.json}. Forward-fix PR: github.com/eltonaguiar/findtorontoevents_antigravity.ca/pull/1535</p>
+<h2>10 · External review — two independent models, and what survived testing</h2>
+<p class="note">Two models were given a description of this audit with <b>none of its numbers</b> and asked for five
+ranked defects with a cheapest fix each. This is the design-review protocol: withhold the measurements so the
+reviewer cannot hand them back relabelled. Results are scored on whether the defect is testable, not on how
+confident it sounds.</p>
+<table><tr><th>Suggestion</th><th>Sources</th><th>Tested?</th><th>Outcome</th></tr>
+<tr><td>The dispersion term V is estimated from the submitted strategies, not from a null distribution — so the whole
+deflation benchmark rests on a quantity that reflects the search, not the market</td><td>both models, independently</td>
+<td>Yes — this is the V-sensitivity grid in §3</td><td><b>CORROBORATED, and it is load-bearing.</b> A peer run using
+V ≈ 0.0018 instead of 0.0304 produced 23 passers instead of 1. V is the fulcrum; a DSR report that omits V is
+unfalsifiable.</td></tr>
+<tr><td>Dedupe only catches byte-identical fills; near-duplicates differing by timestamp jitter or rounding inflate n
+and t</td><td>one model</td><td>Yes — same symbol/ticker + identical return on distinct dates</td>
+<td><b>REJECTED as stated.</b> 72 rows show repeats, but inspecting the top ones shows they are fixed stops, not
+duplicates: HERMES-N07 repeats SPY −2.05% on <b>92 distinct dates</b> (a 2% stop), MEMECOIN_RSI_REVERSAL −0.0005 on
+24 dates, FOREX_CONNORS_RSI2 −0.0046 on 7. The discriminator is not repetition but <b>total distinct returns</b> —
+N07 is 311/407 (0.76) and legitimate, PC-01 is 6/43 (0.14) and degenerate.</td></tr>
+<tr><td>Sign stability over two halves hides regime dependence; test across calendar years instead</td><td>one model</td>
+<td>Yes — 146 rows with ≥4 years and ≥5 trades per year</td><td><b>LOW VALUE here.</b> Only <b>2 rows</b> have both
+halves positive while a majority of years are negative. The half-split is not the weak link; the sample sizes per
+year are.</td></tr>
+<tr><td>Purge should exclude trades <i>initiated</i> before the test window, not only overlapping exits</td><td>one model</td>
+<td>Already implemented</td><td><b>Not a defect</b> — the purge drops every in-sample trade whose [entry, exit]
+interval overlaps the test span, which includes that case.</td></tr></table>
+<div class="callout"><b>What the exercise was worth:</b> the models agreed on exactly one thing — that V is the
+instrument's weakest joint — and that is also what the data said (the 23-vs-1 split is entirely a V disagreement).
+They disagreed on remedies, which by this protocol means neither remedy is corroborated, only the defect. The
+actionable residue is a gate, not a statistic: <b>flag any row whose distinct-return ratio is below ~0.35 while its
+distinct count is under ~20</b>. On the current hub that catches PC-01 (0.14, six distinct) and clears
+HNB4-PENNY-DIPBUY (0.57, 199 distinct, a genuine fixed stop).</div>
 </main><footer>2026-12-06T19:36:28+00:00 · paper only, no orders, no capital</footer></body></html>
