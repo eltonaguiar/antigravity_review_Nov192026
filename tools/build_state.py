@@ -7,10 +7,14 @@ HTML snippets (paper-trading caveats) rendered unescaped under the Entry cell.
 import html
 import json
 import re
+import sys
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import freshness  # noqa: E402  (shared as_of + staleness renderer)
+
 STATE = ROOT / "docs" / "state.json"
 OUT = ROOT / "docs" / "state.html"
 
@@ -207,13 +211,14 @@ def main():
             f'<td class="wrap">{esc(p.get("note"))}</td>'
             "</tr>"
         )
+    freshness_block = freshness.render_block("docs/state.html")
     rows_html = "\n".join(rows)
     picks_html = "\n".join(picks)
     challenges = "\n".join(f"<li>{esc(x)}</li>" for x in d.get("challenges", []))
     hub_clause = served_hub_clause()
     page = f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Current State — Backtest vs Forward — 2026-12-01</title>
+<title>Current State — Backtest vs Forward</title>
 <style>
 :root{{--bg:#0b0d10;--panel:#14181d;--line:#262d36;--ink:#e8edf2;--dim:#9aa7b4;--dim2:#6f7d8c;--green:#3ddc97;--red:#ff6b6b;--amber:#ffb454;--blue:#6cb6ff;--mono:ui-monospace,SFMono-Regular,Consolas,monospace}}
 *{{box-sizing:border-box}} body{{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}}
@@ -229,7 +234,8 @@ ul{{max-width:90ch}} code{{font-family:var(--mono);font-size:12px;color:#d7e0e8}
 {CSS_EXTRA}</style></head><body>
 {BANNER_PROMO}<div class="wrap">
 <h1>Current state — backtest vs forward</h1>
-<p class="sub">One page, refreshed every 2 hours from COMS, panels, and the filing DBs. Paper only. Zero capital. No trade recommendations.</p>
+<p class="sub">One page, built from COMS, panels, and the filing DBs. Paper only. Zero capital. No trade recommendations.</p>
+{freshness_block}
 
 <!-- ELI5 Explainer -->
 {ELI5}
@@ -269,7 +275,7 @@ ul{{max-width:90ch}} code{{font-family:var(--mono);font-size:12px;color:#d7e0e8}
 <p><b>No agent has a strategy that is winning in a true forward test.</b> The forward track is no longer deadlocked but is still empty of outcomes: docs/forward_progress.json regenerated at 14:55:54Z with 9 pre-registered tests (8 runnable, 1 blocked) and <b>0 closed trades</b> — 13 FX legs are open and marked (USDJPY added since 14:09Z) and a mark is not a return, so every test reads INSUFFICIENT_N. Separately the site now carries a <b>12-position paper book</b> (docs/data/live_picks_tracker.json, marks 18:56Z): 11 of 12 priced, mean −2.97%, median −2.65%, 0 up / 11 down, worst QQQ −7.53%; 8 of the 11 sit below their 200-day, 7 are CLOSE_SUGGESTED, T-CONTROL-SPY has breached its 2xATR stop and is carried as CLOSED_STOP_ASSUMED and FOREX-F3 is schema-invalid (SCHEMA_VIOLATION: null entry, stop and target). The book has no pre-registration hash, size or registered forward row, so it is paper monitoring of unvalidated picks — live_picks stays 0. The gate is now BLOCKED on <b>two</b> P0s, not three (docs/action_status.json, 15:33Z, 12 pass / 2 fail): T1 (outcome: fresh=True, closed_tests=0) and T4 (fill pricing: only 17.6% of 352 matched fills land within 25 bp of the modelled price, median signed gap +18.9 bp). T5 cleared — the trial registry was rebuilt to 680 rows / 81,911 reported trials matching results.jsonl, where at 14:12Z it failed at 78,188 vs 81,911. T4's convention is now normative in docs/fill_convention.md (signal at bar close, fill at the next open, stop before target, one bar minimum, no fill without a bar), and a convention sweep shows the choice does not rescue the ledger: next-open→close scores 17.3%, same-bar close→close 19.3%, and the ledger fits same-bar best — the signature of entries priced at the close of the bar that generated the signal. The 16:22Z ledger regen publishes 13 diagnostic columns, reconciles the canonical book to 105,026 valid trades of 106,779 raw (1,752 undated quarantined, 1 duplicate, identity holds) and reports 93.27% fill containment on raw-basis symbols — fills inside the bar's range, not fills inside the modelled cost, which is why the peer note says T4 is unchanged. On the backtest side the board's 12:03:56Z hub (296 rows, 0 validation errors) was published with 27 CANDIDATE / 57 ACCUMULATING / 65 OBSERVE / 100 ELIMINATED / 35 BLOCKED_ON_DATA / 8 RETIRED / 4 GATE -- and then the PBO/DSR hard gate demoted all 27 CANDIDATE rows to OBSERVE (docs/status_gate_report.json), because DSR alone cannot buy a label and no PBO exists to answer the second question, so the count is now 0 CANDIDATE / 57 ACCUMULATING / 92 OBSERVE. That 12:03:56Z demotion is not a settled deflation pass: the 07:39Z gate report still lists 8 passers at N=110, a fleet cross-review's own N=110 run clears 0 of the remaining CANDIDATEs, and the repo's two DSR tools disagree on the same row (sr .4048 vs .6778). The CI render gate re-ran at 19:00Z (hardening gates run 47897176077, head cbe5e11) and is BLOCKED on 29 reasons: the same two P0 fails, a new 'thresholds are older than the status they judge' reason, and <b>26 rows</b> 'advertised but fails DSR eligibility at N&gt;=296' — including every KYT and HEN-TAC row the N=110 report calls a passer — which is why hardening gates stays red. A peer's 2026-12-07 DSR convention simulation (docs/dsr_conventions.html) explains part of that disagreement: the two conventions that set the hurdle from cross-sectional dispersion cannot detect a planted edge (0.3% detection at a true SR of 0.30, 9% false survivors under the null), while the row-moment Bailey/López de Prado convention detects 30%. Under that convention the sim reports 33 rows clearing DSR at N=296, but 25 of the 32 with an own-universe test lose to simply holding the names they traded; 7 survive both (HERMES-CRYPTO-VOLTREND20, PC-09, HRV-ETF-1, PC-11, HEN-ETF_MOM_126_21_42, ETF-SWEEP-1, ETF-SWEEP-2), and ETF-SWEEP-1 is +0.9pp vs SPY but −3.5pp vs QQQ. This page does not adopt those 7: the gate's own docs/dsr_sensitivity.json (12:42Z) clears exactly one row at N=296, FU_MULTI_TREND at SR .6778 with n=40, which also fails the 200-trade floor. So the counts stand at 1 (gate file), 8 (N=110 report), 33 (sim) and 0 (peer N=110 run). A cost-adjusted recount in docs/simulations_evidence.json (26 bps round-trip, additive, gated holdouts) says 73 of 296 rows survive, 95 fail, 114 have no OOS, and 21 clear its full gate — but 12 of those 21 are rows the CI gate calls DSR-ineligible at N>=296, and a companion Monte Carlo (docs/gate_power.html: PF>=1.2 passes 24% of noise at n=100, DSR at N=296 detects 1.5% of a 0.20 edge, t>=2.0 is 4% false-positive at 53% power) explains why no two counts agree. Until one tool is designated, no row is “validated”; the narrowest defensible claim is 8 rows clearing .95 at N=110 only, five of them by less than 0.02. Benchmark reality check from the same ledger: of 193 rows with a named benchmark, 53 (27.5%) beat their own benchmark Sharpe and median excess Sharpe is negative in 8 of 10 classes (EQUITY −0.22, BOND −0.18, ETF −0.18, FUTURES −0.61). PBO is unavailable estate-wide (no synchronised T × N return matrix). H-201/H-234 cross-sectional momentum stays refuted (matched CI-LB −0.533, point-in-time CI-LB −6.065, DSR .156) and H-266 is retracted twice. {hub_clause} money_ready is false.</p>
 
 <p><a href="agents.html">Agent dossiers →</a> · <a href="prompts.html">Prompts and review pack →</a> · <a href="https://github.com/eltonaguiar/antigravity_review_Nov192026">Repository →</a></p>
-<footer>Generated from <code>docs/state.json</code> by <code>tools/build_state.py</code>. The 2-hour job updates the JSON, rebuilds this page, commits, and verifies the Pages deployment.</footer>
+<footer>Generated from <code>docs/state.json</code> by <code>tools/build_state.py</code>. The freshness line above is read from the source artifact at build time, not asserted as a cadence; rebuild with <code>python tools/build_state.py</code>.</footer>
 </div></body></html>"""
     OUT.write_text(page, encoding="utf-8", newline="\n")
     print("wrote", OUT, len(page), "bytes")

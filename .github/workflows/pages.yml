@@ -77,6 +77,15 @@ jobs:
           set -euo pipefail
           python3 tools/stamp_banner.py
 
+      # Freshness is read from each page's SOURCE artifact at publish time, so the
+      # age shown is computed against this deploy rather than against whenever a
+      # human last edited the HTML. Fail closed, like the gate banner: a page whose
+      # block cannot be stamped stops the deploy instead of shipping a stale claim.
+      - name: Stamp machine-derived freshness (as_of + staleness badge)
+        run: |
+          set -euo pipefail
+          python3 tools/freshness.py --stamp
+
       - name: Verify site assets exist
         run: |
           test -f docs/index.html || { echo "docs/index.html missing"; exit 1; }

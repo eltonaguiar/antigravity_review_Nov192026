@@ -1,0 +1,44 @@
+{
+  "_doc": "Single source of truth for page freshness. expected_hours is the only staleness threshold: a page is fresh when its newest source artifact is at most this old, stale when older. Change the number here, nowhere else. as_of is read from each source's own generated_* field (mtime only as fallback).",
+  "default_expected_hours": 168,
+  "pages": {
+    "docs/state.html": {
+      "expected_hours": 3,
+      "cadence_source": "hermes cron job 70845c1c7096 every 120 min + 60 min grace",
+      "sources": [
+        {
+          "path": "docs/state.json",
+          "keys": [
+            "generated_at"
+          ]
+        }
+      ]
+    },
+    "docs/best-picks.html": {
+      "expected_hours": 168,
+      "cadence_source": "no scheduler exists; page is a static snapshot of a 2026-11-23 contest artifact, refreshed manually at most weekly",
+      "sources": [
+        {
+          "path": "docs/best_picks.json",
+          "keys": [
+            "generated_utc",
+            "generated_at"
+          ]
+        }
+      ]
+    },
+    "docs/speculative-markets.html": {
+      "expected_hours": 168,
+      "cadence_source": "no scheduler exists; static data survey refreshed manually at most weekly",
+      "sources": [
+        {
+          "path": "docs/data/speculative_snapshot.json",
+          "keys": [
+            "generated_at",
+            "generated_utc"
+          ]
+        }
+      ]
+    }
+  }
+}
