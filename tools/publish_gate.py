@@ -221,6 +221,33 @@ if allow is not None:
     print("falsifier kill-switch: n>=100 unevaluable = %d, allowlisted = %d"
           % (len(_unparsed_big), len(_unparsed_big) - len(_unexpected)))
 
+# ---------- 4. elimination provenance consistency (hard) ----------
+# An ELIMINATED row's falsifier cell must name what killed it. The generator used
+# to write the plain evaluation there even when the out-of-sample split or a
+# withdrawn submission did the eliminating, so 16 rows read "evaluated - PF 2.69
+# >= 0.80" or "evaluated - not triggered" beside an ELIMINATED chip - a cell that
+# claims the row survived the test that killed it. 'unparsed' passes here on
+# purpose: an unevaluable kill switch is a different defect, hard-failed at n>=100
+# by section 3 and visibly labelled below that.
+_elim_bad = {}
+for _r in rows:
+    if str(_r.get("status")) != "ELIMINATED":
+        continue
+    _st = str(_r.get("falsifier_state") or "")
+    if not (_st.startswith("TRIGGERED") or _st.startswith("evaluated - eliminated via")
+            or _st.startswith("unparsed")):
+        _elim_bad[_r.get("id")] = _st or "(blank)"
+metrics["eliminated_without_cause"] = len(_elim_bad)
+if _elim_bad:
+    _shown = sorted(_elim_bad.items())[:8]
+    failures.append("elimination provenance: ELIMINATED row(s) whose falsifier cell does not "
+                    "name the elimination cause: "
+                    + ", ".join("%s (%s)" % (i, s[:60]) for i, s in _shown)
+                    + (" ..." if len(_elim_bad) > len(_shown) else ""))
+else:
+    print("elimination provenance: %d ELIMINATED row(s), all name a cause"
+          % sum(1 for _r in rows if str(_r.get("status")) == "ELIMINATED"))
+
 if failures:
     print("\nPUBLICATION GATE FAILED", file=sys.stderr)
     for x in failures:
