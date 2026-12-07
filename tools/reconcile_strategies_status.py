@@ -55,7 +55,7 @@ INJECTED_RE = re.compile(
     r"^<br><span class='stale' title='[^']*'>price identity failed &middot; excluded from evidence</span>"
     r"<br><span class='rule'>pre-quarantine: (?P<before>[^<]*)</span>")
 DRILL_STATUS_RE = re.compile(r"<div>status <b>[A-Z_]+</b></div>")
-PILL_RE = re.compile(r"\b(%s): (\d+)" % "|".join(PILL_ORDER))
+PILL_RE = re.compile(r"(<span class='pill'[^>]*>)(%s): (\d+)" % "|".join(PILL_ORDER))
 
 
 def load(p):
@@ -220,12 +220,12 @@ def sync_strategies_page(text, quars, counts):
     text = ROW_RE.sub(fix_row, text)
 
     def fix_pill(m):
-        label, n = m.group(1), int(m.group(2))
+        label, n = m.group(2), int(m.group(3))
         want = counts.get(label, 0)
         if n != want:
             changes.append({"surface": os.path.basename(PAGE_STRATEGIES), "pill": label,
                             "before": n, "after": want})
-            return "%s: %d" % (label, want)
+            return m.group(1) + "%s: %d" % (label, want)
         return m.group(0)
 
     return PILL_RE.sub(fix_pill, text), changes
@@ -298,10 +298,10 @@ def render_problems(export, quars):
             bad.append("strategies.html: %s panel detail still says %s"
                        % (rid, det.group(1) if det else "nothing"))
     for m in PILL_RE.finditer(text):
-        want = counts.get(m.group(1), 0)
-        if int(m.group(2)) != want:
+        want = counts.get(m.group(2), 0)
+        if int(m.group(3)) != want:
             bad.append("strategies.html: %s pill says %s, export says %d"
-                       % (m.group(1), m.group(2), want))
+                       % (m.group(2), m.group(3), want))
 
     if os.path.exists(PAGE_DRILLDOWN):
         dtext = read(PAGE_DRILLDOWN)

@@ -36,14 +36,14 @@ ID_RE = re.compile(r"&quot;id&quot;: &quot;([^&]+)&quot;")
 STATUS_ATTR_RE = re.compile(r"data-status='([A-Z_]+)'")
 STATUS_CELL_RE = re.compile(r"<td class='st s-([A-Z_]+)'>([A-Z_]+)")
 JSON_STATUS_RE = re.compile(r"&quot;status&quot;: &quot;([A-Z_]+)&quot;")
-PILL_RE = re.compile(r"CANDIDATE: (\d+)")
+PILL_RE = re.compile(r"(<span class='pill'[^>]*>)(CANDIDATE): (\d+)")
 #: The prose summary line ("status 27 CANDIDATE / 57 ACCUMULATING / ...") is the
 #: same claim in sentence form; a page that updates its pills but not its prose
 #: still advertises the old count.
 SUMMARY_RE = re.compile(
     r"status (\d+) CANDIDATE / (\d+) ACCUMULATING / (\d+) OBSERVE / (\d+) ELIMINATED"
     r" / (\d+) BLOCKED_ON_DATA / (\d+) RETIRED / (\d+) GATE")
-OBS_PILL_RE = re.compile(r"OBSERVE: (\d+)")
+OBS_PILL_RE = re.compile(r"(<span class='pill'[^>]*>)(OBSERVE): (\d+)")
 
 
 def load(p):
@@ -118,7 +118,7 @@ def check_page(path):
                                "; ".join(v["reasons"])[:160]))
     actual = counts(rows)
     for m in PILL_RE.finditer(t):
-        want = int(m.group(1))
+        want = int(m.group(3))
         if want != actual.get("CANDIDATE", 0):
             problems.append("%s: CANDIDATE pill says %d, data says %d"
                             % (os.path.basename(path), want, actual.get("CANDIDATE", 0)))
@@ -129,7 +129,7 @@ def check_page(path):
                             % (os.path.basename(path), m.group(1), actual.get("CANDIDATE", 0)))
             break
     for m in OBS_PILL_RE.finditer(t):
-        want = int(m.group(1))
+        want = int(m.group(3))
         if want != actual.get("OBSERVE", 0):
             problems.append("%s: OBSERVE pill says %d, data says %d"
                             % (os.path.basename(path), want, actual.get("OBSERVE", 0)))
@@ -166,7 +166,7 @@ def apply_page(path, dem, actual):
         return out
 
     t = ROW_RE.sub(repl, t)
-    t = PILL_RE.sub("CANDIDATE: %d" % actual.get("CANDIDATE", 0), t)
+    t = PILL_RE.sub(lambda m: m.group(1) + "CANDIDATE: %d" % actual.get("CANDIDATE", 0), t)
     t = SUMMARY_RE.sub(
         "status %d CANDIDATE / %d ACCUMULATING / %d OBSERVE / %d ELIMINATED"
         " / %d BLOCKED_ON_DATA / %d RETIRED / %d GATE"
@@ -174,7 +174,7 @@ def apply_page(path, dem, actual):
            actual.get("OBSERVE", 0), actual.get("ELIMINATED", 0),
            actual.get("BLOCKED_ON_DATA", 0), actual.get("RETIRED", 0),
            actual.get("GATE", 0)), t)
-    t = OBS_PILL_RE.sub("OBSERVE: %d" % actual.get("OBSERVE", 0), t)
+    t = OBS_PILL_RE.sub(lambda m: m.group(1) + "OBSERVE: %d" % actual.get("OBSERVE", 0), t)
     if t != before:
         changed = 1
         with open(path, "w", encoding="utf-8") as fh:
