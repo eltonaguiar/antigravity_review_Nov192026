@@ -156,7 +156,8 @@ point estimate, the rule is now frozen before any forward month is scored:
 <tr><td>Rebalance / entry</td><td>month end, entered at the next month's first close (no look-ahead)</td></tr>
 <tr><td>Costs</td><td>10 bps round trip (deliberately worse than the 8 bps ETF floor)</td></tr>
 <tr><td>Hurdle</td><td>^IRX (13-week T-bill, discount basis) at 4.235% — excess quoted against this, never zero</td></tr>
-<tr><td>Minimum run</td><td>24 months, paired monthly t, require |t| &gt; 2</td></tr>
+<tr><td>Minimum run</td><td>24 months &mdash; <b>but see the power warning below</b></td></tr>
+<tr><td>Decision rule (v2)</td><td>CONSISTENT / INCONSISTENT / NO_CONCLUSION from a 90% CI vs the trailing estimate &mdash; <b>not</b> a significance gate</td></tr>
 <tr><td>Falsifiers</td><td>4: significance, net-positive excess, beating cash, surviving 2&times; cost</td></tr>
 <tr><td>First decision</td><td>2026-12-31 month end (first rebalance after registration)</td></tr>
 </tbody></table>
@@ -164,4 +165,25 @@ point estimate, the rule is now frozen before any forward month is scored:
 turn-of-month rules both failed outright, and 123 of 163 estate strategies lose to their own buy-and-hold. Recording
 that expectation up front is the point: if it fails, that was the base rate, not bad luck — and a clean failure is a
 useful result.</div>
+
+<div class="note r"><b>The v2 amendment, and why it was necessary.</b> An adversarial review of the spec found the v1 gate was
+unfalsifiable in the wrong direction: at the measured monthly excess of 0.477 pp against a 3.910 pp sd
+(d = 0.122), a paired test over 24 months has <b>9.2% power</b>.
+Even the 107 months already tested only reach 24.3%. Reaching 80% would take
+<b>527 months &mdash; about 44 years</b>. A |t|&gt;2 gate at that horizon would
+have failed even if the strategy performed exactly as the trailing estimate said. So the test now asks a question it can
+actually answer at 24 months: is the realised excess <b>consistent</b> with the trailing
+estimate, or not? Three outcomes are pre-declared, including NO_CONCLUSION, which is the one most likely to be awarded.
+The amendment was made before the first scored month, which its own terms require; after 2026-12-31 it would be
+OVERFIT_DISQUALIFIED.</div>
+<div class="note b"><b>Also fixed from the review: the four ambiguities a future scorer could have exploited.</b>
+"last complete month end" is now computed from the exchange calendar, not the data, so a missing bar cannot move it.
+A symbol needs 250 daily closes plus a close on both window endpoints or it is excluded that month &mdash; never
+forward-filled. Ties break on the full 12-month return, then alphabetically, fixed before scoring. Equal weight means
+exactly 1/3 at the rebalance close, with within-month drift reported alongside a rebalanced variant.
+All four falsifiers were independently decidable and were left intact.</div>
+<div class="note b"><b>Declared, not hidden: universe survivorship.</b> The 30 symbols were chosen in 2026 from funds that
+still exist and have long histories &mdash; delisted, merged and closed funds are absent. That biases any
+survivorship-sensitive conclusion upward and <b>cannot be removed post hoc</b>. The universe is a fixed list so nothing is
+re-selected during the test, but the bias sits in the original selection, so it is disclosed rather than laundered.</div>
 </div></body></html>

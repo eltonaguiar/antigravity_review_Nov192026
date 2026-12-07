@@ -44,7 +44,11 @@
   "rebalance": "at each month end, after the close",
   "entry": "first close of the next month (no look-ahead)",
   "hold": "one month, then rebalance",
-  "cash_when_empty": "if fewer than 8 symbols have a valid 12-1 signal, hold cash for the month"
+  "cash_when_empty": "if fewer than 8 symbols have a valid 12-1 signal, hold cash for the month",
+  "last_complete_month_end": "the final calendar month whose last trading day is strictly BEFORE the decision date; computed from the exchange calendar, not the data, so a missing bar cannot move it",
+  "gap_handling": "a symbol needs >=250 daily closes in the 12-month window AND a close on the window start and end dates; otherwise it is EXCLUDED from ranking that month (never forward-filled, never interpolated)",
+  "tie_break": "ties broken by higher 12-month return over the full 12 months (not the skipped version), then alphabetically by symbol - fixed before scoring",
+  "equal_weight": "each selected name is sized to exactly 1/3 of the book at the rebalance close; within the month weights drift with price, which is checked against a monthly-rebalanced-to-equal variant and both are reported"
  },
  "costs": {
   "round_trip_bps": 10,
@@ -63,31 +67,41 @@
  },
  "scoring": {
   "minimum_run_months": 24,
-  "primary_statistic": "paired monthly excess vs the equal-weight universe, annualised",
-  "significance": "two-sided t on the paired monthly differences; require |t| > 2",
-  "also_report": [
-   "bootstrap 5th percentile of annual excess",
-   "P(annual excess <= 0)",
+  "primary_statistic": "annualised excess vs the equal-weight universe, net of 10 bps, with a two-sided 90% CI",
+  "decision_rule": {
+   "CONSISTENT": "the 90% CI contains the trailing estimate (+4.65 pp/yr) AND its lower bound is above 0",
+   "INCONSISTENT": "the 90% CI excludes the trailing estimate, or its upper bound is below 0",
+   "NO_CONCLUSION": "neither condition holds - report it plainly, do not upgrade to a verdict"
+  },
+  "informational_statistics": [
+   "paired monthly t (|t|>2 is NOT a pass condition, given 9% power at n=24)",
+   "bootstrap p05 of annual excess",
    "hit rate",
    "worst month",
    "max drawdown",
-   "turnover"
+   "turnover",
+   "CI width trend, so the horizon at which the test would become decisive is visible"
+  ],
+  "also_report": [
+   "power at the achieved n",
+   "the CI, always - never a bare point estimate"
   ]
  },
  "falsifiers": [
   {
    "id": "F1",
-   "test": "|t| > 2 on paired monthly excess after >= 24 months",
-   "fails_if": "|t| <= 2"
+   "test": "realised annualised excess is CONSISTENT with the trailing estimate (90% CI contains +4.65 pp and lower bound > 0)",
+   "fails_if": "INCONSISTENT",
+   "note": "v1 used |t|>2 after 24 months; that had 9% power and was withdrawn"
   },
   {
    "id": "F2",
-   "test": "annualised excess net of 10 bps costs > 0",
+   "test": "realised annualised excess net of 10 bps costs > 0",
    "fails_if": "excess <= 0"
   },
   {
    "id": "F3",
-   "test": "annualised excess exceeds the dated cash hurdle",
+   "test": "realised annualised excess exceeds the dated ^IRX cash hurdle",
    "fails_if": "excess <= hurdle"
   },
   {
@@ -130,5 +144,49 @@
    "mom_12_1_pct": 16.27
   }
  ],
- "note_on_ranking": "The top-3 above is what the frozen rule selects TODAY and is recorded only so the forward test can be checked against this snapshot. It is not a recommendation and the rule's own significance test failed."
+ "note_on_ranking": "The top-3 above is what the frozen rule selects TODAY and is recorded only so the forward test can be checked against this snapshot. It is not a recommendation and the rule's own significance test failed.",
+ "version": 2,
+ "amended_at": "2026-12-07T19:31:58Z",
+ "amendment_log": [
+  {
+   "version": 1,
+   "registered_at": "2026-12-07T19:20:00Z",
+   "status": "SUPERSEDED_BEFORE_FIRST_SCORED_MONTH",
+   "why": "adversarial review (deleg_8b65fc36) found the |t|>2 gate at 24 months has ~9% power at the measured effect size, so the test could not pass even if the strategy were exactly as good as the trailing estimate"
+  },
+  {
+   "version": 2,
+   "amended_at": "2026-12-07T19:31:58Z",
+   "status": "ACTIVE",
+   "changes": [
+    "declared the power limitation with measured numbers",
+    "replaced the significance gate as the primary decision rule with a CI-replication rule",
+    "moved |t|>2 to an informational statistic",
+    "defined the four ambiguities the review flagged",
+    "declared universe survivorship as a known, non-removable limitation"
+   ]
+  }
+ ],
+ "power_analysis": {
+  "measured_monthly_excess_pp": 0.477,
+  "measured_monthly_sd_pp": 3.91,
+  "cohens_d": 0.122,
+  "power_at_24_months_pct": 9.2,
+  "power_at_107_months_pct": 24.3,
+  "power_at_300_months_pct": 56.1,
+  "months_for_80pct_power": 527,
+  "years_for_80pct_power": 44,
+  "effect_needed_for_80pct_power_at_24_months": {
+   "d": 0.572,
+   "monthly_excess_pp": 2.24,
+   "annualised_pp_per_year": 26.8
+  },
+  "conclusion": "A significance gate at 24 months is a coin that cannot land. The pre-registration therefore does NOT promise to prove an edge; it promises to test whether realised performance is CONSISTENT with the trailing estimate, and to state the CI either way.",
+  "verified_by": "recomputed in-parent; matches the reviewer's ~7% (theirs assumed d=0.10, measured d=0.122)"
+ },
+ "known_limitations": [
+  "UNIVERSE SURVIVORSHIP: the 30 symbols were chosen in 2026 from funds that still exist and have long histories. Delisted, merged and closed funds are absent and cannot be added post hoc. This biases any survivorship-sensitive conclusion upward and is NOT removable - it is disclosed instead.",
+  "The universe is a fixed list, so no re-selection occurs inside the test; the bias is in the original selection, not in the scoring.",
+  "Single geography (mostly US) and single asset type (ETFs); a result here says nothing about other markets."
+ ]
 }
