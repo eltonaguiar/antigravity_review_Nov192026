@@ -75,6 +75,26 @@
   .chip .n { font-variant-numeric:tabular-nums; color:var(--muted); }
   .chip.empty { opacity:.45; border-style:dashed; }
   .legendnote { width:100%; color:var(--muted); font-size:11.5px; margin:8px 0 0; line-height:1.5; }
+  .classstrip { display:flex; align-items:center; gap:9px; flex-wrap:wrap;
+                 padding:8px 18px; background:#0d141c; border-bottom:1px solid var(--border); font-size:12px; }
+  .classstrip .sl { color:var(--muted); font-size:10px; text-transform:uppercase; letter-spacing:.08em; }
+  .cbadges { display:inline-flex; gap:6px; flex-wrap:wrap; }
+  .cbadge { display:inline-flex; align-items:center; gap:6px; padding:3px 9px; border-radius:999px;
+            border:1px solid var(--border); background:var(--card); color:var(--fg); font-size:11.5px;
+            cursor:help; white-space:nowrap; }
+  .cbadge b { font-weight:600; }
+  .cbadge .cv { color:var(--muted); font-variant-numeric:tabular-nums; }
+  .cbadge .dot, .ckey .dot { width:8px; height:8px; border-radius:50%; display:inline-block; }
+  .cbadge.green .dot, .ckey .dot.green { background:var(--ok); }
+  .cbadge.amber .dot, .ckey .dot.amber { background:#e3b341; }
+  .cbadge.red .dot, .ckey .dot.red { background:#f85149; }
+  .cbadge.muted { opacity:.55; }
+  .cbadge.muted .dot { background:#6e7681; }
+  .cbadge.green { border-color:#238636; }
+  .cbadge.amber { border-color:#9e6a03; }
+  .cbadge.red { border-color:#8b2c31; }
+  .ckey { color:var(--muted); font-size:11px; display:inline-flex; align-items:center; gap:5px; flex-wrap:wrap; }
+  .ckey .cn { color:#6e7681; }
 </style>
 <noscript><style>
   .tabrow { display: none; }
@@ -88,7 +108,7 @@
 <header>
   <div class="titlerow">
     <h1>Strategy Hub — Merged financial work</h1>
-    <span class="sub"><b id="viewcount">19</b> views: overview, decision board, r9 audit, picks, tracking, rankings, budget, written reports</span>
+    <span class="sub"><b id="viewcount">44</b> views in 5 sections: Pulse · Evidence &amp; Gates · Hub &amp; Audit · Asset-Class Views · Tooling</span>
     <span class="counts" id="hub-counts">…</span>
   </div>
   <details class="legend" id="strategy-legend" style="background:#0f141a;border-bottom:1px solid #30363d;">
@@ -151,7 +171,7 @@
           </tr>
         </tbody>
       </table>
-      <p class="legendnote" style="width:100%;color:#8b949e;font-size:11.5px;margin:8px 0 0;line-height:1.5;">Counts are strategies per status at the last hub refresh; a strategy moves between statuses as evidence accumulates. Tiers (LIVE_PAPER, BACKTEST) describe the execution stage of the evidence, not a validation verdict. Hover any status chip or label on this page for the same one-line definition.</p>
+      <p class="legendnote" style="width:100%;color:#8b949e;font-size:11.5px;margin:8px 0 0;line-height:1.5;">Counts are strategies per status at the last hub refresh; a strategy moves between statuses as evidence accumulates. Tiers (LIVE_PAPER, BACKTEST) describe the execution stage of the evidence, not a validation verdict. Hover any status chip or label on this page for the same one-line definition. <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#39c5cf;margin:0 4px 0 2px;"></span><b style="color:#e6edf3">FORWARD_WINDOW</b> (cyan) is an evidence-window marker, not a promotion status: the row has no closed backtest sample and its paper window is still open &mdash; see Universe benchmark.</p>
     </div>
   </details>
 </header>
@@ -165,70 +185,81 @@
   <div id="legend-body"></div>
 </details>
 <div class="gate-banner" id="gate-banner" style="background:#2d1214;border-bottom:1px solid #6e1c22;color:#ffb3b8;font-size:12.5px;line-height:1.5;padding:8px 18px;"><b style="color:#f85149;">Gate status: BLOCKED</b> &mdash; 12 pass / 2 fail (P0: T1 registry metadata, T4 fill reconciliation). <b>0 strategies are PROVEN.</b> Everything on this page is paper research; no capital is authorised. <a href="readiness.html" style="color:#ffb3b8;text-decoration:underline;">See the scorecard</a>.</div>
+<div class="classstrip" id="classstrip" role="group" aria-label="Asset-class live badges">
+  <span class="sl">Asset-class pulse</span>
+  <span class="cbadges" id="class-badges">
+      <span class="cbadge amber" data-class="BOND" title="BOND: 36 strategies, 34 with closed evidence, 5,975 trades. Mean net +0.05 pp/trade, pooled t 1.50, PF 1.03. Backtest evidence only — not forward-validated and not a capital signal."><i class="dot"></i><b>BOND</b><span class="cv">+0.05pp · t 1.50 · n 6.0k</span></span>
+      <span class="cbadge green" data-class="COMMODITY" title="COMMODITY: 24 strategies, 20 with closed evidence, 4,241 trades. Mean net +0.61 pp/trade, pooled t 2.19, PF 1.24. Backtest evidence only — not forward-validated and not a capital signal."><i class="dot"></i><b>COMMODITY</b><span class="cv">+0.61pp · t 2.19 · n 4.2k</span></span>
+      <span class="cbadge green" data-class="CRYPTO" title="CRYPTO: 50 strategies, 37 with closed evidence, 17,499 trades. Mean net +3.78 pp/trade, pooled t 4.99, PF 1.88. Backtest evidence only — not forward-validated and not a capital signal."><i class="dot"></i><b>CRYPTO</b><span class="cv">+3.78pp · t 4.99 · n 17.5k</span></span>
+      <span class="cbadge green" data-class="EQUITY" title="EQUITY: 49 strategies, 39 with closed evidence, 13,178 trades. Mean net +1.29 pp/trade, pooled t 10.81, PF 1.65. Backtest evidence only — not forward-validated and not a capital signal."><i class="dot"></i><b>EQUITY</b><span class="cv">+1.29pp · t 10.81 · n 13.2k</span></span>
+      <span class="cbadge green" data-class="ETF" title="ETF: 37 strategies, 32 with closed evidence, 16,032 trades. Mean net +0.66 pp/trade, pooled t 9.21, PF 1.53. Backtest evidence only — not forward-validated and not a capital signal."><i class="dot"></i><b>ETF</b><span class="cv">+0.66pp · t 9.21 · n 16.0k</span></span>
+      <span class="cbadge red" data-class="FOREX" title="FOREX: 31 strategies, 25 with closed evidence, 19,483 trades. Mean net -0.02 pp/trade, pooled t -0.56, PF 0.98. Backtest evidence only — not forward-validated and not a capital signal."><i class="dot"></i><b>FOREX</b><span class="cv">-0.02pp · t -0.56 · n 19.5k</span></span>
+      <span class="cbadge green" data-class="FUTURES" title="FUTURES: 22 strategies, 17 with closed evidence, 24,207 trades. Mean net +0.09 pp/trade, pooled t 2.64, PF 1.05. Backtest evidence only — not forward-validated and not a capital signal."><i class="dot"></i><b>FUTURES</b><span class="cv">+0.09pp · t 2.64 · n 24.2k</span></span>
+      <span class="cbadge green" data-class="MEMECOIN" title="MEMECOIN: 15 strategies, 8 with closed evidence, 618 trades. Mean net +4.09 pp/trade, pooled t 3.50, PF 1.94. Backtest evidence only — not forward-validated and not a capital signal."><i class="dot"></i><b>MEMECOIN</b><span class="cv">+4.09pp · t 3.50 · n 618</span></span>
+      <span class="cbadge amber" data-class="OPTIONS" title="OPTIONS: 16 strategies, 8 with closed evidence, 1,234 trades. Mean net +0.30 pp/trade, pooled t 1.15, PF 1.11. Backtest evidence only — not forward-validated and not a capital signal."><i class="dot"></i><b>OPTIONS</b><span class="cv">+0.30pp · t 1.15 · n 1.2k</span></span>
+      <span class="cbadge green" data-class="PENNY" title="PENNY: 16 strategies, 8 with closed evidence, 4,165 trades. Mean net +0.56 pp/trade, pooled t 2.78, PF 1.15. Backtest evidence only — not forward-validated and not a capital signal."><i class="dot"></i><b>PENNY</b><span class="cv">+0.56pp · t 2.78 · n 4.2k</span></span>
+  </span>
+  <span class="ckey"><i class="dot green"></i>t≥2 &amp; positive <i class="dot amber"></i>positive, t&lt;2 <i class="dot red"></i>non-positive <span class="cn">backtest evidence only · gate BLOCKED · none forward-validated · refreshed live from strategies.json</span></span>
+</div>
 <nav role="tablist" aria-label="Financial views">
     <div class="tabrow">
-      <span class="grouplabel">Strategy hub</span>
-      <button class="tab" data-tab="readiness" data-src="readiness.html" data-updated="2026-12-06" title="24-gate scorecard scored from the artifacts: 12 pass criteria, 5 gates from the hardening-plan critique, plus chronology, CUSUM, drawdown, preregistration coverage, benchmark excess and holdout independence." role="tab" aria-selected="false" aria-controls="f-readiness">Readiness scorecard — 24 gates</button>
-      <button class="tab" data-tab="preregistry" data-src="preregistry.html" data-updated="2026-12-06" title="Hash-chained pre-registration: every active rule, parameter, gate and expected outcome, with tamper detection on republish." role="tab" aria-selected="false" aria-controls="f-preregistry">Preregistry — hashed rules</button>
-      <button class="tab" data-tab="risk" data-src="risk.html" data-updated="2026-12-06" title="Sized equity curve at three position levels plus probability of backtest overfitting, with the implausibility check made explicit." role="tab" aria-selected="false" aria-controls="f-risk">Risk model — sizing + PBO</button>
-      <button class="tab" data-tab="repair" data-src="repair.html" data-updated="2026-12-06" title="What breaks in the ledger, what gets dropped or quarantined, and what the headline statistics look like after repair." role="tab" aria-selected="false" aria-controls="f-repair">Ledger repair — plan + clean file</button>
-      <button class="tab" data-tab="evidence" data-src="evidence.html" data-updated="2026-12-06" title="Every headline number recomputed from the published trade ledger, with the ledger defects listed beside the results." role="tab" aria-selected="false" aria-controls="f-evidence">Evidence — recomputed from the ledger</button>
-      <button class="tab" data-tab="review" data-src="review_response.html" data-updated="2026-12-06" title="The multi-model critique, checked claim by claim against the artifacts: confirmed, partly true, refuted, unproven." role="tab" aria-selected="false" aria-controls="f-review">Review response — critique checked</button>
+      <span class="grouplabel">Pulse</span>
       <button class="tab" data-tab="overview" title="Executive summary: what the evidence actually says, with every headline number sourced from the published JSON artifacts." data-src="overview.html" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-overview">Evidence overview</button>
+      <button class="tab" data-tab="state" title="Current state: backtest vs forward, per class, with the independent verdict for each." data-src="state.html" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-state">Current state</button>
+      <button class="tab" data-tab="activepicks" title="THE ACTIVE PICKS: the best-of-backtest selection that is being forward tested right now, marked to real market closes. 12 open positions, paper only - no capital is authorised while the gate is BLOCKED." data-src="live_picks_tracker.html" data-updated="2026-12-07" role="tab" aria-selected="false" aria-controls="f-activepicks">▶ Active picks — 12 open (paper)</button>
+      <button class="tab" data-tab="forward" title="Pre-registered forward tests: realized vs expected pace." data-src="forward_progress.html" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-forward">Forward progress</button>
+      <button class="tab" data-tab="fresh-picks" title="Real market data as of 2026-12-07 18:21 UTC: cash hurdle 4.235%, SPY 1y +5.14%, BTC -46.79%. A 12-1 momentum candidate tested over 107 months fails significance (t=1.26, P(excess<=0)=9.7%). 56/56 pages live, 0 broken links." data-src="fresh_picks.html" data-updated="2026-12-07" role="tab" aria-selected="false" aria-controls="f-fresh-picks">Fresh picks</button>
+      <button class="tab" data-tab="findings" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-findings">Today's findings</button>
+      <button class="tab" data-tab="gate" data-updated="2026-12-07" title="Per-strategy DSR audit at N=110 (primary, selection count), with N=296/561 sensitivity and audit_status." role="tab" aria-selected="false" aria-controls="f-gate">Gate status</button>
+      <button class="tab" data-tab="dstatus" data-src="status_derived.html" data-updated="2026-12-06" title="Every strategy with its label derived from evidence: 74 advertised live, 0 survive." role="tab" aria-selected="false" aria-controls="f-dstatus">Derived status — 74 advertised, 0 survive</button>
+    </div>
+    <div class="tabrow">
+      <span class="grouplabel">Evidence &amp; Gates</span>
+      <button class="tab" data-tab="readiness" data-src="readiness.html" data-updated="2026-12-06" title="24-gate scorecard scored from the artifacts: 12 pass criteria, 5 gates from the hardening-plan critique, plus chronology, CUSUM, drawdown, preregistration coverage, benchmark excess and holdout independence." role="tab" aria-selected="false" aria-controls="f-readiness">Readiness scorecard — 24 gates</button>
+      <button class="tab" data-tab="evidence" data-src="evidence.html" data-updated="2026-12-06" title="Every headline number recomputed from the published trade ledger, with the ledger defects listed beside the results." role="tab" aria-selected="false" aria-controls="f-evidence">Evidence — recomputed from the ledger</button>
+      <button class="tab" data-tab="contracts" data-src="contracts.html" data-updated="2026-12-07" title="DSR vs PBO, why PBO is unavailable here, survivor count by trial count, and the forward claim rules with five kill rules." role="tab" aria-selected="false" aria-controls="f-contracts">Forward claims</button>
+      <button class="tab" data-tab="audit-hardening" title="10-gate audit hardening, credibility triage, Grok caveats, and next steps." data-src="audit_hardening.html" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-audit-hardening">Audit hardening — 10 gates</button>
+      <button class="tab" data-tab="enhancement-plan" title="Enhancement plan v2: Tier-0 publication-integrity gates (population pin, V-convention disclosure, degenerate-ledger and price gates, anchor parity), Tier-1 validation depth, Tier-2 reporting realism — with verified SHIPPED/PARTIAL/OPEN status per item." data-src="strategies_enhancement_plan.html" data-updated="2026-12-07" role="tab" aria-selected="false" aria-controls="f-enhancement-plan">Enhancement plan</button>
+      <button class="tab" data-tab="gatepower" title="Monte Carlo: which gate actually separates an edge from noise. Profit factor of 1.2 clears 24% of pure noise at n=100; DSR at N=296 detects a true edge only 1.5% of the time." data-src="gate_power.html" data-updated="2026-12-07" role="tab" aria-selected="false" aria-controls="f-gatepower">Gate power</button>
+      <button class="tab" data-tab="dsr-conventions" title="Four DSR conventions tested against known ground truth. Two cannot detect an edge. The two that can still select 25 rows that lose to their own buy-and-hold." data-src="dsr_conventions.html" data-updated="2026-12-07" role="tab" aria-selected="false" aria-controls="f-dsr-conventions">DSR calibrated</button>
+      <button class="tab" data-tab="simulations" title="What actually works — cost-adjusted: 73/296 survive a 26bps cost floor; 21 clear the full gate; class pooled additive returns; regime decay." data-src="simulations.html" data-updated="2026-12-07" role="tab" aria-selected="false" aria-controls="f-simulations">Simulations</button>
+    </div>
+    <div class="tabrow">
+      <span class="grouplabel">Hub &amp; Audit</span>
       <button class="tab" data-tab="hub" title="The decision board: all agents' strategies, status ladder, hypothesis registry, gate panels, live signals." data-src="strategies.html" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-hub">Hub — all agents</button>
       <button class="tab" data-tab="enhanced" title="Verification lab: falsifier audit, out-of-sample breakdown, regime analysis, drawdown, export." data-src="strategies_enhanced.html" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-enhanced">Enhanced audit</button>
-      <button class="tab" data-tab="mf" title="Mutual-fund evaluation: screening gates, backtest and OOS, risk and stability, paper tracking, viability score." data-src="strategies_mf.html" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-mf">Mutual funds</button>
       <button class="tab" data-tab="r9" title="r9 gate results: deflated Sharpe and multiple testing, cost and edge realism, timestamp provenance, open reconciliations." data-src="strategies_audit.html" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-r9">Audit — r9 gates</button>
       <button class="tab" data-tab="finaudit" title="Synthesis: is any strategy worth money? Fundability verdict, DSR, realism, benchmark capital realism, prediction track record, reconciliations." data-src="strategies_financial_audit.html" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-finaudit">Financial audit — is it worth money?</button>
       <button class="tab" data-tab="picks" title="Quality picks: every candidate scored against 18 scrutiny gates (DSR, CPCV/PBO, bootstrap CI, drawdown, concentration, pace, cost, code). Best row 15/18; none passes." data-src="strategies_quality_picks.html" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-picks">Quality picks — scrutiny scorecard</button>
       <button class="tab" data-tab="drill" title="Per-strategy drilldown cards with entry conditions and trade evidence." data-src="drilldown_v4.html" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-drill">Drilldown v4</button>
       <button class="tab" data-tab="audit" title="Pick audit: what each published pick did after publication." data-src="audit.html" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-audit">Pick audit</button>
       <button class="tab" data-tab="tournament" data-src="strategies_tournament.html" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-tournament">Tournament — financial investigation</button>
+      <button class="tab" data-tab="review" data-src="review_response.html" data-updated="2026-12-06" title="The multi-model critique, checked claim by claim against the artifacts: confirmed, partly true, refuted, unproven." role="tab" aria-selected="false" aria-controls="f-review">Review response — critique checked</button>
+      <button class="tab" data-tab="xreview" title="Blind external review of the edge strategy-swarm by six independent models: what they agreed on, where they split, and the one near-miss worth more work." data-src="external_review.html" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-xreview">External review — 6-model panel</button>
     </div>
     <div class="tabrow">
-      <span class="grouplabel">Picks &amp; results</span>
-      <button class="tab" data-tab="activepicks" title="THE ACTIVE PICKS: the best-of-backtest selection that is being forward tested right now, marked to real market closes. 12 open positions, paper only - no capital is authorised while the gate is BLOCKED." data-src="live_picks_tracker.html" data-updated="2026-12-07" role="tab" aria-selected="false" aria-controls="f-activepicks">▶ Active picks — 12 open (paper)</button>
-      <button class="tab" data-tab="bestpicks" title="Best attempted pick per asset class, with the reason each one is or is not promotable." data-src="best-picks.html" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-bestpicks">Best picks</button>
-      <button class="tab" data-tab="tracker" title="Pick tracker: what the picks actually did once tracked." data-src="tracker.html" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-tracker">Pick tracker</button>
-      <button class="tab" data-tab="forward" title="Pre-registered forward tests: realized vs expected pace." data-src="forward_progress.html" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-forward">Forward progress</button>
-      <button class="tab" data-tab="state" title="Current state: backtest vs forward, per class, with the independent verdict for each." data-src="state.html" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-state">Current state</button>
-    </div>
-    <div class="tabrow">
-      <span class="grouplabel">Money decisions</span>
+      <span class="grouplabel">Asset-Class Views</span>
       <button class="tab" data-tab="rank" title="Asset-class ranking by a money-ready safety score." data-src="asset-class-ranking.html" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-rank">Asset-class ranking</button>
+      <button class="tab" data-tab="mf" title="Mutual-fund evaluation: screening gates, backtest and OOS, risk and stability, paper tracking, viability score." data-src="strategies_mf.html" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-mf">Mutual funds</button>
       <button class="tab" data-tab="idxmf" title="Index funds vs active mutual funds, plain English, with 1/3/5/10-year evidence." data-src="index-funds-vs-mutual-funds.html" data-updated="2026-11-27" role="tab" aria-selected="false" aria-controls="f-idxmf">Index vs mutual</button>
       <button class="tab" data-tab="spec" title="Penny stocks, meme coins, options and futures: what the evidence says." data-src="speculative-markets.html" data-updated="2026-11-27" role="tab" aria-selected="false" aria-controls="f-spec">Speculative markets</button>
+      <button class="tab" data-tab="universe-benchmark" title="Every row vs simply holding the exact symbols it traded, equal-weight, additive returns. 123 of 163 rows (75.5%) fail." data-src="universe_benchmark.html" data-updated="2026-12-07" role="tab" aria-selected="false" aria-controls="f-universe-benchmark">Universe benchmark — 75.5% fail</button>
+      <button class="tab" data-tab="benchmark-sanity" title="33 of 84 positive-excess rows pass against a sub-2% benchmark, and 11 show positive excess while losing money." data-src="benchmark_sanity.html" data-updated="2026-12-07" role="tab" aria-selected="false" aria-controls="f-benchmark-sanity">Benchmark sanity — 11 lose money</button>
+      <button class="tab" data-tab="universe-own" title="Every row vs buying and holding the exact symbols it traded, equal-weight, additive returns. 123 of 163 rows (75.5%) fail, median -12.84 pp/yr. Uses only the ledger's own entry/exit prices - needs no external price feed." data-src="universe_own_benchmark.html" data-updated="2026-12-07" role="tab" aria-selected="false" aria-controls="f-universe-own">Own-universe B&H</button>
+    </div>
+    <div class="tabrow">
+      <span class="grouplabel">Tooling</span>
+      <button class="tab" data-tab="preregistry" data-src="preregistry.html" data-updated="2026-12-06" title="Hash-chained pre-registration: every active rule, parameter, gate and expected outcome, with tamper detection on republish." role="tab" aria-selected="false" aria-controls="f-preregistry">Preregistry — hashed rules</button>
+      <button class="tab" data-tab="risk" data-src="risk.html" data-updated="2026-12-06" title="Sized equity curve at three position levels plus probability of backtest overfitting, with the implausibility check made explicit." role="tab" aria-selected="false" aria-controls="f-risk">Risk model — sizing + PBO</button>
+      <button class="tab" data-tab="repair" data-src="repair.html" data-updated="2026-12-06" title="What breaks in the ledger, what gets dropped or quarantined, and what the headline statistics look like after repair." role="tab" aria-selected="false" aria-controls="f-repair">Ledger repair — plan + clean file</button>
+      <button class="tab" data-tab="bestpicks" title="Best attempted pick per asset class, with the reason each one is or is not promotable." data-src="best-picks.html" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-bestpicks">Best picks</button>
+      <button class="tab" data-tab="tracker" title="Pick tracker: what the picks actually did once tracked." data-src="tracker.html" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-tracker">Pick tracker</button>
       <button class="tab" data-tab="budget" title="Budget plan: what our own measurements actually support spending." data-src="budget-plan.html" data-updated="2026-11-27" role="tab" aria-selected="false" aria-controls="f-budget">Budget plan</button>
       <button class="tab" data-tab="sim" title="Analyst-follow simulation: design plus a synthetic demo." data-src="simulation.html" data-updated="2026-11-27" role="tab" aria-selected="false" aria-controls="f-sim">Simulation</button>
       <button class="tab" data-tab="ledger" title="Trial ledger: union of three forked copies, deduplicated." data-src="ledger.html" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-ledger">Ledger</button>
-    </div>
-    <div class="tabrow">
-      <span class="grouplabel">Signals</span>
       <button class="tab" data-tab="harvest" title="Analyst endorsement signals and how they score." data-src="harvest.html" data-updated="2026-11-27" role="tab" aria-selected="false" aria-controls="f-harvest">Harvest</button>
-
-      <span class="grouplabel">Findings</span>
-      <button class="tab" data-tab="findings" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-findings">Today's findings</button>
-  <button class="tab" data-tab="gate" data-updated="2026-12-07" title="Per-strategy DSR audit at N=110 (primary, selection count), with N=296/561 sensitivity and audit_status." role="tab" aria-selected="false" aria-controls="f-gate">Gate status</button>
-  
-      <button class="tab" data-tab="dstatus" data-src="status_derived.html" data-updated="2026-12-06" title="Every strategy with its label derived from evidence: 74 advertised live, 0 survive." role="tab" aria-selected="false" aria-controls="f-dstatus">Derived status — 74 advertised, 0 survive</button>
-      <button class="tab" data-tab="contracts" data-src="contracts.html" data-updated="2026-12-07" title="DSR vs PBO, why PBO is unavailable here, survivor count by trial count, and the forward claim rules with five kill rules." role="tab" aria-selected="false" aria-controls="f-contracts">Forward claims</button>
-    </div>
-    <div class="tabrow">
-      <span class="grouplabel">Written analysis</span>
-      <button class="tab" data-tab="pasc" data-src="https://eltonaguiar.github.io/PORTFOLIO_AND_SCREENCONTROL/" data-updated="2026-11-24" title="Sibling project guide: portfolio and screen-control research, multi-asset tracking, measured trading-strategy evidence with claim-by-claim audits." role="tab" aria-selected="false" aria-controls="f-pasc">PASC — portfolio hub (external)</button>
       <button class="tab" data-tab="reports" title="Index of the 35 written analyses behind these dashboards: 27 repo reports plus 8 from the sibling PASC project, each linked to its rendered markdown." data-src="reports.html" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-reports">Reports — 35 analyses (incl. external)</button>
-      <button class="tab" data-tab="xreview" title="Blind external review of the edge strategy-swarm by six independent models: what they agreed on, where they split, and the one near-miss worth more work." data-src="external_review.html" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-xreview">External review — 6-model panel</button>
-    </div>
-        <button class="tab" data-tab="audit-hardening" title="10-gate audit hardening, credibility triage, Grok caveats, and next steps." data-src="audit_hardening.html" data-updated="2026-12-06" role="tab" aria-selected="false" aria-controls="f-audit-hardening">Audit hardening — 10 gates</button>
-    </div>
-          <button class="tab" data-tab="gatepower" title="Monte Carlo: which gate actually separates an edge from noise. Profit factor of 1.2 clears 24% of pure noise at n=100; DSR at N=296 detects a true edge only 1.5% of the time." data-src="gate_power.html" data-updated="2026-12-07" role="tab" aria-selected="false" aria-controls="f-gatepower">Gate power</button>
-      <button class="tab" data-tab="enhancement-plan" title="Enhancement plan v2: Tier-0 publication-integrity gates (population pin, V-convention disclosure, degenerate-ledger and price gates, anchor parity), Tier-1 validation depth, Tier-2 reporting realism — with verified SHIPPED/PARTIAL/OPEN status per item." data-src="strategies_enhancement_plan.html" data-updated="2026-12-07" role="tab" aria-selected="false" aria-controls="f-enhancement-plan">Enhancement plan</button>
-      <button class="tab" data-tab="universe-benchmark" title="Every row vs simply holding the exact symbols it traded, equal-weight, additive returns. 123 of 163 rows (75.5%) fail." data-src="universe_benchmark.html" data-updated="2026-12-07" role="tab" aria-selected="false" aria-controls="f-universe-benchmark">Universe benchmark — 75.5% fail</button>
-      <button class="tab" data-tab="benchmark-sanity" title="33 of 84 positive-excess rows pass against a sub-2% benchmark, and 11 show positive excess while losing money." data-src="benchmark_sanity.html" data-updated="2026-12-07" role="tab" aria-selected="false" aria-controls="f-benchmark-sanity">Benchmark sanity — 11 lose money</button>
-      <button class="tab" data-tab="dsr-conventions" title="Four DSR conventions tested against known ground truth. Two cannot detect an edge. The two that can still select 25 rows that lose to their own buy-and-hold." data-src="dsr_conventions.html" data-updated="2026-12-07" role="tab" aria-selected="false" aria-controls="f-dsr-conventions">DSR calibrated</button>
-      <button class="tab" data-tab="simulations" title="What actually works — cost-adjusted: 73/296 survive a 26bps cost floor; 21 clear the full gate; class pooled additive returns; regime decay." data-src="simulations.html" data-updated="2026-12-07" role="tab" aria-selected="false" aria-controls="f-simulations">Simulations</button>
-      <button class="tab" data-tab="fresh-picks" title="Real market data as of 2026-12-07 18:21 UTC: cash hurdle 4.235%, SPY 1y +5.14%, BTC -46.79%. A 12-1 momentum candidate tested over 107 months fails significance (t=1.26, P(excess<=0)=9.7%). 56/56 pages live, 0 broken links." data-src="fresh_picks.html" data-updated="2026-12-07" role="tab" aria-selected="false" aria-controls="f-fresh-picks">Fresh picks</button>
-      <button class="tab" data-tab="universe-own" title="Every row vs buying and holding the exact symbols it traded, equal-weight, additive returns. 123 of 163 rows (75.5%) fail, median -12.84 pp/yr. Uses only the ledger's own entry/exit prices - needs no external price feed." data-src="universe_own_benchmark.html" data-updated="2026-12-07" role="tab" aria-selected="false" aria-controls="f-universe-own">Own-universe B&H</button>
+      <button class="tab" data-tab="pasc" data-src="https://eltonaguiar.github.io/PORTFOLIO_AND_SCREENCONTROL/" data-updated="2026-11-24" title="Sibling project guide: portfolio and screen-control research, multi-asset tracking, measured trading-strategy evidence with claim-by-claim audits." role="tab" aria-selected="false" aria-controls="f-pasc">PASC — portfolio hub (external)</button>
     </div>
   </nav>
 <div class="frame-wrap">
@@ -717,6 +748,38 @@
     }
   }
 
+  function classColor(c) {
+    var n = c && c.closed_n, mean = c && c.mean_net_pct, t = c && c.pooled_t;
+    if (!n || mean == null) { return 'muted'; }
+    if (mean > 0 && t != null && t >= 2) { return 'green'; }
+    if (mean > 0) { return 'amber'; }
+    return 'red';
+  }
+  function fmtN(n) {
+    n = n || 0;
+    if (n >= 1000) { return (n / 1000).toFixed(1) + 'k'; }
+    return String(n);
+  }
+  function renderClassBadges(cp) {
+    var box = document.getElementById('class-badges');
+    if (!box || !cp) { return; }
+    var keys = Object.keys(cp).sort(), out = [];
+    keys.forEach(function (k) {
+      var c = cp[k] || {}, color = classColor(c);
+      var pp = c.mean_net_pct == null ? 'n/a' : (c.mean_net_pct > 0 ? '+' : '') + Number(c.mean_net_pct).toFixed(2) + 'pp';
+      var t = c.pooled_t == null ? 'n/a' : Number(c.pooled_t).toFixed(2);
+      var pf = c.pooled_pf == null ? 'n/a' : Number(c.pooled_pf).toFixed(2);
+      var title = k + ': ' + c.strategies + ' strategies, ' + c.with_closed_evidence +
+        ' with closed evidence, ' + (c.closed_n || 0).toLocaleString() + ' trades. Mean net ' +
+        pp + '/trade, pooled t ' + t + ', PF ' + pf +
+        '. Backtest evidence only - not forward-validated and not a capital signal.';
+      out.push('<span class="cbadge ' + color + '" data-class="' + esc(k) + '" title="' + esc(title) + '">' +
+        '<i class="dot"></i><b>' + esc(k) + '</b><span class="cv">' + pp + ' \u00b7 t ' + t +
+        ' \u00b7 n ' + fmtN(c.closed_n) + '</span></span>');
+    });
+    box.innerHTML = out.join('');
+  }
+
   var legendBtn = document.getElementById('legend-toggle');
   var legendBox = document.getElementById('status-legend');
   if (legendBtn && legendBox) {
@@ -736,6 +799,7 @@
     var el = document.getElementById('hub-counts');
     if (el) { el.innerHTML = '<b>' + rows.length + '</b> strategies · <b>' + Object.keys(owners).length + '</b> row owners'; }
     renderStatus(d);
+    renderClassBadges(d.class_performance);
   }).catch(function () {});
 })();
 </script>
