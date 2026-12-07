@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+"""Router cooldown hygiene: report the benches, and clear the ones the router mis-wrote.
+
+Root cause (measured 2026-12-07): the router classifies a model-tier 402/403 ("this model needs a paid
+plan", "free quota exhausted") as account bankruptcy and then benches EVERY model that relay key serves
+for 24h. One request wrote 16 benches; one burst wrote 278. Those benches persist in SQLite across
+restarts, so the next wave inherits them and the fleet looks dead when it is not.
+
+Read-only by default. `--apply` backs up the DB, then deletes:
+  - credit benches older than --credit-minutes (default 120)
+  - heuristic guesses older than --heuristic-minutes (default 60)
+It never deletes 'authoritative' (provider Retry-After) or 'tier' rows - those are real signals.
+
+Usage:
+  python tools/router_cooldown_hygiene.py
+  python tools/router_cooldown_hygiene.py --apply
+"""
+from __future__ import annotations
+import argparse, collections, datetime, json, os, shutil, sqlite3, sys, time
+
+DB = os.path.join(os.environ.get("APPDATA", ""), "FreeLLMAPI", "freeapi.db")
+OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "router_cooldowns.json")
+
+def snapshot(con, now):
+    rows = con.execute("SELECT platform,model_id,key_id,expires_at_ms,created_at,source,set_at_ms "
+                       "FROM rate_limit_cooldowns").fetchall()
+    active = [r for r in rows if r[3] > now]
+    by_source = collections.Counter(r[5] for r in active)
+    bursts = collections.Counter(r[4] for r in active)
+    ages = [(now - r[6]) / 60000.0 for r in active]
+    return {"total_rows": len(rows), "active": len(active), "by_source": dict(by_source),
+            "by_platform": dict(collections.Counter(r[0] for r in active).most_common(8)),
+            "largest_bursts": [{"created_at": t, "rows": c} for t, c in bursts.most_common(5)],
+            "oldest_minutes": round(max(ages), 1) if ages else None,
+            "median_age_minutes": round(sorted(ages)[len(ages) // 2], 1) if ages else None}
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--apply", action="store_true")
+    ap.add_argument("--credit-minutes", type=int, default=120)
+    ap.add_argument("--heuristic-minutes", type=int, default=60)
+    a = ap.parse_args()
+    if not os.path.exists(DB):
+        print("router db not found:", DB); return 2
+    now = int(time.time() * 1000)
+    con = sqlite3.connect(DB, timeout=30)
+    before = snapshot(con, now)
+    print("active cooldowns: %d  by source: %s" % (before["active"], before["by_source"]))
+    print("largest bursts:", before["largest_bursts"])
+    report = {"schema": "router-cooldowns/v1", "at": datetime.datetime.now().isoformat(timespec="seconds"),
+              "db": DB, "before": before}
+    if a.apply:
+        bak = DB + ".bak-hygiene-" + time.strftime("%Y%m%dT%H%M%S")
+        shutil.copy2(DB, bak)
+        n1 = con.execute("DELETE FROM rate_limit_cooldowns WHERE source='credit' AND set_at_ms<?",
+                         (now - a.credit_minutes * 60000,)).rowcount
+        n2 = con.execute("DELETE FROM rate_limit_cooldowns WHERE source='heuristic' AND set_at_ms<?",
+                         (now - a.heuristic_minutes * 60000,)).rowcount
+        con.commit()
+        after = snapshot(con, now)
+        report.update({"backup": os.path.basename(bak), "deleted_credit": n1,
+                       "deleted_heuristic": n2, "after": after})
+        print("deleted credit=%d heuristic=%d -> active now %d" % (n1, n2, after["active"]))
+    con.close()
+    json.dump(report, open(OUT, "w", encoding="utf-8"), indent=1)
+    stale = before["active"] > 300 or any(b["rows"] >= 50 for b in before["largest_bursts"])
+    print("VERDICT:", "STALE BENCHES PRESENT - run with --apply" if stale else "cooldown state looks healthy")
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main())
