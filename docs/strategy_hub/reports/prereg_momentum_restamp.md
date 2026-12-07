@@ -203,7 +203,7 @@ remaining ties go to ticker ascending (ASCII). No discretionary choice remains.
 
 ## 4. Step 3 - mechanical validation
 
-All checks run against the blob at `origin/main` (`3b2c3e7`), not the shared dirty checkout.
+All checks run against the blob committed at `3b2c3e7` (carried unchanged on `origin/main`), not the shared dirty checkout.
 
 | Check | Requirement | Observed | Evidence |
 |---|---|---|---|
