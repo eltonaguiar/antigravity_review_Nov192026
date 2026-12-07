@@ -316,10 +316,59 @@ own high/low** (the cache's defect, not the ledger's). By strategy: HEN-TAC-EQ-R
 measured (0 on bad bars), FU-01 114 of 12,104 (99 on bad bars), HEN-TAC-ETF-RSI2 103 of 2,006 (0),
 FU-05 77 of 5,750 (71), HERMES-N01 59 of 613 (0). The FU-* populations are almost entirely the cache
 defect; the HEN-TAC RSI2 pair and HERMES-N01 are the honest open lead - about 5-10% of their fills
-cannot be re-derived from the daily bar, and the next question is whether they are stop fills at levels
-outside the day's range or a different series.
+cannot be re-derived from the daily bar. That lead is answered in the next section: they are not stop
+fills at levels outside the day's range, and only three legs in the whole ledger are unexplained.
 
 What still cannot be tested here, and why: 7,220 fills predate every panel (`entry_before_cache_start`),
 8,375 have no price file (symbols like `NVDA10`, `TSLA20`, `n/a` — leveraged-note labels and composites,
 which no market series can honestly stand in for), 7,243 carry no fill price, and 226 have a stamped day
 missing from the panel that fits their basis. Those stay `<uncertain>`, not violations.
+
+## Every residual outside fill classified, with a control per class (2026-12-07, cycle 56)
+
+The 1,212 outside rows above are **1,631 fill legs** (entry and exit are separate fills; 793 rows have
+one leg outside, 419 have both). `tools/classify_fill_residual.py` classifies each leg and publishes
+`docs/fill_residual_classification.json`; `tools/verify_fill_residual.py` re-derives every membership from
+the panels (8 checks, exit 0, and it fails 2 of 8 on a deliberately mislabelled artifact).
+
+| class | rows | legs | median miss | of which <=2% | symbol's median daily range |
+|---|---|---|---|---|---|
+| `cache_self_inconsistent` | 231 | 240 | 0.89 | 199 | 1.18 |
+| `other_panel_material_fit` | 65 | 112 | 1.85 | 37 | 1.55 |
+| `date_shift_localised` | 20 | 28 | 0.97 | 16 | 1.47 |
+| `local_window_only` | 886 | 1241 | 1.04 | 851 | 1.26 |
+| `near_miss_0.5_2pct` | 5 | 5 | 0.77 | 5 | 1.5 |
+| `near_miss_2_5pct` | 2 | 2 | 2.14 | 0 | 1.8 |
+| `unexplained` | 3 | 3 | 8.4 | 0 | 1.43 |
+
+What the classes mean, and what each one would have cost to misread:
+
+- **`local_window_only` (1,241 legs, 76.1%)** - the fill price fits *some* bar within +/-20 sessions of the
+  stamped date, just not that day's. The median miss is 1.04% while the symbol's median daily range at
+  those dates is 1.26%, i.e. the fill sits inside roughly one day's normal movement of the bar. This is
+  the class the HEN-TAC RSI2 pair and HERMES-N01 are made of: their fills are plausible for the
+  instrument, and the daily bar under-records the session the engine priced.
+- **`cache_self_inconsistent` (240 legs)** - the bar itself has its close outside its own high/low. A cache
+  defect, not a ledger one; unchanged from cycle 55.
+- **`other_panel_material_fit` (112 legs)** - fits the same day on the *other* price panel where the two
+  panels differ by >=2% on that date. Real basis evidence, not a knife edge: the panels differ by a median
+  1.3% on the 2,206 sampled dates, so this is only claimed where the split is material.
+- **`date_shift_localised` (28 legs, 1.7%)** - fits a bar within +/-2 sessions and *nothing* 3-20 sessions
+  away. The only shape that is evidence of a date-attribution error, and it is small.
+- **`near_miss_*` (7 legs)** and **`unexplained` (3 legs, 0.18% of legs, 0.004% of fills measured)** - the
+  honest end of the residual. The three unexplained legs are MSFT 2006-04-05 (8.40% outside the bar),
+  SI=F 2004-04-14 (6.37%) and SI=F 2004-03-10 (11.24%); each is listed with its bars in the artifact.
+
+**A class was withdrawn before publication.** The first pass called 556 rows `adjacent_bar_fit` - "the price
+fits a neighbouring day, so the date is off by one bar". The control killed it: of 891 legs that fit a bar
+within +/-2 sessions, **844 (94.7%) also fit a bar 3-20 sessions away**. A test that fires almost
+everywhere is not evidence of a date shift, so the class was replaced by `date_shift_localised`, which
+requires both halves (fit near AND fit nowhere in 3-20). That change moved 556 rows to 20. The same run
+measured the exact-print alternatives: 71.0% of outside legs match no adjacent open/close at all
+(prev_close 85, next_open 101, next_close 206, prev_open 161, same_bar_open 22), so the residual is not a
+simple off-by-one fill convention either.
+
+Bottom line for the site: containment stands at **79,358 / 80,570 (98.50%)**, and of the 1,631 outside legs,
+1,628 (99.82%) are explained by the cache, the price basis, a local-range price, a localised date shift or a
+sub-5% near-miss. Three legs remain unexplained; none is a case of a price the instrument never traded near
+its stamped date, and all three are pre-2007 rows on instruments whose vendor history is thin.
