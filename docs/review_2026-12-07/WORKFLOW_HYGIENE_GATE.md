@@ -168,6 +168,23 @@ gate, on pull requests and pushes that touch these files, and daily at 06:17 UTC
 It publishes the class table, the NEW findings and any unverified class to the job
 summary, and uploads the report as `workflow-hygiene-report`.
 
+### First run on a GitHub runner (the wiring's own evidence)
+
+Run [47948184361](https://github.com/eltonaguiar/antigravity_review_Nov192026/actions/runs/47948184361)
+on `d46342c`, `push`, conclusion **success**:
+
+* acceptance cases: `A`-`H` PASS in 0.12s, no network;
+* gate: `415 of 425 listed | defined secrets: n/a`, H2 4 / H3 4 / H4 1 / H5 2,
+  `gate: 0 new, 11 allowlisted, 0 stale -> PASS`;
+* artifact `workflow-hygiene-report` (3365 bytes): `total_findings 11`,
+  `coverage: partial: H1_undefined_secret unverified`, `415 / 425`.
+
+That is the documented degraded mode, on purpose: `github.token` can read the
+target repo's workflows and tree (H2-H5 verified) but not its secret list, so H1
+is reported unverified rather than assumed clean - and the job stays green so the
+regression signal is not drowned by a missing credential. H1's 151-finding run is
+the local one recorded in the report above.
+
 `workflow_hygiene_report.json` in this directory is the 2026-12-07 snapshot that
 motivated the wiring. The live copy is the workflow artifact - this file is not
 refreshed on every run and should not be read as current.
