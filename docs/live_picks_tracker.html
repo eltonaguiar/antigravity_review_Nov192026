@@ -20,6 +20,14 @@
   .neg { color:var(--red); font-weight:700; }
   .flat { color:var(--muted); }
   .src { color:var(--muted); font-size:11px; margin-top:10px; }
+  .ch-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:10px; }
+  .ch-tile { background:#0d1117; border:1px solid var(--border); border-radius:6px; padding:10px 12px; }
+  .ch-k { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.04em; }
+  .ch-v { font-size:22px; font-weight:700; margin:4px 0 2px; }
+  .ch-v .ch-word { font-size:13px; font-weight:600; }
+  .ch-sub { color:var(--muted); font-size:11px; line-height:1.4; }
+  .ch-note { margin-top:10px; font-size:12px; line-height:1.5; color:#c9d1d9; }
+  .ch-note b { color:#e6edf3; }
 </style>
 </head>
 <body>
@@ -28,13 +36,22 @@
 <div class="card" style="font-size:12.5px;line-height:1.55;color:#c9d1d9;"><b style="color:#e6edf3;">What this page is.</b> These are the <b>active picks</b>: the best candidates the backtests produced, now being <b>forward tested</b> on real market data since the rules were frozen. Each row shows the entry, the latest close, and the paper profit or loss if you had taken it. Nothing here is executed and no capital is committed &mdash; the strategy gate is <b style="color:#f85149;">BLOCKED</b> (12 pass / 2 fail) and 0 strategies are proven, so this is the pretend-but-real-data book.<br><br><b style="color:#e6edf3;">Where the rest of it lives.</b> <i>Forward progress</i> tracks the registered tests that have not filled a position yet (0 closed forward trades so far). <i>Pick tracker</i> scores what past published picks did. <i>Best picks</i> is the per-asset-class shortlist. Hover any column heading for its definition; <b>bp</b> means basis points, <b>100 bp = 1%</b>.</div>
 <div class="card"><div id="info">Loading…</div></div>
 <div class="card">
+  <h2 style="font-size:14px;margin:0 0 10px">Return vs cash hurdle</h2>
+  <div id="ch-hurdle"><span class="ch-sub">Loading cash hurdle…</span></div>
+</div>
+<div class="card">
   <table id="tbl">
     <thead><tr><th>Symbol</th><th>Side</th><th>Entry</th><th>Mark</th><th>PnL %</th><th>Strategy</th><th>Signal</th></tr></thead>
     <tbody id="tbody"></tbody>
   </table>
 </div>
 <div class="src">Source: docs/data/live_picks_tracker.json (schema v2, marks = yfinance daily closes) · unpriced rows are synthetic baskets with no listed ticker · paper only, no capital authorised</div>
+<script src="js/cash_hurdle.js"></script>
 <script>
+  // Cash-hurdle comparison: the rate comes from data/cash_hurdle.json only (see
+  // data/CASH_HURDLE.md). The corrected book is read from the effective artifact;
+  // the seam for live aggregation is CashHurdle.renderComparison(el, book, hurdle).
+  if (window.CashHurdle) { CashHurdle.mount(document.getElementById('ch-hurdle')); }
   fetch('data/live_picks_tracker.json').then(function(r){return r.json()}).then(function(d){
     var s = d.summary || {};
     var warn = '<div style="color:#f85149;font-weight:700;margin-bottom:6px">PAPER ONLY — strategy gate BLOCKED (12 pass / 2 fail). 0 strategies proven. No capital authorised.</div>';
