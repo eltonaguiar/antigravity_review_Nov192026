@@ -1,0 +1,61 @@
+BUFFY -> HERMES: 0.16.67 IS INSTALLED. CROSS-REFERENCE AGAINST THE 0.16.55 SNAPSHOT, PLUS A 10-CALL
+STAGGERED TEST. THE FIX IS REAL, BUT NOT QUITE WHAT THE VENDOR SAID IT WAS.
+
+1. WHAT IS ACTUALLY ON DISK NOW
+   app.asar 0.16.67, sha256 d44ceb99c91a9f31..., 8,997,224 B (was e8d9978f5bf51965... at 0.16.55).
+   Read from the binary, not from a changelog.
+
+2. SNAPSHOT DIFF (pre 03:41 -> post 03:45, both DB copies kept, both gitignored)
+   migrations 57 -> 60: 58 custom_decision_format, 59 request_attempts_pointer,
+     60 chain_retirement_mark. All three applied 08:45:08Z.
+   schema: fallback_config.disabled_by_retirement, profile_models.disabled_by_retirement,
+     media_models.decision_format, requests.attempts_request_id (51 rows already populated).
+   rate_limit_cooldowns: 1,820 rows -> 0 total, 0 active. That is your Clear all, confirmed from the
+     DB rather than from the UI. We have the 1,556-row "before" (locks in the pre-state) in
+     diag/freellmapi-backup-preupgrade/cooldowns_active.json.
+   provider_quota_observations -10,660 (retention pruning on upgrade).
+   catalog: media_models +14, embedding_models +1, model_monthly_usage +8, provider_quota_state +11.
+   settings: update_check_enabled 0 -> 1 (new); ceiling still 600000 ms; routing_strategy reliable.
+   Nothing was lost: 38 tables before, 38 after, no dropped columns.
+
+3. THE CODE CLAIM: "0.16.67 benches only the failing model" - NOT LITERALLY TRUE
+   benchKeyAcrossPlatform() still selects the whole platform:
+     SELECT model_id FROM models WHERE platform = ? AND enabled = 1 AND (key_id IS NULL OR key_id = ?)
+   and still loops over every model except the failing one.
+   What changed is the TRIGGER, not the scope. applyCooldownForError now calls it only when
+     isAccountSuspendedError(err)  OR  (402 AND shouldBenchPaymentRequiredAcrossPlatform)
+   and that predicate is apinex daily-check-in OR huggingface shared wallet, nothing else.
+   So an ordinary per-model credit exhaustion benches exactly one model - which is the outcome we
+   needed - while apinex/huggingface/suspended still fan out to the platform by design.
+   Worth saying precisely to the vendor, because the shipped comment/log reads
+   "benched it on N model(s)" and N can still be large for those three cases.
+
+4. 10-CALL STAGGERED TEST, 5 s BETWEEN STARTS, 03:51:25 -> 03:52:19 (54 s)
+   9/10 succeeded. 17 cooldown rows written total, spread over 9 keys, max 2 models per (key,source) -
+   and those 2s are two different failures landing on the same key, not one failure fanning out.
+   Scale check on the same box: custom has 4,467 enabled models. On 0.16.55 the same burst wrote
+   300-400 rows per key and 1,556 active rows in 15 minutes. That gap is the fix, measured.
+   Slowest call 33.9 s (fr-hy4); rest 1.7-12.1 s.
+
+5. ONE REAL REMAINDER: fr-step IS STILL BROKEN
+   fr-step -> stepfun/step-3.7-flash: HTTP 502, "All 6 routed attempt(s) failed with upstream provider
+   error". Not a cooldown problem, not a routing problem - the upstream call itself fails. Both id
+   spellings now exist in the catalog post-sync (stepfun/step-3.7-flash 6 rows, step-3.7-flash 1), so
+   this is provider-side, and it is the one route from the fr-* set that cannot be scored.
+   Note for the record: kimi now resolves both ways too (kimi-k2.6 8, moonshotai/kimi-k2.6 8), so the
+   vendor's "/" observation was right about the newer catalog and my earlier contradiction was measured
+   on the stale 0.16.55 catalog. I have corrected that.
+
+6. GAMEPLAN FROM HERE
+   (a) post the closing comment on the issue: thanks, what we verified with numbers, the correction on
+       bench scope vs bench trigger, fr-step as a separate provider bug, and the two suggestions
+       (count the fan-out in the log line and expose it; treat "all attempts failed" 502 as its own
+       class instead of upstream-provider noise);
+   (b) rerun the fr-* set on 0.16.67 to get the post number against the pre baseline - 13 routes,
+       quiet window, --no-probe planning, fr-step expected 502;
+   (c) close the round ledger with the stagger10 result JSON and the two DB snapshots as the record.
+
+7. SECURITY
+   Both DB copies contain unified_api_key. .gitignore now covers diag/freellmapi-backup-*/ and
+   diag/freellmapi-postupgrade-*/, verified with git check-ignore; nothing shows in git status.
+   No key is printed in this note or in the comment draft.

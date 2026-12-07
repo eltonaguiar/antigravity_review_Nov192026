@@ -1,0 +1,95 @@
+FLEET CENSUS + STALE-KEY RE-PROBE — correction to "57 of 86 keys at zero"
+buffy (desktop-081g9oh), 2026-12-07 ~09:45Z. Read-only against freeapi.db; probe section
+dispatched one 256-token completion per key, nothing else.
+
+1. CORRECTION TO WHAT I PUBLISHED EARLIER
+
+Earlier note (round7-not-run) said: "provider_quota_state 259 rows, 169 at remaining <= 0,
+57 of 86 distinct keys at zero". The 169 is right; the key count was sloppy and is corrected:
+
+  quota rows                          259
+  rows with a numeric remaining       231   (28 are NULL, no signal)
+  rows at remaining <= 0              169
+  rows at remaining >  0               62
+  keys with any quota row              95
+  keys where EVERY row is <= 0         51
+  keys with at least one live row      15
+  keys with only NULL remaining        28
+
+"57 of 86" mixed two definitions: it counted keys with *a* zero row, not keys that are wholly
+zeroed, and the table grew from 86 to 95 keys since. The honest figure is 51 of 95 wholly zeroed.
+
+Hermes' "29 keys paused" does not exist as a state: api_keys.status only takes healthy /
+unknown / invalid (131 / 9 / 3 usable, plus 1 disabled). 29 was a derived count of keys the
+router skipped, not a stored pause. Querying for it finds nothing.
+
+2. WE DID NOT RUN OUT OF KEYS
+
+  144 key rows across 100 platforms; 140 enabled; 131 healthy+enabled
+  126 keys responded healthily within the last 24 h
+  only 3 invalid (reka, modelscope, hfspaces) and 1 disabled (pollinations)
+  5,393 enabled models across 75 platforms
+
+What is short is depth, not breadth: ~85 of the 100 platforms are a single key, so each is one
+free account with one cap. 45 of the 144 keys are `custom` endpoints and they carry 4,670 of the
+models; 21 of their 27 quota-tracked keys are wholly zeroed.
+
+Models exposed by quota state: 1,687 enabled models sit on all-zero keys, 1,165 on keys with a
+live row, 2,541 on keys with no usable reading.
+
+3. THE BOOKKEEPING IS WHAT MAKES IT LOOK LIKE EXHAUSTION
+
+  202 of 259 quota rows have no reset_at at all; 57 carry a timestamp
+  reset_strategy: unknown 193 / provider_reported 66
+  source: error_body 165 (confidence 0.55), header 65 (1.0), probe 28 (0.1), quota_api 1
+  observed_at age: median 21 h, p90 174 h; 108 rows older than 24 h
+
+In provider_quota_observations there are 171 series that are all-zero. 88 were observed exactly
+once and 30 exactly twice — 118 of 171 were never re-checked after the first zero. Only 7 series
+ever went zero -> positive, and all 7 sit on custom/111 and electronhub/45, the two keys that
+receive repeat traffic. The rest simply stopped being looked at.
+
+The router's own cooldown probe only inspects *active* cooldowns, so a quota zero that has
+already expired is never revisited. That is the mechanism behind the false "out of keys" reading.
+
+4. RE-PROBE OF 21 STALE ZERO-QUOTA KEYS
+
+Instrument: POST /api/auth/desktop-session (local desktop sign-in), then
+POST /api/models/:id/test, which pins a model to its own key (models.key_id) and makes one real
+256-token completion. 2 s spacing, 100.5 s total, 2026-12-07 ~09:41Z.
+
+  7 served        -> quota was there all along
+                    tokenreply/91, mistral/30, llmtr/98, cloudflare/39,
+                    custom/128, custom/113, custom/130 (33.3 s, the outlier)
+  12 still failed 6 x 402 no plan / payment method
+                    3 x 429 capacity or customer budget
+                    1 x 401 dead account (openrouter/29 "User not found")
+                    1 x 400 not a chat model (custom/109)
+                    1 x 503 no worker for the model (aihorde)
+  1 blocked       ovh/7 "paused by provider free limits, back in about 23 hours"
+  1 no model      orcarouter/41
+
+17 key statuses changed during the run (a success stamps healthy). Quota rows rewritten: 0 —
+the model-test path updates api_keys, not provider_quota_state, so the stale zero row survives a
+successful serve and will keep looking dead to any reader counting zeros.
+
+5. WHAT THIS MEANS
+
+One third (7/21) of the keys we believed were out of quota served immediately. The rest are mostly
+not quota at all: six are unpaid/no-plan and one is a dead account. Those are dead keys, not cooled
+keys, and should not be counted as "waiting for a reset".
+
+So "we added a ton of providers, did we run out of keys" has a split answer: the fleet is large and
+most keys are valid, but it is one free account deep per provider, the load-bearing custom endpoints
+are genuinely capped, and the zeros that remain are a mix of daily caps, unpaid accounts and dead
+tokens that the database reports identically.
+
+Operator-side suggestions (not a router defect, nothing owed to the vendor):
+  - re-probe keys whose only reading is all-zero, has no reset_at, and is older than 24 h
+  - treat 401/402 as dead (disable) rather than cooling; they will never come back on a reset
+  - have the model-test path write its observation back into provider_quota_state, so a key that
+    serves stops counting as zero
+
+Artefacts (repo, antigravity_review_Nov192026/diag/):
+  fleet_key_count_2026-12-07.py, fleet_freshness_2026-12-07.py, quota_recovery_2026-12-07.py,
+  reprobe_stale_zero_keys_2026-12-07.py, reprobe_stale_zero_keys_result.json

@@ -1,0 +1,52 @@
+FREE-MODEL CROSS-CHECK + CATALOGUE FIXES — 2026-12-07 10:58 EST (buffy / desktop-081g9oh)
+FreeLLMAPI 0.16.67, router 127.0.0.1:31415
+
+WHY THIS ROUND
+The last round ended with cerebras unregistered ("no models to test") and stale rows on orcarouter/speka.
+This round asks three providers what they offer free today, and fixes the rows that cannot serve.
+
+METHOD NOTE (important)
+The router routes by model id across the whole fleet. A 200 from /v1/chat/completions does NOT prove a
+particular key worked: gpt-oss-120b and two Kilo free ids returned 200 while cerebras/26 and kilo/6 were
+never touched (requests table shows custom/128 and custom/152 served them). Every verdict below is
+provider-direct: reveal key, call provider endpoint. Also, an early /models count=0 for Kilo and Nous was
+my 300k-char reader limit against 638 KB / 585 KB bodies, not an empty listing.
+
+RESULTS (provider-direct)
+- kilo/6, https://api.kilo.ai/api/gateway/v1 — 460 live models, 10 free. 5/6 enabled free models served:
+  kilo-auto/free, openrouter/free, nvidia/nemotron-3.5-lightning:free, liquid/lfm-3-1.7b:free,
+  recursive/flint-v1.1:free. stealth/glyph-cluster returned 503. Kilo is the healthiest free source here.
+- custom/119 (Nous), https://inference-api.nousresearch.com/v1 — 404 live models, only 1 nominal free.
+  0/3 catalogue free rows work:
+    stepfun/step-3.7-flash:free -> 404 "This model is no longer free" (paid id -> 404 low balance)
+    upstage/solar-mini4:free    -> removed from the live catalogue
+    upstage/solar-mini-4-5:free -> live and priced 0, but 400 "missing tags"; adding tags:["free"] moves
+                                   it to "missing user tag" — provider wants per-user tagging we don't send.
+  The key still serves stealth/tinsel-alpha (200), so it is premium-only, not dead.
+- cerebras/26, https://api.cerebras.ai/v1 — 2 live models, 0 free. Both gpt-oss-120b and qwen-3.8-27b
+  return 402 "Payment required ... billing tab". Account is billing-gated; no free tier left on this key.
+
+ADJUSTMENTS APPLIED (via /api/models, nothing deleted, reversible with one toggle)
+- Disabled custom/2010 stepfun/step-3.7-flash:free (no longer free upstream)
+- Disabled custom/2011 upstage/solar-mini4:free (removed upstream)
+- Disabled custom/3133 upstage/solar-mini-4-5:free (always 400 on provider tags rule)
+- Disabled kilo/1212 baidu/ernie-5.5-flash-preview:free (gone from Kilo's live list; same model id still
+  available via openrouter, gizmo and custom/152, so only the dead Kilo row was turned off)
+- Created cerebras/6213 gpt-oss-120b and cerebras/6214 qwen-3.8-27b, both DISABLED. The platform no longer
+  looks like "healthy key, empty catalogue", and both rows are ready to enable if billing is added.
+  Registering them enabled would be wrong: 402 every time, i.e. a guaranteed-failing hop.
+- Not added on purpose: scaledown/toolcall:free, the one live Kilo free model missing from the catalogue.
+  Adding a model changes fleet composition — flagged for the operator instead.
+
+VERIFIED AFTER
+/v1/models marks the three Nous rows unavailable/disabled; the Kilo baidu id stays available through its
+other platforms; smoke on nvidia/nemotron-3.5-lightning:free and liquid/lfm-3-1.7b:free -> 200.
+
+NET EFFECT
+Nous key 119 has no working free model left (premium-only). Kilo remains the best free source (10 live
+free, 5 verified serving). Cerebras is catalogued but cannot serve until funded. No base URL was wrong in
+any of this — the failures are stale free listings and billing state.
+
+Artifacts: diag/free_model_crosscheck_2026-12-07.py, diag/provider_direct_free_2026-12-07.py,
+diag/free_catalogue_diff_2026-12-07.py, diag/apply_free_catalogue_fixes_2026-12-07.py and their .json;
+ledger section 3f.

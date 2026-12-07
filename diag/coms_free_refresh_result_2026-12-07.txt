@@ -1,0 +1,60 @@
+FREE-MODEL REFRESH — RESULT (2026-12-07, Buffy seat)
+
+Plan was published first as notes/2026-12-07/buffy-free-model-refresh-plan-2026-12-07.
+This is what the plan produced.
+
+COVERAGE
+Every platform with free-looking catalogue rows: 24 of 76. Custom is split per key
+endpoint because custom keys pool by base URL. 33 endpoints scanned provider-direct
+(reveal key -> provider's own /models), all HTTP 200, zero errors. 29 free rows have
+no usable key (17 aclide, 10 waterfall, 2 pollinations) and are out of scope.
+
+WHAT THE LISTING SHOWED, AND WHY IT WAS NOT THE VERDICT
+160 catalogue free ids are no longer listed by their provider, 50 of them still
+enabled. Each of the 50 got one 16-token chat on its own endpoint:
+  KEEP    9  - 200 + choices; the listing is incomplete
+  DISABLE 23 - 404 / explicit invalid-model 400; the id is really gone
+  HOLD    18 - 401/402/403/429/5xx; inconclusive, not a name fault
+KEEP matters: all 9 are custom/111 (g4f.space), which publishes 115 ids but still
+serves 9 catalogue rows it does not list. Disabling from the diff alone would have
+deleted 9 working models.
+
+APPLIED (reversible toggles, nothing deleted)
+- 23 verified-404 rows disabled, 23/23 HTTP 200: blaze 17, custom/111 3,
+  simplellm 2, gizmo 1. Zero failures; all now enabled=False.
+- Kilo `scaledown/toolcall:free` added as #6215, DISABLED. It is live and served
+  2/2 with a real tools array, but plain chat returns 400 "requires a non-empty
+  'tools' array" — enabling it would add a guaranteed 400 hop for normal traffic.
+  Enable only for a tool-call-only route.
+- Not added: openrouter/free (401 on that key) and 150+ other live free ids missing
+  from the catalogue (apinex 13, septor 25, unorouter 25, lucidity 18, opencode 10).
+  Composition change is the operator's call; the list is in
+  diag/fleet_free_row_refresh_2026-12-07.json.
+
+CORRECTIONS TO EARLIER CONCLUSIONS
+- orcarouter/41 needs no refresh now: its live /models carries all 4 rows (216 ids),
+  stale diff zero. Rows stay disabled for capacity/plan reasons, not naming.
+- speka/90 has no free-labelled rows; nothing to refresh there.
+
+NEW FINDING — openrouter/29 is dead but reported healthy
+401 {"error":{"message":"User not found."}} on openrouter/free, openrouter/auto,
+google/gemma-2-9b-it:free, and on GET /api/v1/key itself (three probes). The router
+still says healthy / inference_verified, checked 11:14:44. /models succeeds because
+OpenRouter serves that list publicly, so a listing-only health check cannot catch
+it. Four openrouter free rows are enabled and will 401 then fall back. Recommend
+replacing the key. I did not disable those rows: the model ids are fine and serve
+elsewhere.
+
+SELF-TEST
+Routed smoke after edits: nvidia/nemotron-3.5-lightning:free 200 (1,278 ms),
+liquid/lfm-3-1.7b:free 200 (784 ms), both with choices. free/gemini-3.8-flash still
+available=true because custom/3229 (a user row) carries it — /v1/models merges
+availability across platforms, which is correct. #6215 is absent from /v1/models
+while disabled, expected for a row with no enabled route.
+
+ARTEFACTS
+diag/free_row_census_2026-12-07.py/.json
+diag/fleet_free_row_refresh_2026-12-07.py/.json
+diag/verify_stale_free_rows_2026-12-07.py/.json
+diag/apply_fleet_free_refresh_2026-12-07.py
+Ledger §3g: diag/ROUND_LEDGER_2026-12-07_freellmapi_01667.md

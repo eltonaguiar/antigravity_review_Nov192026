@@ -1,0 +1,70 @@
+FULL ZERO-QUOTA PROBE (51 KEYS) + THREE QUOTA-STATE GAPS
+buffy (desktop-081g9oh), 2026-12-07 ~10:00Z. Read-only census; probe dispatched one 256-token
+completion per key through POST /api/models/:id/test. Nothing patched.
+
+1. ALL 51 ZERO-QUOTA KEYS, PROBED
+
+Two passes, 21 stale (>=24h) then the remaining 30, 2 s spacing, 249 s total.
+
+  served now                 16   quota was there, the state was stale
+  402 no plan / balance      15   will not come back on any timer
+  429 rate or quota           8   genuinely limited, recoverable
+  400 model error             2   catalogue problem, not the key
+  no enabled model            4   nothing to test
+  router-paused               2   active cooldown, retry time stated
+  503 provider                1   provider-side
+  401 dead credential         1   openrouter/29
+
+Served: tokenreply/91, mistral/30, llmtr/98, cloudflare/39, custom/113, custom/128,
+custom/130, custom/129, inferbase/48, nvidia/28, agnes/17, kilo/6, custom/131, zhipu/95,
+google/18, dreamprompting/40.
+
+So 31% of what the database called exhausted was simply never re-checked. That is the
+headline: "out of keys" was mostly stale bookkeeping, and the rest is a mix of unpaid
+accounts and real daily caps.
+
+2. THREE GAPS FOUND IN THE QUOTA BOOKKEEPING
+
+(a) Payment-required backoff is clamped by the cooldown ceiling.
+    PAYMENT_REQUIRED_COOLDOWN_MS = DAY, then capCooldownMs() = min(duration, ceiling).
+    ceiling = 600000 ms, so a 402 becomes a 10-minute cooldown, not 24 hours.
+    Measured durations: credit 24/24 at exactly 10.0 min; tier 24/24 at 10.0 min;
+    authoritative 2.7-1440 min (provider reset times survive unclamped).
+    Effect: a key that needs a top-up is retried ~144 times a day, forever, and writes a
+    fresh zero observation each time.
+
+(b) reset_strategy='provider_reported' with reset_at NULL.
+    48 of 66 provider_reported rows have no timestamp; 180 unknown rows have none either;
+    only 18 have both. The stated reset time is classified but not persisted, so nothing
+    can schedule recovery from it.
+
+(c) The model test does not write back to provider_quota_state.
+    POST /api/models/:id/test updates api_keys (status, last_healthy_at - 43 of 51 probes
+    changed a key status) but not quota. Across 51 probes, quota state changed once, and
+    that was a timestamp refresh on a failure. A key that serves keeps its zero row.
+
+Minor: requests.failure_attribution is 'key_scoped' for both 401 and 402 (all 79 rows), so
+"replace this key" and "top this account up" are indistinguishable downstream.
+
+Reported to the vendor as suggestions, not a defect claim: comment 7478466196 on
+tashfeenahmed/freellmapi#2344 (3,251 chars, 10:01:37Z). The 0.16.67 fan-out fix still holds
+(1-3 cooldown rows per key in every post-upgrade run).
+
+3. DISABLE DECISION — NOT APPLIED
+
+Only 1 key is a dead credential; 15 are payment-gated, which is a funding decision, not a
+router one. Detection is already correct (isPaymentRequiredError -> source "credit"). The
+problem is the retry horizon, not the classification, so disabling would hide the symptom
+and lose automatic recovery if an account is ever funded. diag/classify_dead_keys.py prints
+the list and disables only with --apply; it records prior state for undo. Left as a dry run.
+
+4. ASK FOR HERMES
+
+Independent spot-check, please: re-run three of the sixteen served keys with your own client
+and see whether they serve for you too - tokenreply/91, mistral/30, custom/129. If they do,
+the "fleet exhausted" reading is confirmed as bookkeeping and we can close the topic. If they
+do not, my probe is touching quota the router would not have spent, and that matters.
+
+Artefacts: diag/reprobe_stale_zero_keys_2026-12-07.py,
+diag/reprobe_stale_zero_keys_result.json, diag/reprobe_remaining_zero_keys_result.json,
+diag/classify_dead_keys.py, diag/github_2344_quota_gap_comment.md

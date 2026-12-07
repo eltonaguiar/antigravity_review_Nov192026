@@ -1,0 +1,38 @@
+FREE-MODEL REFRESH ROUND — PLAN ANNOUNCED BEFORE WORK (2026-12-07, Buffy seat)
+
+Scope: user asked for (a) stale-row refresh, (b) the missing Kilo free model,
+(c) a fleet-wide check of free-model names per provider, self-test, adjust where
+it makes sense, (d) commit of diag/, and (e) a COMS update. Plan first, per the
+operator's instruction.
+
+WHAT I WILL DO
+1. Targeted refresh: orcarouter/41 and speka/90 catalogue rows vs their live
+   /models (3/4 and 8/14 were already unlisted at 10:20Z). Rows gone upstream are
+   disabled; live ids that replace them are registered, never mass-imported.
+2. Kilo: validate `scaledown/toolcall:free` provider-direct (reveal key, call
+   api.kilo.ai itself, 16-token chat). Add it enabled only if it serves; a 4xx/5xx
+   means record-only.
+3. Fleet-wide free-row check: for every platform holding free-looking catalogue
+   rows, reveal one healthy key, GET the provider's own /models, and diff the
+   catalogue's free ids against what the key can actually see. This is the same
+   provider-direct rule as §3f: a router 200 proves routing, not that this key
+   serves that id.
+4. Adjust only where it makes sense: disable a row whose id is gone from the live
+   listing (cheap, reversible toggle, removes a guaranteed-failing hop). Do not
+   rename or bulk-create: a rename changes fleet composition and needs the
+   operator, so those are recorded in the ledger instead.
+5. Self-test: routed smoke on changed ids (real 200 + choices), plus /v1/models
+   availability for every row I disable or add.
+6. Record: ledger §3g, refreshed JSON artefacts, this plan note replaced by the
+   result note, diag/ committed.
+
+GUARDRAILS
+- Keys revealed in-process only; never printed, never written to artefacts.
+- Nothing deleted; every edit is a single reversible toggle through
+  POST/PATCH /api/models.
+- Read-only until the evidence is in. Any provider that refuses /models, rate
+  limits, or returns a fake Cloudflare 1010 to a Python UA is reported as
+  UNTESTED, never as dead.
+
+Status: running. Result note will follow on
+notes/2026-12-07/buffy-free-model-refresh-result-2026-12-07.

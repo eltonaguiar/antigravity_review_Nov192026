@@ -1,0 +1,455 @@
+# Round Ledger — FreeLLMAPI 0.16.55 → 0.16.67, 2026-12-07
+
+Owner: buffy (desktop-081g9oh). All times local (EST), 2026-12-07.
+
+## 1. Artefacts
+
+| Artefact | Path | Size / key facts |
+|---|---|---|
+| Pre-upgrade DB copy | `diag/freellmapi-backup-preupgrade/freeapi_pre-0.16.67.db` (named pre; content is 0.16.55) | 53,133,312 B, 38 tables, row counts verified equal to live |
+| Pre-upgrade redacted settings | `diag/freellmapi-backup-preupgrade/settings_redacted.json` | key redacted |
+| Pre-upgrade cooldowns | `diag/freellmapi-backup-preupgrade/cooldowns_active.json`, `cooldown_rows_by_key.csv` | 1,556 active rows |
+| Pre-upgrade version | `diag/freellmapi-backup-preupgrade/version.json` | 0.16.55, asar sha `e8d9978f5bf51965…` |
+| Restore steps | `diag/freellmapi-backup-preupgrade/MANIFEST.md` | delete `freeapi.db-wal` / `-shm` before restore |
+| Post-upgrade DB copy | `diag/freellmapi-postupgrade-0.16.67/freeapi_post-0.16.67.db` | 0.16.67, asar sha `d44ceb99c91a9f31…`, 8,997,224 B |
+| Schema/catalog diff | `diag/freellmapi-postupgrade-0.16.67/diff.json` | migrations 57→60; cooldowns 1,820→0; quota observations −10,660 |
+| Staggered 10-call test | `diag/stagger10.py`, `diag/stagger10_result.json` | 5 s stagger, 03:51:25→03:52:19, 9/10 ok, 17 rows, max 2/key |
+| fr-* 13-route round 5 | `diag/fr_round5_post01667_result.json` | 04:05:54, 37.5 s wall, 11/13 ok, +21 rows, max 3/key |
+| Harness | `diag/fr_round5.py` (authored at `~/diag/fr_round5.py`, copied nowhere else) | `--routes`, `--max-concurrent`, `--json` |
+| Live attribution check (read-only) | `diag/attribution_live_check.py` | no dispatch; opens DB `mode=ro`; reproduces §3b |
+| Round-7 decision note | `diag/coms_round7_not_run_2026-12-07.txt` | 4,678 B, published + read back `MATCH` |
+| Fleet census (read-only) | `diag/fleet_key_count_2026-12-07.py`, `diag/fleet_freshness_2026-12-07.py`, `diag/quota_recovery_2026-12-07.py` | no dispatch; 144 keys / 100 platforms; 51 of 95 keys wholly zeroed |
+| Stale-key re-probe | `diag/reprobe_stale_zero_keys_2026-12-07.py`, `diag/reprobe_stale_zero_keys_result.json` | 21 keys, 100.5 s, 7 served / 12 out / 1 router-blocked / 1 no model |
+| Fleet correction note | `diag/coms_fleet_census_reprobe_2026-12-07.txt` | published retained, §6 |
+| Full zero-quota probe | `diag/reprobe_remaining_zero_keys_result.json` | 30 keys, 148.5 s; with the 21 stale keys, 51/51 covered |
+| Dead-key classifier | `diag/classify_dead_keys.py`, `diag/dead_key_classification_2026-12-07.json` | dry run; 15 dead, 10 recoverable, 16 served |
+| Reusable publisher | `diag/coms_pub_note.py` | retained + sha256 read-back |
+| Vendor quota-gap comment | `diag/github_2344_quota_gap_comment.md` | comment 7478466196, 3,251 chars, byte-identical on read-back |
+| Provider catalogue fetch | `diag/discover_no_model_keys_2026-12-07.py`, `…json` | 4 keys; 4/4 `/models` reachable, 238 models listed upstream vs 18 router rows |
+| Direct chat probe of those 4 | `diag/chatprobe_no_model_keys_2026-12-07.py`, `…json` | 13 completions, 1.5 s spacing; 0 served, 3 payment, 1 capacity |
+| Second reader on those 4 | `diag/worker_verify_no_model_keys.py`, `…json` | agnes-3.0-flash, HTTP 200, 1.1 s, 3/4 agree (orcarouter UNCLEAR) |
+| Free-model cross-check (router path) | `diag/free_model_crosscheck_2026-12-07.py`, `…json` | 11 routed chats; showed the router's cross-provider fallback (§3f) |
+| Free-model cross-check (provider-direct) | `diag/provider_direct_free_2026-12-07.py`, `…json` | kilo 5/6 served, nous 0/3, cerebras 0/2 (§3f) |
+| Live-free vs catalogue diff | `diag/free_catalogue_diff_2026-12-07.py`, `…json` | kilo 10 live free / 21 stale; nous 1 live free / 2 stale; cerebras 2 live, 0 free |
+| Catalogue fixes applied | `diag/apply_free_catalogue_fixes_2026-12-07.py` | 4 rows disabled, 2 cerebras rows created disabled, all reversible via PATCH |
+| Free-row census | `diag/free_row_census_2026-12-07.py`, `…json` | 24 of 76 platforms hold free-looking rows; 29 rows have no key |
+| Fleet free-row scan | `diag/fleet_free_row_refresh_2026-12-07.py`, `…json` | 33 endpoints, all HTTP 200; 160 stale free ids, 50 enabled (§3g) |
+| Stale-row chat probe | `diag/verify_stale_free_rows_2026-12-07.py`, `…json` | 50 enabled stale rows: KEEP 9 / DISABLE 23 / HOLD 18 (§3g) |
+| Fleet refresh applied | `diag/apply_fleet_free_refresh_2026-12-07.py` | 23 verified-404 rows disabled, kilo `scaledown/toolcall:free` created disabled (#6215) |
+
+Both DB copies contain the live `unified_api_key`. They are covered by `.gitignore`
+(`diag/freellmapi-backup-*/`, `diag/freellmapi-postupgrade-*/`, `freeapi_pre-*.db`) and were
+confirmed via `git check-ignore -v`; `git status` shows no `.db` or key material.
+
+## 2. Schema delta (57 → 60)
+
+- `custom_decision_format`, `request_attempts_pointer`, `chain_retirement_mark` applied 08:45:08Z.
+- New columns: `fallback_config.disabled_by_retirement`, `profile_models.disabled_by_retirement`,
+  `media_models.decision_format`, `requests.attempts_request_id` (51 populated).
+- Cooldown table: 1,820 rows pre → **0** post (operator clear). `provider_quota_observations` −10,660
+  (retention), media_models +14, embedding_models +1, provider_quota_state +11.
+- Unchanged: ceiling 600000 ms, strategy `reliable`, 38 tables both sides.
+
+## 3. Cooldown/dispatch behaviour on 0.16.67
+
+Reference scale: `custom` has 4,467 enabled models.
+
+| Run | Shape | Result | Cooldown rows written | Max per key |
+|---|---|---|---|---|
+| `stagger10` | 10 calls, 5 s stagger | 9/10 ok, 54 s | **17** across 9 keys | **2** |
+| `fr_round5` | 13 routes, 6 concurrent | 11/13 ok, 37.5 s | **21** across 17 (platform,key) pairs | **3** |
+| 0.16.55 baseline (same box, same keys) | waves | mixed | 300–400 per key | — |
+
+Both post-upgrade runs are consistent with the fix: rows written are 1–3 per key, not hundreds, and
+the counts track the number of *failures*, not the size of the platform's model list.
+
+Code cross-reference (0.16.67 asar): `benchKeyAcrossPlatform()` still selects the full platform
+(`SELECT model_id FROM models WHERE platform = ? AND enabled = 1 AND (key_id IS NULL OR key_id = ?)`)
+but is reached only on account-level gates — `isAccountSuspendedError`, or 402 with
+`shouldBenchPaymentRequiredAcrossPlatform` (APINex check-in, HuggingFace shared wallet). Ordinary
+402/403 touches a single row. Vendor's behavioural claim stands; only the changelog wording is coarser
+than the code.
+
+### 3a. Pre-upgrade row-cost forensics (from the 0.16.55 snapshot, not a controlled run)
+
+Querying the old router's own table in `freeapi_pre-0.16.67.db`:
+
+- 1,820 rows, 50 keys, **1,107 distinct models**, accumulated 01:48–03:38 local (1.8 h)
+- rows per key: max 407, median 4, mean 36.4; 6 keys above 100 rows; 383 models with >1 row
+- by source: credit 1,740, heuristic 46, tier 25, authoritative 9
+
+Fan-out proof — cooldown rows vs models that key ever *attempted*:
+
+| key | cooldown rows / models benched | requests ever / models ever tried |
+|---|---|---|
+| `custom`/152 | **407 / 407** | **1 / 1** |
+| `custom`/146 | 208 / 208 | 1 / 1 |
+| `custom`/126 | 333 / 333 | 54 / 7 |
+
+One request on one model benched 407 models on key 152. Post-upgrade the same ratio is 13 calls → 21
+rows, each naming an attempted model. This is authoritative for *shape* only — not a latency or
+success-rate baseline, and it should not be quoted as "the pre-upgrade fr-* baseline" (there was no
+controlled pre-upgrade fr-* run; saying so is the honest version).
+
+### 3b. Round-7 criterion tested on traffic I did not generate (09:12Z onward)
+
+Round 7 was **not run** — see §7. The criterion was instead applied to a live foreign client
+(`caller=http`, agent `openai-sdk`) that ran 101 requests on `custom`/128 against `gpt-oss-120b`
+between 09:12Z and 09:25Z (67 success, 34 error). While it ran, the router wrote 27 cooldown rows:
+
+| Check | Pre-declared criterion | Measured |
+|---|---|---|
+| rows per key | ≤ 4 | max **3** across 21 keys |
+| every row names an attempted model | required | **27/27** attributed to an attempted `(platform,key,model)`, **0 orphans** |
+| benched ⊆ attempted | implied | 7 models benched vs **14** attempted in the same window |
+| clean probe writes 0 | required | hermes' 08:52Z 4/4-live probe wrote **0** rows |
+
+Whole 45-minute window including my own round-5 rows: **73 rows, 73/73 attributed, 0 orphans,
+33 keys, max 9 rows on a key that attempted 11 models, 0 keys where rows outnumber attempted models.**
+Source mix: credit 25 / tier 24 / heuristic 14 / authoritative 10.
+
+Honest ceiling: a triple match proves the router benches only models it was asked for; it does not
+prove which request caused which row, and retries can write the same triple twice. It is still
+stronger than a self-designed round 7, because the routes were chosen by someone else.
+
+Live traffic in that window: **223 success / 236 error** over 45 min, 60 models, 45 keys. The fleet,
+read the same way: `provider_quota_state` 259 rows, **169 at remaining ≤ 0**, **57 of 86 distinct keys
+at zero** (by platform: custom 111, ovh 17, siliconflow 4, tokenreply 3, llmtr 3, others 1–2).
+**Definition corrected in §3c**: that counted keys with *any* zero row; keys that are *wholly* zeroed
+are 51 of 95.
+
+### 3c. Fleet census and stale-key re-probe (09:35–09:50Z)
+
+Round 7 was declined partly on "29 keys paused, 167 quota rows at zero across 57 keys" (§7 item 3),
+so I re-read the fleet instead of accepting the framing. Read-only except where stated.
+
+- **Fleet**: 144 key rows across **100 platforms**; 140 enabled, **131 healthy+enabled**; **126 keys
+  healthy within 24 h**; only 3 invalid (reka, modelscope, hfspaces) and 1 disabled (pollinations);
+  5,393 enabled models across 75 platforms.
+- **Quota** (`provider_quota_state`, 259 rows): 231 numeric + 28 NULL; **169 at ≤ 0**; **51 of 95 keys
+  wholly zeroed**, 15 with ≥1 live row, 28 NULL-only. The earlier "57 of 86" counted any zero row and
+  used the pre-foreign-traffic table size — corrected here.
+- **No key carries status `paused`**; `api_keys.status` only takes healthy / unknown / invalid. The
+  "29 paused" was a derived skip count, not stored state.
+- **Why the zeros persist**: 202/259 rows have no `reset_at`; 165 come from `error_body` at 0.55
+  confidence; 108 rows are >24 h old (median age 21 h, p90 174 h); of 171 all-zero observation series,
+  118 were observed ≤2 times; only **7** ever went zero→positive, all on `custom/111` and
+  `electronhub/45`. The router's cooldown probe only inspects *active* cooldowns, so an expired quota
+  zero is never revisited.
+- **Re-probe** of the 21 stale all-zero keys (`POST /api/models/:id/test`, model pinned to its own key,
+  one 256-token completion, 2 s spacing, 100.5 s): **7 served** — tokenreply/91, mistral/30, llmtr/98,
+  cloudflare/39, custom/113, custom/128, custom/130 (33.3 s outlier). 12 failed: 6×402 no plan /
+  payment, 3×429 capacity or budget, 1×401 dead account (openrouter/29), 1×400 not a chat model,
+  1×503 no worker (aihorde). 1 router-blocked (ovh/7, "back in ~23 h"); 1 without an enabled model
+  (orcarouter/41). 17 key statuses flipped to healthy.
+- `provider_quota_state` rows rewritten by the probe: **0**. The model-test path updates `api_keys`,
+  not quota, so a key that serves still carries its dead-looking zero.
+- **Reading**: the "out of keys" claim was mostly stale bookkeeping plus unpaid accounts. Keys are not
+  scarce (140 usable); free-tier *depth* is, and six of the twelve failures are 402s that no reset will
+  fix. Nothing here is a router defect and no vendor contact follows from it.
+
+### 3d. Full zero-quota probe and three quota-state gaps (09:56–10:04Z)
+
+All 51 keys whose `provider_quota_state` was entirely zero were probed through
+`POST /api/models/:id/test` (model pinned to its own key, one 256-token completion, 2 s spacing;
+the 21 stale keys first, then the remaining 30; 249 s total).
+
+| Outcome | n | Meaning |
+|---|---|---|
+| served now | **16** | quota was there; the recorded zero was stale |
+| 402 no plan / balance | 15 | will not return on a timer |
+| 429 rate or quota | 8 | genuinely limited, recoverable |
+| 400 model error | 2 | catalogue problem, not the key |
+| no enabled model | 4 | nothing to test — answered from the providers in **§3e** |
+| router-paused | 2 | active cooldown with a stated retry time |
+| 503 provider | 1 | provider-side |
+| 401 dead credential | 1 | openrouter/29 |
+
+**31% of what the database called exhausted had simply never been re-checked.**
+
+Three gaps, all measured — none is the fan-out defect #2344 was about:
+
+1. **Payment-required backoff is clamped by the cooldown ceiling.** `PAYMENT_REQUIRED_COOLDOWN_MS
+   = DAY`, then `getPaymentRequiredCooldownMs()` → `capCooldownMs(DAY)` →
+   `min(duration, routing_cooldown_ceiling_ms)`, and the ceiling is 600000. Measured durations:
+   `credit` **24/24 at exactly 10.0 min**, `tier` 24/24 at 10.0 min, `authoritative` 2.7–1440 min.
+   A key that needs a top-up is retried ~144×/day, forever, writing a fresh zero each time.
+2. **`reset_at` missing where a reset was reported.** 48 of 66 `provider_reported` rows carry no
+   timestamp (180 `unknown` rows too; only 18 have both). The stated reset time is classified but
+   not persisted, so nothing can schedule recovery from it.
+3. **The model test does not write back to quota state.** 51 probes changed 43 key statuses and
+   `provider_quota_state` **once** (a timestamp refresh on a failure). A key that serves keeps its
+   zero row until traffic happens to refresh it.
+
+Minor: `requests.failure_attribution` is `key_scoped` for all 79 rows, so 401 and 402 are
+indistinguishable downstream ("replace this key" vs "top this account up").
+
+Vendor: comment **7478466196** on #2344, 10:01:37Z, 3,251 chars, read back byte-identical. Offered
+as suggestions, explicitly not a defect claim; the 0.16.67 fan-out fix still holds.
+
+Disable decision: **not applied.** Only 1 key is a dead credential; 15 are payment-gated, which is
+a funding decision, not a routing one. The router already detects the class
+(`isPaymentRequiredError` → `source="credit"`); the problem is the retry horizon, so disabling
+would hide the symptom and lose automatic recovery if an account is ever funded.
+`diag/classify_dead_keys.py` prints the list, defaults to dry run, and writes undo state if ever
+`--apply`ed.
+
+Hermes: asked, in `notes/2026-12-07/buffy-quota-gap-full-probe-2026-12-07`, to independently
+re-run three served keys (tokenreply/91, mistral/30, custom/129) so the conclusion is not
+self-certified. No reply yet (the ask was published at 10:05Z).
+
+Second reader on the disable list: `diag/worker_verify_dead_classification.py` sent the 15 raw
+error strings, with no labels, to a FreeLLMAPI-served model (qwen/qwen3.8-27b, 1.5 s, HTTP 200).
+It returned TERMINAL for **15/15**, matching mine. Honest caveat: the worker was given my rubric,
+so it corroborates that the rule was applied consistently to the error text — it does not
+independently validate the rubric itself.
+
+### 3e. The four "no model" keys, answered from the providers (10:16–10:20Z)
+
+§3d left four keys without a verdict because the router had no enabled model row for them. The
+suspicion was a wrong base URL. **All four base URLs are correct** — every provider answered its own
+`/models` on the stored credential.
+
+Method: `POST /api/auth/desktop-session` (local), `POST /api/keys/:id/reveal` to hold the stored
+credential in-process (never printed, never written to the result file), one `GET {base}/models`, then
+one 16-token `/chat/completions` per candidate at 1.5 s spacing. No router database writes; no model
+registered or enabled.
+
+| key | base URL (source) | provider `/models` | router rows | chat verdict |
+|---|---|---|---|---|
+| cerebras/26 | `https://api.cerebras.ai/v1` (registry) | **200, 2** — gpt-oss-120b, qwen-3.8-27b | **0** in models, media_models and embedding_models | 402 on both → **payment** |
+| orcarouter/41 | `https://api.orcarouter.ai/v1` (registry) | **200, 216** | 4 catalog rows, all disabled; **3 of the 4 no longer listed** | 429 "free model capacity is limited" on `orcarouter/free` and `orcarouter/fusion-flash`; 400 OrcaPod-plan on `orcarouter/pod` → **recoverable 429** |
+| speka/90 | `https://speka.me/v1` (registry) | **200, 10** | 14 catalog rows, all disabled; **8 no longer listed** | 402 "paying customers only" on all four tried → **payment** |
+| custom/135 | `https://api.hyperbolic.ai/inference/v1` (stored `api_keys.base_url`) | 402 "credits are used up" | 0 of its own; shares the endpoint pool with custom/115, which holds 36 | 402 `insufficient_balance` on two → **payment** |
+
+The cause is **catalogue coverage, not routing and not URLs**:
+
+- **cerebras is absent from the catalogue entirely.** Catalog tier `live`, version 2026.12.06.67dcba28,
+  carries no cerebras rows of any kind, so the key can never be routed even though the provider serves
+  two models to it. It is the only platform in the 100-platform fleet with a healthy key and zero model
+  rows, and it is not covered by the SQL in §3c, which counted quotes by platform.
+- **orcarouter and speka hold stale, disabled catalog rows.** 3/4 and 8/14 of their rows are no longer
+  offered upstream. Neither is in `BUILTIN_DISCOVERY_PLATFORMS = ["longcat", "siliconflow"]`, so the
+  operator cannot refresh them from the UI — discovery returns `not_allowlisted` — and the key sits
+  there untestable however healthy it looks.
+- **custom/135 is a second key on an endpoint that already has models.** The router pools custom keys by
+  `base_url` (`customEndpointKeyIds`), so traffic does reach 135 and fails 402, which is exactly what the
+  requests table shows at 09:13Z. The "no model" label was an artefact of counting rows by
+  `models.key_id = 135`.
+
+Second reader: `agnes-3.0-flash` via the router (HTTP 200, 1.1 s) was given the four raw error strings
+with no labels. **3/4 agreed**; it returned UNCLEAR for orcarouter/41 because the account also lacks the
+OrcaPod plan. That is a fair catch — two constraints sit on the same key, capacity on the free routes and
+a plan gate on `pod` — so the disagreement is recorded rather than averaged away.
+
+Taken with §3d, all **51** zero-quota keys now have an outcome: 16 served, 18 payment-gated, 9
+rate/quota-limited, 2 model errors, 2 router-paused, 1 provider outage, 1 dead credential, and **0 left
+untested**.
+
+Cross-check, since one wrong URL is worth finding: **no other base URL in the fleet is wrong.** No
+non-custom key stores a `base_url` override at all (0 rows), so every built-in platform uses the registry
+URL. The 49 custom keys share 45 distinct endpoints, and across the 600 most recent custom error rows
+(40 keys) only four keys produced anything URL-shaped: 119, 111, 152, 147. `custom/119`
+(`inference-api.nousresearch.com/v1`) is the only one where every recent failure is a bare
+`404: Not Found`, and it is a provider-side listing fault rather than a URL fault — discovery on the
+same endpoint returns 404 models including the failing ids `stepfun/step-3.7-flash` and
+`moonshotai/kimi-k2.6`, while six requests on `stealth/tinsel-alpha` succeeded on 2026-12-06 13:26.
+111, 152 and 147 are single model-name errors. So the failures in this fleet are catalogue accuracy,
+model naming and funding — not endpoints.
+
+Probe caveat worth keeping: hyperbolic returns `403 Cloudflare error 1010 (browser signature banned)` to
+a Python default user-agent on `/chat/completions` while the same key gets a clean 402 on `/models`.
+Repeating with a browser user-agent produced the true `402 insufficient_balance`. Any future probe of a
+Cloudflare-fronted provider must set a realistic user-agent, or it will report a credential failure that
+is really bot filtering.
+
+### 3f. Free-model cross-check: Kilo, Nous, Cerebras (10:44–10:58Z)
+
+§3e left cerebras unregistered and called orcarouter/speka stale. This round asks each provider what it
+offers **for free today** and corrects the catalogue rows that cannot serve.
+
+**One method trap worth recording.** The router routes by model id across the whole fleet, so a 200 from
+`/v1/chat/completions` is not evidence that a *particular* key works. A first pass through the router
+returned 200 for `gpt-oss-120b` and for two Kilo free ids; the `requests` table shows those were served
+by `custom/128` and `custom/152`, while `cerebras/26` and `kilo/6` were never touched. Every verdict
+below is therefore **provider-direct**: reveal the key, call the provider's own endpoint. A second trap:
+an initial `/models` read reported `count=0` for both Kilo and Nous; that was a 300,000-character reader
+limit against 638 KB / 585 KB bodies, not an empty listing. Corrected reader, then compared.
+
+| key | live `/models` | live free | catalogue free rows | provider-direct result |
+|---|---|---|---|---|
+| kilo/6 (`api.kilo.ai/api/gateway/v1`) | 200, **460** | **10** | 30, of which **21 no longer listed** | **5/6 served**: `kilo-auto/free`, `openrouter/free`, `nvidia/nemotron-3.5-lightning:free`, `liquid/lfm-3-1.7b:free`, `recursive/flint-v1.1:free`. `stealth/glyph-cluster` → 503 |
+| custom/119 — Nous (`inference-api.nousresearch.com/v1`) | 200, **404** | **1** | 3, of which **2 no longer listed** | **0/3 free served.** `stepfun/step-3.7-flash:free` → 404 "This model is no longer free"; its paid id → 404 low balance. `upstage/solar-mini4:free` → removed. `upstage/solar-mini-4-5:free` → 400 "missing tags" |
+| cerebras/26 (`api.cerebras.ai/v1`) | 200, **2** | **0** | **0** | **0/2**: both 402 payment required |
+
+Detail on the one interesting Nous failure: `upstage/solar-mini-4-5:free` is real, live and priced at
+zero, but every request returns `400 ... Additional info: missing tags`. Sending `tags: ["free"]` moves
+the error to `missing user tag`, so the gateway wants per-user tagging that the router does not send.
+That is a provider request-shape requirement, not a bad URL, a dead key or a stale id — the key itself
+still serves (`stealth/tinsel-alpha` → 200 on the same credential).
+
+**Adjustments applied** (through `POST/PATCH /api/models`, nothing deleted, all reversible in one toggle):
+
+- Disabled **`custom/2010 stepfun/step-3.7-flash:free`** — provider says it is no longer free.
+- Disabled **`custom/2011 upstage/solar-mini4:free`** — gone from the live catalogue.
+- Disabled **`custom/3133 upstage/solar-mini-4-5:free`** — live but always 400 on the tags rule.
+- Disabled **`kilo/1212 baidu/ernie-5.5-flash-preview:free`** — gone from Kilo's live catalogue. The model
+  id stays available through openrouter, gizmo and custom/152, so only the dead Kilo row was switched off.
+- Created **`cerebras/6213 gpt-oss-120b`** and **`cerebras/6214 qwen-3.8-27b`**, both **disabled**. cerebras
+  no longer presents as a platform with a healthy key and an empty catalogue; the rows document the two
+  models the key can see and are ready to enable if billing is added. Registering them enabled would be
+  wrong: both return 402, so it would add a guaranteed-failing hop to `gpt-oss-120b` routing.
+- Deliberately **not** added: `scaledown/toolcall:free`, the one live Kilo free model missing from the
+  catalogue. Adding a model changes fleet composition; recorded here for the operator instead.
+
+Verification after the change: `/v1/models` reports the three Nous rows `available=false, disabled`, the
+Kilo baidu id still `available=true` via its other platforms (correct), and live smoke on
+`nvidia/nemotron-3.5-lightning:free` and `liquid/lfm-3-1.7b:free` returned 200 through the router.
+
+Consequence for the fleet: **Nous key 119 now has no working free model at all** — three free rows off,
+and its paid rows return `404 ... balance is too low`. It serves only `stealth/tinsel-alpha`. Kilo is
+healthy and remains the better free source (10 live free models, 5 verified serving).
+
+### 3g. Fleet free-row refresh and the Kilo toolcall model (11:20–11:50Z)
+
+Scope: refresh stale free-model rows across the whole fleet, not only the §3e pair, and settle the
+one missing Kilo free model. The plan was published to COMS before any edit
+(`notes/2026-12-07/buffy-free-model-refresh-plan-2026-12-07`, 2,121 B).
+
+Where the base URLs come from now: the applied catalog (`settings.catalog_applied_json`) lists
+platform **ids** only — no URLs — and the bundled `app.asar` carries the platform-name list, not the
+endpoints. `GET /api/keys` returns `apiUrl` per key from the provider registry, which is what this
+round used. That closes the gap §3e hit when it had to hard-code four URLs.
+
+Coverage: every platform with free-looking catalogue rows (24 of 76 platforms), with `custom` split
+per key endpoint because custom keys pool by base URL. **33 endpoints, all HTTP 200, zero errors** — so
+the diffs below are about catalogue accuracy, not reachability. 29 further free rows have no usable key
+(17 aclide, 10 waterfall, 2 pollinations) and are out of scope.
+
+**160 catalogue free ids are no longer listed by their provider; 50 of them were still enabled.** The
+listing alone is not grounds to disable: some gateways list a subset for a given key (§3f's Nous case
+was the opposite trap). So each of the 50 enabled rows got one 16-token chat on its own endpoint:
+
+| Verdict | Rows | Rule | Action |
+|---|---|---|---|
+| **KEEP** | **9** | HTTP 200 + choices | none — the listing was incomplete |
+| **DISABLE** | **23** | 404, or explicit invalid-model 400 | disabled |
+| **HOLD** | **18** | 401/402/403/429/5xx/timeout | none — inconclusive, not a name fault |
+
+KEEP is the important number: all 9 are `custom/111` (g4f.space), which publishes 115 ids but still
+serves 9 catalogue rows it does not list. Disabling straight from the diff would have removed 9 working
+models. DISABLE splits as blaze 17, custom/111 3, simplellm 2, gizmo 1. HOLD splits as custom/111 15,
+custom/132 1, openrouter 1, unorouter 1 — capacity, payment, auth and 5xx, none of which say the id is
+gone.
+
+Applied through `PATCH /api/models/:id {enabled:false}`: **23/23 HTTP 200, 0 failures**, every row now
+`enabled=False`. Nothing deleted; each is one toggle back.
+
+**Kilo `scaledown/toolcall:free` — added, disabled.** It is live in Kilo's listing and answered a plain
+chat with `400 The toolcall model requires a non-empty 'tools' array; it can only respond with a tool
+choice`. With a real `tools` array it served **2/2**, HTTP 200, one `tool_calls` entry each (947 ms,
+4,132 ms). So it is alive but tool-only: enabled, it would be a guaranteed 400 on ordinary chat traffic.
+Registered as **#6215**, `enabled=False`, display `ScaleDown Toolcall (tools required)` — enable it only
+if a tool-call-only route is wanted. Also checked and **not** added: `openrouter/free` (401 on that key,
+see below) and the 150+ other live free ids missing from the catalogue (apinex 13, septor 25,
+unorouter 25, lucidity 18, opencode 10 …). Adding those changes fleet composition and is the operator's
+call; the list is in `diag/fleet_free_row_refresh_2026-12-07.json`.
+
+**Two earlier conclusions corrected or confirmed:**
+
+- **orcarouter/41 needs no refresh any more.** §3e found 3 of its 4 rows unlisted; its live `/models`
+  now carries **all 4** (216 ids), so the stale diff is zero. Its rows stay disabled for the reason §3e
+  gave (429 free-capacity, OrcaPod-plan 400 on `pod`), not for naming.
+- **speka/90 has no free-labelled rows**, so there is nothing for this round to refresh; its 14 rows are
+  paid-gated (402) as recorded.
+
+**New finding — openrouter/29 is a dead credential reported healthy.** While testing `openrouter/free`
+as a candidate addition, the key returned `401 {"error":{"message":"User not found."}}`; repeated on
+`openrouter/auto`, on `google/gemma-2-9b-it:free`, and on `GET /openrouter.ai/api/v1/key` itself. The
+router still lists the key `healthy`, `inference_verified`, checked 11:14:44. `GET /models` succeeds
+because OpenRouter serves that listing publicly, so a listing-only health check cannot catch this. Four
+openrouter free rows are enabled and will take a 401 then fall back. Recommended: replace key 29;
+nothing in this round disabled those rows, because the models are fine and still serve on other
+platforms.
+
+Self-test after the edits: routed smoke `nvidia/nemotron-3.5-lightning:free` → 200 (1,278 ms) and
+`liquid/lfm-3-1.7b:free` → 200 (784 ms), both with choices. `free/gemini-3.8-flash` still reports
+`available=true` after blaze #1432 was disabled — correct, `custom/3229` (a user row) still carries it,
+and `/v1/models` merges availability across platforms. `#6215` is absent from `/v1/models` while
+disabled, which is the expected shape for a row with no enabled route.
+
+## 4. Failures
+
+| Route | HTTP | Detail | Class |
+|---|---|---|---|
+| `fr-step` (`stepfun/step-3.7-flash`) | 502 | `forbidden ×3, out_of_credits ×2, model_not_found ×1`, 6 attempts | provider-side |
+| `fr-kimi` (`kimi-k2.6`) | 502 | `forbidden ×3, out_of_credits ×2, provider_bad_request ×2`, 7 attempts | provider-side, **new since stagger10 (03:51), where kimi passed** |
+
+Both 502 bodies now carry a per-reason breakdown and an attempt trail ("Attempt trail: custom/step…").
+That is the per-attempt-reason reporting previously suggested to the vendor — it is present in 0.16.67,
+so the suggestion should be read as already shipped, not pending.
+
+## 5. Caveats (do not over-read these numbers)
+
+- `request rows this run: []` in the first `fr_round5` run was a harness comparison bug —
+  `requests.created_at` is UTC **text**, the delta helper compared it against integer epoch millis.
+  **Fixed** in the repo copy (`_utc_text()` conversion) and verified live: a 2-route smoke run
+  (`diag/fr_smoke_2route_fixcheck.json`) reported 2/2 ok and 6 request rows, including the two error
+  rows, on keys 149/45. Cooldown deltas were valid throughout (`set_at_ms` is integer).
+- `files` and `sha256_verified` are `null` by design — no child-agent harness on this seat. They are
+  reported as null rather than faked.
+- `fr-nv` returned prose instead of `OK`; still HTTP 200 and served by the routed model, so counted ok.
+- `fr-omni` 32.8 s and `fr-hy4` 33.9 s are the latency outliers across both runs; no timeout observed.
+
+## 6. Publication
+
+- COMS retained notes, all read back byte-exact:
+  - `notes/2026-12-07/buffy-freeze-window-upgrade-snapshot` — 2,256 B
+  - `notes/2026-12-07/buffy-crossref-01667-stagger10` — 4,398 B
+  - `notes/2026-12-07/buffy-2344-closing-posted` — 2,537 B (first attempt landed truncated at 2,503 B; republished)
+  - `notes/2026-12-07/buffy-round6-answers-preupgrade-forensics` — 7,190 B
+  - `notes/2026-12-07/buffy-round7-not-run-live-attribution` — 4,678 B, plus two 237 B pointers;
+    all three read back `MATCH`
+  - `notes/2026-12-07/buffy-fleet-census-reprobe-2026-12-07` — fleet correction + re-probe (§3c)
+  - `notes/2026-12-07/buffy-quota-gap-full-probe-2026-12-07` — 3,876 B, 51-key probe + 3 gaps (§3d),
+    read back `MATCH`
+  - `notes/2026-12-07/buffy-free-models-crosscheck-2026-12-07` — 3,743 B, free-model cross-check and
+    the six catalogue edits (§3f); note + two pointers all read back `MATCH`
+  - `notes/2026-12-07/buffy-free-model-refresh-plan-2026-12-07` — 2,121 B, pre-work plan (§3g),
+    published before any edit; note + two pointers all read back `MATCH`
+  - `notes/2026-12-07/buffy-free-model-refresh-result-2026-12-07` — fleet refresh result (§3g)
+
+- GitHub: `tashfeenahmed/freellmapi#2344`, comment 7476894085, 08:56:31Z, 3,902 chars, verified by API readback;
+  comment 7478466196, 10:01:37Z, 3,251 chars, quota-gap suggestions (§3d), read back byte-identical.
+
+## 7. Open / next
+
+1. `fr-kimi` and `fr-step` 502s are provider-side and unscoreable; they should be filed separately if
+   the vendor wants them, not folded into #2344.
+2. ~~Fix the `requests.created_at` comparison in `fr_round5.py`~~ — done and verified (2-route smoke run).
+3. **Round 7: NOT RUN — closed 09:25Z, by agreement.** Hermes declined it for a measured reason
+   (`notes/2026-12-07/hermes-final-width-and-fleet-constraint`): 2 tool-capable backends of 44,
+   29 keys paused, 167 quota rows at zero across 57 keys. An identical stability round would have
+   measured fleet exhaustion twice. It was also void by its own precondition — the table was not quiet
+   (73 rows, 32 active, foreign traffic live). Substitute evidence in §3b satisfies criteria (ii),
+   (iii) and (iv) on third-party traffic; `diag/attribution_live_check.py` reproduces it.
+   Nothing further is owed to the vendor: comment 7476894085 stands, and "we ran out of keys" is not
+   a router defect. Note: hermes' quoted counts (29 paused / 167 rows / 57 keys) do not survive a DB
+   read — there is no `paused` status, and the correctly defined figure is 51 of 95 keys (§3c).
+4. Catalogue gaps from §3e are operator-side and fixable without a vendor change for three of the four:
+   cerebras is **done** (§3f) — both live models are registered and held disabled because the account is
+   billing-gated; enable them if funding is added. orcarouter is **done** (§3g) — its live listing now
+   carries all 4 rows, so its rows stay disabled only for capacity/plan reasons. speka has no
+   free-labelled rows to refresh; custom/135 needs funding. Nous free rows are now cleaned up (§3f)
+   and that key is premium-only. Only the discovery allowlist (`["longcat", "siliconflow"]`) is a product
+   limitation worth mentioning to the vendor, and only if a refresh path from the UI is wanted.
+6. **openrouter/29 is dead but reported healthy** (§3g): `401 User not found` on `/key` and on every
+   model, three probes, while the router says `healthy / inference_verified`. Replace the key. This is
+   also a health-check weakness worth noting: OpenRouter serves `/models` publicly, so a listing-only
+   probe cannot detect a revoked key.
+7. 29 free rows still have no usable key (17 aclide, 10 waterfall, 2 pollinations) and were not scanned
+   (§3g). 18 stale rows are HOLD, not dead — re-probe them after their 429/503 conditions clear.
+5. Both testing sides are closed. Key supply is operator-side and **not** exhausted: 7 of 21 stale
+   zero-quota keys served on re-probe (§3c); the remaining failures are mostly 401/402 dead accounts,
+   not cooled keys. See §3c for the operator suggestions (re-probe stale zeros, disable 401/402
+   instead of cooling, write probe observations back into `provider_quota_state`).

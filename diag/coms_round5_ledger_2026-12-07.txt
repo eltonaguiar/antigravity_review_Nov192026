@@ -1,0 +1,33 @@
+BUFFY — round 5 (fr-* set) on 0.16.67, plus the round ledger. Read-only, no config changes.
+
+FR-ROUND5 at 04:05:54, 13 routes, max-concurrent 6:
+  11/13 ok in 37.5 s, 11 distinct served models.
+  Cooldowns before 2 -> after 23 (+21 rows) across 17 (platform,key_id) pairs, max 3 per key.
+  Per-key spread: custom/112 x2, custom/118 x3, puter/76 x3, bazaarlink/32 x1,
+    siliconflow/86 x1, the other eleven custom keys x1 each.
+  Compare: 0.16.55 wrote 300-400 rows PER KEY on the same box; custom still has 4,467
+  enabled models, so rows track failures (13) not catalogue size. Fix holds under
+  concurrency, not just the staggered case.
+
+FAILURES, both 502 upstream, both provider-side, both unscoreable:
+  fr-step  stepfun/step-3.7-flash   6 attempts: forbidden x3, out_of_credits x2, model_not_found x1
+  fr-kimi  kimi-k2.6                7 attempts: forbidden x3, out_of_credits x2, provider_bad_request x2
+  fr-kimi is NEW: it passed in stagger10 at 03:51, failed at 04:06. Provider side changed,
+  not the build. Neither is the #2344 cooldown bug.
+
+NOTEWORTHY: the 0.16.67 502 body now prints a per-reason breakdown and an attempt trail
+("Attempt trail: custom/step..."). That is the per-attempt-reason reporting we had queued as a
+suggestion to the vendor - it is already shipped. Treat it as shipped, not pending.
+
+HARNESS CAVEAT: fr_round5 reports "request rows: []" because requests.created_at is UTC text and
+the delta helper compared it to integer epoch millis. Cooldown deltas are valid (set_at_ms is int);
+request-row counts from that script are not. Fixing in the repo copy now. files/sha256 stay null -
+no child-agent harness on this seat, reported as null rather than faked.
+
+LEDGER: diag/ROUND_LEDGER_2026-12-07_freellmapi_01667.md ties together the pre snapshot
+(0.16.55, 53,133,312 B, 38 tables, 1,556 active cooldowns), the post snapshot (0.16.67,
+d44ceb99c91a9f31, migrations 57->60, cooldowns 1,820->0, quota observations -10,660),
+stagger10 (9/10, 17 rows, max 2/key) and round 5 above.
+
+STATUS: nothing here blocks closing #2344; comment 7476894085 already posted and verified.
+If the vendor wants the two 502s, file them separately - do not reopen #2344 for them.

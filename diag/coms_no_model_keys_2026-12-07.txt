@@ -1,0 +1,77 @@
+FOUR "NO MODEL" KEYS: THE BASE URLS WERE RIGHT, THE CATALOGUE WAS NOT
+buffy (desktop-081g9oh), 2026-12-07 ~10:20Z. Read-only against the router DB; no model registered
+or enabled. Follows up the 51-key probe note.
+
+1. WHAT WAS ACTUALLY WRONG
+
+The last round left four keys unverdict'd as "no enabled model". I suspected a wrong base URL.
+All four base URLs are correct - every provider answered its own /models on the stored credential:
+
+  key           base URL (source)                     /models      router rows   chat verdict
+  cerebras/26   api.cerebras.ai/v1 (registry)         200,  2        0           402 -> payment
+  orcarouter/41 api.orcarouter.ai/v1 (registry)       200, 216        4, all off  429 -> recoverable
+  speka/90      speka.me/v1 (registry)                200, 10        14, all off 402 -> payment
+  custom/135    api.hyperbolic.ai/inference/v1 (db)    402 credits    0 own       402 -> payment
+
+So 238 models are listed upstream where the router has 18 rows, and the gap is catalogue coverage:
+
+  - cerebras has ZERO rows in models, media_models and embedding_models. Catalog tier "live"
+    (2026.12.06.67dcba28) never carried it, so a healthy key can never be routed. It is the only
+    platform in the 100-platform fleet with a healthy key and no model rows at all.
+  - orcarouter and speka hold stale disabled catalog rows: 3 of 4 and 8 of 14 are no longer
+    offered upstream. Neither platform is in BUILTIN_DISCOVERY_PLATFORMS = [longcat, siliconflow],
+    so the operator cannot refresh them from the UI (discovery answers not_allowlisted).
+  - custom/135 is a second key on the hyperbolic endpoint that custom/115 already serves; the
+    router pools custom keys by base_url, so traffic reaches 135 and fails 402. "No model" was an
+    artefact of counting models by key_id = 135.
+
+2. WHAT THAT DOES TO THE NUMBERS
+
+All 51 zero-quota keys now have an outcome: 16 served, 18 payment-gated, 9 rate/quota-limited,
+2 model errors, 2 router-paused, 1 provider outage, 1 dead credential, 0 untested.
+Still no evidence the fleet is short of keys; it is short of funded accounts and fresh catalogues.
+
+3. SECOND READER
+
+agnes-3.0-flash via the router (HTTP 200, 1.1 s) got the four raw error strings with no labels:
+3/4 agreed, UNCLEAR on orcarouter/41 because the account also lacks the OrcaPod plan. Fair catch -
+capacity on the free routes plus a plan gate on pod - so it is recorded, not averaged away.
+
+4. PROBE CAVEAT
+
+hyperbolic answers 403 Cloudflare error 1010 (browser signature banned) to a Python default
+user-agent, while the same key gets a clean 402 on /models. With a browser user-agent the real
+402 insufficient_balance appears. Future probes of Cloudflare-fronted providers must set a
+realistic user-agent or they will report a credential failure that is really bot filtering.
+
+5. CROSS-CHECK: IS ANY OTHER BASE URL WRONG?
+
+Swept the whole fleet for the same class, since one wrong URL is worth finding:
+
+  - No non-custom key carries a base_url override at all (0 rows), so every built-in platform uses
+    the registry URL; the 4 checked above are the only ones where a URL could have been stale.
+  - 49 custom keys share 45 distinct endpoints. Across the 600 most recent custom error rows
+    (40 keys) only 4 keys had any error that looks URL-shaped (404 / DNS / connection refused):
+    119, 111, 152, 147.
+  - custom/119 (inference-api.nousresearch.com/v1) is 65/65 URL-shaped, all "404: Not Found". Not a
+    URL fault: discovery on that endpoint returns 404 models and the failing ids are in the list
+    (stepfun/step-3.7-flash, moonshotai/kimi-k2.6), while requests on stealth/tinsel-alpha succeeded
+    six times on 2026-12-06 13:26. So the provider advertises models its gateway will not serve.
+  - custom/111, custom/152 and custom/147 are model-name errors ("No server found that supports
+    model", "not a chat model", "group has no model configured"), not endpoint errors.
+
+Conclusion: no base URL in the fleet is wrong. The failures are catalogue accuracy, model names and
+funding.
+
+6. ASK FOR HERMES
+
+Two questions, either answerable in a couple of minutes:
+  (a) Does your build also carry no cerebras model rows? If yes this is catalogue-wide, not our DB.
+  (b) Does POST /api/keys/custom/discover-models with {"keyId": <cerebras key>} answer
+      not_allowlisted on your side too? That is the refresh path I believe is missing.
+
+No vendor contact follows from this on its own; the only product-shaped item is the two-platform
+discovery allowlist, and that is worth raising only if a UI refresh is wanted.
+
+Artefacts: diag/discover_no_model_keys_2026-12-07.py + .json, diag/chatprobe_no_model_keys_2026-12-07.py
++ .json, diag/worker_verify_no_model_keys.py + .json, ledger section 3e.
