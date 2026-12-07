@@ -48,20 +48,23 @@
 </head>
 <body>
 <div id="audit_hardening-verification" style="max-width:1000px;margin:16px auto 0;padding:16px 18px;border-left:4px solid #f85149;background:#161b22;color:#e6edf3;border-radius:0 8px 8px 0;font:14px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif">
-<b style="color:#f85149">⚠ The survivor counts on this page contradict the frozen threshold record (verified 2026-12-07).</b><br><br>
-<b>1. Survivor counts are overstated.</b> This page says <b>24 pass DSR≥0.95 at N=296</b>, <b>13 at N=48,577</b>, and that
-<b>5 survivors (KYT-01..04 + FU_MULTI_TREND) pass at N≤522</b>. The frozen threshold file
-(<span style="font-family:ui-monospace,monospace">gate_thresholds.json</span>, frozen 04:58:48Z before the review round)
-states verbatim: <i>"Survivor count is a RANGE test: 1 at N≤100, <b>0 from N=296 through 48,577</b>"</i>. Its
-sensitivity table gives 0 at 296, 522, 702, 1009 and 48,577. <b>So the correct answer at N=296 is zero, not 24.</b><br>
+<b style="color:#f85149">⚠ Every survivor count on this page now reads from the frozen threshold record (AH-1 remediated 2026-12-07).</b><br><br>
+<b>1. Survivor counts.</b> The frozen threshold file
+(<span style="font-family:ui-monospace,monospace">gate_thresholds.json</span>, <span style="font-family:ui-monospace,monospace">frozen_at 2026-12-07T04:58:48+00:00</span>, <span style="font-family:ui-monospace,monospace">dsr.threshold 0.95</span>)
+states verbatim: <i>"Survivor count is a RANGE test: 1 at N≤100, <b>0 from N=296 through 48,577</b>"</i>
+(<span style="font-family:ui-monospace,monospace">dsr.note</span>). Its <span style="font-family:ui-monospace,monospace">dsr.trial_count_sensitivity</span> table gives <b>0 at N=296, 522, 702, 1009 and 48,577</b> and 1 at N=46 and N=100. The locally recomputed counts this page used to carry at N=296, N=522 and N=48,577 are withdrawn: at N=296 the frozen count is <b>ZERO</b>.
+<b style="color:#d29922">[AH-1 remediated 2026-12-07: every survivor count below was replaced with the value copied verbatim from <span style="font-family:ui-monospace,monospace">docs/audit_hardening_survivor_counts.json</span>, whose numbers trace to the frozen keys above, and the range-test wording is reproduced verbatim in T1. This banner stays until the final verification pass removes it.]</b><br>
 <b>2. The "zero-cost survivors" claim is false.</b> The page says KYT-01..04 have
 <span style="font-family:ui-monospace,monospace">cost_bps_rt=0</span> so "the cost gate is a no-op for them".
 <span style="font-family:ui-monospace,monospace">strategies_hub.json</span> gives all four
 <b>cost_bps_rt = 20</b>. The gate is live. FU_MULTI_TREND carries <b>null</b>, which is a different and worse problem
-than zero. <b style="color:#d29922">[AH-2 remediated 2026-12-07: the T3 paragraph now states <span style="font-family:ui-monospace,monospace">cost_bps_rt=20</span> for KYT-01..04, and FU_MULTI_TREND now carries an explicit <span style="font-family:ui-monospace,monospace">cost_bps_rt=8</span>, so null can no longer read as zero. The AH-1 survivor counts above remain outstanding.]</b><br><br>
-<b>Do not quote the survivor counts on this page.</b> Use
-<span style="font-family:ui-monospace,monospace">gate_thresholds.json → dsr.trial_count_sensitivity</span> and
-<span style="font-family:ui-monospace,monospace">dsr_sensitivity.json → survivors</span>.
+than zero. <b style="color:#d29922">[AH-2 remediated 2026-12-07: the T3 paragraph now states <span style="font-family:ui-monospace,monospace">cost_bps_rt=20</span> for KYT-01..04, and FU_MULTI_TREND now carries an explicit <span style="font-family:ui-monospace,monospace">cost_bps_rt=8</span>, so null can no longer read as zero. AH-1 is covered by item 1.]</b><br><br>
+<b>Cite the frozen record, not this page.</b> Every survivor number below is copied from
+<span style="font-family:ui-monospace,monospace">docs/audit_hardening_survivor_counts.json</span>, which traces to
+<span style="font-family:ui-monospace,monospace">gate_thresholds.json</span> keys <span style="font-family:ui-monospace,monospace">dsr.threshold</span> (0.95),
+<span style="font-family:ui-monospace,monospace">dsr.trial_count_sensitivity</span> (46→1, 100→1, 296→0, 522→0, 702→0, 1009→0, 48577→0) and
+<span style="font-family:ui-monospace,monospace">dsr.note</span> (the range test), frozen <span style="font-family:ui-monospace,monospace">2026-12-07T04:58:48+00:00</span>.
+Where <span style="font-family:ui-monospace,monospace">dsr_sensitivity.json → survivors</span> disagrees (N=296: 1 vs frozen 0; N=46: 2 vs frozen 1), the frozen record governs.
 <span style="display:block;margin-top:8px;color:#8b949e">Evidence:
 <span style="font-family:ui-monospace,monospace">audit_hardening_verification.json</span>. The other 4 findings on this page were not re-checked.</span>
 </div>
@@ -72,7 +75,7 @@ than zero. <b style="color:#d29922">[AH-2 remediated 2026-12-07: the T3 paragrap
   <div class="sub">Generated 2026-12-06 from 10 parallel subagent deliverables (T1–T10), live feed corroboration (findtorontoevents.ca), and multi-model critique review. All source files in <code>C:/Users/zerou/AppData/Local/hermes/cache/scratch/</code>.</div>
 
   <div class="banner">
-    <b>Headline verdict:</b> 0 strategies are PROVEN or FORWARD today. The 5 "survivors" (KYT-01..04 + FU_MULTI_TREND) pass at N≤522 but <b>none clear DSR ≥ 0.95 at the conservative N=48,577</b> (best KYT-02 = 0.9493). The measurement apparatus is untrustworthy (advisory gates, wrong trial count, optimistic fills, inverted calibration, no portfolio risk layer). Fix the apparatus first; do not auto-promote survivors.
+    <b>Headline verdict:</b> 0 strategies are PROVEN or FORWARD today. The frozen survivor count is <b>1 only at N≤100 and 0 from N=296 through 48,577</b> — the frozen wording is a RANGE test, not a point series. Nothing clears the frozen DSR ≥ 0.95 gate at N=296 or above (the best locally computed DSR at the conservative N=48,577 is KYT-02 = 0.9493, itself below the gate). The measurement apparatus is untrustworthy (advisory gates, wrong trial count, optimistic fills, inverted calibration, no portfolio risk layer). Fix the apparatus first; do not auto-promote anything.
   </div>
 
   <div class="score">
@@ -80,36 +83,42 @@ than zero. <b style="color:#d29922">[AH-2 remediated 2026-12-07: the T3 paragrap
     <div class="kpi"><div class="v">79,440</div><div class="l">Closed trades (hub snapshot)</div></div>
     <div class="kpi"><div class="v">0</div><div class="l">PROVEN</div></div>
     <div class="kpi"><div class="v">0</div><div class="l">FORWARD</div></div>
-    <div class="kpi"><div class="v">24</div><div class="l">Pass DSR≥0.95 at N=296</div></div>
-    <div class="kpi"><div class="v">13</div><div class="l">Pass DSR≥0.95 at N=48,577</div></div>
-    <div class="kpi"><div class="v">5</div><div class="l">Full-gate survivors at N≤522</div></div>
+<div class="kpi"><div class="v">0</div><div class="l">Pass DSR≥0.95 at N=296 (frozen)</div></div>
+<div class="kpi"><div class="v">0</div><div class="l">Pass DSR≥0.95 at N=48,577 (frozen)</div></div>
+<div class="kpi"><div class="v">0</div><div class="l">Full-gate survivors at N≤522 (frozen; 1 only at N≤100)</div></div>
     <div class="kpi"><div class="v">0</div><div class="l">Full-gate survivors at N=48,577</div></div>
     <div class="kpi"><div class="v">138</div><div class="l">OOS-tested (21 HOLD / 72 WEAK / 45 FAIL)</div></div>
-    <div class="kpi"><div class="v">16/24</div><div class="l">Fire 1.5× max-DD breaker</div></div>
-    <div class="kpi"><div class="v">21/24</div><div class="l">Survive honest fill model</div></div>
+<div class="kpi"><div class="v">see T4</div><div class="l">Fire 1.5× max-DD breaker (local screen, not a frozen count)</div></div>
+<div class="kpi"><div class="v">see T3</div><div class="l">Survive honest fill model (local screen, not a frozen count)</div></div>
   </div>
 
   <!-- T1: DSR Trial Count -->
   <section>
-    <h2>T1 — DSR Sensitivity to Trial Count (N=296 / 522 / 48,577)</h2>
-    <p>Deflated Sharpe Ratio per Bailey &amp; Lopez de Prado (2014), SSRN 2460551. 174 strategies with ≥15 trades.</p>
+    <h2>T1 — DSR Survivors by Trial Count N (frozen record)</h2>
+    <p>Deflated Sharpe Ratio per Bailey &amp; Lopez de Prado (2014), SSRN 2460551. Every surviving count below is copied verbatim from <code>gate_thresholds.json → dsr.trial_count_sensitivity</code> (frozen <code>2026-12-07T04:58:48+00:00</code>, <code>dsr.threshold</code> = 0.95). None is recomputed on this page.</p>
+    <div class="banner" style="background:#2d2410; border-color:#d29922; color:#e6edf3;">
+      <b>The frozen record states a RANGE test, not a point series.</b> <code>dsr.note</code> says verbatim: <i>"Survivor count is a RANGE test: 1 at N≤100, 0 from N=296 through 48,577 (docs/dsr_sensitivity.json)."</i> The same note says to quote both trial counts: 522 distinct (round, family, variant) hypotheses and 48,577 evaluations reported by <code>results.jsonl</code>. The record samples N=100 and then N=296 and states no count for the gap 101–295.
+    </div>
     <table>
-      <thead><tr><th>N (trials)</th><th>Pass DSR≥0.95</th><th>of</th><th>√(2 ln N)</th></tr></thead>
+      <thead><tr><th>N (trials)</th><th>Survivors at DSR≥0.95 (frozen)</th><th>Source key</th></tr></thead>
       <tbody>
-        <tr><td>296</td><td class="pos">24</td><td>174</td><td>3.374</td></tr>
-        <tr><td>522</td><td class="pos">23</td><td>174</td><td>3.538</td></tr>
-        <tr><td>48,577</td><td class="neg">13</td><td>174</td><td>4.646</td></tr>
+        <tr><td>46</td><td class="pos">1</td><td><code>dsr.trial_count_sensitivity."46"</code></td></tr>
+        <tr><td>100</td><td class="pos">1</td><td><code>dsr.trial_count_sensitivity."100"</code> — matches the range's "1 at N≤100"</td></tr>
+        <tr><td>296</td><td class="neg">0</td><td><code>dsr.trial_count_sensitivity."296"</code> — range: "0 from N=296 through 48,577"</td></tr>
+        <tr><td>522</td><td class="neg">0</td><td><code>dsr.trial_count_sensitivity."522"</code></td></tr>
+        <tr><td>702</td><td class="neg">0</td><td><code>dsr.trial_count_sensitivity."702"</code></td></tr>
+        <tr><td>1009</td><td class="neg">0</td><td><code>dsr.trial_count_sensitivity."1009"</code></td></tr>
+        <tr><td>48,577</td><td class="neg">0</td><td><code>dsr.trial_count_sensitivity."48577"</code></td></tr>
       </tbody>
     </table>
-    <p><b>Key flip:</b> <code>R6_crypto_rp_mom_top3</code> passes at 296 (0.9575) but fails at 522 (0.9391). No other flips between 296→522.</p>
-    <p><b>Full-gate survivors (5):</b> All clear 0.95 at N=296 and N=522; <b>none clear at N=48,577</b> (best KYT-02 = 0.9493).</p>
-    <p><b>Verdict:</b> N=296 is the embedded-strategy count, not the trial count. The 20-variant truncation makes the true count unknowable; the largest known bound (N=48,577) is the only defensible conservative choice. Under it, the survivor list is not robust.</p>
+    <p><b>Withdrawn local figures:</b> this page previously carried locally recomputed survivor counts at N=296, N=522 and N=48,577, plus a locally recomputed "key flip" for one strategy between two of those trial counts. Neither is the frozen record, so both are withdrawn — the frozen survivor count at N=296 is <b>ZERO</b>, not a positive number. The local population context (174 strategies with ≥15 trades in the 296-row snapshot) is kept only as an input description, never as a survivor count.</p>
+    <p><b>Verdict:</b> N=296 is the embedded-strategy count, not the trial count. The 20-variant truncation makes the true count unknowable; the largest known bound (N=48,577) is the only defensible conservative choice, and the frozen record gives 0 survivors there. Under the frozen record the survivor count is zero at every sampled N at or above 296, so the survivor list is not robust.</p>
   </section>
 
   <!-- T2: CPCV/PBO -->
   <section>
-    <h2>T2 — CPCV Stability + PBO Proxy (13 Strategies)</h2>
-    <p>5 KEEP strategies + 8 highest-<code>ev_t</code> DSR-passers. CPCV: N=10 contiguous blocks, k=2 holdout, 45 splits. PBO proxy (single-config bootstrap, <b>not true PBO</b>): 1000 resamples of 45 OOS Sharpes, report 5th percentile.</p>
+    <h2>T2 — CPCV Stability + PBO Proxy (5 KEEP + 8 highest-ev_t rows)</h2>
+    <p>5 KEEP strategies + 8 highest-<code>ev_t</code> rows from the local DSR ranking. CPCV: N=10 contiguous blocks, k=2 holdout, 45 splits. PBO proxy (single-config bootstrap, <b>not true PBO</b>): 1000 resamples of 45 OOS Sharpes, report 5th percentile.</p>
     <table>
       <thead><tr><th>ID</th><th>n</th><th>ev_t</th><th>dsr_base</th><th>CPCV mean</th><th>CPCV p05</th><th>neg-frac</th><th>Boot p05(p05)</th><th>Verdict</th></tr></thead>
       <tbody>
@@ -134,7 +143,7 @@ than zero. <b style="color:#d29922">[AH-2 remediated 2026-12-07: the T3 paragrap
 
   <!-- T3: Fill Model -->
   <section>
-    <h2>T3 — Conservative Fill Model on 24 DSR-Passers</h2>
+    <h2>T3 — Conservative Fill Model on the Local DSR-Pass List (basis superseded by the frozen record)</h2>
     <p>Model: (1) Next-open slippage — 1 adverse tick per side (floor $0.005 crypto / $0.01 else, capped at 1% of price); (2) 2× cost — subtract one more <code>cost_bps_rt/100</code> (bps, not %); (3) Crypto funding — 0.01%/day × hold_days on -USD symbols. t-stat clustered by distinct entry dates.</p>
     <p><b>Critical correction:</b> Parent deep-dive subtracted <code>cost_bps</code> as if it were a percent (100× over-charge). Verified trade-by-trade: <code>net = gross − cBps/100</code> holds to 1e-4. Cost is in <b>basis points</b>, not percent.</p>
     <table>
@@ -164,8 +173,8 @@ than zero. <b style="color:#d29922">[AH-2 remediated 2026-12-07: the T3 paragrap
         <tr><td>PC-11</td><td>3.16</td><td>1.88</td><td>4.8%</td><td class="neg">NO</td></tr>
       </tbody>
     </table>
-    <p><b>Summary:</b> <b>21 of 24 survive</b> (t_after ≥ 2) under entry-date clustering; 16 of 24 on the stricter overlap-adjusted scale. Mean edge haircut ~20%, win-rate −3.35 pp; one adverse tick per side dominates the doubled commission.</p>
-    <p><b>Cost treatment of the 5 survivors (corrected 2026-12-07):</b> KYT-01..04 each carry <code>cost_bps_rt=20</code> in <code>strategies_hub.json</code> — the hub generator's CRYPTO rate (<code>COST["CRYPTO"]=20</code> in <code>tools/strategy_hub.py</code>) — so the cost gate is live for them, not a no-op; KYT's P&amp;L already embeds ~20 bps. FU_MULTI_TREND now carries an explicit <code>cost_bps_rt=8</code> (the estate's FUTURES round-trip class floor &mdash; <code>docs/cost_stress_parent.json</code> lists <code>'FUTURES': 8</code>, and <code>tools/build_evidence.py REAL_COST_BPS</code> agrees), replacing the <code>null</code> that a reader could silently take as zero. All five are now cost-charged; they remain suspect on the empty-gate point, not on cost.</p>
+    <p><b>Summary:</b> Under honest fills (t_after ≥ 2, entry-date clustering) the three rows marked <span class="neg">NO</span> fail and every other row keeps t_after ≥ 2; the stricter overlap-adjusted scale clears a smaller subset. This is a local stress screen over the 296-trial pass list, not a survivor count — the frozen record puts survivors at N=296 at <b>ZERO</b> (see T1).</p>
+    <p><b>Cost treatment of the five candidate rows (corrected 2026-12-07):</b> KYT-01..04 each carry <code>cost_bps_rt=20</code> in <code>strategies_hub.json</code> — the hub generator's CRYPTO rate (<code>COST["CRYPTO"]=20</code> in <code>tools/strategy_hub.py</code>) — so the cost gate is live for them, not a no-op; KYT's P&amp;L already embeds ~20 bps. FU_MULTI_TREND now carries an explicit <code>cost_bps_rt=8</code> (the estate's FUTURES round-trip class floor &mdash; <code>docs/cost_stress_parent.json</code> lists <code>'FUTURES': 8</code>, and <code>tools/build_evidence.py REAL_COST_BPS</code> agrees), replacing the <code>null</code> that a reader could silently take as zero. All five are now cost-charged; they remain suspect on the empty-gate point, not on cost.</p>
     <p><b>Data repairs:</b> CRYPTO_BTC_TREND stores net as fraction (×100); 1,005 trades <code>side=None</code>; FU has no prices (survives trivially); 856 R13 trades dateless.</p>
   </section>
 
@@ -202,7 +211,7 @@ than zero. <b style="color:#d29922">[AH-2 remediated 2026-12-07: the T3 paragrap
         <tr><td>PC-11</td><td>293</td><td>−0.582</td><td>−0.435</td><td>None</td><td>6</td><td>0.021</td><td><span class="badge ok">CUSUM_CLEAN</span> <span class="badge ok">DD_SAFE</span></td></tr>
       </tbody>
     </table>
-    <p><b>Summary:</b> <b>16 of 24 fire the 1.5× max-DD breaker</b> (permanent-termination trigger). <b>3 of 24 are CUSUM_VOLATILE</b> (halt-frac ≥ 0.10): R13_meme_rev (13%), FU_MULTI_TREND (12%), ET-06 (11%). Top halt offenders are the same strategies that fire the DD breaker.</p>
+    <p><b>Summary:</b> <b>The 1.5× max-DD breaker fires on 16 of the rows in this local screen</b> (permanent-termination trigger). <b>Three rows are CUSUM_VOLATILE</b> (halt-frac ≥ 0.10): R13_meme_rev (13%), FU_MULTI_TREND (12%), ET-06 (11%). Top halt offenders are the same strategies that fire the DD breaker. These are local screen statistics over the 296-trial pass list, not frozen survivor counts (frozen: 0 at N=296).</p>
   </section>
 
   <!-- T5: Pre-reg Ledger -->
@@ -237,7 +246,7 @@ than zero. <b style="color:#d29922">[AH-2 remediated 2026-12-07: the T3 paragrap
   <!-- T7: Forward Book -->
   <section>
     <h2>T7 — Forward-Validation Book (5 KEEP Strategies)</h2>
-    <p>The only thing between the 5 survivors and "safe to fund" is a live, look-ahead-proof forward sample. Hub has 0 PROVEN / 0 FORWARD because no such sample exists.</p>
+    <p>The only thing between a locally screened candidate and "safe to fund" is a live, look-ahead-proof forward sample — and the frozen record puts the survivor count at 0 for every sampled N at or above 296, so nothing here is a frozen survivor. Hub has 0 PROVEN / 0 FORWARD because no such sample exists.</p>
     <table>
       <thead><tr><th>Strategy</th><th>Side</th><th>Symbols</th><th>σ_ann</th><th>Vol-target</th><th>Min fwd n</th><th>Promote if</th></tr></thead>
       <tbody>
@@ -314,7 +323,7 @@ than zero. <b style="color:#d29922">[AH-2 remediated 2026-12-07: the T3 paragrap
     <h3>3. PBO above 0.5: when guessing would do better</h3>
     <p><b>Analogy: picking a coin-flip winner in advance.</b> A fair guess gets it right about half the time. If your method gets it right less than half the time, you would do better guessing. PBO estimates how likely the best-looking in-sample strategy is to fall below the middle out-of-sample. Above 0.5, that bad outcome is more likely than not. The related hard gate: <b>CPCV OOS-negfrac &lt; 0.5</b>.</p>
     <h3>4. A conservative fill model: the price you assumed vs. the price you would get</h3>
-    <p><b>Analogy: budgeting for a trip using last year's prices.</b> The backtest assumed perfect fills; the real market charges slippage, fees, and funding. At honest cost (next-open tick + 2× fees + funding), <b>21 of 24 DSR-passers survive</b>; the un-costed 5 remain the suspect ones. Mean edge haircut ~20%.</p>
+    <p><b>Analogy: budgeting for a trip using last year's prices.</b> The backtest assumed perfect fills; the real market charges slippage, fees, and funding. At honest cost (next-open tick + 2× fees + funding), the rows marked NO in T3 fail and the un-costed rows remain the suspect ones; mean edge haircut ~20%. This is a local sensitivity check, not a survivor count: the frozen record puts DSR survivors at N=296 at <b>ZERO</b> and gives 1 only at N≤100.</p>
     <h3>5. Passing every simulator test is not the same as being safe to fund</h3>
     <p><b>Analogy: a pilot program that passed every simulator test has not yet flown real weather.</b> The real requirement is 150–200 NON-OVERLAPPING forward trades with three timestamps (<code>signal_ts</code>, <code>order_ts</code>, <code>fill_ts</code>) and forward Sharpe ≥ 70% of cross-validated Sharpe.</p>
     <div class="banner" style="background:#1a3a2a; border-color:#3fb950; color:#bfffd6;">
@@ -322,9 +331,9 @@ than zero. <b style="color:#d29922">[AH-2 remediated 2026-12-07: the T3 paragrap
       296 configs tested<br>
       79,440 trades in the backtest history<br>
       0 PROVEN and 0 FORWARD today<br>
-      24 pass DSR ≥ 0.95 at N=296 (median 0.043)<br>
-      <b>5 survive all gates at N≤522: KYT-01/02/03/04 + FU_MULTI_TREND</b><br>
-      <b>0 survive all gates at N=48,577</b> (best KYT-02 = 0.9493)<br>
+      0 pass DSR ≥ 0.95 at N=296 and 0 at N=48,577 (frozen record; local median DSR 0.043)<br>
+      <b>Full-gate survivors at N≤522: 0 (frozen; 1 only in the N≤100 branch)</b><br>
+      <b>Range test: "1 at N≤100, 0 from N=296 through 48,577"</b> (best locally computed KYT-02 = 0.9493 at N=48,577)<br>
       138 OOS-tested (72 weak, 45 fail, 21 hold)
     </div>
   </section>
