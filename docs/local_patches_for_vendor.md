@@ -196,3 +196,35 @@ routing: match case-insensitively, always report the canonical id in the respons
   strike ordering). These encode our client's shape; other clients will pick their own. The general lesson is P5.
 - **The Hermes option table** (`fr-*` tokens). Config, not software.
 - **Our cooldown ceiling choice** (10 minutes). A policy, exposed by the vendor already.
+
+---
+
+## P8. Catalogue quality: `supports_tools=1` is not evidence (added after the "ran out of keys" check)
+
+**General?** Yes, and it is the largest single distortion on this install.
+
+Measured here: **4,653 of 4,657 enabled `custom` models advertise `supports_tools=1`**, yet a forced tool-call
+probe across the catalogue returns real `tool_calls` for only **2–4 distinct domains at any moment** (19 of 44
+probed candidates answered `NO_TOOL_CALL`, 6 × 502, 8 × 429). So the flag is a catalogue claim, not a capability,
+and any client that plans capacity from it over-estimates by roughly three orders of magnitude.
+
+The supply side compounds it: **99 of 100 platforms hold exactly one key**; 144 keys total, ~45 of them on the
+single `custom` platform. For the models we actually route to, 45–48 keys exist and about 25 of them are at
+`remaining_value <= 0` at any time — so "we have a huge provider list" is breadth of platforms without redundancy
+of keys, and a single banned key removes a whole platform.
+
+**Sketch:** demote the flag to a hint and let the probe be the truth.
+
+```text
+models.supports_tools          -- claim, as today
+models.tools_verified_at       -- last probe that returned a real tool_call
+models.tools_verified_ok       -- 0/1
+GET /v1/models?tools=verified  -- filter on the verified column, not the claim
+```
+
+Probe each model once per day per provider (cheap: one 2-token call) and set `tools_verified_ok` from the actual
+response shape. Advertising a verified flag, even if only 10% of rows ever carry it, would let a client plan
+capacity without probing first — which is the behaviour that writes the cooldown rows everyone is trying to avoid.
+
+**Acceptance:** `?tools=verified` returns only models that answered a tool call in the last 24 h, and a fresh
+install with no probes returns an empty list rather than 4,653 optimistic rows.
