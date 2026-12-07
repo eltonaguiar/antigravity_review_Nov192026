@@ -1,0 +1,29 @@
+{
+ "schema": "burst-test/v1",
+ "at": "2026-12-07T02:15:02",
+ "question": "does sizing the wave to the pacer's approved set beat a 6-child wave on a degraded fleet",
+ "round1": {
+  "dispatched": 6,
+  "delivered": 3,
+  "rate": "3/6",
+  "new_rows_attributable": 1,
+  "failures": {
+   "upstream_cap": 2,
+   "silent_green": 1
+  }
+ },
+ "round2": {
+  "dispatched": 2,
+  "delivered": 2,
+  "rate": "2/2",
+  "new_rows_attributable": 1
+ },
+ "findings": [
+  "10 children is refused at the spawn site (max_concurrent_children=6) - the cap is enforced, not advisory",
+  "the pacer is advisory: nothing stops dispatch of 6 into 2 quota domains, only the ceiling limits the damage",
+  "a 'completed' child is not a delivered child: luna reported completed with 3 api_calls and wrote no file",
+  "the burst added 1 cooldown row because the two known-dead keys were skipped; the 159 pre-existing rows came from ungated probes",
+  "Cohere trial key (1000 calls/month) and claude-haiku are hard caps, not benches - they should be removed from the rotation, not retried"
+ ],
+ "delivery_rule": "dispatch only the pacer's assign list; verify artifacts on disk; treat 'completed' as unproven until the file exists"
+}
