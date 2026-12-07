@@ -19,6 +19,19 @@ jobs:
         run: python tools/verify_action_plan.py
       - name: Render-time gate (fail closed)
         run: python tools/gate_render.py --stamp
+
+      # Pick-list hygiene: a violation is reported, not build-breaking, because one
+      # malformed pick must not stop every seat's CI. The tool still exits 1 so the
+      # violation is visible in the run summary instead of buried in a JSON file.
+      - name: Pick-list hygiene (reports, does not block)
+        run: |
+          set +e
+          python tools/check_picks.py
+          rc=$?
+          if [ "$rc" -ne 0 ]; then
+            echo "::warning::check_picks reported schema violations - see docs/data/live_picks_tracker.json schema_violations"
+          fi
+          exit 0
       - name: Upload gate stamp
         if: always()
         uses: actions/upload-artifact@v4
