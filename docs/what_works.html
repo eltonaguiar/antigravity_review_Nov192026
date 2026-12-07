@@ -1,0 +1,59 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>What actually works &mdash; verified answer, 2026-12-07</title><style>
+:root{--bg:#0f1115;--fg:#e6e8ee;--dim:#9aa3b2;--card:#171a21;--line:#262b36;--good:#4ade80;--bad:#f87171;--warn:#fbbf24}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 -apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:900px;margin:0 auto;padding:40px 22px 80px}h1{font-size:30px;line-height:1.25;margin:0 0 6px}
+h2{font-size:20px;margin:38px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.sub{color:var(--dim);margin:0 0 26px;font-size:14px}
+table{width:100%;border-collapse:collapse;margin:14px 0;font-size:14px}
+th,td{text-align:left;padding:7px 9px;border-bottom:1px solid var(--line)}th{color:var(--dim);font-weight:600}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.good{color:var(--good)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+.box{background:var(--card);border:1px solid var(--line);border-left:3px solid var(--warn);padding:14px 16px;margin:18px 0;border-radius:6px}
+.box.bad{border-left-color:var(--bad)}.box.good{border-left-color:var(--good)}
+code{background:#0b0d11;padding:1px 5px;border-radius:4px;font-size:13px}
+footer{margin-top:48px;color:var(--dim);font-size:13px;border-top:1px solid var(--line);padding-top:14px}
+</style></head><body><main><h1>What actually works</h1>
+<p class="sub">One page, every number traceable to an artifact. Built 2026-12-07T20:32Z from the gated hub. Paper only &mdash; no orders, no capital.</p>
+<div class="box"><b>Bottom line.</b> Of 32 strategies the hub advertises as survivors, <b>3</b> survive the full statistical rule, and after
+price identity only <b>2</b> remain quotable. The ledger is <b>99.989% backtest</b> &mdash; the forward sample is 12 trades. No strategy is
+promoted, and nothing here justifies capital.</div>
+<h2>1 &middot; The three that survive the statistics</h2>
+<table><tr><th>Strategy</th><th class="num">trades</th><th class="num">clusters (n_eff)</th><th class="num">t raw</th>
+<th class="num">t clustered</th><th class="num">DSR on n_eff</th><th>price identity</th></tr>
+<tr><td>FU_MULTI_TREND</td><td class="num">40</td><td class="num">37</td><td class="num">4.29</td><td class="num"><b>4.23</b></td><td class="num">0.962</td><td>PASS (38/40)</td></tr>
+<tr><td>HEN-TAC-EQ-MOM12</td><td class="num">1,191</td><td class="num">476</td><td class="num">6.65</td><td class="num"><b>7.30</b></td><td class="num">0.999</td><td>PASS (1191/1191)</td></tr>
+<tr><td>HRV-ETF-1</td><td class="num">417</td><td class="num">139</td><td class="num">10.09</td><td class="num"><b>7.72</b></td><td class="num">0.994</td><td>PASS (417/417)</td></tr>
+</table>
+<p class="sub">Rule: clustered t &ge; 2 (entry-month means, n_eff&minus;1 df) <b>and</b> a 95% cluster-mean interval excluding zero <b>and</b>
+DSR recomputed on n_eff &ge; 0.95. Survivor-count basis, per the repo&rsquo;s disclosure rule: V=0.004292; SD=0.065512; N=237;
+construction=row-variance.</p>
+<div class="box bad"><b>The weak one.</b> FU_MULTI_TREND is 40 trades across 37 months &mdash; one trade per month &mdash; with the weakest
+DSR (0.962). It passes price identity only on <code>net_pct</code> at exactly 95.0% (38/40), and its own evidence still says
+<i>&ldquo;no panel for this symbol &mdash; gate not evaluable, not failed&rdquo;</i>. Its internal arithmetic checks out (ES=F 1160.5&rarr;1240.5
+against 6.79% net); external verification does not exist. It should not be quoted as a working strategy.</div>
+<h2>2 &middot; What does not work, with the measurement</h2>
+<table><tr><th>Claim</th><th>Measurement</th><th>Verdict</th></tr>
+<tr><td>Profit factor &ge; 1.2 filters noise</td><td>passes <b>22.9%</b> of zero-edge strategies at n=100, <b>10.2%</b> at n=300</td><td class="bad">no</td></tr>
+<tr><td>DSR at N=296 is a usable gate</td><td>power <b>0.85%</b> against a true 0.20 per-trade Sharpe at n=100; 14.15% at n=300</td><td class="bad">blind, not strict</td></tr>
+<tr><td>PBO of 9.7% proves the selection is real</td><td>observed 9.1% vs a ~50% null; p=<b>0.019</b> under the conservative global relabeling, <b>0.086</b> at rows_min=10</td><td class="warn">real but not decisive</td></tr>
+<tr><td>The 296-row hub yields one answer</td><td>the same hub yields <b>33 / 73 / 76 / 1</b> passers under four constructions</td><td class="bad">count is construction-bound</td></tr>
+<tr><td>The multiplicity denominator decides the count</td><td>N=110&rarr;658 moves it 31&rarr;22 (9 rows); the null SD moves it 1&rarr;76 (75 rows)</td><td class="bad">wrong lever</td></tr>
+<tr><td>Leverage is auditable</td><td>4,412 lev-bearing trades, <b>all from one row</b>; 295 of 296 rows have none</td><td class="bad">untestable</td></tr>
+<tr><td>Trial counts are attested</td><td><b>14 of 237 (5.9%)</b> rows state their own variants tried; 282 unknown, none defaulted to 1</td><td class="bad">assumed</td></tr>
+<tr><td>The book contains live evidence</td><td>106,769 BACKTEST / 10 LIVE_PAPER / 2 PAPER_FORWARD of 106,781 trades</td><td class="bad">99.989% simulated</td></tr>
+</table>
+<h2>3 &middot; Gates now enforced before any number is published</h2>
+<table><tr><th>Gate</th><th>Result on the current hub</th></tr>
+<tr><td>Price identity: <code>(exit/entry&minus;1)&times;100</code> vs recorded return, &ge;95% of trades</td><td>170 PASS, 42 PRICE_INCONSISTENT, 84 UNEVALUABLE (unevaluable is not a pass)</td></tr>
+<tr><td>DSR survivor counts must print V, SD, N, construction</td><td>PASS &mdash; 25 counts across 57 pages, zero bare</td></tr>
+<tr><td>Advertised rows must pass price identity</td><td>blocks the 4 GATE-status rows whose prices do not reproduce</td></tr>
+<tr><td>Entry-month clustering beside every DSR verdict</td><td>195 of 195 rows reproduced by an independent implementation</td></tr>
+</table>
+<h2>4 &middot; What would change the answer</h2>
+<p>Everything left is blocked on data or time, not analysis: a price panel for ES=F (so FU_MULTI_TREND can be evaluated at all); a forward
+sample larger than 12 trades; per-row attestation of how many variants were tried (the trial count is the largest single lever on any DSR
+verdict); and time. More backtests add nothing &mdash; every constraint above was found by auditing existing evidence, not by generating more.</p>
+<footer>Artifacts: <code>strategies_hub.json</code> &middot; <code>dsr_cluster_neff.json</code> &middot; <code>price_identity_gate.json</code>
+&middot; <code>pbo_permutation_null.json</code> &middot; <code>leverage_envelope_gap.json</code> &middot; <code>dsr_denominator_reconciliation.json</code>
+&middot; <code>gate_power_sim.json</code>. Two of the figures above (the survivor count and the DSR number) were corrected in public during this
+audit rather than quietly restated.</footer></main></body></html>
