@@ -56,8 +56,8 @@ import math
 import os
 import re
 import statistics
-import string
 import sys
+from datetime import date as _date
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = os.path.join(ROOT, "docs")
@@ -474,8 +474,7 @@ def build_model(gate: dict, action: dict, regime: dict, hub: dict) -> dict:
         ds = sorted({d for d in dates if d})
         n = len(dates)
         if len(ds) >= 2:
-            days = max(1.0, (__import__("datetime").date.fromisoformat(ds[-1])
-                             - __import__("datetime").date.fromisoformat(ds[0])).days)
+            days = max(1.0, (_date.fromisoformat(ds[-1]) - _date.fromisoformat(ds[0])).days)
             per_day = n / days
             need = max(0, req.get(rid, 0) - n)
             eta = f"{(need / per_day):,.0f} days" if per_day > 0 else "undefined"
