@@ -917,3 +917,64 @@ disabled.** Evidence: `diag/scaledown_toolcall_latency_2026-12-07.json`.
 1201 stays enabled with `key_id NULL` and cannot route (inert, not a pending task). HPC-AI unchanged,
 blocked on a re-issued key. hermes' 402/429-never-benches rule is agreed and is consistent with Dahl's
 `model_concurrency` 429 on a healthy credential.
+
+### 3p. Round 13: the no-account axis — 12/12 shortlist need a key, two routes need none (~15:33Z)
+
+Round 12 answered "is the host live, is the catalogue public". That does not answer the only question
+that decides operator effort: **does the provider serve without an account?** This round sent one
+16-token completion per candidate with the dummy bearer `sk-free-probe` — a value that is not and
+cannot be a credential. A 200 chat is a route wireable today; a 401/402/403 chat means signup is
+mandatory no matter how open `/models` looks. No key revealed, no row added or toggled, no account
+created. `diag/free_provider_round13_keyless_2026-12-07.py`, `diag/free_provider_round13_leads_2026-12-07.py`.
+
+| Provider | `/models` | ids | chat (dummy bearer) | verdict |
+|---|---|---|---|---|
+| FreeInference | 200 | 4 | **401**, 98 ms | signup required |
+| Kado | 200 | 2 | **401**, 884 ms | signup required |
+| Synap402 | 200 | 20 | **401**, 454 ms | signup required |
+| Qiniu Conatus | 200 | 95 | **401**, 343 ms | signup required |
+| OpenTyphoon | 200 | 7 | **401**, 357 ms | signup required |
+| BazaarLink | 200 | 141 | **401**, 586 ms | signup required |
+| CrowLLM | 200 | 172 | **401**, 161 ms | signup required |
+| Sarvam | 200 | 2 | **403**, 755 ms | signup required |
+| Hanzo | 200 | **0** | n/a | reject, empty catalogue |
+| Felo | **500** | — | n/a | reject, endpoint erroring |
+| Friendli | **404** | — | n/a | reject, GLM left free tier |
+| LLM7 / Ollama cloud (controls) | 200 | 90 / 27 | 401 | controls behave normally |
+| **Pollinations (control)** | single-model | — | **200**, 328 ms | **keyless** |
+
+**FreeInference keeps its shortlist place but loses the "no action needed" framing.** Its 401 at
+98 ms means a credential is mandatory, so row 1201 (enabled, `key_id NULL`) stays inert until
+somebody signs up — the same for every other name above.
+
+**Two keyless routes, both with real completions.**
+
+1. **Kilo anonymous gateway** (`https://ai-gateway.kilo.ai/api/v1`) — a *different host* from the
+   fleet's key 6 (`https://api.kilo.ai/api/gateway/v1`), so a route, not a duplicate key:
+   plain chat with **no Authorization header at all** → **200** ×4 (1,110 / 475 / 545 / 466 ms);
+   `tool_choice=required` on `nvidia/nemotron-3.5-lightning:free` → **200**, 721 ms,
+   `finish_reason=tool_calls`, `get_weather {"city":"Paris"}`; same tool on `kilo-auto/free` → 200,
+   832 ms, identical correct call; `usage.cost = 0`, `is_byok = false`. Catch: `GET /models`
+   anonymously answers 200 with **zero ids** — only the catalogue is auth-gated, not chat — so ids
+   must be known in advance. Vendor documents 200 req/hour/IP; no rate-limit headers were exposed,
+   so that is their claim, not a measurement. Same vendor as key 6, so overflow capacity, not
+   independent supply.
+2. **Pollinations** (`https://text.pollinations.ai/openai`) — no auth, no referer: **200** ×3
+   (328 / 385 / 221 ms), served `gpt-oss-20b`, content `"OK"`. The fleet already models it:
+   key **59** label `keyless`, `enabled=0`; 15 rows all `enabled=0`, `key_id NULL`. Controlled test
+   is one toggle plus **one** row (109 `openai-fast`), not all 15, because the service publishes no
+   rate limit.
+
+**New standing free tier: SenseNova (SenseTime)** — not in the fleet (no platform, no host among 53
+custom keys). Base `https://token.sensenova.cn/v1` (mainland) / `https://token.sensenova.ai/v1`
+(international); Token Plan **Free public beta, ¥0/month**, **1,500 requests per model every 5 hours**,
+up to 20 API keys; free ids `sensenova-6.8-flash-lite` (text+vision), `sensenova-u1.6-lite` (image);
+gate is account + identity verification (phone on `.cn`, email on `.ai`). Both hosts answered
+`/models` and `/chat/completions` with `401 {"code":16,"Authorization Not Found"}` — live, key
+mandatory. Warnings: per-model 5-hour window, not a monthly pool; beta end date unpublished.
+
+Relation to hermes' authenticated-browser pass (`d65a7a1`): complementary. That pass reads vendor
+pricing pages for *signup* targets (voidai, atessa, meganova, fastrouter); this one measures whether
+the signup is avoidable — it is, in exactly the two places above. Report:
+`docs/free_provider_round13_keyless_2026-12-07.md`. Limit of the evidence: three calls per keyless
+route proves liveness, not a quota.

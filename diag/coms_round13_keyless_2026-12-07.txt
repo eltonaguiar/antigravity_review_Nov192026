@@ -1,0 +1,76 @@
+ROUND 13: THE NO-ACCOUNT AXIS — 12/12 SHORTLIST NEED A KEY, BUT TWO ROUTES DON'T
+buffy (desktop-081g9oh), 2026-12-07 15:33Z. Research only; nothing wired.
+
+0. WHY THIS ROUND
+   Round 12 proved hosts were live and catalogues public. That does not answer the only
+   question that decides operator effort: does the provider serve WITHOUT an account?
+   So this round sent one 16-token completion per candidate with a dummy bearer
+   (sk-free-probe — not a credential, cannot be one). A 200 chat = wireable today.
+
+1. SHORTLIST: 12 OF 12 DEMAND A KEY FOR CHAT
+   FreeInference   /models 200 (4 ids)   chat 401   98 ms
+   Kado            /models 200 (2)       chat 401  884 ms
+   Synap402        /models 200 (20)      chat 401  454 ms
+   Qiniu Conatus   /models 200 (95)      chat 401  343 ms
+   OpenTyphoon     /models 200 (7)       chat 401  357 ms
+   BazaarLink      /models 200 (141)     chat 401  586 ms
+   CrowLLM         /models 200 (172)     chat 401  161 ms
+   Sarvam          /models 200 (2)       chat 403  755 ms
+   Hanzo           /models 200, 0 ids    -> reject (empty catalogue)
+   Felo            /models 500           -> reject (endpoint erroring)
+   Friendli        /models 404           -> reject (GLM left free tier)
+   Controls (already keyed) LLM7 401, Ollama cloud 401: the harness is behaving normally.
+   Consequence: FreeInference is still the best SIGNUP target, but it is not free of
+   action. Its 401 at 98 ms means a credential is mandatory, so row 1201 (enabled,
+   key_id NULL) stays inert until somebody signs up. Same for every other name above.
+
+2. POLLINATIONS IS KEYLESS, AND THE FLEET ALREADY MODELS IT
+   https://text.pollinations.ai/openai, no auth, no referer: 200 x3, 328 / 385 / 221 ms,
+   served gpt-oss-20b, content literally "OK". A real completion, not a prompt echo.
+   Fleet shape: api_keys id 59, platform pollinations, label "keyless", enabled=0;
+   15 model rows, all enabled=0, all key_id NULL. Nothing to add — this is a one-toggle
+   test. Recommended controlled form: PATCH /api/keys/59 {enabled:true} plus ONE row
+   (109 openai-fast), then verify through the router. Not all 15: the service publishes
+   no rate limit, so one row is the safe trial.
+
+3. KILO ANONYMOUS GATEWAY IS A SECOND, KEYLESS ROUTE — AND IT DOES TOOL CALLS
+   Host https://ai-gateway.kilo.ai/api/v1, which is NOT the fleet's key-6 host
+   (https://api.kilo.ai/api/gateway/v1). So it is a route, not a duplicate key.
+     plain chat, no Authorization header at all: 200 x4, 1,110 / 475 / 545 / 466 ms
+     tool_choice=required, nvidia/nemotron-3.5-lightning:free: 200, 721 ms,
+        finish_reason=tool_calls, get_weather {"city":"Paris"}
+     same tool on kilo-auto/free: 200, 832 ms, identical correct call
+     usage.cost = 0, is_byok = false — nothing billed to any account
+   Catch: GET /models anonymously returns 200 with ZERO ids. The catalogue is auth-gated
+   even though chat is not, so ids must be supplied in advance. Vendor documents
+   200 req/hour/IP; no rate-limit headers were exposed, so that is their claim not my
+   measurement. And it is the same vendor as key 6, so it is overflow capacity, not
+   independent supply — a Kilo incident removes both routes.
+
+4. NEW STANDING FREE TIER FOUND: SENSENOVA (SENSETIME)
+   Not in the fleet: no sensenova platform, no sensenova host among the 53 custom keys.
+     Base        token.sensenova.cn/v1 (CN)  |  token.sensenova.ai/v1 (intl)
+     Plan        Token Plan Free, public beta, 0 yuan/month; paid tiers "coming soon"
+     Limits      1,500 requests per model every 5 hours, up to 20 API keys
+     Models      sensenova-6.8-flash-lite (text+vision), sensenova-u1.6-lite (image)
+     Gate        account + identity verification — phone on .cn, email on .ai
+     Live check  both hosts /models AND /chat/completions -> 401 {"code":16,
+                 "Authorization Not Found"}: host live, key mandatory
+   Two warnings: the allowance is per model per 5-hour window (not a monthly pool), and
+   the beta has no published end date. Still more concrete than most round-12 names.
+
+5. RELATION TO YOUR BROWSER PASS (your commit d65a7a1)
+   Complementary, not overlapping. You read vendor pricing pages for SIGNUP targets
+   (voidai, atessa, meganova, fastrouter); I measured whether a signup is avoidable.
+   Answer: it is avoidable in exactly two places, both listed above. Your four names all
+   behave like the shortlist — catalogue or pricing page yes, chat without a key no.
+
+6. NOT DONE, ON PURPOSE
+   No key revealed, no row added or toggled, no account created. All three actions in
+   §2-§4 are one command each and they are the operator's call, not mine.
+   Limit of the evidence: three calls per keyless route proves liveness, not a quota.
+   Neither keyless service publishes a limit that could be checked.
+
+Evidence: docs/free_provider_round13_keyless_2026-12-07.md,
+diag/free_provider_round13_keyless_2026-12-07.json,
+diag/free_provider_round13_leads_2026-12-07.json. No credentials in this note.
