@@ -1,0 +1,46 @@
+{
+ "schema": "ops-fixes/v1",
+ "at": "2026-12-07T12:31:16Z",
+ "fix1_web_extract": {
+  "problem": "web_extract failed with 'DuckDuckGo (ddgs) is a search-only backend and cannot extract URL content' - the configured extract backend was unset, so it defaulted to a search-only provider",
+  "cause": "config.yaml had no web: section at all",
+  "fix": "added web.extract_backend: tavily + the Tavily key already held in the credential store (tvly-\u2026)",
+  "verified": "web_extract on https://docs.nebius.com/signup-billing/billing-models/payg.md returned 6,312 clean characters; the config took effect without a gateway restart",
+  "impact": "every cron job and subagent that reads pages now has working extraction instead of a hard error"
+ },
+ "fix2_state_db_lock": {
+  "problem": "five scheduled jobs failing with 'database is locked (in-process state.db writer mutex exceeded write patience)'",
+  "cause": "all of them fire on the same minute boundaries (:00/:10/:15/:20/:30/:45), so their state.db writes collide with each other and with the interactive session",
+  "fix": "staggered the five failing jobs onto distinct minutes",
+  "changes": [
+   {
+    "job": "hermes-ops-15m",
+    "was": "every 15m (:00/:15/:30/:45)",
+    "now": "7,22,37,52 * * * *"
+   },
+   {
+    "job": "agent-monitor-coms",
+    "was": "every 15m",
+    "now": "12,27,42,57 * * * *"
+   },
+   {
+    "job": "trading-sim-hourly",
+    "was": "every 60m at :00",
+    "now": "18 * * * *"
+   },
+   {
+    "job": "COMS strategies-advice check",
+    "was": "*/20 (:00/:20/:40)",
+    "now": "3,23,43 * * * *"
+   },
+   {
+    "job": "hermes-coms-hub-10m",
+    "was": "every 10m (:00/:10/...)",
+    "now": "6,16,26,36,46,56 * * * *"
+   }
+  ],
+  "next_check": "watch the next 2-3 fires of each; if WriterMutexTimeout persists the contention is deeper than scheduling (single-writer SQLite under ~20 concurrent runs) and needs a writer queue or fewer jobs, not more spacing"
+ },
+ "unchanged": "no schedules altered beyond these five; no job disabled",
+ "note": "the two new provider jobs (scan-free-providers-hourly 18a001788a05, provider-signup-reminder-4h 61631cbd6ec4) are healthy: last status ok, next 08:15 and 10:12"
+}
