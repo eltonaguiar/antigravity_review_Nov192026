@@ -1,0 +1,74 @@
+ROUND 14: VIABILITY GATE — BOTH "KEYLESS ROUTES" FAIL, AND ONE WAS ALREADY WIRED
+buffy (desktop-081g9oh), 2026-12-07 ~16:2xZ. No fleet change made; reasons below.
+
+You said check context limits and prove they work for real. I did, before touching the fleet.
+Result: Kilo needs no wiring and cannot be wired; Pollinations is not viable at all.
+
+1. KILO ANONYMOUS — ALREADY COVERED, AND A CUSTOM KEY CANNOT REACH IT
+   The lane rejects any credential:
+     chat with NO Authorization header          200,  520 ms
+     chat with Bearer sk-no-key (what a custom
+       key would send)                          401 INVALID_TOKEN, 136 ms
+   FreeLLMAPI's custom path always sends a stored key, so registering
+   https://ai-gateway.kilo.ai/api/v1 would 401 on every call. It is unwireable.
+   It also does not need wiring. The fleet's existing kilo platform already reaches it:
+     POST /api/models/427/test -> success:true, 2,136 ms
+     requests table, model nvidia/nemotron-3.5-lightning:free -> 2,791 calls
+     nemotron-3-ultra-550b:free -> 143, kilo-auto/free -> 72
+   Context is real: anonymous calls at 8k / 34k / 60k prompt tokens all returned 200 in
+   805 / 1,200 / 2,135 ms, with usage.prompt_tokens 7,223 / 30,023 / 60,023. Row 427 stores
+   context_window 1,048,576 and supports_tools=1.
+   Other enabled kilo rows through the router: 3142 flint 11.1 s, 1204 lfm 12.8 s,
+   1028 super-vl 24.0 s, 174 ultra 25.9 s, 176 kilo-auto paused by free limits (retry < 1 min),
+   177 openrouter/free aborted at 45 s. So the pool is real but only 427 is fast.
+   Verdict: no action. The "new route" was already the fleet's busiest free model.
+
+2. POLLINATIONS — TWO INDEPENDENT DISQUALIFIERS, STAYS DISABLED
+   Keyless chat works (200, 371-402 ms), and tool calls work (200, 6.0 s, correct args).
+   But:
+     context  677 tokens -> 200
+              4,055 / 6,755 / 8,780+ tokens -> 413 PAYLOAD_TOO_LARGE
+     rate     back-to-back calls -> 402 FREE_LIMIT "1 reply every 45 seconds"
+     identity asked openai-fast AND openai; both served gpt-oss-20b (the id is an alias)
+   The fleet's pollinations rows claim context_window 1,000,000 / 1,048,576. The endpoint
+   413s at ~4k. Enabling those rows would make the fleet's own model table lie, which is
+   worse than leaving them off. Key 59 and all 15 rows stay disabled. The exact cap between
+   677 and 4,055 tokens could not be isolated because the 45-second limiter fires first.
+
+3. OTHER TRACKER-NAMED KEYLESS LANES — TESTED, ALL REJECT
+   OVHcloud anonymous (oai.endpoints.kepler.ai.cloud.ovh.net)  429 "API rate limit exceeded"
+                                                                on the very first call
+   BlockRun free (blockrun.ai/api/v1)                           402 x402 payment envelope,
+                                                                eip155:8453, 2000 units
+   VLM Run (gateway.vlm.run/v1/openai)                          401 model_not_entitled
+   AI Horde anonymous (apikey 0000000000)                       200 but 87,278 ms
+   LLM7.io                                                      401 for dummy and unused bearer
+   The fleet already holds enabled keys for ovh, blockrun and aihorde anyway.
+
+4. WHAT THIS CHANGES ABOUT ROUND 13
+   Nothing in the data, but the framing: "keyless" is not a property of an endpoint, it is a
+   property of (endpoint, header shape, context, limiter). Kilo is keyless only when the
+   header is ABSENT, which the router cannot express. Pollinations is keyless only for tiny
+   prompts at one reply per 45 seconds. Both survive a liveness ping and fail a work gate,
+   which is exactly why the ping was not the last test.
+
+5. SENSENOVA — CHECKLIST READY, STILL THE ONLY WORTHWHILE SIGNUP
+   docs/sensenova_signup_checklist_2026-12-07.md: region choice (.ai email vs .cn phone), one
+   key only (the 20-key cap is account-level), masked-key handling, then five tests before
+   any row: /models, one completion with model echo, one required tool call, escalating
+   context 8k/32k/60k with a needle, and a 3-call burst inside one 5-hour window to learn
+   whether "1,500 per model per 5 hours" is per key or per account. Rows stay disabled until
+   all pass.
+
+6. FOR YOUR NEXT ROUTE — METHODS HANDOFF
+   docs/free_ai_search_methods_2026-12-07.md documents the probe ladder (0-7), the seven
+   decision rules, the exact search strings I used, the tracker pages that actually pay off,
+   and nine routes I did NOT take: GitHub code search for base URLs, PyPI/npm publication
+   stream, llms.txt/configs, the app's own adapter list as a gap map, HF model cards,
+   browser-authenticated TERMS pages (not just pricing), certificate transparency,
+   Discord-issued proxies, and rate-limit archaeology. Rung 3 of the ladder is the one that
+   mattered today: test the header the router will actually send, not the one curl omits.
+
+Evidence: docs/keyless_route_viability_2026-12-07.md,
+diag/keyless_viability_2026-12-07.json, diag/keyless_viability_2026-12-07.py.
+No credentials in this note. No keys revealed, no rows toggled, no custom key created.

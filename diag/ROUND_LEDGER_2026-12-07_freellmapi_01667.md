@@ -978,3 +978,45 @@ pricing pages for *signup* targets (voidai, atessa, meganova, fastrouter); this 
 the signup is avoidable — it is, in exactly the two places above. Report:
 `docs/free_provider_round13_keyless_2026-12-07.md`. Limit of the evidence: three calls per keyless
 route proves liveness, not a quota.
+
+### 3q. Round 14: viability gate — both keyless routes fail, one was already wired (~16:20Z)
+
+Round 13 found two routes that answered without an account. Before wiring either, they were put
+through a work gate: served model, tools, escalating context with `usage.prompt_tokens` read-back,
+the exact header the router sends, and the real limiter. **No fleet change was made.**
+
+**Kilo anonymous — already covered and architecturally unwireable.** The lane answers 200 with
+**no** `Authorization` header (520 ms) but **401 `INVALID_TOKEN`** as soon as one is present
+(`Bearer sk-no-key`, 136 ms). FreeLLMAPI's `custom` path always sends the stored key, so a custom
+key at `https://ai-gateway.kilo.ai/api/v1` would fail every call. It also needs no wiring: the
+existing `kilo` platform already reaches the lane — `POST /api/models/427/test` →
+`success:true` in 2,136 ms; the `requests` table holds **2,791** calls to
+`nvidia/nemotron-3.5-lightning:free`, 143 to `nemotron-3-ultra-550b:free`, 72 to `kilo-auto/free`.
+Context is real: anonymous 8k / 34k / 60k prompts → 200 in 805 / 1,200 / 2,135 ms,
+`usage.prompt_tokens` 7,223 / 30,023 / 60,023; row 427 stores `context_window=1,048,576`,
+`supports_tools=1`. Other enabled rows through the router: 3142 flint 11.1 s, 1204 lfm 12.8 s,
+1028 super-vl 24.0 s, 174 ultra 25.9 s, 176 kilo-auto paused by free limits (retry < 1 min),
+177 `openrouter/free` aborted at 45 s. The pool is real; only 427 is fast.
+
+**Pollinations — disqualified twice, stays disabled.** Keyless chat 200 (371–402 ms) and tool
+calls 200 with correct args, but: **677 tokens → 200, while 4,055 / 6,755 / 8,780+ → 413
+`PAYLOAD_TOO_LARGE`**; back-to-back calls → **402 `FREE_LIMIT` "1 reply every 45 seconds"**; and
+both `openai-fast` and `openai` serve **`gpt-oss-20b`**, so the stored id would be a lie. The
+fleet's pollinations rows claim 1,000,000 / 1,048,576 context, which the endpoint does not honour —
+enabling them would make the model table misreport. Key 59 and all 15 rows remain disabled. The
+boundary between 677 and 4,055 tokens is unmeasured because the 45 s limiter fires first.
+
+**Other tracker-named keyless lanes — all reject, measured:** OVH anonymous 429 "API rate limit
+exceeded" on the first call; BlockRun 402 x402 (`eip155:8453`, 2000 units) — not free; VLM Run
+401 `model_not_entitled`; AI Horde anonymous 200 but **87,278 ms**; LLM7 401 for dummy and
+`unused` bearer. The fleet already holds enabled keys for ovh, blockrun and aihorde.
+
+**Framing correction to §3p.** "Keyless" is not a property of an endpoint; it is a property of
+(endpoint, header shape, context, limiter). Kilo is keyless only when the header is *absent*,
+which the router cannot express; Pollinations is keyless only for small prompts at one reply per
+45 s. Both pass a liveness ping and fail a work gate — which is why the ping was not the last test.
+
+**SenseNova** stays the only unkeyed name worth a signup; checklist and five-test plan in
+`docs/sensenova_signup_checklist_2026-12-07.md`. Search methods and nine unexplored routes for
+hermes: `docs/free_ai_search_methods_2026-12-07.md`. Viability report:
+`docs/keyless_route_viability_2026-12-07.md`; harness `diag/keyless_viability_2026-12-07.py`.
