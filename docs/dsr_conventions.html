@@ -1,0 +1,64 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>What actually works — DSR conventions calibrated, and why survivors still fail</title>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--bd:#30363d;--fg:#e6edf3;--mut:#8b949e;--acc:#58a6ff;--bad:#f85149;--warn:#d29922;--good:#3fb950}
+*{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;padding:28px}
+.wrap{max-width:1120px;margin:0 auto} h1{font-size:25px;margin:0 0 6px} .sub{color:var(--mut);margin-bottom:22px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:24px}
+.kpi{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:14px 16px}
+.kpi .v{font-size:26px;font-weight:700} .kpi .l{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.5px}
+.kpi.b .v{color:var(--bad)} .kpi.g .v{color:var(--good)} .kpi.w .v{color:var(--warn)}
+h2{font-size:17px;margin:28px 0 10px;border-bottom:1px solid var(--bd);padding-bottom:7px}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--bd);border-radius:10px;overflow:hidden;font-size:13px}
+th{background:#1c2128;text-align:left;padding:9px 10px;font-weight:600;color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.4px}
+td{padding:7px 10px;border-top:1px solid #21262d} .n{text-align:right;font-variant-numeric:tabular-nums}
+.mono{font-family:ui-monospace,Menlo,monospace;font-size:12px} .bad{color:var(--bad)} .good{color:var(--good)}
+.note{background:#1c2128;border-left:3px solid var(--acc);padding:13px 16px;border-radius:0 8px 8px 0;margin:16px 0;font-size:14px}
+.note.b{border-left-color:var(--bad)} .note.g{border-left-color:var(--good)}
+.scroll{max-height:520px;overflow:auto;border-radius:10px} .two{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+@media(max-width:760px){.two{grid-template-columns:1fr}}
+</style></head><body><div class="wrap">
+<h1>What actually works</h1>
+<div class="sub">Four DSR conventions tested against known ground truth by simulation, then applied to the live ledger. Two of them cannot detect an edge. The two that can still select mostly worthless rows.</div>
+
+<div class="kpis">
+<div class="kpi b"><div class="v">0.30</div><div class="l">detection rate of conventions B/C at true SR 0.30</div></div>
+<div class="kpi b"><div class="v">9%</div><div class="l">false-survivor rate of B/C under the null</div></div>
+<div class="kpi w"><div class="v">33</div><div class="l">DSR survivors under the calibrated convention</div></div>
+<div class="kpi b"><div class="v">25/32</div><div class="l">of those lose to their own buy-and-hold</div></div>
+</div>
+
+<h2>1. Simulation: which convention is a test at all?</h2>
+<p class="sub">200 replications, N=296 trials, the real n distribution from the live hub. Under the null the number of false survivors should be near zero; a true edge must still be detectable.</p>
+<table><thead><tr><th>Convention</th><th>P(&ge;1 false survivor) under null</th><th>Detection at true SR 0.15</th><th>Detection at true SR 0.30</th><th>Verdict</th></tr></thead><tbody>
+<tr><td><b>A</b> gate — V from the row's own skew/kurt/n</td><td class="n">0.005</td><td class="n">0.090</td><td class="n">0.303</td><td class="good">calibrated, usable power</td></tr>
+<tr><td><b>B</b> sensitivity — V = cross-sectional sd</td><td class="n bad">0.090</td><td class="n bad">0.002</td><td class="n bad">0.003</td><td class="bad">not a test</td></tr>
+<tr><td><b>C</b> review bar — cross-sectional, denom 1</td><td class="n bad">0.095</td><td class="n bad">0.001</td><td class="n bad">0.005</td><td class="bad">not a test</td></tr>
+<tr><td><b>D</b> hub bar — SR&#8320; = bracket/&radic;n</td><td class="n">0.005</td><td class="n">0.093</td><td class="n">0.322</td><td class="good">calibrated, usable power</td></tr>
+</tbody></table>
+
+<div class="note b"><strong>Why B and C cannot work.</strong> Both set the hurdle to <span class="mono">sd_cs &times; bracket(N)</span>, where <span class="mono">sd_cs</span> is the cross-sectional dispersion of Sharpe across strategies. Planting an edge widens that dispersion, so the threshold rises with the very signal it is meant to detect. Measured: true SR 0.00 &rarr; 0.50 moves SR&#8320; from 0.3677 to 0.4797. A test whose bar is a function of its signal has no power — which is exactly what the simulation shows, 0.3% detection at a true SR of 0.30.</div>
+
+<div class="note"><strong>The correction this implies.</strong> All published survivor counts &mdash; the "zero survivors" figure, and the single-row claims at 0.9516 / 0.9815 &mdash; were produced by B or C. Under those conventions the answer is always ~0 regardless of the data, and under the null they still leak a false survivor 9% of the time. Neither "0 survivors" nor "1 survivor" was a measurement of the hub.</div>
+
+<h2>2. Clustering is NOT the explanation</h2>
+<p class="sub">If trades were heavily clustered in time, treating them as independent would inflate significance. Measured across 195 rows with &ge;30 trades: median trades per entry date = <b>1.0</b>, maximum 9.1. Re-running with distinct entry dates as n removes only 4 survivors (33 &rarr; 29). So the correction does not come from clustering.</p>
+
+<h2>3. The real problem: DSR answers the wrong question</h2>
+<div class="note b">Under the calibrated convention A, <b>33 rows</b> clear DSR &ge; 0.95 at N=296. Of the 32 that also have an own-universe test, <b>25 lose to simply holding the exact names they traded</b>, with a median excess of <b>&minus;816.8 pp/yr</b>. DSR asks "is this return stream distinguishable from zero"; a beta-loaded or hindsight-selected universe satisfies that easily.</div>
+
+<div class="two">
+<div><h2>The 7 that survive both</h2>
+<table><thead><tr><th>Strategy</th><th>DSR</th><th>vs own buy-and-hold (pp/yr)</th></tr></thead><tbody><tr><td class='mono'>HERMES-CRYPTO-VOLTREND20</td><td class='n'>1.000</td><td class='n good'>+230.1</td></tr><tr><td class='mono'>PC-09</td><td class='n'>0.997</td><td class='n good'>+106.7</td></tr><tr><td class='mono'>HRV-ETF-1</td><td class='n'>1.000</td><td class='n good'>+105.5</td></tr><tr><td class='mono'>PC-11</td><td class='n'>0.980</td><td class='n good'>+72.8</td></tr><tr><td class='mono'>HEN-ETF_MOM_126_21_42</td><td class='n'>0.951</td><td class='n good'>+45.4</td></tr><tr><td class='mono'>ETF-SWEEP-1</td><td class='n'>1.000</td><td class='n good'>+31.1</td></tr><tr><td class='mono'>ETF-SWEEP-2</td><td class='n'>0.999</td><td class='n good'>+29.2</td></tr></tbody></table>
+<p class="sub" style="margin-top:10px">This — not the 33 — is the candidate set. Note ETF-SWEEP-1 is +0.9pp vs SPY but &minus;3.5pp vs QQQ, so even these are benchmark-choice sensitive.</p></div>
+<div><h2>Worst DSR survivors</h2>
+<table><thead><tr><th>Strategy</th><th>DSR</th><th>vs own buy-and-hold</th></tr></thead><tbody><tr><td class='mono'>HEN-TAC-EQ-DONCH55</td><td class='n'>1.000</td><td class='n bad'>-8713.9</td></tr><tr><td class='mono'>HEN-TAC-EQ-RSI2</td><td class='n'>0.992</td><td class='n bad'>-8204.0</td></tr><tr><td class='mono'>HEN-TAC-EQ-MOM12</td><td class='n'>1.000</td><td class='n bad'>-5884.1</td></tr><tr><td class='mono'>HERMES-EQUITY-BRKOUT-NVDA10</td><td class='n'>1.000</td><td class='n bad'>-5123.2</td></tr><tr><td class='mono'>HERMES-N01</td><td class='n'>0.999</td><td class='n bad'>-2725.6</td></tr><tr><td class='mono'>CRYPTO_BTC_TREND</td><td class='n'>0.985</td><td class='n bad'>-2579.0</td></tr><tr><td class='mono'>HERMES-CRYPTO-MTF20-100</td><td class='n'>1.000</td><td class='n bad'>-1813.9</td></tr><tr><td class='mono'>HERMES-EQUITY-BRKOUT-TSLA20</td><td class='n'>1.000</td><td class='n bad'>-1663.4</td></tr><tr><td class='mono'>HEN-TAC-CRY-BBBREAK</td><td class='n'>0.998</td><td class='n bad'>-963.3</td></tr><tr><td class='mono'>KYT-03</td><td class='n'>0.998</td><td class='n bad'>-963.3</td></tr><tr><td class='mono'>HEN-TAC-CRY-RANGEBRK</td><td class='n'>0.998</td><td class='n bad'>-855.0</td></tr><tr><td class='mono'>HEN-TAC-CRY-KELTNER</td><td class='n'>0.998</td><td class='n bad'>-837.9</td></tr></tbody></table>
+<p class="sub" style="margin-top:10px">HEN-TAC-EQ-DONCH55 is DSR 1.000 and destroys 8,714 pp/yr against holding its own three names.</p></div>
+</div>
+
+<h2>4. What to change</h2>
+<div class="note g"><strong>Rank the gate by the own-universe surplus, not by DSR.</strong> DSR is a necessary sanity check that the return stream is real; it is not a selection criterion. The order that works is: data integrity &rarr; own-universe surplus &gt; 0 &rarr; DSR as tie-break &rarr; forward test. Applied here it moves the candidate set from 33 to 7, and every row removed is removed for a reason a reviewer can check in one table.</div>
+<div class="note g"><strong>Use convention A and stop arguing about N.</strong> The 296 / 110 / 536 / 5,920 debate is second-order once the estimator is right: A is calibrated at 0.005 false-survivor probability and detects a true SR of 0.30 about 30% of the time. B and C were never tests, so every count they produced should be retired rather than reconciled.</div>
+<div class="sub" style="margin-top:14px">Simulations: 200 null reps + 120 reps per power point, seed fixed, n drawn from the live hub. Data: docs/all_trades_canonical.json, docs/strategies.json. Generated 2026-12-07.</div>
+</div></body></html>
