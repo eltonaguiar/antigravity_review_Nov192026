@@ -1,0 +1,43 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Clean-data strategy tests</title>
+<style>:root{color-scheme:dark}body{background:#0b0e13;color:#d7dde7;font:15px/1.55 -apple-system,Segoe UI,Roboto,sans-serif;margin:0;padding:32px}
+h1{font-size:24px;margin:0 0 6px}h2{font-size:17px;margin:28px 0 8px;color:#9fb0c7}.sub{color:#8593a8;margin-bottom:18px;max-width:900px}
+table{border-collapse:collapse;width:100%;max-width:820px}th,td{text-align:left;padding:6px 10px;border-bottom:1px solid #1e2530;font-size:14px}
+th{color:#8593a8;font-weight:600}.num{text-align:right;font-variant-numeric:tabular-nums}.pos{color:#3fb950}.neg{color:#ff7b72}
+.note{background:#151a22;border-left:3px solid #d29922;padding:12px 16px;margin:18px 0;max-width:900px}
+.cards{display:flex;gap:12px;flex-wrap:wrap;margin:16px 0}.card{background:#151a22;border:1px solid #232b36;border-radius:10px;padding:12px 16px;min-width:170px}
+.card b{display:block;font-size:22px}footer{margin-top:28px;color:#5c6879;font-size:13px}code{background:#1b212b;padding:1px 5px;border-radius:4px}</style></head><body>
+<h1>Clean-data strategy tests</h1>
+<div class="sub">Adjusted total-return closes from the local panel · fixed liquid ETF universe · monthly rebalance · chronological 70/30 split.
+No ledger, no overlapping windows, no hindsight universe — the three defects that invalidated most of the published strategies.</div>
+<div class="cards">
+  <div class="card"><b>10.8%</b>SPY buy &amp; hold CAGR</div>
+  <div class="card"><b>6 / 24</b>momentum parameterisations beat SPY</div>
+  <div class="card"><b>+0.9 pp</b>best config, out-of-sample excess</div>
+</div>
+<div class="note"><b>The finding.</b> Of 24 monthly-momentum parameterisations (lookback × top-N × SMA filter),
+6 beat SPY in-sample. The best one keeps +2.9 pp in-sample and only
++0.9 pp out-of-sample — inside noise. Choosing the best of many tries is itself the bias being measured.</div>
+<h2>Momentum, best 8 configurations (2006-02-28 … 2026-11-30)</h2>
+<table><thead><tr><th class="num">Lookback</th><th class="num">Top N</th><th class="num">SMA filter</th><th class="num">CAGR</th><th class="num">Multiple</th></tr></thead><tbody>
+<tr><td class='num'>3m</td><td class='num'>5</td><td class='num'>on</td><td class='num pos'>+13.0%</td><td class='num'>12.72×</td></tr>
+<tr><td class='num'>3m</td><td class='num'>3</td><td class='num'>on</td><td class='num pos'>+12.8%</td><td class='num'>12.12×</td></tr>
+<tr><td class='num'>3m</td><td class='num'>5</td><td class='num'>off</td><td class='num pos'>+12.5%</td><td class='num'>11.51×</td></tr>
+<tr><td class='num'>3m</td><td class='num'>3</td><td class='num'>off</td><td class='num pos'>+12.3%</td><td class='num'>11.08×</td></tr>
+<tr><td class='num'>3m</td><td class='num'>1</td><td class='num'>on</td><td class='num pos'>+11.2%</td><td class='num'>9.06×</td></tr>
+<tr><td class='num'>12m</td><td class='num'>3</td><td class='num'>on</td><td class='num pos'>+11.0%</td><td class='num'>8.80×</td></tr>
+<tr><td class='num'>12m</td><td class='num'>3</td><td class='num'>off</td><td class='num neg'>+10.7%</td><td class='num'>8.21×</td></tr>
+<tr><td class='num'>12m</td><td class='num'>5</td><td class='num'>on</td><td class='num neg'>+10.5%</td><td class='num'>7.98×</td></tr>
+</tbody></table>
+<h2>Three classic timing families, out-of-sample</h2>
+<table><thead><tr><th>Family</th><th class="num">CAGR</th><th class="num">Vol</th><th class="num">Sharpe</th></tr></thead><tbody>
+<tr><td>SMA200 long/flat</td><td class='num'>+13.4%</td><td class='num'>12.5%</td><td class='num'>0.75</td></tr>
+<tr><td>buy-dip (close&lt;SMA5)</td><td class='num'>+13.4%</td><td class='num'>12.7%</td><td class='num'>0.74</td></tr>
+<tr><td>vol-target 10%</td><td class='num'>+12.0%</td><td class='num'>9.9%</td><td class='num'>0.80</td></tr>
+<tr><td>SPY buy &amp; hold</td><td class='num'>+17.3%</td><td class='num'>17.1%</td><td class='num'>0.79</td></tr>
+
+<tr><td><b>SPY buy &amp; hold</b></td><td class="num"><b>+17.3%</b></td><td class="num">17.1%</td><td class="num"><b>0.79</b></td></tr>
+</tbody></table>
+<div class="note">Vol-targeting is the only family that matches SPY on Sharpe (0.80 vs 0.79) and it does so by cutting volatility from
+17.1% to 9.9% — risk rescaling, not alpha.</div>
+<footer>Sources: <code>docs/review_2026-12-07/momentum_walkforward_clean.json</code>, <code>clean_data_family_tests.json</code> ·
+PAPER ONLY · gate BLOCKED · 0 proven · no capital</footer></body></html>
