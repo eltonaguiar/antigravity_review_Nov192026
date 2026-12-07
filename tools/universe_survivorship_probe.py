@@ -36,6 +36,15 @@ a point-in-time membership file (delisting-inclusive, e.g. CRSP/Compustat or a
 reconstructed index-membership list) would be needed to remove that too. The
 artifact states this rather than claiming a fully survivorship-free test.
 
+WHERE THE PRICES COME FROM
+-------------------------
+The 16-ETF arm reads data/cache/hub_scan, which is tracked in the repo. The
+44-instrument and 18-equity arms additionally read the local panel at
+C:/Users/zerou/diag/edge/data -- the same external panel tools/universe_gate.py
+already depends on. On a clone without that panel those two arms raise
+FileNotFoundError instead of silently shrinking to the tracked subset: a quiet
+subset would change the answer while still looking like a pass.
+
 USAGE
     python tools/universe_survivorship_probe.py            # measure + write artifact
     python tools/universe_survivorship_probe.py --check    # verify the filed artifact
@@ -374,7 +383,12 @@ def build(engine):
             "sources": ["data/cache/hub_scan/<SYM>_1d.csv", "C:/Users/zerou/diag/edge/data/<SYM>.csv"],
         },
         "reproduction": {"checked": True, "tolerance_t": REPRO_TOL_T,
-                         "tolerance_mean": REPRO_TOL_MEAN, "problems": []},
+                         "tolerance_mean": REPRO_TOL_MEAN, "problems": [],
+                         "data_availability": {
+                           "pit_etf_panel_16": "data/cache/hub_scan -- tracked in the repo, reproducible from a clone",
+                           "pit_panel_44": "needs the local C:/Users/zerou/diag/edge/data panel as well; on a clone without it the arm raises FileNotFoundError rather than shrinking to the tracked subset",
+                           "pit_equity_18 / pit_etf_equity_12": "same local panel requirement",
+                         }},
         "results": res,
         "verdict": verdicts,
         "decision": {
@@ -392,6 +406,7 @@ def build(engine):
             "MOM12's iid t on a 16-44 name panel is large (5.18 / 9.16) while its non-overlapping t is negative (-0.71 / -0.55): the iid number counts many same-day cross-sectional entries as independent observations. The registration's statistic is the non-overlapping one.",
             "EQ-09 is not in this task's stated scope (MOM12/DONCH55); it was measured because it carries the same defect and would otherwise inherit an unresolved blocker.",
             "The probe measures the rules as implemented in the engine, not a redesigned strategy; a rule with different parameters would be a new test and a new multiplicity count.",
+            "Reproduction: the 16-ETF arm runs on tracked data. The 44-instrument and 18-equity arms also need the local diag/edge/data panel (the one tools/universe_gate.py uses); without it they fail loudly rather than falling back to a smaller universe.",
         ],
     }
     return payload

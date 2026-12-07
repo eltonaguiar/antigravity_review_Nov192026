@@ -1,6 +1,6 @@
 # Universe survivorship probe - MOM12, DONCH55, EQ-09
 
-Generated 2026-12-07T23:19:06Z by `tools/universe_survivorship_probe.py` (`python tools/universe_survivorship_probe.py --check` re-verifies).
+Generated 2026-12-07T23:23:43Z by `tools/universe_survivorship_probe.py` (`python tools/universe_survivorship_probe.py --check` re-verifies).
 
 ## The question, in plain terms
 
@@ -46,3 +46,4 @@ All three are **withdrawn from the forward set**. The forward set is empty. `gat
 - MOM12's iid t on a 16-44 name panel is large (5.18 / 9.16) while its non-overlapping t is negative (-0.71 / -0.55): the iid number counts many same-day cross-sectional entries as independent observations. The registration's statistic is the non-overlapping one.
 - EQ-09 is not in this task's stated scope (MOM12/DONCH55); it was measured because it carries the same defect and would otherwise inherit an unresolved blocker.
 - The probe measures the rules as implemented in the engine, not a redesigned strategy; a rule with different parameters would be a new test and a new multiplicity count.
+- Reproduction: the 16-ETF arm runs on tracked data. The 44-instrument and 18-equity arms also need the local diag/edge/data panel (the one tools/universe_gate.py uses); without it they fail loudly rather than falling back to a smaller universe.
