@@ -195,22 +195,47 @@ the strategy's trade sequence and annualises it. That produces a fantasy: a 4,41
 (non-compounded) returns — sum of `net_pct` divided by years — against a single buy-and-hold of the same
 symbols over the same span. Any future version of this test must keep that constraint.
 
-### A2. Correction to 1.1 — N is 561, not 48,577 and not 296
+### A2. Correction to 1.1 — N is 110 effective trials, and there IS one survivor (supersedes my first answer)
 
-`round_runner.dsr()` sets `n_trials = len(sr_all)` where `sr_all = load_sr_log()`, i.e. the append-only
-file `rounds/sr_trials.jsonl`. That file currently holds **561** executed-trial Sharpe ratios. So:
+My first answer here said to use the raw executed-trial count (561, from `rounds/sr_trials.jsonl`, which
+is what `round_runner.dsr()` passes as `n_trials = len(sr_all)`). **That was over-penalising, and I am
+withdrawing it.**
 
-- **561** is what the code actually uses, and it is the theoretically right quantity (every trial that ran).
-- **296** (hub rows) counts survivors of the search, not trials — the file-drawer error DSR exists to fix.
-- **48,577** above is a search-breadth estimate, not an executed-trial count; it cannot be reconciled to
-  any runnable artifact in this repo.
-- **5,920** (=296×20) came from the arena panel and assumes 5,624 discarded variants. Measured: parameter
-  grids are **1–8 combinations**, 536 variant slots ran, **0 dropped**, ratio 1.0. Those variants never
-  existed. N=5,920 is built on a defect that never fired.
+DSR's N is the number of *independent* trials. `docs/trial_registry.jsonl` holds **536** rows, but
+`tools/evidence_dedupe__e7b2.py` dedupes on the evidence payload itself — `family + params_hash` — and
+finds only **110 distinct** payloads: a 4.87× collapse. Every `prev_hash` linkage and every recomputed
+SHA-256 over the canonical body verified, so the input was intact when the count was taken
+(`chain_valid: true`). The round-qualified key (`family + params_hash + round_id`) returns 536, i.e. it
+is row-id multiplicity in disguise: the same payload reappears in several rounds and would inflate the
+Bonferroni/DSR denominator.
 
-Bracket values (DSR hurdle multiplier): N=120 → 2.594, N=296 → 2.891, **N=561 → 3.087**, N=702 → 3.153,
-N=5,920 → 3.731. Recommended: keep the executed-trial log as N and publish the whole band on the
-tearsheet so the choice is visible rather than argued.
+Note these are two different logs and both figures are real: 561 SRs in `sr_trials.jsonl` (what the edge
+runner logs) and 536 rows in `trial_registry.jsonl` (what the hub registers). Neither is the right
+denominator on its own.
+
+What changes at N=110 (`docs/dsr_sensitivity.json`, 158 strategies evaluated, σ cross-sectional 0.1666):
+
+| N | SR₀ | survivors |
+|---|---|---|
+| 46 | 0.3738 | 1 |
+| 100 | 0.4216 | 1 |
+| **110** | **0.4271** | **1** |
+| 296 | 0.4816 | 0 |
+| 702 | 0.5253 | 0 |
+| 5,920 (arena) | — | 0 |
+
+The single survivor is **FU_MULTI_TREND**: n=40, SR 0.678, skew 1.08, kurt 3.58, DSR 0.9815 at N=110.
+It is blocked by the **200-trade floor**, not by DSR. The gap to second place is large (HERMES-02 at
+0.647, then 0.236), so this is one candidate, not a regime.
+
+So the honest headline is not "zero survivors at any N". It is: **one statistical survivor at the
+defensible N, blocked on sample size, and zero survivors only at N ≥ 296.** That is a materially
+different — and more actionable — statement than the one I published earlier. The next step for
+FU_MULTI_TREND is to reach 200 trades, not to re-run the statistics.
+
+Still rejected: **296** (counts survivors of the search), **48,577** (search-breadth estimate with no
+runnable artifact), **5,920** (=296×20, built on the 5,624 discarded variants that never existed —
+measured grids are 1–8 combinations with 0 dropped).
 
 ### A3. Disagreement with 1.2 — PBO should leave the gate, not be replicated into it
 
