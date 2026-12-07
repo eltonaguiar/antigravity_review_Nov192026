@@ -22,7 +22,9 @@ import argparse, collections, csv, datetime, hashlib, json, math, os, random, st
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 DOCS = os.path.join(ROOT, "docs")
-DATA = os.path.join(os.path.dirname(ROOT), "diag", "edge", "data")  # optional price cache
+DATA = os.path.join(os.path.dirname(ROOT), "diag", "edge", "data")  # adjusted panel (optional)
+DATA_RAW = os.path.join(os.path.dirname(ROOT), "diag", "edge", "data_raw")  # unadjusted panel (optional)
+PANEL_DIRS = {"adj": DATA, "raw": DATA_RAW}
 
 BENCH = {"CRYPTO": "BTC-USD", "MEMECOIN": "BTC-USD", "BOND": "TLT", "COMMODITY": "GLD",
          "FOREX": "EURUSD_X", "EQUITY": "SPY", "ETF": "SPY", "FUTURES": "SPY",
@@ -49,17 +51,23 @@ SYMBOL_ALIASES = {
     "ETH": "ETH-USD", "BTC": "BTC-USD", "SOL": "SOL-USD",
 }
 
-def path_for(sym):
-    """Series path for a ledger symbol: the exact file first, then a documented alias."""
+def path_for(sym, panel="adj"):
+    """Series path for a ledger symbol: the exact file first, then a documented alias.
+
+    panel="adj" reads the dividend-adjusted cache; panel="raw" reads the unadjusted
+    (as-traded) panel built by tools/build_price_panel.py --panel raw. Engines differ in
+    which basis they stamp, so the containment test needs both.
+    """
     if not sym:
         return None
+    base = PANEL_DIRS.get(panel, DATA)
     stem = str(sym).replace("=X", "_X").replace("=F", "_F")
-    p = os.path.join(DATA, stem + ".csv")
+    p = os.path.join(base, stem + ".csv")
     if os.path.exists(p):
         return p
     alias = SYMBOL_ALIASES.get(str(sym))
     if alias:
-        p = os.path.join(DATA, alias + ".csv")
+        p = os.path.join(base, alias + ".csv")
         return p if os.path.exists(p) else None
     return None
 
@@ -76,7 +84,7 @@ def series(sym):
                 pass
     return sorted(out) or None
 
-def ohlc(sym):
+def ohlc(sym, panel="adj"):
     """Date -> (open, high, low, close) for the fill-convention and achievability tests.
 
     High/Low are carried because the achievability envelope needs them: a stamped net_pct
@@ -84,7 +92,7 @@ def ohlc(sym):
     instrument on ANY intraday path, whatever the fill convention. A 3-column cache degrades
     to high=low=open so the envelope is not silently widened in the permissive direction.
     """
-    p = path_for(sym)
+    p = path_for(sym, panel=panel)
     if not p:
         return None
     out = []
@@ -269,27 +277,59 @@ def main(argv=None):
 
     # ---- fill containment (assumption-free) + price-basis + field coverage ----------
     # A stamped fill price must lie inside the range the instrument actually traded on the
-    # STAMPED day. Two corrections over the first version of this test (2026-12-07):
-    #  (1) the stamped day must EXIST as a bar. The old code bisected and used whatever bar the
-    #      index landed on, so a trade stamped before the cache's first bar (this cache's FX
-    #      history starts 2005) was scored against 2005 prices: 10,754 ledger rows, and it
-    #      manufactured the whole "HERMES-FX-RSI2 364 outside fills" finding (genuine: 0).
-    #  (2) the price basis is checked per (strategy, symbol, year), not per symbol. Engines
-    #      differ: bond/equity rows stamp RAW prices while this cache stores dividend-adjusted
-    #      closes (LQD stamped/cached 2.36 in 2005, 1.02 in 2026), so a symbol-level "raw"
-    #      flag let one engine's basis condemn another engine's fills. A fill is judged only
-    #      where its own engine's ratio for that symbol-year is within 0.5% of 1.0; elsewhere
-    #      the verdict is <uncertain> (needs an unadjusted panel), never a violation.
-    # A third defect belongs to the CACHE, not the ledger: a share of FX daily bars have their
-    # own close outside their own high/low (feed mixing). Those bars cannot condemn a fill and
-    # are counted separately in cache_quality.
-    _basis = collections.defaultdict(list)
-    _bkey2 = collections.defaultdict(list)
-    _bkey1 = collections.defaultdict(list)
-    _bdates = {}
+    # STAMPED day, ON THE PRICE BASIS THE ENGINE USED. Three corrections, all 2026-12-07:
+    #  (1) the stamped day must EXIST as a bar. The first version bisected and used whatever
+    #      bar the index landed on, so a trade stamped before the cache's first bar was scored
+    #      against that first bar: 10,754 ledger rows, and it manufactured the whole
+    #      "HERMES-FX-RSI2 364 outside fills" finding (genuine: 0).
+    #  (2) the basis ratio must not carry the trade's own return. The first version divided
+    #      entry_px by the EXIT bar's close, so any engine whose median trade moves more than
+    #      0.5% was excluded as a "basis mismatch". Measured: HERMES-CRYPTO-VOLTREND20/BTC-USD
+    #      medians entry/exit-close 0.9837 (excluded on 4,025 fills) while entry/entry-close
+    #      was 1.0000 and exit/exit-close 1.0000 - the basis matched all along.
+    #  (3) one basis flag for the whole ledger is wrong in both directions: bond/equity engines
+    #      stamp RAW prices while this cache stores dividend-adjusted closes (TLT x1.36,
+    #      SPY x1.16), and crypto/FX are identical on both. So BOTH legs are compared against
+    #      BOTH panels (tools/build_price_panel.py builds the raw one) per (strategy, symbol)
+    #      cell, and a fill is judged on the panel that reproduces the engine's own prices.
+    PANELS = ("adj", "raw")
+    _barcache = {p: {} for p in PANELS}
+    _datecache = {p: {} for p in PANELS}
+
+    def bars_p(sym, panel):
+        c = _barcache[panel]
+        if sym not in c:
+            c[sym] = ohlc(sym, panel=panel)
+        return c[sym]
+
+    def dates_p(sym, panel):
+        c = _datecache[panel]
+        if sym not in c:
+            b = bars_p(sym, panel)
+            c[sym] = [z[0] for z in b] if b else None
+        return c[sym]
+
+    def _stamp_pos(b, dates, ed, xd):
+        """Exact stamped bar in BOTH legs, or None. No bisect clamping: a pre-cache stamp
+        must never be scored against the first available bar."""
+        if not b or not dates:
+            return None
+        if ed < dates[0] or xd > dates[-1]:
+            return None
+        ie = bisect.bisect_left(dates, ed)
+        ix = bisect.bisect_left(dates, xd)
+        if ie >= len(b) or ix >= len(b) or ix < ie:
+            return None
+        if dates[ie] != ed or dates[ix] != xd:
+            return None
+        return ie, ix
+
+    _basis = collections.defaultdict(list)   # (panel, sid, sym, year) -> [(ep/entryC, xp/exitC)]
+    _bkey2 = collections.defaultdict(list)   # (panel, sid, sym)
+    _bkey1 = collections.defaultdict(list)   # (panel, sym)
     field_cov = collections.Counter()
     cont_excl = collections.Counter()
-    _cand = []
+    _cands = []
     for t in valid:
         for _k in ("entry_px", "exit_px", "exit_reason", "gross_pct", "cost_bps_rt", "lev"):
             if t.get(_k) is not None:
@@ -298,106 +338,173 @@ def main(argv=None):
         if not ep or not xp or not t.get("symbol"):
             cont_excl["no_fill_price"] += 1
             continue
-        b = bars_for(t["symbol"])
-        if not b:
+        sym = t["symbol"]
+        ed, xd = t["entry_ts"][:10], t["exit_ts"][:10]
+        have_panel = False
+        stamped = []
+        too_early = too_late = False
+        for panel in PANELS:
+            b = bars_p(sym, panel)
+            if not b:
+                continue
+            have_panel = True
+            dates = dates_p(sym, panel)
+            pos = _stamp_pos(b, dates, ed, xd)
+            if pos is None:
+                if ed < dates[0]:
+                    too_early = True
+                if xd > dates[-1]:
+                    too_late = True
+                continue
+            stamped.append((panel, b, pos))
+            ie, ix = pos
+            ce, cx = b[ie], b[ix]
+            if ce[4] and cx[4]:
+                pair = (float(ep) / ce[4], float(xp) / cx[4])
+                _basis[(panel, t["strategy_id"], sym, ed[:4])].append(pair)
+                _bkey2[(panel, t["strategy_id"], sym)].append(pair)
+                _bkey1[(panel, sym)].append(pair)
+        if not have_panel:
             cont_excl["no_price_file"] += 1
             continue
-        if t["symbol"] not in _bdates:
-            _bdates[t["symbol"]] = [z[0] for z in b]
-        dates = _bdates[t["symbol"]]
-        ed, xd = t["entry_ts"][:10], t["exit_ts"][:10]
-        if ed < dates[0]:
-            cont_excl["entry_before_cache_start"] += 1
+        if not stamped:
+            if too_early:
+                cont_excl["entry_before_cache_start"] += 1
+            elif too_late:
+                cont_excl["exit_after_cache_end"] += 1
+            else:
+                cont_excl["no_bar_on_stamped_day"] += 1
             continue
-        if xd > dates[-1]:
-            cont_excl["exit_after_cache_end"] += 1
-            continue
-        ie = bisect.bisect_left(dates, ed)
-        ix = bisect.bisect_left(dates, xd)
-        if ie >= len(b) or ix >= len(b) or ix < ie:
-            cont_excl["no_bar_after_stamp"] += 1
-            continue
-        if dates[ie] != ed or dates[ix] != xd:
-            cont_excl["no_bar_on_stamped_day"] += 1
-            continue
-        ce, cx = b[ie], b[ix]
-        ratio = (float(ep) / cx[4]) if cx[4] else None
-        _cand.append((t, ce, cx))
-        if ratio:
-            _basis[(t["strategy_id"], t["symbol"], ed[:4])].append(ratio)
-            _bkey2[(t["strategy_id"], t["symbol"])].append(ratio)
-            _bkey1[t["symbol"]].append(ratio)
+        _cands.append((t, stamped))
 
-    def _med(dct, key, minsz):
+    # A matching panel reproduces the engine's own price on BOTH legs; a dividend basis
+    # difference moves it 5-30%. 2% is the gap between those two populations, not a fudge
+    # factor: the per-cell medians below are printed so the split can be inspected.
+    BASIS_FIT_PCT = 2.0
+    FIT = BASIS_FIT_PCT / 100.0
+    TOL = 0.005
+
+    def _med_pair(dct, key, minsz):
         v = dct.get(key)
-        return statistics.median(v) if v and len(v) >= minsz else None
+        if not v or len(v) < minsz:
+            return None
+        return (statistics.median(a for a, b in v), statistics.median(b for a, b in v))
 
-    def _basis_ratio(sid, sym, yr):
-        return (_med(_basis, (sid, sym, yr), 3) or _med(_bkey2, (sid, sym), 5)
-                or _med(_bkey1, sym, 50))
+    def _basis_pair(panel, sid, sym, yr):
+        for dct, key, sz in ((_basis, (panel, sid, sym, yr), 3),
+                             (_bkey2, (panel, sid, sym), 5),
+                             (_bkey1, (panel, sym), 50)):
+            mp = _med_pair(dct, key, sz)
+            if mp is not None:
+                return mp
+        return None
+
+    def _fits(mp):
+        return mp is not None and abs(mp[0] - 1) <= FIT and abs(mp[1] - 1) <= FIT
 
     def _bar_bad(bar):
         return bar[4] < bar[3] * (1 - 1e-9) or bar[4] > bar[2] * (1 + 1e-9)
 
     containment = {"n": 0, "both_inside": 0, "entry_outside": 0, "exit_outside": 0,
                    "by_strategy": collections.Counter(), "tol_pct": 0.5,
-                   "basis_tol_pct": 0.5, "cache_self_inconsistent_fills": 0}
+                   "by_panel": {p: {"n": 0, "both_inside": 0, "entry_outside": 0,
+                                    "exit_outside": 0, "cache_self_inconsistent": 0}
+                                for p in PANELS},
+                   "cache_self_inconsistent_fills": 0, "basis_unresolved": 0}
     _cont_used_syms = set()
-    for t, ce, cx in _cand:
+    _unresolved_by_strategy = collections.Counter()
+    for t, stamped in _cands:
         ep, xp = float(t["entry_px"]), float(t["exit_px"])
-        bs = _basis_ratio(t["strategy_id"], t["symbol"], t["entry_ts"][:4])
-        if bs is None or abs(bs - 1) > 0.005:
-            cont_excl["price_basis_mismatch"] += 1
+        chosen = None
+        any_fit = False
+        for panel in PANELS:
+            if not _fits(_basis_pair(panel, t["strategy_id"], t["symbol"], t["entry_ts"][:4])):
+                continue
+            any_fit = True
+            for sp, b, pos in stamped:
+                if sp == panel:
+                    chosen = (panel, b, pos)
+                    break
+            if chosen:
+                break
+        if chosen is None:
+            if any_fit:
+                cont_excl["no_bar_on_other_panel"] += 1
+            else:
+                cont_excl["price_basis_mismatch"] += 1
+                containment["basis_unresolved"] += 1
+                _unresolved_by_strategy[t["strategy_id"]] += 1
             continue
-        tol = 0.005
-        in_e = ce[3] * (1 - tol) <= ep <= ce[2] * (1 + tol)
-        in_x = cx[3] * (1 - tol) <= xp <= cx[2] * (1 + tol)
+        panel, b, (ie, ix) = chosen
+        ce, cx = b[ie], b[ix]
+        in_e = ce[3] * (1 - TOL) <= ep <= ce[2] * (1 + TOL)
+        in_x = cx[3] * (1 - TOL) <= xp <= cx[2] * (1 + TOL)
         containment["n"] += 1
+        containment["by_panel"][panel]["n"] += 1
         _cont_used_syms.add(t["symbol"])
         if in_e and in_x:
             containment["both_inside"] += 1
+            containment["by_panel"][panel]["both_inside"] += 1
             continue
         if not in_e:
             containment["entry_outside"] += 1
+            containment["by_panel"][panel]["entry_outside"] += 1
         if not in_x:
             containment["exit_outside"] += 1
+            containment["by_panel"][panel]["exit_outside"] += 1
         if any(not inside and _bar_bad(z) for z, inside in ((ce, in_e), (cx, in_x))):
             containment["cache_self_inconsistent_fills"] += 1
+            containment["by_panel"][panel]["cache_self_inconsistent"] += 1
             cont_excl["outside_on_self_inconsistent_bar"] += 1
         containment["by_strategy"][t["strategy_id"]] += 1
 
     # Cache self-consistency: how often a symbol's own close falls outside its own high/low.
+    # Adjusted-panel symbols keep their bare key (back-compat); raw entries are prefixed.
     cache_quality = {}
     for sym in sorted(_cont_used_syms):
-        b = bars_for(sym)
-        if not b:
-            continue
-        bad = sum(1 for z in b if _bar_bad(z))
-        cache_quality[sym] = {"bars": len(b), "close_outside_hl": bad,
-                              "close_outside_hl_pct": round(100.0 * bad / len(b), 2) if b else None}
+        for panel in PANELS:
+            b = bars_p(sym, panel)
+            if not b:
+                continue
+            bad = sum(1 for z in b if _bar_bad(z))
+            key = sym if panel == "adj" else "raw:" + sym
+            cache_quality[key] = {"bars": len(b), "close_outside_hl": bad,
+                                  "close_outside_hl_pct": round(100.0 * bad / len(b), 2) if b else None}
 
+    # Per-symbol basis, per panel: median entry/entry-close and exit/exit-close ratios. A
+    # panel whose medians are 1.00 reproduces that symbol's engine; 1.3 means the engine
+    # stamps an unadjusted price and the panel must be the raw one.
     price_basis = {}
-    _by_sym = collections.defaultdict(list)
-    for (_sid, _sym, _yr), vals in _basis.items():
-        _by_sym[_sym].extend(vals)
-    for sym, v in _by_sym.items():
-        if len(v) < 50:
-            continue
-        v = sorted(v)
-        n3 = max(1, len(v) // 3)
-        med = statistics.median(v)
-        e3 = statistics.median(v[:n3])
-        l3 = statistics.median(v[-n3:])
-        price_basis[sym] = {"n": len(v),
-                            "median_ratio": round(med, 3),
-                            "early_third": round(e3, 3),
-                            "late_third": round(l3, 3),
-                            # raw_prices must hold across the WHOLE stamped window: the old
-                            # test skipped late_third, so LQD (late 1.53) and SHY (late 1.22)
-                            # were published as "raw" and their adjusted fills entered the
-                            # containment population as violations by construction.
-                            "raw_prices": bool(0.98 <= med <= 1.02 and 0.98 <= e3 <= 1.02
-                                               and 0.98 <= l3 <= 1.02)}
+    for panel in PANELS:
+        _by_sym = collections.defaultdict(list)
+        for (_p, _sid, _sym, _yr), vals in _basis.items():
+            if _p == panel:
+                _by_sym[_sym].extend(vals)
+        for sym, v in _by_sym.items():
+            if len(v) < 50:
+                continue
+            me = statistics.median(a for a, b in v)
+            mx = statistics.median(b for a, b in v)
+            price_basis.setdefault(sym, {})[panel] = {
+                "n": len(v),
+                "median_entry_close_ratio": round(me, 4),
+                "median_exit_close_ratio": round(mx, 4),
+                "fits": bool(abs(me - 1) <= FIT and abs(mx - 1) <= FIT),
+            }
+
+    # Raw-panel provenance: the manifest is what pins which files the numbers came from.
+    raw_panel_meta = {"dir": DATA_RAW, "available": os.path.isdir(DATA_RAW)}
+    _man = os.path.join(DATA_RAW, "manifest.json")
+    if os.path.exists(_man):
+        try:
+            _m = json.load(open(_man, encoding="utf-8"))
+            raw_panel_meta.update({"panel": _m.get("panel"), "fetched_at": _m.get("fetched_at"),
+                                   "files": len(_m.get("files") or {}),
+                                   "failed": len(_m.get("failed") or []),
+                                   "manifest_sha256": sha256(_man),
+                                   "manifest": os.path.basename(_man)})
+        except Exception as _e:
+            raw_panel_meta["manifest_error"] = "%s: %s" % (type(_e).__name__, _e)
 
     # per-class risk-adjusted comparison
     def bench_sharpe(sym, start, end):
@@ -505,26 +612,44 @@ def main(argv=None):
                 "entry_outside": containment["entry_outside"],
                 "exit_outside": containment["exit_outside"],
                 "tol_pct": containment["tol_pct"],
-                "basis_tol_pct": containment["basis_tol_pct"],
+                "basis_fit_tol_pct": BASIS_FIT_PCT,
+                "by_panel": {
+                    p: {"n": v["n"],
+                        "both_inside": v["both_inside"],
+                        "inside_pct": round(100.0 * v["both_inside"] / v["n"], 2) if v["n"] else None,
+                        "entry_outside": v["entry_outside"],
+                        "exit_outside": v["exit_outside"],
+                        "cache_self_inconsistent": v["cache_self_inconsistent"]}
+                    for p, v in containment["by_panel"].items()},
+                "basis_unresolved": containment["basis_unresolved"],
+                "basis_unresolved_by_strategy": dict(_unresolved_by_strategy.most_common(10)),
                 "by_strategy": dict(containment["by_strategy"].most_common(12)),
                 "cache_self_inconsistent_fills": containment["cache_self_inconsistent_fills"],
                 "excluded": dict(cont_excl),
                 "cache_quality": cache_quality,
-                "method": ("exact stamped bar required (no bisect clamping); a fill is judged only "
-                           "where the strategy's own stamped/cached close ratio for that symbol-year "
-                           "is within 0.5% of 1.0, so a raw-price engine is not scored against an "
-                           "adjusted cache"),
-                "withdrawn_claim": ("93.27% inside on 19,946 'raw-basis' fills (1,343 outside) - "
-                                    "withdrawn 2026-12-07: the test clamped pre-cache stamps to the "
-                                    "cache's first bar (10,754 rows, including all 364 "
-                                    "HERMES-FX-RSI2 'violations') and judged price basis per symbol, "
-                                    "admitting adjusted-cache rows (LQD late_third 1.53, SHY 1.22) "
-                                    "whose fills cannot pass by construction."),
+                "raw_panel": raw_panel_meta,
+                "method": ("exact stamped bar required (no bisect clamping); basis judged per "
+                           "(strategy, symbol) cell from BOTH legs against BOTH panels -- a fill is "
+                           "judged on the panel whose entry/entry-close and exit/exit-close medians "
+                           "are within %s%% of 1.0, so a raw-price engine is scored against the raw "
+                           "panel and an adjusted engine against the adjusted panel" % BASIS_FIT_PCT),
+                "withdrawn_claims": [
+                    "93.27% inside on 19,946 'raw-basis' fills (1,343 outside) - withdrawn 2026-12-07: "
+                    "the test clamped pre-cache stamps to the cache's first bar (10,754 rows, including "
+                    "all 364 HERMES-FX-RSI2 'violations') and judged price basis per symbol, admitting "
+                    "adjusted-cache rows whose fills cannot pass by construction.",
+                    "98.65% inside on 36,424 fills (321 entry + 411 exit outside) - withdrawn 2026-12-07: "
+                    "the basis ratio divided entry_px by the EXIT bar's close, so the ratio carried the "
+                    "trade's own return and every engine with a median move above 0.5% was excluded as a "
+                    "'basis mismatch' (42,161 of 78,585 fills); crypto engines that matched the cache "
+                    "exactly were among the excluded.",
+                ],
                 "note": ("assumption-free within its subset: a stamped entry_px/exit_px must lie "
-                         "inside the range the instrument traded on the stamped day (+/-0.5%). "
-                         "Read excluded and cache_quality before quoting: fills without a bar on "
-                         "their stamped day and fills whose engine uses a different price basis than "
-                         "this cache are unmeasurable here (<uncertain>), not violations."),
+                         "inside the range the instrument traded on the stamped day (+/-0.5%) on the "
+                         "panel that reproduces the engine's own prices. Read excluded before quoting: "
+                         "fills with no bar on their stamped day on either panel, and fills no panel "
+                         "can explain (basis_unresolved), are unmeasurable here (<uncertain>), not "
+                         "violations."),
             },
             "price_basis": price_basis,
             "field_coverage": {k: {"n": v, "pct": round(100.0 * v / len(valid), 1) if valid else None}
@@ -622,8 +747,23 @@ def main(argv=None):
               % {k: v for k, v in sorted(e.items())})
         print("  fills outside on a bar whose own close is outside its high/low: %d"
               % (fc.get("cache_self_inconsistent_fills") or 0))
-        print("  price basis (stamped px / cached close): %s"
-              % {k: (v["median_ratio"], v["raw_prices"]) for k, v in pr["price_basis"].items()})
+        _pb = pr["price_basis"]
+        _fit_adj = sorted(k for k, v in _pb.items() if v.get("adj", {}).get("fits"))
+        _fit_raw = sorted(k for k, v in _pb.items() if v.get("raw", {}).get("fits"))
+        _neither = sorted(k for k, v in _pb.items()
+                          if not v.get("adj", {}).get("fits") and not v.get("raw", {}).get("fits"))
+        print("  basis panel fit: adj %d symbols, raw %d, neither %d"
+              % (len(_fit_adj), len(_fit_raw), len(_neither)))
+        if _fit_raw:
+            print("    raw-basis symbols (adjusted cache would mis-judge them): %s" % ", ".join(_fit_raw[:12]))
+        if _neither:
+            print("    unexplained basis: %s" % ", ".join(_neither[:12]))
+        bp = fc.get("by_panel") or {}
+        for p in ("adj", "raw"):
+            v = bp.get(p) or {}
+            if v.get("n"):
+                print("    panel %-3s n=%d inside=%s%% entry_out=%d exit_out=%d"
+                      % (p, v["n"], v.get("inside_pct"), v["entry_outside"], v["exit_outside"]))
     b = report["benchmark"]
     print("benchmark: %d/%d strategies beat their own benchmark Sharpe (%.1f%%)"
           % (b["beat_own_benchmark_sharpe"], b["strategies_counted"], b["beat_pct"] or 0))

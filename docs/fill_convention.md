@@ -246,7 +246,8 @@ What replaces it, all now in `docs/ledger_reconciliation.json` under `price_reco
   and ET-09's 142 flags were that artifact. Basis is now checked per (strategy, symbol, year) and a fill is
   judged only where its own engine's stamped/cached ratio is within 0.5% of 1.0; 42,161 fills are
   `<uncertain>` on that basis (an unadjusted panel is the unblocking input), 10,754 predate the cache, 8,375
-  have no price file.
+  have no price file. **Superseded 2026-12-07 (cycle 55) - see "Both price panels" below: the 42,161 was
+  ~97% a measuring defect (the ratio carried the trade's own return) and 1,386 fills remain unresolved.**
 - The published 93.27% (18,603/19,946 "raw-basis", 1,343 outside) is **withdrawn**: it was wrong on both
   counts above and the report now carries it as `withdrawn_claim`.
 - Residual after the correction: 491 outside fills, of which **120 sit on a bar whose own close is outside its
@@ -264,3 +265,61 @@ Why these tests were blind until now: `tools/strategy_hub.py::write_all_trades` 
 on 88.8% / 93.2% / 93.2% / 93.1% / 82.5% / 4.1% of trades. It now publishes all thirteen columns, and
 `docs/all_trades_canonical.json` inherits them unchanged. `field_coverage` in the report states the coverage on
 every run, so a later reader can tell "absent" from "not passed through".
+
+## Both price panels + a both-leg basis test: containment measured on 80,570 fills (2026-12-07, cycle 55)
+
+The `fill_containment` population above (36,424 fills, 98.65% inside, 42,161 "basis mismatch") is
+**withdrawn**. It was measured on a biased subset: the basis ratio divided `entry_px` by the **exit
+bar's close**, so the ratio carried the trade's own return. Any engine whose median trade moves more
+than 0.5% was classified "different price basis" and dropped — including engines that matched the cache
+exactly.
+
+Measured, on the current canonical ledger (105,026 dated trades) and the 75-series panel:
+
+| | pre-fix | corrected |
+|---|---|---|
+| fills measured | 36,424 | **80,570** |
+| both legs inside the stamped day's range | 35,933 (98.65%) | **79,358 (98.50%)** |
+| entry-outsides | 321 | 706 |
+| exit-outsides | 411 | 925 |
+| excluded `price_basis_mismatch` | 42,161 | **1,386** |
+| excluded `entry_before_cache_start` | 10,754 | 7,220 |
+
+Two changes, both in `tools/ledger_reconcile.py`:
+
+1. **Basis judged from both legs, not the entry price against the exit close.** Per (strategy, symbol)
+   cell (year cell >= 3 samples, cell >= 5, symbol >= 50), the medians of `entry_px / entry-bar close`
+   and `exit_px / exit-bar close` must both be within 2% of 1.0. The two populations are far apart — a
+   matching panel reads 0.9964-1.0004, a dividend basis difference reads 0.77-1.36 — so the threshold
+   sits in a wide gap, not on a cliff. `price_basis` now prints both medians and the fit flag per panel.
+2. **Two panels, chosen per cell.** `tools/build_price_panel.py --panel raw` builds an unadjusted
+   (as-traded, `auto_adjust=False`) panel beside the dividend-adjusted one, both from yfinance over the
+   same 75-symbol universe; the manifest (per-file sha256, fetch time, 0 failures) is published in
+   `fill_containment.raw_panel`. A fill is judged on the panel that reproduces its own engine's prices:
+   **adjusted n=63,639 (98.30% inside), raw n=16,931 (99.23% inside)**.
+
+Symmetry check that the split is real and not a preference for raw: bond/equity engines stamp raw
+prices (TLT medians 1.2291 adjusted vs 0.9964 raw; SPY 1.1268 vs 0.9974), while IEF/LQD/SHY-based rows
+stamp **adjusted** prices (1.0004 adjusted vs 0.7713 raw). Crypto and FX are identical on both panels
+(BTC-USD 1.0000 / 1.0000), which is why the old formula's exclusion of `HERMES-CRYPTO-VOLTREND20` (old
+ratio 0.9249, 4,025 fills) was pure self-inflicted bias.
+
+Proof harness: `tools/verify_fill_containment_basis.py` (7 checks, exit 0). It reproduces the
+withdrawn 42,161 exclusions from the pre-fix formula on the current ledger, shows a BD-01/TLT fill
+(2005-03-24 -> 2005-03-29) that is outside the adjusted bar's range and inside the raw bar's, shows an
+adjusted-basis cell (BH-MSFT/MSFT: adjusted 1.0/1.0, raw 0.9467/0.9556) that must not be judged on the
+raw panel, and re-derives the artifact's own `by_panel` sums and `inside_pct`.
+
+Residual, stated plainly: **1,212 fills (1.50%) have at least one leg outside the stamped day's range
+on the panel that matches their engine, and 231 of those sit on a bar whose own close is outside its
+own high/low** (the cache's defect, not the ledger's). By strategy: HEN-TAC-EQ-RSI2 116 of 2,027
+measured (0 on bad bars), FU-01 114 of 12,104 (99 on bad bars), HEN-TAC-ETF-RSI2 103 of 2,006 (0),
+FU-05 77 of 5,750 (71), HERMES-N01 59 of 613 (0). The FU-* populations are almost entirely the cache
+defect; the HEN-TAC RSI2 pair and HERMES-N01 are the honest open lead - about 5-10% of their fills
+cannot be re-derived from the daily bar, and the next question is whether they are stop fills at levels
+outside the day's range or a different series.
+
+What still cannot be tested here, and why: 7,220 fills predate every panel (`entry_before_cache_start`),
+8,375 have no price file (symbols like `NVDA10`, `TSLA20`, `n/a` — leveraged-note labels and composites,
+which no market series can honestly stand in for), 7,243 carry no fill price, and 226 have a stamped day
+missing from the panel that fits their basis. Those stay `<uncertain>`, not violations.
