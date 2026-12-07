@@ -461,6 +461,44 @@ else:
           % (_wr_checked, _wr_missing))
 
 
+# ---------- 9. holdout provenance: one authoritative OOS block per row (hard) ----------
+# Two holdout blocks can coexist: the generator's gated chronological split
+# (row["oos"]) and a submission-authored evidence.oos_* block computed over a
+# different cut. Observed 2026-12-07: 21 rows published both and every one of them
+# disagreed (n off by up to 2x, mean off by up to 3.9 pp) with no label anywhere,
+# while the falsifier only ever read the gated block. A reader or a reviewer
+# therefore could not tell which holdout "OOS" meant. The generator now stamps
+# source/gated on the gated block and marks superseded submission blocks; this gate
+# refuses an unlabelled duplicate.
+_OOS_KEYS = ("oos_n", "oos_mean_net_pct", "oos_t")  # numbers only; a declared split date is not a competing holdout
+_oos_bad = {}
+_oos_checked = 0
+for _r in rows:
+    _ev = _r.get("evidence") or {}
+    _has_sub = any(_ev.get(k) is not None for k in _OOS_KEYS)
+    _g = _r.get("oos") if isinstance(_r.get("oos"), dict) else None
+    if _g is not None:
+        _oos_checked += 1
+        if _g.get("gated") is not True or not _g.get("source"):
+            _oos_bad[_r.get("id")] = "gated block lacks source/gated provenance"
+        elif _has_sub and _g.get("supersedes_submitted") is not True:
+            _oos_bad[_r.get("id")] = "submitted evidence.oos_* block is not marked superseded"
+    elif _has_sub:
+        # A submitted block with no gated split is allowed ONLY when labelled as
+        # ungated, otherwise the page renders a holdout that no falsifier can use.
+        if _ev.get("oos_gated") is not False:
+            _oos_bad[_r.get("id")] = "submitted holdout is not labelled ungated"
+metrics["oos_provenance_unlabelled"] = len(_oos_bad)
+if _oos_bad:
+    _shown = sorted(_oos_bad.items())[:8]
+    failures.append("holdout provenance: row(s) with an unlabelled or duplicated OOS block: "
+                    + ", ".join("%s (%s)" % (i, s) for i, s in _shown)
+                    + (" ..." if len(_oos_bad) > len(_shown) else ""))
+else:
+    print("holdout provenance: %d gated holdout(s) labelled; 0 unlabelled duplicates"
+          % _oos_checked)
+
+
 if failures:
     print("\nPUBLICATION GATE FAILED", file=sys.stderr)
     for x in failures:
