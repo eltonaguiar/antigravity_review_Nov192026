@@ -1,0 +1,45 @@
+{
+ "generated": "2026-12-07",
+ "page": "docs/readiness.html",
+ "verified_in_parent": true,
+ "source_lead": "subagent deleg_8d2f42e0 task 2 (46-finding artifact); only the readiness claims were re-checked here",
+ "summary": "4 of 4 checked claims are real contradictions. One of them is serious: the sheet scores row 1 PASS on the forward ledger while action_status.json marks T1 FAIL and gate_stamp.json is BLOCKED on T1.",
+ "confirmed": [
+  {
+   "id": "RD-1",
+   "severity": "high",
+   "page_claim": "Row 1 'Forward ledger can record trades, pace published' = PASS, evidence '12 live/paper rows recorded; 8 strategies emitted'",
+   "contradicted_by": "docs/action_status.json T1 state=FAIL with evidence 'fresh=True closed_tests=0'; docs/gate_stamp.json status=BLOCKED, blocking=['T1','T4']; docs/forward_progress.json 9 registered tests, 0 closed trades",
+   "extra": "the same page's own G1 row says 'NOT WIRED' on the same theme, so the page also disagrees with itself",
+   "verdict": "CONTRADICTED"
+  },
+  {
+   "id": "RD-2",
+   "severity": "high",
+   "page_claim": "G8 'Drawdown circuit breaker' FAIL: '109 strategies compound to a drawdown worse than -50%... the worst is -322.9%'",
+   "contradicted_by": "docs/regime_drawdown.json drawdown_summary = {total_strategies:197, exceed_minus_25_percent:129, exceed_minus_50_percent:80, exceed_minus_100_percent:6}; worst row CM-12 at -1.8219 (-182.2%)",
+   "extra": "the same page elsewhere states '129 exceed -25%, 80 exceed -50%, 6 exceed -100%', matching the artifact - so G8 is the outlier, wrong by 29 strategies and 141 pp on the worst case",
+   "verdict": "CONTRADICTED"
+  },
+  {
+   "id": "RD-3",
+   "severity": "medium",
+   "page_claim": "G10 prose: 'Two classes (BOND, FOREX) have intervals entirely negative'",
+   "contradicted_by": "the same G10 cell lists 'BOND +1.6% [+0.5,+2.7]' - an interval entirely POSITIVE",
+   "extra": "self-contradiction inside one table cell; the FOREX half of the claim may be right, the BOND half is the reverse of its own numbers",
+   "verdict": "CONTRADICTED"
+  },
+  {
+   "id": "RD-4",
+   "severity": "medium",
+   "page_claim": "Gate 2 'ann_method is null on all 296 hub rows, so no row carries a statement of how its annualized figure was produced'",
+   "contradicted_by": "docs/strategies_hub.json: 227 of 296 rows carry benchmark.ann_method",
+   "extra": "the claim that 227 rows lack the statement is false; the underlying concern (annualised figures without a NAV method) may still be valid, but the specific count is wrong",
+   "verdict": "CONTRADICTED"
+  }
+ ],
+ "unverified_subclaim": "the lead also claimed three CANDIDATEs at 401.6/344.4/257.0 %/yr. I could not reproduce that through strategies_hub.json ann_pct_per_year (0 rows > 200). Left UNVERIFIED rather than confirmed or denied.",
+ "why_it_matters": "readiness.html is the page a reader consults to decide whether the apparatus is trustworthy. It currently scores a PASS on the exact gate that gate_stamp.json says is BLOCKING, and misstates the drawdown population by 29 strategies. A readiness page that overstates readiness is the single most expensive kind of error on this site.",
+ "action": "verified-issues banner added to the page; page not deleted or rewritten (the owner regenerates it); kanban t_44879cac family tracks the freshness fix and this is recorded as new work",
+ "owner_action": "regenerate readiness.html from gate_stamp.json + action_status.json + regime_drawdown.json + strategies_hub.json in one pass so the four sources cannot drift apart"
+}
