@@ -36,11 +36,23 @@ generated the signal: returns nobody could have captured.
 
 `tools/ledger_reconcile.py` now uses convention B and records exclusion reasons:
 
-    matched 275 of 600 sampled | within 25 bps 20.7%
-    median implied cost 24.0 bps | excluded {'no_price_file': 126, 'no_bar_after_entry_or_exit': 199}
+    matched 352 of 600 sampled | within 25 bps 17.6%
+    median implied cost 18.9 bps | excluded {'no_price_file': 74, 'no_bar_after_entry_or_exit': 174}
 
-The price-reconciliation gate stays FAIL at 20.7% (needs 80%). It will not pass by
-re-running the reconciliation; the strategies have to be re-run under this convention.
+Correction (2026-12-07): the earlier line here quoted matched 275 / within 20.7% / median 24.0 bps /
+excluded {'no_price_file': 126, 'no_bar_after_entry_or_exit': 199}. That sample was symbol-biased:
+the price cache held 59 series, so 208 of the ledger's 255 symbols (19.9% of trades) were invisible,
+including USDCAD/USDCHF/NZDUSD (4,309 trades) and the USDT crypto pairs. Sixteen series were fetched
+and a documented alias map added (`tools/ledger_reconcile.py` SYMBOL_ALIASES: BTCUSDT->BTC-USD,
+ETH->ETH-USD, ...; proxies are listed in the report's `price_panel.alias_map`). Coverage of the sample
+rose to 352/600 matched (74 no price file left; 40 of those are the symbol `n/a`). The within-25-bps
+rate did NOT improve (20.7% -> 17.6%) — the newly covered FX and crypto rows reconcile no better than
+the rest, which strengthens rather than weakens the look-ahead finding.
+
+The price-reconciliation gate stays FAIL at 17.6% (needs 80%) and matched 352 (needs 400). It will not
+pass by re-running the reconciliation; the strategies have to be re-run under this convention. Of the
+600 sampled, 174 have no bar strictly after entry and exit — mostly zero-duration rows, which the
+`no identical-timestamp (zero-duration) trades` gate already fails independently.
 
 ## Consequence for every other number
 

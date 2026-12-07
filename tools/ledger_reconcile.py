@@ -39,9 +39,33 @@ def load_json(path):
     with open(path, encoding="utf-8") as fh:
         return json.load(fh)
 
+# Symbols whose ledger spelling has no series of its own. Each alias is an APPROXIMATION and is
+# published in the report, never applied silently: a USDT pair priced in USD, or a class index a
+# leveraged note tracks, is a proxy, not the traded instrument. Unmapped spellings are reported with
+# their trade counts instead of being dropped from the denominator.
+SYMBOL_ALIASES = {
+    "BTCUSDT": "BTC-USD", "ETHUSDT": "ETH-USD", "SOLUSDT": "SOL-USD", "BNBUSDT": "BNB-USD",
+    "XRPUSDT": "XRP-USD", "LTCUSDT": "LTC-USD", "DOGEUSDT": "DOGE-USD", "ADAUSDT": "ADA-USD",
+    "ETH": "ETH-USD", "BTC": "BTC-USD", "SOL": "SOL-USD",
+}
+
+def path_for(sym):
+    """Series path for a ledger symbol: the exact file first, then a documented alias."""
+    if not sym:
+        return None
+    stem = str(sym).replace("=X", "_X").replace("=F", "_F")
+    p = os.path.join(DATA, stem + ".csv")
+    if os.path.exists(p):
+        return p
+    alias = SYMBOL_ALIASES.get(str(sym))
+    if alias:
+        p = os.path.join(DATA, alias + ".csv")
+        return p if os.path.exists(p) else None
+    return None
+
 def series(sym):
-    p = os.path.join(DATA, sym.replace("=X", "_X").replace("=F", "_F") + ".csv")
-    if not os.path.exists(p):
+    p = path_for(sym)
+    if not p:
         return None
     out = []
     with open(p, encoding="utf-8", errors="ignore") as fh:
@@ -54,8 +78,8 @@ def series(sym):
 
 def ohlc(sym):
     """Date -> (open, high, low, close) for the fill-convention test (see docs/fill_convention.md)."""
-    p = os.path.join(DATA, sym.replace("=X", "_X").replace("=F", "_F") + ".csv")
-    if not os.path.exists(p):
+    p = path_for(sym)
+    if not p:
         return None
     out = []
     with open(p, encoding="utf-8", errors="ignore") as fh:
@@ -145,6 +169,7 @@ def main(argv=None):
     sample = random.sample(valid, min(args.sample, len(valid)))
     matched, within, implied = 0, 0, []
     excluded = collections.Counter()
+    no_price_symbols = collections.Counter()
     # CONVENTION B (tradeable): entry at the OPEN of the first bar strictly after entry_ts,
     # exit at the OPEN of the first bar strictly after exit_ts. Same-bar close is a look-ahead
     # price and is rejected as evidence (see docs/fill_convention.md).
@@ -157,6 +182,7 @@ def main(argv=None):
         b = bars_for(t["symbol"])
         if not b:
             excluded["no_price_file"] += 1
+            no_price_symbols[str(t.get("symbol") or "n/a")] += 1
             continue
         dates = [z[0] for z in b]
         i = bisect.bisect_right(dates, t["entry_ts"][:10])
@@ -277,6 +303,27 @@ def main(argv=None):
         ("majority beat own benchmark", (report["benchmark"]["beat_pct"] or 0) >= 50),
     ]
     report["gates"] = [{"name": n, "pass": bool(p)} for n, p in gates]
+
+    # The fill convention is normative (docs/fill_convention.md) and the reconciler applies it; the
+    # review gate reads it here, so it must live in the artifact, not only in prose.
+    report["fill_convention"] = ("next-open entry, next-open exit (tradeable); same-bar close rejected; "
+                                 "one bar minimum; costs on both sides; no fill without a bar")
+    report["fill_convention_doc"] = "docs/fill_convention.md"
+    report["fill_convention_source"] = "tools/ledger_reconcile.py (convention B)"
+    _panel = sorted(os.path.basename(x)[:-4] for x in
+                    (os.path.join(DATA, f) for f in os.listdir(DATA) if f.endswith(".csv")))
+    _panel_hash = hashlib.sha256("\n".join(_panel).encode("utf-8")).hexdigest()
+    report["price_panel"] = {
+        "dir": DATA,
+        "files": len(_panel),
+        "manifest_sha256": _panel_hash,
+        "alias_map": {k: v for k, v in SYMBOL_ALIASES.items()
+                      if os.path.exists(os.path.join(DATA, v + ".csv"))},
+        "unmapped_sampled": dict(no_price_symbols.most_common(10)),
+        "note": ("the price cache is local and not committed; the manifest hash pins which files the "
+                 "numbers were computed from. Aliases are proxies (USDT->USD, ETH->ETH-USD) and are "
+                 "listed so a reader can discount them."),
+    }
 
     print("=" * 72)
     print("LEDGER RECONCILIATION", report["generated_at"])
