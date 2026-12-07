@@ -1,0 +1,146 @@
+{
+ "generated": "2026-12-07",
+ "purpose": "Record which findings were reproduced by an independent implementation or a different model, so a reader can distinguish a replicated result from a single implementation's output.",
+ "entries": [
+  {
+   "finding": "duplicate ledger pairs",
+   "primary": {
+    "implementation": "tools/duplicate_gate.py (Hermes, in-parent)",
+    "result": {
+     "n_ledgers": 188,
+     "n_sets": 4,
+     "total_duplicate_trades": 965,
+     "pairs": [
+      [
+       "HEN-TAC-CRY-KELTNER",
+       "KYT-01",
+       289
+      ],
+      [
+       "HEN-TAC-CRY-DONCH20",
+       "KYT-02",
+       273
+      ],
+      [
+       "HEN-TAC-CRY-VOLBRK",
+       "KYT-04",
+       157
+      ],
+      [
+       "HEN-TAC-CRY-BBBREAK",
+       "KYT-03",
+       246
+      ]
+     ],
+     "drift_fields": [
+      "exit_reason",
+      "side",
+      "sl_px",
+      "tie_break"
+     ],
+     "repriced": [
+      [
+       "CM-05",
+       "ET-10",
+       170
+      ]
+     ]
+    }
+   },
+   "replication": {
+    "implementation": "subagent task 2/3 (model qwen3.7-flash, distinct from the primary)",
+    "result": {
+     "n_ledgers": 188,
+     "n_sets": 4,
+     "total_duplicate_trades": 965,
+     "pairs": [
+      [
+       "HEN-TAC-CRY-KELTNER",
+       "KYT-01",
+       289
+      ],
+      [
+       "HEN-TAC-CRY-DONCH20",
+       "KYT-02",
+       273
+      ],
+      [
+       "HEN-TAC-CRY-VOLBRK",
+       "KYT-04",
+       157
+      ],
+      [
+       "HEN-TAC-CRY-BBBREAK",
+       "KYT-03",
+       246
+      ]
+     ],
+     "drift_fields": [
+      "exit_reason",
+      "side",
+      "sl_px",
+      "tie_break"
+     ],
+     "repriced": [
+      [
+       "CM-05",
+       "ET-10",
+       170
+      ]
+     ]
+    }
+   },
+   "agreement": "exact on all counts, all four pairs, all drift fields and the repriced set",
+   "note": "The replicate's own file writes were refused because the primary's files already existed, so its reported numbers are compared from its returned summary against the committed JSON. Both were produced by economic-field keying without sharing code."
+  },
+  {
+   "finding": "own-universe benchmark",
+   "primary": {
+    "implementation": "Hermes in-parent ad-hoc pass",
+    "result": {
+     "rows": 163,
+     "fail": 123,
+     "pct_fail": 75.5,
+     "median_excess": -12.84
+    }
+   },
+   "replication": {
+    "implementation": "tools/universe_gate.py (separate code path, committed)",
+    "result": {
+     "rows": 163,
+     "fail": 123,
+     "pct_fail": 75.5,
+     "median_excess": -12.84
+    }
+   },
+   "agreement": "exact",
+   "note": "Same loader family but written separately; the match confirms the numbers are not sensitive to implementation detail. Coverage is now explicit: 26 old-schema, 23 no-prices and 25 too-short ledgers are excluded and named."
+  },
+  {
+   "finding": "DSR multiplicity",
+   "primary": {
+    "implementation": "tools/evidence_dedupe__e7b2.py (cron seat)",
+    "result": {
+     "n_rows": 536,
+     "n_distinct_family_params": 110,
+     "collapse_ratio": 0.205,
+     "multiplicity_factor": 4.87,
+     "chain_valid": true
+    }
+   },
+   "replication": {
+    "implementation": "Hermes verification read of docs/dsr_sensitivity.json",
+    "result": {
+     "sr0_at_110": 0.4271,
+     "survivors_at_110": 1,
+     "survivors_at_296": 0,
+     "survivor": "FU_MULTI_TREND",
+     "dsr_at_110": 0.9815,
+     "n": 40
+    }
+   },
+   "agreement": "consistent: the single survivor and the zero-at-296 crossover both recomputed from the committed artifact",
+   "note": "This entry supersedes Hermes's earlier recommendation to use the raw 561-trial log as N. The defect there was the denominator, not the arithmetic."
+  }
+ ]
+}
