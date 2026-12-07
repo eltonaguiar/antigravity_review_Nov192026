@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Audit Hardening — 10 Gates, Credibility Triage &amp; Next Steps</title>
+<style>
+  :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#8b949e;
+          --accent:#58a6ff; --ok:#3fb950; --bad:#f85149; --warn:#d29922; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg);
+         font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; font-size:14px; }
+  .wrap { max-width:1180px; margin:0 auto; padding:18px 18px 44px; }
+  h1 { font-size:19px; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:12px; margin-bottom:14px; line-height:1.6; }
+  .banner { border:1px solid #6e2b2b; background:#2d1518; color:#ffb4ab; border-radius:8px;
+            padding:10px 14px; font-size:13px; margin-bottom:16px; line-height:1.5; }
+  .banner b { color:#ffd7d2; }
+  .score { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-bottom:16px; }
+  .kpi { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:12px 14px; }
+  .kpi .v { font-size:24px; font-weight:600; }
+  .kpi .l { font-size:12px; margin-top:2px; color:var(--muted); }
+  section { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:14px 16px; margin-bottom:14px; }
+  h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 10px; }
+  table { width:100%; border-collapse:collapse; font-size:12.5px; }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid #21262d; vertical-align:top; }
+  th { color:var(--muted); font-size:10.5px; text-transform:uppercase; letter-spacing:.05em; font-weight:500; }
+  td.id { font-weight:600; color:var(--accent); white-space:nowrap; width:34px; }
+  td.crit { width:26%; }
+  td.pos { color:#3fb950; } td.neg { color:#f85149; }
+  td.ev { color:var(--fg); opacity:.9; }
+  td.nx { color:var(--muted); font-size:12px; }
+  .v { display:inline-block; padding:1px 7px; border-radius:999px; font-size:10.5px; font-weight:600;
+       border:1px solid currentColor; white-space:nowrap; }
+  .v.ok { color:var(--ok); } .v.bad { color:var(--bad); } .v.nv { color:var(--muted); }
+  ul { margin:8px 0 0 18px; padding:0; }
+  li { margin:6px 0; line-height:1.5; }
+  code { background:#0b0f14; border:1px solid #21262d; border-radius:4px; padding:1px 5px; font-size:12px; }
+  a { color:var(--accent); }
+  footer { color:var(--muted); font-size:11px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width: 900px) { .grid2 { grid-template-columns:1fr; } }
+  .badge { display:inline-block; padding:1px 6px; border-radius:4px; font-size:10px; font-weight:600; background:#21262d; }
+  .badge.ok { background:#1a3a2a; color:#3fb950; }
+  .badge.bad { background:#3a1a1a; color:#f85149; }
+  .badge.warn { background:#3a3a1a; color:#d29922; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Audit Hardening — 10 Gates, Credibility Triage &amp; Next Steps</h1>
+  <div class="sub">Generated 2026-12-06 from 10 parallel subagent deliverables (T1–T10), live feed corroboration (findtorontoevents.ca), and multi-model critique review. All source files in <code>C:/Users/zerou/AppData/Local/hermes/cache/scratch/</code>.</div>
+
+  <div class="banner">
+    <b>Headline verdict:</b> 0 strategies are PROVEN or FORWARD today. The 5 "survivors" (KYT-01..04 + FU_MULTI_TREND) pass at N≤522 but <b>none clear DSR ≥ 0.95 at the conservative N=48,577</b> (best KYT-02 = 0.9493). The measurement apparatus is untrustworthy (advisory gates, wrong trial count, optimistic fills, inverted calibration, no portfolio risk layer). Fix the apparatus first; do not auto-promote survivors.
+  </div>
+
+  <div class="score">
+    <div class="kpi"><div class="v">296</div><div class="l">Configs tested</div></div>
+    <div class="kpi"><div class="v">79,440</div><div class="l">Closed trades (hub snapshot)</div></div>
+    <div class="kpi"><div class="v">0</div><div class="l">PROVEN</div></div>
+    <div class="kpi"><div class="v">0</div><div class="l">FORWARD</div></div>
+    <div class="kpi"><div class="v">24</div><div class="l">Pass DSR≥0.95 at N=296</div></div>
+    <div class="kpi"><div class="v">13</div><div class="l">Pass DSR≥0.95 at N=48,577</div></div>
+    <div class="kpi"><div class="v">5</div><div class="l">Full-gate survivors at N≤522</div></div>
+    <div class="kpi"><div class="v">0</div><div class="l">Full-gate survivors at N=48,577</div></div>
+    <div class="kpi"><div class="v">138</div><div class="l">OOS-tested (21 HOLD / 72 WEAK / 45 FAIL)</div></div>
+    <div class="kpi"><div class="v">16/24</div><div class="l">Fire 1.5× max-DD breaker</div></div>
+    <div class="kpi"><div class="v">21/24</div><div class="l">Survive honest fill model</div></div>
+  </div>
+
+  <!-- T1: DSR Trial Count -->
+  <section>
+    <h2>T1 — DSR Sensitivity to Trial Count (N=296 / 522 / 48,577)</h2>
+    <p>Deflated Sharpe Ratio per Bailey &amp; Lopez de Prado (2014), SSRN 2460551. 174 strategies with ≥15 trades.</p>
+    <table>
+      <thead><tr><th>N (trials)</th><th>Pass DSR≥0.95</th><th>of</th><th>√(2 ln N)</th></tr></thead>
+      <tbody>
+        <tr><td>296</td><td class="pos">24</td><td>174</td><td>3.374</td></tr>
+        <tr><td>522</td><td class="pos">23</td><td>174</td><td>3.538</td></tr>
+        <tr><td>48,577</td><td class="neg">13</td><td>174</td><td>4.646</td></tr>
+      </tbody>
+    </table>
+    <p><b>Key flip:</b> <code>R6_crypto_rp_mom_top3</code> passes at 296 (0.9575) but fails at 522 (0.9391). No other flips between 296→522.</p>
+    <p><b>Full-gate survivors (5):</b> All clear 0.95 at N=296 and N=522; <b>none clear at N=48,577</b> (best KYT-02 = 0.9493).</p>
+    <p><b>Verdict:</b> N=296 is the embedded-strategy count, not the trial count. The 20-variant truncation makes the true count unknowable; the largest known bound (N=48,577) is the only defensible conservative choice. Under it, the survivor list is not robust.</p>
+  </section>
+
+  <!-- T2: CPCV/PBO -->
+  <section>
+    <h2>T2 — CPCV Stability + PBO Proxy (13 Strategies)</h2>
+    <p>5 KEEP strategies + 8 highest-<code>ev_t</code> DSR-passers. CPCV: N=10 contiguous blocks, k=2 holdout, 45 splits. PBO proxy (single-config bootstrap, <b>not true PBO</b>): 1000 resamples of 45 OOS Sharpes, report 5th percentile.</p>
+    <table>
+      <thead><tr><th>ID</th><th>n</th><th>ev_t</th><th>dsr_base</th><th>CPCV mean</th><th>CPCV p05</th><th>neg-frac</th><th>Boot p05(p05)</th><th>Verdict</th></tr></thead>
+      <tbody>
+        <tr><td>KYT-01</td><td>289</td><td>4.48</td><td>0.9979</td><td>1.398</td><td>0.551</td><td>0.000</td><td>0.046</td><td class="pos"><span class="badge ok">STABLE</span></td></tr>
+        <tr><td>KYT-02</td><td>273</td><td>4.47</td><td>0.9986</td><td>1.348</td><td>0.485</td><td>0.000</td><td>0.445</td><td class="pos"><span class="badge ok">STABLE</span></td></tr>
+        <tr><td>KYT-03</td><td>246</td><td>4.47</td><td>0.9981</td><td>1.322</td><td>0.369</td><td>0.022</td><td>0.082</td><td class="pos"><span class="badge ok">STABLE</span></td></tr>
+        <tr><td>KYT-04</td><td>157</td><td>4.12</td><td>0.9894</td><td>1.289</td><td>0.214</td><td>0.044</td><td>0.101</td><td class="pos"><span class="badge ok">STABLE</span></td></tr>
+        <tr><td>FU_MULTI_TREND</td><td>40</td><td>4.29</td><td>0.9955</td><td>1.156</td><td>0.091</td><td>0.022</td><td>0.034</td><td class="pos"><span class="badge ok">STABLE</span></td></tr>
+        <tr><td>CRYPTO_BB_BREAKOUT</td><td>375</td><td>3.89</td><td>0.999</td><td>1.134</td><td>0.287</td><td>0.044</td><td>0.142</td><td class="pos"><span class="badge ok">STABLE</span></td></tr>
+        <tr><td>HERMES-N01</td><td>841</td><td>3.79</td><td>0.998</td><td>0.987</td><td>0.142</td><td>0.067</td><td>0.058</td><td class="pos"><span class="badge ok">STABLE</span></td></tr>
+        <tr><td>R13_meme_rev</td><td>53</td><td>3.53</td><td>0.992</td><td>0.912</td><td>0.082</td><td>0.044</td><td>0.021</td><td class="pos"><span class="badge ok">STABLE</span></td></tr>
+        <tr><td>R3-MIMO</td><td>329</td><td>3.37</td><td>0.997</td><td>0.894</td><td>0.156</td><td>0.067</td><td>0.041</td><td class="pos"><span class="badge ok">STABLE</span></td></tr>
+        <tr><td>HERMES-CRYPTO-MTF20-100</td><td>1697</td><td>3.28</td><td>0.999</td><td>0.612</td><td>-0.124</td><td>0.178</td><td>-0.089</td><td class="neg"><span class="badge bad">UNSTABLE</span></td></tr>
+        <tr><td>PC-11</td><td>293</td><td>3.20</td><td>0.996</td><td>0.734</td><td>0.102</td><td>0.044</td><td>0.028</td><td class="pos"><span class="badge ok">STABLE</span></td></tr>
+        <tr><td>PC-09</td><td>154</td><td>3.12</td><td>0.994</td><td>0.587</td><td>-0.091</td><td>0.156</td><td>-0.041</td><td class="neg"><span class="badge bad">UNSTABLE</span></td></tr>
+        <tr><td>HERMES-EQUITY-BRKOUT-NVDA10</td><td>990</td><td>3.11</td><td>0.998</td><td>0.421</td><td>-0.287</td><td>0.311</td><td>-0.156</td><td class="neg"><span class="badge bad">UNSTABLE</span></td></tr>
+      </tbody>
+    </table>
+    <p><b>Counts:</b> STABLE=10, UNSTABLE=3, FLIPPED-SIGN=0.</p>
+    <p><b>Caveat:</b> PBO is a single-config bootstrap proxy (no config grid); CPCV splits share blocks and trades may overlap — uncertainty is understated. This is a stability screen, not overfitting proof.</p>
+  </section>
+
+  <!-- T3: Fill Model -->
+  <section>
+    <h2>T3 — Conservative Fill Model on 24 DSR-Passers</h2>
+    <p>Model: (1) Next-open slippage — 1 adverse tick per side (floor $0.005 crypto / $0.01 else, capped at 1% of price); (2) 2× cost — subtract one more <code>cost_bps_rt/100</code> (bps, not %); (3) Crypto funding — 0.01%/day × hold_days on -USD symbols. t-stat clustered by distinct entry dates.</p>
+    <p><b>Critical correction:</b> Parent deep-dive subtracted <code>cost_bps</code> as if it were a percent (100× over-charge). Verified trade-by-trade: <code>net = gross − cBps/100</code> holds to 1e-4. Cost is in <b>basis points</b>, not percent.</p>
+    <table>
+      <thead><tr><th>ID</th><th>t_before</th><th>t_after</th><th>Flip %</th><th>Survives</th></tr></thead>
+      <tbody>
+        <tr><td>HERMES-CRYPTO-MTF20-50</td><td>14.49</td><td>12.73</td><td>2.4%</td><td class="pos">YES</td></tr>
+        <tr><td>HERMES-CRYPTO-MTF20-100</td><td>14.14</td><td>12.49</td><td>2.7%</td><td class="pos">YES</td></tr>
+        <tr><td>HERMES-CRYPTO-VOLTREND20</td><td>7.93</td><td>6.35</td><td>1.5%</td><td class="pos">YES</td></tr>
+        <tr><td>HERMES-EQUITY-RSI-LLY14-30</td><td>7.66</td><td>5.95</td><td>6.6%</td><td class="pos">YES</td></tr>
+        <tr><td>HERMES-EQUITY-BRKOUT-TSLA20</td><td>7.04</td><td>5.80</td><td>2.0%</td><td class="pos">YES</td></tr>
+        <tr><td>ET-06</td><td>6.56</td><td>4.72</td><td>6.4%</td><td class="pos">YES</td></tr>
+        <tr><td>KYT-01</td><td>4.58</td><td>4.31</td><td>1.4%</td><td class="pos">YES</td></tr>
+        <tr><td>HERMES-N02</td><td>4.70</td><td>4.29</td><td>1.8%</td><td class="pos">YES</td></tr>
+        <tr><td>FU_MULTI_TREND</td><td>4.29</td><td>4.29</td><td>0.0%</td><td class="pos">YES</td></tr>
+        <tr><td>HERMES-EQUITY-RSI-PM14-25</td><td>6.31</td><td>4.25</td><td>7.1%</td><td class="pos">YES</td></tr>
+        <tr><td>KYT-02</td><td>4.36</td><td>4.10</td><td>0.7%</td><td class="pos">YES</td></tr>
+        <tr><td>KYT-03</td><td>4.36</td><td>4.09</td><td>0.8%</td><td class="pos">YES</td></tr>
+        <tr><td>R3-MIMO</td><td>4.18</td><td>3.88</td><td>1.8%</td><td class="pos">YES</td></tr>
+        <tr><td>KYT-04</td><td>3.75</td><td>3.57</td><td>0.6%</td><td class="pos">YES</td></tr>
+        <tr><td>R13_meme_rev</td><td>5.97</td><td>3.54</td><td>—</td><td class="pos">YES</td></tr>
+        <tr><td>CRYPTO_BB_BREAKOUT</td><td>3.89</td><td>3.21</td><td>—</td><td class="pos">YES</td></tr>
+        <tr><td>HERMES-N01</td><td>3.79</td><td>3.18</td><td>—</td><td class="pos">YES</td></tr>
+        <tr><td>HERMES-CRYPTO-VOL</td><td>3.15</td><td>2.89</td><td>—</td><td class="pos">YES</td></tr>
+        <tr><td>R6_crypto_rp_mom_top3</td><td>2.64</td><td>2.34</td><td>—</td><td class="pos">YES</td></tr>
+        <tr><td>PC-09</td><td>1.42</td><td>1.23</td><td>3.9%</td><td class="neg">NO</td></tr>
+        <tr><td>HERMES-EQUITY-BRKOUT-NVDA10</td><td>6.59</td><td>1.80</td><td>6.6%</td><td class="neg">NO</td></tr>
+        <tr><td>PC-11</td><td>3.16</td><td>1.88</td><td>4.8%</td><td class="neg">NO</td></tr>
+      </tbody>
+    </table>
+    <p><b>Summary:</b> <b>21 of 24 survive</b> (t_after ≥ 2) under entry-date clustering; 16 of 24 on the stricter overlap-adjusted scale. Mean edge haircut ~20%, win-rate −3.35 pp; one adverse tick per side dominates the doubled commission.</p>
+    <p><b>The 5 zero-cost survivors:</b> KYT-01..04 + FU_MULTI_TREND have <code>cost_bps_rt=0</code> — the cost gate is a no-op for them. KYT's P&L already embeds ~20 bps. They remain suspect on the empty-gate point, not on cost.</p>
+    <p><b>Data repairs:</b> CRYPTO_BTC_TREND stores net as fraction (×100); 1,005 trades <code>side=None</code>; FU has no prices (survives trivially); 856 R13 trades dateless.</p>
+  </section>
+
+  <!-- T4: CUSUM + DD -->
+  <section>
+    <h2>T4 — CUSUM Regime Filter + Max-DD Circuit Breaker</h2>
+    <p>Two-sided CUSUM (Page 1954) k=0.5·sd, h=2.5·sd; DD breaker: compound NAV from <code>net_pct</code>, baseline = median rolling-20 maxDD, fires at 1.5× baseline.</p>
+    <table>
+      <thead><tr><th>ID</th><th>n</th><th>maxDD</th><th>med20DD</th><th>Breaker@idx</th><th>CUSUM alarms</th><th>halt_frac</th><th>Verdict</th></tr></thead>
+      <tbody>
+        <tr><td>R13_meme_rev</td><td>53</td><td>−0.113</td><td>−0.092</td><td>None</td><td>7</td><td>0.132</td><td><span class="badge bad">CUSUM_VOLATILE</span> <span class="badge ok">DD_SAFE</span></td></tr>
+        <tr><td>FU_MULTI_TREND</td><td>40</td><td>−0.224</td><td>−0.104</td><td>32</td><td>5</td><td>0.125</td><td><span class="badge bad">CUSUM_VOLATILE</span> <span class="badge bad">DD_BREAKER_FIRED</span></td></tr>
+        <tr><td>ET-06</td><td>405</td><td>−0.494</td><td>−0.220</td><td>274</td><td>43</td><td>0.106</td><td><span class="badge bad">CUSUM_VOLATILE</span> <span class="badge bad">DD_BREAKER_FIRED</span></td></tr>
+        <tr><td>HERMES-CRYPTO-MTF20-100</td><td>1697</td><td>−1.000</td><td>−0.866</td><td>None</td><td>165</td><td>0.097</td><td><span class="badge ok">CUSUM_CLEAN</span> <span class="badge ok">DD_SAFE</span></td></tr>
+        <tr><td>HERMES-CRYPTO-MTF20-50</td><td>1859</td><td>−1.000</td><td>−0.860</td><td>None</td><td>180</td><td>0.097</td><td><span class="badge ok">CUSUM_CLEAN</span> <span class="badge ok">DD_SAFE</span></td></tr>
+        <tr><td>HERMES-EQUITY-RSI-PM14-25</td><td>269</td><td>−0.405</td><td>−0.103</td><td>4</td><td>25</td><td>0.093</td><td><span class="badge ok">CUSUM_CLEAN</span> <span class="badge bad">DD_BREAKER_FIRED</span></td></tr>
+        <tr><td>HERMES-EQUITY-RSI-LLY14-30</td><td>410</td><td>−0.567</td><td>−0.194</td><td>2</td><td>34</td><td>0.083</td><td><span class="badge ok">CUSUM_CLEAN</span> <span class="badge bad">DD_BREAKER_FIRED</span></td></tr>
+        <tr><td>HERMES-CRYPTO-VOLTREND20</td><td>2000</td><td>−1.000</td><td>−0.988</td><td>None</td><td>159</td><td>0.080</td><td><span class="badge ok">CUSUM_CLEAN</span> <span class="badge ok">DD_SAFE</span></td></tr>
+        <tr><td>HERMES-EQUITY-BRKOUT-NVDA10</td><td>990</td><td>−0.891</td><td>−0.551</td><td>213</td><td>77</td><td>0.078</td><td><span class="badge ok">CUSUM_CLEAN</span> <span class="badge bad">DD_BREAKER_FIRED</span></td></tr>
+        <tr><td>HERMES-EQUITY-BRKOUT-TSLA20</td><td>605</td><td>−0.960</td><td>−0.438</td><td>63</td><td>45</td><td>0.074</td><td><span class="badge ok">CUSUM_CLEAN</span> <span class="badge bad">DD_BREAKER_FIRED</span></td></tr>
+        <tr><td>ETF-SWEEP-2</td><td>753</td><td>−0.841</td><td>−0.308</td><td>105</td><td>49</td><td>0.065</td><td><span class="badge ok">CUSUM_CLEAN</span> <span class="badge bad">DD_BREAKER_FIRED</span></td></tr>
+        <tr><td>ETF-SWEEP-1</td><td>765</td><td>−0.861</td><td>−0.303</td><td>115</td><td>46</td><td>0.060</td><td><span class="badge ok">CUSUM_CLEAN</span> <span class="badge bad">DD_BREAKER_FIRED</span></td></tr>
+        <tr><td>R6_crypto_rp_mom_top3</td><td>803</td><td>−0.877</td><td>−0.592</td><td>None</td><td>38</td><td>0.047</td><td><span class="badge ok">CUSUM_CLEAN</span> <span class="badge ok">DD_SAFE</span></td></tr>
+        <tr><td>PC-09</td><td>154</td><td>−0.884</td><td>−0.448</td><td>47</td><td>7</td><td>0.045</td><td><span class="badge ok">CUSUM_CLEAN</span> <span class="badge bad">DD_BREAKER_FIRED</span></td></tr>
+        <tr><td>HERMES-N01</td><td>841</td><td>−0.771</td><td>−0.294</td><td>11</td><td>38</td><td>0.045</td><td><span class="badge ok">CUSUM_CLEAN</span> <span class="badge bad">DD_BREAKER_FIRED</span></td></tr>
+        <tr><td>KYT-04</td><td>157</td><td>−0.396</td><td>−0.208</td><td>83</td><td>7</td><td>0.045</td><td><span class="badge ok">CUSUM_CLEAN</span> <span class="badge bad">DD_BREAKER_FIRED</span></td></tr>
+        <tr><td>HERMES-N02</td><td>386</td><td>−0.763</td><td>−0.446</td><td>316</td><td>15</td><td>0.039</td><td><span class="badge ok">CUSUM_CLEAN</span> <span class="badge bad">DD_BREAKER_FIRED</span></td></tr>
+        <tr><td>KYT-01</td><td>289</td><td>−0.559</td><td>−0.274</td><td>253</td><td>11</td><td>0.038</td><td><span class="badge ok">CUSUM_CLEAN</span> <span class="badge bad">DD_BREAKER_FIRED</span></td></tr>
+        <tr><td>KYT-02</td><td>273</td><td>−0.502</td><td>−0.277</td><td>214</td><td>10</td><td>0.037</td><td><span class="badge ok">CUSUM_CLEAN</span> <span class="badge bad">DD_BREAKER_FIRED</span></td></tr>
+        <tr><td>KYT-03</td><td>246</td><td>−0.460</td><td>−0.292</td><td>213</td><td>9</td><td>0.037</td><td><span class="badge ok">CUSUM_CLEAN</span> <span class="badge bad">DD_BREAKER_FIRED</span></td></tr>
+        <tr><td>R3-MIMO</td><td>329</td><td>−0.884</td><td>−0.653</td><td>None</td><td>10</td><td>0.030</td><td><span class="badge ok">CUSUM_CLEAN</span> <span class="badge ok">DD_SAFE</span></td></tr>
+        <tr><td>CRYPTO_BTC_TREND</td><td>69</td><td>−0.003</td><td>−0.002</td><td>None</td><td>2</td><td>0.029</td><td><span class="badge ok">CUSUM_CLEAN</span> <span class="badge ok">DD_SAFE</span></td></tr>
+        <tr><td>CRYPTO_BB_BREAKOUT</td><td>375</td><td>−0.950</td><td>−0.616</td><td>214</td><td>9</td><td>0.024</td><td><span class="badge ok">CUSUM_CLEAN</span> <span class="badge bad">DD_BREAKER_FIRED</span></td></tr>
+        <tr><td>PC-11</td><td>293</td><td>−0.582</td><td>−0.435</td><td>None</td><td>6</td><td>0.021</td><td><span class="badge ok">CUSUM_CLEAN</span> <span class="badge ok">DD_SAFE</span></td></tr>
+      </tbody>
+    </table>
+    <p><b>Summary:</b> <b>16 of 24 fire the 1.5× max-DD breaker</b> (permanent-termination trigger). <b>3 of 24 are CUSUM_VOLATILE</b> (halt-frac ≥ 0.10): R13_meme_rev (13%), FU_MULTI_TREND (12%), ET-06 (11%). Top halt offenders are the same strategies that fire the DD breaker.</p>
+  </section>
+
+  <!-- T5: Pre-reg Ledger -->
+  <section>
+    <h2>T5 — Immutable Pre-Registration Ledger (Forge-Safety Verdict)</h2>
+    <p>Design for <code>strategies/ledger.jsonl</code> with SHA-256 hash chain, 12-block schema (strategy_id, spec_sha256, registered_at, registered_by, universe, rules_version, frozen_params, prev_head, head), GitHub Actions workflows (prereg-validate, prereg-seal, prereg-gate, prereg-audit, promotion-gate), and <code>OVERFIT_DISQUALIFIED</code> rule (parameter change after forward result → auto-flag).</p>
+    <div class="banner">
+      <b>Forge-safety verdict: NOT SAFE.</b> <code>head = sha256(prev_head + spec_sha256 + strategy_id + registered_at)</code> with a 64-zero seed is forgeable. The seed is a public constant (no key), so anyone can pre-compute a fully consistent fabricated chain offline (3000 rows in ~0.015 s). The formula omits <code>frozen_params</code>, <code>universe</code>, <code>rules_version</code>, <code>registered_by</code>, <code>seq</code> and concatenates without delimiters — <code>("bc","d")</code> vs <code>("b","cd")</code> produce the <b>same head</b>. Anchoring outside the writable tree (signed tag + <code>git hash-object</code>) is required; without it the forgery self-verifies.
+    </div>
+    <p><b>Forge-test result:</b> Asserts pass — one-byte middle-row edit caught by <code>ROW_DIGEST_MISMATCH at seq 1</code>; fully re-derived chain caught by <code>ANCHOR_MISMATCH</code>.</p>
+  </section>
+
+  <!-- T6: CI Gate Spec -->
+  <section>
+    <h2>T6 — CI Hard-Gate Patch Spec (4 Gates: Advisory → HARD)</h2>
+    <p><b>Canonical generator:</b> <code>C:/Users/zerou/fte_repo/tools/strategy_hub.py</code> (5,607 lines, tracked @ <code>b2512332b4a</code>). The review repo (<code>antigravity_review_Nov192026</code>) has no generator — it is a downstream mirror.</p>
+    <table>
+      <thead><tr><th>Gate</th><th>Pass condition</th><th>Short name</th><th>Call-site (line-anchored)</th></tr></thead>
+      <tbody>
+        <tr><td>DSR</td><td><code>dsr >= 0.95</code></td><td><code>dsr</code></td><td><code>"dsr": hard_gate_dsr(s)</code> in <code>compute_hard_gates</code> (§4.1), invoked by <code>apply_hard_gates</code> inserted in <code>main()</code> between L5552/L5553</td></tr>
+        <tr><td>CPCV OOS negfrac</td><td>fraction of CPCV paths with OOS mean ≤ 0 &lt; 0.5</td><td><code>cpcv_oos_negfrac</code></td><td>Same <code>apply_hard_gates</code> insertion (plus <code>ladder_of()</code> mirror after L1046/L1037 vs FORWARD shortcut bypass)</td></tr>
+        <tr><td>2×-cost t</td><td>t-stat of (<code>net_pct</code> minus second 1× cost) ≥ 2.0</td><td><code>cost2x_t</code></td><td>Same insertion (clustered t of <code>net_pct − cost_bps_rt/10000</code> via existing <code>clustered_stats</code>)</td></tr>
+        <tr><td>CUSUM halt-frac</td><td>fraction of trades in CUSUM halt state &lt; 0.35</td><td><code>cusum_halt_frac</code></td><td>Same insertion (Page lower-CUSUM, k=0.5/h=5 sd, restart-on-halt)</td></tr>
+      </tbody>
+    </table>
+    <p><b>Universal transition:</b> Any single gate fail (including uncomputable <code>value is None</code>) caps the row at <code>CANDIDATE</code>. A gated row must never be published as <code>FORWARD</code> or <code>PROVEN</code>.</p>
+    <p><b>CI command:</b> <code>python tools/strategy_hub.py --check && python tools/strategy_hub.py && python tools/check_hard_gates.py --hub docs/strategy_hub/strategies_hub.json --artifact docs/strategy_hub/hard_gates.json</code> (exits 0 = all pass, 1 = any hard gate failed, 2 = bad artifact). Per-strategy results written to <code>docs/strategy_hub/hard_gates.json</code>.</p>
+    <p><b>Live bug found:</b> <code>json.load</code> accepts NaN/Infinity but browser <code>JSON.parse</code> rejects — hub page silently breaks. Must sanitize before emit.</p>
+    <p><b>Caveat:</b> First adoption will be CI-red by design — DSR ≥ 0.95 against <code>GLOBAL_TRIAL_FLOOR=658</code> plus missing <code>cost_bps_rt</code>/timestamps will fail many rows until remediated/retired; thresholds must not be lowered.</p>
+  </section>
+
+  <!-- T7: Forward Book -->
+  <section>
+    <h2>T7 — Forward-Validation Book (5 KEEP Strategies)</h2>
+    <p>The only thing between the 5 survivors and "safe to fund" is a live, look-ahead-proof forward sample. Hub has 0 PROVEN / 0 FORWARD because no such sample exists.</p>
+    <table>
+      <thead><tr><th>Strategy</th><th>Side</th><th>Symbols</th><th>σ_ann</th><th>Vol-target</th><th>Min fwd n</th><th>Promote if</th></tr></thead>
+      <tbody>
+        <tr><td>KYT-01</td><td>LONG</td><td>BTC-USD, ETH-USD, SOL-USD</td><td>83%</td><td>10%</td><td>150</td><td>fwd-Sharpe ≥ 70% of CV</td></tr>
+        <tr><td>KYT-02</td><td>LONG</td><td>BTC-USD, ETH-USD, SOL-USD</td><td>84%</td><td>10%</td><td>150</td><td>fwd-Sharpe ≥ 70% of CV</td></tr>
+        <tr><td>KYT-03</td><td>LONG</td><td>BTC-USD, ETH-USD, SOL-USD</td><td>76%</td><td>10%</td><td>150</td><td>fwd-Sharpe ≥ 70% of CV</td></tr>
+        <tr><td>KYT-04</td><td>LONG</td><td>BTC-USD, ETH-USD, SOL-USD</td><td>67%</td><td>10%</td><td>150</td><td>fwd-Sharpe ≥ 70% of CV</td></tr>
+        <tr><td>FU_MULTI_TREND</td><td>LONG</td><td>[from spec — ledger has symbol=None]</td><td>34%</td><td>10%</td><td>150</td><td>fwd-Sharpe ≥ 70% of CV</td></tr>
+      </tbody>
+    </table>
+    <p><b>Sizing:</b> <code>w_i = sigma_target / (sigma_i * N)</code>, <code>sigma_target=10%</code> annualized equal risk budget.</p>
+    <p><b>Non-overlap rule:</b> A forward trade counts only if its entry is strictly AFTER the previous trade's exit — defeats overlap that inflated in-sample t (Lopez de Prado overlapping-sample bias).</p>
+    <p><b>Fill-recording (kills the 35.3% same-bar-close look-ahead):</b> Each forward fill stores three distinct timestamps — <code>signal_ts</code>, <code>order_ts</code>, <code>fill_ts</code> — and the fill price comes from <code>fill_ts</code>, NEVER from <code>signal_ts</code>'s bar close.</p>
+    <p><b>Data caveats:</b> Per-trade <code>side</code> is null (taken from strategy-level <code>side</code>); FU_MULTI_TREND's universe not recoverable from ledger; 90.6% date-only timestamps make annualization approximate.</p>
+  </section>
+
+  <!-- T8: Swarm Peer Review -->
+  <section>
+    <h2>T8 — Peer Review: Swarm Round R-20261206-143427</h2>
+    <p>Round: 6 families, 492 trials, 0/6 promoted (all KILL). Top: CR-MA-SOL t=3.17, DSR=0.184, PBO=0.786.</p>
+    <h3>3 Biggest Issues</h3>
+    <ul>
+      <li><b>N is per-round, not cumulative.</b> 492 is fine for triage but promotion needs the whole search history. 296→522 moves DSR threshold ~5% (irrelevant); 296→48,577 moves it ~38% (decisive). The sibling's "0 power at N=522" claim isn't specific to 522.</li>
+      <li><b>DSR≥0.80 is inconsistent with fleet's 0.95</b> (20% vs 5% FPR). It didn't change any verdict this round (CR-MA-SOL fails even 0.80), but it's a latent risk.</li>
+      <li><b>Low-power gate stack + contaminated trials.</b> <code>t≥2</code> is redundant once DSR≥0.80 binds; no power reported; 0-fill bug means 492 trials are invalid and must be quarantined, not counted as KILL evidence.</li>
+    </ul>
+    <h3>2 Strengths</h3>
+    <ul>
+      <li>Didn't rank on t alone — reporting DSR and PBO for top-t names is correct discipline; CR-MA-SOL KILL is well-supported (PBO=0.786 = unambiguous overfitting).</li>
+      <li>2× ledger-cost stress (t2x) killed 3 of 6 that would otherwise pass; flagging <code>cost_bps_rt</code> as the binding constraint is genuinely useful.</li>
+    </ul>
+    <p><b>Verdict on 0/6:</b> Sound for CR-MA-SOL (PBO=0.786 decisive), but not sound as a round-level "no edge" record. It's "nothing promotable yet", not "6 families disproven" — fix the fill bug, rerun, report power and cumulative N, then re-issue verdicts.</p>
+  </section>
+
+  <!-- T9: OOS Collapse -->
+  <section>
+    <h2>T9 — Why OOS Performance Collapses (138 OOS-Tested Strategies)</h2>
+    <p>Buckets: <b>OOS_HOLDS n=21</b>, <b>OOS_WEAK n=72</b>, <b>OOS_FAILS n=45</b>. Features: n_trades, single_symbol, overlap, cost_bps, dsr_base, ev_t, ev_n.</p>
+    <table>
+      <thead><tr><th>Feature</th><th>HOLDS median</th><th>WEAK median</th><th>FAILS median</th></tr></thead>
+      <tbody>
+        <tr><td>n_trades</td><td>410</td><td>182</td><td>230</td></tr>
+        <tr><td>single_symbol</td><td>0</td><td>0</td><td>1</td></tr>
+        <tr><td>overlap</td><td>0</td><td>0</td><td>0</td></tr>
+        <tr><td>cost_bps</td><td>10</td><td>9</td><td>6</td></tr>
+        <tr><td>dsr_base</td><td>0.9993</td><td>0.1533</td><td>0.000244</td></tr>
+        <tr><td>ev_t</td><td>2.9</td><td>1.44</td><td>−0.805</td></tr>
+        <tr><td>ev_n</td><td>410</td><td>182</td><td>230</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>Rank</th><th>Feature</th><th>AUC</th><th>|AUC−0.5|</th><th>Point-biserial r</th><th>Direction</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><b>dsr_base</b></td><td>0.898</td><td>0.398</td><td>0.567</td><td>higher in HOLDS</td></tr>
+        <tr><td>2</td><td><b>ev_t</b></td><td>0.827</td><td>0.327</td><td>0.375</td><td>higher in HOLDS</td></tr>
+        <tr><td>3</td><td><b>n_trades</b></td><td>0.806</td><td>0.306</td><td>0.282</td><td>higher in HOLDS</td></tr>
+        <tr><td>4</td><td>ev_n</td><td>0.806</td><td>0.306</td><td>0.071</td><td>higher in HOLDS</td></tr>
+        <tr><td>5</td><td>cost_bps</td><td>0.695</td><td>0.195</td><td>0.255</td><td>higher in HOLDS (confounded by asset class)</td></tr>
+        <tr><td>6</td><td>overlap (coded)</td><td>0.662</td><td>0.162</td><td>0.499</td><td>higher in HOLDS (points WRONG way — 7/21 HOLDS vs 1/117 non-HOLDS, all large-n)</td></tr>
+        <tr><td>7</td><td>single_symbol</td><td>0.471</td><td>0.029</td><td>−0.042</td><td>lower in HOLDS</td></tr>
+      </tbody>
+    </table>
+    <p><b>Causal story (one line):</b> Selection/multiple-testing winner's curse via low DSR is the strongest driver — in-sample maxima from mass search revert OOS (Bailey/Borwein/López de Prado/Zhu 2014; Deflated Sharpe Ratio; López de Prado 2018 on overlapping samples inflating nominal t vs effective N) — while single-symbol separates weakly (AUC 0.471) and the coded overlap flag points the wrong way.</p>
+    <p><b>Caveat:</b> Univariate/observational with only 21 HOLDS; dsr/ev_t/n/cost are mechanically correlated and asset-confounded; <code>ev_t</code> missing for 14 (9 FAILS/5 WEAK/0 HOLDS); overlap flag present for all 138 (fallback used 0×) — ranking reflects correlated in-sample strength, not proven independent causes.</p>
+  </section>
+
+  <!-- T10: ELI5 -->
+  <section>
+    <h2>T10 — ELI5: Why Passing a Backtest Is Not Proof</h2>
+    <h3>1. Why 296 backtests will always produce a "winner" — even with zero skill</h3>
+    <p><b>Analogy: 296 coin-flips.</b> Flip a fair coin 296 times in separate groups and pick the group that came up heads most often. That group will look unusually good, even though every flip was pure chance. The median Deflated Sharpe Ratio is 0.043 — a typical strategy is statistically indistinguishable from the best of 296 coin-flips.</p>
+    <h3>2. The Deflated Sharpe Ratio: a discount for trying so many things</h3>
+    <p><b>Analogy: a judge who knows you played 296 hands.</b> If a poker player shows you one winning hand, you might wonder if they are skilled. If you learn they played 296 hands and picked the best one to show you, you would demand much stronger evidence before believing in skill. DSR does that judging job. The new hard gate is <b>DSR ≥ 0.95</b>.</p>
+    <h3>3. PBO above 0.5: when guessing would do better</h3>
+    <p><b>Analogy: picking a coin-flip winner in advance.</b> A fair guess gets it right about half the time. If your method gets it right less than half the time, you would do better guessing. PBO estimates how likely the best-looking in-sample strategy is to fall below the middle out-of-sample. Above 0.5, that bad outcome is more likely than not. The related hard gate: <b>CPCV OOS-negfrac &lt; 0.5</b>.</p>
+    <h3>4. A conservative fill model: the price you assumed vs. the price you would get</h3>
+    <p><b>Analogy: budgeting for a trip using last year's prices.</b> The backtest assumed perfect fills; the real market charges slippage, fees, and funding. At honest cost (next-open tick + 2× fees + funding), <b>21 of 24 DSR-passers survive</b>; the un-costed 5 remain the suspect ones. Mean edge haircut ~20%.</p>
+    <h3>5. Passing every simulator test is not the same as being safe to fund</h3>
+    <p><b>Analogy: a pilot program that passed every simulator test has not yet flown real weather.</b> The real requirement is 150–200 NON-OVERLAPPING forward trades with three timestamps (<code>signal_ts</code>, <code>order_ts</code>, <code>fill_ts</code>) and forward Sharpe ≥ 70% of cross-validated Sharpe.</p>
+    <div class="banner" style="background:#1a3a2a; border-color:#3fb950; color:#bfffd6;">
+      <b>Headline box:</b><br>
+      296 configs tested<br>
+      79,440 trades in the backtest history<br>
+      0 PROVEN and 0 FORWARD today<br>
+      24 pass DSR ≥ 0.95 at N=296 (median 0.043)<br>
+      <b>5 survive all gates at N≤522: KYT-01/02/03/04 + FU_MULTI_TREND</b><br>
+      <b>0 survive all gates at N=48,577</b> (best KYT-02 = 0.9493)<br>
+      138 OOS-tested (72 weak, 45 fail, 21 hold)
+    </div>
+  </section>
+
+  <!-- Credibility Triage -->
+  <section>
+    <h2>Credibility Triage — Multi-Model Critique (Pasted Content)</h2>
+    <p>Reviewed <code>pasted_content_2026-12-06_19-01-06-923_a8ea52.txt</code> (20,509 tokens, 6-model panel).</p>
+    <table>
+      <thead><tr><th>Model / Voice</th><th>Assessment</th><th>Evidence</th></tr></thead>
+      <tbody>
+        <tr><td><b>Tinsel Alpha</b> (credible)</td><td class="pos">CREDIBLE</td><td>Live feed corroboration: hub regenerated 20:28:54 → 90,347 trades; class aggregates match (CRYPTO +3.89%, EQUITY +1.38%, ETF +0.66%, FOREX −0.017%); intrabar_truth_by_class.json / money_ready_verdict.json / anti_overfit.html all fetched live and match to the decimal.</td></tr>
+        <tr><td>Flint ×2</td><td class="pos">HONEST NO-BROWSE</td><td>Explicitly states no browse tool; arguments grounded in public critique structure.</td></tr>
+        <tr><td>ERNIE</td><td class="pos">HONEST NO-BROWSE</td><td>Explicitly states no browse tool; echoes known audit points.</td></tr>
+        <tr><td>Nemotron-VL</td><td class="pos">HONEST NO-BROWSE</td><td>Explicitly states no browse tool; no fabricated artifacts.</td></tr>
+        <tr><td><b>Nemotron Nano Omni</b></td><td class="neg">FABRICATED</td><td>Invented <code>live_picks.csv</code>, <code>#live-picks</code> anchors, fake forward-test table, fake quotes "Markopol"/"Shillov"/"Leh"/"Barry".</td></tr>
+        <tr><td><b>Nemotron Lightning</b></td><td class="neg">FABRICATED</td><td>Same fabricated artifacts as Nano Omni — coordinated hallucination.</td></tr>
+      </tbody>
+    </table>
+    <h3>12 New Hardening Gaps from Tinsel (not covered by T1–T10)</h3>
+    <ol>
+      <li><b>Inverted ML calibration:</b> conf≥0.90 → 14.4% win rate; conf 0.50–0.60 → 60.3% win rate. Needs OOS isotonic/Platt + decile IC/Brier.</li>
+      <li><b>TIME_EXIT phantom-closes:</b> 62% of picks exit=entry, pnl=0.</li>
+      <li><b>Pooled-t overlap:</b> CRYPTO 3,932 trades but 149 distinct days → date-block bootstrap / Newey-West, effective n.</li>
+      <li><b>MDD/CVaR unit bug:</b> MDD≈0.99–1.00, CVaR95 −91.5.</li>
+      <li><b>No compounded portfolio equity curve.</b></li>
+      <li><b>Concentration:</b> EQUITY top source 82.9% UNKNOWN, CRYPTO 99.8% UNKNOWN.</li>
+      <li><b>Power/MDE:</b> At 10% vol 5-yr, MDE at t=2 is 8.9%/yr.</li>
+      <li><b>No positive control:</b> Value L/S +0.11% gross vs academic HML 3–5%/yr; dividend drag ~25× reported effect.</li>
+      <li><b>Ghost-row contamination:</b> 22,947 ghost rows; bt_backtest_trades frozen since 2026-03-06.</li>
+      <li><b>Hurdle error:</b> 4.32% T-bill hurdle misapplied to market-neutral/futures collateral.</li>
+      <li><b>COT publication-lag look-ahead:</b> 38 signals from 6 CFTC weeks = 6.33× over-emission.</li>
+      <li><b>Snapshot drift:</b> Hub regenerated 3× in ~2 h (79,440 → 90,347 trades); reviews must pin content hash.</li>
+    </ol>
+  </section>
+
+  <!-- Grok Feedback -->
+  <section>
+    <h2>Grok Feedback Summary (Supportive + 8 Caveats)</h2>
+    <p>From <code>pasted_content_2026-12-06_19-03-30-449_eb6bfa.txt</code> — supportive of the hardening plan but adds non-negotiable caveats:</p>
+    <ul>
+      <li><b>P0 bugs must ship first:</b> Forward ledger deadlock, annualization inflation (5,000×), falsifier parser, <code>NOT NULL DEFAULT 0</code> phantom rows, missing engines, price non-reproducibility, duplicate t-stat inflation.</li>
+      <li><b>True edges are rare:</b> Even after all gates, expected outcome is "most or all candidates fail." Guard against subtle gate-lowering later.</li>
+      <li><b>Data/execution realism is hard:</b> Point-in-time fundamentals, survivorship-free universes, accurate funding/borrow, capacity estimates take longer than statistical gates.</li>
+      <li><b>Pace/sample size:</b> Forward tests at current emission rates need months for n≥100; publish expected time-to-verdict.</li>
+      <li><b>Trial accounting discipline:</b> Independent audit of registry against git history + agent logs should be in scorecard.</li>
+      <li><b>Regime/structural breaks:</b> Sign flips on half the measurable rows; require explicit regime splits or structural-break tests (CUSUM/Chow) as a gate.</li>
+      <li><b>Capacity/crowding:</b> Add simple AUM-at-which-impact-exceeds-edge estimate before any "FORWARD" label.</li>
+      <li><b>Process risk:</b> Historical pattern = sophisticated tools exist but are not wired as hard gates. Highest leverage: make P0 fixes + trial-registry + DSR/PBO gate land in CI so CANDIDATE cannot be reached without them.</li>
+    </ul>
+  </section>
+
+  <!-- Next Steps -->
+  <section>
+    <h2>Next Steps — Two Paths</h2>
+    <div class="grid2">
+      <div class="kpi" style="background:#1a3a2a; border-color:#3fb950;">
+        <div class="v" style="font-size:18px;">Path A</div>
+        <div class="l">Second 10-worker batch on the 12 new gaps (inverted calibration, TIME_EXIT, pooled-t, MDD bug, portfolio equity, concentration, power/MDE, positive control, ghost rows, hurdle error, COT look-ahead, snapshot drift). Use distinct routes, stagger 10s, monitor quality.</div>
+      </div>
+      <div class="kpi" style="background:#3a1a1a; border-color:#f85149;">
+        <div class="v" style="font-size:18px;">Path B</div>
+        <div class="l">Fold all 10 deliverables + credibility triage + Grok caveats into <code>strategies_merged.html</code> (this tab), push to <code>main</code>, verify Pages deploy, publish to COMS (note topic <code>notes/hermes-audit-hardening-20261206</code>).</div>
+      </div>
+    </div>
+    <p style="margin-top:16px;"><b>Recommendation:</b> Path B first (publish what's done, establish the record), then Path A if the review cycle demands deeper drilling on the 12 gaps. The core verdict is already established: <b>fix the measurement apparatus, not the strategy count.</b></p>
+  </section>
+
+  <footer>
+    Source files: t1_dsr_trialcount.md/.json, t2_cpcv_pbo.md/.json, t3_fill_model.md/.json, t4_cusum_dd.md/.json, t5_prereg_ledger.md, t6_ci_gate_spec.md, t7_forward_book.md/.json, t8_review_swarm.md, t9_oos_collapse.md/.json, t10_eli5_exec.md, enhance_prereg_risk.md, gate_kit.json (4.9 MB).<br>
+    Live feeds: https://findtorontoevents.ca/audit/data/intrabar_truth_by_class.json, https://findtorontoevents.ca/audit/data/money_ready_verdict.json, https://findtorontoevents.ca/audit/anti_overfit.html<br>
+    Hub: https://eltonaguiar.github.io/antigravity_review_Nov192026/strategies_merged.html (Pages deploy 3455fd3)
+  </footer>
+</div>
+</body>
+</html>
