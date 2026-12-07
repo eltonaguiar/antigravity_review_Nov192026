@@ -1,0 +1,65 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Gate power — which test actually separates edge from noise</title>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--bd:#30363d;--fg:#e6edf3;--mut:#8b949e;--ok:#3fb950;--bad:#f85149;--warn:#d29922;--acc:#58a6ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
+.wrap{max-width:1120px;margin:0 auto;padding:28px 20px 80px}
+h1{font-size:26px;margin:0 0 6px}h2{font-size:19px;margin:32px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--bd)}
+.sub{color:var(--mut);font-size:13px}
+table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13px}
+th,td{border:1px solid var(--bd);padding:6px 8px;text-align:right;font-variant-numeric:tabular-nums}
+th{background:#1c2128;color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.03em}
+td:first-child,th:first-child{text-align:left}
+.good{color:var(--ok);font-weight:600}.bad{color:var(--bad);font-weight:600}.warn{color:var(--warn);font-weight:600}
+.callout{border-left:3px solid var(--acc);background:var(--card);padding:12px 16px;margin:16px 0;border-radius:0 6px 6px 0}
+.callout.bad{border-left-color:var(--bad)}.callout.ok{border-left-color:var(--ok)}.callout.warn{border-left-color:var(--warn)}
+.note{color:var(--mut);font-size:13px}code{background:#21262d;padding:1px 5px;border-radius:4px;font-size:12.5px}
+</style></head><body><div class="wrap">
+<h1>Gate power — which test actually separates edge from noise</h1>
+<p class="sub">Monte Carlo, 200 replications per cell, synthetic per-trade returns. V estimated per n from 80 null strategies. Each cell is the share of simulated strategies the gate passes: the <b>sr_true = 0.00</b> row is the false-positive rate, every other row is power.</p>
+
+<h2>The result that matters</h2>
+<div class="callout bad"><b>Profit factor ≥ 1.2 passes 24% of pure noise at n=100, and 16.5% at n=300.</b> It is the screen the hub leans on hardest, and it is not a filter — it is a coin flip with a bias. A null strategy with no edge at all clears PF 1.2 one time in four at 100 trades.</div>
+<div class="callout warn"><b>Deflated Sharpe at N=296 has almost no power at realistic sample sizes.</b> At n=100 a strategy with a true per-trade Sharpe of 0.20 — a strong edge — is detected <b>1.5%</b> of the time. At n=300 it reaches 8%. That is why "0 survivors" is a statement about the test, not about the strategies: the test cannot see an edge this size.</div>
+<div class="callout ok"><b>A plain t-statistic is both calibrated and far more powerful.</b> t ≥ 2.0 rejects 4.0% of pure noise at n=100 (correctly calibrated) while detecting <b>53%</b> of a 0.20-Sharpe edge — 35× the power of DSR at that sample size. Deflated Sharpe at a <i>pre-registered</i> trial count (N=20) sits between the two and is the honest compromise if multiple testing must be accounted for.</div>
+
+<h2>Full table</h2>
+<pre style="background:#0c1016;border:1px solid #30363d;border-radius:6px;padding:14px;overflow-x:auto;font-size:12px;line-height:1.5">n = 100
+sr_true   DSR@296   DSR@110    DSR@20    t>=2.0    t>=2.6    t>=3.3   PF>=1.2
+0.00         0.0%      0.0%      0.0%      4.0%      0.5%      0.0%     24.0%
+0.10         0.5%      1.0%      1.0%     18.5%      5.0%      1.5%     64.0%
+0.20         1.5%      2.0%     11.5%     53.0%     30.5%     12.5%     88.0%
+0.35        21.0%     27.5%     50.0%     93.0%     79.5%     52.5%    100.0%
+0.50        72.5%     80.0%     91.5%    100.0%     99.0%     92.5%    100.0%
+
+n = 300
+sr_true   DSR@296   DSR@110    DSR@20    t>=2.0    t>=2.6    t>=3.3   PF>=1.2
+0.00         0.0%      0.0%      0.0%      1.0%      0.0%      0.0%     16.5%
+0.10         0.0%      0.5%      3.0%     43.0%     23.0%      7.0%     70.5%
+0.20         8.0%     15.5%     41.5%     91.0%     80.0%     55.5%     99.0%
+0.35        89.5%     93.0%     98.5%    100.0%    100.0%    100.0%    100.0%
+0.50       100.0%    100.0%    100.0%    100.0%    100.0%    100.0%    100.0%
+
+n = 1000
+sr_true   DSR@296   DSR@110    DSR@20    t>=2.0    t>=2.6    t>=3.3   PF>=1.2
+0.00         0.0%      0.0%      0.0%      2.5%      0.5%      0.0%      2.0%
+0.10        15.0%     22.0%     45.0%     92.0%     74.0%     50.0%     87.0%
+0.20        98.0%     99.0%    100.0%    100.0%    100.0%    100.0%    100.0%
+0.35       100.0%    100.0%    100.0%    100.0%    100.0%    100.0%    100.0%
+0.50       100.0%    100.0%    100.0%    100.0%    100.0%    100.0%    100.0%</pre>
+
+<h2>What this implies for the hub</h2>
+<table>
+<tr><th style="text-align:left">Gate</th><th>False positive at sr=0</th><th>Power at n=100, sr=0.20</th><th style="text-align:left">Verdict</th></tr>
+<tr><td>PF ≥ 1.2</td><td class="bad">24.0%</td><td>88.0%</td><td>Unusable — passes a quarter of noise</td></tr>
+<tr><td>DSR @ N=296</td><td class="good">0.0%</td><td class="bad">1.5%</td><td>Safe but blind at n≈100</td></tr>
+<tr><td>DSR @ N=20 (pre-registered)</td><td class="good">0.0%</td><td class="warn">11.5%</td><td>Honest compromise</td></tr>
+<tr><td>t ≥ 2.0</td><td class="good">4.0%</td><td class="good">53.0%</td><td><b>Best calibration/power trade</b></td></tr>
+<tr><td>t ≥ 2.6</td><td class="good">0.5%</td><td class="warn">30.5%</td><td>Conservative, defensible for capital</td></tr>
+<tr><td>t ≥ 3.3</td><td class="good">0.0%</td><td class="bad">12.5%</td><td>Too strict at n=100</td></tr>
+</table>
+<div class="callout"><b>Recommendation, in gate order:</b> (1) drop PF≥1.2 as a promotion gate — keep it only as a descriptive column; (2) for capital, require <b>clustered t ≥ 2.6 on effective n</b> (entry-cluster collapsed), which is calibrated at 0.5% false positives; (3) keep DSR as a <i>reported diagnostic</i> at a declared trial count, not as the pass/fail gate — at N=296 it cannot detect an edge the t-test finds easily; (4) if DSR must gate, deflate at the pre-registered trial count (tens, not hundreds), because that is the number of hypotheses a disciplined process actually tests.</div>
+
+<h2>Limits of this study</h2>
+<p class="note">Synthetic Gaussian returns, so the skew and kurtosis terms in DSR are near their normal values; real ledgers have fatter tails, which changes absolute DSR figures (the hub's own kurtosis terms range widely). What transfers is the <b>ordering</b>: t-based gates dominate DSR at n≈100 under any plausible tail shape, and PF≥1.2's false-positive rate is a property of the ratio distribution, not of the tails. Reproduce with <code>gate_power_sim.py --variant gates --reps 200</code>. V is re-estimated per n rather than per replication; the vcov variant (dispatched) measures how much that choice matters.</p>
+</div></body></html>
