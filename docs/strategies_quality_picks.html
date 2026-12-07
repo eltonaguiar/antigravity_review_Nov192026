@@ -17,7 +17,28 @@ td.small{font-size:10.5px;color:var(--muted);max-width:250px}
 footer{padding:12px 22px;border-top:1px solid var(--border);color:var(--muted);font-size:11px}
 </style></head><body>
 <header><h1>Quality picks — scrutiny scorecard</h1>
-<span class="sub">19 gates over every CANDIDATE and ACCUMULATING row · generated 2026-12-06T19:36:28+00:00 · hub 296 rows / 79,440 trades</span></header><main>
+<span class="sub">19 gates over every CANDIDATE and ACCUMULATING row · re-measured 2026-12-07 against hub 2026-12-07T03:56:55Z · <b>296 rows / 106,779 trades (dedupe applied)</b></span></header><main>
+<div class="callout ok"><b>Re-measured against the current hub (2026-12-07T03:56:55Z, 296 rows, 106,779 trades).
+Every number below has been recomputed on this snapshot; the older 79,440-trade figures are superseded.</b>
+<table><tr><th>Quantity</th><th class="num">Snapshot A (79,440 trades)</th><th class="num">Snapshot B — current (106,779)</th></tr>
+<tr><td>Rows with n≥30 (DSR trial set)</td><td class="num">164</td><td class="num"><b>201</b></td></tr>
+<tr><td>Cross-sectional SR dispersion — SD / V</td><td class="num">0.1786 / 0.0319</td><td class="num"><b>0.1743 / 0.0304</b></td></tr>
+<tr><td>DSR passers at class N</td><td class="num">3 — ET-06, FU_MULTI_TREND, R13</td><td class="num"><b>3 — R13, FU_MULTI_TREND, HRV-ETF-1</b></td></tr>
+<tr><td>DSR passers at N=296</td><td class="num">1 (R13, ELIMINATED)</td><td class="num"><b>1 (R13, ELIMINATED, 0.988)</b></td></tr>
+<tr><td>ET-06</td><td class="num">n 405, mean +0.996%, DSR 0.9997</td><td class="num"><b>n 292, mean −0.154%, DSR 0.000</b></td></tr>
+<tr><td>Duplicate fills remaining in hub</td><td class="num">2,305 across 5 rows</td><td class="num"><b>0</b> — the fleet's <code>_dedupe_trades()</code> is complete</td></tr></table>
+<p class="note">The dispersion V barely moves (0.0319 → 0.0304) even though the ledger grew by 27,339 trades, and the
+pass set changes only by swapping the deduped ET-06 for a newly ledger-backed <b>HRV-ETF-1</b> (n=417, sr 0.495,
+class DSR 0.985 but only 0.435 at N=296). The structural conclusion is unchanged and now rests on a larger sample:
+at honest trial counts nothing non-eliminated survives.</p></div>
+<div class="callout bad"><b>New data-integrity finding — PC-01 is degenerate, not merely duplicated.</b> Its 43 trades
+take only <b>six distinct net_pct values</b>, with <b>−5.284573% repeated 20 times</b> across different tickers and
+dates (APPS 2024-08-08 and APPS 2025-02-06 both return −5.284573%). So "n=43" carries about six independent
+observations, and its mean (+0.4335%) is an average of six numbers weighted by repetition. This survived the
+duplicate gate because the rows are not byte-identical — they differ in ticker and date while sharing the return.
+An earlier version of this page reported PC-01 as 37 duplicate fills; that was a key-matching error (the row uses
+<code>ticker/entry_date/entry_price</code>, not <code>symbol/entry_ts/entry_px</code>), and the corrected statement is
+the one above.</div>
 <div class="callout bad"><b>Correction issued 2026-12-06T19:36:28+00:00: my DSR implementation was wrong and overstated the pass count.</b>
 The expected-maximum term used <code>γ·z²</code> instead of the Bailey–López de Prado form
 <code>γ·Φ⁻¹(1−1/(N·e))</code>, inflating E[max] badly at larger N (analytic 4.80 vs Monte Carlo 2.87 at N=296).
