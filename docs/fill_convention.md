@@ -54,6 +54,74 @@ pass by re-running the reconciliation; the strategies have to be re-run under th
 600 sampled, 174 have no bar strictly after entry and exit — mostly zero-duration rows, which the
 `no identical-timestamp (zero-duration) trades` gate already fails independently.
 
+## Correction (2026-12-07, cycle 50): "look-ahead artifact" is not established by convention fit alone
+
+The heading of the measured section above says the ledger *is* a look-ahead artifact. That
+conclusion overreaches what the convention table can support, and this section withdraws it.
+
+Fitting one convention better than another cannot distinguish two readings of the same stamp:
+
+- **reading 1 (look-ahead):** `entry_ts` is the SIGNAL date, so a fill at that bar's open is a fill
+  before the decision. Impossible in production.
+- **reading 2 (fill-date stamped):** `entry_ts` is the FILL date and the strategy decided at the
+  previous close, so that bar's open is exactly the correct tradeable price. Legitimate.
+
+Both predict the same numbers. The `execution_sim` table could not tell them apart, so it should not
+have been used to declare look-ahead. Two measurements now do better.
+
+### 1. Four conventions on one sample (600 sampled, 352 matched)
+
+`tools/ledger_reconcile.py` now prints this sweep (`docs/ledger_reconciliation.json`,
+`price_reconciliation.convention_sweep`) alongside the gate number:
+
+| convention | within 25 bps | median abs gap | median signed gap |
+|---|---|---|---|
+| tradeable_next_open (the GATE convention) | 17.6% | 78.0 bps | +18.9 bps |
+| next_open_close | 17.3% | 103.6 bps | +11.9 bps |
+| same_bar_close | 36.4% | 41.8 bps | +5.6 bps |
+| **same_bar_open** | **53.7%** | **20.0 bps** | +8.0 bps |
+
+Same-bar-open fits best by a wide margin, and its median absolute gap (20.0 bps) is the size of a
+plausible round-trip cost rather than the size of a pricing error. That is consistent with reading 2:
+the ledger is stamped with the fill date and filled at that bar's open. It is *also* consistent with
+reading 1. The sweep narrows the question; it does not answer it.
+
+Note what this means for the gate: T4 measures the ledger against a convention that assumes
+`entry_ts` is the signal date. That assumption has never been verified, and if the fill-date reading
+is correct the gate's 17.6% understates reproducibility by roughly three times. T4 has NOT been
+relaxed on that basis — it still reports and fails on 17.6% — but the assumption behind it is now
+named instead of implied.
+
+### 2. Achievability: the convention-free test
+
+A return outside the instrument's own price range over the holding window cannot be a construction
+detail; it is impossible on any intraday path. Envelope: entry at the entry bar's open, then
+`min(low)..max(high)` across the window, mirrored for shorts, 0.25 pp tolerance.
+
+    sample 352 | outside envelope 11 (3.12%) | above max 5 | below min 6
+    by class:    CRYPTO 8, FUTURES 1, FOREX 1, BOND 1
+    by strategy: HERMES-CRYPTO-VOLTREND20 6, HERMES-CRYPTO-MTF20-50 2, FU-06 1,
+                 FOREX_ZSCORE_REVERSION 1, BD-06 1
+
+So ~3% of the book is impossible and 97% is at least physically achievable. The per-row cause is
+`<uncertain>`: the candidates are a different series/venue than the cached daily bars, multi-entry
+pyramiding collapsed into one stamped trade, or genuine look-ahead in the producing engine. What is
+no longer uncertain is where to look: six of the eleven sit in `HERMES-CRYPTO-VOLTREND20` on BTC-USD
+(worst: a +46.00% trade on 2024-10-28 -> 2024-11-18 whose window peaked at +37.56% from the entry open).
+
+### 3. What the remaining non-reproduction most likely is
+
+Even under its best-fitting convention the ledger leaves ~46% of trades outside 25 bps. The ledger
+carries no `exit_reason` field — a named data defect — so a stop/target exit priced intrabar cannot
+be separated from a time exit priced at an open. Those rows are *unverifiable from the ledger*, not
+proven wrong. Restoring `exit_reason` to `docs/all_trades.json` is the unblocking change for the
+whole question, and it is cheaper than re-running 296 strategies.
+
+Reason to keep pressing anyway: the reconciler's own `gates` list still fails
+`no identical-timestamp (zero-duration) trades` and `top-5 overlap below 50%` (top row 93.9%
+overlapped, published 401.6%/yr against a full-capital CAGR of 497.4%/yr but a fractional-capital
+CAGR of 166.0%).
+
 ## Consequence for every other number
 
 Any statistic computed from `docs/all_trades.json` inherits convention A. That includes the

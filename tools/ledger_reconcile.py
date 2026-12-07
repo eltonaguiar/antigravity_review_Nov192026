@@ -77,7 +77,13 @@ def series(sym):
     return sorted(out) or None
 
 def ohlc(sym):
-    """Date -> (open, high, low, close) for the fill-convention test (see docs/fill_convention.md)."""
+    """Date -> (open, high, low, close) for the fill-convention and achievability tests.
+
+    High/Low are carried because the achievability envelope needs them: a stamped net_pct
+    outside [min low, max high] over the holding window cannot have been produced by that
+    instrument on ANY intraday path, whatever the fill convention. A 3-column cache degrades
+    to high=low=open so the envelope is not silently widened in the permissive direction.
+    """
     p = path_for(sym)
     if not p:
         return None
@@ -85,9 +91,13 @@ def ohlc(sym):
     with open(p, encoding="utf-8", errors="ignore") as fh:
         for row in csv.DictReader(fh):
             try:
-                out.append((row["Date"][:10], float(row["Open"]), float(row["Close"])))
+                o = float(row["Open"])
+                c = float(row["Close"])
+                hi = float(row["High"]) if row.get("High") else o
+                lo = float(row["Low"]) if row.get("Low") else o
             except (KeyError, TypeError, ValueError):
                 continue
+            out.append((row["Date"][:10], o, hi, lo, c))
     return sorted(out) or None
 
 
@@ -178,6 +188,16 @@ def main(argv=None):
         if sym not in _bars:
             _bars[sym] = ohlc(sym)
         return _bars[sym]
+    # The single next-open convention above is the GATE convention. It rests on an
+    # unverified assumption: that entry_ts is the SIGNAL date. If entry_ts is the FILL
+    # date, the correct tradeable price is that bar's own open. Rather than assume, measure
+    # four conventions on the same sample and publish which one the ledger actually
+    # reproduces; the gate keeps its original number so the diagnostic cannot flatter it.
+    CONVENTIONS = ("tradeable_next_open", "next_open_close", "same_bar_close", "same_bar_open")
+    conv_gaps = {k: [] for k in CONVENTIONS}
+    achievable = {"n": 0, "outside_high": 0, "outside_low": 0,
+                  "by_strategy": collections.Counter(), "by_class": collections.Counter()}
+    _cls = {r.get("id"): r.get("asset_class") for r in rows}
     for t in sample:
         b = bars_for(t["symbol"])
         if not b:
@@ -190,10 +210,43 @@ def main(argv=None):
         if i >= len(dates) or j >= len(dates) or j <= i:
             excluded["no_bar_after_entry_or_exit"] += 1
             continue
-        raw = (b[j][1] / b[i][1] - 1) * 100
-        if str(t.get("side") or "LONG").upper().startswith("SHORT"):
-            raw = -raw
-        gap = (raw - float(t["net_pct"])) * 100  # bps
+        short = str(t.get("side") or "LONG").upper().startswith("SHORT")
+
+        def signed(a, bb):
+            v = (bb / a - 1) * 100
+            return -v if short else v
+        net = float(t["net_pct"])
+        ie = bisect.bisect_left(dates, t["entry_ts"][:10])
+        ix = bisect.bisect_left(dates, t["exit_ts"][:10])
+        ie = min(ie, len(b) - 1)
+        ix = min(ix, len(b) - 1)
+        conv_gaps["tradeable_next_open"].append((signed(b[i][1], b[j][1]) - net) * 100)
+        conv_gaps["next_open_close"].append((signed(b[i][4], b[j][4]) - net) * 100)
+        conv_gaps["same_bar_close"].append((signed(b[ie][4], b[ix][4]) - net) * 100)
+        conv_gaps["same_bar_open"].append((signed(b[ie][1], b[ix][1]) - net) * 100)
+
+        # Achievability: entry at the entry bar's open, then ANY price in the window.
+        # A long can never exceed max(high) nor lose more than min(low); a short mirrors it.
+        win = b[ie:ix + 1]
+        o = b[ie][1]
+        hi = max(z[2] for z in win)
+        lo = min(z[3] for z in win)
+        if short:
+            env_lo, env_hi = -(hi / o - 1) * 100, -(lo / o - 1) * 100
+        else:
+            env_lo, env_hi = (lo / o - 1) * 100, (hi / o - 1) * 100
+        achievable["n"] += 1
+        if net > env_hi + 0.25:
+            achievable["outside_high"] += 1
+            achievable["by_strategy"][t["strategy_id"]] += 1
+            achievable["by_class"][_cls.get(t["strategy_id"]) or "?"] += 1
+        elif net < env_lo - 0.25:
+            achievable["outside_low"] += 1
+            achievable["by_strategy"][t["strategy_id"]] += 1
+            achievable["by_class"][_cls.get(t["strategy_id"]) or "?"] += 1
+
+        raw = signed(b[i][1], b[j][1])
+        gap = (raw - net) * 100  # bps
         matched += 1
         if abs(gap) <= 25:
             within += 1
@@ -262,6 +315,33 @@ def main(argv=None):
             "within_pct": round(100 * within / matched, 1) if matched else None,
             "convention": "next-open entry, next-open exit (tradeable); same-bar close rejected",
             "excluded": dict(excluded),
+            # Four fill conventions measured on the SAME sample. The gate above keeps the
+            # next-open number; this block exists so a reader can see whether the ledger is
+            # unreproducible or merely stamped with a different (equally tradeable) convention.
+            "convention_sweep": [
+                {"name": k, "n": len(v),
+                 "within_25bps_pct": round(100 * sum(1 for g in v if abs(g) <= 25) / len(v), 1) if v else None,
+                 "median_abs_gap_bps": round(statistics.median([abs(g) for g in v]), 1) if v else None,
+                 "median_signed_gap_bps": round(statistics.median(v), 1) if v else None}
+                for k, v in conv_gaps.items()],
+            # Achievability is convention-light: entry at the entry bar's open, then ANY
+            # intraday price in the holding window. Outside that envelope the return is not
+            # a construction detail, it is impossible for the stated instrument.
+            "achievable": {
+                "n": achievable["n"],
+                "outside_high": achievable["outside_high"],
+                "outside_low": achievable["outside_low"],
+                "impossible_pct": round(100.0 * (achievable["outside_high"] + achievable["outside_low"])
+                                        / achievable["n"], 2) if achievable["n"] else None,
+                "by_class": dict(achievable["by_class"].most_common()),
+                "by_strategy": dict(achievable["by_strategy"].most_common(10)),
+                "note": ("envelope = entry at the entry bar's open, then min(low)..max(high) over the "
+                         "holding window, mirrored for shorts; +/-0.25 pp tolerance. A row outside it "
+                         "cannot have been produced by that instrument on any intraday path. Cause is "
+                         "<uncertain> per row - candidates are a different series/venue than the cached "
+                         "bars, multi-entry pyramiding inside one stamped trade, or look-ahead in the "
+                         "producing engine; the named strategies are the ones to inspect."),
+            },
             "implied_cost_bps": {
                 "median": round(statistics.median(implied), 1) if implied else None,
                 "p10": round(sorted(implied)[len(implied) // 10], 1) if implied else None,
@@ -338,6 +418,15 @@ def main(argv=None):
     if pr["matched"]:
         print("price reconciliation: %d/%d within 25bps (%.1f%%), implied cost median %.1f bps"
               % (pr["within_25bps"], pr["matched"], pr["within_pct"], pr["implied_cost_bps"]["median"]))
+        print("  convention sweep (within 25bps / median |gap| bps):")
+        for c in pr["convention_sweep"]:
+            print("    %-22s %5.1f%%  %6.1f   (signed median %6.1f)"
+                  % (c["name"], c["within_25bps_pct"] or 0, c["median_abs_gap_bps"] or 0,
+                     c["median_signed_gap_bps"] or 0))
+        ac = pr["achievable"]
+        print("  achievability: %d/%d outside the instrument envelope (%.2f%%) | above %.0f below %.0f | classes %s"
+              % (ac["outside_high"] + ac["outside_low"], ac["n"], ac["impossible_pct"] or 0,
+                 ac["outside_high"], ac["outside_low"], ac["by_class"]))
     b = report["benchmark"]
     print("benchmark: %d/%d strategies beat their own benchmark Sharpe (%.1f%%)"
           % (b["beat_own_benchmark_sharpe"], b["strategies_counted"], b["beat_pct"] or 0))
