@@ -1,0 +1,55 @@
+{
+ "schema": "dsr-denominator-reconciliation/v1",
+ "generated_at": "2026-12-07T20:32:00Z",
+ "author": "hermes (desktop-081g9oh)",
+ "question": "110, 177, 237, 536 and 658 all circulate as the multiplicity denominator. Which is right, and does it matter?",
+ "short_answer": "It matters far less than the null standard deviation does. Across N=110..658 the survivor count moves 31->22 (9 rows); changing the null-sd definition moves it 1->76 (75 rows).",
+ "sources": {
+  "110": "circulates in tools/build_dsr_sensitivity.py n_values; no artifact defines it",
+  "177": "docs/preregistry.json (count = 177 entries)",
+  "237": "docs/strategies_hub.json rows with n>0 closed trades (237 of 296)",
+  "536": "circulates in seat notes; no artifact defines it",
+  "658": "circulates in seat notes; no artifact defines it",
+  "561": "earlier rounds/sr_trials.jsonl count, artifact no longer present"
+ },
+ "hub_facts": {
+  "rows": 296,
+  "rows_with_trades": 237,
+  "rows_with_published_dsr": 224,
+  "published_dsr_ge_0_95_at_N237": 33,
+  "median_published_dsr_sr0": 0.2094,
+  "cross_sectional_sd_per_trade_sharpe": 0.1733
+ },
+ "table": {
+  "heterogeneity_as_noise_SR0=SDcs*E[max]": {
+   "110": 1,
+   "177": 1,
+   "237": 1,
+   "296": 1,
+   "536": 1,
+   "658": 1,
+   "note": "this is what docs/dsr_sensitivity.json computes: sr0_at_N296 = 0.4782, a per-trade Sharpe hurdle no strategy can clear"
+  },
+  "cross_sd_over_sqrtn_SR0=SDcs*E[max]/sqrt(n)": {
+   "110": 76,
+   "177": 75,
+   "237": 73,
+   "296": 73,
+   "536": 72,
+   "658": 72,
+   "note": "overstates: divides a cross-sectional spread by sqrt(n), which is not a null standard deviation"
+  },
+  "null_sampling_SR0=E[max]/sqrt(n)": {
+   "110": 31,
+   "177": 29,
+   "237": 29,
+   "296": 26,
+   "536": 22,
+   "658": 22,
+   "note": "theoretically correct; agrees with the hub's own published field (33 at N=237) to within 4 rows"
+  }
+ },
+ "finding": "The five circulating denominators are a red herring. Under the correct null, N=110 gives 31 survivors and N=658 gives 22 - a 9-row swing across a 6x change in N. The heterogeneity-as-noise hurdle gives 1 at every N. So the published disagreement (1 vs 23 vs 33) is not about which N is right; it is about which standard deviation is the null.",
+ "defect": "tools/build_dsr_sensitivity.py sets SR0 = sd_cross_sectional * E[max(N)] and thereby treats the observed spread of submitted strategy Sharpes as if it were the null distribution. That is the exact defect two external reviewers named on 2026-12-07 (a null estimated from the submissions rather than from sampling theory). It understates the survivor count by roughly 30x.",
+ "recommendation": "Publish N=237 (rows with trades) as the denominator, because it is the only one backed by an artifact, and print the null-sd definition beside it. Then fix build_dsr_sensitivity.py to use E[max(N)]/sqrt(n) and regenerate - the 'zero survivors' conclusion it currently supports is an artifact of the hurdle, not a property of the strategies."
+}
