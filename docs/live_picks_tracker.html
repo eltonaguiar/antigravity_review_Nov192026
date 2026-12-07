@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Live Picks Tracker — 2026-12-05</title>
+<title>Live Picks Tracker — 2026-12-07</title>
 <style>
   :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#8b949e;
           --accent:#58a6ff; --green:#3fb950; --amber:#d29922; --red:#f85149; }
@@ -32,10 +32,15 @@
     <tbody id="tbody"></tbody>
   </table>
 </div>
-<div class="src">Source: docs/data/live_picks_tracker.json · refresh: fetch live_marks → update json</div>
+<div class="src">Source: docs/data/live_picks_tracker.json (schema v2, marks = yfinance daily closes) · unpriced rows are synthetic baskets with no listed ticker · paper only, no capital authorised</div>
 <script>
   fetch('data/live_picks_tracker.json').then(function(r){return r.json()}).then(function(d){
-    document.getElementById('info').textContent = 'As of ' + d.as_of_utc + ' · ' + d.picks.length + ' open picks';
+    var s = d.summary || {};
+    var warn = '<div style="color:#f85149;font-weight:700;margin-bottom:6px">PAPER ONLY — strategy gate BLOCKED (12 pass / 2 fail). 0 strategies proven. No capital authorised.</div>';
+    document.getElementById('info').innerHTML = warn +
+      'As of <b>' + d.as_of_utc + '</b> · ' + d.picks.length + ' open positions · ' + (s.priced||0) + ' priced · ' +
+      'mean PnL <b>' + (s.mean_pnl_pct===null||s.mean_pnl_pct===undefined?'—':s.mean_pnl_pct.toFixed(2)+'%') + '</b> · ' +
+      (s.winners||0) + ' up / ' + (s.losers||0) + ' down';
     var html = '';
     d.picks.forEach(function(p){
       var pnl = parseFloat(p.pnl_pct);
