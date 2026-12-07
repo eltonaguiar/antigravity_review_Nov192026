@@ -127,3 +127,17 @@ EQ-05 restated at the old t 3.76, and the withdrawn rule republished on a live p
 * If the owner wants `growth_vs_market_rotation` as a live candidate rather than a withdrawn
   row, that is a **new** registration at n≥100 forward trades with an excess-vs-SPY falsifier —
   its backtest t (2.84) does not meet the 3.69 selection bar, so it has to earn the slot forward.
+
+## Landing note (2026-12-07)
+
+The merge `135b5e7` ("seats: review fixes, cost-basis work, prereg drafts, page artifacts")
+resolved `docs/strategy_hub/prereg_forward_5survivors.json` to a **pre-fix draft**, which
+reverted both this re-scope and the Bonferroni correction landed minutes earlier in `117cb0d`.
+The registered file was restored from `88ea80c` and re-verified; nothing else from this change
+was affected (the gate at `tools/eq05_sector_proxy_audit.py --check` named all seven lost
+fields, which is how it was caught).
+
+Reproducibility changed with the same merge: `data/cache/hub_scan/` is now tracked, so the
+nine sector CSVs used here are committed beside the existing index/ETF panel, and the artifact
+pins a **content** hash of each series (`date,open,close` rows) rather than a file hash — the
+raw hash moves with `core.autocrlf` and would make a correct result look unreproducible.

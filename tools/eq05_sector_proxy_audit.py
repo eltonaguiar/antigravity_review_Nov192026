@@ -98,9 +98,14 @@ def load_panel(symbol, panel_dir=None):
 
 
 def panel_sha(symbol, panel_dir=None):
-    base = panel_dir or PANEL
-    with open(os.path.join(base, f"{symbol}_1d.csv"), "rb") as fh:
-        return hashlib.sha256(fh.read()).hexdigest()
+    """Content hash of the series as used: (date, open, close) rows, line endings excluded.
+
+    The raw file hash is not stable across checkouts (core.autocrlf rewrites it), which would
+    make the artifact look unreproducible for a reason that has nothing to do with the data.
+    """
+    rows = load_panel(symbol, panel_dir)
+    canon = "\n".join(f"{d},{o!r},{c!r}" for d, o, c in rows)
+    return hashlib.sha256(canon.encode()).hexdigest()
 
 
 def common_calendar(maps):
@@ -178,7 +183,7 @@ def spdr_rotations(topn, abs_filter, cost_bps=COST_BPS_RT, hold=HOLD, lookback=L
 def measure_restart(panel_dir=None):
     """The pre-declared grid, every cell reported; none may be cherry-picked later."""
     availability = {}
-    for s in SECTORS + ("SPY",):
+    for s in SECTORS + ("SPY", "QQQ"):   # QQQ is needed by the proxy reproduction
         rows = load_panel(s, panel_dir)
         availability[s] = {"rows": len(rows), "first": rows[0][0], "last": rows[-1][0],
                            "sha256": panel_sha(s, panel_dir)}
