@@ -1,0 +1,42 @@
+{
+  "_doc": "Cadence and staleness limits for the data-refresh pipeline - the only place these numbers live. 'role' says what kind of evidence the artifact is: live (recomputed every run), market_survey (live market data feeding a periodically re-rendered page), historical_votes (a frozen record that must never be re-stamped). max_age_hours is what the health check enforces; render_max_age_hours is reported as a warning because advancing it needs a page re-render.",
+  "cadence_hours": 6,
+  "heartbeat_path": "docs/data/freshness_heartbeat.json",
+  "heartbeat_max_age_hours": 18,
+  "published_heartbeat_url": "https://eltonaguiar.github.io/antigravity_review_Nov192026/data/freshness_heartbeat.json",
+  "sources": {
+    "state": {
+      "path": "docs/state.json",
+      "role": "live",
+      "timestamp_keys": [
+        "generated_at"
+      ],
+      "max_age_hours": 4,
+      "produces": "docs/state.html",
+      "producer": "hermes cron job 70845c1c7096 (agent run, every 120 min) - not written by this pipeline"
+    },
+    "speculative": {
+      "path": "docs/data/speculative_snapshot.json",
+      "role": "market_survey",
+      "timestamp_keys": [
+        "live_as_of"
+      ],
+      "max_age_hours": 18,
+      "render_key": "generated_at",
+      "render_max_age_hours": 168,
+      "produces": "docs/speculative-markets.html",
+      "producer": "tools/refresh_market_survey.py (this pipeline)"
+    },
+    "best_picks": {
+      "path": "docs/best_picks.json",
+      "role": "historical_votes",
+      "timestamp_keys": [
+        "remark_as_of"
+      ],
+      "max_age_hours": 30,
+      "frozen_key": "generated_utc",
+      "produces": "docs/best-picks.html",
+      "producer": "tools/refresh_best_picks.py (this pipeline; votes frozen, prices re-marked)"
+    }
+  }
+}
