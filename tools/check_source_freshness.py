@@ -168,14 +168,18 @@ def fetch_remote(url, timeout=20):
 
 
 def main(argv=None) -> int:
+    global CONFIG
     ap = argparse.ArgumentParser(description="Check that page source artifacts are still being refreshed.")
     ap.add_argument("--json", action="store_true", help="machine-readable output")
     ap.add_argument("--require-heartbeat", action="store_true",
                     help="also fail when the pipeline heartbeat is missing or old")
     ap.add_argument("--remote", metavar="URL",
                     help="check the PUBLISHED heartbeat instead of local files")
+    ap.add_argument("--config", metavar="PATH", help="alternate refresh_config.json (testing, drills)")
     args = ap.parse_args(argv)
 
+    if args.config:
+        CONFIG = Path(args.config)
     try:
         config = json.loads(CONFIG.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:

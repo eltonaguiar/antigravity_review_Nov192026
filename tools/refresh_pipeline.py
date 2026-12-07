@@ -97,14 +97,26 @@ def remote_heartbeat(url, timeout=20):
 
 
 def remote_is_healthy(config):
-    """True when the published heartbeat is young enough to trust the CI runner."""
-    url = config.get("published_heartbeat_url")
-    if not url:
-        return False, "no published_heartbeat_url configured"
-    try:
-        payload = remote_heartbeat(url)
-    except Exception as exc:  # noqa: BLE001 - network
-        return False, "published heartbeat unreachable: %s" % exc
+    """True when a published heartbeat is young enough to trust the CI runner.
+
+    Tries each configured URL in order. raw.githubusercontent.com comes first on
+    purpose: it reflects what the scheduler committed, while the Pages copy can
+    lag behind a slow or failed deployment.
+    """
+    urls = config.get("heartbeat_urls") or ([config["published_heartbeat_url"]]
+                                           if config.get("published_heartbeat_url") else [])
+    if not urls:
+        return False, "no heartbeat_urls configured"
+    payload = None
+    errors = []
+    for url in urls:
+        try:
+            payload = remote_heartbeat(url)
+            break
+        except Exception as exc:  # noqa: BLE001 - network
+            errors.append("%s: %s" % (url, exc))
+    if payload is None:
+        return False, "published heartbeat unreachable: %s" % "; ".join(errors)
     stamp = payload.get("completed_utc")
     try:
         text = stamp.replace("Z", "+00:00")
