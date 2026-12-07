@@ -1,0 +1,49 @@
+{
+ "schema": "cooldown-falsepositive-audit/v1",
+ "at": "2026-12-07T16:04:10Z",
+ "method": [
+  "pass 1: evidence test - delete any active row where the same platform+model has a success AFTER set_at_ms",
+  "pass 2: live probe - call each remaining (platform,model) pair once through the router; delete rows for pairs that answered"
+ ],
+ "pass1": {
+  "active_before": 43,
+  "deleted": 11,
+  "active_after": 32,
+  "examples": [
+   "silvr/gpt-oss-120b credit",
+   "custom/gpt-oss-120b tier",
+   "custom/deepseek-ai/DeepSeek-V4-Flash-0731 credit",
+   "custom/deepseek-ai/DeepSeek-V4-Flash-0731 credit",
+   "custom/deepseek-ai/DeepSeek-V4-Flash-0731 credit",
+   "custom/gpt-oss-120b tier"
+  ]
+ },
+ "pass2": {
+  "pairs_probed": 24,
+  "pairs_serving": 14,
+  "deleted_rows": 18,
+  "active_after": 30,
+  "by_source_after": {
+   "authoritative": 6,
+   "credit": 7,
+   "heuristic": 4,
+   "tier": 13
+  }
+ },
+ "total_deleted": 29,
+ "genuinely_blocked_remaining": [
+  "custom|Qwen/Qwen3.8-2.4T-A95B",
+  "custom|muse-spark-1.3-contributor",
+  "custom|qwen/qwen3.8-2.4t-a95b",
+  "custom|qwen3.8-2.4t-a95b",
+  "huggingface|Qwen/Qwen3.8-2.4T-A95B",
+  "ovh|Meta-Llama-3_3-70B-Instruct",
+  "ovh|Mistral-Small-3.2-24B-Instruct-2506",
+  "ovh|Qwen3.5-397B-A17B",
+  "ovh|Qwen3.5-9B",
+  "ovh|Qwen3.6-27B"
+ ],
+ "notable": "ovh holds five blocked models (429 on each in the live probe) while ovh/gpt-oss-120b answers in 0.3 s - so the throttle is per-model, not per-key. That is the same per-(key,model) truth we measured this morning, now confirmed on a different platform.",
+ "finding": "most false positives came from MY OWN test bursts at 15:53-16:01: failover workers hit a dead route, wrote a credit/tier row, then the same model served seconds later on a different key. The row outlived the condition by design (10-minute ceiling), so it looked like a live block.",
+ "verdict": "29 of the original 43 active rows were false positives (67%). The remaining 30 are honest: 5 ovh models, huggingface qwen-2.4T, three custom qwen-2.4T spellings, muse-spark."
+}
