@@ -12,6 +12,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # tests/test_live_picks_book.py reproduces the pinned snapshot a892cac (spec SS0)
+          # by git object, so the job needs history rather than a depth-1 clone.
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -37,6 +41,11 @@ jobs:
           python tests/test_gate_pbo_dsr.py
           python tests/test_gate_render.py
           python tests/test_freshness.py
+
+      # The live picks book: 11 legs / 9 instruments / -2.972% / 6 EXIT on the pinned
+      # snapshot, a dead 12-row path, and a close-based action. Fails on any regression.
+      - name: Live picks book aggregation (pinned snapshot)
+        run: python tests/test_live_picks_book.py
 
       - name: Render-time gate (fail closed)
         run: python tools/gate_render.py --stamp

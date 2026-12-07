@@ -21,9 +21,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
-import hashlib
 import json
-import math
 import os
 import shutil
 import subprocess
@@ -33,10 +31,19 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCE_PATH = os.path.join(ROOT, "docs", "data", "live_picks_tracker.json")
 ARTIFACT_PATH = os.path.join(ROOT, "docs", "data", "live_picks_effective.json")
 
-SCHEMA = "live-picks-effective/v2"
+# One derivation, shared with the tracker writer (tools/check_picks.py) and the acceptance
+# tests. The verifier does not carry its own copy any more: a second copy is how the
+# reference and the writer drift apart.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from live_picks_book import (  # noqa: E402
+    CASH_HURDLE_PCT,
+    SCHEMA,
+    derive_book,
+    is_num,
+)
+
 PINNED_REF = "a892cac"
 PINNED_AS_OF = "2026-12-07T18:56:34+00:00"
-CASH_HURDLE_PCT = 4.235
 
 # v1 artifact field -> v2 canonical field (spec SS10)
 LEG_ALIASES = {
@@ -64,15 +71,6 @@ failures: list[str] = []
 
 
 # ---------------------------------------------------------------- helpers
-def r3(x: float) -> float:
-    """3 dp, half away from zero, tolerant of float dust."""
-    return math.copysign(round(abs(x) + 1e-12, 3), x)
-
-
-def is_num(v) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool)
-
-
 def git_bin() -> str:
     # on this host /mingw64/bin/git is blocked; prefer the native install
     for cand in (r"C:\Program Files\Git\cmd\git.exe", "git"):
@@ -97,141 +95,6 @@ def git_show(ref: str, rel_path: str) -> dict:
     if out.returncode != 0:
         raise SystemExit(f"could not read {ref}:{rel_path}\n{out.stderr.strip()}")
     return json.loads(out.stdout)
-
-
-def leg_id(symbol: str, strategy: str, entry_px: float) -> str:
-    raw = f"{symbol}|{strategy}|{entry_px}"
-    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:8]
-
-
-def canonical_leg(row: dict) -> dict:
-    """Normalise one source row to a spec v2 leg. Returns {} for non-position rows."""
-    entry = row.get("entry_px")
-    if not is_num(entry):
-        return {}
-    atr = row.get("atr14")
-    stop = row.get("stop") if is_num(row.get("stop")) else (
-        entry - 2 * atr if is_num(atr) else None)
-    target = row.get("target") if is_num(row.get("target")) else (
-        entry + 3 * atr if is_num(atr) else None)
-    mark = row.get("mark_px")
-    pnl = row.get("pnl_pct")
-    if not is_num(pnl) and is_num(mark):
-        pnl = (mark - entry) / entry * 100
-    action = None
-    if is_num(mark) and is_num(stop):
-        action = "EXIT" if mark <= stop else "HOLD"
-    src_bracket = row.get("sl_px")
-    if not is_num(src_bracket):
-        src_bracket = row.get("stop_px")
-    return {
-        "leg_id": leg_id(row.get("symbol", ""), row.get("strategy", ""), entry),
-        "symbol": row.get("symbol"),
-        "side": row.get("side"),
-        "strategy": row.get("strategy"),
-        "source": row.get("source"),
-        "entry_px": entry,
-        "mark_px": mark,
-        "mark_date": row.get("mark_date"),
-        "stop_px": stop,
-        "target_px": target,
-        "atr14": atr,
-        "pnl_pct": pnl,
-        "margin_to_stop_px": (mark - stop) if (is_num(mark) and is_num(stop)) else None,
-        "breach_kind": ("close below stop" if action == "EXIT" else None),
-        "action": action,
-        "action_basis": f"close {row.get('mark_date')}" if row.get("mark_date") else None,
-        "source_bracket_px": src_bracket,
-        "status": row.get("status"),
-    }
-
-
-def derive_book(source: dict, generated: str | None = None) -> dict:
-    """Reference implementation of spec SS3. Returns the canonical v2 view."""
-    rows = source.get("picks", []) or []
-    legs = [leg for leg in (canonical_leg(r) for r in rows) if leg]
-    excluded = []
-    for r in rows:
-        if not is_num(r.get("entry_px")):
-            excluded.append({
-                "symbol": r.get("symbol"),
-                "reason": "entry_px is null - a currency-base row, not an instrument position",
-                "mark_px": r.get("mark_px"),
-                "pnl_field": r.get("pnl_pct"),
-            })
-    n_legs = len(legs)
-    exits = [l for l in legs if l["action"] == "EXIT"]
-    holds = [l for l in legs if l["action"] == "HOLD"]
-    mean = sum(l["pnl_pct"] for l in legs) / n_legs if n_legs else 0.0
-
-    by_inst: dict[str, list] = {}
-    for l in legs:
-        by_inst.setdefault(l["symbol"], []).append(l)
-    instruments = []
-    for sym, group in by_inst.items():
-        n_exit = sum(1 for l in group if l["action"] == "EXIT")
-        instruments.append({
-            "symbol": sym,
-            "legs": len(group),
-            "leg_ids": [l["leg_id"] for l in group],
-            "weight_pct": r3(100 * len(group) / n_legs) if n_legs else 0.0,
-            "mean_entry": sum(l["entry_px"] for l in group) / len(group),
-            "mark_px": group[0]["mark_px"],
-            "mean_pnl_pct": r3(sum(l["pnl_pct"] for l in group) / len(group)),
-            "exits": n_exit,
-            "holds": len(group) - n_exit,
-            "action": ("EXIT" if n_exit == len(group)
-                       else "HOLD" if n_exit == 0 else "PARTIAL_EXIT"),
-        })
-    instruments.sort(key=lambda i: (-i["weight_pct"], i["symbol"]))
-
-    top = instruments[0] if instruments else {"symbol": None, "legs": 0, "weight_pct": 0}
-    return {
-        "schema": SCHEMA,
-        "generated": generated or datetime.datetime.now(datetime.timezone.utc)
-        .isoformat(timespec="seconds").replace("+00:00", "Z"),
-        "source": os.path.relpath(SOURCE_PATH, ROOT).replace(os.sep, "/"),
-        "source_as_of": source.get("as_of_utc"),
-        "source_schema": source.get("schema"),
-        "cash_hurdle": {
-            "pct": CASH_HURDLE_PCT,
-            "instrument": "13-week T-bill",
-            "as_of": "2026-12-07",
-            "source": "docs/live_picks_audit_parent.json",
-        },
-        "book": {
-            "n_rows": len(rows),
-            "n_excluded_rows": len(excluded),
-            "n_legs": n_legs,
-            "n_instruments": len(instruments),
-            "mean_pnl_pct": r3(mean),
-            "weighted_mean_pnl_pct": r3(
-                sum(i["weight_pct"] * i["mean_pnl_pct"] for i in instruments) / 100
-            ) if n_legs else 0.0,
-            "excess_vs_cash_pp": r3(mean - CASH_HURDLE_PCT),
-            "n_exit": len(exits),
-            "n_hold": len(holds),
-            "concentration": {
-                "symbol": top["symbol"],
-                "legs": top["legs"],
-                "weight_pct": top["weight_pct"],
-            },
-        },
-        "post_exit": {
-            "n_survivors": len(holds),
-            "mean_pnl_pct": r3(sum(l["pnl_pct"] for l in holds) / len(holds)) if holds else 0.0,
-            "excess_vs_cash_pp": r3(
-                sum(l["pnl_pct"] for l in holds) / len(holds) - CASH_HURDLE_PCT
-            ) if holds else 0.0,
-            "realised_on_exits_mean_pct": r3(
-                sum(l["pnl_pct"] for l in exits) / len(exits)
-            ) if exits else 0.0,
-            "blended_headline_allowed": False,
-        },
-        "positions": legs,
-        "by_instrument": instruments,
-        "excluded": excluded,
-    }
 
 
 def artifact_numbers(art: dict) -> dict:
