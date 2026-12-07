@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Verify the corrected live-picks book against the spec in docs/data/LIVE_PICKS_SCHEMA.md.
 
-This is the reference implementation of the spec's derivations (SS3) and assertions (SS4).
+The derivations (SS3) and assertions (SS4) live in exactly one place, tools/live_picks_book.py.
+This verifier imports that implementation and checks an artifact against it, so the writer and
+the gate cannot drift apart.
 It is READ-ONLY: it opens data files for reading and shells `git show`; it never writes to
 docs/data/live_picks_tracker.json or docs/data/live_picks_effective.json.
 
