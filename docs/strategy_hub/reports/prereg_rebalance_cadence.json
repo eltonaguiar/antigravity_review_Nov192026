@@ -1,0 +1,927 @@
+{
+ "schema": "prereg-rebalance-cadence/v1",
+ "generated_utc": "2026-12-07T23:55:52Z",
+ "task": "fix the momentum family's rebalance cadence and file the weekly variant as a falsifier",
+ "question": "does the monthly momentum edge survive a weekly rebalance, or is it cadence-dependent?",
+ "data": {
+  "panel": "C:/Users/zerou/diag/edge/data",
+  "symbols": [
+   "EEM",
+   "GLD",
+   "IEF",
+   "IWM",
+   "QQQ",
+   "SPY",
+   "TLT",
+   "XLB",
+   "XLE",
+   "XLF",
+   "XLI",
+   "XLK",
+   "XLP",
+   "XLU",
+   "XLV",
+   "XLY"
+  ],
+  "source": "Yahoo adjusted closes, auto_adjust=True, 2005-01-03..2026-12-03 (the panel that produced docs/review_2026-12-07/momentum_walkforward_clean.json)",
+  "window": [
+   "2006-02-28",
+   "2026-11-30"
+  ]
+ },
+ "rule": {
+  "ranking": "trailing return close[t]/close[t-look]-1, descending",
+  "filter": "price[t] > SMA of the last sma_bars rebalance bars (own price)",
+  "selection": "top N of the survivors, equal weight, cash when none survive",
+  "execution": "close-to-close from the rebalance bar to the next rebalance bar",
+  "costs": "none in either arm; weekly rebalances 52x/yr vs 12x, so charging turnover would widen the measured weekly degradation rather than close it",
+  "cadence_definition": {
+   "monthly": "last trading day of each calendar month",
+   "weekly": "last trading day of each ISO week"
+  },
+  "sma_bars": {
+   "M": 10,
+   "W": 43
+  }
+ },
+ "reproduction": {
+  "filed_grid_top_cagr_pct": 13.0,
+  "recomputed_grid_top_cagr_pct": 12.68,
+  "grid_top_config": {
+   "look_m": 3,
+   "top": 5,
+   "sma_filter": true
+  },
+  "grid_top_diff_pp": -0.32,
+  "filed_spy_cagr_pct": 10.8,
+  "recomputed_spy_cagr_pct": 10.76,
+  "spy_diff_pp": -0.04,
+  "tolerances_pp": {
+   "grid_top": 0.5,
+   "spy": 0.3
+  },
+  "passes": true
+ },
+ "monthly_grid": {
+  "cells": [
+   {
+    "look": 3,
+    "top": 1,
+    "sma_filter": true,
+    "sma_bars": 10,
+    "look_unit": "months",
+    "n_rebalances": 246,
+    "window": {
+     "first_rebalance": "2006-05-31",
+     "last_rebalance": "2026-10-30",
+     "last_return_date": "2026-11-30"
+    },
+    "cagr_pct": 11.69,
+    "multiple": 9.64,
+    "is_cagr_pct": 8.94,
+    "oos_cagr_pct": 18.35,
+    "oos_start": "2020-09-30",
+    "spy": {
+     "cagr_pct": 10.91,
+     "is_cagr_pct": 9.18,
+     "oos_cagr_pct": 15.04
+    },
+    "excess_full_pp": 0.77,
+    "excess_oos_pp": 3.3,
+    "oos_beats_spy": true,
+    "mean_monthly_pct": 1.1,
+    "cash_bars": 6
+   },
+   {
+    "look": 3,
+    "top": 1,
+    "sma_filter": false,
+    "sma_bars": 10,
+    "look_unit": "months",
+    "n_rebalances": 246,
+    "window": {
+     "first_rebalance": "2006-05-31",
+     "last_rebalance": "2026-10-30",
+     "last_return_date": "2026-11-30"
+    },
+    "cagr_pct": 11.69,
+    "multiple": 9.64,
+    "is_cagr_pct": 8.94,
+    "oos_cagr_pct": 18.35,
+    "oos_start": "2020-09-30",
+    "spy": {
+     "cagr_pct": 10.91,
+     "is_cagr_pct": 9.18,
+     "oos_cagr_pct": 15.04
+    },
+    "excess_full_pp": 0.77,
+    "excess_oos_pp": 3.3,
+    "oos_beats_spy": true,
+    "mean_monthly_pct": 1.1,
+    "cash_bars": 6
+   },
+   {
+    "look": 3,
+    "top": 3,
+    "sma_filter": true,
+    "sma_bars": 10,
+    "look_unit": "months",
+    "n_rebalances": 246,
+    "window": {
+     "first_rebalance": "2006-05-31",
+     "last_rebalance": "2026-10-30",
+     "last_return_date": "2026-11-30"
+    },
+    "cagr_pct": 12.32,
+    "multiple": 10.83,
+    "is_cagr_pct": 10.98,
+    "oos_cagr_pct": 15.51,
+    "oos_start": "2020-09-30",
+    "spy": {
+     "cagr_pct": 10.91,
+     "is_cagr_pct": 9.18,
+     "oos_cagr_pct": 15.04
+    },
+    "excess_full_pp": 1.41,
+    "excess_oos_pp": 0.47,
+    "oos_beats_spy": true,
+    "mean_monthly_pct": 1.061,
+    "cash_bars": 6
+   },
+   {
+    "look": 3,
+    "top": 3,
+    "sma_filter": false,
+    "sma_bars": 10,
+    "look_unit": "months",
+    "n_rebalances": 246,
+    "window": {
+     "first_rebalance": "2006-05-31",
+     "last_rebalance": "2026-10-30",
+     "last_return_date": "2026-11-30"
+    },
+    "cagr_pct": 12.32,
+    "multiple": 10.83,
+    "is_cagr_pct": 10.98,
+    "oos_cagr_pct": 15.51,
+    "oos_start": "2020-09-30",
+    "spy": {
+     "cagr_pct": 10.91,
+     "is_cagr_pct": 9.18,
+     "oos_cagr_pct": 15.04
+    },
+    "excess_full_pp": 1.41,
+    "excess_oos_pp": 0.47,
+    "oos_beats_spy": true,
+    "mean_monthly_pct": 1.061,
+    "cash_bars": 6
+   },
+   {
+    "look": 3,
+    "top": 5,
+    "sma_filter": true,
+    "sma_bars": 10,
+    "look_unit": "months",
+    "n_rebalances": 246,
+    "window": {
+     "first_rebalance": "2006-05-31",
+     "last_rebalance": "2026-10-30",
+     "last_return_date": "2026-11-30"
+    },
+    "cagr_pct": 12.68,
+    "multiple": 11.55,
+    "is_cagr_pct": 11.6,
+    "oos_cagr_pct": 15.21,
+    "oos_start": "2020-09-30",
+    "spy": {
+     "cagr_pct": 10.91,
+     "is_cagr_pct": 9.18,
+     "oos_cagr_pct": 15.04
+    },
+    "excess_full_pp": 1.76,
+    "excess_oos_pp": 0.17,
+    "oos_beats_spy": true,
+    "mean_monthly_pct": 1.073,
+    "cash_bars": 6
+   },
+   {
+    "look": 3,
+    "top": 5,
+    "sma_filter": false,
+    "sma_bars": 10,
+    "look_unit": "months",
+    "n_rebalances": 246,
+    "window": {
+     "first_rebalance": "2006-05-31",
+     "last_rebalance": "2026-10-30",
+     "last_return_date": "2026-11-30"
+    },
+    "cagr_pct": 12.68,
+    "multiple": 11.55,
+    "is_cagr_pct": 11.6,
+    "oos_cagr_pct": 15.21,
+    "oos_start": "2020-09-30",
+    "spy": {
+     "cagr_pct": 10.91,
+     "is_cagr_pct": 9.18,
+     "oos_cagr_pct": 15.04
+    },
+    "excess_full_pp": 1.76,
+    "excess_oos_pp": 0.17,
+    "oos_beats_spy": true,
+    "mean_monthly_pct": 1.073,
+    "cash_bars": 6
+   },
+   {
+    "look": 6,
+    "top": 1,
+    "sma_filter": true,
+    "sma_bars": 10,
+    "look_unit": "months",
+    "n_rebalances": 243,
+    "window": {
+     "first_rebalance": "2006-08-31",
+     "last_rebalance": "2026-10-30",
+     "last_return_date": "2026-11-30"
+    },
+    "cagr_pct": 6.1,
+    "multiple": 3.32,
+    "is_cagr_pct": 2.37,
+    "oos_cagr_pct": 15.3,
+    "oos_start": "2020-10-30",
+    "spy": {
+     "cagr_pct": 10.9,
+     "is_cagr_pct": 8.88,
+     "oos_cagr_pct": 15.74
+    },
+    "excess_full_pp": -4.8,
+    "excess_oos_pp": -0.44,
+    "oos_beats_spy": false,
+    "mean_monthly_pct": 0.649,
+    "cash_bars": 3
+   },
+   {
+    "look": 6,
+    "top": 1,
+    "sma_filter": false,
+    "sma_bars": 10,
+    "look_unit": "months",
+    "n_rebalances": 243,
+    "window": {
+     "first_rebalance": "2006-08-31",
+     "last_rebalance": "2026-10-30",
+     "last_return_date": "2026-11-30"
+    },
+    "cagr_pct": 6.1,
+    "multiple": 3.32,
+    "is_cagr_pct": 2.37,
+    "oos_cagr_pct": 15.3,
+    "oos_start": "2020-10-30",
+    "spy": {
+     "cagr_pct": 10.9,
+     "is_cagr_pct": 8.88,
+     "oos_cagr_pct": 15.74
+    },
+    "excess_full_pp": -4.8,
+    "excess_oos_pp": -0.44,
+    "oos_beats_spy": false,
+    "mean_monthly_pct": 0.649,
+    "cash_bars": 3
+   },
+   {
+    "look": 6,
+    "top": 3,
+    "sma_filter": true,
+    "sma_bars": 10,
+    "look_unit": "months",
+    "n_rebalances": 243,
+    "window": {
+     "first_rebalance": "2006-08-31",
+     "last_rebalance": "2026-10-30",
+     "last_return_date": "2026-11-30"
+    },
+    "cagr_pct": 9.23,
+    "multiple": 5.97,
+    "is_cagr_pct": 7.48,
+    "oos_cagr_pct": 13.4,
+    "oos_start": "2020-10-30",
+    "spy": {
+     "cagr_pct": 10.9,
+     "is_cagr_pct": 8.88,
+     "oos_cagr_pct": 15.74
+    },
+    "excess_full_pp": -1.67,
+    "excess_oos_pp": -2.34,
+    "oos_beats_spy": false,
+    "mean_monthly_pct": 0.825,
+    "cash_bars": 3
+   },
+   {
+    "look": 6,
+    "top": 3,
+    "sma_filter": false,
+    "sma_bars": 10,
+    "look_unit": "months",
+    "n_rebalances": 243,
+    "window": {
+     "first_rebalance": "2006-08-31",
+     "last_rebalance": "2026-10-30",
+     "last_return_date": "2026-11-30"
+    },
+    "cagr_pct": 9.23,
+    "multiple": 5.97,
+    "is_cagr_pct": 7.48,
+    "oos_cagr_pct": 13.4,
+    "oos_start": "2020-10-30",
+    "spy": {
+     "cagr_pct": 10.9,
+     "is_cagr_pct": 8.88,
+     "oos_cagr_pct": 15.74
+    },
+    "excess_full_pp": -1.67,
+    "excess_oos_pp": -2.34,
+    "oos_beats_spy": false,
+    "mean_monthly_pct": 0.825,
+    "cash_bars": 3
+   },
+   {
+    "look": 6,
+    "top": 5,
+    "sma_filter": true,
+    "sma_bars": 10,
+    "look_unit": "months",
+    "n_rebalances": 243,
+    "window": {
+     "first_rebalance": "2006-08-31",
+     "last_rebalance": "2026-10-30",
+     "last_return_date": "2026-11-30"
+    },
+    "cagr_pct": 10.21,
+    "multiple": 7.16,
+    "is_cagr_pct": 8.72,
+    "oos_cagr_pct": 13.77,
+    "oos_start": "2020-10-30",
+    "spy": {
+     "cagr_pct": 10.9,
+     "is_cagr_pct": 8.88,
+     "oos_cagr_pct": 15.74
+    },
+    "excess_full_pp": -0.69,
+    "excess_oos_pp": -1.97,
+    "oos_beats_spy": false,
+    "mean_monthly_pct": 0.886,
+    "cash_bars": 3
+   },
+   {
+    "look": 6,
+    "top": 5,
+    "sma_filter": false,
+    "sma_bars": 10,
+    "look_unit": "months",
+    "n_rebalances": 243,
+    "window": {
+     "first_rebalance": "2006-08-31",
+     "last_rebalance": "2026-10-30",
+     "last_return_date": "2026-11-30"
+    },
+    "cagr_pct": 10.21,
+    "multiple": 7.16,
+    "is_cagr_pct": 8.72,
+    "oos_cagr_pct": 13.77,
+    "oos_start": "2020-10-30",
+    "spy": {
+     "cagr_pct": 10.9,
+     "is_cagr_pct": 8.88,
+     "oos_cagr_pct": 15.74
+    },
+    "excess_full_pp": -0.69,
+    "excess_oos_pp": -1.97,
+    "oos_beats_spy": false,
+    "mean_monthly_pct": 0.886,
+    "cash_bars": 3
+   },
+   {
+    "look": 9,
+    "top": 1,
+    "sma_filter": true,
+    "sma_bars": 10,
+    "look_unit": "months",
+    "n_rebalances": 240,
+    "window": {
+     "first_rebalance": "2006-11-30",
+     "last_rebalance": "2026-10-30",
+     "last_return_date": "2026-11-30"
+    },
+    "cagr_pct": 4.67,
+    "multiple": 2.49,
+    "is_cagr_pct": 3.47,
+    "oos_cagr_pct": 7.51,
+    "oos_start": "2020-11-30",
+    "spy": {
+     "cagr_pct": 10.61,
+     "is_cagr_pct": 9.19,
+     "oos_cagr_pct": 14.0
+    },
+    "excess_full_pp": -5.94,
+    "excess_oos_pp": -6.49,
+    "oos_beats_spy": false,
+    "mean_monthly_pct": 0.536,
+    "cash_bars": 0
+   },
+   {
+    "look": 9,
+    "top": 1,
+    "sma_filter": false,
+    "sma_bars": 10,
+    "look_unit": "months",
+    "n_rebalances": 240,
+    "window": {
+     "first_rebalance": "2006-11-30",
+     "last_rebalance": "2026-10-30",
+     "last_return_date": "2026-11-30"
+    },
+    "cagr_pct": 4.67,
+    "multiple": 2.49,
+    "is_cagr_pct": 3.47,
+    "oos_cagr_pct": 7.51,
+    "oos_start": "2020-11-30",
+    "spy": {
+     "cagr_pct": 10.61,
+     "is_cagr_pct": 9.19,
+     "oos_cagr_pct": 14.0
+    },
+    "excess_full_pp": -5.94,
+    "excess_oos_pp": -6.49,
+    "oos_beats_spy": false,
+    "mean_monthly_pct": 0.536,
+    "cash_bars": 0
+   },
+   {
+    "look": 9,
+    "top": 3,
+    "sma_filter": true,
+    "sma_bars": 10,
+    "look_unit": "months",
+    "n_rebalances": 240,
+    "window": {
+     "first_rebalance": "2006-11-30",
+     "last_rebalance": "2026-10-30",
+     "last_return_date": "2026-11-30"
+    },
+    "cagr_pct": 8.88,
+    "multiple": 5.48,
+    "is_cagr_pct": 7.96,
+    "oos_cagr_pct": 11.04,
+    "oos_start": "2020-11-30",
+    "spy": {
+     "cagr_pct": 10.61,
+     "is_cagr_pct": 9.19,
+     "oos_cagr_pct": 14.0
+    },
+    "excess_full_pp": -1.73,
+    "excess_oos_pp": -2.96,
+    "oos_beats_spy": false,
+    "mean_monthly_pct": 0.789,
+    "cash_bars": 0
+   },
+   {
+    "look": 9,
+    "top": 3,
+    "sma_filter": false,
+    "sma_bars": 10,
+    "look_unit": "months",
+    "n_rebalances": 240,
+    "window": {
+     "first_rebalance": "2006-11-30",
+     "last_rebalance": "2026-10-30",
+     "last_return_date": "2026-11-30"
+    },
+    "cagr_pct": 8.88,
+    "multiple": 5.48,
+    "is_cagr_pct": 7.96,
+    "oos_cagr_pct": 11.04,
+    "oos_start": "2020-11-30",
+    "spy": {
+     "cagr_pct": 10.61,
+     "is_cagr_pct": 9.19,
+     "oos_cagr_pct": 14.0
+    },
+    "excess_full_pp": -1.73,
+    "excess_oos_pp": -2.96,
+    "oos_beats_spy": false,
+    "mean_monthly_pct": 0.789,
+    "cash_bars": 0
+   },
+   {
+    "look": 9,
+    "top": 5,
+    "sma_filter": true,
+    "sma_bars": 10,
+    "look_unit": "months",
+    "n_rebalances": 240,
+    "window": {
+     "first_rebalance": "2006-11-30",
+     "last_rebalance": "2026-10-30",
+     "last_return_date": "2026-11-30"
+    },
+    "cagr_pct": 10.41,
+    "multiple": 7.24,
+    "is_cagr_pct": 9.75,
+    "oos_cagr_pct": 11.95,
+    "oos_start": "2020-11-30",
+    "spy": {
+     "cagr_pct": 10.61,
+     "is_cagr_pct": 9.19,
+     "oos_cagr_pct": 14.0
+    },
+    "excess_full_pp": -0.2,
+    "excess_oos_pp": -2.04,
+    "oos_beats_spy": false,
+    "mean_monthly_pct": 0.9,
+    "cash_bars": 0
+   },
+   {
+    "look": 9,
+    "top": 5,
+    "sma_filter": false,
+    "sma_bars": 10,
+    "look_unit": "months",
+    "n_rebalances": 240,
+    "window": {
+     "first_rebalance": "2006-11-30",
+     "last_rebalance": "2026-10-30",
+     "last_return_date": "2026-11-30"
+    },
+    "cagr_pct": 10.41,
+    "multiple": 7.24,
+    "is_cagr_pct": 9.75,
+    "oos_cagr_pct": 11.95,
+    "oos_start": "2020-11-30",
+    "spy": {
+     "cagr_pct": 10.61,
+     "is_cagr_pct": 9.19,
+     "oos_cagr_pct": 14.0
+    },
+    "excess_full_pp": -0.2,
+    "excess_oos_pp": -2.04,
+    "oos_beats_spy": false,
+    "mean_monthly_pct": 0.9,
+    "cash_bars": 0
+   },
+   {
+    "look": 12,
+    "top": 1,
+    "sma_filter": true,
+    "sma_bars": 10,
+    "look_unit": "months",
+    "n_rebalances": 237,
+    "window": {
+     "first_rebalance": "2007-02-28",
+     "last_rebalance": "2026-10-30",
+     "last_return_date": "2026-11-30"
+    },
+    "cagr_pct": 9.7,
+    "multiple": 6.22,
+    "is_cagr_pct": 3.86,
+    "oos_cagr_pct": 24.35,
+    "oos_start": "2020-11-30",
+    "spy": {
+     "cagr_pct": 10.71,
+     "is_cagr_pct": 9.3,
+     "oos_cagr_pct": 14.0
+    },
+    "excess_full_pp": -1.01,
+    "excess_oos_pp": 10.35,
+    "oos_beats_spy": true,
+    "mean_monthly_pct": 0.946,
+    "cash_bars": 0
+   },
+   {
+    "look": 12,
+    "top": 1,
+    "sma_filter": false,
+    "sma_bars": 10,
+    "look_unit": "months",
+    "n_rebalances": 237,
+    "window": {
+     "first_rebalance": "2007-02-28",
+     "last_rebalance": "2026-10-30",
+     "last_return_date": "2026-11-30"
+    },
+    "cagr_pct": 9.7,
+    "multiple": 6.22,
+    "is_cagr_pct": 3.86,
+    "oos_cagr_pct": 24.35,
+    "oos_start": "2020-11-30",
+    "spy": {
+     "cagr_pct": 10.71,
+     "is_cagr_pct": 9.3,
+     "oos_cagr_pct": 14.0
+    },
+    "excess_full_pp": -1.01,
+    "excess_oos_pp": 10.35,
+    "oos_beats_spy": true,
+    "mean_monthly_pct": 0.946,
+    "cash_bars": 0
+   },
+   {
+    "look": 12,
+    "top": 3,
+    "sma_filter": true,
+    "sma_bars": 10,
+    "look_unit": "months",
+    "n_rebalances": 237,
+    "window": {
+     "first_rebalance": "2007-02-28",
+     "last_rebalance": "2026-10-30",
+     "last_return_date": "2026-11-30"
+    },
+    "cagr_pct": 10.97,
+    "multiple": 7.82,
+    "is_cagr_pct": 8.65,
+    "oos_cagr_pct": 16.5,
+    "oos_start": "2020-11-30",
+    "spy": {
+     "cagr_pct": 10.71,
+     "is_cagr_pct": 9.3,
+     "oos_cagr_pct": 14.0
+    },
+    "excess_full_pp": 0.27,
+    "excess_oos_pp": 2.5,
+    "oos_beats_spy": true,
+    "mean_monthly_pct": 0.957,
+    "cash_bars": 0
+   },
+   {
+    "look": 12,
+    "top": 3,
+    "sma_filter": false,
+    "sma_bars": 10,
+    "look_unit": "months",
+    "n_rebalances": 237,
+    "window": {
+     "first_rebalance": "2007-02-28",
+     "last_rebalance": "2026-10-30",
+     "last_return_date": "2026-11-30"
+    },
+    "cagr_pct": 10.97,
+    "multiple": 7.82,
+    "is_cagr_pct": 8.65,
+    "oos_cagr_pct": 16.5,
+    "oos_start": "2020-11-30",
+    "spy": {
+     "cagr_pct": 10.71,
+     "is_cagr_pct": 9.3,
+     "oos_cagr_pct": 14.0
+    },
+    "excess_full_pp": 0.27,
+    "excess_oos_pp": 2.5,
+    "oos_beats_spy": true,
+    "mean_monthly_pct": 0.957,
+    "cash_bars": 0
+   },
+   {
+    "look": 12,
+    "top": 5,
+    "sma_filter": true,
+    "sma_bars": 10,
+    "look_unit": "months",
+    "n_rebalances": 237,
+    "window": {
+     "first_rebalance": "2007-02-28",
+     "last_rebalance": "2026-10-30",
+     "last_return_date": "2026-11-30"
+    },
+    "cagr_pct": 10.69,
+    "multiple": 7.44,
+    "is_cagr_pct": 8.6,
+    "oos_cagr_pct": 15.65,
+    "oos_start": "2020-11-30",
+    "spy": {
+     "cagr_pct": 10.71,
+     "is_cagr_pct": 9.3,
+     "oos_cagr_pct": 14.0
+    },
+    "excess_full_pp": -0.01,
+    "excess_oos_pp": 1.65,
+    "oos_beats_spy": true,
+    "mean_monthly_pct": 0.923,
+    "cash_bars": 0
+   },
+   {
+    "look": 12,
+    "top": 5,
+    "sma_filter": false,
+    "sma_bars": 10,
+    "look_unit": "months",
+    "n_rebalances": 237,
+    "window": {
+     "first_rebalance": "2007-02-28",
+     "last_rebalance": "2026-10-30",
+     "last_return_date": "2026-11-30"
+    },
+    "cagr_pct": 10.69,
+    "multiple": 7.44,
+    "is_cagr_pct": 8.6,
+    "oos_cagr_pct": 15.65,
+    "oos_start": "2020-11-30",
+    "spy": {
+     "cagr_pct": 10.71,
+     "is_cagr_pct": 9.3,
+     "oos_cagr_pct": 14.0
+    },
+    "excess_full_pp": -0.01,
+    "excess_oos_pp": 1.65,
+    "oos_beats_spy": true,
+    "mean_monthly_pct": 0.923,
+    "cash_bars": 0
+   }
+  ],
+  "top": {
+   "look": 3,
+   "top": 5,
+   "sma_filter": true,
+   "sma_bars": 10,
+   "look_unit": "months",
+   "n_rebalances": 246,
+   "window": {
+    "first_rebalance": "2006-05-31",
+    "last_rebalance": "2026-10-30",
+    "last_return_date": "2026-11-30"
+   },
+   "cagr_pct": 12.68,
+   "multiple": 11.55,
+   "is_cagr_pct": 11.6,
+   "oos_cagr_pct": 15.21,
+   "oos_start": "2020-09-30",
+   "spy": {
+    "cagr_pct": 10.91,
+    "is_cagr_pct": 9.18,
+    "oos_cagr_pct": 15.04
+   },
+   "excess_full_pp": 1.76,
+   "excess_oos_pp": 0.17,
+   "oos_beats_spy": true,
+   "mean_monthly_pct": 1.073,
+   "cash_bars": 6
+  },
+  "filed_cross_check": {
+   "filed_top_cagr_pct": 13.0,
+   "independent_refetch_top_cagr_pct": 12.55,
+   "source": "docs/review_2026-12-07/momentum_walkforward_clean.json and docs/review_2026-12-07/clean_tests_replication.json"
+  }
+ },
+ "weekly_leg": {
+  "variants": [
+   {
+    "look": 13,
+    "top": 5,
+    "sma_filter": true,
+    "sma_bars": 43,
+    "look_unit": "weeks",
+    "n_rebalances": 1069,
+    "window": {
+     "first_rebalance": "2006-06-02",
+     "last_rebalance": "2026-11-20",
+     "last_return_date": "2026-11-27"
+    },
+    "cagr_pct": 9.27,
+    "multiple": 6.18,
+    "is_cagr_pct": 8.84,
+    "oos_cagr_pct": 10.28,
+    "oos_start": "2020-10-02",
+    "spy": {
+     "cagr_pct": 10.78,
+     "is_cagr_pct": 9.04,
+     "oos_cagr_pct": 14.97
+    },
+    "excess_full_pp": -1.52,
+    "excess_oos_pp": -4.69,
+    "oos_beats_spy": false,
+    "mean_monthly_pct": 0.189,
+    "cash_bars": 29,
+    "monthly_peer": {
+     "look_m": 3,
+     "top": 5,
+     "cagr_pct": 12.68,
+     "oos_cagr_pct": 15.21,
+     "excess_oos_pp": 0.17
+    },
+    "cadence_penalty_oos_pp": 4.93,
+    "cadence_penalty_full_pp": 3.41
+   },
+   {
+    "look": 13,
+    "top": 3,
+    "sma_filter": true,
+    "sma_bars": 43,
+    "look_unit": "weeks",
+    "n_rebalances": 1069,
+    "window": {
+     "first_rebalance": "2006-06-02",
+     "last_rebalance": "2026-11-20",
+     "last_return_date": "2026-11-27"
+    },
+    "cagr_pct": 8.35,
+    "multiple": 5.2,
+    "is_cagr_pct": 7.04,
+    "oos_cagr_pct": 11.47,
+    "oos_start": "2020-10-02",
+    "spy": {
+     "cagr_pct": 10.78,
+     "is_cagr_pct": 9.04,
+     "oos_cagr_pct": 14.97
+    },
+    "excess_full_pp": -2.43,
+    "excess_oos_pp": -3.5,
+    "oos_beats_spy": false,
+    "mean_monthly_pct": 0.175,
+    "cash_bars": 29,
+    "monthly_peer": {
+     "look_m": 3,
+     "top": 3,
+     "cagr_pct": 12.32,
+     "oos_cagr_pct": 15.51,
+     "excess_oos_pp": 0.47
+    },
+    "cadence_penalty_oos_pp": 4.04,
+    "cadence_penalty_full_pp": 3.97
+   },
+   {
+    "look": 26,
+    "top": 5,
+    "sma_filter": true,
+    "sma_bars": 43,
+    "look_unit": "weeks",
+    "n_rebalances": 1056,
+    "window": {
+     "first_rebalance": "2006-09-01",
+     "last_rebalance": "2026-11-20",
+     "last_return_date": "2026-11-27"
+    },
+    "cagr_pct": 9.93,
+    "multiple": 6.84,
+    "is_cagr_pct": 9.06,
+    "oos_cagr_pct": 11.99,
+    "oos_start": "2020-10-30",
+    "spy": {
+     "cagr_pct": 10.8,
+     "is_cagr_pct": 8.81,
+     "oos_cagr_pct": 15.59
+    },
+    "excess_full_pp": -0.87,
+    "excess_oos_pp": -3.6,
+    "oos_beats_spy": false,
+    "mean_monthly_pct": 0.202,
+    "cash_bars": 16,
+    "monthly_peer": {
+     "look_m": 6,
+     "top": 5,
+     "cagr_pct": 10.21,
+     "oos_cagr_pct": 13.77,
+     "excess_oos_pp": -1.97
+    },
+    "cadence_penalty_oos_pp": 1.78,
+    "cadence_penalty_full_pp": 0.28
+   }
+  ],
+  "filed_replication_weekly_pct": {
+   "L13T5SMA": 8.75,
+   "L13T3SMA": 7.18,
+   "L26T5SMA": 10.24,
+   "source": "docs/review_2026-12-07/clean_tests_replication.json"
+  }
+ },
+ "verdict": {
+  "cadence_declared": "MONTHLY (last trading day of each calendar month)",
+  "falsifier": "weekly OOS CAGR <= SPY buy-and-hold OOS CAGR on the same return window",
+  "falsifier_triggered": true,
+  "weekly_below_spy_full_sample": true,
+  "weekly_oos_range_pct": [
+   10.28,
+   11.99
+  ],
+  "weekly_spy_oos_range_pct": [
+   14.97,
+   15.59
+  ],
+  "weekly_excess_oos_pp_range": [
+   -4.69,
+   -3.5
+  ],
+  "monthly_peer_excess_oos_pp": [
+   0.17,
+   0.47,
+   -1.97
+  ],
+  "conclusion": "The momentum edge is cadence-dependent. The same rule rebalanced weekly lands below SPY buy-and-hold on every variant, out of sample by 3.5-4.7pp per year, while the monthly peers are between -2.0 and +0.5pp out of sample (inside noise). No forward clock may count weekly bars, and any re-filing must carry the weekly arm as a falsifier.",
+  "implication_for_registration": "cadence fixed at MONTHLY; weekly registered as falsifier ROBUSTNESS_CADENCE; the monthly arm is not promoted by this leg - its OOS excess is inside noise and the forward set stays empty (SURVIVORSHIP_UNIVERSE)."
+ },
+ "limitations": [
+  "No transaction costs in either arm (deliberate; see rule.costs).",
+  "One panel, one start/end window; the panel is the one the filed grid used, so it is not independent data.",
+  "The OOS split is chronological 70/30 by that cadence's own rebalance bars, so the weekly and monthly OOS windows start on different dates; each arm reports its own oos_start.",
+  "The weekly arm is a cadence test, not a new candidate: it is recorded to falsify a cadence-robust edge, not to be promoted.",
+  "The monthly arm's small positive OOS excess (+0.2pp) is inside noise and does not restore any withdrawn candidate."
+ ]
+}
