@@ -13,20 +13,30 @@ $repo = Split-Path -Parent $PSScriptRoot
 Set-Location $repo
 
 function Resolve-Python {
-    foreach ($candidate in @("py -3.14", "py -3", "python")) {
+    $candidates = @(
+        @("py", "-3.14"),
+        @("py", "-3"),
+        @("python")
+    )
+    foreach ($candidate in $candidates) {
+        $exe = $candidate[0]
+        $baseArgs = @()
+        if ($candidate.Length -gt 1) { $baseArgs = $candidate[1..($candidate.Length - 1)] }
         try {
-            $parts = $candidate.Split(" ")
-            $exe = $parts[0]
-            $args = @()
-            if ($parts.Length -gt 1) { $args = @($parts[1..($parts.Length - 1)]) }
-            $probe = & $exe @args -c "import yfinance,sys;print(sys.executable)" 2>$null
-            if ($LASTEXITCODE -eq 0 -and $probe) { return @{ Exe = $exe; Args = $args; Path = ($probe | Select-Object -Last 1) } }
+            $probeArgs = $baseArgs + @("-c", "import yfinance,sys;print(sys.executable)")
+            $probe = & $exe @probeArgs 2>$null
+            if ($LASTEXITCODE -eq 0 -and $probe) {
+                return [pscustomobject]@{ Exe = $exe; ArgList = $baseArgs; Path = ($probe | Select-Object -Last 1) }
+            }
         } catch { }
     }
     throw "No Python interpreter with yfinance found (needs yfinance + pandas)."
 }
 
 $py = Resolve-Python
-Write-Host "using python: $($py.Path)"
-& $py.Exe @py.Args "tools/refresh_pipeline.py" --watchdog --render-page --commit --commit-pages
+[Console]::Error.WriteLine("using python: $($py.Path)")
+$runArgs = @()
+$runArgs += $py.ArgList
+$runArgs += @("tools/refresh_pipeline.py", "--watchdog", "--render-page", "--commit", "--commit-pages")
+& $py.Exe @runArgs
 exit $LASTEXITCODE
