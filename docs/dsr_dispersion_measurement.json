@@ -1,6 +1,6 @@
 {
   "schema": "dsr-dispersion-measurement/v1",
-  "generated_at": "2026-12-07T20:01:48Z",
+  "generated_at": "2026-12-07T20:20:48Z",
   "generator": "tools/measure_dsr_dispersion.py",
   "purpose": "Reproducible measurement of V, the dispersion of trial Sharpes that sets the deflated-Sharpe hurdle. A survivor count is only comparable across seats when published with this dispersion (see docs/DSR_PBO_CONTRACT.md, Disclosure).",
   "construction": "cross-sectional",
@@ -42,6 +42,24 @@
       "sr_min": -0.5320634066143489,
       "sr_max": 0.8200283064539253,
       "sr_median": 0.09742838499689685
+    },
+    "canonical_row_variance_median": {
+      "label": "canonical_row_variance_median (row-variance convention; median per-row V)",
+      "inputs": {
+        "path": "docs/all_trades_canonical.json",
+        "sha256": "a8eacfd46369c294d81a4f9591c40e11f9a0f3f6caa0a7fa163b475226c1109f",
+        "bytes": 29580087,
+        "trades": 105026,
+        "undated_trades_skipped": 0
+      },
+      "row_rule": "strategy rows with >= 30 dated trades and stdev(net_pct) > 0",
+      "rows_eligible": 195,
+      "sharpe_definition": "mean(net_pct) / stdev(net_pct) per strategy row (per trade, not annualised)",
+      "construction": "row-variance",
+      "construction_text": "V_row = (1 - skew*sr + (kurt-1)/4 * sr^2) / (n-1); SR0(N) = sqrt(V_row) * bracket(N); the entry is the median V_row",
+      "v": 0.0038692369523173186,
+      "sd": 0.06220319085318147,
+      "v_definition": "median of the per-row variances V_row over the eligible rows"
     }
   },
   "missing_inputs": [],

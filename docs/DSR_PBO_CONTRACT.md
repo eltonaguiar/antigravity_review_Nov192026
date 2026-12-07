@@ -146,9 +146,9 @@ Enforcement, in one place:
                                       docs/dsr_dispersion_measurement.json
     tools/build_dsr_sensitivity.py    refuses to emit a survivor table without a validated basis
     tools/gate_dsr_pbo.py             prints its survivor count with V, SD, N and construction, or not at all
-    docs/dsr_disclosure_baseline.json the recorded burn-down debt (pages still to fix); empty is a pass
+    docs/dsr_disclosure_baseline.json the burn-down ledger; emptied 2026-12-07, CI now runs --strict
 
-Two honest notes about scope. The baseline records pages that still print a bare count; the gate fails any
-page that is not in it and any page that exceeds its allowance, so the debt cannot grow while it is paid
-down. And a disclosed SD that matches neither published measurement is reported as a warning rather than a
+Two honest notes about scope. The 2026-12-07 burn-down emptied the baseline: every published survivor count
+in `docs/**/*.html` now carries V, SD, N and its construction, and CI runs `--strict`, so any new bare count
+fails immediately. `--baseline` remains available as a ratchet if a future migration needs one. And a disclosed SD that matches neither published measurement is reported as a warning rather than a
 failure, because a legitimate row set can differ -- but then the row set belongs in the disclosure.
