@@ -60,6 +60,39 @@ sr_true   DSR@296   DSR@110    DSR@20    t>=2.0    t>=2.6    t>=3.3   PF>=1.2
 </table>
 <div class="callout"><b>Recommendation, in gate order:</b> (1) drop PF≥1.2 as a promotion gate — keep it only as a descriptive column; (2) for capital, require <b>clustered t ≥ 2.6 on effective n</b> (entry-cluster collapsed), which is calibrated at 0.5% false positives; (3) keep DSR as a <i>reported diagnostic</i> at a declared trial count, not as the pass/fail gate — at N=296 it cannot detect an edge the t-test finds easily; (4) if DSR must gate, deflate at the pre-registered trial count (tens, not hundreds), because that is the number of hypotheses a disciplined process actually tests.</div>
 
+<h2>Companion simulations</h2>
+<div class="callout bad"><b>The PBO “5% gate” is applied to a statistic whose null value is about 50%.</b>
+Simulated with no true edge at all, the bottom-half estimator returns <b>50.3%</b> (30 strategies) and <b>49.5%</b>
+(80 strategies). With half the strategies given a genuine edge it falls only to <b>36–37%</b>. So a value of
+9.7%—or even 27%—is <i>below</i> the no-edge expectation, meaning the in-sample winner stays in the top half out of
+sample <i>more often</i> than chance. That is the opposite of what the 5% threshold implies. Whether the hub's own
+construction has the same null must be measured with a permutation test, not assumed — but until it is, “clears the
+5% overfitting gate” is not a meaningful sentence.
+<table style="margin-top:10px"><tr><th style="text-align:left">True edge share</th><th>PBO, 30 strategies</th><th>PBO, 80 strategies</th></tr>
+<tr><td>0% (pure noise)</td><td class="bad">50.3%</td><td class="bad">49.5%</td></tr>
+<tr><td>10%</td><td>41.5%</td><td>36.7%</td></tr>
+<tr><td>50%</td><td>36.3%</td><td>37.4%</td></tr></table>
+<b>Implication:</b> PBO here measures <i>persistence</i>, not overfitting. A gate should compare an observed value
+against a permutation null computed on the same hub, and report the distance from that null — not against 5%.</div>
+
+<div class="callout ok"><b>The bootstrap interval for the dispersion V is roughly honest but slightly optimistic.</b>
+Nominal 90% coverage measured <b>87.2%</b> at n=40, <b>86.8%</b> at n=100 and <b>87.2%</b> at n=300, with narrow
+widths (0.015 / 0.006 / 0.002). So the three-way V disclosure in §11 of the quality page is informative, but a
+verdict that flips at the edge of the interval should be called INDETERMINATE — which is exactly how it is labelled.</div>
+
+<div class="callout warn"><b>Effective-n matters, but only once there is enough of it.</b> With 20 independent episodes
+each repeated 6 times, raw-n DSR passes 2.7% of the time while n_eff-corrected DSR passes 0.0%. At 40 and 80 episodes
+both are already near zero, so the correction does not change any verdict at those sizes — it bites precisely at the
+hub's typical row size (n≈40–120), which is the range where the two disagree.</div>
+
+<div class="callout"><b>Power table at the sizes the hub actually has.</b>
+<table style="margin-top:10px"><tr><th style="text-align:left">Cell</th><th>DSR@N=10</th><th>DSR@N=20</th><th>DSR@N=50</th><th>DSR@N=110</th><th>DSR@N=296</th></tr>
+<tr><td>n=100, sr=0.20</td><td class="good">15.0%</td><td>13.0%</td><td>6.0%</td><td>2.7%</td><td class="bad">2.3%</td></tr>
+<tr><td>n=100, sr=0.35</td><td class="good">68.3%</td><td>62.3%</td><td>48.3%</td><td>41.3%</td><td>26.0%</td></tr>
+<tr><td>n=300, sr=0.20</td><td class="good">57.7%</td><td>49.7%</td><td>36.0%</td><td>23.3%</td><td class="bad">14.3%</td></tr>
+<tr><td>n=300, sr=0.35</td><td>100%</td><td>99.3%</td><td>98.3%</td><td>99.0%</td><td>91.3%</td></tr></table>
+Every cell is a pass rate; 0.00-Sharpe rows return 0.0% throughout, so the test is conservative rather than merely weak.
+Deflating at N=296 costs roughly 60% of the power that N=10 would give at the same sample size.</div>
 <h2>Limits of this study</h2>
 <p class="note">Synthetic Gaussian returns, so the skew and kurtosis terms in DSR are near their normal values; real ledgers have fatter tails, which changes absolute DSR figures (the hub's own kurtosis terms range widely). What transfers is the <b>ordering</b>: t-based gates dominate DSR at n≈100 under any plausible tail shape, and PF≥1.2's false-positive rate is a property of the ratio distribution, not of the tails. Reproduce with <code>gate_power_sim.py --variant gates --reps 200</code>. V is re-estimated per n rather than per replication; the vcov variant (dispatched) measures how much that choice matters.</p>
 </div></body></html>
