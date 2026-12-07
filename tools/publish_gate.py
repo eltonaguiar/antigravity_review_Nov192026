@@ -883,6 +883,125 @@ else:
              _br_agg["label_only"], _br_unlevelled_rows))
 
 
+# ---------- 15. cross-row ledger twins must be disclosed (hard) ----------
+# A row whose ledger is the same fills as another row is not independent evidence.
+# The hub must say so on the row (ledger_twin) and on the page (audit sections +
+# chips). Identical ledgers, containment and plain overlap are different findings;
+# a blank symbol cannot pair two rows and is counted instead of paired.
+_LT_MIN, _LT_SHARE, _LT_NEAR = 10, 0.60, 0.99
+
+
+def _lt_triple(t):
+    sym = str(t.get("symbol") or t.get("ticker") or "").strip()
+    if not sym:
+        return None
+    e = t.get("entry_ts") or t.get("entry_date") or t.get("entry_utc")
+    x = t.get("exit_ts") or t.get("exit_date") or t.get("exit_utc")
+    if not e or not x:
+        return None
+    return (sym, str(e), str(x))
+
+
+_lt_sets, _lt_cls = {}, {}
+_lt_nosym = 0
+for _r in rows:
+    _tr = (_r.get("evidence") or {}).get("trades") or []
+    if not _tr:
+        continue
+    _st, _drop = set(), False
+    for _t in _tr:
+        _k = _lt_triple(_t)
+        if _k is None:
+            _drop = True
+            continue
+        _st.add(_k)
+    if _drop:
+        _lt_nosym += 1
+    if _st:
+        _lt_sets[_r.get("id")] = _st
+        _lt_cls[_r.get("id")] = _r.get("asset_class")
+_lt_pairs = []
+_lt_ids = sorted(_lt_sets)
+for _i in range(len(_lt_ids)):
+    _a = _lt_ids[_i]
+    _A = _lt_sets[_a]
+    if len(_A) < _LT_MIN:
+        continue
+    for _j in range(_i + 1, len(_lt_ids)):
+        _b = _lt_ids[_j]
+        _B = _lt_sets[_b]
+        _inter = len(_A & _B)
+        if _inter < _LT_MIN or _inter < _LT_SHARE * min(len(_A), len(_B)):
+            continue
+        if _A == _B:
+            _ka = _kb = "identical"
+        elif _inter >= _LT_NEAR * len(_A) and _inter >= _LT_NEAR * len(_B):
+            _ka = _kb = "near_identical"
+        elif _A > _B:
+            _ka, _kb = "contains", "contained"
+        elif _B > _A:
+            _ka, _kb = "contained", "contains"
+        else:
+            _ka = _kb = "overlap"
+        _lt_pairs.append((_a, _b, _ka, _kb, _inter, len(_A), len(_B)))
+
+_lt_bad = {}
+_rows_by = {_r.get("id"): _r for _r in rows}
+for _a, _b, _ka, _kb, _inter, _na, _nb in _lt_pairs:
+    for _rid, _other, _kind in ((_a, _b, _ka), (_b, _a, _kb)):
+        _blk = (_rows_by.get(_rid) or {}).get("ledger_twin")
+        if not isinstance(_blk, dict):
+            _lt_bad[_rid] = ("shares %d fill(s) with %s (%s) but carries no ledger_twin "
+                             "block" % (_inter, _other, _kind))
+            continue
+        # A row can have SEVERAL ledger siblings (e.g. KYT-02 is identical to
+        # HEN-TAC-CRY-DONCH20 and overlaps HEN-TAC-CRY-RANGEBRK). The top-level
+        # block names the strongest relation; the peers[] list carries the rest.
+        _cands = [_blk] + [p for p in (_blk.get("peers") or []) if isinstance(p, dict)]
+        _match = next((c for c in _cands
+                       if c.get("peer") == _other and c.get("kind") == _kind
+                       and int(c.get("shared") or 0) == _inter), None)
+        if _match is None:
+            _lt_bad[_rid] = ("no ledger_twin entry matches the measured relation to %s "
+                             "(%s, %d fill(s) shared); top-level kind=%r peer=%r"
+                             % (_other, _kind, _inter, _blk.get("kind"), _blk.get("peer")))
+
+_lt_rows = {p[0] for p in _lt_pairs} | {p[1] for p in _lt_pairs}
+metrics["ledger_twin_pairs"] = len(_lt_pairs)
+metrics["ledger_twin_rows"] = len(_lt_rows)
+metrics["ledger_twin_identical_pairs"] = sum(1 for p in _lt_pairs if p[2] == "identical")
+metrics["ledger_twin_rows_without_symbol"] = _lt_nosym
+
+_lt_page = ""
+try:
+    with open(os.path.join(DOCS, "strategies.html"), encoding="utf-8") as _fh:
+        _lt_page = _fh.read()
+except OSError:
+    pass
+if _lt_page:
+    for _h in ("Identical ledgers", "Nearly identical ledgers",
+               "entirely contained in another", "at least 60% of the smaller row"):
+        if _h not in _lt_page:
+            _lt_bad["rendered page"] = "page does not report %r" % _h
+            break
+    if "Duplicate ledgers (identical symbol + entry + exit across different rows)" in _lt_page:
+        _lt_bad["rendered page"] = ("page still carries the old merged duplicate-ledger "
+                                    "heading that mixed aliases with coincidental overlaps")
+    _lt_chips = sum(_lt_page.count(x) for x in
+                    ("SAME LEDGER", "CLASS CONFLICT", "SHARED LEDGER", "CLASS OVERLAP"))
+    if _lt_chips < len(_lt_rows):
+        _lt_bad["rendered page"] = ("%d ledger chip(s) for %d row(s) with a measured "
+                                    "ledger twin" % (_lt_chips, len(_lt_rows)))
+if _lt_bad:
+    _shown = sorted(_lt_bad.items())[:8]
+    failures.append("ledger twin disclosure: " + ", ".join("%s (%s)" % (i, w) for i, w in _shown)
+                    + (" ..." if len(_lt_bad) > len(_shown) else ""))
+else:
+    print("ledger twins: %d pair(s) over %d row(s) disclosed and named on the page; %d row(s) "
+          "without a symbol excluded from pairing"
+          % (len(_lt_pairs), len(_lt_rows), _lt_nosym))
+
+
 if failures:
     print("\nPUBLICATION GATE FAILED", file=sys.stderr)
     for x in failures:
