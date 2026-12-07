@@ -171,6 +171,56 @@ else:
                 failures.append(f"{k} regressed: {v} < {floor:.4f} (baseline {b})")
     print("gate metrics:", json.dumps(metrics))
 
+# ---------- 3. falsifier kill-switch integrity (hard) ----------
+# A row at n>=100 whose written falsifier the board cannot evaluate has no kill
+# switch: nothing but an owner edit can ever eliminate it. docs/unparsed_falsifiers_allow.json
+# names the rows currently known to be in that state (owner action outstanding).
+# Any OTHER n>=100 row in that state fails the build, so a stale-generator regen
+# cannot silently re-blank the kill switches (observed 2026-12-06: a regen from a
+# pre-falsifier-parser checkout reverted 8 parser-driven eliminations).
+ALLOWLIST = os.path.join(DOCS, "unparsed_falsifiers_allow.json")
+
+
+def _row_n(r):
+    ev = r.get("evidence") or {}
+    for key in ("n", "n_closed_trades", "closed_n"):
+        v = fnum(ev.get(key))
+        if v is not None:
+            return v
+    return None
+
+
+_unparsed_big = {}
+for _r in rows:
+    if str(_r.get("falsifier_state") or "").startswith("unparsed"):
+        _n = _row_n(_r)
+        if _n is not None and _n >= 100:
+            _unparsed_big[_r.get("id")] = _n
+metrics["unparsed_falsifiers_n100"] = len(_unparsed_big)
+
+allow = None
+try:
+    with open(ALLOWLIST, "r", encoding="utf-8") as fh:
+        _allow_doc = json.load(fh) or {}
+    allow = {e.get("id"): (e.get("reason") or "") for e in (_allow_doc.get("allow") or []) if e.get("id")}
+    if not allow:
+        failures.append("falsifier kill-switch: docs/unparsed_falsifiers_allow.json is present but empty; "
+                        "refusing to certify a board with unevaluable kill switches")
+except (OSError, ValueError) as exc:
+    failures.append("falsifier kill-switch: docs/unparsed_falsifiers_allow.json missing or unreadable (%s)"
+                    % type(exc).__name__)
+if allow is not None:
+    _unexpected = sorted(i for i in _unparsed_big if i not in allow)
+    if _unexpected:
+        failures.append("falsifier kill-switch: n>=100 row(s) with an unevaluable falsifier: "
+                        + ", ".join("%s (n=%d)" % (i, int(_unparsed_big[i])) for i in _unexpected))
+    _stale = sorted(i for i in allow if i not in _unparsed_big)
+    if _stale:
+        print("falsifier allowlist note: entries no longer in the n>=100 unparsed set "
+              "(remove them when verified): " + ", ".join(_stale))
+    print("falsifier kill-switch: n>=100 unevaluable = %d, allowlisted = %d"
+          % (len(_unparsed_big), len(_unparsed_big) - len(_unexpected)))
+
 if failures:
     print("\nPUBLICATION GATE FAILED", file=sys.stderr)
     for x in failures:
