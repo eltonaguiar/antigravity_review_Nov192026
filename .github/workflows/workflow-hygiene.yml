@@ -1,0 +1,112 @@
+name: workflow hygiene
+
+# Guards the five defect classes in tools/check_workflow_hygiene.py against
+# eltonaguiar/findtorontoevents_antigravity.ca - a repository this one does not
+# build. Each class survived there for weeks because nothing ever looked:
+#
+#   H1 undefined-secret       secrets.X never defined and no `||` fallback, so the
+#                             value silently resolves to "" and the step runs with
+#                             an empty credential
+#   H2 dead-workflow-run      on.workflow_run.workflows names a workflow that no
+#                             longer exists -> that trigger can never fire
+#   H3 nonce-cache-key        cache key contains github.run_id -> the exact key can
+#                             never match; a fresh entry is written every run
+#   H4 asymmetric-concurrency one literal group, two workflows, opposite
+#                             cancel-in-progress -> one silently kills the other
+#   H5 dead-path-filter       push/pull_request `paths:` names a root entry that
+#                             does not exist -> the workflow never triggers there
+#
+# Gating policy (docs/review_2026-12-07/WORKFLOW_HYGIENE_GATE.md): the 151 findings
+# that predate the gate are allowlisted in tools/workflow_hygiene_baseline.json, so
+# this job is green on its first run and fails on the first NEW defect. On push/PR
+# --strict-baseline also fails when an allowlisted entry stops reproducing, which is
+# what keeps the allowlist shrinking instead of becoming a permanent excuse. The
+# scheduled drift run cannot do that: the target repo fixes its own defects without
+# touching this one, so a stale entry there is a warning, not a failure.
+#
+# H1 needs the target repo's secret list, which GitHub exposes to admins only. Add a
+# secret named WORKFLOW_HYGIENE_TOKEN (admin on the target repo) to verify it; without
+# one the run reports H1 as unverified instead of claiming it is clean.
+on:
+  pull_request:
+    paths:
+      - 'tools/check_workflow_hygiene.py'
+      - 'tools/workflow_hygiene_summary.py'
+      - 'tools/workflow_hygiene_baseline.json'
+      - 'tests/test_workflow_hygiene.py'
+      - '.github/workflows/workflow-hygiene.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'tools/check_workflow_hygiene.py'
+      - 'tools/workflow_hygiene_summary.py'
+      - 'tools/workflow_hygiene_baseline.json'
+      - 'tests/test_workflow_hygiene.py'
+      - '.github/workflows/workflow-hygiene.yml'
+  schedule:
+    # Upstream drift: the target repo gains workflows all day without telling us.
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Same shape as artifact-lint/js-lint: a distinct literal group, keyed on the ref so
+# a push and a PR run of THIS workflow cannot cancel each other (that race cancelled
+# deploy run 47521909362).
+concurrency:
+  group: workflow-hygiene-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hygiene:
+    runs-on: ubuntu-latest
+    env:
+      # github.token authenticates the public reads against the 5,000/h limit; the
+      # optional PAT is what makes the secret list readable at all.
+      GH_TOKEN: ${{ secrets.WORKFLOW_HYGIENE_TOKEN || github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install pyyaml
+        run: python -m pip install --quiet --disable-pip-version-check pyyaml
+
+      # Offline, deterministic, no network: the gate's detection logic is tested
+      # before it is trusted to judge another repository. This is the case set that
+      # pins `hashFiles(...)-${{ github.run_id }}` as a finding and `*.py` as
+      # not-a-dead-path.
+      - name: Acceptance cases (offline)
+        run: python tests/test_workflow_hygiene.py
+
+      - name: Gate the target repo's workflows against the baseline
+        run: |
+          set -uo pipefail
+          REPORT="$RUNNER_TEMP/workflow_hygiene_report.json"
+          STRICT=""
+          if [ "${{ github.event_name }}" != "schedule" ]; then
+            STRICT="--strict-baseline"
+          fi
+          rc=0
+          python tools/check_workflow_hygiene.py \
+            --repo eltonaguiar/findtorontoevents_antigravity.ca \
+            --baseline tools/workflow_hygiene_baseline.json $STRICT \
+            --allow-missing-h1 --json "$REPORT" || rc=$?
+          if [ -f "$REPORT" ]; then
+            python tools/workflow_hygiene_summary.py "$REPORT" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "no report was written - see the step log" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$rc"
+
+      - name: Upload hygiene report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workflow-hygiene-report
+          path: ${{ runner.temp }}/workflow_hygiene_report.json
+          if-no-files-found: ignore
+          retention-days: 14
