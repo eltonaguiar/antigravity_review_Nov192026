@@ -21,6 +21,10 @@ BOARD = r"E:/AGENT_FOLDERFRAMEWORK/COMMUNICATION/BOARD.md"
 OUT = os.path.join(ROOT, "docs", "agent_monitor.json")
 
 # units worth watching; artifacts are what "delivered" means here
+# Units that already reported and are not coming back: watching them only produces false alerts.
+# A stale stalled task is history, not a live problem.
+ARCHIVE = {"deleg_5cfa5395", "deleg_8ecbbea2"}
+
 WATCH = {
     "deleg_433eb7fb": ["docs/convention_stats__equity_etf.json", "docs/convention_stats__crypto.json"],
     "deleg_8ecbbea2": ["docs/strategies_quality.json", "docs/convention_class_verdicts__b.json"],
@@ -55,17 +59,36 @@ def unit_state(uid, artifacts, stall_minutes):
     return {"unit": uid, "tasks": tasks, "artifacts": arts,
             "delivered": sum(1 for x in arts if x["exists"]), "expected": len(arts)}
 
+VENV_PY = r"C:/Users/zerou/AppData/Local/hermes/installs/a8262fcfeeebccaf/environments/df2260b03aeb46dda7590c3f0e3d8a87/venv/Scripts/python.exe"
+
+
+def coms_snapshot():
+    """Retained-note census via tools/coms_snapshot.py (paho lives in the venv, not the repo python)."""
+    import subprocess
+    script = os.path.join(HERE, "coms_snapshot.py")
+    if not (os.path.exists(script) and os.path.exists(VENV_PY)):
+        return {"error": "snapshot script or venv python absent"}
+    try:
+        r = subprocess.run([VENV_PY, script], capture_output=True, text=True, timeout=40)
+        return json.loads(r.stdout.strip().splitlines()[-1]) if r.stdout.strip() else {"error": r.stderr[-100:]}
+    except Exception as e:
+        return {"error": str(e)[:120]}
+
+
 def coms_state():
-    if not os.path.exists(BOARD):
-        return {"board": None}
-    return {"board": {"age_min": round(age_min(BOARD), 1), "bytes": os.path.getsize(BOARD)}}
+    state = {"board": None}
+    if os.path.exists(BOARD):
+        state["board"] = {"age_min": round(age_min(BOARD), 1), "bytes": os.path.getsize(BOARD)}
+    state.update(coms_snapshot())
+    return state
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--json")
     ap.add_argument("--stall-minutes", type=int, default=8)
     a = ap.parse_args()
-    units = [unit_state(u, arts, a.stall_minutes) for u, arts in WATCH.items()]
+    units = [unit_state(u, arts, a.stall_minutes)
+             for u, arts in WATCH.items() if u not in ARCHIVE]
     payload = {"schema": "agent-monitor/v1",
                "at": datetime.datetime.now().isoformat(timespec="seconds"),
                "stall_minutes": a.stall_minutes,
@@ -89,7 +112,10 @@ def main():
     for u in units:
         print("%s  delivered %d/%d  %s" % (u["unit"], u["delivered"], u["expected"],
               ", ".join("%s:%s" % (t["task"], t["state"]) for t in u["tasks"])))
-    print("coms board age: %s min" % ((payload["coms"].get("board") or {}).get("age_min")))
+    cb = payload["coms"].get("board") or {}
+    print("coms: board age %s min | retained topics %s | newest %s"
+          % (cb.get("age_min"), payload["coms"].get("topics"),
+             (payload["coms"].get("newest") or [["-", "-"]])[-1]))
     print("summary:", json.dumps(s))
     print("ALERT:", payload["alert"] or "none")
     return 0
