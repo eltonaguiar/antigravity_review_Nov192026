@@ -1,38 +1,45 @@
 {
- "schema": "dahl-validation/v1",
- "at": "2026-12-07T13:24:03Z",
+ "schema": "dahl-validation/v2",
+ "at": "2026-12-07T13:27:22Z",
  "base": "https://inference.dahl.global/v1",
- "credential": "valid - GET /v1/models returns 200 with 3 models (all owned_by 'gonka')",
- "models": [
-  "MiniMaxAI/MiniMax-M2.7",
-  "deepseek-ai/DeepSeek-V4-Flash-0731",
-  "zai-org/GLM-5.3-Flash"
- ],
- "chat_tests": [
-  {
-   "model": "zai-org/GLM-5.3-Flash",
-   "http": 402,
-   "error": "insufficient_quota: available tokens exhausted"
+ "key_id": 164,
+ "label": "dahl-inference",
+ "before_pool": "402 insufficient_quota 'available tokens exhausted' on all 3 models",
+ "after_pool_allocation": {
+  "zai-org/GLM-5.3-Flash": {
+   "http": 200,
+   "latency_s": 1.1,
+   "content": "OK",
+   "tool_call": "get_price(ticker=\"AAPL\")"
   },
-  {
-   "model": "deepseek-ai/DeepSeek-V4-Flash-0731",
-   "http": 402,
-   "error": "insufficient_quota: available tokens exhausted"
+  "MiniMaxAI/MiniMax-M2.7": {
+   "http": 200,
+   "latency_s": 3.5,
+   "note": "reasoning tags before content",
+   "tool_call": "get_price(ticker=\"AAPL\")"
   },
-  {
-   "model": "MiniMaxAI/MiniMax-M2.7",
-   "http": 402,
-   "error": "insufficient_quota: available tokens exhausted"
+  "deepseek-ai/DeepSeek-V4-Flash-0731": {
+   "http": 429,
+   "error": "model_concurrency - 'This model is at concurrency capacity. Paid accounts are admitted first'"
   }
- ],
- "verdict": "do not wire - the credential authenticates but the account's free token allowance is spent; every model 402s in 0.2 s, so it would write a cooldown row per call and never serve",
- "context_and_tools": "not measurable - a 402 on the first call means no server-side generation happens, so ctx and tool support cannot be established from this key",
- "buffy_check": {
-  "coms_topics_mentioning_dahl": 0,
-  "router_keys_with_dahl": 0,
-  "models_on_a_dahl_endpoint": 0,
-  "screen_extraction_mentions": 0,
-  "conclusion": "no evidence freebuff added or validated this key - it is still on its hold-rows reprobe"
  },
- "to_use_it": "a fresh Dahl account/key with unused free tokens (the scan recorded 100M free tokens on signup); then the same four tests: models, completion, tool call, ~60k context"
+ "context": {
+  "prompt_tokens_accepted": 58020,
+  "latency_s": 3.6,
+  "attempts": "2 of 3 hit the concurrency limit first, third succeeded"
+ },
+ "through_router": {
+  "zai-org/GLM-5.3-Flash": "200 in 37.2 s",
+  "MiniMaxAI/MiniMax-M2.7": "429 'This model is at concurrency capacity' on key 164"
+ },
+ "verdict": "WIRE IT, but not for latency and not in auto: the free pool admits paid accounts first, so expect intermittent model_concurrency 429s under load. Best use is a keyed fallback and a tool-calling route, not the default fast path.",
+ "wired": {
+  "key_id": 164,
+  "platform": "custom",
+  "base_url": "https://inference.dahl.global/v1",
+  "models_discovered": [
+   "MiniMaxAI/MiniMax-M2.7"
+  ]
+ },
+ "buffy": "no evidence it added or validated this key - 0 COMS topics, 0 router keys, 0 mentions in its screen at 06:29"
 }
