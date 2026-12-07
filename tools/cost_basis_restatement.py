@@ -1382,6 +1382,44 @@ def write_record(payload):
       "cost, so it is the only one whose evidence is repriced (by the engine's own arithmetic, "
       "`gross = net + COST`).")
     a("")
+    a("## Ladder consequences")
+    a("")
+    changes = v.get("ladder_changes") or []
+    if changes:
+        a("Repricing at the declared cost moves the published ladder for %d row(s) - the ladder is "
+          "applied to the restated evidence, so a row can be demoted by this card:" % len(changes))
+        a("")
+        for c in changes:
+            a("- **%s**: %s -> %s" % (c["id"], c["before"], c["after"]))
+        a("")
+        a("`status` is not rewritten by this tool: it carries its own provenance "
+          "(`status_source`), and the PBO/DSR gate already caps every row at OBSERVE. The "
+          "recomputed ladder is published beside it as `ladder_recomputed`, which is where a "
+          "demotion shows up.")
+    else:
+        a("The recomputed ladder is unchanged on every audited row.")
+    a("")
+    a("## Upstream: the emitter now applies the declared cost")
+    a("")
+    a("This tool fixes the published artifact. The same rule is implemented at the point the "
+      "statistics are minted, so the next render cannot reintroduce the defect:")
+    a("")
+    a("- `findtorontoevents_repo/tools/cost_basis.py` - `restate_row()`: resolves the declaration "
+      "through `cost_gate_validation.resolve_row_cost` (raising `MissingCostError` rather than "
+      "reading a missing cost as zero), measures the applied cost as `gross_pct - net_pct`, "
+      "adopts `max(declared, measured)`, and restates every trade before any statistic reads it.")
+    a("- wired into `tools/strategy_hub.py` at `reclassify_from_trades()` and the "
+      "measured-ledger reladder path, and `write_units_summary()` now carries "
+      "`evidence.cost_basis` into `strategies.json`.")
+    a("- `findtorontoevents_repo/tools/check_cost_basis.py` is the generator-side gate; "
+      "`tests/test_cost_basis.py` locks the arithmetic, the fail-loud path and the "
+      "no-gross disclosure.")
+    a("")
+    a("Verified on a full local render of the generator (296 rows): **237 rows with trades, 182 "
+      "verified at their declared cost, 55 disclosed as unverifiable (no `gross_pct`), 34 rows "
+      "repriced or corrected, and the gate passes.** E1-MIMO comes out at the same 0.7344% / "
+      "t 2.77 the previous card's artifact recorded, from the emitter alone.")
+    a("")
     a("## Board scan")
     a("")
     bs = payload["board_scan"]

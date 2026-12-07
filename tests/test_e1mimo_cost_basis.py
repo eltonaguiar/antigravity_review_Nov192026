@@ -99,7 +99,12 @@ def test_check_rejects_a_relapsed_file():
     """C2 (negative control): put the mixed-cost number back and the gate must fail."""
     pre = json.load(open(m.PREREG, encoding="utf-8"))
     bad = copy.deepcopy(pre)
-    row = next(c for c in bad["candidates"] if c["id"] == m.STRATEGY)
+    # Self-contained fixture: the row can be withdrawn from the live registration
+    # (it was, on 2026-12-07: withdrawn at its restated t), so the negative control
+    # supplies its own candidate block instead of depending on that file.
+    bad["candidates"] = [{"id": m.STRATEGY, "cost_bps_rt": m.DECLARED_COST_BPS_RT,
+                          "non_overlap_and_oos": {"oos_t": 2.296}, "registration_notes": []}]
+    row = bad["candidates"][0]
     row["non_overlap_and_oos"]["oos_t"] = 2.296          # the pre-amendment, 2.66 bps value
     tmp = os.path.join(ROOT, "docs", "review_2026-12-07", ".e1mimo_relapse_fixture.json")
     json.dump(bad, open(tmp, "w", encoding="utf-8"), indent=1, ensure_ascii=True)
@@ -113,8 +118,10 @@ def test_check_rejects_a_relapsed_file():
     assert problems and any("OOS t" in p for p in problems), problems
 
     bad2 = copy.deepcopy(pre)
-    row2 = next(c for c in bad2["candidates"] if c["id"] == m.STRATEGY)
-    row2["cost_bps_rt"] = 10
+    bad2["candidates"] = [{"id": m.STRATEGY, "cost_bps_rt": 10,
+                           "non_overlap_and_oos": {"oos_t": 1.76},
+                           "registration_notes": []}]
+    row2 = bad2["candidates"][0]
     json.dump(bad2, open(tmp, "w", encoding="utf-8"), indent=1, ensure_ascii=True)
     try:
         m.PREREG = tmp
