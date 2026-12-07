@@ -1,0 +1,70 @@
+{
+ "schema": "capacity-and-workaround/v1",
+ "at": "2026-12-07T10:17:35Z",
+ "question": "10-20 parallel calls: quota / context / tools? and can a non-tool model be made capable?",
+ "catalogue": {
+  "enabled_models": 5393,
+  "ctx_ge_64k": 384,
+  "ctx_ge_128k": 380,
+  "ctx_lt_32k": 4963,
+  "tools_and_ctx_ge_64k": {
+   "models": 168,
+   "platforms": 26
+  },
+  "chat_only_ctx_ge_64k": {
+   "models": 216,
+   "platforms": 35
+  }
+ },
+ "measured": {
+  "ten_wide_staggered_chat": "8-9/10 delivered, 17-19 cooldown rows, max 2-3 per key",
+  "verified_tool_domains_now": 3,
+  "probe_44_candidates": "19 NO_TOOL_CALL, 6x502, 8x429 -> 7 live"
+ },
+ "answer": {
+  "binding_constraint": "context window, not quota: 92% of the catalogue serves <32K and Hermes requires >=64K",
+  "chat_calls_10_20": "feasible staggered (5-10 s), on the 26+35 platforms that clear 64K",
+  "tool_calls_10_20": "not feasible today: 2-4 verified tool domains, not 168 advertised"
+ },
+ "workaround": {
+  "name": "text tool protocol (code-as-action)",
+  "experiment": "6 chat-only models >=64K asked to emit a single fenced json {tool,args} block",
+  "result": "4/6 parsed with a balanced-brace JSONDecoder; 1 upstream 502; 1 refused (guard model)",
+  "why": "the harness parses and executes locally, so the router only ever sees chat traffic",
+  "limits": [
+   "no parallel tool calls in one turn",
+   "malformed output needs retry",
+   "multi-step reliability lower than native",
+   "inject results as a user turn"
+  ]
+ },
+ "keys": {
+  "added": {
+   "sambanova": {
+    "id": 158,
+    "models": 4
+   },
+   "deepinfra": {
+    "id": 159,
+    "models": 167
+   },
+   "novita": {
+    "id": 160,
+    "models": 48
+   }
+  },
+  "swapped": {
+   "modelscope": {
+    "id": 116,
+    "status": "key valid, 40 models, router status pending re-check"
+   }
+  },
+  "tested_dead": {
+   "together": "401 unauthorized",
+   "fireworks": "412 account suspended",
+   "hyperbolic": "no key in store",
+   "scaleway": "needs project-scoped token"
+  },
+  "validation": "each key verified directly against {base}/models before it was added; no key material in this file"
+ }
+}
