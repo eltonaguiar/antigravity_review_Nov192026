@@ -125,8 +125,22 @@ def path_for(sym, panel="adj"):
             return p
     return None
 
+def path_for_any(sym, panels=("adj", "raw")):
+    """First existing series for `sym` across panels, most-preferred first.
+
+    A symbol that only exists in the raw panel is still a priced instrument: the adjusted
+    cache is a copy of the same universe, not a different one. Reading only `adj` reported
+    every raw-only instrument as `no_price_file` (2026-12-07).
+    """
+    for panel in panels:
+        p = path_for(sym, panel=panel)
+        if p:
+            return panel, p
+    return None, None
+
+
 def series(sym):
-    p = path_for(sym)
+    _panel, p = path_for_any(sym)
     if not p:
         return None
     out = []
@@ -249,13 +263,18 @@ def main(argv=None):
     matched, within, implied = 0, 0, []
     excluded = collections.Counter()
     no_price_symbols = collections.Counter()
+    # Rows that ARE in the gate metric but are unmeasurable under a NON-gate convention. Kept
+    # apart from `excluded` so that counter still means "rows the gate could not price".
+    conv_unmeasurable = collections.Counter()
+    past_cache_end = []  # (last cached bar, offending stamp) for the stale-cache report
     # CONVENTION B (tradeable): entry at the OPEN of the first bar strictly after entry_ts,
     # exit at the OPEN of the first bar strictly after exit_ts. Same-bar close is a look-ahead
     # price and is rejected as evidence (see docs/fill_convention.md).
     _bars = {}
     def bars_for(sym):
         if sym not in _bars:
-            _bars[sym] = ohlc(sym)
+            _panel, p = path_for_any(sym)
+            _bars[sym] = ohlc(sym, panel=_panel) if p else None
         return _bars[sym]
     # The single next-open convention above is the GATE convention. It rests on an
     # unverified assumption: that entry_ts is the SIGNAL date. If entry_ts is the FILL
@@ -276,8 +295,20 @@ def main(argv=None):
         dates = [z[0] for z in b]
         i = bisect.bisect_right(dates, t["entry_ts"][:10])
         j = bisect.bisect_right(dates, t["exit_ts"][:10])
-        if i >= len(dates) or j >= len(dates) or j <= i:
-            excluded["no_bar_after_entry_or_exit"] += 1
+        # Split, because these three have different owners. A stamp past the last cached bar
+        # is a STALE CACHE (refresh the panel); a window with no bar between the two next-open
+        # indices is a zero-length trade (no price to reproduce under any convention);
+        # lumping them into one counter hid which one dominated the 248-row exclusion.
+        if i >= len(dates):
+            excluded["entry_after_last_cached_bar"] += 1
+            past_cache_end.append((dates[-1], t["entry_ts"][:10]))
+            continue
+        if j >= len(dates):
+            excluded["exit_after_last_cached_bar"] += 1
+            past_cache_end.append((dates[-1], t["exit_ts"][:10]))
+            continue
+        if j <= i:
+            excluded["no_bar_between_entry_and_exit"] += 1
             continue
         short = str(t.get("side") or "LONG").upper().startswith("SHORT")
 
@@ -287,15 +318,27 @@ def main(argv=None):
         net = float(t["net_pct"])
         ie = bisect.bisect_left(dates, t["entry_ts"][:10])
         ix = bisect.bisect_left(dates, t["exit_ts"][:10])
-        # The stamped day must EXIST in the cache. Clamping a pre-cache stamp to bar 0 (or an
-        # after-cache stamp to the last bar) compares the fill with an unrelated day and
-        # manufactures a bogus gap: 10,754 ledger rows predate their symbol's cached history.
-        if (ie >= len(dates) or ix >= len(dates)
-                or dates[ie] != t["entry_ts"][:10] or dates[ix] != t["exit_ts"][:10]):
-            excluded["no_bar_on_stamped_day"] += 1
-            continue
+        # The stamped day must EXIST for the SAME-BAR conventions, which read that day's
+        # close/open. Clamping a pre-cache stamp to bar 0 (or an after-cache stamp to the last
+        # bar) compares the fill with an unrelated day and manufactures a bogus gap: 10,754
+        # ledger rows predate their symbol's cached history.
+        stamped_day = not (ie >= len(dates) or ix >= len(dates)
+                           or dates[ie] != t["entry_ts"][:10] or dates[ix] != t["exit_ts"][:10])
+        # The GATE convention reads the FIRST BAR AFTER each stamp, so it does not care whether
+        # the stamp itself landed on a bar. Requiring one excluded weekend/holiday-stamped
+        # trades from the gate metric for a condition the gate never checks.
         conv_gaps["tradeable_next_open"].append((signed(b[i][1], b[j][1]) - net) * 100)
         conv_gaps["next_open_close"].append((signed(b[i][4], b[j][4]) - net) * 100)
+        raw = signed(b[i][1], b[j][1])
+        gap = (raw - net) * 100  # bps
+        matched += 1
+        if abs(gap) <= 25:
+            within += 1
+        implied.append(gap)
+        if not stamped_day:
+            # Measurable on the tradeable legs, unmeasurable on the same-bar legs.
+            conv_unmeasurable["no_bar_on_stamped_day"] += 1
+            continue
         conv_gaps["same_bar_close"].append((signed(b[ie][4], b[ix][4]) - net) * 100)
         conv_gaps["same_bar_open"].append((signed(b[ie][1], b[ix][1]) - net) * 100)
 
@@ -328,13 +371,6 @@ def main(argv=None):
             achievable["outside_low"] += 1
             achievable["by_strategy"][t["strategy_id"]] += 1
             achievable["by_class"][_cls.get(t["strategy_id"]) or "?"] += 1
-
-        raw = signed(b[i][1], b[j][1])
-        gap = (raw - net) * 100  # bps
-        matched += 1
-        if abs(gap) <= 25:
-            within += 1
-        implied.append(gap)
 
     # ---- fill containment (assumption-free) + price-basis + field coverage ----------
     # A stamped fill price must lie inside the range the instrument actually traded on the
