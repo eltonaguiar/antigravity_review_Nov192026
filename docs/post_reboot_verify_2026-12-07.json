@@ -1,0 +1,53 @@
+{
+ "schema": "post-reboot-verify-2026-12-07/v1",
+ "at": "2026-12-07T18:07:28Z",
+ "reboot": "2026-12-07 ~13:05 local, after hermesm optimize",
+ "launch_time": {
+  "before_today": "322.4 s (aborted) then 24.1 s",
+  "after_reboot": "1.9 s (13:05:10 Resolving Hermes backend -> 13:05:12 gateway is ready)",
+  "no_update_marker_lines": true,
+  "no_lock_file": true,
+  "no_event_loop_lag_over_1s": true,
+  "reading": "the 12.7x improvement is not from the database. The aborted launch was the update-marker helper erroring and package-reap's powershell.exe timeout; both are gone this boot, and the marker helper did not even run."
+ },
+ "database": {
+  "before_gb": 2.61,
+  "after_gb": 2.14,
+  "reclaimed_gb": 0.47,
+  "freelist_pages": 10,
+  "freelist_ratio": "0.0%",
+  "wal_mb": 17.8,
+  "sessions": 5526,
+  "messages": 303693,
+  "reading": "VACUUM ran during the optimize pass and the file actually shrank. The 0.37 GB freelist plus the orphaned admission receipts are gone."
+ },
+ "router": {
+  "up": true,
+  "subq-savant-1.4": "200 in 0.8 s",
+  "auto": "200 in 1.1 s",
+  "note": "savant answered with a token string rather than 'OK' - worth a follow-up, the route is alive but instruction-following looked odd"
+ },
+ "cron": {
+  "executions_since_reboot": 593,
+  "failed": 12,
+  "rate": "2.0%",
+  "reading": "scheduler resumed cleanly"
+ },
+ "still_broken_terminal_tool": {
+  "error": "/usr/bin/bash: -c: line 77: syntax error: unexpected end of file from `if' command on line 76",
+  "reproduces": "every command, before and after the reboot",
+  "ruled_out": [
+   "bash itself: bash -c and bash -l -c both work directly",
+   "rc files: .bashrc 2 lines, .bash_profile 2 lines, both syntactically fine",
+   "the snapshot files: all six hermes-snap-*.sh pass bash -n, and moving them aside changed nothing"
+  ],
+  "leading_cause": "the per-session shell-state snapshot is 82,557 bytes (2,423 lines, 86 exported functions). Windows truncates a CreateProcess command line at 32,767 characters, so bash -c receives a script cut mid-`if`. The error is deterministic and points at line 76 - the exact shape of a truncated script.",
+  "fix_applied": "terminal.persistent_shell: false in config.yaml (default true) - when false each command starts from the login env instead of replaying the accumulated snapshot",
+  "fix_status": "not yet effective - the running gateway loaded config at 13:05, before the edit. Needs one gateway restart.",
+  "why_it_matters": "cron jobs pinned to the terminal toolset (hermes-coms-hub-10m, coms-monitor, hermes-ops-15m, coms-watch) can produce silent no-ops when this bites a long-lived session"
+ },
+ "backups": [
+  "config.yaml.bak-persistshell-20261207T130659",
+  "config.yaml.bak-sessions-20261207T123526"
+ ]
+}
