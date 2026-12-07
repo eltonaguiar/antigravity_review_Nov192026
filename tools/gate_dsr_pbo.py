@@ -61,9 +61,18 @@ def resolve_trials(hub: dict, override: int | None) -> tuple[int, str]:
 
 
 def main() -> int:
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    argv = sys.argv[1:]
+    # accept "--trials N" as well as "--trials=N": the space form used to hit argparse and exit 2,
+    # which silently fell back to the default N and made every N look identical
+    if "--trials" in argv:
+        i = argv.index("--trials")
+        if i + 1 < len(argv):
+            argv = argv[:i] + ["--trials=" + argv[i + 1]] + argv[i + 2:]
+        else:
+            argv = argv[:i]
+    args = [a for a in argv if not a.startswith("--")]
     override = None
-    for a in sys.argv[1:]:
+    for a in argv:
         if a.startswith("--trials="):
             raw = a.split("=", 1)[1]
             try:
