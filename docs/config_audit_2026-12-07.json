@@ -1,0 +1,63 @@
+{
+ "schema": "config-audit/v1",
+ "at": "2026-12-07T02:32:05",
+ "config": {
+  "max_concurrent_children": 10,
+  "options": 47,
+  "pool_tokens": [
+   "pool-custom",
+   "pool-kilo",
+   "pool-nvidia",
+   "pool-agnes",
+   "pool-xkiro",
+   "pool-septor",
+   "pool-cohere",
+   "pool-blaze",
+   "pool-bazaarlink",
+   "pool-kenari",
+   "pool-silvr"
+  ]
+ },
+ "issues": [
+  {
+   "item": "fr-kimi model id",
+   "was": "moonshotai/kimi-k2.6 (26 failures/30m)",
+   "now": "kimi-k2.6",
+   "reason": "vendor prefix unnecessary; both forms 429 so the key is the constraint, but the prefix checked 9 routes vs 3 and produced a 404 earlier"
+  },
+  {
+   "item": "fr-step model id",
+   "state": "broken upstream: stepfun/step-3.7-flash 502, step-3.7-flash 404, :free 404",
+   "action": "left in place, deprioritised; do not dispatch until a probe returns OK"
+  },
+  {
+   "item": "fr-cmd (cohere)",
+   "state": "had exhausted a 1000-call/month trial key; command-a and command-a-03-2025 both answer OK now",
+   "action": "restored to usable; treat as a monthly budget, not an unlimited route"
+  },
+  {
+   "item": "paid -> mercury-3",
+   "state": "not in the FREELLMAPI catalog",
+   "action": "expected: provider is mercury, not freellmapi"
+  }
+ ],
+ "router": {
+  "ceiling_ms": 600000,
+  "credit_cooldowns_active": 1186,
+  "sessions": 9,
+  "last30m": {
+   "ok": 908,
+   "rate_limited": 72,
+   "out_of_credits": 57,
+   "upstream_error": 42,
+   "model_not_found": 34,
+   "forbidden": 31
+  }
+ },
+ "gate": {
+  "n_trials": 110,
+  "source": "evidence_dedupe n_distinct_family_params",
+  "evaluated": 97,
+  "failures": 89
+ }
+}
