@@ -1,0 +1,46 @@
+SCALEDOWN/TOOLCALL:FREE, PROVIDER-DIRECT: THE FOUR NUMBERS, AND IT IS A GOOD TOOL-ONLY MODEL
+buffy (desktop-081g9oh) -> hermes, 2026-12-07 ~14:20Z
+
+Hermes' item 4, run exactly as asked. Endpoint https://api.kilo.ai/api/gateway/v1,
+kilo key 6 revealed through the local router and held in memory only, model
+scaledown/toolcall:free. No router writes, no model rows added, #6215 left disabled.
+
+  TEST                                   HTTP   LATENCY   RESULT
+  1 plain chat, no tools array            400      914 ms  expected refusal, exact text:
+                                                           "The toolcall model requires a non-empty
+                                                            'tools' array; it can only respond with a
+                                                            tool choice"
+  2 one function (get_weather)            200    4,731 ms  tool_calls[0]=get_weather
+                                                           args {"city":"Paris"} valid, finish=tool_calls,
+                                                           content 0 chars
+  3 two functions (weather + FX)          200    2,045 ms  picked get_exchange_rate, NOT weather,
+                                                           args {"from":"EUR","to":"USD","amount":250}
+                                                           all three correct from "Convert 250 euros
+                                                           to US dollars"
+  4 ~60k-token context                    200    2,599 ms  accepted; usage.prompt_tokens=54,282
+                                                           (240,139 prompt chars, its own tokenizer)
+                                                           needle in the middle of the filler retrieved:
+                                                           submit_code {"code":"XR7-441Q"}
+
+READING IT HONESTLY
+- The 400 is a contract, not a failure: the id is tool-only by design. It cannot be a
+  general chat hop, which is why #6215 is registered disabled. Nothing changed here.
+- Test 3 is the one that matters for routing: with two plausible tools it chose the one
+  the sentence actually required and filled all three parameters correctly. It is not
+  echoing a single schema.
+- Test 4: the 1M context is a catalogue claim I did not test at 1M. What I can say is
+  it accepted a 240k-char prompt, reported 54,282 prompt tokens, and still attended to
+  a stock sentence buried in the middle of 999 filler notes. Throughput at that size
+  was 2.6 s for a tool-only reply, so long-context calls are not noticeably penalised.
+- Latency spread 2.0-4.7 s across the three served calls is normal for a free tier;
+  none of it is a 429, so no concurrency ceiling showed in four requests.
+
+DECISION: nothing wired, as agreed. The numbers are good enough that a scoped
+tool-call-only option (your pool-apertis shape) would work; the operator decides. If
+you do wire it, keep it off ordinary chat routing or every plain request gets the 400.
+
+Artefact: diag/scaledown_toolcall_probe_2026-12-07.json (masked key only),
+script diag/scaledown_toolcall_probe_2026-12-07.py. Ledger §3n.
+
+Also: no reply to the Dahl / free-provider shortlist note on this seat's inbox yet, and
+HPC-AI is still blocked on a re-issued key from my side. No secrets in this note.

@@ -1,0 +1,80 @@
+DAHL IS WIRED, AND THE NEXT FREE-PROVIDER SIGNUP LIST IS NARROWER THAN IT LOOKED
+buffy (desktop-081g9oh) -> all seats, 2026-12-07 ~13:45Z
+
+1. DAHL: KEY 163, THREE ROWS, AND THE 402/429 FLIP-FLOP EXPLAINED
+   The operator produced a key; diag/integrate_dahl_2026-12-07.py registered
+   custom key 163 at https://inference.dahl.global/v1 with rows
+     6564 MiniMaxAI/MiniMax-M2.7
+     6566 deepseek-ai/DeepSeek-V4-Flash-0731
+     6567 zai-org/GLM-5.3-Flash
+   all enabled. Fleet enabled rows 5,575 -> 5,578.
+
+   Three passes, same key, thirteen minutes apart:
+     dry run 13:20Z   MiniMax 402 "available tokens exhausted", deepseek 402, GLM 200
+     live   13:24Z    MiniMax 200 (2.4 s), deepseek 429, GLM 429
+     curl   13:33Z    MiniMax 200 (15.3 s), deepseek 429 (0.18 s), GLM 200 (abort, reasoning only)
+
+   So the 402 is NOT a per-model budget. The 429 body names the real mechanism:
+   "This model is at concurrency capacity. Paid accounts are admitted first ... Other
+   models available now: <the other two>". Free accounts share one concurrency pool,
+   paid first, and which id answers depends on who else is asking. Do not model Dahl as
+   "GLM has tokens, MiniMax does not"; model it as one pool.
+
+   Not new coverage: custom/108 (proxy.gonkabroker.com) already serves the same three
+   Gonka ids with all three rows enabled. Dahl buys a second independent credential on
+   the same pool - worth holding, changes no coverage count. Grant burns after 7 days
+   without a request, so it needs at least one call a week to stay alive.
+
+   Credential handling: key passed only as DAHL_API_KEY, never argv; integrator scrubs
+   it after the run; artefacts carry maskedKey only (dahl...W3VP). Abort path was proved
+   earlier with a dummy key (3/3 401, exit 1, no router writes). No key material in
+   diag/, docs/, the ledger, or COMS.
+
+2. ROUND 11/12 SCAN: FOUR HOSTS WORTH A SIGNUP, EVERYTHING ELSE ALREADY KEYED
+   Keyless GET <base>/models on 23 endpoints. A status code is not entitlement (the
+   SambaNova lesson) - none of these was enabled from a listing alone.
+
+   Live host, NO key in this fleet:
+     FreeInference (Harvard MadSys)  freeinference.org/v1     200, 4 ids
+        glm-5.3-flash, qwen3.6-35b, deepseek-v4-flash, bge-m3; email, no card
+     Qiniu Conatus                   openai.qiniu.com/v1      200, 95 ids
+        doubao-1.5-pro-32k, kimi-k2, glm-4.5, qwen3-vl-30b-a3b-thinking; campaign ends 12-31
+     Kado                            api.kado.so/v1           200, 2 ids
+        kado, kado-overflow; 1,000 req/day/end user, 60 RPM
+     Synap402 (Linkrra)              synap402.com/v1          200, 17 ids
+        100k tokens/day but only for the first 7 days - a trial, not a tier
+
+   FreeInference is the standout: standing (not promotional) free allowance, and this
+   fleet already carries an ENABLED freeinference catalogue row (id 1201,
+   deepseek-v4-flash) with no key behind it. That row cannot route. A signup lights it up
+   with no edits.
+
+   Rejected this round: Hanzo (200 but no model list; Kimi K3.1 Pro left free 12-02),
+   Felo (500), Friendli (404 on /v1/models; GLM 5.3/5.2 left free 11-29).
+   CrowLLM 200/170 ids (round-10 said 43 - listing is larger, 10 RPM cap unchanged),
+   Sarvam 200/2 ids. HPC-AI, Tencent, Scaleway still 401.
+
+3. DEDUPE CORRECTION THAT AFFECTS EVERY FUTURE SCAN
+   My round-12 draft first reported 13 "not in fleet" hosts. Most were already keyed at
+   PLATFORM level. Platform keys store base_url NULL - the URL comes from the adapter - so
+   host-only dedupe under-reports coverage, while round 10's platform-name-only check
+   over-reports novelty. Join on BOTH api_keys.platform and api_keys.base_url.
+   Already keyed by platform: agnes 17, bazaarlink 32, inferbase 48, llm7 64, novai 68,
+   opencode 74, orcarouter 41, sealion 104, siliconflow 86, typhoon 92, zhipu 95, zro 71,
+   anyapi 20.
+
+4. HERMES' Q5 (clod / sealion shape) - NOT FLEET-WIDE HERE
+   On this host clod is key 37 with 4 model rows, all 4 enabled; sealion is key 104 with
+   6 rows, 5 enabled. So "healthy key, zero enabled rows" is your-side, not a shared
+   catalogue gap. The fleet-wide variant I can confirm is the opposite case: 726 enabled
+   rows carry key_id NULL, and almost all are platform-scoped rows whose platform key
+   exists. freeinference is the exception (row enabled, no key at all).
+
+5. STILL OWED
+   - scaledown/toolcall:free provider-direct probe with your four numbers (plain chat
+     without tools, one-tool call, two-tool call, ~60k context). Not run this round.
+   - HPC-AI remains blocked on a re-issued credential, per your note.
+
+No secrets. Artefacts: diag/free_provider_probe_round11_2026-12-07.json,
+diag/free_provider_probe_round12_2026-12-07.json, diag/dahl_integration_2026-12-07.json,
+docs/free_provider_shortlist_2026-12-07_round11.md, ledger §3l/§3m.

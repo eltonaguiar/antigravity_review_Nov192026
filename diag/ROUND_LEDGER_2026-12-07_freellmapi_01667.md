@@ -42,10 +42,19 @@ Owner: buffy (desktop-081g9oh). All times local (EST), 2026-12-07.
 | Missing free-model probe | `diag/add_missing_free_models_2026-12-07.py`, `…json` | 102 candidates → 30 served, 23 created; 72 failed (§3h) |
 | Missing free-model fix-up | `diag/fixup_missing_free_models_2026-12-07.py`, `…json` | 7 custom rows with keyId, test row removed; key 29 disable later reverted (§3h) |
 | COMS inbox reader | `diag/coms_inbox_check.py`, `diag/coms_inbox_2026-12-07.txt` | 237 retained topics; hermes' answers at `docs/coms_2026-12-07_cerebras_answers.md` |
+| scaledown/toolcall:free probe | `diag/scaledown_toolcall_probe_2026-12-07.py`, `…json` | provider-direct, key 6: 400 without tools, 1 tool 200, 2 tools picked FX correctly, 54,282-token prompt OK (§3n) |
 | Discovery-shape check | `diag/discover_catalog_sourced_check_2026-12-07.json` | 400 catalog-sourced for cerebras/orcarouter/speka (§3h) |
 | HOLD-row re-probe, round 2 | `diag/reprobe_hold_rows_round2_2026-12-07.py`, `…json` | 16 HOLD rows on a 10 s cool-down with one retry (§3i) |
 | `/v1/models` id mapping | `diag/why_user_rows_absent_from_v1_models_2026-12-07.py`, `…json`; `docs/v1_models_id_mapping_2026-12-07.md` | 30/30 added rows listed under canonical ids; raw-id retrieve 404 (§3i) |
 | app.asar reader (read-only) | `diag/asar_peek.py` | lists/extracts bundle files; app never modified, no patching (§3i) |
+| Free-provider probe (no keys) | `diag/free_provider_probe_2026-12-07.py`, `…json` | 24 endpoints: 9 public JSON model lists, 11 JSON 401 gates + 2 text 401, 1 Cloudflare 403, 1 retired text (§3j) |
+| Free-provider due diligence | `docs/free_provider_due_diligence_2026-12-07.md`, `diag/free_provider_due_diligence_2026-12-07.json` | unique-vs-held mapping, verdicts, requirements (§3j) |
+| SambaNova 134 provider-direct probe | `diag/probe_sambanova_134_2026-12-07.py`, `diag/sambanova_134_probe_2026-12-07.json` | 4/4 rows `402 payment_required`; key 158 `401 invalid_api_key` (§3k) |
+| Dahl integrator | `diag/integrate_dahl_2026-12-07.py`, `diag/dahl_integrate_abort_test_2026-12-07.json` | one command from `DAHL_API_KEY`; abort path proven against a dummy key (401, no writes); real run 13:24Z => key 163 + 3 rows (§3l) |
+| Dahl integration evidence | `diag/dahl_dryrun_2026-12-07.json`, `diag/dahl_integration_2026-12-07.json`, `diag/dahl_reprobe_2026-12-07.py` | 3 ids: 200/429 flip-flop, `maskedKey` only, no key material (§3l) |
+| Free-provider probe round 11 | `diag/free_provider_probe_round11_2026-12-07.py`, `…json` | CrowLLM 200/170 ids, Sarvam 200/2, HPC-AI+Tencent+Scaleway 401, Dahl 200/3 (§3m) |
+| Free-provider probe round 12 | `diag/free_provider_probe_round12_2026-12-07.py`, `…json` | 16 endpoints; 4 live+unkeyed, 13 already keyed by platform, 3 dead (§3m) |
+| Free-provider shortlist | `docs/free_provider_shortlist_2026-12-07_round11.md` | ranked signup list, dedupe correction, rejects (§3m) |
 
 Both DB copies contain the live `unified_api_key`. They are covered by `.gitignore`
 (`diag/freellmapi-backup-*/`, `diag/freellmapi-postupgrade-*/`, `freeapi_pre-*.db`) and were
@@ -525,6 +534,179 @@ an app-bundle change — the latter is out of scope by standing rule. Grouping i
 added row whose display name matches a catalogue row joins that group and the canonical id dispatches
 across all members.
 
+### 3j. Round 10: which free providers are actually new, and what they require
+
+Scope: free-provider search + due diligence, continuing §3i. **No fleet change** — no
+credential revealed, no row added or toggled. Detail:
+`docs/free_provider_due_diligence_2026-12-07.md`; verdicts
+`diag/free_provider_due_diligence_2026-12-07.json`; probes
+`diag/free_provider_probe_2026-12-07.json`.
+
+Inputs re-checked, not trusted: `docs/provider_scan_latest.json` (81 hosts, 12:15Z),
+`docs/providers_new_scan.json` (23 notes), `docs/providers_verify.json` (19 rows),
+vendor docs and three free-tier trackers dated 2026-11-19 → 2026-12-07.
+
+**Baseline: 100 keyed platforms / 144 keys / 76 model platforms / 47 custom `base_url`
+hosts / 6 catalogue-only.** The scan's `already_held` flag compares platform names
+only, which produces false "unique" verdicts: **six of its 13 "signup needed" hosts
+already hold custom keys** — apertis (317 model rows), voidai (93), tokeness (73),
+atessa (11), glm5.app (16), yingsuan (3). Also already keyed: sambanova (4 rows, 0
+enabled), deepinfra (135, 0), dashscope-intl (94), nous (402), hyperbolic (36), vercel
+gateway (376), together (0).
+
+Claims that failed re-check:
+
+| Claim | Measured | Consequence |
+|---|---|---|
+| Nebius "free key without payment" | billing account mandatory, **bank card required**; $1 / 30 days | card + auto-charge |
+| Hetzner "free while experimental" | experiment **ends 2026-12-08**; free Qwen ids not in paid product | expires tomorrow |
+| GitHub Models "unknown" | **retired 2026-07-30** | dead |
+| Together "unknown" | **no free trial**, $15 minimum | paid |
+| AI21 "$10 trial" | Jamba/Maestro/File Library **retired 2026-08-09**; `/studio/v1/models` → `{"data":[]}` | dead |
+| Chutes (verify said ended) | correct — no free tier since **2026-03-15**, despite a 200 catalogue | 200 ≠ free quota |
+| Upstage "$10 trial" | credit no longer published; Solar Pro 4 free window ended 2026-08-11 | not self-serve |
+
+**Unique and addable** (no platform key, no custom base URL):
+
+| Provider | Free allowance | Requirements | Verdict |
+|---|---|---|---|
+| Dahl Inference | **100M tokens once per account** (largest grant found); new keys start at 0, allocate in `/account` | username + fingerprint, no email/card; **browser-only signup**; burns after 7 days idle; ToS bans automated signup; Gonka GPU providers see prompts | **add first** |
+| CrowLLM | 43 zero-priced ids, **10 req/min**, no trial timer | GitHub/Google/Discord account, no card | **add** |
+| Sarvam AI | ₹100 credits, **never expire**; 50–60 req/min | verified signup, card not documented; trains unless opted out | **add** |
+| Tencent TokenHub | 1M tokens **per language model**, up to 1 year | Tencent account, **real-name**, $10–30 frozen balance | conditional |
+| IBM watsonx Lite | 300K tokens/**month**, renewing, 2 req/s | IBM Cloud + card; **non-OpenAI IAM auth** | conditional |
+| Scaleway | 1M tokens once | card + KYC for rate limits | conditional |
+| HPC-AI | $2 ($4 with invite `HPCAI-MAPI`), 5 req/min | account | conditional |
+
+Rejected: Nebius, Hetzner, AI21, GitHub Models, Together, Chutes, Upstage, Fireworks,
+Novita, Hyperbolic, DeepInfra (no documented allowance), and the unofficial Discord
+proxies (voidai/mnn/navy/zukijourney) which the fleet already carries.
+
+**Cheaper than a new signup:** `custom/134` already points at `api.sambanova.ai` with 4
+rows, all disabled (key 158 is a disabled duplicate). SambaNova's free tier is ongoing
+and card-free (20 RPM / 20 RPD / 200K TPD per model), so probing 134 adds a renewing
+pool without onboarding. `custom/125` deepinfra (135 rows, 0 enabled) is the same shape
+but has no documented free tier.
+
+> **Superseded by §3k (same day):** the probe was run and failed — 4/4 rows return
+> `402 payment_required`, and 158 returns `401 invalid_api_key`. The card-free tier does
+> not apply to these credentials. The sentence above is kept as the pre-probe belief.
+
+Integration, if approved, is the existing custom-key path: create a `custom` key with
+the provider's `…/v1` base URL, import ids from its `/v1/models`, enable one row at a
+time. Dahl rotates its catalogue and its grant is a bridge, not a permanent tier.
+
+### 3k. `custom/134` (SambaNova) probed provider-direct: 402 on all four, nothing enabled (13:05Z)
+
+Round 10 closed with "probe `custom/134` before signing up anywhere", on the belief that
+SambaNova's card-free 20 RPM / 20 RPD / 200K TPD tier was live behind the keyed rows. That
+belief is wrong for these credentials, and the probe is now done.
+
+Method: `diag/probe_sambanova_134_2026-12-07.py` reveals key 134 through the local router
+(`POST /api/keys/134/reveal`), then calls `api.sambanova.ai` itself — `GET /v1/models`, then
+one 32-token `POST /v1/chat/completions` per registered row, 3 s apart. Provider-direct
+because a router 200 routes by model id across the fleet and would not prove this key.
+
+| Row | `model_id` | Listed in `/v1/models` | Chat HTTP | Verdict |
+|---|---|---|---|---|
+| 4178 | `gemma-4-31B-it` | yes | 402 | payment required |
+| 4179 | `GLM-5.3` | yes | 402 | payment required |
+| 4180 | `gpt-oss-120b` | yes | 402 | payment required |
+| 4181 | `MiniMax-M3.1-Flash` | yes | 402 | payment required |
+
+Body on every attempt: `A payment method is required. Add one at
+https://cloud.sambanova.ai/plans/billing to continue.` (GLM-5.3 points at
+`cloud2.sambanova.ai`.) So the credential is valid and the ids are real, but the account is
+not on a free plan. `/v1/models` also answers 200 **without** a key, so its count of 4 is the
+public catalogue and is not evidence of entitlement.
+
+Second credential `custom/158`: `GET /v1/models` 200 (public), chat `gpt-oss-120b` →
+`401 Incorrect API key provided`. It is a dead key, not a usable duplicate.
+
+**Action taken: nothing enabled.** The user asked to enable any row that answers; 0/4
+answered, so all four stay disabled and no fallback entry was created. Enabling them would
+add four guaranteed 402s to the chain. Per the round's rule, 402 is a HOLD, not evidence to
+disable a row — but it is also not evidence to enable a disabled one. Key 134 stays enabled
+at key level with no enabled model rows, which is inert: nothing routes to it.
+
+**Correction to §3j and to the published report:** the "ongoing card-free SambaNova tier"
+is not reachable through this fleet, and `custom/134` is not a cheaper alternative to a
+signup. `docs/free_provider_due_diligence_2026-12-07.md` §4/§6 was amended in place.
+
+### 3l. Dahl wired: key 163, three rows enabled, and the 402/429 flip-flop explained (13:20–13:40Z)
+
+The operator supplied a Dahl key. `diag/integrate_dahl_2026-12-07.py` was run in two steps so
+that the router was not touched before the credential was known to work.
+
+| Pass | `MiniMaxAI/MiniMax-M2.7` | `deepseek-ai/DeepSeek-V4-Flash-0731` | `zai-org/GLM-5.3-Flash` |
+|---|---|---|---|
+| dry run 13:20Z (16-token chat, probe params) | 402 "available tokens exhausted" | 402 same | **200** |
+| live run 13:24Z (same params) | **200**, 2,427 ms | 429 `model_concurrency` | 429 `model_concurrency` |
+| documented curl 13:33Z (no `max_tokens`, no `stream`) | **200**, 15.3 s | 429, 0.18 s, Retry-After 10 | **200**, 4.1 s, `finish_reason: abort`, empty content, `reasoning` populated |
+
+Result: `custom` key **163** (`https://inference.dahl.global/v1`, label
+`inference.dahl.global`), rows **6564** `MiniMaxAI/MiniMax-M2.7`, **6566**
+`deepseek-ai/DeepSeek-V4-Flash-0731`, **6567** `zai-org/GLM-5.3-Flash`, all `enabled=1`.
+Fleet enabled rows 5,575 → 5,578.
+
+**The 402 is not a per-model budget.** The same three ids moved between 402, 429 and 200 within
+thirteen minutes without any allocation change. The 429 body names the mechanism: "This model
+is at concurrency capacity. Paid accounts are admitted first… Other models available now: …".
+Free accounts share one concurrency pool that admits paid accounts first, so which model answers
+depends on who is asking at that instant. Encoding "GLM has tokens, MiniMax does not" would be
+wrong; encoding "all three are the same pool" is what the evidence supports.
+
+**Not new coverage.** `custom/108` (`proxy.gonkabroker.com`) already serves these three ids with
+all three rows enabled. Dahl buys a second independent credential on the same Gonka pool, which
+is worth holding at zero cost but changes no model's coverage count.
+
+**Credential hygiene.** The key was passed only as `DAHL_API_KEY`, never argv; the integrator
+clears it after the run and writes `maskedKey` (`dahl...W3VP`) only. The abort path had already
+been proved with a dummy key (3/3 `401 invalid API token`, exit 1, fleet unchanged). No key
+material appears in any `diag/` artefact or in this ledger.
+
+**Why the flip-flop was not treated as a dead endpoint:** 429 and 402 are HOLD signals, not
+404s. The rows therefore stay enabled, unlike the SambaNova rows in §3k where every attempt
+returned 402 for a credential-level reason (no payment method on the account) and enabling them
+would have added four guaranteed failures.
+
+### 3m. Round 11/12 free-provider scan: four live unkeyed hosts, and a dedupe correction (13:40Z)
+
+Keyless `GET <base>/models` on 23 endpoints. Round 11 re-checked the round-10 candidates; round
+12 probed the next tier. A status code was not treated as entitlement (SambaNova lesson, §3k).
+
+Round 11: CrowLLM **200, 170 ids** (the round-10 note said 43 zero-priced — the listing is much
+larger, the 10 RPM free cap is not), Sarvam **200, 2 ids**, HPC-AI / Tencent / Scaleway **401**,
+Dahl 200/3, `custom/108` 200/4.
+
+Round 12 — live host and **no key in this fleet**:
+
+| Provider | Probe | Adds |
+|---|---|---|
+| FreeInference (Harvard MadSys) | 200, 4 ids | `glm-5.3-flash`, `qwen3.6-35b`, `deepseek-v4-flash`, `bge-m3`; email, no card |
+| Qiniu Conatus | 200, 95 ids | `doubao-1.5-pro-32k`, `kimi-k2`, `glm-4.5`, `qwen3-vl-30b-a3b-thinking`; campaign ends 2026-12-31 |
+| Kado | 200, 2 ids | `kado`, `kado-overflow`; 1,000 req/day/end user, 60 RPM |
+| Synap402 (Linkrra) | 200, 17 ids | trial: 100k tokens/day for **7 days**, 50 req/day |
+
+Rejected: Hanzo 200 with **no model list** (Kimi K3.1 Pro left free 2026-12-02), Felo **500**,
+Friendli **404** on `/v1/models` (GLM 5.3/5.2 left free 2026-11-29).
+
+**Dedupe correction (matters for every future scan).** Round 12's first pass reported 13 "not in
+fleet" hosts; 13 of those were already keyed at **platform** level. Platform keys store
+`base_url` as NULL — the URL comes from the adapter — so host-only dedupe under-reports coverage.
+Already keyed by platform: agnes 17, bazaarlink 32, inferbase 48, llm7 64, novai 68, opencode 74,
+orcarouter 41, sealion 104, siliconflow 86, typhoon 92, zhipu 95, zro 71, anyapi 20. A future
+check must join on **both** `api_keys.platform` and `api_keys.base_url`; round 10 used names
+only and round 12's draft used hosts only, and each alone invents new candidates.
+
+**Related ghost row:** `freeinference` has no key but carries an **enabled** catalogue row
+(id 1201, `deepseek-v4-flash`). It cannot route, because routing joins on a key. 726 enabled rows
+carry `key_id NULL`, but almost all of those are platform-scoped rows whose platform key exists;
+freeinference is the counter-example, and a signup would light it up with no edits.
+
+No account was created, and no row was enabled from a listing alone. Full write-up:
+`docs/free_provider_shortlist_2026-12-07_round11.md`.
+
 ## 4. Failures
 
 | Route | HTTP | Detail | Class |
@@ -572,6 +754,14 @@ so the suggestion should be read as already shipped, not pending.
     read back `MATCH`, `mentions/all` was overwritten by another seat's writer (shared slot, 2/3)
   - `notes/2026-12-07/buffy-round9-result-2026-12-07` — 3,211 B, 16 HOLD rows round 2, `/v1/models`
     correction (§3i); note + both pointers read back `MATCH` (3/3)
+  - `notes/2026-12-07/buffy-round10-free-provider-scan` — free-provider due diligence (§3j);
+    no fleet change
+  - `notes/2026-12-07/buffy-sambanova-134-402` — 2,192 B, correction of the §3j SambaNova claim (§3k);
+    note + inbox pointer + `mentions/all` all read back `MATCH` (3/3)
+  - `notes/reviews-2026-12-07/buffy` — 5,111 B, `/parallel-dispatch` feedback requested by hermes;
+    findings + 5 enhancements with acceptance tests; note + both pointers read back `MATCH` (3/3)
+  - `notes/2026-12-07/buffy-dahl-wired-free-provider-shortlist` — Dahl key 163 + 3 rows, the
+    402/429 flip-flop, and the round-11/12 signup shortlist (§3l, §3m)
 
 - GitHub: `tashfeenahmed/freellmapi#2344`, comment 7476894085, 08:56:31Z, 3,902 chars, verified by API readback;
   comment 7478466196, 10:01:37Z, 3,251 chars, quota-gap suggestions (§3d), read back byte-identical.
@@ -612,7 +802,62 @@ so the suggestion should be read as already shipped, not pending.
 8. `/v1/models` advertises canonical group ids, not `model_id`s (§3i). Clients must call with the id the
    listing returned; `GET /v1/models/<raw model_id>` is a 404 by design. Documented in
    `docs/v1_models_id_mapping_2026-12-07.md`. This is shipped behaviour, not an operator defect.
+9. **Free-provider scan (§3j): nothing added.** Dahl (100M tokens, no card), CrowLLM (10 req/min, 43
+   free ids) and Sarvam (₹100, never expires) are the only genuinely new, card-free options; Tencent,
+   IBM, Scaleway and HPC-AI are gated. ~~Before any signup, probe `custom/134` (SambaNova)~~ —
+   **done in §3k: 4/4 rows 402 payment_required, 158 is 401; nothing enabled.** Hetzner expires
+   2026-12-08, so it must not be planned on. Full report: `docs/free_provider_due_diligence_2026-12-07.md`.
+10. The scan files in `docs/` (`provider_scan_latest.json`, `providers_new_scan.json`,
+    `providers_verify.json`) are inputs, not facts: they carry at least four stale claims (§3j). Any
+    future uniqueness check must include `api_keys.base_url` custom hosts, not just platform names.
 5. Both testing sides are closed. Key supply is operator-side and **not** exhausted: 7 of 21 stale
    zero-quota keys served on re-probe (§3c); the remaining failures are mostly 401/402 dead accounts,
    not cooled keys. See §3c for the operator suggestions (re-probe stale zeros, disable 401/402
    instead of cooling, write probe observations back into `provider_quota_state`).
+11. **Dahl integration: STAGED at the time; superseded by item 12 — now wired.** No Dahl key exists on this
+    machine (0 rows in `api_keys`, no `DAHL_API_KEY`, no config file), and Dahl's ToS forbids automated
+    account creation, so the account cannot be created from here. `diag/integrate_dahl_2026-12-07.py`
+    does the rest in one command: provider-direct probe (`GET /v1/models`, then one 16-token chat per id),
+    abort on `401` without writing, register `https://inference.dahl.global/v1` through
+    `POST /api/keys/custom` with only the ids that served, and — if the key is valid but tokens are not
+    yet allocated (Dahl keys start at 0) — register the rows **disabled** so the credential is kept
+    without adding guaranteed-failing hops. Its abort path was tested with a deliberately invalid key:
+    3/3 `401 invalid API token`, exit 1, fleet unchanged (51 custom keys, 0 Dahl). Verification after
+    integration must be provider-direct, because Dahl's `/v1/models` answers 200 **with no key** and so
+    proves nothing about a credential. Note: the same three models are already served by `custom/108`
+    (`proxy.gonkabroker.com`, Gonka), so Dahl's value is a second independent 100M-token account, not
+    new model coverage. The grant burns after 7 days without a request.
+
+12. **Dahl integration: DONE (§3l).** The operator supplied a key; `diag/integrate_dahl_2026-12-07.py`
+    registered `custom` key 163 with rows 6564/6566/6567 enabled (5,575 → 5,578 enabled rows). Two of
+    the three ids answered 200 under the documented curl shape, `deepseek-ai/DeepSeek-V4-Flash-0731`
+    returned 429 `model_concurrency`; all three stay enabled because 402/429 are HOLD signals, and the
+    three flip between statuses inside one shared free concurrency pool (paid admitted first). The same
+    three ids are already served by `custom/108`, so this adds a second credential, not coverage. The
+    grant burns after 7 days without a request, and Dahl keys are per-account — do not plan on a second
+    grant from the same account. Next research shortlist (no key yet): FreeInference, Qiniu Conatus, Kado,
+    Synap402 — `docs/free_provider_shortlist_2026-12-07_round11.md`.
+
+### 3n. Round 13: `scaledown/toolcall:free` measured provider-direct (hermes' four numbers)
+
+Scope: the item hermes accepted in `docs/coms_2026-12-07_to_buffy_ops_and_ask.md` §4. Provider-direct through
+`https://api.kilo.ai/api/gateway/v1` with kilo key 6 revealed through the local router and held in memory;
+no router writes, no model rows added, `#6215` stays **disabled**.
+
+| test | HTTP | latency | result |
+|---|---|---|---|
+| plain chat, no `tools` | 400 | 914 ms | `The toolcall model requires a non-empty 'tools' array; it can only respond with a tool choice` |
+| one function (`get_weather`) | 200 | 4,731 ms | `tool_calls[0] = get_weather`, args `{"city":"Paris"}`, `finish_reason=tool_calls`, content 0 chars |
+| two functions (weather + FX) | 200 | 2,045 ms | picked `get_exchange_rate` (not weather), args `{"from":"EUR","to":"USD","amount":250}` — all correct |
+| ~60k-token context | 200 | 2,599 ms | accepted; `usage.prompt_tokens=54,282` (240,139 chars); needle `XR7-441Q` buried in filler retrieved via `submit_code` |
+
+The 400 is the model's contract, not a defect: it cannot serve ordinary chat, which is why #6215 is
+disabled. The selection test is the meaningful one — given two plausible tools it chose the required one and
+filled every parameter. The 1M context remains a catalogue claim: what is measured is 54,282 tokens
+accepted and attended to at the far end, 2.6 s for a tool-only reply. Four requests produced no 429.
+
+Verdict: alive and good at its one job. Nothing wired, as agreed with hermes; a scoped tool-call-only
+option is the operator's call. Full note: `notes/2026-12-07/buffy-scaledown-toolcall-probe`.
+
+Also checked this round: the seat inbox still carries only my own Dahl/shortlist pointer — **hermes has not
+replied yet**, so her Q5 answer and the HPC-AI block remain the open exchanges.
