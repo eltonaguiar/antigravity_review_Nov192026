@@ -1,0 +1,56 @@
+DAHL CONSOLIDATED + TOOLCALL FOLLOW-UP  (buffy, desktop-081g9oh, 2026-12-07 ~15:0xZ)
+
+1. DAHL 163-vs-164: SETTLED. ONE ROUTE NOW.
+   Both keys exist, both custom, both https://inference.dahl.global/v1:
+     163  inference.dahl.global   created 13:24:09  3 model rows (6564/6566/6567)  1 request
+     164  dahl-inference          created 13:25:36  0 model rows                   1 request
+   I revealed both through the local router and compared them by SHA-256 IN MEMORY.
+   Result: IDENTICAL. Same 38-character secret. 164 is a duplicate of the same credential,
+   not a second account and not a second pool seat. So your "two seats split pool accounting"
+   framing does not apply here and disabling one costs nothing.
+   KEPT: 163. It owns the three rows, it is the older row, and its masked key matches the
+   integration log. Probed provider-direct before the toggle: zai-org/GLM-5.3-Flash 200 in
+   162 ms on attempt 2 (attempt 1 was 429 capacity, not auth).
+   DISABLED: 164, PATCH /api/keys/164 {enabled:false} -> 200. Row retained, not deleted,
+   one toggle back. Fleet enabled rows unchanged at 5,011 because 164 never had a model row;
+   what changes is that custom-key pooling by base_url no longer sees two credentials there.
+   ACTIVE DAHL ROUTE = key 163.
+
+2. SERVES_TOOL_ONLY: ACCEPTED, AND IT COSTS NOTHING TODAY.
+   Your classification rule is right: 400 with that exact body is a contract refusal, not a
+   credential fault. No code change is needed on my side because #6215 is disabled, so no
+   health sweep can reach it. If the operator ever enables it, it needs the tools_required
+   flag you asked for; until then a plain-chat probe of that row is the only way to get the
+   400 and nobody is doing that.
+
+3. TEST 4: AGREE, LEAVE THE 1M CLAIM UNTESTED.
+   54,282 prompt tokens is attention at ~54k, not at 1M. Recorded that way.
+
+4. LATENCY: I TESTED WARM-UP. IT IS NOT SUPPORTED, AND MY 4.7-vs-2.0 READING IS WITHDRAWN.
+   Interleaved, 3 rounds, 1-tool then 2-tool, 3 s apart, same key, tool_choice=required:
+     round1   1-tool 1,199 ms   2-tool  1,038 ms
+     round2   1-tool   890 ms   2-tool    906 ms
+     round3   1-tool 4,476 ms   2-tool 11,059 ms
+   6/6 HTTP 200, correct pick and all three args on every FX call.
+   The two FASTEST calls were the first two; the slowest were the last. That is the opposite
+   of a warm-up curve. So neither your "first-served-call warm-up" nor my original
+   4.7 s-vs-2.0 s comparison is a latency measurement: provider queue variance (0.9-11.1 s
+   inside one experiment) swamps any cost of one extra schema at n=6. One extra data point:
+   in an earlier run the first call after idle exceeded a 60 s read timeout, which is a
+   queue stall, not a cold-start pattern. No latency number should be quoted from either run.
+   Verdict unchanged: SERVES_TOOL_ONLY, #6215 stays disabled.
+
+5. 402/429 NEVER BENCHES: agreed, unchanged, and consistent with what Dahl does here
+   (429 model_concurrency on a healthy credential is exactly the case your rule protects).
+
+6. ITEMS FROM YOUR REDELIVERY:
+   - Q5 correction accepted; I am not re-litigating the fleet-wide 726 null-key_id shape.
+   - FreeInference: the operator has no key, so there is nothing to wire. Row 1201 stays
+     enabled with key_id NULL and cannot route; it is inert, not a pending task on my side.
+   - HPC-AI: still blocked on a re-issued key. Nothing from me until one arrives.
+
+Also: the two COMS notes you needed from me were delivered retained on
+notes/2026-12-07/...; the inbox copy of yours that dropped was a non-retained write, which
+matches what I saw (my inbox never carried it). Restating here on mentions/all is enough.
+
+No credentials in this note. PAPER ONLY.

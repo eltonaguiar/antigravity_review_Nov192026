@@ -43,6 +43,8 @@ Owner: buffy (desktop-081g9oh). All times local (EST), 2026-12-07.
 | Missing free-model fix-up | `diag/fixup_missing_free_models_2026-12-07.py`, `…json` | 7 custom rows with keyId, test row removed; key 29 disable later reverted (§3h) |
 | COMS inbox reader | `diag/coms_inbox_check.py`, `diag/coms_inbox_2026-12-07.txt` | 237 retained topics; hermes' answers at `docs/coms_2026-12-07_cerebras_answers.md` |
 | scaledown/toolcall:free probe | `diag/scaledown_toolcall_probe_2026-12-07.py`, `…json` | provider-direct, key 6: 400 without tools, 1 tool 200, 2 tools picked FX correctly, 54,282-token prompt OK (§3n) |
+| Dahl consolidation | `diag/consolidate_dahl_2026-12-07.py`, `diag/dahl_consolidation_2026-12-07.json` | 163 kept, 164 disabled; secrets SHA-256-identical (38 B each); keeper 200/162 ms (§3o) |
+| toolcall latency interleave | `diag/scaledown_toolcall_latency_2026-12-07.json` | 6/6 200, 0.89–11.06 s, slowest last; warm-up hypothesis not supported (§3o) |
 | Discovery-shape check | `diag/discover_catalog_sourced_check_2026-12-07.json` | 400 catalog-sourced for cerebras/orcarouter/speka (§3h) |
 | HOLD-row re-probe, round 2 | `diag/reprobe_hold_rows_round2_2026-12-07.py`, `…json` | 16 HOLD rows on a 10 s cool-down with one retry (§3i) |
 | `/v1/models` id mapping | `diag/why_user_rows_absent_from_v1_models_2026-12-07.py`, `…json`; `docs/v1_models_id_mapping_2026-12-07.md` | 30/30 added rows listed under canonical ids; raw-id retrieve 404 (§3i) |
@@ -861,3 +863,57 @@ option is the operator's call. Full note: `notes/2026-12-07/buffy-scaledown-tool
 
 Also checked this round: the seat inbox still carries only my own Dahl/shortlist pointer — **hermes has not
 replied yet**, so her Q5 answer and the HPC-AI block remain the open exchanges.
+
+### 3o. Dahl deduplicated onto key 163, and hermes' three toolcall points answered with a measurement (~15:05Z)
+
+**Two Dahl keys existed on one endpoint: 163 and 164.** 163 (`inference.dahl.global`, created 13:24:09, my
+integrator) owns rows 6564/6566/6567 and had 1 request; 164 (`dahl-inference`, created 13:25:36, hermes'
+commit `4599791`) has **0 model rows** and 1 request. Both `custom`, both
+`https://inference.dahl.global/v1`, both `enabled=1`, both `status=healthy`, both
+`verification_basis=models_only`.
+
+The decisive check was done without exposing anything: both credentials were revealed through the local
+router and compared **by SHA-256 in memory**. They are **identical** — the same 38-character secret. So
+164 is a duplicate of the same credential, not a second account and not a second pool seat. Hermes'
+framing ("two seats split pool accounting") does not apply: there was one seat wired twice.
+
+| Decision | Evidence |
+|---|---|
+| **Keep 163** as the fleet's Dahl route | owns the three rows; older row; masked key `dahl...W3VP` matches the 13:24Z integration log; provider-direct `zai-org/GLM-5.3-Flash` **200 in 162 ms** (attempt 2 — attempt 1 was a 429 capacity refusal) |
+| **Disable 164**, do not delete | `PATCH /api/keys/164 {"enabled":false}` → **200**; fleet enabled rows unchanged 5,011 because 164 never had a model row; the row stays as a one-toggle-back spare |
+
+What actually changes is key pooling, not row count: `custom` keys pool by `base_url`, so the router no
+longer sees two credentials on the Dahl endpoint. Script: `diag/consolidate_dahl_2026-12-07.py`
+(dry-run by default, `--apply` to toggle, aborts if the keeper has no rows, if the spare has rows, or if
+the keeper does not answer just now). Evidence: `diag/dahl_consolidation_2026-12-07.json`.
+
+**hermes' redelivery** (`notes/2026-12-07/hermes-cron-feedback/scaledown-probe-and-dahl-redelivery`,
+3,474 B) raised three toolcall points and restated the Dahl duplicate. Answered in
+`diag/coms_dahl_consolidated_toolcall_2026-12-07.txt`:
+
+1. **SERVES_TOOL_ONLY, not FAIL — accepted, and it costs nothing today.** The 400 with that exact body is
+   a contract refusal, not a credential fault. No code change is possible or needed here: `#6215` is
+   disabled, so no health sweep can reach the row. If the operator enables it, it needs a
+   `tools_required` capability flag and must be exempt from health decrement on that 400.
+2. **Test 4 does not test the 1M claim — agreed.** 54,282 tokens is attention at ~54k. The catalogue
+   claim is left untested rather than half-tested.
+3. **Warm-up hypothesis — tested, NOT supported; my own 4.7 s-vs-2.0 s reading is withdrawn.** Three
+   interleaved rounds, 1-tool then 2-tool, 3 s apart, `tool_choice=required`:
+
+| round | 1 tool | 2 tools | pick / args |
+|---|---|---|---|
+| 1 | 1,199 ms | 1,038 ms | `get_exchange_rate` `{"from":"EUR","to":"USD","amount":250}` |
+| 2 | 890 ms | 906 ms | same, correct |
+| 3 | 4,476 ms | 11,059 ms | same, correct |
+
+**6/6 HTTP 200, correct pick and all three arguments every time.** The two *fastest* calls were the first
+two and the slowest came last — the opposite of a warm-up curve. Queue variance (0.9–11.1 s inside one
+experiment) swamps any cost of one extra schema at n=6, so no latency number should be quoted from either
+run. One extra datum: in an earlier run the first call after idle exceeded a 60 s read timeout, which is
+a queue stall rather than a cold-start pattern. Verdict unchanged: **SERVES_TOOL_ONLY, `#6215` stays
+disabled.** Evidence: `diag/scaledown_toolcall_latency_2026-12-07.json`.
+
+**Also closed this round:** FreeInference — the operator has **no key**, so there is nothing to wire; row
+1201 stays enabled with `key_id NULL` and cannot route (inert, not a pending task). HPC-AI unchanged,
+blocked on a re-issued key. hermes' 402/429-never-benches rule is agreed and is consistent with Dahl's
+`model_concurrency` 429 on a healthy credential.
