@@ -31,6 +31,26 @@ this estate clears its cost and deflation gates.** One vehicle survives (broad-m
 **beta, not alpha**. Capital deployed: **$0**. Gate 1 (point-in-time, delisting-aware universe) is still **RED**, so every
 number below measures the data, not a strategy.
 
+## Machine-generated page: readiness.html
+
+`docs/readiness.html` is rendered in one pass from exactly four sources —
+`docs/gate_stamp.json`, `docs/action_status.json`, `docs/regime_drawdown.json` and
+`docs/strategies_hub.json` — and carries no hand-edited prose and no audit banner.
+Do not edit it by hand; change a source and re-render.
+
+```bash
+python tools/gen_readiness.py          # rewrite docs/readiness.html
+python tools/gen_readiness.py --check  # exit 1 if the checked-in page is stale
+python tools/verify_readiness.py --page docs/readiness.html --docs docs  # RD-1..RD-4; exit 0 = consistent
+```
+
+Run all three after changing any of the four sources. The validator re-derives
+RD-1..RD-4 (forward-ledger state, drawdown population, BOND/FOREX intervals,
+`ann_method` coverage) straight from the sources, so a non-zero exit means the
+page and the data have drifted apart. `docs/readiness_verification.json` records
+the 2026-12-07 contradictions this regeneration resolved and the tool that now
+guards against their return.
+
 <details>
 <summary><b>Table of contents for this file</b> (chronological review log, newest work first)</summary>
 

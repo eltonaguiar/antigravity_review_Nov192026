@@ -11,9 +11,8 @@ Inputs (and nothing else supplies a number on the page):
     docs/regime_drawdown.json
     docs/strategies_hub.json
 
-The only non-source input is docs/readiness_verified_issues.html, a static
-audit-record banner carried verbatim until the follow-up task removes it. It is
-not a data source and no figure on the page is read from it.
+No other file is read: the page carries no audit banner and no hand-written
+figure. Run `python tools/gen_readiness.py` after any source change.
 
 FIELD PRECEDENCE (explicit, fail-closed)
 ----------------------------------------
@@ -21,6 +20,8 @@ FIELD PRECEDENCE (explicit, fail-closed)
     action_status.checks[T1].state is the primary state.
     gate_stamp.status and gate_stamp.blocking are the primary gate state.
     A forward-ledger PASS claim anywhere else loses to those two files.
+    G1 scores FAIL, not NOT WIRED, when the registry is non-empty and
+    closed_tests is 0: the count is in T1, so the gate is measured and failing.
     closed_tests / runnable / blocked are parsed from action_status T1 evidence
     and must agree with the same fields in gate_stamp.reasons; disagreement
     aborts the render (never silently pick one).
@@ -62,7 +63,6 @@ from datetime import date as _date
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = os.path.join(ROOT, "docs")
 TEMPLATE = os.path.join(ROOT, "tools", "templates", "readiness.html")
-BANNER = os.path.join(DOCS, "readiness_verified_issues.html")
 OUT_DEFAULT = os.path.join(DOCS, "readiness.html")
 
 SOURCES = (
@@ -670,8 +670,18 @@ def build_model(gate: dict, action: dict, regime: dict, hub: dict) -> dict:
                  f"No trial-registry object exists in the four sources (has_registry={has_registry}).",
                  "Freeze new additions, archive the rest, publish the trial registry."))
 
-    # G1
-    g1_status = NOT_WIRED if (t1["closed_tests"] == 0 or multi_day_rows == 0) else PASS
+    # G1 — a closed test is the only event that can publish a time-to-verdict.
+    # Zero closed tests against a non-empty forward registry is a measured FAIL,
+    # not missing wiring: the count lives in action_status T1 (the same field
+    # RD-1 uses), and forward_progress.json carries a progress block on every
+    # registered test with no computable ETA. NOT WIRED is reserved for the case
+    # where closed tests exist but no row has fills on more than one entry day.
+    if t1["closed_tests"] == 0 and t1["tests"] > 0:
+        g1_status = FAIL
+    elif multi_day_rows == 0:
+        g1_status = NOT_WIRED
+    else:
+        g1_status = PASS
     rows.append(("G1", "Time-to-verdict published per forward test", g1_status,
                  f"{t1['closed_tests']} closed forward tests, so no time-to-verdict can be published. "
                  f"{multi_fill_rows} live/paper rows have more than one fill, but {multi_day_rows} have "
@@ -872,11 +882,7 @@ def build_model(gate: dict, action: dict, regime: dict, hub: dict) -> dict:
         die("action_status.json: summary must carry integer pass/fail/manual")
     action_total = action_pass + action_fail + action_manual
 
-    with open(BANNER, "r", encoding="utf-8") as fh:
-        banner_html = fh.read().strip()
-
     values = {
-        "BANNER": banner_html,
         "GATE_COUNT": str(len(rows)),
         "CORE_COUNT": str(sum(1 for r in rows if str(r[0]).isdigit())),
         "GATE_EXTRA_COUNT": str(sum(1 for r in rows if str(r[0]).startswith("G"))),
@@ -954,8 +960,6 @@ def main(argv=None) -> int:
 
     if not os.path.isfile(TEMPLATE):
         die(f"template missing: {TEMPLATE}")
-    if not os.path.isfile(BANNER):
-        die(f"static verified-issues banner missing: {BANNER}")
     with open(TEMPLATE, "r", encoding="utf-8") as fh:
         template = fh.read()
 
