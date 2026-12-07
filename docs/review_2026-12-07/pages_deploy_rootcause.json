@@ -1,0 +1,14 @@
+{
+ "schema": "pages-deploy-stale-rootcause/v1",
+ "at": "2026-12-07T19:28:18Z",
+ "symptom": "live strategies_merged.html served 140,506 B while origin/main was 143,286 B; cache-busting query strings returned the same stale bytes; other pages I edited (tracker.html 17,509 B, live_picks_tracker.html 4,603 B) ARE live with their new markers, so the deploy pipeline itself works.",
+ "root_cause": "pages.yml runs for the two commits carrying the newer edits ended in startup_failure: 47900098135 (0fb2bd19) and 47900106593 (3668fb08), both at 19:20. The last successful deploy was 47899571171 (17794d12) at 19:12:43. startup_failure means the workflow never started, so no artifact was built and Pages kept serving the previous deployment.",
+ "not_the_cause": [
+  "CDN cache - tracker.html and live_picks_tracker.html edits are live",
+  "a build step rewriting the file - pages.yml has no step touching strategies_merged.html (it does rewrite docs/harvest.html via render_legend.py)",
+  "a wrong Pages source - Pages is build_type 'workflow', source main /"
+ ],
+ "open_question": "what made pages.yml startup_failure at 19:20 is unconfirmed: the follow-up API calls hit the GitHub REST rate limit (user 38769710), so the run annotations and the pages.yml commit history could not be read. A workflow_dispatch run 47900192703 was queued at 19:21:37.",
+ "next": "read run 47900192703's result and pages.yml history once the rate limit clears; if the dispatch succeeds and live bytes then match origin, the startup_failure was transient; if it fails the same way, diff pages.yml against the last known-good revision.",
+ "tracking": "kanban t_04a08936"
+}
