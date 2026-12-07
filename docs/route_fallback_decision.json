@@ -1,0 +1,57 @@
+{
+ "schema": "route-fallback-note/v1",
+ "at": "2026-12-07T10:41:10Z",
+ "router_already_has_reliability_routing": true,
+ "evidence": {
+  "routing_strategy": "reliable",
+  "weights": {
+   "reliability": 0.7,
+   "speed": 0.15,
+   "intelligence": 0.15
+  },
+  "scored_models": 5395,
+  "active_profile": "reliable (id 8)",
+  "profiles": [
+   {
+    "name": "Default",
+    "models": 6112
+   },
+   {
+    "name": "more",
+    "models": 6091
+   },
+   {
+    "name": "reliable",
+    "models": 6091
+   },
+   {
+    "name": "Giant Context",
+    "models": 84
+   }
+  ],
+  "live_calls": {
+   "auto": "agnes-3.0-flash 200 in 0.7s",
+   "auto:reliable": "agnes-3.0-flash 200 in 0.6s",
+   "auto:more": "agnes-3.0-flash 200 in 4.6s",
+   "auto:Giant Context": "nvidia/nemotron-3-ultra-550b-a55b 200 in 0.9s"
+  }
+ },
+ "profile_name_rule": "case and spaces matter: 'auto:Giant Context' resolves, 'auto:giant-context' returns 400 Profile not found",
+ "the_actual_gap": "our fr-*/pool-* options PIN a model id, which bypasses the router's ranking entirely - a pinned dead id cannot fail over, which is exactly how pool-nvidia failed three times in a row",
+ "decision": "no second router. use auto / auto:reliable / auto:<exact profile name> for work that must not fail; keep pins only where model identity is the point (benchmarks, A/B, fixed-cost accounting)",
+ "what_was_built": {
+  "script": "tools/refresh_routes.py (also ~/AppData/Local/hermes/scripts/refresh_routes.py)",
+  "reads": [
+   "requests/request_attempts 24h success rate",
+   "GET /api/fallback/routing reliability scores",
+   "models ctx+tools"
+  ],
+  "writes": "docs/route_pool_verified.json",
+  "tiers": {
+   "verified": 17,
+   "proven": 35,
+   "candidates": 0
+  },
+  "cron": "625aa0607d0d every 30m, script-only (no_agent), delivers local"
+ }
+}
