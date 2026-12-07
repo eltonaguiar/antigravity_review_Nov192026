@@ -1,0 +1,172 @@
+{
+  "schema": "ux_patch_plan_v1",
+  "generated": "2026-12-07T00:00:00-05:00",
+  "tab_count": 44,
+  "tabs": [],
+  "proposed_groups": [
+    {
+      "heading": "Strategy hub",
+      "tabs": [
+        "readiness",
+        "preregistry",
+        "risk",
+        "repair",
+        "evidence",
+        "review",
+        "overview",
+        "hub",
+        "enhanced",
+        "mf",
+        "r9",
+        "finaudit",
+        "picks",
+        "drill",
+        "tournament",
+        "audit"
+      ]
+    },
+    {
+      "heading": "Picks & results",
+      "tabs": [
+        "activepicks",
+        "bestpicks",
+        "tracker",
+        "forward",
+        "state"
+      ]
+    },
+    {
+      "heading": "Money decisions",
+      "tabs": [
+        "rank",
+        "idxmf",
+        "spec",
+        "budget",
+        "sim",
+        "ledger"
+      ]
+    },
+    {
+      "heading": "Signals",
+      "tabs": [
+        "harvest"
+      ]
+    },
+    {
+      "heading": "Findings",
+      "tabs": [
+        "findings",
+        "gate",
+        "dstatus",
+        "contracts"
+      ]
+    },
+    {
+      "heading": "Written analysis",
+      "tabs": [
+        "pasc",
+        "reports",
+        "xreview",
+        "audit-hardening",
+        "gatepower",
+        "enhancement-plan",
+        "universe-benchmark",
+        "benchmark-sanity",
+        "dsr-conventions",
+        "simulations",
+        "fresh-picks",
+        "universe-own"
+      ]
+    }
+  ],
+  "renames": [
+    {
+      "data_tab": "overview",
+      "before": "Overview \u2014 what the evidence says",
+      "after": "Evidence overview",
+      "why": "Tab label at maximum length (33 chars); shorter form improves readability in narrow tab bar"
+    },
+    {
+      "data_tab": "findings",
+      "before": "Today's findings \u2014 2026-12-06",
+      "after": "Today's findings",
+      "why": "Removes date-in-tab-code; the nav state tracks recency"
+    },
+    {
+      "data_tab": "gate",
+      "before": "Gate status \u2014 DSR@110",
+      "after": "Gate status",
+      "why": "DSR@110 is an internal technical code; the gate status pane shows the detail"
+    },
+    {
+      "data_tab": "contracts",
+      "before": "Contracts \u2014 DSR\u2260PBO, forward claims",
+      "after": "Forward claims",
+      "why": "DSR\u2260PBO is not meaningful to readers; the forward-claim rationale is the user-visible purpose"
+    },
+    {
+      "data_tab": "gatepower",
+      "before": "Monte Carlo: which gate actually separates edge from noise. PF>=1.2 passes 24% of pure noise at n=100; DSR@296 detects 1.5% of a 0.20-Sharpe edge; t>=2.0 is calibrated at 4% with 53% power.",
+      "after": "Gate power",
+      "why": "Full experimental provenance belongs in the pane, not the tab label"
+    },
+    {
+      "data_tab": "enhancement-plan",
+      "before": "Enhancement plan v2: Tier-0 publication-integrity gates (population pin, V-convention disclosure, degenerate-ledger and price gates, anchor parity), Tier-1 validation depth, Tier-2 reporting realism \u2014 with verified SHIPPED/PARTIAL/OPEN status per item.",
+      "after": "Enhancement plan",
+      "why": "Version tiers and SHIPPED/PARTIAL/OPEN status are pane content, not tab labels"
+    },
+    {
+      "data_tab": "dsr-conventions",
+      "before": "What actually works \u2014 DSR calibrated",
+      "after": "DSR calibrated",
+      "why": "\"What actually works\" is redundant introductory phrasing already covered by other tab context; the calibrated badge is the distinctive signal"
+    },
+    {
+      "data_tab": "simulations",
+      "before": "Simulations \u2014 what actually works",
+      "after": "Simulations",
+      "why": "The descriptor repeats; the simulation results and cost-adjusted survival are the distinguishing information"
+    },
+    {
+      "data_tab": "fresh-picks",
+      "before": "Fresh picks + real market context",
+      "after": "Fresh picks",
+      "why": "Market context is better presented in the pane subtitle or tooltip; the tab should show the core entity"
+    },
+    {
+      "data_tab": "universe-own",
+      "before": "Own-universe B&H \u2014 75.5% fail",
+      "after": "Own-universe B&H",
+      "why": "Failure percentage and negative framing are not tab-label material; the benchmark result lives in the pane"
+    }
+  ],
+  "mechanical_edits": [
+    {
+      "id": "a",
+      "instruction": "Remove the empty data-src attribute from the two inline-pane tabs (findings and gate). Delete the string data-src=\"\" from each button element so the attribute is entirely absent.",
+      "target_selector_or_string": "button.tab[data-tab='findings'][data-src=''], button.tab[data-tab='gate'][data-src='']",
+      "risk": "Low \u2014 simple attribute removal; the two tabs have inline <div> panes that do not need a data-src URI"
+    },
+    {
+      "id": "b",
+      "instruction": "Add role/tabindex/aria-selected handling so keyboard users can Enter/Space and arrow between tabs. Set role='tablist' on the <nav>, role='tab' on each button, tabindex=0 on the initially selected tab, tabindex=-1 on all others, aria-selected=true on the selected tab and aria-selected=false on all others. Ensure arrow keys move focus between tabs and Enter/Space activates the selected tab's pane.",
+      "target_selector_or_string": "<nav role='tablist' aria-label='Financial views'>\\n  <div class='tabrow'>",
+      "risk": "Medium \u2014 requires ensuring the existing JS tab-interaction logic is compatible; risk of breaking existing pane-show/hide if the aria/tabindex state diverges from the UI state"
+    },
+    {
+      "id": "c",
+      "instruction": "Insert the gate-status banner string 'BLOCKED 12 pass / 2 fail, 0 PROVEN, paper only' as a one-line element directly above the <nav role='tablist'> element, e.g. as a <div class='gate-banner'>BLOCKED 12 pass / 2 fail, 0 PROVEN, paper only</div>.",
+      "target_selector_or_string": "<!-- gate-banner-insertion-point -->",
+      "risk": "Low \u2014 pure text insertion; CSS class 'gate-banner' should be added to the project's stylesheet for positioning/color styling above the nav"
+    }
+  ],
+  "first_five": [
+    "readiness",
+    "activepicks",
+    "rank",
+    "harvest",
+    "findings"
+  ],
+  "verdict": "The 44-tab menu is functional but cluttered; the proposed renames (10 labels under 34 chars), empty-data-src removal, and ARIA handling will significantly improve keyboard accessibility and visual clarity. The first-five ordering orients a new reader from foundational scorecard \u2192 active positions \u2192 asset-class ranking \u2192 signals \u2192 current findings."
+}

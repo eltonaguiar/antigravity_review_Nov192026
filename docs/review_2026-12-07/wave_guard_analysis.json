@@ -1,0 +1,60 @@
+{
+  "schema": "wave_guard_analysis/v1",
+  "generated": "2026-12-07T14:45:00",
+  "guard": {
+    "file": "tools/wave_guard.py",
+    "decision_path": [
+      "wave_guard.py calls dispatch_pacer.py with --routes, --need, --max-concurrent",
+      "dispatch_pacer.py probes each route: account_capped -> benched -> probe",
+      "live_models accumulates OK routes grouped by served model",
+      "quota_domain(model) determines credential key/platform from DB cooldowns",
+      "one_per_domain(live_models, domains) selects ONE child per quota domain",
+      "wave_size = min(len(assign), max_concurrent, need)",
+      "exit 1 if no approved or approved < need; refuse listed in plan"
+    ],
+    "refusal_conditions": [
+      "account_capped: recent out_of_credits/forbidden in request_attempts (last 60 min)",
+      "benched: active cooldown row in rate_limit_cooldowns (unless --probe-benched)",
+      "shared quota domains: multiple routes on same key self-throttle",
+      "collapsed routes: two+ routes resolve to same served model/domain",
+      "insufficient distinct backends: distinct_live < need"
+    ]
+  },
+  "route_pool": {
+    "routes_read": 10,
+    "distinct_domains": 5,
+    "collisions": [
+      {
+        "domain": "key:112/custom",
+        "routes": [
+          "fr-chaiku",
+          "fr-mm"
+        ]
+      },
+      {
+        "domain": "platform:custom",
+        "routes": [
+          "fr-ds-direct",
+          "fr-hy4",
+          "fr-cmd"
+        ]
+      }
+    ]
+  },
+  "verdict": "correct",
+  "evidence": [
+    "Without --force: 6 of 10 routes account_capped (out_of_credits/forbidden in recent attempts); only 4 probed live, collapsed to 4 domains",
+    "With --force: 9 of 10 routes probed live; domain collisions limit assignment to 5 despite 9 live routes",
+    "one_per_domain() enforces 1 child per quota domain, not per model name - verified by key:112/custom holding both fr-chaiku and fr-mm",
+    "platform:custom holds 3 routes (fr-ds-direct, fr-hy4, fr-cmd) that share one credential key",
+    "DB rate_limit_cooldowns show model-to-key mappings: e.g., fr-mm on key_id=112, fr-nv has no cooldown row",
+    "account_capped logic checks last 25 request_attempts within 60-min window; returns True if most recent is out_of_credits/forbidden"
+  ],
+  "minimal_patch": null,
+  "operator_visibility_issues": [
+    "'refused: only X backends can serve Y tasks' hides that the real cause is shared quota domains, not backend scarcity",
+    "'out_of_credits/forbidden seen in recent attempts; not probed (use --force)' without explaining that --force only bypasses the skip, not the domain collisions",
+    "collapsed routes message lists domain collisions but operator may not map them to shared credential keys",
+    "account_capped decision based on most-recent-attempt ordering means a single bad request can cap a route even if older successes exist"
+  ]
+}
