@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""DSR / PBO hard gate for the strategy hub."""
+from __future__ import annotations
+
+import json
+import math
+import sys
+
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "tools"))
+
+from multiple_testing import deflated_sharpe  # noqa: E402
+
+HURDLE_DSR = 0.95
+GATED_STATUSES = {"CANDIDATE", "ACCUMULATING", "OBSERVE", "GATE"}
+
+
+def resolve_trials(hub: dict, override: int | None) -> tuple[int, str]:
+    """N must be the number of trials EVER evaluated, not the number of rows currently in the table.
+
+    freebuff measured this exact defect in the sibling repo (sharpe_metrics.py took no trial count at all,
+    so its "canonical" DSR could not deflate) and it applies here: len(strategies) is a snapshot of the
+    hub, while the audit trail of what was actually run lives in docs/trial_registry.jsonl.
+    """
+    if override:
+        return override, "cli --trials"
+    summary = REPO / "docs" / "trial_registry_summary.json"
+    if summary.exists():
+        try:
+            d = json.loads(summary.read_text(encoding="utf-8"))
+            n = d.get("n_enumerated")
+            if isinstance(n, int) and n > 0:
+                return n, "docs/trial_registry_summary.json:n_enumerated"
+        except (ValueError, OSError):
+            pass
+    n = len(hub.get("strategies") or []) or 1
+    print("gate_dsr_pbo: WARNING no trial registry; falling back to hub row count - "
+          "this understates N and inflates DSR")
+    return n, "hub row count (fallback)"
+
+
+def main() -> int:
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    override = None
+    for a in sys.argv[1:]:
+        if a.startswith("--trials="):
+            override = int(a.split("=", 1)[1])
+    hub_path = Path(args[0]) if args else REPO / "docs" / "strategies_hub.json"
+    if not hub_path.exists():
+        print(f"gate_dsr_pbo: hub not found: {hub_path}")
+        return 2
+
+    hub = json.loads(hub_path.read_text(encoding="utf-8"))
+    strategies = hub.get("strategies") or []
+    n_trials, n_source = resolve_trials(hub, override)
+    leaderboard = hub.get("class_baseline_leaderboard") or []
+
+    failures = []
+    evaluated = 0
+    for row in leaderboard:
+        status = (row.get("status") or "").strip()
+        if status not in GATED_STATUSES:
+            continue
+        t = row.get("t")
+        n = row.get("n")
+        if not isinstance(t, (int, float)) or not isinstance(n, (int, float)) or n < 2:
+            continue
+        t, n = float(t), float(n)
+        sr = t / math.sqrt(n)
+        try:
+            dsr = deflated_sharpe(sr, n_trials, n)
+        except ValueError:
+            continue
+        evaluated += 1
+        # 1 - DSR is NOT PBO. PBO is estimated from the relative out-of-sample ranks of the selected
+        # strategy across CSCV splits of the trial-return matrix, which this gate does not have.
+        dsr_complement = 1.0 - dsr
+        pbo, pbo_status = None, "unavailable: needs CSCV on the trial-return matrix"
+        if dsr < HURDLE_DSR:
+            failures.append({
+                "id": row.get("id"),
+                "name": row.get("name"),
+                "status": status,
+                "n": n,
+                "t": round(t, 3),
+                "sr_obs": round(sr, 4),
+                "dsr": round(dsr, 4),
+                "dsr_complement": round(dsr_complement, 4),
+                "pbo": pbo,
+                "pbo_status": pbo_status,
+                "hurdle": HURDLE_DSR,
+            })
+
+    print(f"gate_dsr_pbo: N trials = {n_trials} ({n_source}), gated rows evaluated = {evaluated}, failures = {len(failures)}")
+    print("gate_dsr_pbo: PBO unavailable here - 1-DSR is reported as dsr_complement, not as PBO")
+    for f in failures:
+        print(
+            f"  GATE_FAIL {f['id']} ({f['name']}) status={f['status']} "
+            f"n={f['n']} t={f['t']} sr={f['sr_obs']} DSR={f['dsr']} 1-DSR={f['dsr_complement']}"
+        )
+    if failures:
+        out = hub_path.with_name("dsr_pbo_gate_report.json")
+        out.write_text(
+            json.dumps({
+                "generated_at": hub.get("generated_at"),
+                "n_trials": n_trials,
+                "n_source": n_source,
+                "hurdle_dsr": HURDLE_DSR,
+                "evaluated": evaluated,
+                "failures": failures,
+            }, indent=2),
+            encoding="utf-8",
+        )
+        print(f"gate_dsr_pbo: report written to {out}")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
