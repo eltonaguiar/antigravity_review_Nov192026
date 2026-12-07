@@ -79,6 +79,15 @@ jobs:
           python tests/test_gate_pbo_dsr.py
           python tests/test_gate_render.py
 
+      # EQ-05 was filed as SPDR sector rotation and implemented as QQQ vs SPY. This gate
+      # fails if any published surface goes back to the withdrawn claim, if the artifact's
+      # variant table stops supporting its own NO-EXCESS verdict, or if the restated
+      # figures drift. --check needs no market data, so CI can run it.
+      - name: EQ-05 re-scope gate (proxy claim withdrawn)
+        run: |
+          python tools/eq05_sector_proxy_audit.py --check
+          python tests/test_eq05_sector_proxy_audit.py
+
       # The live picks book: 11 legs / 9 instruments / -2.972% / 6 EXIT on the pinned
       # snapshot, a dead 12-row path, and a close-based action. Fails on any regression.
       - name: Live picks book aggregation (pinned snapshot)

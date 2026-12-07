@@ -397,7 +397,14 @@ def r_eq04():
 
 
 def r_eq05():
-    """sector_relative_strength: proxy - monthly long QQQ if its 3m return > SPY's, else SPY."""
+    """growth_vs_market_rotation: monthly long QQQ if its 3m return > SPY's, else SPY.
+
+    Filed as ``sector_relative_strength`` until 2026-12-07. The rule measures growth vs
+    market, NOT SPDR sector rotation; the real nine-sector rule was measured separately and
+    shows no excess over SPY (tools/eq05_sector_proxy_audit.py, artifact under docs/review_2026-12-07/).
+    The row is withdrawn from the forward set; this implementation is kept so the 405-trade
+    ledger stays reproducible.
+    """
     cal = frame("SPY")
     qqq = frame("QQQ")
     if cal is None or qqq is None:
@@ -866,7 +873,8 @@ RULES = [
     ("EQ-01", "EQUITY", "gap_up_continuation", "proxy: no 30m VWAP hold filter", r_eq01),
     ("EQ-02", "EQUITY", "gap_down_reversal", "", r_eq02),
     ("EQ-04", "EQUITY", "52w_high_breakout", "", r_eq04),
-    ("EQ-05", "EQUITY", "sector_relative_strength", "proxy: QQQ vs SPY instead of SPDR sectors", r_eq05),
+    ("EQ-05", "EQUITY", "growth_vs_market_rotation",
+     "formerly filed as sector_relative_strength; measures QQQ vs SPY, not SPDR sectors; withdrawn 2026-12-07", r_eq05),
     ("EQ-08", "EQUITY", "turn_of_month", "", r_eq08),
     ("ET-01", "ETF", "dual_momentum", "", r_et01),
     ("ET-02", "ETF", "sector_momentum_12_1", "top-3 of the 5 ETFs in the panel", r_et02),

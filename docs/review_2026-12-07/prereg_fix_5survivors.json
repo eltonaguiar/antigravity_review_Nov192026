@@ -1,0 +1,203 @@
+{
+ "schema": "prereg-fix-evidence/v1",
+ "generated_utc": "2026-12-07T22:44:24Z",
+ "task": "t_ab70604c",
+ "resolves_finding": "BONFERRONI_OOS_SHORTFALL",
+ "severity": "BLOCKER",
+ "status": "RESOLVED (claim corrected and re-derived; the four other review blockers remain OPEN, so the registration stays BLOCKED)",
+ "review_file": "docs/review_2026-12-07/prereg_review_5survivors.json",
+ "files_changed": [
+  "docs/strategy_hub/prereg_forward_5survivors.json"
+ ],
+ "files_added": [
+  "tools/verify_prereg_bonferroni.py",
+  "docs/review_2026-12-07/prereg_fix_5survivors.json"
+ ],
+ "inputs": {
+  "strategies_hub": {
+   "path": "docs/strategies_hub.json",
+   "sha256": "de0719a0ceb21dc71dc7ec2d85c5bcd02de871e3d6c5ee16540fd2a6917c812b",
+   "bytes": 41465773
+  },
+  "dedupe_artifact": {
+   "path": "docs/review_2026-12-07/dedupe_multiple_testing.json",
+   "sha256": "952e2ed7665939937d958b3b3df84295471f1db718ea0d6809e4ac02cf2baa21",
+   "bytes": 2195
+  },
+  "oos_split_artifact": {
+   "path": "docs/review_2026-12-07/oos_split_survivors.json",
+   "sha256": "f1324b82660549c63917d57d3800d16afa0b8e60c1c31dec97495b3898dd5c96",
+   "bytes": 2386
+  },
+  "prereg_before": {
+   "path": "docs/strategy_hub/prereg_forward_5survivors.json",
+   "sha256": "4d6a65bf6da78ee8f6b50145bde7026a7ea6e6972f10581378c27755fc20242b",
+   "bytes": 7983
+  },
+  "prereg_after": {
+   "path": "docs/strategy_hub/prereg_forward_5survivors.json",
+   "sha256": "781da116a544650e97990da72f1085a9e6e7e675f1f7c2abd54acfb8a45a7416",
+   "bytes": 24192
+  }
+ },
+ "before": "purpose: '...the five strategies that survived dedupe, non-overlap, Bonferroni and out-of-sample split' - read as if all five passed the Bonferroni bar on the evidence that decides survival. No basis, no bar, no OOS comparison was printed.",
+ "after": "purpose names the basis; multiple_testing states the family (219 distinct series / 224 at recompute), the threshold derivation (0.05/219 -> t 3.69, unchanged at 3.685-3.699 across 219-231), the exact statistic the bar applies to (full-sample non-overlapping t), that it is IN-SAMPLE ONLY and why it is not re-applied to the holdout; per candidate a selection_statistics block prints the in-sample t, the published hub t and its basis, the OOS split t and explicit clears / does-not-clear flags. survivors = 9 in-sample, 0 of those on the same numeric bar out-of-sample, 5 filed here on the split gate.",
+ "recomputation": {
+  "method": "lead = greedy non-overlapping subset sorted by (entry,exit), keep when entry >= previous kept exit; in-sample t = one-sample t on net_pct of that set; split = chronological 70/30 with cut = floor(0.7*n); family = distinct net-return lists with n_nonoverlap>=50; survivors = family members with t>=3.69",
+  "tool": "tools/verify_prereg_bonferroni.py",
+  "per_candidate": [
+   {
+    "id": "HEN-TAC-EQ-MOM12",
+    "n_nonoverlap": 560,
+    "in_sample_t": 4.962,
+    "in_sample_mean_pct": 2.467,
+    "oos_n": 168,
+    "oos_t": 3.29,
+    "oos_mean_pct": 2.552,
+    "expected_oos_t_at_measured_effect": 2.718,
+    "clears_bar_in_sample": true,
+    "clears_same_bar_oos": false,
+    "matches_prereg": true,
+    "matches_oos_split_artifact": true
+   },
+   {
+    "id": "HEN-TAC-EQ-DONCH55",
+    "n_nonoverlap": 283,
+    "in_sample_t": 4.073,
+    "in_sample_mean_pct": 3.096,
+    "oos_n": 85,
+    "oos_t": 2.807,
+    "oos_mean_pct": 2.929,
+    "expected_oos_t_at_measured_effect": 2.232,
+    "clears_bar_in_sample": true,
+    "clears_same_bar_oos": false,
+    "matches_prereg": true,
+    "matches_oos_split_artifact": true
+   },
+   {
+    "id": "EQ-09",
+    "n_nonoverlap": 298,
+    "in_sample_t": 4.01,
+    "in_sample_mean_pct": 1.735,
+    "oos_n": 90,
+    "oos_t": 2.283,
+    "oos_mean_pct": 1.488,
+    "expected_oos_t_at_measured_effect": 2.204,
+    "clears_bar_in_sample": true,
+    "clears_same_bar_oos": false,
+    "matches_prereg": true,
+    "matches_oos_split_artifact": true
+   },
+   {
+    "id": "EQ-05",
+    "n_nonoverlap": 405,
+    "in_sample_t": 3.759,
+    "in_sample_mean_pct": 0.979,
+    "oos_n": 122,
+    "oos_t": 2.941,
+    "oos_mean_pct": 1.355,
+    "expected_oos_t_at_measured_effect": 2.063,
+    "clears_bar_in_sample": true,
+    "clears_same_bar_oos": false,
+    "matches_prereg": true,
+    "matches_oos_split_artifact": true
+   },
+   {
+    "id": "E1-MIMO",
+    "n_nonoverlap": 169,
+    "in_sample_t": 3.8,
+    "in_sample_mean_pct": 1.008,
+    "oos_n": 51,
+    "oos_t": 2.296,
+    "oos_mean_pct": 1.143,
+    "expected_oos_t_at_measured_effect": 2.088,
+    "clears_bar_in_sample": true,
+    "clears_same_bar_oos": false,
+    "matches_prereg": true,
+    "matches_oos_split_artifact": true
+   }
+  ],
+  "agreement": {
+   "in_sample_nonoverlap_t": "exact to 3dp on all five",
+   "oos_t": "exact to 3dp on all five (the pre-reg and oos_split_survivors.json rounded 3.289999->3.29 etc.)",
+   "nonoverlap_n": "exact on all five",
+   "split_cut": "floor(0.7*n); round() shifts EQ-09 to 209/89 and breaks the stored 208/90"
+  },
+  "family": {
+   "distinct_series_recomputed": 224,
+   "eligible_n_nonoverlap_ge_50": 177,
+   "survivors_in_sample_recomputed": 9,
+   "artifact_survive_bonferroni": 9,
+   "agrees": true,
+   "survivors_on_same_bar_oos_recomputed": 0
+  },
+  "is_bar_correct_for_the_holdout": "no, and the file now says so with numbers: at each candidate's own full-sample effect the expected holdout t is 2.72 / 2.23 / 2.20 / 2.06 / 2.09, so a genuine edge of this size usually fails a 3.69 holdout bar. The observed OOS t values (3.29/2.81/2.28/2.94/2.30) are indistinguishable from that expectation, which is why the holdout is a replication screen (t>=2) and the Bonferroni bar stays a selection statistic."
+ },
+ "verification": {
+  "fixed_file": {
+   "command": "python tools/verify_prereg_bonferroni.py",
+   "exit": 0,
+   "stdout": "distinct_series 224 | threshold 3.69 | survivors_in_sample_recomputed 9 | survivors_oos_same_bar_recomputed 0 | candidates_checked 5 | PREREG BONFERRONI: PASS - every declared t, count and clears-flag reproduces"
+  },
+  "pre_fix_file_same_gate": {
+   "command": "python tools/verify_prereg_bonferroni.py --prereg <pre-fix json>",
+   "exit": 2,
+   "stdout": "PREREG BONFERRONI: FAIL (9 problem(s)): threshold missing; survivors_in_sample.count None vs 9; rows [] vs 9 ids; oos count None vs 0; 5x no selection_statistics block"
+  },
+  "gate_self_test": {
+   "command": "python tools/verify_prereg_bonferroni.py --self-test",
+   "exit": 0,
+   "stdout": "doctor one candidate (relabel OOS-Bonferroni, bump its oos t) -> FAILS as required: oos_split.t 3.99 != 3.290; clears_same_numeric_bar flag wrong; 'labelled OOS-BONFERRONI but its OOS t 3.29 is below 3.69' | also doctored the top-level summary count to 10 -> FAIL 'survivors.in_sample_bonferroni_survivors declared 10, recomputed 9'"
+  },
+  "note": "the gate is verified both ways: PASS on the corrected file, FAIL on the pre-fix file and on a doctored copy that repeats the defect",
+  "repo_gates": [
+   {
+    "command": "python tools/publish_gate.py",
+    "exit": 0,
+    "stdout_tail": "PUBLICATION GATE PASSED"
+   },
+   {
+    "command": "python PLAN/tools/check_code_links.py",
+    "exit": 0,
+    "stdout": "hub rows 296 | with code_path 69 | staged 69 | declared missing 0 | code-link integrity: OK"
+   },
+   {
+    "command": "git status --porcelain",
+    "note": "only the six new files; publish_gate and the verifier rewrote no tracked artifact"
+   }
+  ]
+ },
+ "secondary_defects_found_while_rederiving": [
+  {
+   "id": "ARTIFACT_UNSTATED_FAMILY_FLOOR",
+   "detail": "dedupe_multiple_testing.json reports survive_bonferroni=9 while listing ten rows at or above the bar. The count is only reproducible with an unstated n_nonoverlap>=50 floor; without it the same bar admits 11 series (adds CH-C2 n=25 t=4.23 and R13_meme_rev n=22 t=3.86, the latter price-identity quarantined). The fixed registration names the floor instead of inheriting a count nobody can reproduce."
+  },
+  {
+   "id": "PREREG_IN_SAMPLE_T_MIXES_BASES",
+   "detail": "in_sample.t was 5.22 / 5.08 for MOM12 / DONCH55 (overlap-adjusted and entry-date-clustered) but the Bonferroni bar was applied to the non-overlapping full-sample t 4.96 / 4.07. Both clear 3.69, so no verdict flips, but the file printed one number where it used another. selection_statistics now carries both."
+  },
+  {
+   "id": "SOURCE_STAMP_CLOCK_SKEW",
+   "detail": "created_utc 23:35Z, validity_checks 23:50Z and universe_audit 2026-12-08T00:05Z are all ahead of the wall clock at revision time (22:4xZ on 2026-12-07). Preserved verbatim and flagged in revision.stamp_note; nothing measurable depends on the ordering because the forward clock never started."
+  }
+ ],
+ "open_items_not_fixed_here": [
+  {
+   "id": "EQ05_PROXY_INVALIDATES_TRANSFER",
+   "severity": "BLOCKER"
+  },
+  {
+   "id": "EQ09_REQUIRED_N_MISMATCH",
+   "severity": "BLOCKER"
+  },
+  {
+   "id": "E1_MIMO_COST_INCONSISTENCY",
+   "severity": "HIGH"
+  },
+  {
+   "id": "SURVIVORSHIP_UNIVERSE",
+   "severity": "CRITICAL"
+  }
+ ],
+ "verdict": "The Bonferroni claim is now exact: the bar is in-sample only, re-derived to 9 of 219 with its family floor stated, and 0 of those 9 clear it on the holdout. The five filed candidates are labelled PROVISIONAL (in-sample Bonferroni + OOS split gate), never OOS-Bonferroni survivors. Registration remains BLOCKED."
+}
