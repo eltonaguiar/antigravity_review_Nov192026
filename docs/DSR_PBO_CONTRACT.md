@@ -47,11 +47,15 @@ Measured sensitivity of the survivor count (DSR ≥ 0.95, full skew/kurt denomin
 | survivors | 1 | 1 | **1** | 0 | 0 | 0 | 0 | 0 |
 | SR0 (per-trade) | 0.374 | 0.422 | 0.482 | 0.511 | 0.525 | 0.543 | 0.705 |
 
+**Disclosure of that table (binding).** V = 0.0274; SD = 0.1654; N = 46/100/110/296/522/702/1009/48577; construction = cross-sectional (SR0(N) = SD_cs x [(1-g)PhiInv(1-1/N) + gPhiInv(1-1/(N*e))], DSR = Phi((sr - SR0) x sqrt(n-1) / denom), denom = sqrt(1 - skew*sr + (kurt-1)/4 x sr^2)). V and SD are the cross-sectional dispersion of per-trade Sharpe over the 195 strategy rows with >= 30 dated trades in `docs/all_trades_canonical.json`, measured by `tools/measure_dsr_dispersion.py` into `docs/dsr_dispersion_measurement.json`.
+
 **At the evidence-based count (N=110, distinct `family+params_hash` payloads, E7) exactly one strategy clears DSR: FU_MULTI_TREND, n=40 trades, per-trade Sharpe 0.678, DSR 0.982.** It is blocked from promotion by the sample floor (40 non-overlapping trades against a 200 minimum), not by the deflation. Zero survivors is therefore a statement at N>=296, not a universal claim — and the earlier headline that said "zero" at every N was too broad.
 
 The conclusion of zero survivors is stable from N=296 upward, which spans both the enumerated (522)
 and the reported (48,577) counts. It is **not** stable below 296, so a claim of "zero survivors" must
 state the N it was computed at. `docs/dsr_sensitivity.json` carries the whole grid.
+
+Why the row set belongs in the disclosure: the same hub measured on the flat export (`docs/all_trades.json`, 201 eligible rows) gives SD 0.1737 and V 0.0302. Moving six rows and ~1,750 trades moves V by 10%. For scale, 33 passers at N=296 implies V around 0.0030 (ten times smaller than either measurement) and 23 passers implies V around 0.0018; neither is reproducible from either ledger, so neither number is a measurement of this hub.
 
 ## Implementation: the gate is now code, not prose
 
@@ -115,3 +119,36 @@ rationale recorded, and it is not moved after a result is seen. If 0.05 proves
 unreachable in practice, the documented fix is to run fewer pre-registered
 trials so the hurdle is achievable (see the power design in the same file), not
 to relax the criterion once the answer is known.
+
+## Disclosure of a survivor count (binding, enforced in CI)
+
+A survivor count is a number of strategies clearing a deflated-Sharpe hurdle. It is not comparable
+across seats unless the page that prints it also prints the four things that produced it:
+
+| field | what it must name |
+|---|---|
+| **V** | the dispersion of trial Sharpes that sets the hurdle (the variance, not a proxy) |
+| **SD** | the same dispersion as a standard deviation, so V = SD^2 |
+| **N** | the trial count the hurdle was evaluated at |
+| **construction** | how the hurdle was derived: which variance (`row-variance`, `cross-sectional`, `cross-sectional-denom1`, `bracket-over-sqrt-n`), which bracket, which denominator |
+
+Why this is a gate and not a style note: the same hub produced published counts of 1, 23 and 33 passers
+at the same N=296. The only thing that differs is the dispersion term. A count without it cannot be
+reproduced, compared, or refuted, and a reader cannot tell whether two seats disagree about the data or
+about the definition.
+
+Enforcement, in one place:
+
+    tools/dsr_disclosure.py           the rule: vocabulary, V = SD^2 check, require_basis() (SystemExit 2)
+    tools/check_dsr_disclosure.py     CI gate over docs/**/*.html; --strict fails every bare count,
+                                      --baseline ratchets the remaining debt page by page
+    tools/measure_dsr_dispersion.py   measures V and SD from the ledgers, with input sha256, into
+                                      docs/dsr_dispersion_measurement.json
+    tools/build_dsr_sensitivity.py    refuses to emit a survivor table without a validated basis
+    tools/gate_dsr_pbo.py             prints its survivor count with V, SD, N and construction, or not at all
+    docs/dsr_disclosure_baseline.json the recorded burn-down debt (pages still to fix); empty is a pass
+
+Two honest notes about scope. The baseline records pages that still print a bare count; the gate fails any
+page that is not in it and any page that exceeds its allowance, so the debt cannot grow while it is paid
+down. And a disclosed SD that matches neither published measurement is reported as a warning rather than a
+failure, because a legitimate row set can differ -- but then the row set belongs in the disclosure.

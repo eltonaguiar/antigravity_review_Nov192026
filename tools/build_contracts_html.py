@@ -7,6 +7,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 DOCS = os.path.join(ROOT, "docs")
 OUT = os.path.join(DOCS, "contracts.html")
+sys.path.insert(0, HERE)
+import dsr_disclosure as rule_dsr  # noqa: E402  (the disclosure rule of record)
 
 def md_to_html(md):
     out, in_code, in_table = [], False, False
@@ -54,6 +56,34 @@ def main():
     grid = "<table><tr><th>N</th>" + "".join("<th>%s</th>" % n for n in ns) + "</tr>"
     grid += "<tr><td>survivors (DSR&#8805;0.95)</td>" + "".join("<td>%s</td>" % surv.get(str(n), "-") for n in ns) + "</tr>"
     grid += "<tr><td>SR0 per trade</td>" + "".join("<td>%.3f</td>" % sr0.get(str(n), 0) for n in ns) + "</tr></table>"
+    # The grid is a survivor count.  It is not rendered without the dispersion, trial count
+    # and construction that produced it: a count without V is not comparable across seats.
+    basis = dsr.get("survivor_count_basis")
+    if not basis:
+        sd = dsr.get("sd_cross_sectional")
+        if sd is None:
+            print("build_contracts_html: REFUSING to render a survivor count - "
+                  "docs/dsr_sensitivity.json carries no sd_cross_sectional")
+            return 2
+        basis = {
+            "v": sd ** 2,
+            "sd": sd,
+            "n": ns,
+            "construction": "cross-sectional",
+            "construction_text": "SR0(N) = SD_cs * [(1-g)*PhiInv(1-1/N) + g*PhiInv(1-1/(N*e))]; "
+                                 "DSR = Phi((sr - SR0) * sqrt(n-1) / denom), "
+                                 "denom = sqrt(1 - skew*sr + (kurt-1)/4 * sr^2)",
+            "v_definition": ("cross-sectional sample variance (ddof=1) of per-trade Sharpe across %s "
+                             "strategy rows with >= %s dated trades in docs/all_trades_canonical.json"
+                             % (dsr.get("strategies_evaluated"),
+                                (dsr.get("inputs") or {}).get("min_dated_trades"))),
+        }
+    rule_dsr.require_basis(basis, context="survivor count (contracts.html)")
+    basis_html = rule_dsr.html_basis_note(
+        basis,
+        extra=("Measured independently by tools/measure_dsr_dispersion.py into "
+               "docs/dsr_dispersion_measurement.json; a count that does not print these four "
+               "fields is not comparable with this one."))
 
     d1 = open(os.path.join(DOCS, "DSR_PBO_CONTRACT.md"), encoding="utf-8").read()
     d2 = open(os.path.join(DOCS, "FORWARD_CLAIM_RULES.md"), encoding="utf-8").read()
@@ -81,6 +111,7 @@ the in-sample winner ranks below median out of sample, and it needs the complete
 <b>UNAVAILABLE</b> on this site, so every row is capped at research-only.</div>
 <h2>Survivor count by trial count</h2>
 {grid}
+{basis_html}
 <p class="sub">Zero survivors from N=296 upward, spanning the enumerated (522) and reported (48,577) counts. The
 conclusion does not hold below N=296, so any claim of "zero survivors" must state its N.</p>
 <section>{md_to_html(d1)}</section>

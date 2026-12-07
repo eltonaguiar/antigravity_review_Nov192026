@@ -36,6 +36,30 @@ jobs:
       - name: Published pages may not advertise an ungated claim
         run: python tools/render_status_gate.py --check
 
+      # A DSR survivor count is only comparable across seats when the page prints the
+      # dispersion that produced it (published counts of 1 / 23 / 33 at the same N=296
+      # differ only by the dispersion term).  Ratchet: the baseline records pages that
+      # still print a bare count, so a page absent from it, or over its allowance, fails.
+      - name: DSR survivor counts carry their basis (V, SD, N, construction)
+        run: python tools/check_dsr_disclosure.py --baseline docs/dsr_disclosure_baseline.json
+
+      - name: DSR disclosure gate acceptance tests
+        run: python tests/test_dsr_disclosure.py
+
+      # The measured dispersion is what every disclosed V/SD cites.  Reports drift rather
+      # than blocking, because docs/all_trades_canonical.json is a derived (gitignored)
+      # artifact that a CI checkout does not carry; the tracked-ledger measurement is
+      # always re-checked.
+      - name: Dispersion measurement freshness (reports, does not block)
+        run: |
+          set +e
+          python tools/measure_dsr_dispersion.py --check
+          rc=$?
+          if [ "$rc" -ne 0 ]; then
+            echo "::warning::docs/dsr_dispersion_measurement.json is stale against the tracked ledger - regenerate with tools/measure_dsr_dispersion.py"
+          fi
+          exit 0
+
       - name: Gate acceptance tests
         run: |
           python tests/test_gate_pbo_dsr.py

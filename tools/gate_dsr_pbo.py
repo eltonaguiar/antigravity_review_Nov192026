@@ -13,6 +13,7 @@ REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "tools"))
 
 from multiple_testing import deflated_sharpe  # noqa: E402
+import dsr_disclosure as rule_dsr  # noqa: E402
 
 HURDLE_DSR = 0.95
 GATED_STATUSES = {"CANDIDATE", "ACCUMULATING", "OBSERVE", "GATE"}
@@ -99,6 +100,7 @@ def main() -> int:
 
     failures = []
     evaluated = 0
+    per_row_var = []   # the V each row's DSR was actually deflated with
     for row in leaderboard:
         status = (row.get("status") or "").strip()
         if status not in GATED_STATUSES:
@@ -114,6 +116,11 @@ def main() -> int:
         except ValueError:
             continue
         evaluated += 1
+        # deflated_sharpe(sr, N, n) with the default skew=0/kurt=3 uses
+        # var_sr = (1 - skew*sr + (kurt-1)/4*sr^2)/(n-1) = 1/(n-1) as the
+        # dispersion of trial Sharpes.  Record it: that V, not some other
+        # seat's, is what this gate's count is conditional on.
+        per_row_var.append(1.0 / (n - 1.0))
         # 1 - DSR is NOT PBO. PBO is estimated from the relative out-of-sample ranks of the selected
         # strategy across CSCV splits of the trial-return matrix, which this gate does not have.
         dsr_complement = 1.0 - dsr
@@ -133,7 +140,35 @@ def main() -> int:
                 "hurdle": HURDLE_DSR,
             })
 
-    print(f"gate_dsr_pbo: N trials = {n_trials} ({n_source}), gated rows evaluated = {evaluated}, failures = {len(failures)}")
+    # A survivor count is only emitted with the dispersion, trial count and construction
+    # that produced it.  With zero evaluated rows there is no basis, so there is no count.
+    survivor_count = None
+    survivor_basis = None
+    if evaluated == 0:
+        print("gate_dsr_pbo: survivor_count NOT EMITTED - 0 gated rows evaluated, so no basis "
+              "(V, SD, N, construction) exists for a count")
+    else:
+        per_row_var.sort()
+        v_med = per_row_var[len(per_row_var) // 2] if len(per_row_var) % 2 else (
+            per_row_var[len(per_row_var) // 2 - 1] + per_row_var[len(per_row_var) // 2]) / 2.0
+        survivor_basis = {
+            "v": v_med,
+            "sd": math.sqrt(v_med),
+            "n": [n_trials],
+            "construction": "row-variance",
+            "construction_text": ("SR0(N) = sqrt(V_row) * [(1-g)*PhiInv(1-1/N) + g*PhiInv(1-1/(N*e))]; "
+                                  "V_row = (1 - skew*sr + (kurt-1)/4*sr^2)/(n-1) = 1/(n-1) at the "
+                                  "default skew=0, kurt=3; DSR = Phi((sr-SR0)*sqrt(n-1)/denom)"),
+            "v_definition": ("per-row variance of the Sharpe estimator, median across the %d evaluated "
+                             "rows (range %.6g .. %.6g); NOT a cross-sectional dispersion of trial "
+                             "Sharpes" % (evaluated, per_row_var[0], per_row_var[-1])),
+        }
+        rule_dsr.require_basis(survivor_basis, context="DSR survivor count (gate_dsr_pbo)")
+        survivor_count = evaluated - len(failures)
+        print(rule_dsr.basis_line(survivor_basis))
+    print(f"gate_dsr_pbo: N trials = {n_trials} ({n_source}), gated rows evaluated = {evaluated}, "
+          f"failures = {len(failures)}"
+          + ("" if survivor_count is None else f", survivor_count = {survivor_count}"))
     print("gate_dsr_pbo: PBO unavailable here - 1-DSR is reported as dsr_complement, not as PBO")
     for f in failures:
         print(
@@ -159,6 +194,8 @@ def main() -> int:
                 "note": "dsr_complement is 1-DSR. It is NOT PBO. PBO needs CSCV on the full trial-return matrix and is unavailable here.",
                 "hurdle_dsr": HURDLE_DSR,
                 "evaluated": evaluated,
+                "survivor_count": survivor_count,
+                "survivor_count_basis": survivor_basis,
                 "failures": failures,
             }, indent=2),
             encoding="utf-8",

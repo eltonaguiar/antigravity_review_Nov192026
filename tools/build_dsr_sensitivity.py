@@ -18,15 +18,28 @@ Power: P( a strategy with true annual Sharpe 0.5 at 25 trades/yr
 Writes docs/dsr_sensitivity.json (only new file).
 """
 
+import argparse
+import hashlib
 import json
 import math
 import os
 import statistics
+import sys
 from datetime import datetime, timezone
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))   # was referenced but never defined:
+                                                    # the E6 dispersion gate silently disabled itself
+                                                    # in the except-branch on every run
 TRADES = os.path.join(REPO, "docs", "all_trades_canonical.json")
 OUT = os.path.join(REPO, "docs", "dsr_sensitivity.json")
+sys.path.insert(0, HERE)
+import dsr_disclosure as rule_dsr  # noqa: E402  (the disclosure rule of record)
+
+_ap = argparse.ArgumentParser(description="Rebuild docs/dsr_sensitivity.json")
+_ap.add_argument("--no-write", action="store_true",
+                 help="compute and validate everything, write nothing (used to exercise the guards)")
+_ARGS = _ap.parse_args()
 
 MIN_N = 30
 G = 0.5772156649          # Euler-Mascheroni constant
@@ -109,21 +122,47 @@ rows.sort(key=lambda x: (-x["sr"], x["strategy_id"]))
 sr_values = [r["sr"] for r in rows]
 sd_cs = statistics.stdev(sr_values) if len(sr_values) > 1 else 0.0
 
-# E6 dispersion gate: refuse to publish if the sd actually written does not match the sd the rows imply.
-try:
-    import importlib.util as _ilu, os as _os
-    _spec = _ilu.spec_from_file_location("dispersion_gate", _os.path.join(HERE, "dispersion_gate__e6a1.py"))
-    _gate = _ilu.module_from_spec(_spec); _spec.loader.exec_module(_gate)
-    _recomputed = statistics.stdev([r["sr"] for r in rows]) if len(rows) > 1 else sd_cs
-    _ok, _ratio = _gate.check(sd_cs, _recomputed, tol=0.25)
-    if not _ok:
-        print("DISPERSION GATE: sd_cross_sectional %.6f vs rows %.6f (ratio %.2f) - refusing to publish"
-              % (sd_cs, _recomputed, _ratio))
-        raise SystemExit(2)
-except SystemExit:
-    raise
-except Exception as _e:
-    print("dispersion gate unavailable (%s) - continuing" % str(_e)[:60])
+# ---------------- dispersion guards (E6): the live dispersion must be measured, not assumed
+import importlib.util as _ilu
+_spec = _ilu.spec_from_file_location("dispersion_gate", os.path.join(HERE, "dispersion_gate__e6a1.py"))
+_gate = _ilu.module_from_spec(_spec); _spec.loader.exec_module(_gate)
+
+# (a) self-consistency: the sd written must be the sd the emitted rows imply.  This catches a
+#     hardcoded/stale sd_cs, which is how one seat's V ends up in another seat's count.
+_recomputed = statistics.stdev([r["sr"] for r in rows]) if len(rows) > 1 else sd_cs
+_gate.publish_guard(sd_cs, _recomputed, tol=1e-6)
+
+# (b) measurement: the sd must agree with the published, independently generated measurement of
+#     this same row set (docs/dsr_dispersion_measurement.json).  A missing measurement is a hard
+#     stop, not a warning: without it the count has no citable dispersion and must not ship.
+_meas = rule_dsr.load_measurements(REPO)
+if not _meas or not (_meas.get("measurements") or {}).get("canonical_ledger"):
+    print("DISPERSION GATE BLOCKED: no docs/dsr_dispersion_measurement.json (canonical_ledger) - "
+          "run tools/measure_dsr_dispersion.py before publishing any survivor count")
+    raise SystemExit(2)
+_meas_canon = _meas["measurements"]["canonical_ledger"]
+_gate.publish_guard(sd_cs, float(_meas_canon["sd"]), tol=0.25)
+
+# ---------------- disclosure rule: a survivor count is not emitted without its basis
+MEASUREMENT_SHA = rule_dsr.sha256_file(os.path.join(REPO, "docs", "dsr_dispersion_measurement.json"))
+SURVIVOR_BASIS = {
+    "v": sd_cs ** 2,
+    "sd": sd_cs,
+    "n": list(N_VALUES),
+    "construction": "cross-sectional",
+    "construction_text": ("SR0(N) = SD_cs * [(1-g)*PhiInv(1-1/N) + g*PhiInv(1-1/(N*e))], g = %.10f; "
+                          "DSR = Phi((sr - SR0) * sqrt(n-1) / denom), "
+                          "denom = sqrt(1 - skew*sr + (kurt-1)/4 * sr^2)" % G),
+    "v_definition": ("cross-sectional sample variance (ddof=1) of per-trade Sharpe "
+                     "(mean(net_pct)/stdev(net_pct)) across %d strategy rows with >= %d dated trades "
+                     "in docs/all_trades_canonical.json; independent measurement: "
+                     "docs/dsr_dispersion_measurement.json:canonical_ledger (rows_eligible %d)"
+                     % (len(rows), MIN_N, int(_meas_canon.get("rows_eligible") or 0))),
+    "source": "docs/dsr_dispersion_measurement.json:canonical_ledger",
+    "source_sha256": MEASUREMENT_SHA,
+}
+rule_dsr.require_basis(SURVIVOR_BASIS, context="DSR survivor count (docs/dsr_sensitivity.json)")
+print(rule_dsr.basis_line(SURVIVOR_BASIS))
 
 # SR0 per N
 def sr0(n_trials):
@@ -182,6 +221,9 @@ report = {
     "tool": "tools/build_dsr_sensitivity.py",
     "inputs": {
         "trades": "docs/all_trades_canonical.json",
+        "trades_sha256": rule_dsr.sha256_file(TRADES),
+        "dispersion_measurement": "docs/dsr_dispersion_measurement.json",
+        "dispersion_measurement_sha256": MEASUREMENT_SHA,
         "min_dated_trades": MIN_N,
         "dscr_threshold": DSR_THRESHOLD,
         "g": G,
@@ -192,12 +234,17 @@ report = {
     "sr0_at_each_N": {str(N): sr0_map[N] for N in N_VALUES},
     "rows": rows,
     "survivors": survivors,
+    "survivor_count_basis": SURVIVOR_BASIS,
     "power": power,
 }
 
-with open(OUT, "w", encoding="utf-8") as f:
-    json.dump(report, f, indent=2, allow_nan=False)
-os.chmod(OUT, 0o644) if os.name != "nt" else None
+if _ARGS.no_write:
+    print("--no-write: guards passed; docs/dsr_sensitivity.json not rewritten")
+else:
+    with open(OUT, "w", encoding="utf-8") as f:
+        json.dump(report, f, indent=2, allow_nan=False)
+if not _ARGS.no_write:
+    os.chmod(OUT, 0o644) if os.name != "nt" else None
 
 # ---------------- summary table ----------------
 def fmt(x):
@@ -225,4 +272,4 @@ print(f"  {'n':>6s} " + " ".join(f"N={N:<5d}" for N in N_VALUES))
 for n in (100, 300):
     print(f"  {n:6d} " + " ".join(f"{fmt(power[f'n_{n}'][str(N)]):>8s}" for N in N_VALUES))
 print()
-print(f"Wrote {OUT}")
+print(("--no-write: nothing written" if _ARGS.no_write else f"Wrote {OUT}"))

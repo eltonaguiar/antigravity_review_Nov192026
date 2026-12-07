@@ -21,7 +21,8 @@ pre{background:#1f242c;padding:10px;border-radius:6px;overflow:auto}li{margin:3p
 the in-sample winner ranks below median out of sample, and it needs the complete trial-return matrix. PBO is
 <b>UNAVAILABLE</b> on this site, so every row is capped at research-only.</div>
 <h2>Survivor count by trial count</h2>
-<table><tr><th>N</th><th>46</th><th>100</th><th>110</th><th>296</th><th>522</th><th>702</th><th>1009</th><th>48577</th></tr><tr><td>survivors (DSR&#8805;0.95)</td><td>1</td><td>1</td><td>1</td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>SR0 per trade</td><td>0.374</td><td>0.422</td><td>0.427</td><td>0.482</td><td>0.511</td><td>0.525</td><td>0.543</td><td>0.705</td></tr></table>
+<table><tr><th>N</th><th>46</th><th>100</th><th>110</th><th>296</th><th>522</th><th>702</th><th>1009</th><th>48577</th></tr><tr><td>survivors (DSR&#8805;0.95)</td><td>2</td><td>1</td><td>1</td><td>1</td><td>0</td><td>0</td><td>0</td><td>0</td></tr><tr><td>SR0 per trade</td><td>0.371</td><td>0.419</td><td>0.424</td><td>0.478</td><td>0.507</td><td>0.522</td><td>0.539</td><td>0.700</td></tr></table>
+<p class="sub">DSR basis &mdash; V = 0.0273607 &middot; SD = 0.165411 &middot; N = 46/100/110/296/522/702/1009/48577 &middot; construction = cross-sectional (SR0(N) = SD_cs * [(1-g)*PhiInv(1-1/N) + g*PhiInv(1-1/(N*e))]; DSR = Phi((sr - SR0) * sqrt(n-1) / denom), denom = sqrt(1 - skew*sr + (kurt-1)/4 * sr^2)). cross-sectional sample variance (ddof=1) of per-trade Sharpe across 195 strategy rows with &gt;= 30 dated trades in docs/all_trades_canonical.json. Measured independently by tools/measure_dsr_dispersion.py into docs/dsr_dispersion_measurement.json; a count that does not print these four fields is not comparable with this one.</p>
 <p class="sub">Zero survivors from N=296 upward, spanning the enumerated (522) and reported (48,577) counts. The
 conclusion does not hold below N=296, so any claim of "zero survivors" must state its N.</p>
 <section><h1>DSR and PBO contract (what each number is, and what it is not)</h1>
@@ -62,10 +63,91 @@ conclusion does not hold below N=296, so any claim of "zero survivors" must stat
 <tr><td>survivors</td><td>1</td><td>1</td><td><b>1</b></td><td>0</td><td>0</td><td>0</td><td>0</td><td>0</td></tr>
 <tr><td>SR0 (per-trade)</td><td>0.374</td><td>0.422</td><td>0.482</td><td>0.511</td><td>0.525</td><td>0.543</td><td>0.705</td></tr>
 </table>
+<p><b>Disclosure of that table (binding).</b> V = 0.0274; SD = 0.1654; N = 46/100/110/296/522/702/1009/48577; construction = cross-sectional (SR0(N) = SD_cs x [(1-g)PhiInv(1-1/N) + gPhiInv(1-1/(N<i>e))], DSR = Phi((sr - SR0) x sqrt(n-1) / denom), denom = sqrt(1 - skew</i>sr + (kurt-1)/4 x sr^2)). V and SD are the cross-sectional dispersion of per-trade Sharpe over the 195 strategy rows with &gt;= 30 dated trades in <code>docs/all_trades_canonical.json</code>, measured by <code>tools/measure_dsr_dispersion.py</code> into <code>docs/dsr_dispersion_measurement.json</code>.</p>
 <p><b>At the evidence-based count (N=110, distinct <code>family+params_hash</code> payloads, E7) exactly one strategy clears DSR: FU_MULTI_TREND, n=40 trades, per-trade Sharpe 0.678, DSR 0.982.</b> It is blocked from promotion by the sample floor (40 non-overlapping trades against a 200 minimum), not by the deflation. Zero survivors is therefore a statement at N&gt;=296, not a universal claim — and the earlier headline that said &quot;zero&quot; at every N was too broad.</p>
 <p>The conclusion of zero survivors is stable from N=296 upward, which spans both the enumerated (522)</p>
 <p>and the reported (48,577) counts. It is <b>not</b> stable below 296, so a claim of &quot;zero survivors&quot; must</p>
-<p>state the N it was computed at. <code>docs/dsr_sensitivity.json</code> carries the whole grid.</p></section>
+<p>state the N it was computed at. <code>docs/dsr_sensitivity.json</code> carries the whole grid.</p>
+<p>Why the row set belongs in the disclosure: the same hub measured on the flat export (<code>docs/all_trades.json</code>, 201 eligible rows) gives SD 0.1737 and V 0.0302. Moving six rows and ~1,750 trades moves V by 10%. For scale, 33 passers at N=296 implies V around 0.0030 (ten times smaller than either measurement) and 23 passers implies V around 0.0018; neither is reproducible from either ledger, so neither number is a measurement of this hub.</p>
+<h2>Implementation: the gate is now code, not prose</h2>
+<p>Written 2026-12-07. Until this section existed, every statement above was a</p>
+<p>policy with no enforcement: <code>tools/derive_status.py</code> still promoted a row at</p>
+<p><code>DSR &gt;= 0.75</code>, and the hub advertised 74 CANDIDATE rows against 0 derived</p>
+<p>survivors. The rule is now a single module with one definition of &quot;pass&quot;.</p>
+<p>tools/pbo_dsr_policy.py    the policy of record (thresholds, artifact validation, row verdict)</p>
+<p>tools/gate_pbo_dsr.py      CLI gate: exit 1 while any row claims a gated status without both gates</p>
+<p>tools/gate_render.py       render-time gate; blocks a page advertising an ungated claim</p>
+<p>tools/render_status_gate.py keeps the static HTML in step with the data of record</p>
+<p>docs/status_gate_report.json  machine-readable verdict: inputs, hashes, per-row reasons</p>
+<p>What &quot;both gates&quot; means, exactly:</p>
+<table>
+<tr><th>gate</th><th>requirement</th><th>source</th></tr>
+<tr><td>DSR</td><td>&gt;= 0.95 at N=110 <b>and</b> N=296</td><td><code>docs/dsr_sensitivity.json</code></td></tr>
+<tr><td>PBO</td><td>&lt;= 0.05 board-wide <b>and</b> for the row</td><td><code>docs/pbo_cscv.json</code>, validated</td></tr>
+</table>
+<p>N is reported as a range, so the gate binds both denominators: 110 is the</p>
+<p>evidence-based count of distinct <code>family+params_hash</code> payloads and 296 is the</p>
+<p>published row count. A row must clear the smaller denominator and the published</p>
+<p>one, which removes the &quot;pick the friendlier N&quot; degree of freedom.</p>
+<p>The PBO artifact is validated, not trusted. It must declare</p>
+<p><code>schema: pbo-cscv/v1</code>, name CSCV, carry <code>n_splits &gt;= 8</code>, a <code>ranks_oos</code> map per</p>
+<p>split, <code>selected_by_split</code>, and the sha256 of the retained matrix it was computed</p>
+<p>from. The gate recomputes the reported PBO from the splits and rejects a</p>
+<p>disagreement, a hash mismatch, or a degenerate rank output. Absent artifact =</p>
+<p>unanswered question = failed gate. This is the mechanism that makes the</p>
+<p>&quot;PBO unavailable&quot; standing above binding instead of advisory.</p>
+<p>Consequence, measured: the 27 rows the hub still carried as CANDIDATE on</p>
+<p>2026-12-07 were demoted to OBSERVE by <code>gate_pbo_dsr.py --repair</code>; 26 failed DSR</p>
+<p>(and none had a PBO). FU_MULTI_TREND is the single row that clears DSR at both</p>
+<p>N=110 (0.9826) and N=296 (0.9516) and it is still not promotable: its PBO is</p>
+<p>unavailable, so the gate answers one of two questions. That is the honest state,</p>
+<p>and it is now the only state CI will deploy.</p>
+<p><code>docs/status_gate_report.json</code> is the artifact to quote for this count. It is</p>
+<p>regenerated on every gate run and carries the sha256 of the exact hub and</p>
+<p>strategy files it judged, so a reader can tell whether the verdict applies to</p>
+<p>the page in front of them.</p>
+<h3>Why the gate uses 0.05 when the CSCV module&#x27;s canonical decision point is 0.50</h3>
+<p><code>tools/pbo_cscv.py</code> in the hub repo sets <code>PBO_CANONICAL_THRESHOLD = 0.50</code> and is</p>
+<p>explicit that 0.50, not a smaller number, is the point at which a selection</p>
+<p>procedure becomes indistinguishable from chance. That is the <i>interpretation</i></p>
+<p>threshold and it is not being redefined here.</p>
+<p>The <i>release</i> criterion for calling a row a candidate is a policy choice, and</p>
+<p>this programme sets it at 0.05 -- ten times stricter than the coin-flip</p>
+<p>baseline. The two numbers answer different questions (&quot;is this selection</p>
+<p>informative?&quot; vs &quot;is this good enough to publish as a candidate?&quot;), and the gate</p>
+<p>is always the stricter of the pair. It is declared prospectively in</p>
+<p><code>docs/gate_thresholds.json</code> (<code>promotion_gate.pbo.threshold = 0.05</code>) with the</p>
+<p>rationale recorded, and it is not moved after a result is seen. If 0.05 proves</p>
+<p>unreachable in practice, the documented fix is to run fewer pre-registered</p>
+<p>trials so the hurdle is achievable (see the power design in the same file), not</p>
+<p>to relax the criterion once the answer is known.</p>
+<h2>Disclosure of a survivor count (binding, enforced in CI)</h2>
+<p>A survivor count is a number of strategies clearing a deflated-Sharpe hurdle. It is not comparable</p>
+<p>across seats unless the page that prints it also prints the four things that produced it:</p>
+<table>
+<tr><th>field</th><th>what it must name</th></tr>
+<tr><td><b>V</b></td><td>the dispersion of trial Sharpes that sets the hurdle (the variance, not a proxy)</td></tr>
+<tr><td><b>SD</b></td><td>the same dispersion as a standard deviation, so V = SD^2</td></tr>
+<tr><td><b>N</b></td><td>the trial count the hurdle was evaluated at</td></tr>
+<tr><td><b>construction</b></td><td>how the hurdle was derived: which variance (<code>row-variance</code>, <code>cross-sectional</code>, <code>cross-sectional-denom1</code>, <code>bracket-over-sqrt-n</code>), which bracket, which denominator</td></tr>
+</table>
+<p>Why this is a gate and not a style note: the same hub produced published counts of 1, 23 and 33 passers</p>
+<p>at the same N=296. The only thing that differs is the dispersion term. A count without it cannot be</p>
+<p>reproduced, compared, or refuted, and a reader cannot tell whether two seats disagree about the data or</p>
+<p>about the definition.</p>
+<p>Enforcement, in one place:</p>
+<p>tools/dsr_disclosure.py           the rule: vocabulary, V = SD^2 check, require_basis() (SystemExit 2)</p>
+<p>tools/check_dsr_disclosure.py     CI gate over docs/<i>*/</i>.html; --strict fails every bare count,</p>
+<p>--baseline ratchets the remaining debt page by page</p>
+<p>tools/measure_dsr_dispersion.py   measures V and SD from the ledgers, with input sha256, into</p>
+<p>docs/dsr_dispersion_measurement.json</p>
+<p>tools/build_dsr_sensitivity.py    refuses to emit a survivor table without a validated basis</p>
+<p>tools/gate_dsr_pbo.py             prints its survivor count with V, SD, N and construction, or not at all</p>
+<p>docs/dsr_disclosure_baseline.json the recorded burn-down debt (pages still to fix); empty is a pass</p>
+<p>Two honest notes about scope. The baseline records pages that still print a bare count; the gate fails any</p>
+<p>page that is not in it and any page that exceeds its allowance, so the debt cannot grow while it is paid</p>
+<p>down. And a disclosed SD that matches neither published measurement is reported as a warning rather than a</p>
+<p>failure, because a legitimate row set can differ -- but then the row set belongs in the disclosure.</p></section>
 <section><h1>Forward-test claim language and kill rules</h1>
 <h2>What may be claimed today</h2>
 <p>pre-registered tests            7   (all realized_n = 0)</p>
