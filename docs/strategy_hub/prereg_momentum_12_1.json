@@ -5,9 +5,9 @@
  "registered_at": "2026-12-07T19:56:16Z",
  "registered_by": "hermes-desktop-081g9oh",
  "frozen_params": true,
- "version": 4,
- "revision": 4,
- "amended_at": "2026-12-07T19:56:02Z",
+ "version": 5,
+ "revision": 5,
+ "amended_at": "2026-12-07T20:03:17Z",
  "rationale": "12-1 cross-sectional momentum is one of the most replicated anomalies in the literature (Jegadeesh & Titman 1993). On this universe the trailing 107-month read was +4.65 pp/yr with a paired t of only 1.26, and that read was computed on PRICE returns over a survivorship-selected list (see snapshot_superseded), so it is a prior, not evidence. This pre-registration exists to convert an untested hypothesis into a falsifiable forward test, not to promote it.",
  "data": {
   "series": "split- and dividend-adjusted month-end closes (total return). A price-only close series is not admissible for the signal, the benchmark, the cash-inclusive return, or any falsifier.",
@@ -94,11 +94,14 @@
  },
  "scoring": {
   "minimum_run_months": 24,
-  "primary_statistic": "annualised excess vs the equal-weight universe, net of 10 bps, with a two-sided 90% CI; annualisation per scoring.annualisation",
-  "decision_rule": {
+  "primary_statistic": "paired monthly excess vs the equal-weight universe, annualised, with a two-sided t and a two-sided 90% CI; annualisation per scoring.annualisation",
+  "significance": "two-sided t on the paired monthly differences; require |t| > 2 after at least 24 scored months (the v1 registered gate, restored in v5)",
+  "replication_diagnostic_reported_not_gating": {
+   "status": "reported every month, never a pass condition",
    "CONSISTENT": "the 90% CI contains the trailing estimate (+4.65 pp/yr) AND its lower bound is above 0",
    "INCONSISTENT": "the 90% CI excludes the trailing estimate, or its upper bound is below 0",
-   "NO_CONCLUSION": "neither condition holds - report it plainly, do not upgrade to a verdict"
+   "NO_CONCLUSION": "neither condition holds",
+   "note": "Demoted from the v2-v4 decision rule in v5 because it changed a frozen parameter. Its anchor (+4.65 pp/yr) is the price-return prior while the scored series is total return, so it is descriptive only."
   },
   "power_at_minimum_months": {
    "alpha_0_05": 0.076,
@@ -108,21 +111,21 @@
   },
   "minimum_months_for_80pct_power": {
    "abs_t_gt_2": 787,
-   "ci_replication_rule": 628
+   "ci_replication_reading": 628
   },
   "minimum_detectable_effect_at_minimum": {
    "pp_per_month": 2.33,
    "pp_per_year": 27.9,
    "power": 0.8
   },
-  "underpowered_rule": "A failure to reject at n below the 80%-power horizon (787 scored months under the |t|>2 gate, 628 under the CI rule) is reported as INCONCLUSIVE-UNDERPOWERED, never as evidence that the edge is absent. Scoring continues monthly and the running CI and t are reported.",
+  "underpowered_rule": "A |t| <= 2 at fewer than 787 scored months (the 80%-power horizon for the registered |t|>2 gate) is reported as INCONCLUSIVE-UNDERPOWERED, never as evidence that the edge is absent. Scoring continues monthly; the running t and the 90% CI are reported. (628 months is the equivalent horizon for the CI-replication reading, which is not the rule.)",
   "power_disclosure": "If the true effect equals the trailing estimate (0.39 pp/month, 4.65 pp/yr), the test at 24 months fails to reject at the 5% level with probability 0.924: power is 7.6% as a true 5% test and 8.5% at the literal |t|>2 cutoff. A 24-month null is therefore underpowered, not informative.",
-  "verdict": "CANDIDATE only if F1, F2, F3 and F4 all pass. FAILED if F2, F3 or F4 fails. INCONCLUSIVE if F1 is the only failure and n < 628 scored months. Every verdict is reported with the t-statistic, P(excess<=0), the power disclosure and the MDE.",
+  "verdict": "CANDIDATE only if F1, F2, F3 and F4 all pass. FAILED if F2, F3 or F4 fails, or if F1 is the only failure at n >= 787 scored months (the null is informative there). INCONCLUSIVE-UNDERPOWERED if F1 is the only failure and n < 787. Every verdict reports the t-statistic, the 90% CI, P(excess<=0), the power disclosure and the MDE.",
   "annualisation": "geometric: (prod_m (1 + x_m))^(12/n) - 1, applied identically to the strategy, the benchmark and the difference; the arithmetic mean x 12 is also reported",
   "first_scored_month": "2027-01 - the first holding month entered after the 2026-12-31 decision. December 2026 was entered 2026-12-01, before registration, and is not scored.",
   "first_verdict_eligible": "2028-12 (24 scored months)",
   "informational_statistics": [
-   "paired monthly t (7.6% power as a true 5% test at n=24; 8.5% at the literal |t|>2 cutoff; |t|>2 is NOT a pass condition)",
+   "90% CI vs the trailing estimate (the replication reading: 7.6% power as a true 5% test at n=24, 8.5% at the literal |t|>2 cutoff; reported, never a pass condition)",
    "bootstrap p05 of annual excess",
    "hit rate",
    "worst month",
@@ -132,15 +135,16 @@
   ],
   "also_report": [
    "power at the achieved n",
-   "the CI, always - never a bare point estimate"
+   "the CI, always - never a bare point estimate",
+   "the t-statistic and P(excess<=0)"
   ]
  },
  "falsifiers": [
   {
    "id": "F1",
-   "test": "realised annualised excess is CONSISTENT with the trailing estimate (90% CI contains +4.65 pp and lower bound > 0)",
-   "fails_if": "INCONSISTENT",
-   "note": "v1 used |t|>2 after 24 months; that gate had 8.5% power at the literal cutoff (7.6% as a true 5% test) and was withdrawn"
+   "test": "|t| > 2 on the paired monthly excess after >= 24 scored months (two-sided)",
+   "fails_if": "|t| <= 2",
+   "note": "Restored in v5. v2 replaced this registered gate with a 90% CI-replication reading and v3/v4 carried that replacement while their logs recorded F1 semantics as unchanged; but a significance threshold is a frozen parameter (the v1 registration and adjudication section 7), and the spec's own disqualifier makes a post-registration parameter change OVERFIT_DISQUALIFIED. The review's accepted remedy (RV-5) was to keep the gate and disclose its power, not to change the bar. The CI reading is retained in scoring.replication_diagnostic_reported_not_gating and never sets the verdict. Power at n=24 is 8.5% at the literal cutoff (7.6% as a true 5% test); see scoring.power_disclosure."
   },
   {
    "id": "F2",
@@ -170,8 +174,8 @@
  "expected_fail_note": "Base rate says this probably fails: the trailing 107-month read was t=1.26 (price-return, survivorship-selected; cited as a prior, not as evidence), the trend and turn-of-month rules both failed outright, and 123 of 163 estate strategies lose to their own buy-and-hold. Failing cleanly is a useful result.",
  "artifacts": [
   "docs/strategy_hub/prereg_momentum_12_1.json",
-  "momentum_test_10y_parent.json (trailing test that motivated this)",
-  "momentum_test_parent.json (current ranking snapshot)"
+  "docs/momentum_test_10y_parent.json (trailing test that motivated this)",
+  "docs/momentum_test_parent.json (current ranking snapshot)"
  ],
  "snapshot_as_of": "2026-11-30",
  "snapshot_basis": "total return (split- and dividend-adjusted close)",
@@ -530,13 +534,13 @@
   },
   "internal_inconsistency": "A trailing t of 1.26 over 107 months with +4.65 pp/yr implies sd 3.18 pp/month, not 3.90; at sd 3.90 the implied t is 1.03. The verdict is unchanged (524 vs 787 months to 80% power), but both numbers must not be quoted as if from one computation.",
   "f3_note": "F3's 4.235% hurdle sits 0.415 pp/yr under the assumed 4.65 pp/yr effect (0.009 sd), so F3 passes 51.7% of the time at n=24 and 59.8% even at 787 months; ~9,000 months would be needed for 80%. The threshold is unchanged because changing it would change a falsifier's meaning.",
-  "conclusion": "A significance gate at 24 months is a coin that cannot land. The pre-registration therefore does NOT promise to prove an edge; it promises to test whether realised performance is CONSISTENT with the trailing estimate, and to state the CI either way."
+  "conclusion": "A significance gate at 24 months is a coin that cannot land. The pre-registration does not promise to prove an edge: it keeps the registered |t|>2 gate, reports the t and the 90% CI against the trailing estimate either way, and reads a |t| <= 2 at n < 787 as INCONCLUSIVE-UNDERPOWERED rather than as evidence of absence."
  },
  "known_limitations": [
   "UNIVERSE SURVIVORSHIP: the 30-name list is survivorship-selected: funds that closed or faded before 2026-12-07 are absent. Any back-extension of this universe inherits an upward bias; the direction is up, and it cannot be quantified from this universe alone. The forward test is unaffected because membership is fixed before the outcome window and the scored statistic is a paired excess against the same names.",
   "The universe is a fixed list, so no re-selection occurs inside the test; the bias is in the original selection, not in the scoring.",
   "Single geography (mostly US) and single asset type (ETFs); a result here says nothing about other markets.",
-  "POWER: at the trailing effect size no reachable run length is adequately powered (7.6% at 24 months; 80% needs 787 months under |t|>2 or 628 under the CI rule). A 24-month null is uninformative, not evidence of absence.",
+  "POWER: at the trailing effect size no reachable run length is adequately powered (7.6% at 24 months; 80% needs 787 months under the registered |t|>2 gate; 628 under the CI-replication reading, which is not the rule). A 24-month null is uninformative, not evidence of absence.",
   "F3 POWER: the 4.235% hurdle sits 0.415 pp/yr under the assumed 4.65 pp/yr effect (0.009 sd); F3 passes 51.7% of the time at n=24 and 59.8% even at 787 months, and would need ~9,000 months for 80% power. The threshold is NOT changed, because that would change a falsifier's meaning; read an F3 failure as weak evidence.",
   "DATA SERIES: the recorded snapshot and the 107-month motivation were price-return, not total return; they are preserved in snapshot_superseded and may not be cited as evidence."
  ],
@@ -595,13 +599,30 @@
   {
    "version": 4,
    "amended_at": "2026-12-07T19:56:02Z",
-   "status": "ACTIVE",
+   "status": "SUPERSEDED_BEFORE_FIRST_SCORED_MONTH",
    "basis": [
     "docs/strategy_hub/reports/prereg_momentum_restamp.md (independent verification, t_1085610e)"
    ],
    "changes": [
     "VER-1 (cost application): resolved the AD-4 contradiction between rule.exit (which liquidated every position each month) and costs.applied_to (which said a retained name pays only on the trade that restores its weight to 1/3). The arithmetic model is now single-valued: a retained name is not sold and re-bought; only the weight difference is traded; a single 1/3-sleeve rotation costs 3.33 bps of NAV; a full rotation of all three sleeves costs 10 bps of NAV; cost = round_trip_bps x turnover_m. rule.exit, rule.execution_note and rule.hold were made consistent with it. No frozen value changed (10 bps round trip, 5 bps per side, 20 bps F4 stress).",
     "VER-2 (top-3 tie-break): pinned the comparison precision and the average-dollar-volume basis. Signals are ranked on the percentage rounded half away from zero to two decimal places (so the recorded XLP/XLB 18.07 tie is a real tie); average daily dollar volume is the mean over the formation window's trading days of as-traded unadjusted close x reported volume; undefined ADV falls through to the ASCII ticker test. The ordering remains total and no frozen value changed."
+   ]
+  },
+  {
+   "version": 5,
+   "amended_at": "2026-12-07T20:03:17Z",
+   "status": "ACTIVE",
+   "basis": [
+    "docs/strategy_hub/reports/prereg_momentum_review_adjudication.md (RV-5 and section 7: the registered significance gate is frozen; the accepted remedy was disclosure and interpretation, not a changed bar)",
+    "docs/strategy_hub/reports/prereg_momentum_power_analysis.md (exact non-central t, 2026-12-07)",
+    "docs/strategy_hub/reports/prereg_momentum_restamp.md (v4 verification)",
+    "docs/strategy_hub/reports/prereg_momentum_prefirst_final_verification.md (this verification)"
+   ],
+   "changes": [
+    "VER-3 (frozen significance gate restored): v2 replaced the registered two-sided |t|>2 gate with a 90% CI-replication rule and v3/v4 carried that replacement while their logs recorded F1 semantics as unchanged. A significance threshold is a frozen parameter (the v1 registration and adjudication section 7), and this spec's own disqualifier makes a post-registration parameter change OVERFIT_DISQUALIFIED. v5 restores falsifiers[0] to |t|>2 after >= 24 scored months and restores scoring.significance. No other falsifier changes; F2, F3 and F4 keep their v3/v4 meaning.",
+    "VER-3 (CI reading demoted, not deleted): the v2-v4 CONSISTENT / INCONSISTENT / NO_CONCLUSION reading moves to scoring.replication_diagnostic_reported_not_gating. It is reported every month and never sets the verdict.",
+    "VER-4 (verdict totality): scoring.verdict now defines the case it left undefined - F1 the only failure at n >= 787 scored months is FAILED (the null is informative there); below 787 the same outcome is INCONCLUSIVE-UNDERPOWERED.",
+    "VER-5 (artifact paths): `artifacts` pointed at `momentum_test_10y_parent.json` and `momentum_test_parent.json`; both files live under `docs/`. Paths corrected, descriptions kept."
    ]
   }
  ]
