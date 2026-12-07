@@ -159,3 +159,111 @@ python tools/check_hard_gates.py --hub docs/strategy_hub/strategies_hub.json --a
 ---
 
 *This plan synthesizes 12 independent model critiques (Tinsel Alpha, ChatPlayground ×4, OpenRouter ×7, Grok) + 10 local deliverables + live feed corroboration. The consensus is unambiguous: fix the apparatus, not the strategy count.*
+
+
+---
+
+## Addendum — Hermes verification pass (2026-12-07)
+
+This section does not replace anything above. It records what I checked against the live code and
+ledgers, what the check returned, and where the numbers above should be updated. Every figure here was
+computed from `deepdive_v2/ledgers/` in this repo.
+
+### A1. Phase 4.1/4.2 is now IMPLEMENTED, and the answer is decisive
+
+The rule in 4.1 ("benchmark against the simplest passive portfolio over the same investable universe")
+is now computed for the whole population rather than argued:
+
+| Result | Value |
+|---|---|
+| Rows tested | **163** |
+| Rows that fail their own equal-weight buy-and-hold | **123 (75.5%)** |
+| Median excess vs own universe | **−12.84 pp/yr** |
+| Rows that DO beat it | 40 |
+| EQUITY rows losing | **30 of 32** |
+
+By class (median excess, pp/yr): EQUITY −50.2, ETF −19.1, CRYPTO −787.3, MEMECOIN −117.9,
+FUTURES −9.2, COMMODITY −2.7, BOND −0.7, FOREX −0.5, PENNY +38.4, OPTIONS +33.2.
+Only PENNY and OPTIONS show a positive median, and both rest on small n (6 and 3 rows) with genuine
+survivorship questions in their symbol universes — treat those two as leads, not findings.
+
+Live page: `universe_benchmark.html`. Data: `deepdive_v2/universe_benchmark_additive.json`.
+
+**Method warning, recorded because I made the mistake first.** The obvious implementation compounds
+the strategy's trade sequence and annualises it. That produces a fantasy: a 4,412-trade row returns
++204,848 %/yr and every high-turnover row "wins" by construction. The published figures use **additive**
+(non-compounded) returns — sum of `net_pct` divided by years — against a single buy-and-hold of the same
+symbols over the same span. Any future version of this test must keep that constraint.
+
+### A2. Correction to 1.1 — N is 561, not 48,577 and not 296
+
+`round_runner.dsr()` sets `n_trials = len(sr_all)` where `sr_all = load_sr_log()`, i.e. the append-only
+file `rounds/sr_trials.jsonl`. That file currently holds **561** executed-trial Sharpe ratios. So:
+
+- **561** is what the code actually uses, and it is the theoretically right quantity (every trial that ran).
+- **296** (hub rows) counts survivors of the search, not trials — the file-drawer error DSR exists to fix.
+- **48,577** above is a search-breadth estimate, not an executed-trial count; it cannot be reconciled to
+  any runnable artifact in this repo.
+- **5,920** (=296×20) came from the arena panel and assumes 5,624 discarded variants. Measured: parameter
+  grids are **1–8 combinations**, 536 variant slots ran, **0 dropped**, ratio 1.0. Those variants never
+  existed. N=5,920 is built on a defect that never fired.
+
+Bracket values (DSR hurdle multiplier): N=120 → 2.594, N=296 → 2.891, **N=561 → 3.087**, N=702 → 3.153,
+N=5,920 → 3.731. Recommended: keep the executed-trial log as N and publish the whole band on the
+tearsheet so the choice is visible rather than argued.
+
+### A3. Disagreement with 1.2 — PBO should leave the gate, not be replicated into it
+
+1.2 proposes replicating PBO in a second language and then gating at PBO ≤ 5 %. I think that is the wrong
+target, and two independent arena assistants derived the same conclusion without seeing my work:
+
+- `pbo_cscv` returns the mean of a **single boolean per split**. With one column the relative rank is
+  ω = r/(N+1) = 1/2 and λ = 0 exactly; the sign convention then decides the output. Output is 0/1.
+- Consequently, if true PBO were 0.4, the gate's false-pass rate is **60 %** — it is a coin, not a measurement.
+- PBO additionally requires a T×N matrix of synchronised periodic returns with N ≥ 5 and T/S ≥ 20 per
+  slice. No asset class here can form that matrix, so PBO **cannot** be a per-class gate in this
+  architecture — replicating the implementation does not fix a precondition failure.
+
+Recommendation: **remove PBO from `gates.yml` pass logic**, label it permanently NOT A GATE, and only
+re-enable behind this smoke suite: 500 iid zero-mean columns → PBO ∈ [0.45,0.55]; one planted-edge column
+→ PBO ≤ 0.10; N=1 → raise rather than return 0/1; shuffled-label control → PBO returns near 0.5.
+
+### A4. Extension to P0-7 — three economic duplicates found, 719 trades
+
+The duplicate claim above (2,305 byte-identical across 5 rows) and mine are both real but were found
+with different keys. My audit, keyed on **economic** fields (symbol, entry_ts, exit_ts, entry_px, exit_px,
+net_pct), found three whole-block duplicates:
+
+| Pair | Trades matched |
+|---|---|
+| KYT-01 = HEN-TAC-CRY-KELTNER | 289 / 289 |
+| KYT-02 = HEN-TAC-CRY-DONCH20 | 273 / 273 |
+| KYT-04 = HEN-TAC-CRY-VOLBRK | 157 / 157 |
+
+Whole-dict hashing **misses these** because of schema drift: `exit_reason` case ("HOLD" vs "hold") and
+`side` vs `direction`. Any duplicate gate must therefore normalise the schema or key on the economic
+fields, otherwise it silently passes duplicates.
+
+### A5. Quantification for P0-2 — the annualization spread is up to 7.9×
+
+P0-2 names the 5,000× `benchmark_vs_spy()` overstatement. The per-row method spread is a separate and
+smaller defect that still matters: R3-MIMO annualises to 43.4 %/yr on a median basis, 140.7 %/yr on
+calendar-day, and 344.4 %/yr on entry-date — a **7.9× spread** that exceeds the claimed edge itself.
+ETF-SWEEP-1 (12.5 / 10.95 / 21.2) falls below the BTC benchmark on a median basis, so its reported excess
+is method-driven. Every row should print its basis, default to median, and any row whose sign flips
+across bases should be stamped METHOD-DEPENDENT and barred from promotion.
+
+### A6. Two corrections to earlier Hermes claims, for the record
+
+- I withdrew a defect that quoted `out[:MAX_VARIANTS]` truncation: that code was fixed four minutes
+  before I wrote the defect; the slicing survives only in `round_runner.py.bak-20261206T141521`.
+- I initially reported duplicate ledgers as cleared on whole-dict hashes, then found the economic-field
+  duplicates in A4. The first conclusion was wrong; A4 is the standing one.
+
+### A7. What I would sequence differently
+
+The plan above sequences statistical apparatus (Phase 1) before benchmark discipline (Phase 4). The
+measurement in A1 says that ordering is backwards for this population: **56 % of rows are already
+disqualified by the own-universe test, which needs no new infrastructure, no cost model, and no
+forward book.** Running it first removes most of the workload from Phases 1–3 rather than hardening
+gates for rows that cannot survive a passive comparison.

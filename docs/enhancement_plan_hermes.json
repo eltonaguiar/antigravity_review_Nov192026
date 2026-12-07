@@ -1,0 +1,97 @@
+{
+ "title": "Trading-research hardening \u2014 enhancement plan",
+ "generated": "2026-12-07",
+ "basis": "arena.ai 2-assistant panel (adjudicated), bug-finder review (FPG), verifier own-universe tests, full-population universe benchmark (163 rows), annualization audit (18 rows), duplicate audit (3 pairs)",
+ "principle": "No fabricated numbers. Every gate must return a graded measurement, never a false-pass. Every published return must state its annualization basis.",
+ "tiers": {
+  "P0_now": [
+   {
+    "id": "E01",
+    "title": "Remove PBO from the hard gate; quarantine it",
+    "why": "Derived 3 ways independently (ours, arena-A, arena-B): pbo_cscv returns the mean of a single boolean per split, so with 1 column omega=r/(N+1)=1/2 and lambda=0, and the sign convention decides output. Output is 0/1, i.e. a coin. If true PBO=0.4 the false-pass rate is 60%.",
+    "action": "Delete PBO from gates.yml pass logic. Move to an informational panel labelled NOT A GATE. Do not re-enable until the 4 smoke tests pass.",
+    "smoke_tests": [
+     "500 iid zero-mean columns -> PBO in [0.45,0.55]",
+     "one planted-edge column -> PBO <= 0.10",
+     "N=1 column -> raise, do not return 0 or 1",
+     "shuffled-label control -> PBO rises toward 0.5"
+    ],
+    "owner": "gate owner (cron seat)"
+   },
+   {
+    "id": "E02",
+    "title": "Add own-universe benchmark as a reporting gate",
+    "why": "Full-population test now computed: 123/163 rows (75.5%) fail to beat equal-weight buy-and-hold of their own symbols; median excess -12.84 pp/yr. EQUITY 30/32 lose. This is the test that turned 3 'survivors' into 0.",
+    "action": "Publish universe_benchmark.html (done). Add excess_vs_own to every row on the tearsheet. Require any PROMOTE candidate to show excess_vs_own > 0 before it can consume forward capacity.",
+    "evidence": "docs/universe_benchmark.html; deepdive_v2/universe_benchmark_additive.json"
+   },
+   {
+    "id": "E03",
+    "title": "Collapse duplicate ledgers before any count",
+    "why": "3 byte-identical economic blocks: KYT-01=HEN-TAC-CRY-KELTNER (289 trades), KYT-02=DONCH20 (273), KYT-04=VOLBRK (157). Counting them separately inflates survivors and duplicates OOS evidence.",
+    "action": "Detection key = hash over economic fields (symbol, entry_ts, exit_ts, entry_px, exit_px, net_pct), NOT whole-dict (schema drift hides them: exit_reason case, side vs direction). Publish one canonical id per group.",
+    "detection_key": "sha256(symbol|entry_ts|exit_ts|entry_px|exit_px|net_pct)"
+   },
+   {
+    "id": "E04",
+    "title": "Freeze the units contract with a test",
+    "why": "Panel-B hypothesised a decimal/percent units bug that would cost 29%/trade. Verified NOT present: gross and net both percent, cost_bps/100 deducted exactly 0.2000pp on 289 trades at cost_bps_rt=20. But nothing stops it recurring.",
+    "action": "Add a unit test asserting net == gross - cost_bps_rt/100 on every row and that |net| < 100. Fail CI on violation.",
+    "verified": "KYT-01: 289/289 trades, deduction 0.2000pp"
+   }
+  ],
+  "P1_30d": [
+   {
+    "id": "E05",
+    "title": "Disclose annualization method per row; default to median",
+    "why": "Method spread measured: R3-MIMO median 43.4 vs calendar-day 140.7 vs entry-date 344.4 %/yr = 7.9x. For R3-MIMO the spread exceeds the claimed edge; ETF-SWEEP-1 median basis falls below the BTC benchmark, so its reported excess is method-driven.",
+    "action": "Every row must state basis (median | calendar-day | entry-date). Tearsheet headline = median. Any claim that flips sign across bases is flagged METHOD-DEPENDENT and cannot be promoted.",
+    "evidence": "deepdive/audit_compounding.json"
+   },
+   {
+    "id": "E06",
+    "title": "Forward regime: 3 pods, 200 non-phantom trades, named kill rules",
+    "why": "Both arena assistants converged within 2x on the same regime from FWER arithmetic. Power: equity mu=0.15%/sigma=1.8% needs n=889 (infeasible); crypto mu=0.30%/sigma=2.0% needs n=275 at 80% power, 209 at 70%.",
+    "action": "Cap LIVE pods at 3. Per-pod floor 200 non-phantom trades. Kill rules: K1 NO_TOUCH (any parameter change resets n=0 and invalidates registration hash), K2 PHANTOM_CLOSE (zero-hold exits counted separately, never as evidence), K3 COST_STRESS (re-price at 2x modelled cost, kill if sign flips), K4 DRAWDOWN_BREAKER, K5 FUTILITY_STOP (stop when n reaches the power threshold and edge is absent)."
+   },
+   {
+    "id": "E07",
+    "title": "Page fix, not gate-N fix",
+    "why": "Render refusal is a two-sources-of-truth defect: gate computes over strategy_metrics + cost-model + N, page reads raw strategies table. Adding the cost model changed every net return hence every DSR hence invalidated prior renders.",
+    "action": "Single renderer. Page reads the gate's own output. Never tune N to make a page render."
+   },
+   {
+    "id": "E08",
+    "title": "Grade the n>=100 and cluster-t gates instead of a cliff",
+    "why": "S1-MIMO sits at n=99 vs a 100 gate with cluster t 4.16 and an edge that grew 155% OOS; KYT-01 sits at cluster t 1.98 vs 2.0. A cliff discards those on a rounding difference.",
+    "action": "Replace binary with three bands: PASS / NEAR (within 10% of threshold, listed for extension) / FAIL. NEAR is not a promotion and not a rejection."
+   }
+  ],
+  "P2_90d": [
+   {
+    "id": "E09",
+    "title": "Reconcile the DSR trial count and publish the band",
+    "why": "Three rival N values: code uses 561 (append-only executed-trial log - theoretically correct), arena-A wants 5,920 (built on 5,624 discarded variants that never existed: grids measured 1-8 combos, 0 dropped), arena-B wants 702 (a name count, not a trial census). Bracket saturates: N=561 -> 3.087, N=5,920 -> 3.731.",
+    "action": "Keep the executed-trial log as N. Publish the sensitivity band 120/296/561/702/5,920 on the tearsheet so the choice is visible rather than argued."
+   },
+   {
+    "id": "E10",
+    "title": "Cost realism at source",
+    "why": "Recorded median ~6bp vs ~26bp realistic; crypto rows record 20bp against a 40bp floor.",
+    "action": "Class cost floors enforced at write time: CRYPTO 40bp, EQUITY 10bp, ETF 8bp, FOREX 5bp, FUTURES 8bp, PENNY 100bp. Rows below floor are stamped UNDERCOSTED and excluded from promotion."
+   },
+   {
+    "id": "E11",
+    "title": "Price reproducibility gate",
+    "why": "5,961/68,944 prices cannot reproduce their own return (median gap 3.21pp).",
+    "action": "Recompute every net_pct from entry_px/exit_px/cost_bps_rt at render. Mismatch > 0.01pp = row quarantined."
+   },
+   {
+    "id": "E12",
+    "title": "CI must enforce the statistical gates",
+    "why": "CI currently runs syntax + anchor checks only; a failing row can still be published as a candidate.",
+    "action": "Wire E02/E03/E04/E05 into CI as hard failures. A row that fails any of them cannot appear as CANDIDATE."
+   }
+  ]
+ }
+}
