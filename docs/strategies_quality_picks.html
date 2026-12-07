@@ -415,4 +415,51 @@ as a false negative.</div>
 <p class="note">Consequence for this page: E0.6 (effective-n) is no longer optional — the derivation already ranks on
 non-overlapping trades while the DSR column beside it ranks on raw n. Publishing both numbers without labelling which
 is which is how the two disagree.</p>
+<h2>15 · Clustering the t-statistic by entry month — 14 of 76 passers do not survive it</h2>
+<p>Every t-statistic on this page treats trades as independent draws. They are not: a strategy that fires many trades in the
+same month is one bet repeated, not many bets. This section re-derives the test with <b>entry-month clusters</b> — group
+trades by calendar month of entry, take the mean per month, and run the t on those cluster means with <i>k</i>−1 degrees
+of freedom — then estimates the design effect from a one-way ANOVA to report an effective sample size.</p>
+<table>
+<tr><th style="text-align:left">Measure</th><th>Value</th></tr>
+<tr><td>Rows with ≥30 trades and ≥3 entry months</td><td>195</td></tr>
+<tr><td>Pass raw t ≥ 2.0</td><td>76</td></tr>
+<tr><td>Pass entry-month clustered t ≥ 2.0</td><td>66</td></tr>
+<tr><td><b>Rows that lose their pass</b></td><td class="bad"><b>14 of 76 (18.4%)</b></td></tr>
+<tr><td>Promoted rows (CANDIDATE / GATE / OBSERVE) that fail clustered t ≥ 2.0</td><td class="bad">12 of 61 (19.7%)</td></tr>
+<tr><td>Median n_eff / n</td><td>0.893</td></tr>
+<tr><td>Median |t| retained</td><td>0.982</td></tr>
+</table>
+<p>The median row barely moves — clustering costs about 11% of the sample and 2% of the t. The damage is entirely in the
+tail, and the tail is where the impressive-looking numbers live:</p>
+<table>
+<tr><th style="text-align:left">Row</th><th>n</th><th>Months</th><th>Raw t</th><th>Clustered t</th><th>ρ</th><th>n_eff</th></tr>
+<tr><td>HERMES-EQUITY-BRKOUT-NVDA1</td><td>990</td><td>194</td><td>6.59</td><td class="bad"><b>−1.25</b></td><td>0.463</td><td>342</td></tr>
+<tr><td>HERMES-EQUITY-BRKOUT-TSLA2</td><td>605</td><td>130</td><td>7.04</td><td class="bad">0.14</td><td>0.450</td><td>229</td></tr>
+<tr><td>HERMES-CRYPTO-MTF20-50</td><td>1,859</td><td>112</td><td>14.49</td><td class="bad">0.56</td><td>0.641</td><td>169</td></tr>
+<tr><td>HERMES-CRYPTO-MTF20-100</td><td>1,697</td><td>104</td><td>14.14</td><td class="bad">1.04</td><td>0.651</td><td>155</td></tr>
+<tr><td>EQ-03</td><td>211</td><td>50</td><td>3.14</td><td class="bad">1.18</td><td>0.226</td><td>122</td></tr>
+<tr><td>HEN-TAC-ETF-MACD</td><td>800</td><td>326</td><td>2.22</td><td class="bad">1.65</td><td>0.369</td><td>521</td></tr>
+</table>
+<div class="callout bad">The two crypto rows are the same family with different parameters, and both report raw t ≈ 14 on
+~1,800 trades. Clustered, they are 0.56 and 1.04. A raw t of 14 with ρ = 0.65 means the strategy's returns arrive in a
+handful of months — the trade count is measuring repetition, not evidence. Any ranking that reads raw t puts these at the
+top of the book.</div>
+<p><b>The shortlist holds.</b> The rows this page actually discusses keep their pass, with less room than advertised:</p>
+<table>
+<tr><th style="text-align:left">Row</th><th>Raw t</th><th>Clustered t</th><th>Retained</th></tr>
+<tr><td>HRV-ETF-1</td><td>10.09</td><td class="good">7.72</td><td>77%</td></tr>
+<tr><td>ETF-SWEEP-1</td><td>6.89</td><td class="good">5.83</td><td>85%</td></tr>
+<tr><td>FU_MULTI_TREND</td><td>4.29</td><td class="good">4.23</td><td>99%</td></tr>
+<tr><td>PC-09</td><td>4.27</td><td class="good">3.12</td><td>73%</td></tr>
+<tr><td>CRYPTO_BB_BREAKOUT</td><td>4.12</td><td class="good">2.46</td><td>60%</td></tr>
+<tr><td>KYT-01</td><td>4.84</td><td class="good">2.42</td><td>50%</td></tr>
+</table>
+<p class="note">Caveats, stated because this is the kind of table that gets over-read. (1) The cluster is calendar month of
+entry; a weekly cluster would be stricter and a quarter would be looser. (2) ρ is estimated from the data, and with
+k = 20–30 months the estimate is noisy, so a row near the 2.0 boundary can flip on the clustering choice — those rows
+should be labelled INDETERMINATE, not passed. (3) R13_meme_rev carries no usable entry timestamps in this pass, so it is
+<b>excluded</b> from the test, which is not the same as passing it. (4) The test says nothing about whether ρ reflects
+true signal persistence or a shared market factor; either way the standard error is understated by the iid formula.
+Artifact: <code>clustered_t.json</code> (per-row n, months, raw t, clustered t, ρ, n_eff).</p>
 </main><footer>2026-12-06T19:36:28+00:00 · paper only, no orders, no capital</footer></body></html>
