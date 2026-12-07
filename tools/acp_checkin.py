@@ -85,9 +85,13 @@ def main():
             except Exception:
                 continue
             upd = (o.get("params") or {}).get("update") or {}
-            c = upd.get("content") or {}
-            if c.get("type") == "text" and c.get("text"):
-                texts.append(c["text"])
+            c = upd.get("content")
+            # content can be a single part dict OR a list of parts (multi-block replies
+            # crash a naive c.get() - observed AttributeError on a real check-in)
+            parts = c if isinstance(c, list) else ([c] if isinstance(c, dict) else [])
+            for part in parts:
+                if isinstance(part, dict) and part.get("type") == "text" and part.get("text"):
+                    texts.append(part["text"])
             if o.get("id") == 3 and o.get("result"):
                 res = o["result"]
                 out = {"session": a.session, "stop_reason": res.get("stopReason"),

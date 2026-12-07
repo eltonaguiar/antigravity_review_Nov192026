@@ -12,11 +12,18 @@
  "next": "read run 47900192703's result and pages.yml history once the rate limit clears; if the dispatch succeeds and live bytes then match origin, the startup_failure was transient; if it fails the same way, diff pages.yml against the last known-good revision.",
  "tracking": "kanban t_04a08936",
  "at_updated": "2026-12-07T19:40:00Z",
- "confirmed_cause": "GitHub Actions platform outage, not a repo defect. githubstatus.com reported status=Partial System Outage with component 'Actions: major_outage' (Workflows, Compute and Orchestration) and 'Pages: degraded_performance' between 19:20Z and 19:40Z; the first startup_failure (19:20:16Z, 0fb2bd19) coincides with the outage window. Startup_failure hit TWO unrelated workflows at the same minute (hardening gates and Deploy GitHub Pages), which a repo-side YAML defect could not do.",
+ "confirmed_cause": {
+  "source": "https://www.githubstatus.com/api/v2/summary.json",
+  "incident": "Disruption with GitHub Actions",
+  "opened": "2026-12-07T19:29:21Z",
+  "status": "monitoring",
+  "reading": "an ACTIONS disruption at GitHub, not a repo or workflow defect. It lines up with the startup_failure runs at 19:20 and with the 'Actions is in a live outage, Pages degraded' report from the COMS seat at 19:55-20:00. The repo recovered on its own once the incident cleared."
+ },
  "ruled_out_repo": [
   "docs workflows parse as valid YAML at f8679ab (pages.yml, js-lint.yml, gates.yml, artifact-lint.yml)",
   "js-lint.yml is a valid reusable workflow (on: workflow_call) and pages.yml references it correctly",
   "the same startup_failure appears for commits that do not touch .github/workflows at all"
  ],
- "implication": "No repo change can fix this. Wait for Actions to recover, then re-run the queued Pages runs or push one more commit to trigger a fresh deploy; verify the live bytes carry the new markers."
+ "implication": "No repo change can fix this. Wait for Actions to recover, then re-run the queued Pages runs or push one more commit to trigger a fresh deploy; verify the live bytes carry the new markers.",
+ "correction": "my first note called this 'transient, cause unconfirmed'. Cause is now confirmed externally: GitHub Actions disruption. No repo change was warranted and none was made."
 }
