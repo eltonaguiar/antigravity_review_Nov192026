@@ -499,6 +499,67 @@ else:
           % _oos_checked)
 
 
+# ---------- 10. per-class capital evidence (hard) ----------
+# The class strip is the number a reader allocates across, and until 2026-12-07 it
+# published only n / mean / pooled t: no profit factor and no drawdown, so a class
+# whose mean came from three winners looked identical to one with a broad edge.
+# The generator now publishes pooled_pf and one equal-weight daily capital book per
+# class (capital_max_dd_pct, capital_avg_open_legs). It also deduplicates fills that
+# several rows ship identically before pooling (measured: 7,459 extra copies across
+# 6,839 fill identities, concentrated in CRYPTO 2,546 / FOREX 1,575 / FUTURES 1,473),
+# so ledger_n may be below closed_n and duplicate_fills_removed records the gap.
+_cp_bad = {}
+_cp_checked = 0
+for _cls, _d in (hub.get("class_performance") or {}).items():
+    if not isinstance(_d, dict):
+        _cp_bad[_cls] = "not a dict"
+        continue
+    _closed = fnum(_d.get("closed_n")) or 0
+    if _closed <= 0:
+        continue
+    _cp_checked += 1
+    _pf = fnum(_d.get("pooled_pf"))
+    _dd = fnum(_d.get("capital_max_dd_pct"))
+    _ln = fnum(_d.get("ledger_n"))
+    _lm = fnum(_d.get("ledger_mean_net_pct"))
+    _al = fnum(_d.get("capital_avg_open_legs"))
+    _xl = fnum(_d.get("capital_max_open_legs"))
+    _nav = fnum(_d.get("capital_nav_multiple"))
+    _why = None
+    if _pf is None or _pf <= 0:
+        _why = "no pooled profit factor"
+    elif _dd is None or _dd < 0 or _dd > 100:
+        _why = "capital drawdown missing or outside 0-100 pct"
+    elif _ln is None or _ln <= 0 or _ln > _closed:
+        _why = "deduplicated ledger count missing or above the declared count"
+    elif _lm is None:
+        _why = "deduplicated ledger mean missing"
+    elif _al is None or _al < 1 or _xl is None or _xl < _al:
+        _why = "open-leg counts missing or inconsistent"
+    elif _nav is None or _nav <= 0:
+        _why = "capital NAV multiple missing"
+    elif _lm > 0 and _pf <= 1.0:
+        _why = "positive ledger mean with a profit factor at or below 1"
+    elif _lm < 0 and _pf > 1.0:
+        _why = "negative ledger mean with a profit factor above 1"
+    elif not str(_d.get("capital_method") or "").strip():
+        _why = "capital book published without its method label"
+    elif (fnum(_d.get("duplicate_fills_removed")) or 0) > 0 and _ln >= _closed:
+        _why = "duplicate fills reported but ledger_n not reduced"
+    if _why:
+        _cp_bad[_cls] = _why
+metrics["class_capital_incomplete"] = len(_cp_bad)
+if _cp_bad:
+    _shown = sorted(_cp_bad.items())[:8]
+    failures.append("class capital evidence: class(es) whose published block is missing or "
+                    "internally inconsistent: "
+                    + ", ".join("%s (%s)" % (c, w) for c, w in _shown)
+                    + (" ..." if len(_cp_bad) > len(_shown) else ""))
+else:
+    print("class capital: %d class(es) publish profit factor, deduplicated ledger and a "
+          "capital-scaled drawdown that agree" % _cp_checked)
+
+
 if failures:
     print("\nPUBLICATION GATE FAILED", file=sys.stderr)
     for x in failures:
