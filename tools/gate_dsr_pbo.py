@@ -2,6 +2,7 @@
 """DSR / PBO hard gate for the strategy hub."""
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import sys
@@ -89,6 +90,9 @@ def main() -> int:
         return 2
 
     hub = json.loads(hub_path.read_text(encoding="utf-8"))
+    ledger_path = REPO / "docs" / "all_trades_canonical.json"
+    ledger_name = ledger_path.name if ledger_path.exists() else None
+    ledger_sha = hashlib.sha256(ledger_path.read_bytes()).hexdigest() if ledger_path.exists() else None
     strategies = hub.get("strategies") or []
     n_trials, n_source = resolve_trials(hub, override)
     leaderboard = hub.get("class_baseline_leaderboard") or []
@@ -143,6 +147,14 @@ def main() -> int:
                 "generated_at": hub.get("generated_at"),
                 "n_trials": n_trials,
                 "n_source": n_source,
+                "inputs": {
+                    "hub": str(hub_path.name),
+                    "hub_generated_at": hub.get("generated_at"),
+                    "hub_rows": len(strategies),
+                    "hub_sha256": hashlib.sha256(hub_path.read_bytes()).hexdigest(),
+                    "ledger": ledger_name,
+                    "ledger_sha256": ledger_sha,
+                },
                 "pbo_is_not_dsr_complement": True,
                 "note": "dsr_complement is 1-DSR. It is NOT PBO. PBO needs CSCV on the full trial-return matrix and is unavailable here.",
                 "hurdle_dsr": HURDLE_DSR,
