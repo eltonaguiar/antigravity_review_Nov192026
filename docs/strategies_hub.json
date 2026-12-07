@@ -57,14 +57,13 @@
  ],
  "count": 296,
  "status_counts": {
+  "ELIMINATED": 98,
   "ACCUMULATING": 56,
   "BLOCKED_ON_DATA": 35,
-  "ELIMINATED": 98,
-  "GATE": 4,
   "OBSERVE": 90,
-  "QUARANTINED": 4,
-  "RETIRED": 8,
-  "CANDIDATE": 1
+  "GATE": 4,
+  "QUARANTINED": 5,
+  "RETIRED": 8
  },
  "validation_errors": [],
  "dedupe_notes": [
@@ -697864,7 +697863,7 @@
    "id": "FU_MULTI_TREND",
    "name": "Fu Multi Trend",
    "asset_class": "FUTURES",
-   "status": "CANDIDATE",
+   "status": "QUARANTINED",
    "side": "long",
    "rule": "ES+NQ+GC 50/200 SMA pooled trend",
    "required_n": 100,
@@ -698584,7 +698583,7 @@
     }
    },
    "paper_only": true,
-   "status_note": "restored to CANDIDATE by the gate's own verdict once docs/pbo_cscv.json was staged: both halves pass (DSR 0.9826@110 / 0.9516@296; PBO 0.000). Previous demotion was for pbo_unavailable only - its DSR half had already passed.",
+   "status_note": "both promotion gates pass, but the row may not be advertised as CANDIDATE: only 92.5% of its trades reproduce from their own entry/exit prices (3 of 40). Fix the ledger, then re-run tools/build_price_identity_gate.py and tools/gate_pbo_dsr.py.",
    "agent": "hermes",
    "source_file": "hermes-batch9-bond-futures.json",
    "headline_mismatch": {
@@ -698601,7 +698600,7 @@
      "pf": 0.1
     }
    },
-   "status_source": "pbo-dsr gate PASS (re-run 2026-12-07T23:58Z with the CSCV artifact staged): dsr 0.9826 at N=110 and 0.9516 at N=296 (empirical-V basis, docs/dsr_sensitivity.json); pbo_row 0.000, board PBO 0.000 (CSCV 70 splits)",
+   "status_source": "gates PASS then quarantined: dsr 0.9826@N=110 / 0.9516@N=296 and pbo_row 0.000; price identity 92.5% < 95% -> QUARANTINED (docs/price_identity_gate.json)",
    "data_snapshot_sha256": "unpinned",
    "oos_skipped_reason": "no gated holdout: no chronological cut in 0.50-0.80 left >=30 trades on each side (n=40 dated trades)",
    "stale_days": 3,
@@ -698626,7 +698625,11 @@
    "variants_tried": null,
    "variants_tried_source": "unknown",
    "variants_tried_note": "no variant/trial count declared in the submission or a filed pre-registration, and no enumerated grid or lab family to derive one from",
-   "gate_passed_at": "2026-12-07T23:58:00+00:00"
+   "gate_passed_at": "2026-12-07T23:58:00+00:00",
+   "counts_as_evidence": false,
+   "status_before_quarantine": "CANDIDATE",
+   "quarantine_reason": "37 of 40 trades (92.5%) reproduce from their own prices, below the 95% price-identity threshold (median gap 0.1 pp, docs/price_identity_gate.json 2026-12-07T23:20Z) - price identity fails. DSR (0.9826@110 / 0.9516@296) and PBO (row 0.000, board 0.000) both pass, so the defect is the ledger's fill prices, not the signal; excluded from evidence until the ledger is regenerated",
+   "quarantined_at": "2026-12-08T00:05:00+00:00"
   },
   {
    "id": "BOND_TLT_TREND",
@@ -1572703,6 +1572706,7 @@
   "rows": [
    "ET-05",
    "FU-04",
+   "FU_MULTI_TREND",
    "HERMES-CRYPTO-VOLTREND20",
    "R13_meme_rev"
   ],
