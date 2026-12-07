@@ -52,6 +52,8 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = os.path.join(ROOT, "docs")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import dsr_disclosure as rule_dsr  # noqa: E402  (the survivor-count disclosure rule)
 HUB = os.path.join(DOCS, "strategies_hub.json")
 OUT_JSON = os.path.join(DOCS, "dsr_cluster_neff.json")
 OUT_HTML = os.path.join(DOCS, "dsr_cluster_neff.html")
@@ -398,6 +400,36 @@ def build():
         except (OSError, ValueError, KeyError) as exc:   # pragma: no cover
             xcheck["error"] = str(exc)
 
+    # ---- disclosure rule: the page publishes survivor counts, so it publishes their basis.
+    # The hurdle is NOT re-derived here: each row keeps the published sr0, so the dispersion
+    # this page's counts are conditional on is the published DSR's own V_row, recovered as
+    # V_row = (sr0_row / bracket(N))^2 from the same numbers the hurdle was built with.
+    def _bracket(n_trials):
+        return (1.0 - G) * phinv(1.0 - 1.0 / n_trials) + G * phinv(1.0 - 1.0 / (n_trials * E))
+
+    trials_seen = sorted({int(r["dsr_trials"]) for r in rows_out if r.get("dsr_trials")})
+    row_vars = sorted((r["dsr_sr0"] / _bracket(int(r["dsr_trials"]))) ** 2
+                      for r in rows_out if r.get("dsr_sr0") and r.get("dsr_trials"))
+    if not row_vars:
+        raise SystemExit("build_dsr_cluster_neff: REFUSING to publish survivor counts - no row "
+                         "carries dsr_sr0/dsr_trials, so no dispersion can be disclosed")
+    mid = len(row_vars) // 2
+    v_med = row_vars[mid] if len(row_vars) % 2 else (row_vars[mid - 1] + row_vars[mid]) / 2.0
+    SURV_BASIS = {
+        "v": v_med,
+        "sd": math.sqrt(v_med),
+        "n": trials_seen,
+        "construction": "row-variance",
+        "construction_text": ("each row keeps its published hurdle sr0 (evidence.dsr_sr0) at N=%s board "
+                              "variants; V_row = (sr0_row / bracket(N))^2, bracket(N) = "
+                              "(1-g)*PhiInv(1-1/N) + g*PhiInv(1-1/(N*e)); DSR = Phi((sr - sr0) * "
+                              "sqrt(n_obs-1) / denom)" % (trials_seen or "?")),
+        "v_definition": ("median of the per-row V_row across the %d evaluated rows (range %.6g .. %.6g); "
+                         "this is the published DSR's own dispersion, NOT a cross-sectional "
+                         "re-derivation of the hurdle" % (len(row_vars), row_vars[0], row_vars[-1])),
+    }
+    rule_dsr.require_basis(SURV_BASIS, context="survivor count (docs/dsr_cluster_neff.html)")
+
     artifact = {
         "generated_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "tool": "tools/build_dsr_cluster_neff.py",
@@ -408,6 +440,7 @@ def build():
             "dsr_threshold": DSR_PASS,
             "t_threshold": T_PASS,
         },
+        "survivor_count_basis": SURV_BASIS,
         "conventions": {
             "cluster": "calendar entry month (YYYY-MM) of the trade's entry_ts/entry_date/entry_utc",
             "t_raw": "one-sample t on per-trade net_pct, df = n_trades - 1, trades treated as independent",
@@ -544,7 +577,10 @@ def page(art):
         "<div class=\"sub\">Generated " + esc(art["generated_at"]) + " by <code>" + esc(art["tool"]) + \
         "</code> from <code>docs/strategies_hub.json</code> (hub generated_at " + esc(hub_gen) + \
         ", sha256 <code>" + esc(hub_sha) + "...</code>). Row-level artifact: " \
-        "<a href=\"dsr_cluster_neff.json\"><code>docs/dsr_cluster_neff.json</code></a>.</div>" \
+        "<a href=\"dsr_cluster_neff.json\"><code>docs/dsr_cluster_neff.json</code></a>.</div>" + \
+        rule_dsr.html_basis_note(art["survivor_count_basis"],
+                                 extra="These are the counts on this page; a count that does not print "
+                                       "V, SD, N and the construction is not comparable with them.") + \
         "<div class=\"verdict\"><b>Verdict:</b> of the <b>" + str(s["advertised_survivors"]) + \
         "</b> rows the hub currently treats as DSR survivors (published DSR &gt;= 0.95 and raw <i>t</i> &gt;= 2), <b>" + \
         str(s["survivors_full_clustered_rule"]) + "</b> clear the same test once entry-month clustering is required: " + \
