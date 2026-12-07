@@ -58,6 +58,15 @@ jobs:
           set -euo pipefail
           python3 tools/publish_gate.py
 
+      # The render gate (gates.yml -> tools/gate_render.py) is a separate workflow, so
+      # Pages can otherwise ship while the gate says BLOCKED. Do not freeze deploys for
+      # every seat: stamp the verdict onto the published pages instead, and fail loudly
+      # if the stamp is missing so the site can never claim a clean state it cannot prove.
+      - name: Stamp the render-gate verdict onto the published pages
+        run: |
+          set -euo pipefail
+          python3 tools/stamp_banner.py
+
       - name: Verify site assets exist
         run: |
           test -f docs/index.html || { echo "docs/index.html missing"; exit 1; }
