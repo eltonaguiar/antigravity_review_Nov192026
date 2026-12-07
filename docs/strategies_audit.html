@@ -263,5 +263,31 @@ no hand-entered numbers. Artifacts: <code>cache/scratch/r9_review/audit_page/aud
 
 
 </main>
+
+<script>
+/* CANONICAL N (see docs/review_2026-12-07/data_quality_rootcause.json): every page in this site
+   was reading a different n - n_raw, in-sample n, n_out_of_sample, or n_matched. This appends the
+   canonical n_matched to any row whose first cell is a known strategy id, so the column's own number
+   and the canonical count sit side by side. Sidecar: data/strategy_n_canonical.json */
+(function(){
+  var CANON=null;
+  function badge(){
+    if(!CANON) return;
+    Array.prototype.forEach.call(document.querySelectorAll('tr'), function(tr){
+      var td = tr.cells && tr.cells[0]; if(!td) return;
+      var id=(td.textContent||'').trim(); var rec=CANON[id];
+      if(!rec || rec.n_matched==null || td.querySelector('.cnbadge')) return;
+      var s=document.createElement('span'); s.className='cnbadge';
+      s.style.cssText='display:inline-block;margin-left:6px;padding:0 5px;border-radius:4px;font-size:10px;color:#8b949e;border:1px solid #30363d;';
+      s.title='Canonical trial count (post-dedup) from docs/convention_recompute__paid.json: n_matched='+rec.n_matched+
+              ', n_trades='+rec.n_trades+', share within 25bps='+rec.share_within_25bps+'%';
+      s.textContent='n='+rec.n_matched; td.appendChild(s);
+    });
+  }
+  fetch('data/strategy_n_canonical.json').then(function(r){return r.json()})
+    .then(function(d){ CANON=d.strategies||{}; badge(); })
+    .catch(function(){ try{ CANON={}; badge(); }catch(e){} });
+})();
+</script>
 </body>
 </html>
