@@ -20,7 +20,11 @@ import argparse, datetime, json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 DOCS = os.path.join(ROOT, "docs")
-REG = r"C:/Users/zerou/fte_repo/docs/strategy_hub/kyt_preregistrations.json"
+#: The live registry the runner consumes. Read a mirror carried by THIS repo so the audit
+#: does not depend on another clone's working tree (that checkout can sit on a branch that
+#: predates the file); --registry still points at the fte source when you want to diff them.
+REG = os.path.join(DOCS, "kyt_preregistrations.json")
+REG_FTE = r"C:/Users/zerou/fte_repo/docs/strategy_hub/kyt_preregistrations.json"
 HUB = os.path.join(DOCS, "strategies_hub.json")
 OUT = os.path.join(DOCS, "prereg_forward_audit.json")
 
@@ -29,6 +33,13 @@ OUT = os.path.join(DOCS, "prereg_forward_audit.json")
 IMPLEMENTED = {"z_fade", "kyt_breakout"}
 REQUIRED = ("id", "family", "params", "universe", "forward_start", "registered_at")
 GATE_KEYS = ("min_n", "t_min", "pf_min")  # canonical; legacy min_closed_trades/min_t/min_pf accepted and mapped
+
+
+def _sha(path):
+    if not os.path.exists(path):
+        return None
+    import hashlib
+    return hashlib.sha256(open(path, "rb").read()).hexdigest()
 
 
 def _day(x):
@@ -106,6 +117,10 @@ def main():
     payload = {
         "schema": "prereg-forward-audit/v2",
         "registry": a.registry,
+        "registry_sha256": _sha(a.registry),
+        "registry_source_fte": REG_FTE,
+        "registry_fte_sha256": _sha(REG_FTE),
+        "registry_in_sync": (_sha(a.registry) == _sha(REG_FTE)) if os.path.exists(REG_FTE) else None,
         "registry_schema": reg.get("schema"),
         "registry_registered_at": reg.get("registered_at"),
         "registry_written_at": reg.get("v2_written_at") or reg.get("registered_at"),
