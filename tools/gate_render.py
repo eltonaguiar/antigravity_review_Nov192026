@@ -10,9 +10,12 @@ Rules:
   3. a strategy row advertised as CANDIDATE/FORWARD/PROVEN must pass BOTH promotion gates --
      DSR >= 0.95 at the published trial counts AND PBO <= 0.05 from a validated CSCV artifact
      (tools/pbo_dsr_policy.py); otherwise the page is advertising something the audit rejects
-  4. an advertised row must also pass PRICE IDENTITY (docs/price_identity_gate.json): a t-stat or
-     DSR computed on a series whose prices do not reproduce its own recorded returns measures the bug,
-     not the market. UNEVALUABLE blocks too -- no panel is not a pass
+  4. an advertised row (CANDIDATE/FORWARD/PROVEN/GATE) must also pass PRICE IDENTITY
+     (price_identity_gate.json read from beside the --strategies input): a t-stat or DSR computed on
+     a series whose prices do not reproduce its own recorded returns measures the bug, not the market.
+     UNEVALUABLE blocks too -- no panel is not a pass, and neither is an advertised row the artifact
+     does not rate. The rows judged are the ones THIS run advertises; a run pointed at fixtures must
+     never be judged against the repo's hub or the repo's artifact.
 """
 from __future__ import annotations
 import argparse, datetime, hashlib, json, os, sys
@@ -88,7 +91,8 @@ def main():
     ap.add_argument("--strategies", default=os.path.join(DOCS, "strategies.json"))
     ap.add_argument("--dsr", default=os.path.join(DOCS, "dsr_sensitivity.json"))
     ap.add_argument("--pbo", default=os.path.join(DOCS, "pbo_cscv.json"))
-    ap.add_argument("--price-identity", default=os.path.join(DOCS, "price_identity_gate.json"))
+    ap.add_argument("--price-identity", default=None,
+                    help="price-identity artifact; default: price_identity_gate.json beside --strategies")
     ap.add_argument("--stamp", action="store_true")
     ap.add_argument("--allow-fail", action="store_true", help="report but exit 0 (dry runs only)")
     a = ap.parse_args()
@@ -129,32 +133,49 @@ def main():
             elif not b["trial_count_reconciled"]:
                 reasons.append("%s: DSR+PBO eligible but the trial count is not reconciled (N provenance missing)" % b["id"])
 
-    # rule 4: price identity. Fail closed -- a missing artifact is a blocker, and UNEVALUABLE is not a pass.
-    pid = load(a.price_identity) if os.path.exists(a.price_identity) else None
-    if pid is None:
-        reasons.append("price identity artifact missing: %s (no panel is not a pass)" % a.price_identity)
+    # rule 4: price identity. Fail closed -- a missing artifact is a blocker, and so are UNEVALUABLE
+    # and unrated. The advertised set is THIS run's --strategies rows (not docs/strategies_hub.json)
+    # and the artifact defaults to that input's sibling (not docs/), so a fixture run is judged only
+    # by its own fixtures. Reading the repo hub here is what made a clean fixture report four repo
+    # GATE rows as BLOCKED (tests/test_gate_render.py).
+    ADVERTISED = ("CANDIDATE", "FORWARD", "PROVEN", "GATE")
+    if not os.path.exists(a.strategies):
+        reasons.append("strategies input missing: %s (no advertised row set to price-check)" % a.strategies)
     else:
-        pid_rows = pid.get("rows") or {}
-        hub_path = os.path.join(DOCS, "strategies_hub.json")
-        hub_status = {}
-        if os.path.exists(hub_path):
-            for r in (load(hub_path) or {}).get("strategies") or []:
-                hub_status[r.get("id")] = (r.get("status") or "").upper()
-        ADVERTISED = ("CANDIDATE", "FORWARD", "PROVEN", "GATE")
-        judged = 0
-        for rid, st_map in pid_rows.items():
-            if hub_status.get(rid) not in ADVERTISED:
-                continue
-            judged += 1
-            st = (st_map or {}).get("status")
-            if st == "PRICE_INCONSISTENT":
-                reasons.append("%s (%s): advertised but PRICE_INCONSISTENT -- only %s%% of its trades "
-                               "reproduce from their own prices"
-                               % (rid, hub_status[rid], (st_map or {}).get("share_pct")))
-            elif st is None or st == "UNEVALUABLE":
-                reasons.append("%s (%s): advertised but price identity is UNEVALUABLE -- excluded, not passed"
-                               % (rid, hub_status[rid]))
-        print("price identity: judged %d advertised row(s) against %s" % (judged, os.path.basename(a.price_identity)))
+        adv = []
+        for r in (load(a.strategies) or {}).get("rows") or []:
+            st = str(r.get("status", "")).upper()
+            if st in ADVERTISED:
+                adv.append((r.get("id"), st))
+        if not adv:
+            print("price identity: no advertised row in %s -- rule 4 not applicable"
+                  % os.path.basename(a.strategies))
+        else:
+            pid_path = a.price_identity or os.path.join(
+                os.path.dirname(os.path.abspath(a.strategies)), "price_identity_gate.json")
+            pid = load(pid_path) if os.path.exists(pid_path) else None
+            if pid is None:
+                reasons.append("price identity artifact missing: %s (no panel is not a pass)" % pid_path)
+            else:
+                pid_rows = pid.get("rows") or {}
+                print("price identity: judged %d advertised row(s) against %s"
+                      % (len(adv), os.path.basename(pid_path)))
+                for rid, adv_status in adv:
+                    st_map = pid_rows.get(rid) or {}
+                    st = st_map.get("status")
+                    if st == "PASS":
+                        continue
+                    if st == "PRICE_INCONSISTENT":
+                        reasons.append("%s (%s): advertised but PRICE_INCONSISTENT -- only %s%% of its "
+                                       "trades reproduce from their own prices"
+                                       % (rid, adv_status, st_map.get("share_pct")))
+                    elif st is None:
+                        reasons.append("%s (%s): advertised but %s carries no rating for it -- "
+                                       "UNEVALUABLE, excluded, not passed"
+                                       % (rid, adv_status, os.path.basename(pid_path)))
+                    else:
+                        reasons.append("%s (%s): advertised but price identity is %s -- excluded, not passed"
+                                       % (rid, adv_status, st))
 
     if "pbo_art" not in dir():
         pbo_art = None
