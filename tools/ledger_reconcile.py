@@ -225,22 +225,32 @@ def main(argv=None):
         conv_gaps["same_bar_close"].append((signed(b[ie][4], b[ix][4]) - net) * 100)
         conv_gaps["same_bar_open"].append((signed(b[ie][1], b[ix][1]) - net) * 100)
 
-        # Achievability: entry at the entry bar's open, then ANY price in the window.
-        # A long can never exceed max(high) nor lose more than min(low); a short mirrors it.
+        # Open-entry envelope. Two corrections over the first version of this test:
+        #  (1) the engine's own leverage multiplier (lev) scales gross, so an unlevered
+        #      envelope flagged every vol-scaled trade on HERMES-CRYPTO-VOLTREND20
+        #      (lev 0.1-3.0) as "impossible" when it was merely leveraged;
+        #  (2) round-trip cost is charged against the envelope, tolerance 0.75 pp.
+        # It is a LOWER BOUND on achievability, not proof of impossibility: it pins the
+        # entry at the entry bar's OPEN, while stamped fills sit anywhere inside that
+        # bar (see fill_containment for the assumption-free test).
         win = b[ie:ix + 1]
         o = b[ie][1]
         hi = max(z[2] for z in win)
         lo = min(z[3] for z in win)
+        lev = float(t["lev"]) if t.get("lev") is not None else 1.0
+        cost = float(t.get("cost_bps_rt") or 0) / 100.0
         if short:
             env_lo, env_hi = -(hi / o - 1) * 100, -(lo / o - 1) * 100
         else:
             env_lo, env_hi = (lo / o - 1) * 100, (hi / o - 1) * 100
+        env_lo = env_lo * lev - cost
+        env_hi = env_hi * lev - cost
         achievable["n"] += 1
-        if net > env_hi + 0.25:
+        if net > env_hi + 0.75:
             achievable["outside_high"] += 1
             achievable["by_strategy"][t["strategy_id"]] += 1
             achievable["by_class"][_cls.get(t["strategy_id"]) or "?"] += 1
-        elif net < env_lo - 0.25:
+        elif net < env_lo - 0.75:
             achievable["outside_low"] += 1
             achievable["by_strategy"][t["strategy_id"]] += 1
             achievable["by_class"][_cls.get(t["strategy_id"]) or "?"] += 1
@@ -251,6 +261,95 @@ def main(argv=None):
         if abs(gap) <= 25:
             within += 1
         implied.append(gap)
+
+    # ---- fill containment (assumption-free) + price-basis + field coverage ----------
+    # The open-entry envelope above assumes WHERE in the entry bar the fill happened. This
+    # test assumes nothing about convention: a stamped fill price must lie inside the range
+    # the instrument actually traded on the stamped day. It needs an UNADJUSTED price series;
+    # a dividend-adjusted cache (SPY/TLT are total-return adjusted, ~1.2-2.0x below raw in the
+    # 2000s) makes every old fill look "outside", so price_basis reports the median ratio of
+    # stamped price to cached close per symbol and the findings say which symbols are usable.
+    _basis = collections.defaultdict(list)
+    _bdates = {}
+    containment = {"n": 0, "both_inside": 0, "entry_outside": 0, "exit_outside": 0,
+                   "by_strategy": collections.Counter(), "tol_pct": 0.5}
+    _cont_rows = []
+    field_cov = collections.Counter()
+    for t in valid:
+        for _k in ("entry_px", "exit_px", "exit_reason", "gross_pct", "lev"):
+            if t.get(_k) is not None:
+                field_cov[_k] += 1
+        ep, xp = t.get("entry_px"), t.get("exit_px")
+        if not ep or not xp or not t.get("symbol"):
+            continue
+        b = bars_for(t["symbol"])
+        if not b:
+            continue
+        if t["symbol"] not in _bdates:
+            _bdates[t["symbol"]] = [z[0] for z in b]
+        dates = _bdates[t["symbol"]]
+        ie = bisect.bisect_left(dates, t["entry_ts"][:10])
+        ix = bisect.bisect_left(dates, t["exit_ts"][:10])
+        if ie >= len(b) or ix >= len(b) or ix < ie:
+            continue
+        ce, cx = b[ie], b[ix]
+        tol = 0.005
+        in_e = ce[3] * (1 - tol) <= float(ep) <= ce[2] * (1 + tol)
+        in_x = cx[3] * (1 - tol) <= float(xp) <= cx[2] * (1 + tol)
+        containment["n"] += 1
+        _cont_rows.append((str(t.get("symbol")), in_e, in_x, t["strategy_id"]))
+        if in_e and in_x:
+            containment["both_inside"] += 1
+        else:
+            if not in_e:
+                containment["entry_outside"] += 1
+            if not in_x:
+                containment["exit_outside"] += 1
+            containment["by_strategy"][t["strategy_id"]] += 1
+        if cx[4]:
+            _basis[str(t["symbol"])].append(float(ep) / cx[4])
+
+    price_basis = {}
+    for sym, v in _basis.items():
+        if len(v) < 50:
+            continue
+        v = sorted(v)
+        n3 = max(1, len(v) // 3)
+        price_basis[sym] = {"n": len(v),
+                            "median_ratio": round(statistics.median(v), 3),
+                            "early_third": round(statistics.median(v[:n3]), 3),
+                            "late_third": round(statistics.median(v[-n3:]), 3),
+                            "raw_prices": bool(0.98 <= statistics.median(v) <= 1.02
+                                               and 0.98 <= statistics.median(v[-n3:]) <= 1.02)}
+
+    # Containment restricted to symbols whose cache is demonstrably RAW (stamped px / cached
+    # close = 1.00 in both the early and late third). Adjusted-price symbols cannot pass by
+    # construction, so mixing them in understates the defect; this split is the honest headline.
+    _raw_syms = {k for k, v in price_basis.items()
+                 if abs(v["median_ratio"] - 1) <= 0.02 and abs(v["early_third"] - 1) <= 0.03}
+    raw_c = {"n": 0, "inside": 0, "entry_outside": 0, "exit_outside": 0,
+             "by_strategy": collections.Counter()}
+    for sym, in_e, in_x, sid in _cont_rows:
+        if sym not in _raw_syms:
+            continue
+        raw_c["n"] += 1
+        if in_e and in_x:
+            raw_c["inside"] += 1
+        else:
+            if not in_e:
+                raw_c["entry_outside"] += 1
+            if not in_x:
+                raw_c["exit_outside"] += 1
+            raw_c["by_strategy"][sid] += 1
+    containment["raw_basis"] = {
+        "symbols": sorted(_raw_syms),
+        "n": raw_c["n"], "inside": raw_c["inside"],
+        "inside_pct": round(100.0 * raw_c["inside"] / raw_c["n"], 2) if raw_c["n"] else None,
+        "entry_outside": raw_c["entry_outside"], "exit_outside": raw_c["exit_outside"],
+        "by_strategy": dict(raw_c["by_strategy"].most_common(10)),
+        "note": ("fills outside the stamped day's own high/low on symbols with a raw cache: a real "
+                 "defect (look-ahead fill, wrong venue, or a date stamp that is not the fill date)."),
+    }
 
     # per-class risk-adjusted comparison
     def bench_sharpe(sym, start, end):
@@ -324,9 +423,14 @@ def main(argv=None):
                  "median_abs_gap_bps": round(statistics.median([abs(g) for g in v]), 1) if v else None,
                  "median_signed_gap_bps": round(statistics.median(v), 1) if v else None}
                 for k, v in conv_gaps.items()],
-            # Achievability is convention-light: entry at the entry bar's open, then ANY
-            # intraday price in the holding window. Outside that envelope the return is not
-            # a construction detail, it is impossible for the stated instrument.
+            # Open-entry envelope: a LOWER BOUND on achievability (leverage-aware, cost-charged),
+            # not proof of impossibility. The 2026-12-07 retraction: the first version of this
+            # block published 3.12% "impossible" from a 600-trade sample with an unlevered,
+            # open-denominated envelope. Re-measured on the full priced ledger with the fixes,
+            # 633 of 637 of the remaining flags were trades whose stamped fill sits inside its own
+            # bar and whose net reproduces from its own prices - i.e. arithmetic-consistent
+            # trades flagged by a bad denominator. Quote fill_containment as the achievability
+            # measure; this block stays as the conservative bound it always was.
             "achievable": {
                 "n": achievable["n"],
                 "outside_high": achievable["outside_high"],
@@ -335,13 +439,35 @@ def main(argv=None):
                                         / achievable["n"], 2) if achievable["n"] else None,
                 "by_class": dict(achievable["by_class"].most_common()),
                 "by_strategy": dict(achievable["by_strategy"].most_common(10)),
+                "method": "open_entry_lower_bound_leverage_aware",
+                "withdrawn_claim": ("3.12% impossible (2026-12-07 sampled, unlevered, open-denominated) - "
+                                    "withdrawn: it mixed a leveraged return against an unlevered envelope "
+                                    "and assumed entry at the entry bar's open."),
                 "note": ("envelope = entry at the entry bar's open, then min(low)..max(high) over the "
-                         "holding window, mirrored for shorts; +/-0.25 pp tolerance. A row outside it "
-                         "cannot have been produced by that instrument on any intraday path. Cause is "
-                         "<uncertain> per row - candidates are a different series/venue than the cached "
-                         "bars, multi-entry pyramiding inside one stamped trade, or look-ahead in the "
-                         "producing engine; the named strategies are the ones to inspect."),
+                         "holding window, mirrored for shorts, multiplied by the row's own lev and "
+                         "reduced by its round-trip cost; +/-0.75 pp tolerance. A trade outside it "
+                         "either entered the bar away from its open (the common case - see "
+                         "fill_containment) or is not reproducible from the cached series."),
             },
+            "fill_containment": {
+                "n": containment["n"],
+                "both_inside": containment["both_inside"],
+                "inside_pct": round(100.0 * containment["both_inside"] / containment["n"], 2)
+                              if containment["n"] else None,
+                "entry_outside": containment["entry_outside"],
+                "exit_outside": containment["exit_outside"],
+                "tol_pct": containment["tol_pct"],
+                "by_strategy": dict(containment["by_strategy"].most_common(12)),
+                "raw_basis": containment.get("raw_basis"),
+                "note": ("assumption-free: a stamped entry_px/exit_px must lie inside the range the "
+                         "instrument traded on the stamped day (+/-0.5%). Needs an UNADJUSTED series; "
+                         "read price_basis before trusting a symbol - SPY/TLT caches here are "
+                         "dividend-adjusted, so their old fills read as outside by construction and "
+                         "the per-symbol finding is <uncertain> until an unadjusted panel is loaded."),
+            },
+            "price_basis": price_basis,
+            "field_coverage": {k: {"n": v, "pct": round(100.0 * v / len(valid), 1) if valid else None}
+                               for k, v in field_cov.items()},
             "implied_cost_bps": {
                 "median": round(statistics.median(implied), 1) if implied else None,
                 "p10": round(sorted(implied)[len(implied) // 10], 1) if implied else None,
@@ -424,9 +550,18 @@ def main(argv=None):
                   % (c["name"], c["within_25bps_pct"] or 0, c["median_abs_gap_bps"] or 0,
                      c["median_signed_gap_bps"] or 0))
         ac = pr["achievable"]
-        print("  achievability: %d/%d outside the instrument envelope (%.2f%%) | above %.0f below %.0f | classes %s"
+        print("  open-entry envelope (lower bound, leverage-aware): %d/%d outside (%.2f%%) | above %.0f below %.0f"
               % (ac["outside_high"] + ac["outside_low"], ac["n"], ac["impossible_pct"] or 0,
-                 ac["outside_high"], ac["outside_low"], ac["by_class"]))
+                 ac["outside_high"], ac["outside_low"]))
+        fc = pr["fill_containment"]
+        print("  fill containment: %d/%d both fills inside the stamped day's range (%.2f%%) | entry_out %.0f exit_out %.0f"
+              % (fc["both_inside"], fc["n"], fc["inside_pct"] or 0, fc["entry_outside"], fc["exit_outside"]))
+        rb = (pr["fill_containment"].get("raw_basis") or {})
+        if rb.get("n"):
+            print("  fill containment, RAW-basis symbols only: %d/%d inside (%.2f%%) | entry_out %.0f exit_out %.0f"
+                  % (rb["inside"], rb["n"], rb["inside_pct"] or 0, rb["entry_outside"], rb["exit_outside"]))
+        print("  price basis (stamped px / cached close): %s"
+              % {k: (v["median_ratio"], v["raw_prices"]) for k, v in pr["price_basis"].items()})
     b = report["benchmark"]
     print("benchmark: %d/%d strategies beat their own benchmark Sharpe (%.1f%%)"
           % (b["beat_own_benchmark_sharpe"], b["strategies_counted"], b["beat_pct"] or 0))

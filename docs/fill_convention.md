@@ -186,3 +186,41 @@ That cuts both ways for a reviewer:
 - for the other third the honest answer is "unverified", not "verified and passed".
 
 Any claim of the form "our ledger reconciles with market prices" must carry that denominator.
+
+
+## Achievability: the 3.12% "impossible" figure is withdrawn (2026-12-07)
+
+`tools/ledger_reconcile.py` published `achievable.impossible_pct = 3.12` (11 of 352 sampled trades) with the note
+that a return outside the instrument's envelope "cannot have been produced by that instrument on any intraday
+path". That claim does not survive re-measurement. Three defects, all in the measuring tool, none in the ledger:
+
+1. **It ignored the engine's leverage.** HERMES-CRYPTO-VOLTREND20 stamps `lev` (0.1-3.0, volatility-scaled) on
+   every trade: `net_pct = lev * sign * (exit_px/entry_px - 1) - cost`. An unlevered envelope flags every
+   leveraged trade. Made leverage-aware, that row's flags fall from 1,020 to 332 of 4,412.
+2. **It pinned the entry to the entry bar's open while the fills sit inside the bar.** Of 637 remaining flags on
+   the four largest contributors, 633 are trades whose stamped entry/exit prices reproduce their own `net_pct` to
+   within 0.5 pp (median `entry_px / cached close` = 1.000-1.004). They are arithmetic-consistent trades flagged
+   by a bad denominator, not impossible fills.
+3. **It sampled.** 600 of 105,026 dated trades; the published number moved with the seed.
+
+What replaces it, all now in `docs/ledger_reconciliation.json` under `price_reconciliation`:
+
+- `achievable` - kept only as an explicit LOWER BOUND (`method: open_entry_lower_bound_leverage_aware`), 4/352
+  (1.14%) after the fixes, and it carries `withdrawn_claim` so the old figure cannot be quoted by accident.
+- `fill_containment` - assumption-free: a stamped `entry_px`/`exit_px` must lie inside the range the instrument
+  traded on the stamped day (+/-0.5%). Full ledger: 64,137/89,347 (71.78%).
+- `fill_containment.raw_basis` - the same test restricted to symbols whose cache is demonstrably raw
+  (`entry_px / cached close` = 1.00 in both the early and the late third): **18,603/19,946 (93.27%)**, i.e. 1,343
+  fills outside their own day's range. This is the honest achievability number. Offenders, by strategy:
+  HERMES-FX-RSI2 364, ET-06 174, ET-09 142, CH-A3 128, CH-B3 83, FX-06 81, FX-10 75, HERMES-02-RULE 69.
+  Per-row cause remains `<uncertain>` (look-ahead fill, wrong venue, or a stamp that is not the fill date).
+- `price_basis` - per-symbol median `entry_px / cached close`. FX pairs, futures and BTC-USD read 1.00 (raw);
+  SPY 1.121, TLT 1.244, QQQ 1.056, IWM 1.108, MSFT 1.071, AAPL 0.937 read dividend-adjusted. **The delivered
+  cache is not on one price basis**, so any containment figure that pools symbols compares raw fills with
+  adjusted bars. Equity/bond containment is `<uncertain>` until an unadjusted panel is loaded.
+
+Why these tests were blind until now: `tools/strategy_hub.py::write_all_trades` published six fields and dropped
+`exit_reason`, `entry_px`, `exit_px`, `gross_pct`, `cost_bps_rt` and `lev` even though the submissions carry them
+on 88.8% / 93.2% / 93.2% / 93.1% / 82.5% / 4.1% of trades. It now publishes all thirteen columns, and
+`docs/all_trades_canonical.json` inherits them unchanged. `field_coverage` in the report states the coverage on
+every run, so a later reader can tell "absent" from "not passed through".
