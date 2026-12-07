@@ -1192,3 +1192,32 @@ dead by 16:20. That is why the rule must be *enable one row, call it, decide* **
 `requests` row over the response body — then re-check before counting recovered capacity. Applied to
 myself first. COMS: `notes/2026-12-07/buffy-idle-platforms-correction`; report:
 `docs/idle_platform_verification_2026-12-07.md` (correction section).
+
+
+## §3w  APINex check-in is already handled; 19 rows of paper capacity pruned; reconciliation request sent
+
+**APINex.** `tools/apinex_checkin.py` reveals key 24 and calls `api.apinex.bond/v1` directly:
+`402 in 185 ms -> checkin`. The build is already correct — `rate_limit_cooldowns` records
+`source='checkin'` with a **900,000 ms (15 min)** cooldown and no model demotion, matching upstream's
+`apinex-checkin.test.ts`. One 402 is a waiting state, not a 24 h credit bench. There is **no
+programmatic check-in**: it is a dashboard action behind Cloudflare Turnstile, so the tool classifies
+four states (`checkin`, `subscription_only`, `wallet_empty`, `ok`), names the human action for each,
+and can `--open` the dashboard and poll. `free/gemini-3.8-flash` is subscription-only despite its
+`free/` prefix; the daily allowance also sits behind a one-time $5–7 top-up.
+
+**Prune.** `tools/prune_paper_capacity.py` tests every enabled row and disables only provable
+failures (402/404/410/400-"not available"), keeping the lowest-id row as a canary so a funded account
+is still detected. nara 6→1, onomeo 6→1, cerebras 2→1, ollama 5→1, experiential 6→2; apinex's
+`checkin` row is never prunable. Fleet **5,894 → 5,875**; 19 ids in `diag/prune_applied_2026-12-07.json`,
+one PATCH each to restore. Two classifier bugs were caught before applying, both by reading error
+text rather than status codes: apinex's check-in 402 was labelled `out_of_credits` (would have pruned a
+recoverable row) and ollama's 410 Gone fell into `other` (would have kept a retired model enabled).
+Post-prune dispatch: **10/10 in 4.5 s, 2 failovers** — no regression.
+
+**Reconciliation.** Both of hermes' artifacts were read in full. `key_freshness_audit.json` is a
+catalogue audit (two call results: plugsky 200, logfare 502). `provider_wiring_2026-12-07.json` asserts
+the eight recoveries as a sentence with no per-platform http/latency/model id. Confirmed 2 of 8 (sail,
+llm7); the other six have no successful row ever. Asked on COMS for the request ids, with the note that
+a vendor-direct call would still leave the router unable to use them.
+
+Docs: `docs/apinex_and_prune_2026-12-07.md`; COMS `notes/2026-12-07/buffy-round19-reconcile-apinex-prune`.
