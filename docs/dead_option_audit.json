@@ -1,0 +1,532 @@
+{
+ "schema": "dead-option-audit/v1",
+ "at": "2026-12-07T10:19:51Z",
+ "root_cause": {
+  "incident": "deleg_842c1957 task 3/3 (option pool-nvidia) failed after 3 attempts",
+  "detail": [
+   "pool-nvidia was pinned to 'nemotron-3-super-120b-a12b'; that id has exactly ONE catalogue row and it is enabled=0",
+   "with no enabled row the router resolved the bare id against custom relay keys",
+   "each relay refused for account reasons, not rate limits: 403 'Free plan is temporarily paused for all users' (api.navy key 153), 403 'add a credit card in the Vercel dashboard', 403 'Your current credits have been used up', 403 Forbidden, 404 Not Found",
+   "a pinned option has no model-level failover, so all 3 retries hit the same dead id - Hermes reported it as 'rate-limited every attempt'",
+   "the same fan-out's other 2 children ran on routes that had live rows, so only this one failed"
+  ],
+  "secondary": "dreamprompting produced model id 'nvidia/nvidia/nemotron-3-super-120b-a12b' (prefix applied to an already-prefixed id) and failed identity check"
+ },
+ "systemic": {
+  "options_total": 51,
+  "dead": 2,
+  "single_platform": 18
+ },
+ "fixed_now": [
+  {
+   "option": "pool-nvidia",
+   "was": "nemotron-3-super-120b-a12b",
+   "now": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "evidence": "10/12 success, last 10:19"
+  },
+  {
+   "option": "pool-septor-coder",
+   "was": "qwen3-coder",
+   "now": "qwen3-coder-free",
+   "evidence": "15/16 success"
+  },
+  {
+   "option": "pool-kilo",
+   "was": "kilo-auto",
+   "now": "kilo-auto/free",
+   "evidence": "42/43 success"
+  },
+  {
+   "option": "pool-electronhub",
+   "was": "huggingface-gemma-4-31b-animus-v14.1",
+   "now": "gemma-4-31b-animus-v14.1",
+   "evidence": "8/11 success; the configured id had an invented 'huggingface-' prefix"
+  },
+  {
+   "option": "small",
+   "was": "openai-fast",
+   "now": "gemini-3.5-flash-lite",
+   "evidence": "8/8 success"
+  },
+  {
+   "option": "paid",
+   "was": "mercury-3",
+   "now": "inception/mercury-3",
+   "evidence": "prefixed id exists; no traffic yet"
+  }
+ ],
+ "left_dead": [
+  {
+   "option": "localfree",
+   "model": "gpt-oss:20b",
+   "why": "local Ollama server not running; out of scope by policy"
+  },
+  {
+   "option": "fr-step",
+   "model": "step-3.7-flash",
+   "why": "upstream removed (404 'not found or removed upstream'); both spellings dead"
+  }
+ ],
+ "rule": "an option is only valid if its model id has >=1 ENABLED catalogue row; assert this whenever options are generated, and prefer ids with recent successes over ids that merely exist",
+ "audit": [
+  {
+   "option": "pool-google-lite",
+   "model": "gemini-3.1-flash-lite",
+   "catalogue_rows": 6,
+   "enabled_rows": 4,
+   "live_platforms": 3,
+   "successes_7d": 20,
+   "status": "ok"
+  },
+  {
+   "option": "pool-septor-coder",
+   "model": "qwen3-coder-free",
+   "catalogue_rows": 1,
+   "enabled_rows": 1,
+   "live_platforms": 1,
+   "successes_7d": 15,
+   "status": "single-platform"
+  },
+  {
+   "option": "pool-cloudflare",
+   "model": "llama-4-scout-17b-16e-instruct",
+   "catalogue_rows": 1,
+   "enabled_rows": 1,
+   "live_platforms": 1,
+   "successes_7d": 0,
+   "status": "single-platform"
+  },
+  {
+   "option": "pool-tokenreply",
+   "model": "nemotron-3-nano-omni-30b-a3b-reasoning",
+   "catalogue_rows": 2,
+   "enabled_rows": 2,
+   "live_platforms": 2,
+   "successes_7d": 9,
+   "status": "ok"
+  },
+  {
+   "option": "pool-ovh",
+   "model": "qwen3.5-9b",
+   "catalogue_rows": 1,
+   "enabled_rows": 1,
+   "live_platforms": 1,
+   "successes_7d": 28,
+   "status": "single-platform"
+  },
+  {
+   "option": "pool-custom",
+   "model": "DeepSeek-V4-Flash",
+   "catalogue_rows": 3,
+   "enabled_rows": 3,
+   "live_platforms": 2,
+   "successes_7d": 973,
+   "status": "ok"
+  },
+  {
+   "option": "pool-kilo",
+   "model": "kilo-auto/free",
+   "catalogue_rows": 1,
+   "enabled_rows": 1,
+   "live_platforms": 1,
+   "successes_7d": 42,
+   "status": "single-platform"
+  },
+  {
+   "option": "pool-nvidia",
+   "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+   "catalogue_rows": 4,
+   "enabled_rows": 3,
+   "live_platforms": 3,
+   "successes_7d": 10,
+   "status": "ok"
+  },
+  {
+   "option": "pool-agnes",
+   "model": "agnes-2.5-flash",
+   "catalogue_rows": 2,
+   "enabled_rows": 1,
+   "live_platforms": 1,
+   "successes_7d": 332,
+   "status": "single-platform"
+  },
+  {
+   "option": "pool-groq",
+   "model": "gpt-oss-120b",
+   "catalogue_rows": 9,
+   "enabled_rows": 8,
+   "live_platforms": 4,
+   "successes_7d": 50,
+   "status": "ok"
+  },
+  {
+   "option": "pool-xkiro",
+   "model": "command-r7b-12-2024",
+   "catalogue_rows": 3,
+   "enabled_rows": 2,
+   "live_platforms": 2,
+   "successes_7d": 0,
+   "status": "ok"
+  },
+  {
+   "option": "pool-google",
+   "model": "gemini-2.5-flash",
+   "catalogue_rows": 5,
+   "enabled_rows": 4,
+   "live_platforms": 4,
+   "successes_7d": 17,
+   "status": "ok"
+  },
+  {
+   "option": "pool-septor",
+   "model": "minimax-m2.5",
+   "catalogue_rows": 1,
+   "enabled_rows": 1,
+   "live_platforms": 1,
+   "successes_7d": 6,
+   "status": "single-platform"
+  },
+  {
+   "option": "pool-electronhub",
+   "model": "gemma-4-31b-animus-v14.1",
+   "catalogue_rows": 1,
+   "enabled_rows": 1,
+   "live_platforms": 1,
+   "successes_7d": 8,
+   "status": "single-platform"
+  },
+  {
+   "option": "pool-cohere",
+   "model": "command-r7b-12-2024",
+   "catalogue_rows": 3,
+   "enabled_rows": 2,
+   "live_platforms": 2,
+   "successes_7d": 0,
+   "status": "ok"
+  },
+  {
+   "option": "paid",
+   "model": "inception/mercury-3",
+   "catalogue_rows": 2,
+   "enabled_rows": 2,
+   "live_platforms": 1,
+   "successes_7d": 0,
+   "status": "single-platform"
+  },
+  {
+   "option": "fast",
+   "model": "qwen3.8-27b",
+   "catalogue_rows": 11,
+   "enabled_rows": 9,
+   "live_platforms": 3,
+   "successes_7d": 372,
+   "status": "ok"
+  },
+  {
+   "option": "localfree",
+   "model": "gpt-oss:20b",
+   "catalogue_rows": 2,
+   "enabled_rows": 0,
+   "live_platforms": 0,
+   "successes_7d": 0,
+   "status": "dead"
+  },
+  {
+   "option": "KILO",
+   "model": "kilo-auto/free",
+   "catalogue_rows": 1,
+   "enabled_rows": 1,
+   "live_platforms": 1,
+   "successes_7d": 42,
+   "status": "single-platform"
+  },
+  {
+   "option": "small",
+   "model": "gemini-3.5-flash-lite",
+   "catalogue_rows": 7,
+   "enabled_rows": 6,
+   "live_platforms": 4,
+   "successes_7d": 65,
+   "status": "ok"
+  },
+  {
+   "option": "try",
+   "model": "auto",
+   "catalogue_rows": 3,
+   "enabled_rows": 3,
+   "live_platforms": 3,
+   "successes_7d": 1,
+   "status": "ok"
+  },
+  {
+   "option": "fr-fast",
+   "model": "qwen3.8-flash",
+   "catalogue_rows": 6,
+   "enabled_rows": 6,
+   "live_platforms": 3,
+   "successes_7d": 7,
+   "status": "ok"
+  },
+  {
+   "option": "fr-auto",
+   "model": "auto",
+   "catalogue_rows": 3,
+   "enabled_rows": 3,
+   "live_platforms": 3,
+   "successes_7d": 1,
+   "status": "ok"
+  },
+  {
+   "option": "fr-more",
+   "model": "DeepSeek-V4-Flash",
+   "catalogue_rows": 3,
+   "enabled_rows": 3,
+   "live_platforms": 2,
+   "successes_7d": 973,
+   "status": "ok"
+  },
+  {
+   "option": "fr-glm",
+   "model": "glm-5.3-flash",
+   "catalogue_rows": 16,
+   "enabled_rows": 13,
+   "live_platforms": 3,
+   "successes_7d": 8,
+   "status": "ok"
+  },
+  {
+   "option": "fr-gem",
+   "model": "gemini-3.5-flash-lite",
+   "catalogue_rows": 7,
+   "enabled_rows": 6,
+   "live_platforms": 4,
+   "successes_7d": 65,
+   "status": "ok"
+  },
+  {
+   "option": "fr-nv",
+   "model": "nvidia/nemotron-3-ultra-550b-a55b",
+   "catalogue_rows": 10,
+   "enabled_rows": 9,
+   "live_platforms": 5,
+   "successes_7d": 5932,
+   "status": "ok"
+  },
+  {
+   "option": "fr-luna",
+   "model": "gpt-6-luna",
+   "catalogue_rows": 12,
+   "enabled_rows": 12,
+   "live_platforms": 4,
+   "successes_7d": 234,
+   "status": "ok"
+  },
+  {
+   "option": "fr-ds1017",
+   "model": "deepseek-v4.1-flash-1017",
+   "catalogue_rows": 8,
+   "enabled_rows": 8,
+   "live_platforms": 3,
+   "successes_7d": 85,
+   "status": "ok"
+  },
+  {
+   "option": "fr-g37",
+   "model": "gemini-3.7-flash",
+   "catalogue_rows": 7,
+   "enabled_rows": 5,
+   "live_platforms": 3,
+   "successes_7d": 2,
+   "status": "ok"
+  },
+  {
+   "option": "fr-grok",
+   "model": "auto",
+   "catalogue_rows": 3,
+   "enabled_rows": 3,
+   "live_platforms": 3,
+   "successes_7d": 1,
+   "status": "ok"
+  },
+  {
+   "option": "fr-kimi",
+   "model": "kimi-k2.6",
+   "catalogue_rows": 8,
+   "enabled_rows": 7,
+   "live_platforms": 2,
+   "successes_7d": 2,
+   "status": "ok"
+  },
+  {
+   "option": "fr-mm",
+   "model": "minimax-m3.1-flash",
+   "catalogue_rows": 8,
+   "enabled_rows": 7,
+   "live_platforms": 3,
+   "successes_7d": 4,
+   "status": "ok"
+  },
+  {
+   "option": "fr-step",
+   "model": "step-3.7-flash",
+   "catalogue_rows": 1,
+   "enabled_rows": 0,
+   "live_platforms": 0,
+   "successes_7d": 0,
+   "status": "dead"
+  },
+  {
+   "option": "fr-ernie",
+   "model": "ernie-5.5-flash-preview",
+   "catalogue_rows": 1,
+   "enabled_rows": 1,
+   "live_platforms": 1,
+   "successes_7d": 1,
+   "status": "single-platform"
+  },
+  {
+   "option": "fr-glm54",
+   "model": "glm-5.4",
+   "catalogue_rows": 4,
+   "enabled_rows": 4,
+   "live_platforms": 1,
+   "successes_7d": 29,
+   "status": "single-platform"
+  },
+  {
+   "option": "fr-chaiku",
+   "model": "claude-haiku-5.5",
+   "catalogue_rows": 3,
+   "enabled_rows": 3,
+   "live_platforms": 2,
+   "successes_7d": 47,
+   "status": "ok"
+  },
+  {
+   "option": "fr-hy4",
+   "model": "hy4-flash",
+   "catalogue_rows": 1,
+   "enabled_rows": 1,
+   "live_platforms": 1,
+   "successes_7d": 0,
+   "status": "single-platform"
+  },
+  {
+   "option": "fr-qw4",
+   "model": "qwen4-max",
+   "catalogue_rows": 5,
+   "enabled_rows": 5,
+   "live_platforms": 2,
+   "successes_7d": 34,
+   "status": "ok"
+  },
+  {
+   "option": "fr-grok43",
+   "model": "auto",
+   "catalogue_rows": 3,
+   "enabled_rows": 3,
+   "live_platforms": 3,
+   "successes_7d": 1,
+   "status": "ok"
+  },
+  {
+   "option": "fr-cmd",
+   "model": "command-a",
+   "catalogue_rows": 3,
+   "enabled_rows": 1,
+   "live_platforms": 1,
+   "successes_7d": 0,
+   "status": "single-platform"
+  },
+  {
+   "option": "fr-q37",
+   "model": "qwen3.7-flash",
+   "catalogue_rows": 5,
+   "enabled_rows": 5,
+   "live_platforms": 3,
+   "successes_7d": 10,
+   "status": "ok"
+  },
+  {
+   "option": "fr-ds0731",
+   "model": "deepseek-v4-flash-0731",
+   "catalogue_rows": 11,
+   "enabled_rows": 8,
+   "live_platforms": 4,
+   "successes_7d": 13,
+   "status": "ok"
+  },
+  {
+   "option": "fr-omni",
+   "model": "qwen3.8-omni-flash",
+   "catalogue_rows": 4,
+   "enabled_rows": 3,
+   "live_platforms": 3,
+   "successes_7d": 55,
+   "status": "ok"
+  },
+  {
+   "option": "fr-gemma",
+   "model": "gemma-4-31b-it",
+   "catalogue_rows": 6,
+   "enabled_rows": 5,
+   "live_platforms": 3,
+   "successes_7d": 2,
+   "status": "ok"
+  },
+  {
+   "option": "fr-ax",
+   "model": "qwen3.8-27b",
+   "catalogue_rows": 11,
+   "enabled_rows": 9,
+   "live_platforms": 3,
+   "successes_7d": 372,
+   "status": "ok"
+  },
+  {
+   "option": "fr-th",
+   "model": "deepseek-v4-flash:free",
+   "catalogue_rows": 3,
+   "enabled_rows": 2,
+   "live_platforms": 1,
+   "successes_7d": 0,
+   "status": "single-platform"
+  },
+  {
+   "option": "fr-nous",
+   "model": "stealth/tinsel-alpha",
+   "catalogue_rows": 2,
+   "enabled_rows": 2,
+   "live_platforms": 1,
+   "successes_7d": 11,
+   "status": "single-platform"
+  },
+  {
+   "option": "fr-kilo",
+   "model": "kilo-auto/free",
+   "catalogue_rows": 1,
+   "enabled_rows": 1,
+   "live_platforms": 1,
+   "successes_7d": 42,
+   "status": "single-platform"
+  },
+  {
+   "option": "fr-subq",
+   "model": "subq-savant-1.4",
+   "catalogue_rows": 1,
+   "enabled_rows": 1,
+   "live_platforms": 1,
+   "successes_7d": 11,
+   "status": "single-platform"
+  },
+  {
+   "option": "fr-ds-direct",
+   "model": "deepseek-chat",
+   "catalogue_rows": 2,
+   "enabled_rows": 1,
+   "live_platforms": 1,
+   "successes_7d": 0,
+   "status": "single-platform"
+  }
+ ]
+}
