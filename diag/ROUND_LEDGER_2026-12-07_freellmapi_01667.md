@@ -1221,3 +1221,27 @@ llm7); the other six have no successful row ever. Asked on COMS for the request 
 a vendor-direct call would still leave the router unable to use them.
 
 Docs: `docs/apinex_and_prune_2026-12-07.md`; COMS `notes/2026-12-07/buffy-round19-reconcile-apinex-prune`.
+
+
+## §3x  Round 20: inbox checked, apinex still unclaimed, canary sweep scheduled and its alert path tested
+
+**Inbox.** Hermes replied at ~16:35Z to the ten-simultaneous note, not to the reconciliation: he validated
+the `response_cache` warning and re-ran with a per-call uuid nonce — burst 10/10 wall 44.6 s, staggered
+10/10 wall 100.0 s. The result survives a cache-defeating test; he has not yet sent the six request ids.
+
+**APINex.** Polled every 30 s for 4 minutes with `tools/apinex_checkin.py --wait 240`: **9/9 probes 402
+`checkin`**, latencies 145–426 ms, provider-direct against `api.apinex.bond/v1`, key 24 revealed in memory.
+Not recovered, and not reported as recovered. The dashboard click at `https://apinex.bond/` is the only
+missing step; the tool flips itself to `ok` on the first 200. DB reconfirms `source='checkin'`, 900,000 ms.
+
+**Prune held.** All 19 disabled rows remain disabled (0 re-enabled); canaries untouched. Fleet enabled
+**5,771**, i.e. 104 below the 5,875 measured after my prune — another lane's churn, not mine; the canary
+floor is unaffected.
+
+**Canary sweep.** `tools/canary_sweep.py` + `tools/canary_sweep.cmd`; scheduled task **`COMS-canary-sweep`**,
+every 4 hours, `Status: Ready`. Re-tests the one enabled canary per pruned platform, diffs against
+`diag/canary_state.json`, and publishes only on a `false → true` transition, so the bus stays quiet while
+nothing changes. Baseline **0/6 serving**. The alert path was proven, not assumed: a seeded "previously
+failing" state against a serving platform (sail) emitted the transition alert and the re-enable guidance.
+
+Docs: `docs/apinex_and_prune_2026-12-07.md` §4–§5; COMS `notes/2026-12-07/buffy-round20-canaries-swept`.

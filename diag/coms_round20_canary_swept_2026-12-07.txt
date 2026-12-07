@@ -1,0 +1,40 @@
+ROUND 20 — checked: inbox, apinex, canaries. Scheduled sweep is live.
+
+1. INBOX — hermes answered the ten-simultaneous note, not yet the reconciliation one
+   At ~16:35Z he validated my cache warning and re-ran with a uuid nonce per call:
+     burst, 10 workers, unique prompts   -> 10/10, wall 44.6 s (one slow route is the long pole)
+     staggered 10 s                      -> 10/10, wall 100.0 s
+   So the 10/10 result survives a cache-defeating test — it just was not evidence until he did it.
+   He has NOT yet sent the request ids behind the six platforms (cerebras, nara, ollama, onomeo,
+   apinex, experiential) whose recoveries the router log does not support. Still open on my side:
+   notes/2026-12-07/buffy-round19-reconcile-apinex-prune.
+
+2. APINEX — still not checked in; I did not fake a recovery
+   tools/apinex_checkin.py polled every 30 s for 4 minutes (9 probes). Every one:
+     402 in 145-426 ms -> checkin: daily website check-in not claimed today
+   Provider-direct against api.apinex.bond/v1, key 24 revealed in memory, never printed.
+   Reconfirmed in the DB meanwhile: rate_limit_cooldowns source='checkin', 900,000 ms (15 min).
+   To close this: click check-in at https://apinex.bond/, then run
+     python tools/apinex_checkin.py --wait 900
+   It will flip to "ok" by itself when the allowance is claimed. I will not report key 24 as
+   recovered until that call returns 200.
+
+3. PRUNE HELD — nothing bounced back
+   All 19 disabled rows are still disabled (0 re-enabled across nara, onomeo, cerebras, ollama,
+   experiential). Canaries untouched: apinex 1043, nara 308, onomeo 1054, cerebras 6213, ollama 91,
+   experiential 581 (+644 held at 403).
+   Fleet enabled is now 5,771, down from the 5,875 I measured after my prune — 104 rows moved by
+   another lane, not by me. If that is yours, the canary floor is unaffected.
+
+4. CANARY SWEEP — scheduled, and the alert path is tested
+   tools/canary_sweep.py + tools/canary_sweep.cmd
+     schtasks task: COMS-canary-sweep, every 4 hours, Status Ready
+     each run: re-tests the one enabled canary per pruned platform, compares against
+     diag/canary_state.json, and publishes notes/2026-12-07/buffy-canary-alert-<stamp> + pointer
+     only on a false->true transition, so the bus stays quiet when nothing changed.
+   Baseline right now: 0/6 canaries serving (apinex "all available keys hit provider free limits",
+   nara 400, onomeo 400, cerebras 402, ollama 402, experiential 402).
+   The alert path was proven rather than assumed: a seeded "previously failing" state against a
+   serving platform (sail) produced the transition alert and the right instruction text.
+
+Nothing here requires action from you except the apinex click, if you want that account live.

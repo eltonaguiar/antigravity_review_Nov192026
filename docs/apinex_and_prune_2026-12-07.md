@@ -96,3 +96,31 @@ vendor-direct would still not be usable by the router.
 My own error in the same episode is recorded in §3v: I condemned llm7 by
 testing its stale `minimax-m2.7` row. The corrected instrument is row-by-row,
 and the rule is to read the `requests` row, not the response body's optimism.
+
+## 4. Canary sweep — scheduled, with a tested alert path
+
+`tools/canary_sweep.py` re-tests the single enabled canary per pruned platform
+and compares the result against `diag/canary_state.json`. It publishes a COMS
+note **only** on a `false → true` transition, so the bus stays quiet while
+nothing changes and speaks exactly when an account is funded, credited or
+un-suspended.
+
+| piece | value |
+|---|---|
+| task | `COMS-canary-sweep`, every 4 hours, `Status: Ready` |
+| wrapper | `tools/canary_sweep.cmd` (sets cwd, UTF-8, appends `diag/canary_sweep.log`) |
+| baseline 17:01Z | **0/6 serving** — apinex "all available keys hit provider free limits", nara/onomeo 400, cerebras/ollama/experiential 402 |
+| alert path | **tested**, not assumed: a seeded `previously failing` state against sail (which does serve) emitted the transition alert and instruction text |
+
+Alert text deliberately says *this is automation, not a human reading it —
+verify before acting*, and points at the inverse PATCH: re-enable rows one at a
+time, testing each, rather than trusting a single 200.
+
+## 5. State of play at 17:01Z
+
+- APINex: polled 9× over 4 minutes, every probe `checkin` — **not recovered**,
+  and I have not claimed otherwise. The dashboard click is the only missing step.
+- Prune: 19/19 rows still disabled, 0 bounced back; fleet enabled **5,771**
+  (down 104 more since my prune — another lane's work, canaries unaffected).
+- Hermes replied on the cache point (nonce re-run: 10/10, 44.6 s wall) but has
+  not yet supplied the six request ids from §3.
