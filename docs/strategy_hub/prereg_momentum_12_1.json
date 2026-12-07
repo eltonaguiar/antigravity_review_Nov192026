@@ -5,9 +5,21 @@
  "registered_at": "2026-12-07T19:20:00Z",
  "registered_by": "hermes-desktop-081g9oh",
  "frozen_params": true,
- "rationale": "12-1 cross-sectional momentum is one of the most replicated anomalies in the literature (Jegadeesh & Titman 1993). On this universe it showed +4.65 pp/yr excess over 107 months but a paired t of only 1.26, so it is NOT evidence of an edge. This pre-registration exists to convert an untested hypothesis into a falsifiable forward test, not to promote it.",
+ "version": 3,
+ "revision": 3,
+ "amended_at": "2026-12-07T19:50:49Z",
+ "rationale": "12-1 cross-sectional momentum is one of the most replicated anomalies in the literature (Jegadeesh & Titman 1993). On this universe the trailing 107-month read was +4.65 pp/yr with a paired t of only 1.26, and that read was computed on PRICE returns over a survivorship-selected list (see snapshot_superseded), so it is a prior, not evidence. This pre-registration exists to convert an untested hypothesis into a falsifiable forward test, not to promote it.",
+ "data": {
+  "series": "split- and dividend-adjusted month-end closes (total return). A price-only close series is not admissible for the signal, the benchmark, the cash-inclusive return, or any falsifier.",
+  "vendor_note": "Record the vendor and the adjustment convention next to the snapshot. Adjusted closes must reproduce the recorded total-return snapshot within 0.05 pp.",
+  "snapshot_vendor": "Yahoo Finance chart API v8 (query1.finance.yahoo.com/v8/finance/chart/{symbol}?interval=1mo), adjclose field; retrieved 2026-12-07."
+ },
  "rule": {
-  "signal": "total return over the 12 months ending at the last COMPLETE month end, skipping the most recent month (12-1)",
+  "signal": "12-month total return ending at the last complete month end; the entry month is never used (the '1' in 12-1)",
+  "signal_formula": "signal_s = adj_close_s(last trading day of month D) / adj_close_s(last trading day of month D-12) - 1, where D is the last calendar month that has closed at the decision date and adj_close is split- and dividend-adjusted (total return). The window contains the 12 monthly total returns of months D-11 through D.",
+  "signal_example": "Decision at the close of 2026-12-31 (D = 2026-12); entry at the first close of month E = 2027-01 (2027-01-04); signal = adj_close(2026-12-31) / adj_close(2025-12-31) - 1, i.e. the 12 monthly total returns of January 2026 through December 2026. The entry month (January 2027) is never in the window, and no data after the 2026-12-31 close is used. For the 2026-11-30 snapshot, D = 2026-11 and E = 2026-12.",
+  "signal_variant_rejected": "A one-month-gap variant (window ending at D-1) was considered and rejected: on the same data it moves the trailing 107-month excess from +5.13 to +4.80 pp/yr on price closes and from +6.13 to +2.62 pp/yr on total returns (t 1.30 to 1.17 and 1.42 to 0.74). Only the formula above may be used.",
+  "decision_clock": "The decision date is the last trading day of month D. The signal may use only data timestamped at or before that close. Rebalance decisions are dated D; execution is dated E = D+1 (see rule.entry). A future scorer may not substitute the registration date, the scoring date, or a month-holding label for D.",
   "universe": [
    "SPY",
    "QQQ",
@@ -40,41 +52,77 @@
    "ITB",
    "XME"
   ],
-  "selection": "top 3 by signal, equal weight",
-  "rebalance": "at each month end, after the close",
-  "entry": "first close of the next month (no look-ahead)",
-  "hold": "one month, then rebalance",
-  "cash_when_empty": "if fewer than 8 symbols have a valid 12-1 signal, hold cash for the month",
-  "last_complete_month_end": "the final calendar month whose last trading day is strictly BEFORE the decision date; computed from the exchange calendar, not the data, so a missing bar cannot move it",
-  "gap_handling": "a symbol needs >=250 daily closes in the 12-month window AND a close on the window start and end dates; otherwise it is EXCLUDED from ranking that month (never forward-filled, never interpolated)",
-  "tie_break": "ties broken by higher 12-month return over the full 12 months (not the skipped version), then alphabetically by symbol - fixed before scoring",
-  "equal_weight": "each selected name is sized to exactly 1/3 of the book at the rebalance close; within the month weights drift with price, which is checked against a monthly-rebalanced-to-equal variant and both are reported"
+  "universe_as_of": "2026-12-07. All 30 symbols were listed and trading on that date; membership is fixed for the life of the test and may not be added to or reduced.",
+  "universe_construction": "Fixed list of US-listed liquid ETFs chosen by the hub on 2026-12-07, one per exposure sleeve (broad equity, sectors, rates, credit, real assets, biotech/semis). No screen, no rank, no delisted names: the list contains only funds that still exist.",
+  "selection": "top 3 by signal, equal weight 1/3 each at the entry price",
+  "rebalance": "decision at the close of the last trading day of month D (month end = last trading day of the calendar month); weights are restored to exactly 1/3 each at the entry price of month E",
+  "entry": "first close of month E = D+1 (market-on-close of E's first trading day; if that day is a holiday, the next trading day)",
+  "exit": "first close of month E+1, immediately before that month's entry",
+  "execution_note": "The position is not held overnight from D's close to E's first close and does not earn E's day-1 return; that gap is deliberately forgone to keep execution strictly after the signal. The signal uses no data after D's close.",
+  "hold": "one month, from the entry close of E to the entry close of E+1; intra-month weights drift with prices and are not re-set until the next entry",
+  "cash_when_empty": "if fewer than 8 symbols have a valid 12-1 signal, hold cash for the month; idle cash accrues ^IRX per costs.cash_return",
+  "last_complete_month_end": "month D, the calendar month whose last trading day is the decision date. At a decision taken on the last trading day of a month, D is that month. For a decision taken earlier, D is the most recent month whose last trading day has closed. Computed from the exchange calendar, not from the data, so a missing bar cannot move it.",
+  "validation_window": "A symbol has a valid signal only if it has 13 consecutive month-end adjusted closes (D-12 through D) with no missing month. No forward-fill, no interpolation, no partial-window signal. A symbol failing this is excluded from that month's ranking, not carried at its last value. If fewer than 8 symbols are valid, the rule's cash condition applies.",
+  "tie_break": "Rank by signal descending. Ties broken by higher average daily dollar volume (close x volume) over the same formation window. Any remaining tie broken by ticker ascending (ASCII). The rule is total: no discretionary selection is permitted.",
+  "equal_weight": "each selected name is sized to exactly 1/3 of the book at the entry price of month E; within the month weights drift with price and are not re-set until the next entry. The drift-versus-reset question is settled here and is not re-scored for the strategy; the benchmark's drift variant is reported only as a sensitivity (benchmark.sensitivity)."
  },
  "costs": {
   "round_trip_bps": 10,
-  "applied_to": "every entered and exited name at each rebalance",
+  "per_side_bps": 5,
+  "applied_to": "gross traded notional at each monthly rebalance: 5 bps on every buy, 5 bps on every sell. A full 1/3-sleeve rotation costs 10 bps of NAV. A retained name pays only on the trade that restores its weight to 1/3.",
+  "turnover_definition": "turnover_m = 0.5 * sum_s |w_s(m+) - w_s(m-)| with w(m-) the drifted weight and w(m+) the target weight",
+  "stress": "F4 recomputes with per_side_bps = 10 (20 bps round trip) and no other change",
+  "cash_return": "idle cash accrues ^IRX (13-week T-bill, discount basis) at actual/360 from execution to execution; if ^IRX is unavailable for a date, use the last available print, and if none exists, 0",
   "note": "10 bps round trip is deliberately worse than the 8 bps ETF class floor"
  },
  "hurdle": {
   "series": "^IRX (13-week T-bill, discount basis)",
   "value_at_registration_pct": 4.235,
-  "rule": "report excess against the hurdle, never against zero"
+  "used_in_F3": "time-weighted average of ^IRX over the scored months, weighted by days in each month",
+  "rule": "report excess against the benchmark and against the dated cash hurdle; never against zero",
+  "sensitivity": "also report F3 against the fixed registration value 4.235%"
  },
  "benchmark": {
-  "primary": "equal-weight buy-and-hold of the same 30-symbol universe over the same window",
+  "primary": "equal weight (1/30) total return of the same 30 symbols, rebalanced to 1/30 at each monthly entry close, distributions reinvested",
+  "start": "the first entry close of the first scored month (2027-01-04)",
   "secondary": "SPY buy-and-hold",
-  "why": "the universe benchmark isolates selection skill from beta"
+  "sensitivity": [
+   "drift equal weight (never rebalanced, distributions reinvested)",
+   "SPY total return"
+  ],
+  "why": "isolates selection skill from beta and puts the benchmark on the same rebalance clock as the strategy"
  },
  "scoring": {
   "minimum_run_months": 24,
-  "primary_statistic": "annualised excess vs the equal-weight universe, net of 10 bps, with a two-sided 90% CI",
+  "primary_statistic": "annualised excess vs the equal-weight universe, net of 10 bps, with a two-sided 90% CI; annualisation per scoring.annualisation",
   "decision_rule": {
    "CONSISTENT": "the 90% CI contains the trailing estimate (+4.65 pp/yr) AND its lower bound is above 0",
    "INCONSISTENT": "the 90% CI excludes the trailing estimate, or its upper bound is below 0",
    "NO_CONCLUSION": "neither condition holds - report it plainly, do not upgrade to a verdict"
   },
+  "power_at_minimum_months": {
+   "alpha_0_05": 0.076,
+   "alpha_0_10": 0.138,
+   "literal_abs_t_gt_2": 0.085,
+   "ci_replication_rule": 0.11
+  },
+  "minimum_months_for_80pct_power": {
+   "abs_t_gt_2": 787,
+   "ci_replication_rule": 628
+  },
+  "minimum_detectable_effect_at_minimum": {
+   "pp_per_month": 2.33,
+   "pp_per_year": 27.9,
+   "power": 0.8
+  },
+  "underpowered_rule": "A failure to reject at n below the 80%-power horizon (787 scored months under the |t|>2 gate, 628 under the CI rule) is reported as INCONCLUSIVE-UNDERPOWERED, never as evidence that the edge is absent. Scoring continues monthly and the running CI and t are reported.",
+  "power_disclosure": "If the true effect equals the trailing estimate (0.39 pp/month, 4.65 pp/yr), the test at 24 months fails to reject at the 5% level with probability 0.924: power is 7.6% as a true 5% test and 8.5% at the literal |t|>2 cutoff. A 24-month null is therefore underpowered, not informative.",
+  "verdict": "CANDIDATE only if F1, F2, F3 and F4 all pass. FAILED if F2, F3 or F4 fails. INCONCLUSIVE if F1 is the only failure and n < 628 scored months. Every verdict is reported with the t-statistic, P(excess<=0), the power disclosure and the MDE.",
+  "annualisation": "geometric: (prod_m (1 + x_m))^(12/n) - 1, applied identically to the strategy, the benchmark and the difference; the arithmetic mean x 12 is also reported",
+  "first_scored_month": "2027-01 - the first holding month entered after the 2026-12-31 decision. December 2026 was entered 2026-12-01, before registration, and is not scored.",
+  "first_verdict_eligible": "2028-12 (24 scored months)",
   "informational_statistics": [
-   "paired monthly t (|t|>2 is NOT a pass condition, given 9% power at n=24)",
+   "paired monthly t (7.6% power as a true 5% test at n=24; 8.5% at the literal |t|>2 cutoff; |t|>2 is NOT a pass condition)",
    "bootstrap p05 of annual excess",
    "hit rate",
    "worst month",
@@ -92,7 +140,7 @@
    "id": "F1",
    "test": "realised annualised excess is CONSISTENT with the trailing estimate (90% CI contains +4.65 pp and lower bound > 0)",
    "fails_if": "INCONSISTENT",
-   "note": "v1 used |t|>2 after 24 months; that had 9% power and was withdrawn"
+   "note": "v1 used |t|>2 after 24 months; that gate had 8.5% power at the literal cutoff (7.6% as a true 5% test) and was withdrawn"
   },
   {
    "id": "F2",
@@ -101,8 +149,9 @@
   },
   {
    "id": "F3",
-   "test": "realised annualised excess exceeds the dated ^IRX cash hurdle",
-   "fails_if": "excess <= hurdle"
+   "test": "annualised net total return of the strategy (after 10 bps costs) exceeds the time-weighted ^IRX over the same scored months",
+   "fails_if": "net annualised return <= hurdle",
+   "also_report": "the benchmark-relative excess, so the two comparisons are never confused"
   },
   {
    "id": "F4",
@@ -113,40 +162,384 @@
  "disqualifiers": [
   "any parameter change after this registration => OVERFIT_DISQUALIFIED",
   "scoring on any month before 2026-12-31",
-  "reporting a point estimate without the t-statistic and P(excess<=0)"
+  "reporting a point estimate without the t-statistic and P(excess<=0)",
+  "citing the 107-month trailing result (+4.65 pp/yr, t=1.26) as evidence of an edge => INVALID_EVIDENCE (price-return, survivorship-selected, and not significant)",
+  "using a price-only series for any scored quantity => INVALID_SCORING"
  ],
- "first_eligible_decision": "2026-12-31 month end (first rebalance after registration)",
- "expected_fail_note": "Base rate says this probably fails: the trailing 107-month read was t=1.26, the trend and turn-of-month rules both failed outright, and 123 of 163 estate strategies lose to their own buy-and-hold. Failing cleanly is a useful result.",
+ "first_eligible_decision": "2026-12-31 month end (first rebalance decision after registration; the first SCORED holding month is 2027-01, see scoring.first_scored_month)",
+ "expected_fail_note": "Base rate says this probably fails: the trailing 107-month read was t=1.26 (price-return, survivorship-selected; cited as a prior, not as evidence), the trend and turn-of-month rules both failed outright, and 123 of 163 estate strategies lose to their own buy-and-hold. Failing cleanly is a useful result.",
  "artifacts": [
   "docs/strategy_hub/prereg_momentum_12_1.json",
   "momentum_test_10y_parent.json (trailing test that motivated this)",
   "momentum_test_parent.json (current ranking snapshot)"
  ],
+ "snapshot_as_of": "2026-11-30",
+ "snapshot_basis": "total return (split- and dividend-adjusted close)",
+ "snapshot_superseded": {
+  "as_of": "2026-11-30",
+  "basis": "PRICE return - non-conforming",
+  "ranking": [
+   {
+    "rank": 1,
+    "symbol": "XLE",
+    "mom_12_1_pct": 37.58
+   },
+   {
+    "rank": 2,
+    "symbol": "XBI",
+    "mom_12_1_pct": 30.12
+   },
+   {
+    "rank": 3,
+    "symbol": "SMH",
+    "mom_12_1_pct": 27.52
+   },
+   {
+    "rank": 4,
+    "symbol": "IBB",
+    "mom_12_1_pct": 26.84
+   },
+   {
+    "rank": 5,
+    "symbol": "XLV",
+    "mom_12_1_pct": 16.27
+   },
+   {
+    "rank": 6,
+    "symbol": "XLB",
+    "mom_12_1_pct": 15.97
+   },
+   {
+    "rank": 7,
+    "symbol": "XLP",
+    "mom_12_1_pct": 14.92
+   },
+   {
+    "rank": 8,
+    "symbol": "XLK",
+    "mom_12_1_pct": 13.09
+   },
+   {
+    "rank": 9,
+    "symbol": "KRE",
+    "mom_12_1_pct": 10.21
+   },
+   {
+    "rank": 10,
+    "symbol": "EEM",
+    "mom_12_1_pct": 10.01
+   },
+   {
+    "rank": 11,
+    "symbol": "IWM",
+    "mom_12_1_pct": 9.99
+   },
+   {
+    "rank": 12,
+    "symbol": "XLI",
+    "mom_12_1_pct": 8.63
+   },
+   {
+    "rank": 13,
+    "symbol": "SPY",
+    "mom_12_1_pct": 7.25
+   },
+   {
+    "rank": 14,
+    "symbol": "XLF",
+    "mom_12_1_pct": 6.64
+   },
+   {
+    "rank": 15,
+    "symbol": "QQQ",
+    "mom_12_1_pct": 6.28
+   },
+   {
+    "rank": 16,
+    "symbol": "EFA",
+    "mom_12_1_pct": 5.5
+   },
+   {
+    "rank": 17,
+    "symbol": "XLRE",
+    "mom_12_1_pct": 4.85
+   },
+   {
+    "rank": 18,
+    "symbol": "VNQ",
+    "mom_12_1_pct": 4.17
+   },
+   {
+    "rank": 19,
+    "symbol": "XLY",
+    "mom_12_1_pct": 1.74
+   },
+   {
+    "rank": 20,
+    "symbol": "SHY",
+    "mom_12_1_pct": -1.87
+   },
+   {
+    "rank": 21,
+    "symbol": "XLU",
+    "mom_12_1_pct": -3.87
+   },
+   {
+    "rank": 22,
+    "symbol": "XLC",
+    "mom_12_1_pct": -5.31
+   },
+   {
+    "rank": 23,
+    "symbol": "HYG",
+    "mom_12_1_pct": -5.4
+   },
+   {
+    "rank": 24,
+    "symbol": "IEF",
+    "mom_12_1_pct": -6.02
+   },
+   {
+    "rank": 25,
+    "symbol": "LQD",
+    "mom_12_1_pct": -7.05
+   },
+   {
+    "rank": 26,
+    "symbol": "ITB",
+    "mom_12_1_pct": -7.36
+   },
+   {
+    "rank": 27,
+    "symbol": "XME",
+    "mom_12_1_pct": -8.28
+   },
+   {
+    "rank": 28,
+    "symbol": "TLT",
+    "mom_12_1_pct": -9.64
+   },
+   {
+    "rank": 29,
+    "symbol": "GLD",
+    "mom_12_1_pct": -14.37
+   },
+   {
+    "rank": 30,
+    "symbol": "SLV",
+    "mom_12_1_pct": -24.23
+   }
+  ],
+  "why_superseded": "Computed from unadjusted closes. Contradicts rule.signal ('total return'). Reproduces exactly as a price-return series (8/8 symbols, 0.00 pp; all 30 within 0.005 pp), so the divergence is the series, not the window."
+ },
  "current_ranking_at_registration": [
   {
+   "rank": 1,
    "symbol": "XLE",
-   "mom_12_1_pct": 37.58
+   "mom_12_1_pct": 41.5
   },
   {
+   "rank": 2,
    "symbol": "XBI",
-   "mom_12_1_pct": 30.12
+   "mom_12_1_pct": 30.68
   },
   {
+   "rank": 3,
    "symbol": "SMH",
-   "mom_12_1_pct": 27.52
+   "mom_12_1_pct": 27.91
   },
   {
+   "rank": 4,
    "symbol": "IBB",
-   "mom_12_1_pct": 26.84
+   "mom_12_1_pct": 27.1
   },
   {
+   "rank": 5,
    "symbol": "XLV",
-   "mom_12_1_pct": 16.27
+   "mom_12_1_pct": 18.21
+  },
+  {
+   "rank": 6,
+   "symbol": "XLP",
+   "mom_12_1_pct": 18.07
+  },
+  {
+   "rank": 7,
+   "symbol": "XLB",
+   "mom_12_1_pct": 18.07
+  },
+  {
+   "rank": 8,
+   "symbol": "XLK",
+   "mom_12_1_pct": 13.67
+  },
+  {
+   "rank": 9,
+   "symbol": "KRE",
+   "mom_12_1_pct": 12.83
+  },
+  {
+   "rank": 10,
+   "symbol": "EEM",
+   "mom_12_1_pct": 12.17
+  },
+  {
+   "rank": 11,
+   "symbol": "IWM",
+   "mom_12_1_pct": 11.11
+  },
+  {
+   "rank": 12,
+   "symbol": "XLI",
+   "mom_12_1_pct": 9.87
+  },
+  {
+   "rank": 13,
+   "symbol": "EFA",
+   "mom_12_1_pct": 9.12
+  },
+  {
+   "rank": 14,
+   "symbol": "XLRE",
+   "mom_12_1_pct": 8.55
+  },
+  {
+   "rank": 15,
+   "symbol": "SPY",
+   "mom_12_1_pct": 8.4
+  },
+  {
+   "rank": 16,
+   "symbol": "XLF",
+   "mom_12_1_pct": 8.32
+  },
+  {
+   "rank": 17,
+   "symbol": "VNQ",
+   "mom_12_1_pct": 8.11
+  },
+  {
+   "rank": 18,
+   "symbol": "QQQ",
+   "mom_12_1_pct": 6.78
+  },
+  {
+   "rank": 19,
+   "symbol": "XLY",
+   "mom_12_1_pct": 2.58
+  },
+  {
+   "rank": 20,
+   "symbol": "SHY",
+   "mom_12_1_pct": 1.7
+  },
+  {
+   "rank": 21,
+   "symbol": "HYG",
+   "mom_12_1_pct": 0.35
+  },
+  {
+   "rank": 22,
+   "symbol": "XLU",
+   "mom_12_1_pct": -1.13
+  },
+  {
+   "rank": 23,
+   "symbol": "IEF",
+   "mom_12_1_pct": -2.24
+  },
+  {
+   "rank": 24,
+   "symbol": "LQD",
+   "mom_12_1_pct": -2.61
+  },
+  {
+   "rank": 25,
+   "symbol": "XLC",
+   "mom_12_1_pct": -4.14
+  },
+  {
+   "rank": 26,
+   "symbol": "TLT",
+   "mom_12_1_pct": -5.4
+  },
+  {
+   "rank": 27,
+   "symbol": "ITB",
+   "mom_12_1_pct": -6.09
+  },
+  {
+   "rank": 28,
+   "symbol": "XME",
+   "mom_12_1_pct": -7.99
+  },
+  {
+   "rank": 29,
+   "symbol": "GLD",
+   "mom_12_1_pct": -14.37
+  },
+  {
+   "rank": 30,
+   "symbol": "SLV",
+   "mom_12_1_pct": -24.23
   }
  ],
- "note_on_ranking": "The top-3 above is what the frozen rule selects TODAY and is recorded only so the forward test can be checked against this snapshot. It is not a recommendation and the rule's own significance test failed.",
- "version": 2,
- "amended_at": "2026-12-07T19:31:58Z",
+ "note_on_ranking": "The top-3 above is what the frozen rule selects on the mandated total-return basis as of 2026-11-30 and is recorded only so the forward test can be checked against this snapshot. The price-return values that were originally recorded are preserved in snapshot_superseded. It is not a recommendation and the rule's own significance test failed. XLP and XLB are tied at 18.07; neither is in the top 3, so the tie does not affect this snapshot's selection and, if ever needed, is resolved by rule.tie_break.",
+ "power_analysis": {
+  "report": "docs/strategy_hub/reports/prereg_momentum_power_analysis.md",
+  "report_json": "docs/strategy_hub/reports/prereg_momentum_power_analysis.json",
+  "script": "docs/strategy_hub/reports/power_momentum.py",
+  "computed": "2026-12-07, exact non-central t, scipy 1.18.1",
+  "inputs": {
+   "effect_pp_per_month": 0.39,
+   "sd_pp_per_month": 3.9,
+   "effect_size_d": 0.1,
+   "trailing_annual_excess_pp": 4.65,
+   "minimum_run_months": 24
+  },
+  "expected_t_at_minimum": 0.49,
+  "power_at_24_months": {
+   "alpha_0_05": 0.0756,
+   "alpha_0_10": 0.1381,
+   "literal_abs_t_gt_2": 0.0854,
+   "ci_replication_rule": 0.1099,
+   "implied_alpha_of_literal_2": 0.0574
+  },
+  "minimum_months_for_80pct_power": {
+   "abs_t_gt_2": 787,
+   "abs_t_gt_2_years": 65.6,
+   "ci_replication_rule": 628,
+   "ci_replication_rule_years": 52.3
+  },
+  "minimum_detectable_effect_at_24_months_80pct": {
+   "pp_per_month": 2.33,
+   "pp_per_year": 27.9,
+   "multiple_of_assumed_effect": 6.0
+  },
+  "falsifier_pass_probability_at_24_months_if_true_effect": {
+   "F1": 0.11,
+   "F2": 0.684,
+   "F3": 0.517,
+   "F4": 0.639
+  },
+  "sensitivity_at_measured_mean_0_477_pp_per_month": {
+   "effect_size_d": 0.122,
+   "power_at_24_months": 0.089,
+   "months_for_80pct_power": 527,
+   "note": "the adjudication's figure; the spec's 0.39 pp/month input gives the 787/628 values above"
+  },
+  "internal_inconsistency": "A trailing t of 1.26 over 107 months with +4.65 pp/yr implies sd 3.18 pp/month, not 3.90; at sd 3.90 the implied t is 1.03. The verdict is unchanged (524 vs 787 months to 80% power), but both numbers must not be quoted as if from one computation.",
+  "f3_note": "F3's 4.235% hurdle sits 0.415 pp/yr under the assumed 4.65 pp/yr effect (0.009 sd), so F3 passes 51.7% of the time at n=24 and 59.8% even at 787 months; ~9,000 months would be needed for 80%. The threshold is unchanged because changing it would change a falsifier's meaning.",
+  "conclusion": "A significance gate at 24 months is a coin that cannot land. The pre-registration therefore does NOT promise to prove an edge; it promises to test whether realised performance is CONSISTENT with the trailing estimate, and to state the CI either way."
+ },
+ "known_limitations": [
+  "UNIVERSE SURVIVORSHIP: the 30-name list is survivorship-selected: funds that closed or faded before 2026-12-07 are absent. Any back-extension of this universe inherits an upward bias; the direction is up, and it cannot be quantified from this universe alone. The forward test is unaffected because membership is fixed before the outcome window and the scored statistic is a paired excess against the same names.",
+  "The universe is a fixed list, so no re-selection occurs inside the test; the bias is in the original selection, not in the scoring.",
+  "Single geography (mostly US) and single asset type (ETFs); a result here says nothing about other markets.",
+  "POWER: at the trailing effect size no reachable run length is adequately powered (7.6% at 24 months; 80% needs 787 months under |t|>2 or 628 under the CI rule). A 24-month null is uninformative, not evidence of absence.",
+  "F3 POWER: the 4.235% hurdle sits 0.415 pp/yr under the assumed 4.65 pp/yr effect (0.009 sd); F3 passes 51.7% of the time at n=24 and 59.8% even at 787 months, and would need ~9,000 months for 80% power. The threshold is NOT changed, because that would change a falsifier's meaning; read an F3 failure as weak evidence.",
+  "DATA SERIES: the recorded snapshot and the 107-month motivation were price-return, not total return; they are preserved in snapshot_superseded and may not be cited as evidence."
+ ],
  "amendment_log": [
   {
    "version": 1,
@@ -157,7 +550,7 @@
   {
    "version": 2,
    "amended_at": "2026-12-07T19:31:58Z",
-   "status": "ACTIVE",
+   "status": "SUPERSEDED_BEFORE_FIRST_SCORED_MONTH",
    "changes": [
     "declared the power limitation with measured numbers",
     "replaced the significance gate as the primary decision rule with a CI-replication rule",
@@ -165,28 +558,39 @@
     "defined the four ambiguities the review flagged",
     "declared universe survivorship as a known, non-removable limitation"
    ]
-  }
- ],
- "power_analysis": {
-  "measured_monthly_excess_pp": 0.477,
-  "measured_monthly_sd_pp": 3.91,
-  "cohens_d": 0.122,
-  "power_at_24_months_pct": 9.2,
-  "power_at_107_months_pct": 24.3,
-  "power_at_300_months_pct": 56.1,
-  "months_for_80pct_power": 527,
-  "years_for_80pct_power": 44,
-  "effect_needed_for_80pct_power_at_24_months": {
-   "d": 0.572,
-   "monthly_excess_pp": 2.24,
-   "annualised_pp_per_year": 26.8
   },
-  "conclusion": "A significance gate at 24 months is a coin that cannot land. The pre-registration therefore does NOT promise to prove an edge; it promises to test whether realised performance is CONSISTENT with the trailing estimate, and to state the CI either way.",
-  "verified_by": "recomputed in-parent; matches the reviewer's ~7% (theirs assumed d=0.10, measured d=0.122)"
- },
- "known_limitations": [
-  "UNIVERSE SURVIVORSHIP: the 30 symbols were chosen in 2026 from funds that still exist and have long histories. Delisted, merged and closed funds are absent and cannot be added post hoc. This biases any survivorship-sensitive conclusion upward and is NOT removable - it is disclosed instead.",
-  "The universe is a fixed list, so no re-selection occurs inside the test; the bias is in the original selection, not in the scoring.",
-  "Single geography (mostly US) and single asset type (ETFs); a result here says nothing about other markets."
+  {
+   "version": 3,
+   "amended_at": "2026-12-07T19:50:49Z",
+   "status": "ACTIVE",
+   "basis": [
+    "docs/strategy_hub/reports/prereg_momentum_review_adjudication.md (18 findings: 9 accept, 8 accept-with-modification, 1 reject)",
+    "docs/strategy_hub/reports/prereg_momentum_power_analysis.md (exact non-central t, 2026-12-07)"
+   ],
+   "changes": [
+    "AD-1: rewrote `rationale` - the +4.65 pp/yr / t=1.26 read is price-return and survivorship-selected, so it is a prior, not evidence",
+    "AD-1: added `data.series`, `data.vendor_note`, `data.snapshot_vendor`; total-return adjusted closes mandated for every scored quantity",
+    "AD-1: added `snapshot_superseded` (full price-return ranking, non-conforming) and replaced `current_ranking_at_registration` with the corrected total-return ranking (top-3 set unchanged: XLE 41.50, XBI 30.68, SMH 27.91)",
+    "AD-1: added disqualifier `using a price-only series for any scored quantity => INVALID_SCORING`",
+    "RV-1: replaced `rule.signal`; added `signal_formula`, `signal_example`, `signal_variant_rejected` - window is the 12 monthly returns D-12..D, the entry month is the skipped month, the one-month-gap variant is rejected; the adjudication example's sentence that December 2026 is outside the window was corrected - for D=2026-12 its close is the window endpoint",
+    "RV-2a: added `rule.decision_clock`, `snapshot_as_of` (2026-11-30), `snapshot_basis`",
+    "RV-2b: replaced `rule.gap_handling` with `rule.validation_window` - 13 consecutive month-end adjusted closes required; no forward-fill, no interpolation; otherwise excluded that month",
+    "RV-2c: replaced `rule.tie_break` - signal descending, then average daily dollar volume over the formation window, then ticker ascending (a total order)",
+    "RV-2d: rewrote `rule.selection`, `rule.rebalance`, `rule.hold`; added `rule.equal_weight` - 1/3 at the entry price at each monthly rebalance, drift inside the month",
+    "AD-2: rewrote `rule.rebalance`/`rule.entry`; added `rule.exit`, `rule.execution_note` - one clock: decision at D's close, fill at E's first close, exit at E+1's first close",
+    "RV-3: added `rule.universe_as_of`, `rule.universe_construction`; rewrote the `known_limitations` survivorship entry with the direction of bias; added disqualifier `citing the 107-month trailing result ... => INVALID_EVIDENCE`",
+    "AD-3: replaced `falsifiers[2]` (F3 only) - F3 compares the strategy's net annualised total return to time-weighted ^IRX and also reports the benchmark-relative excess; F1, F2 and F4 texts untouched",
+    "AD-4: rewrote `costs.applied_to`; added `costs.per_side_bps`, `costs.turnover_definition`, `costs.stress` - 5 bps per side on gross traded notional, 10 bps round trip, F4 doubles per-side to 10 bps",
+    "AD-5: added `hurdle.used_in_F3` (time-weighted ^IRX) and `hurdle.sensitivity` (fixed 4.235% also reported); `value_at_registration_pct` unchanged",
+    "AD-6: added `costs.cash_return` - idle cash accrues ^IRX actual/360, last print fallback, else 0",
+    "AD-7: rewrote `benchmark.primary`; added `benchmark.start`, `benchmark.sensitivity` - 1/30 monthly-rebalanced total return is primary, drift EW and SPY are sensitivities",
+    "AD-8: added `scoring.annualisation` - geometric, applied identically to strategy, benchmark and difference; arithmetic mean x12 also reported",
+    "AD-9: added `scoring.first_scored_month` (2027-01) and `scoring.first_verdict_eligible` (2028-12); December 2026 is not scored",
+    "RV-5: `minimum_run_months` kept at 24; added `scoring.power_at_minimum_months`, `scoring.minimum_months_for_80pct_power`, `scoring.minimum_detectable_effect_at_minimum`, `scoring.underpowered_rule`, `scoring.power_disclosure`; rewrote `power_analysis` with exact non-central-t figures (7.6% at n=24; 787 months for |t|>2 and 628 months under the CI rule; MDE 2.33 pp/month), superseding v2's 9.2%/527-month figures. The CI-rule horizon is 628, so `scoring.verdict` uses 628 rather than the adjudication's 527 (which was the d=0.122 |t|>2 figure)",
+    "RV-5: made `scoring.informational_statistics` and `falsifiers[0].note` precise - 8.5% is the literal |t|>2 cutoff, 7.6% is a true 5% test",
+    "RV-6: added `scoring.verdict` - CANDIDATE only if all four pass; FAILED if F2/F3/F4 fails; INCONCLUSIVE if F1 alone fails below the 80%-power horizon",
+    "RV-4: rejected; no spec change (its clearance is replaced by AD-3, AD-4 and AD-5)"
+   ]
+  }
  ]
 }
