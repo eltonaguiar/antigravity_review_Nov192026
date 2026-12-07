@@ -20,29 +20,43 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--routes", required=True)
-    ap.add_argument("--need", type=int, default=0)
+    ap.add_argument("--need", type=int, default=0,
+                    help="how many children you intend to spawn (default: the number of routes given)")
+    ap.add_argument("--allow-dropped", action="store_true",
+                    help="permit dispatching a subset of the routes given")
     a = ap.parse_args()
     py = sys.executable
     out = subprocess.run([py, os.path.join(REPO, "tools", "dispatch_pacer.py"),
                           "--routes", a.routes, "--need", str(a.need or 0)],
                          capture_output=True, text=True, timeout=900)
-    blob = out.stdout[out.stdout.find("{"):]
+    blob = out.stdout[out.stdout.rfind("\n{"):].strip() or out.stdout[out.stdout.find("{"):]
     try:
         plan = json.loads(blob)
     except ValueError:
         print("wave_guard: pacer produced no plan; refusing\n" + out.stdout[-400:] + out.stderr[-400:])
         return 1
     requested = [r.strip() for r in a.routes.split(",") if r.strip()]
+    if not isinstance(plan.get("assign"), list):
+        print("wave_guard: plan has no assign list; refusing")
+        return 1
     approved = [x["route"] for x in plan["assign"]]
     dropped = [r for r in requested if r not in approved]
+    need = a.need or len(requested)
     print("requested %d | approved %d | domains %d | wave_size %d"
           % (len(requested), len(approved), plan["distinct_quota_domains"], plan["wave_size"]))
     if dropped:
         print("NOT APPROVED: " + ", ".join(dropped))
     if plan.get("shared_quota_domains"):
         print("shared quota domains: " + json.dumps(plan["shared_quota_domains"]))
-    if a.need and len(approved) < a.need:
-        print("REFUSE: only %d backends can serve %d tasks - stage the wave" % (len(approved), a.need))
+    if not approved:
+        print("REFUSE: no assignable backend - do not dispatch")
+        return 1
+    if len(approved) < need:
+        print("REFUSE: only %d backends can serve %d tasks - stage the wave" % (len(approved), need))
+        return 1
+    if dropped and not a.allow_dropped:
+        print("REFUSE: %d requested route(s) not approved; pass --allow-dropped to dispatch the subset"
+              % len(dropped))
         return 1
     print("OK: dispatch exactly: " + ",".join(approved))
     return 0

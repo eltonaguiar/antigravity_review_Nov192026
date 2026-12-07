@@ -21,10 +21,12 @@ BASE = "http://127.0.0.1:31415"
 
 def sweep_stale(db, keep_ms=3600_000):
     """Interrupted runs strand desktop sessions. Expire them on the way in, not just on the way out."""
-    cutoff = int(time.time() * 1000) - keep_ms
+    # created_at is written as LOCAL time by the app, so the cutoff must be formatted the same way
+    # (one clock basis for both sides; a UTC cutoff silently deletes the wrong rows after a DST shift)
+    cutoff_local = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - keep_ms / 1000))
     con = sqlite3.connect(db, timeout=30)
     n = con.execute("DELETE FROM sessions WHERE auth_source='desktop' AND created_at < ?",
-                    (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(cutoff / 1000)),)).rowcount
+                    (cutoff_local,)).rowcount
     con.commit(); con.close()
     return n
 
@@ -67,7 +69,12 @@ def main():
     swept = sweep_stale(DB)
     if swept:
         print("swept %d stale desktop session(s)" % swept)
-    token, h = mint_session(DB)
+    h = None
+    try:
+        token, h = mint_session(DB)
+    except Exception as e:
+        print("could not mint a session:", e)
+        return 2
     try:
         s, b = call("/api/fallback/routing", token)
         cur = json.loads(b) if s == 200 else {}
@@ -77,10 +84,13 @@ def main():
         s, b = call("/api/fallback/routing", token, "PUT",
                     {"strategy": cur.get("strategy") or "reliable",
                      "cooldownCeilingMs": a.ceiling_min * 60000})
+        if s != 200:
+            print("PUT failed (status %s); nothing changed: %s" % (s, b[:200]))
+            return 1
         print("PUT ceiling %d min -> %s" % (a.ceiling_min, s))
         if a.clear:
-            s2, _ = call("/api/fallback/penalty-inspector", token, "DELETE")
-            print("DELETE penalties -> %s" % s2)
+            s2, b2 = call("/api/fallback/penalty-inspector", token, "DELETE")
+            print("DELETE penalties -> %s %s" % (s2, "" if s2 == 200 else b2[:160]))
         s, b = call("/api/fallback/routing", token)
         after = json.loads(b) if s == 200 else {}
         print("after: cooldownCeilingMs=%s" % after.get("cooldownCeilingMs"))
@@ -91,8 +101,12 @@ def main():
         con.close()
         return 0 if after.get("cooldownCeilingMs") == a.ceiling_min * 60000 else 1
     finally:
-        drop_session(DB, h)
-        print("temp session removed")
+        if h:
+            try:
+                drop_session(DB, h)
+                print("temp session removed")
+            except Exception as e:
+                print("WARNING: could not remove the temp session:", e)
 
 if __name__ == "__main__":
     sys.exit(main())

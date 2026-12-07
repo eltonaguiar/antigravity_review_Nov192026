@@ -35,8 +35,12 @@ def candidates(per_platform=3, hours=6):
     out, seen = [], set()
     MIN_CTX = 64000  # Hermes refuses any child model with a smaller window
     for plat in good:
+        # supports_tools is not optional for us: a delegate child that cannot call tools answers the
+        # first prompt and then fails with "model lacks tool-calling" - two children died that way on
+        # 2026-12-07 after passing a plain-completion probe.
         rows = con.execute("SELECT model_id FROM models WHERE platform=? AND enabled=1 "
-                           "AND COALESCE(context_window,0)>=? LIMIT 80", (plat, MIN_CTX)).fetchall()
+                           "AND COALESCE(context_window,0)>=? AND COALESCE(supports_tools,0)=1 LIMIT 80",
+                           (plat, MIN_CTX)).fetchall()
         picked = 0
         for (m,) in rows:
             if m in capped or m in benched or m in seen:
@@ -49,8 +53,11 @@ def candidates(per_platform=3, hours=6):
     return out
 
 def probe(item, key, timeout=45):
+    # probe WITH a tool: a model that only answers chat looks alive here and dies in a child
+    tools = [{"type": "function", "function": {"name": "noop", "description": "no-op",
+              "parameters": {"type": "object", "properties": {}}}}]
     body = json.dumps({"model": item["model"], "messages": [{"role": "user", "content": "s"}],
-                       "max_tokens": 2}).encode()
+                       "max_tokens": 2, "tools": tools, "tool_choice": "auto"}).encode()
     req = urllib.request.Request(ROUTER + "/v1/chat/completions", data=body,
                                  headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
     t0 = time.time()

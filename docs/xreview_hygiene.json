@@ -1,0 +1,28 @@
+{
+ "model_self": "mercury-3",
+ "target": "router_cooldown_hygiene.py",
+ "verdict": "DEFECT",
+ "defects": [
+  {
+   "severity": "high",
+   "claim": "Key-level disproof (c) deletes EVERY active credit bench on a key whenever ANY model on that key has any success after the burst (lines 85-92), including benches whose own model keeps failing. Live data falsifies the premise: 25 keys have models with mixed outcomes (e.g. key 18 google: gemini-3.7-flash 2 success/22 failures vs gemini-3.5-flash-lite 20 success/2 failures; key 28 nvidia: 1457/11 vs 70/9). A sibling free model's success does not refute a genuinely exhausted per-model/per-tier credit bench (documented in this repo's catalog: huggingface $0.10/mo routed credit, aclide EUR20/mo shared credit, sail $5/mo wallet), so truthful benches are deleted and the dead route is immediately re-probed, re-benching and churning the fleet.",
+   "line_hint": "85-92"
+  },
+  {
+   "severity": "med",
+   "claim": "Key-level disproof is restricted to source='credit' (WHERE source='credit' at line 83), so a heuristic bench on a key with proven post-burst success is kept (measured: active heuristic rid=1450 electronhub/command-r-08-2024 on key 45 while the key has later successes) even though it is the same class of account-bankruptcy claim. This keeps a false bench the code itself has evidence against.",
+   "line_hint": "82-83"
+  },
+  {
+   "severity": "med",
+   "claim": "The 'after the bench' boundary uses the row's created_at TEXT (lines 76 and 86) but the legacy duration test uses set_at_ms (line 74). Measured: for credit rows created_at predates set_at_ms by ~11 minutes median (up to ~47 min), so a success that occurred BEFORE the bench was actually written counts as disproof. Deleting on a pre-write success removes a truthful bench, and the two code paths reference different columns for the same concept (write time).",
+   "line_hint": "74,76,86"
+  },
+  {
+   "severity": "low",
+   "claim": "Burst grouping by DISTINCT (key_id, created_at) with exact equality (lines 82, 89-91) splits one physical burst written across different seconds into fragments; a single post-success clears only the fragment whose created_at string precedes it, deleting some false rows while leaving sibling rows of the same proved-dead burst (keeps false rows) - and the delete list may double-count rows present in both recovered and key_disproved (n3 uses len(set(...)) while the loop has duplicates).",
+   "line_hint": "82-92"
+  }
+ ],
+ "missed": "Did not audit the router writer to confirm every credit row originates from the misclassification bug, so the assumption that all credit benches are key-wide artifacts is unverified; did not verify DB backup atomicity under concurrent router writes, nor the effect of the 'active>300' staleness gate on report truthfulness. The 1.5x-ceiling legacy rule (line 74) is accepted as written."
+}

@@ -74,18 +74,39 @@ def main():
             if (exp - set_at) > 1.5 * ceiling:
                 legacy.append(rid); continue
             ok = con.execute("SELECT 1 FROM requests WHERE platform=? AND model_id=? AND status='success' "
-                             "AND created_at>? LIMIT 1", (plat, model, created)).fetchone()
+                             "AND created_at>? LIMIT 1",
+                             (plat, model, time.strftime("%Y-%m-%d %H:%M:%S",
+                                                         time.localtime(set_at / 1000)))).fetchone()
             if ok:
                 recovered.append(rid)
-        for rid in legacy + recovered:
+        # NO key-level disproof. A sibling model succeeding on the same key does NOT refute a
+        # per-model credit bench: free tiers are metered per model (huggingface $0.10/mo, aclide EUR20/mo,
+        # sail $5/mo wallet), and live data shows keys with wildly mixed outcomes per model
+        # (key 18: gemini-3.7-flash 2 ok / 22 fail next to gemini-3.5-flash-lite 20 ok / 2 fail).
+        # Deleting on sibling evidence re-probes a route that is genuinely out of credit, which
+        # re-benches it and churns the fleet - the exact loop this tool exists to stop.
+        # Per-model disproof is the only sound form, and it must compare against set_at_ms:
+        # created_at can PREDATE the write by ~11 minutes (measured, up to 47), so "success after
+        # created_at" can be a success before the bench existed.
+        heuristic_recovered = []
+        for rid, plat, model, set_at, created, src, exp in cand:
+            if src != 'heuristic':
+                continue
+            ok = con.execute("SELECT 1 FROM requests WHERE platform=? AND model_id=? AND status='success' "
+                             "AND created_at>? LIMIT 1",
+                             (plat, model, time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(set_at / 1000)))).fetchone()
+            if ok:
+                heuristic_recovered.append(rid)
+        key_disproved = heuristic_recovered
+        for rid in set(legacy + recovered + key_disproved):
             con.execute("DELETE FROM rate_limit_cooldowns WHERE rowid=?", (rid,))
         con.commit()
-        n1, n2 = len(legacy), len(recovered)
+        n1, n2, n3 = len(legacy), len(set(recovered)), len(set(key_disproved))
         after = snapshot(con, now)
         report.update({"backup": os.path.basename(bak), "ceiling_ms": ceiling,
                        "deleted_legacy_duration": n1, "deleted_evidence_recovered": n2, "after": after})
-        print("deleted legacy=%d recovered=%d (ceiling %dms) -> active now %d"
-              % (n1, n2, ceiling, after["active"]))
+        print("deleted legacy=%d model_recovered=%d heuristic_recovered=%d (ceiling %dms) -> active now %d"
+              % (n1, n2, n3, ceiling, after["active"]))
     con.close()
     json.dump(report, open(OUT, "w", encoding="utf-8"), indent=1)
     stale = before["active"] > 300 or any(b["rows"] >= 50 for b in before["largest_bursts"])

@@ -1,0 +1,48 @@
+{
+  "model_self": "nvidia/nemotron-3-ultra-550b-a55b",
+  "target": "wave_guard.py + router_admin.py",
+  "verdict": "DEFECT",
+  "defects": [
+    {
+      "severity": "high",
+      "claim": "wave_guard.py only enforces --need when explicitly provided (non-zero). Default --need=0 skips the check entirely, so a wave with 0 approved routes prints 'OK' and exits 0.",
+      "line_hint": "wave_guard.py:48 (if a.need and len(approved) < a.need:)"
+    },
+    {
+      "severity": "high",
+      "claim": "router_admin.py leaks a minted session on mint_session() failure: if INSERT raises, 'h' is unbound but finally block calls drop_session(DB, h), raising UnboundLocalError and leaving the session row in the DB.",
+      "line_hint": "router_admin.py:68-71 (mint_session) and 88-90 (finally)"
+    },
+    {
+      "severity": "high",
+      "claim": "router_admin.py silently ignores PUT /api/fallback/routing failures: call() returns ('ERR', ...) on network errors but main() treats 'ERR' as a status code, proceeds to GET 'after' state, and returns 1 with no clear error message.",
+      "line_hint": "router_admin.py:52-59 (call) and 93-97 (PUT handling)"
+    },
+    {
+      "severity": "med",
+      "claim": "wave_guard.py fragile JSON extraction: out.stdout.find('{') picks the first brace, which could be from pacer warning/log output before the actual plan JSON, causing json.loads to parse wrong object or fail.",
+      "line_hint": "wave_guard.py:37 (blob = out.stdout[out.stdout.find('{'):])"
+    },
+    {
+      "severity": "med",
+      "claim": "wave_guard.py does not refuse when requested routes are dropped: 'dropped' routes only print a warning but exit 0, so a wave missing half its routes is treated as OK.",
+      "line_hint": "wave_guard.py:43-45 (dropped check only prints)"
+    },
+    {
+      "severity": "med",
+      "claim": "router_admin.py sweep_stale() uses local-time string comparison for created_at: cutoff computed from UTC ms, converted to local time string, compared to DB rows stored as local time strings. DST/timezone changes break the comparison.",
+      "line_hint": "router_admin.py:24-29 (sweep_stale)"
+    },
+    {
+      "severity": "low",
+      "claim": "router_admin.py call() catches all Exception including programming errors (AttributeError, KeyError), masking bugs and returning ('ERR', ...) which callers don't check.",
+      "line_hint": "router_admin.py:57-59 (except Exception as e)"
+    },
+    {
+      "severity": "low",
+      "claim": "wave_guard.py no validation that plan['assign'] exists or is a list; KeyError/TypeError would crash with exit 1 but no clear message.",
+      "line_hint": "wave_guard.py:39 (plan['assign'])"
+    }
+  ],
+  "missed": "dispatch_pacer.py itself has a race: it reads cooldowns at probe time but wave_guard runs pacer then checks; fleet state can change between. Also pacer's --force and --probe-benched flags are not exposed through wave_guard."
+}
