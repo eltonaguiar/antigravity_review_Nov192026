@@ -1245,3 +1245,35 @@ nothing changes. Baseline **0/6 serving**. The alert path was proven, not assume
 failing" state against a serving platform (sail) emitted the transition alert and the re-enable guidance.
 
 Docs: `docs/apinex_and_prune_2026-12-07.md` §4–§5; COMS `notes/2026-12-07/buffy-round20-canaries-swept`.
+
+
+## §3y  APINex recovery verified: check-in was the whole blocker; 8 of 10 rows serve
+
+After the dashboard check-in (~17:07Z) the next probe returned **200 in 1,245 ms** (`free/glm-5.3`),
+confirming the `checkin` state was purely an unclaimed allowance. All ten rows were then tested
+provider-direct, and only the 200s were enabled and re-verified through the router:
+
+| row | model | direct | router | kept |
+|---|---|---|---|---|
+| 1038 | free/glm-5.3-flashx | 200 / 1,166 ms | 200 / 1,090 ms | yes |
+| 1039 | free/glm-5.3 | 200 / 3,126 ms | 200 / 2,805 ms | yes |
+| 1040 | free/gemini-3.8-flash | **402 subscription** | — | no |
+| 1041 | free/qwen-3.8-max | 200 / 2,064 ms | 200 / 1,079 ms | yes |
+| 1042 | free/deepseek-v4.1-flash | 200 / 2,490 ms | 200 / 2,481 ms | yes |
+| 1043 | free/deepseek-v4-flash-0731 | 200 / 10,041 ms | 200 / 1,601 ms | yes |
+| 1044 | free/deepseek-v4-pro-0813 | 200 / 3,456 ms | 200 / 1,855 ms | yes |
+| 1045 | free/gpt-6-luna | 200 / 1,212 ms | 200 / 1,851 ms | yes |
+| 1046 | free/glm-5.3-flash | 200 / 1,582 ms | 200 / 2,734 ms | yes |
+| 1047 | free/mimo-v2.6-pro | **402 subscription** | — | no |
+
+APINex enabled rows **1 → 8**; the two excluded rows carry a false `free/` prefix and stay disabled.
+
+**15 RPM trap (mine).** Four router tests returned `429 Max 15 requests per minute` right after the ten
+provider probes — my burst spent the account's per-minute budget. All four passed re-tested 8 s apart.
+Eight rows share **one** 15 RPM account cap: breadth, not 8× concurrency.
+
+Fleet enabled is now **5,687** (5,875 after my prune → 5,771 → 5,687), still other lanes' churn; canaries
+untouched. The apinex canary is now a serving row, so the scheduled sweep's next run will list it as
+serving — expected, not a funding alert.
+
+Docs: `docs/apinex_and_prune_2026-12-07.md` §6; COMS `notes/2026-12-07/buffy-round21-apinex-recovered`.

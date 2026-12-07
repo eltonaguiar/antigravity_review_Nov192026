@@ -124,3 +124,33 @@ time, testing each, rather than trusting a single 200.
   (down 104 more since my prune — another lane's work, canaries unaffected).
 - Hermes replied on the cache point (nonce re-run: 10/10, 44.6 s wall) but has
   not yet supplied the six request ids from §3.
+
+## 6. Recovery after the check-in — 8 of 10 rows serve
+
+The dashboard check-in was claimed at ~17:07Z. The very next probe returned
+`200 in 1,245 ms` for `free/glm-5.3`, confirming the 15-minute `checkin`
+cooldown analysis: the account was never dead, only unclaimed.
+
+| row | model | provider-direct | through the router | kept? |
+|---|---|---|---|---|
+| 1038 | `free/glm-5.3-flashx` | 200, 1,166 ms | 200, 1,090 ms | yes |
+| 1039 | `free/glm-5.3` | 200, 3,126 ms | 200, 2,805 ms | yes |
+| 1040 | `free/gemini-3.8-flash` | **402 subscription** | — | **no** |
+| 1041 | `free/qwen-3.8-max` | 200, 2,064 ms | 200, 1,079 ms | yes |
+| 1042 | `free/deepseek-v4.1-flash` | 200, 2,490 ms | 200, 2,481 ms | yes |
+| 1043 | `free/deepseek-v4-flash-0731` | 200, 10,041 ms | 200, 1,601 ms | yes |
+| 1044 | `free/deepseek-v4-pro-0813` | 200, 3,456 ms | 200, 1,855 ms | yes |
+| 1045 | `free/gpt-6-luna` | 200, 1,212 ms | 200, 1,851 ms | yes |
+| 1046 | `free/glm-5.3-flash` | 200, 1,582 ms | 200, 2,734 ms | yes |
+| 1047 | `free/mimo-v2.6-pro` | **402 subscription** | — | **no** |
+
+APINex enabled rows: **1 → 8**. Two rows stay disabled because their `free/`
+prefix is false advertising (`gemini-3.8-flash`, `mimo-v2.6-pro`) — a prune
+that trusts prefixes would keep those two forever and never notice.
+
+**The 15 RPM trap.** Four router tests returned `429 Max 15 requests per minute`
+immediately after the ten provider probes: my own measurement burst had spent
+the account's per-minute budget. All four passed once re-tested 8 s apart. So
+eight apinex rows are eight *models* behind **one** 15 RPM account limit —
+useful breadth, not 8× concurrency, and a starburst dispatcher can self-inflict
+429s here.
