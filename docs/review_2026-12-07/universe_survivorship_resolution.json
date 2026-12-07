@@ -1,0 +1,88 @@
+{
+ "schema": "blocker-resolution/v1",
+ "blocker": "SURVIVORSHIP_UNIVERSE",
+ "severity": "CRITICAL",
+ "status": "RESOLVED_BY_MEASUREMENT",
+ "resolved_utc": "2026-12-07T23:19:06Z",
+ "where_it_was_filed": "docs/strategy_hub/prereg_forward_5survivors.json universe_audit + open_blockers",
+ "question": "MOM12 and DONCH55 trade only AAPL/MSFT/NVDA, chosen with hindsight; the review said their edge is inseparable from universe selection. Is it?",
+ "answer": "Yes - the edge is the universe. Same rule, parameters and 10bps cost on a point-in-time panel has no edge.",
+ "method": {
+  "engine": "docs/code/tools/ta_candle_sweep.py imported unchanged (signal, 20-bar hold, 3.0xATR stop, next-open entry)",
+  "proof_of_identity": "the tool reproduces the filed ledger bit-for-bit before swapping the universe: MOM12 n=1191 mean 2.135%, non-overlap n=560 mean 2.467% t 4.96; DONCH55 n=483 mean 2.900%, non-overlap n=283 mean 3.096% t 4.07",
+  "statistic": "non-overlapping per-trade t (the Bonferroni statistic) plus the 70/30 split on the same series",
+  "panels": {
+   "pit_etf_panel_16": "the hub's 16 ETFs, eligibility from each series' first bar",
+   "pit_panel_44": "every single-asset equity/ETF daily file the repo holds (44 names), same rule"
+  },
+  "point_in_time_rule": "a symbol is eligible only on bars that exist in its own series"
+ },
+ "results": {
+  "HEN-TAC-EQ-MOM12": {
+   "filed_t": 4.96,
+   "pit": {
+    "pit_etf_panel_16": -0.71,
+    "pit_panel_44": -0.49
+   },
+   "pit_means_pct": {
+    "pit_etf_panel_16": -0.152,
+    "pit_panel_44": -0.171
+   },
+   "verdict": "WITHDRAWN"
+  },
+  "HEN-TAC-EQ-DONCH55": {
+   "filed_t": 4.07,
+   "pit": {
+    "pit_etf_panel_16": 1.12,
+    "pit_panel_44": 1.91
+   },
+   "pit_means_pct": {
+    "pit_etf_panel_16": 0.254,
+    "pit_panel_44": 0.772
+   },
+   "verdict": "WITHDRAWN"
+  },
+  "EQ-09": {
+   "filed_excess_t": 2.56,
+   "pit": {
+    "pit_equity_18": 1.78,
+    "pit_etf_equity_12": -1.16
+   },
+   "verdict": "WITHDRAWN",
+   "why_also_withdrawn": "it carries the same hand-picked-universe defect; its claim is benchmark-relative but its filed 4.01 was on absolute net returns, and the excess statistic is 2.56 on its own 4 names"
+  }
+ },
+ "decision": {
+  "forward_set_before": [
+   "HEN-TAC-EQ-MOM12",
+   "HEN-TAC-EQ-DONCH55",
+   "EQ-09"
+  ],
+  "forward_set_after": [],
+  "gate_state": "BLOCKED",
+  "capital": 0
+ },
+ "re_filing_requires": [
+  "a delisting-inclusive point-in-time membership file, declared before measurement",
+  "the universe rule pre-registered (list, eligibility filter, rebalance calendar)",
+  "a rule that clears 3.69 on the NON-OVERLAPPING statistic on that universe"
+ ],
+ "artifacts": [
+  "docs/strategy_hub/reports/universe_survivorship_probe.json",
+  "docs/strategy_hub/reports/universe_survivorship_probe.md",
+  "docs/strategy_hub/prereg_forward_5survivors.json",
+  "docs/strategies_hub.json"
+ ],
+ "tool": "tools/universe_survivorship_probe.py",
+ "reproduce": "python tools/universe_survivorship_probe.py --check",
+ "gates": {
+  "tools/universe_survivorship_probe.py --check": "PASS",
+  "tools/verify_prereg_bonferroni.py": "PASS (8 in-sample survivors, 0 OOS, 4 candidates reproduce)",
+  "tools/verify_prereg_bonferroni.py --self-test": "PASS (doctored OOS relabel caught)",
+  "tools/eq05_sector_proxy_audit.py --check": "PASS",
+  "tools/e1mimo_cost_basis.py --check": "PASS",
+  "tools/publish_gate.py": "PUBLICATION GATE PASSED",
+  "tools/build_price_identity_gate.py": "PASS for all three rows (1191/483/406 trades, 100% match)",
+  "tools/universe_gate.py": "ran (reporting gate, exit 0)"
+ }
+}
