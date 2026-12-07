@@ -402,7 +402,7 @@ Window: 2025-11-28 (last trading day of Nov 2025) to 2026-11-30 (last trading da
 | XLP | 14.92 | 14.92 | 0.00 | 18.07 |
 | XLK | 13.09 | 13.09 | 0.00 | 13.67 |
 
-All 30 names were recomputed; the price-return ranking matches the recorded top 10 in order. The residual is 0.00 pp, so the divergence from "total return" is the series, not the window.
+All 30 recorded values in `momentum_test_parent.json` were recomputed, not just the eight shown: every one reproduces on unadjusted closes, with a maximum residual of 0.005 pp (pure 2-dp rounding) and the same rank order. The divergence from "total return" is therefore the series, not the window.
 
 ### 6.2 Corrected (total-return) snapshot, same window
 
