@@ -54,6 +54,7 @@ tr.mis td{{background:rgba(248,81,73,.07)}}
 .b{{border:1px solid;border-radius:20px;padding:1px 8px;font-size:11px;white-space:nowrap}}
 .warn{{border-left:3px solid #d29922;background:rgba(210,153,34,.08);padding:10px 14px;margin:14px 0;border-radius:4px}}
 </style></head><body>
+<div id="snapshot-banner" style="margin:0 0 14px;padding:10px 14px;border:1px solid #d29922;border-radius:8px;background:#2d2410;color:#e6edf3;font:13px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif">{{CANON}}</div>
 <header><h1>Derived strategy status</h1>
 <div class="sub">generated {d['generated_at']} from docs/status_derivation.json — PAPER ONLY, no capital authorised</div></header>
 <main>

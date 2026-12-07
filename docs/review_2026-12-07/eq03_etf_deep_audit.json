@@ -1,0 +1,256 @@
+{
+ "audit_id": "eq03_etf_deep_audit_20261207_v2",
+ "audited_at_utc": "2026-12-07T22:04:35Z",
+ "scope": "Two candidate rows: recent-window capital test against buy-and-hold, and side-aware price identity. PAPER ONLY - gate BLOCKED, 0 proven, no capital.",
+ "supersedes": "an earlier 5,162 B version of this path that used a month-based 6-month window without stating the anchor. This version states both window definitions and reproduces both.",
+ "method": {
+  "price_identity": "per trade, recompute the return implied by the recorded prices, side-aware: LONG = (exit/entry - 1), SHORT = (entry/exit - 1), and compare with the recorded gross_pct (falling back to net_pct + cost). Match = within 0.05 pp.",
+  "capital_test": "additive, never compounded: sum of net_pct over the window, annualised by the window's own span, compared against the equal-weighted buy-and-hold of the exact symbols traded over the same span. Cash cross-check uses the 13-week T-bill at 4.235%.",
+  "window_note": "TWO definitions are reported because they disagree at the boundary by one trade: a day-based 182-day lookback and a month-based last-six-calendar-months lookback, both anchored on today (2026-12-07) for the exit-based test."
+ },
+ "rows": {
+  "EQ-03": {
+   "name": "post_earnings_drift",
+   "class": "EQUITY",
+   "status": "ACCUMULATING",
+   "n_trades": 211,
+   "n_symbols": 47,
+   "side_aware_price_identity": {
+    "checked": 211,
+    "match": 211,
+    "mismatch": 0,
+    "pct": 100.0,
+    "median_gap_pp": 0.0,
+    "mean_gap_pp": 0.0,
+    "examples": []
+   },
+   "recent_window_capital_test": {
+    "day_based_182d": {
+     "anchor": "exit",
+     "cutoff": "2026-06-08",
+     "n": 20,
+     "symbols": 19,
+     "sum_net_pct": 28.86,
+     "span": [
+      "2026-07-14",
+      "2026-11-30"
+     ],
+     "years": 0.38,
+     "row_additive_ann_pct": 75.83,
+     "own_bh_sum_pct": 2.6,
+     "excess_pp": 26.26,
+     "beats_own_bh": true,
+     "win_rate_pct": 65.0,
+     "losers": 7,
+     "winners": 13,
+     "best_trade_pp": 12.07,
+     "worst_trade_pp": -11.21,
+     "top3_sum_pp": 31.25,
+     "top3_share_of_window_pct": 108.3,
+     "vs_cash_pp": 71.59
+    },
+    "month_based_6cal": {
+     "anchor": "exit",
+     "cutoff": "2026-06-01",
+     "n": 21,
+     "symbols": 20,
+     "sum_net_pct": 52.92,
+     "span": [
+      "2026-05-06",
+      "2026-11-30"
+     ],
+     "years": 0.57,
+     "row_additive_ann_pct": 92.92,
+     "own_bh_sum_pct": 3.68,
+     "excess_pp": 49.24,
+     "beats_own_bh": true,
+     "win_rate_pct": 66.67,
+     "losers": 7,
+     "winners": 14,
+     "best_trade_pp": 24.06,
+     "worst_trade_pp": -11.21,
+     "top3_sum_pp": 46.19,
+     "top3_share_of_window_pct": 87.3,
+     "vs_cash_pp": 88.69
+    }
+   },
+   "prior_24m_entry_anchored": {
+    "anchor": "entry",
+    "cutoff": "2024-12-07",
+    "n": 75,
+    "symbols": 36,
+    "sum_net_pct": 206.42,
+    "span": [
+     "2024-12-19",
+     "2026-11-30"
+    ],
+    "years": 1.95,
+    "row_additive_ann_pct": 106.04,
+    "own_bh_sum_pct": 21.42,
+    "excess_pp": 185.0,
+    "beats_own_bh": true,
+    "win_rate_pct": 56.0,
+    "losers": 33,
+    "winners": 42,
+    "best_trade_pp": 45.09,
+    "worst_trade_pp": -24.84,
+    "top3_sum_pp": 96.78,
+    "top3_share_of_window_pct": 46.9,
+    "vs_cash_pp": 101.8
+   },
+   "fragility": {
+    "boundary_trade": "AMD, entry 2026-05-06, exit 2026-06-04, +24.0605 pp (LONG). Its exit falls inside the month-based window but outside the 182-day one, which alone moves the 6-month sum from +28.86 to +52.92 pp.",
+    "concentration": "in the day-based 6-month window the top three trades sum to +31.25 pp against a window total of +28.86 pp, i.e. 108.3% of the result. Remove the single best trade and the window falls to +16.78 pp.",
+    "reading": "the recent result is one or two trades, not a distribution."
+   },
+   "data_provenance": {
+    "n_matched_prices": 44,
+    "n_missing_price_file": 167,
+    "share_price_verifiable_pct": 20.85,
+    "share_within_25bps_pct": 15.91,
+    "median_gap_bps": 11.05,
+    "annualised_drag_pct": -2.76,
+    "stamp_kind": "date_only",
+    "look_ahead": "UNVERIFIABLE - entries are dated by day only, so a post-earnings-drift entry cannot be proved to occur after the announcement is public"
+   },
+   "gate": {
+    "t_raw": 3.1382,
+    "t_clustered": 1.1782,
+    "ci95": [
+     -0.884,
+     3.3897
+    ],
+    "n_eff": 50,
+    "dsr_clustered": 0.21913,
+    "passes": false
+   },
+   "verdict": "FAIL. Capital test is positive on both windows but rests on one or two trades and 79% of its trades have no price file at all (167 of 211), so the number cannot be verified against market data. Clustered t 1.18 with a CI spanning zero and clustered DSR 0.219 confirm it does not survive the full rule."
+  },
+  "ETF-SWEEP-1": {
+   "name": "top3_mom126_skip21_hold42",
+   "class": "ETF",
+   "status": "OBSERVE",
+   "n_trades": 765,
+   "n_symbols": 5,
+   "side_aware_price_identity": {
+    "checked": 765,
+    "match": 765,
+    "mismatch": 0,
+    "pct": 100.0,
+    "median_gap_pp": 0.0,
+    "mean_gap_pp": 0.0,
+    "examples": []
+   },
+   "recent_window_capital_test": {
+    "day_based_182d": {
+     "anchor": "exit",
+     "cutoff": "2026-06-08",
+     "n": 18,
+     "symbols": 4,
+     "sum_net_pct": -10.97,
+     "span": [
+      "2026-04-15",
+      "2026-11-12"
+     ],
+     "years": 0.58,
+     "row_additive_ann_pct": -18.99,
+     "own_bh_sum_pct": 0.96,
+     "excess_pp": -11.93,
+     "beats_own_bh": false,
+     "win_rate_pct": 38.89,
+     "losers": 11,
+     "winners": 7,
+     "best_trade_pp": 17.25,
+     "worst_trade_pp": -14.69,
+     "top3_sum_pp": 31.23,
+     "top3_share_of_window_pct": -284.7,
+     "vs_cash_pp": -23.23
+    },
+    "month_based_6cal": {
+     "anchor": "exit",
+     "cutoff": "2026-06-01",
+     "n": 18,
+     "symbols": 4,
+     "sum_net_pct": -10.97,
+     "span": [
+      "2026-04-15",
+      "2026-11-12"
+     ],
+     "years": 0.58,
+     "row_additive_ann_pct": -18.99,
+     "own_bh_sum_pct": 0.96,
+     "excess_pp": -11.93,
+     "beats_own_bh": false,
+     "win_rate_pct": 38.89,
+     "losers": 11,
+     "winners": 7,
+     "best_trade_pp": 17.25,
+     "worst_trade_pp": -14.69,
+     "top3_sum_pp": 31.23,
+     "top3_share_of_window_pct": -284.7,
+     "vs_cash_pp": -23.23
+    }
+   },
+   "prior_24m_entry_anchored": {
+    "anchor": "entry",
+    "cutoff": "2024-12-07",
+    "n": 66,
+    "symbols": 4,
+    "sum_net_pct": 200.52,
+    "span": [
+     "2024-12-09",
+     "2026-11-12"
+    ],
+    "years": 1.92,
+    "row_additive_ann_pct": 104.18,
+    "own_bh_sum_pct": 34.61,
+    "excess_pp": 165.91,
+    "beats_own_bh": true,
+    "win_rate_pct": 65.15,
+    "losers": 23,
+    "winners": 43,
+    "best_trade_pp": 21.73,
+    "worst_trade_pp": -19.59,
+    "top3_sum_pp": 60.51,
+    "top3_share_of_window_pct": 30.2,
+    "vs_cash_pp": 99.94
+   },
+   "fragility": {
+    "distribution": "day-based 6-month window: 7 winners against 11 losers, best +17.25 pp, worst -14.69 pp. The negative result is broad, not one bad trade.",
+    "reading": "unlike EQ-03 this is a genuine distribution, which makes the negative recent window more informative."
+   },
+   "data_provenance": {
+    "n_matched_prices": 765,
+    "n_missing_price_file": 0,
+    "share_price_verifiable_pct": 100.0,
+    "share_within_25bps_pct": 13.2,
+    "median_gap_bps": 27.69,
+    "annualised_drag_pct": -6.92,
+    "stamp_kind": "verify-able: every one of the 765 trades has a price file"
+   },
+   "gate": {
+    "t_raw": 6.8919,
+    "t_clustered": 5.8311,
+    "ci95": [
+     1.1848,
+     2.3938
+    ],
+    "n_eff": 242,
+    "dsr_clustered": 0.937788,
+    "passes": false,
+    "fails_only": "dsr_clustered 0.937788 < 0.95"
+   },
+   "verdict": "FAIL, narrowly and on two distinct grounds. It clears clustered t (5.83), the clustered CI [1.18, 2.39] and DSR on n_eff (0.982); it misses only dsr_clustered (0.9378 vs 0.95). But the recent-window capital test is negative: -10.97 pp realised against +0.96% for buy-and-hold, i.e. -11.93 pp of excess and -23.23 pp versus cash. Data quality is exemplary (765/765 price-verified), so the failure is about the edge, not the bookkeeping."
+  }
+ },
+ "headline": {
+  "price_identity": "Both rows are internally consistent: EQ-03 211/211 and ETF-SWEEP-1 765/765 match within 0.05 pp, median gap 0.00 pp. No side-handling error exists in either ledger.",
+  "capital_test": "EQ-03 beats buy-and-hold on both windows but on 1-2 trades; ETF-SWEEP-1 beats it over 24 months (+165.91 pp) and LOSES over the last six (-11.93 pp excess).",
+  "which_number_to_quote": "the exit-anchored recent window, because additive returns sum realised trades and a trade belongs to the period it closed in.",
+  "neither_is_tradeable": "both fail the full clustered rule and the forward book has zero closed trades and zero capital."
+ },
+ "open_questions": [
+  "whether ETF-SWEEP-1's negative six months is regime or decay - only forward months answer this",
+  "whether EQ-03's 44 price-verified trades alone carry an edge; scoring just those has not been done"
+ ]
+}

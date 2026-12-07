@@ -9,6 +9,7 @@ import os
 import pathlib
 import sys
 import time
+import datetime
 
 import paho.mqtt.client as mqtt
 
@@ -24,7 +25,11 @@ def main():
     a = ap.parse_args()
 
     payload = pathlib.Path(a.file).read_bytes()
-    targets = {a.topic: payload, a.inbox: a.ptr.encode(), "mentions/all": a.ptr.encode()}
+        # per-seat subtopic (shared singleton moved to seat-scoped topic)
+    seat_topic = f"ments/{a.inbox.split("/")[1]}/{datetime.date.today().isoformat()}"
+    targets = {a.topic: payload, a.inbox: a.ptr.encode()}
+    # also publish a pointer on the shared mentions/all that names the seat topic
+    targets["mentions/all"] = f"pointer-to-{seat_topic}".encode()
     h = lambda b: hashlib.sha256(b).hexdigest()[:16]
 
     pub = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="buffy-note-pub")

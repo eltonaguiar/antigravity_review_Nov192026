@@ -1,0 +1,94 @@
+{
+ "generated": "2026-12-07T22:01:11Z",
+ "purpose": "Two independent audits of EQ-03 and ETF-SWEEP-1 reached opposite conclusions on the capital test. This reconciles them. Neither audit was wrong; they measured different windows anchored to different dates.",
+ "audits_compared": [
+  {
+   "id": "A",
+   "author": "previous worker (kanban t_bae273ed, completed 16:35)",
+   "artifact": "docs/review_2026-12-07/eq03_etf_deep_audit.json (5,162 B, 21:16Z)",
+   "capital_window": "last 6 months, anchored on EXIT date",
+   "conclusion": "EQ-03 passes the capital test on paper but is unverifiable; ETF-SWEEP-1 FAILS the capital test (-10.97 vs +9.0 buy-and-hold)"
+  },
+  {
+   "id": "B",
+   "author": "this seat (earlier pass)",
+   "artifact": "same path, 9,099 B, overwritten by A at 21:16Z",
+   "capital_window": "24 months, anchored on ENTRY date",
+   "conclusion": "both pass the capital test with large excess (+95.04 and +86.20 pp/yr)"
+  }
+ ],
+ "why_they_differ": {
+  "window_length": "6 months vs 24 months",
+  "anchor": "exit-date vs entry-date",
+  "proof": "Both worker figures reproduce exactly under an exit-anchored 6-month window and neither reproduces under an entry-anchored one: EQ-03 n=21 sum +52.92 pp (last-6-months-by-exit-month) and ETF-SWEEP-1 n=18 sum -10.97 pp (exit >= 2026-06-07). Under entry-anchoring the same windows give EQ-03 n=20 +28.86 pp and ETF-SWEEP-1 n=12 -17.20 pp.",
+  "which_is_right": "For a CAPITAL test the exit-anchored window is the better one: additive returns sum realised net_pct, so a trade belongs to the period in which it was closed. Audit A's framing is the stronger test and its conclusion on ETF-SWEEP-1 stands."
+ },
+ "verified_independently": {
+  "data_provenance_reproduces_exactly": true,
+  "EQ-03": {
+   "n_trades": 211,
+   "n_matched": 44,
+   "n_missing_price_file": 167,
+   "share_price_verifiable_pct": 20.85,
+   "share_within_25bps_pct": 15.91,
+   "median_gap_bps": 11.05,
+   "annualised_drag_pct": -2.76,
+   "stamp_kind": "date_only"
+  },
+  "ETF-SWEEP-1": {
+   "n_trades": 765,
+   "n_matched": 765,
+   "n_missing_price_file": 0,
+   "share_price_verifiable_pct": 100.0,
+   "share_within_25bps_pct": 13.2,
+   "median_gap_bps": 27.69,
+   "annualised_drag_pct": -6.92
+  },
+  "source": "docs/convention_recompute__paid.json - every value matched the previous audit to the digit"
+ },
+ "gate_results_verified": {
+  "source": "docs/dsr_cluster_neff.json",
+  "EQ-03": {
+   "t_clustered": 1.1782,
+   "ci95": [
+    -0.884,
+    3.3897
+   ],
+   "n_eff": 50,
+   "dsr_clustered": 0.21913,
+   "dsr_n_eff": 0.56259,
+   "fails": [
+    "clustered t < 2",
+    "clustered CI includes zero",
+    "clustered DSR < 0.95"
+   ]
+  },
+  "ETF-SWEEP-1": {
+   "t_clustered": 5.8311,
+   "ci95": [
+    1.1848,
+    2.3938
+   ],
+   "n_eff": 242,
+   "dsr_clustered": 0.937788,
+   "dsr_n_eff": 0.982203,
+   "fails": [
+    "clustered DSR < 0.95 (0.9378 vs 0.95, a 0.012 miss)"
+   ]
+  }
+ },
+ "reconciled_verdicts": {
+  "EQ-03": "FAIL, and not narrowly. Clustered t 1.18 with a CI spanning zero, clustered DSR 0.219, and only 44 of 211 trades (20.9%) price-verifiable - 167 have no price file at all. Its attractive 24-month number rests mostly on trades that cannot be checked against a market price. Status ACCUMULATING is generous.",
+  "ETF-SWEEP-1": "FAILS the full rule by one condition only: dsr_clustered 0.9378 against a 0.95 bar. Everything else passes - clustered t 5.83, CI [1.18, 2.39] excluding zero, 765/765 trades price-verified, 21-year record. But its last six months are negative (-10.97 pp realised vs +9.0 for buy-and-hold), so the recent-window capital test fails too. Verdict: not disproven as a strategy, but not tradeable on this evidence - the recency and the 0.012 DSR shortfall point the same way."
+ },
+ "what_this_changes": [
+  "The 24-month entry-anchored view flattered both rows; the exit-anchored recent view is the honest capital test and is the one that should be quoted.",
+  "ETF-SWEEP-1's price convention costs 6.92 pp/yr annualised (median gap 27.69 bps) - material, and absent from my earlier pass.",
+  "EQ-03's price coverage is the binding defect, not its statistics: 79% of trades cannot be priced at all, which is also why its 'date_only' stamps leave look-ahead unverifiable."
+ ],
+ "still_unknown": [
+  "Whether ETF-SWEEP-1 recovers after a negative 6-month stretch, or whether 2025-2026 was its regime. Needs forward months, not more backtest.",
+  "Whether EQ-03's 44 price-verified trades alone carry any edge; scoring only those is possible and has not been done."
+ ],
+ "process_note": "Audit A overwrote audit B's file at the same path because both chose the same filename. This reconciliation is a distinct path so neither can clobber it. Both audits agreed exactly on every number that could be checked, which is what makes the disagreement traceable to a window choice rather than to an error."
+}

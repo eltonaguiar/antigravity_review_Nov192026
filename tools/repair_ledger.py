@@ -15,6 +15,7 @@ import json
 import math
 import os
 import random
+import sys
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 
@@ -352,6 +353,13 @@ page = (page.replace("{{GEN}}", payload["generated_at"])
             .replace("{{AFTER}}", srow("after repair", after))
             .replace("{{WORST}}", worst_html)
             .replace("{{DELTA_NOTE}}", delta_note))
+# The snapshot banner is emitted, not pasted: one source of truth for its figures, so a regen restores it.
+try:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import snapshot_banner as _snapshot_banner
+    page = _snapshot_banner.inject(page)
+except Exception as _exc:  # never fail a ledger repair because the banner helper moved
+    print("snapshot banner not emitted: %r" % (_exc,))
 with open(os.path.join(DOCS, "repair.html"), "w", encoding="utf-8", newline="\n") as fh:
     fh.write(page)
 

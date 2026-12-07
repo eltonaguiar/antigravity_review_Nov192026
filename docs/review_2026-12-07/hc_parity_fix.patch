@@ -1,0 +1,27 @@
+--- a/tools/hc_gates_python.py
++++ b/tools/hc_gates_python.py
+@@ -21,7 +21,7 @@
+     "scoreCompoundTrustMin": 8,
+     "trustTierBlacklist": ["SANDBOX", "UNPROVEN", "PROBATION", "DEMOTED"],
+     "trustScoreMinCrypto": 6,
+-    "trustScoreMinOther": 5,
++    "trustScoreMinOther": 6,
+     "forwardTradesMin": 5,
+     "forwardWRMinPct": 55,
+     "forwardWRMinPctCrypto": 45,
+@@ -358,8 +358,14 @@
+     if sc < score_floor_ac:
+         return False
+ 
++    # COMMODITY confidence floor (parity with hc_filter.js)
++    if asset_class == "COMMODITY":
++        cf_floor = float(params.get("commodityConfidenceMin") or 0.55)
++        if cf < cf_floor:
++            return False
++
+     trust_floor = float(params.get("trustScoreMinCrypto") or 6) if asset_class == "CRYPTO" else float(
+-        params.get("trustScoreMinOther") or 5
++        params.get("trustScoreMinOther") or 6
+     )
+     if trust < trust_floor:
+         return False

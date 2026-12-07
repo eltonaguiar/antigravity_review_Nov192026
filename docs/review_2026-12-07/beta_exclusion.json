@@ -1,0 +1,161 @@
+{
+ "generated": "2026-12-07T22:06:47Z",
+ "question": "Excluding index beta (SPY, QQQ, DIA, IWM, EFA, EEM), what does the paper book's mean P&L and excess vs cash become?",
+ "answer": "Mean P&L improves from -2.965% to -0.457%, and excess vs the 4.235% cash hurdle improves from -7.200 pp to -4.692 pp. The book is still losing to cash, so excluding beta makes it legible but not profitable.",
+ "source": {
+  "file": "docs/data/live_picks_tracker.json",
+  "as_of": "2026-12-07T21:53:01+00:00",
+  "priced_legs": 11,
+  "raw_rows": 12,
+  "convention": "equal notional per leg, net_pct after each leg's recorded round turn"
+ },
+ "cash_hurdle_pct": 4.235,
+ "excluded_symbols": [
+  "DIA",
+  "EEM",
+  "EFA",
+  "IWM",
+  "QQQ",
+  "SPY"
+ ],
+ "comparison": {
+  "full_book": {
+   "legs": 11,
+   "mean_pnl_pct": -2.965,
+   "median_pnl_pct": -2.5,
+   "excess_vs_cash_pp": -7.2,
+   "winners": 0,
+   "losers": 10,
+   "best_pct": -0.0,
+   "worst_pct": -7.358
+  },
+  "index_beta_legs": {
+   "legs": 8,
+   "mean_pnl_pct": -3.905,
+   "median_pnl_pct": -3.392,
+   "excess_vs_cash_pp": -8.14,
+   "winners": 0,
+   "losers": 8,
+   "best_pct": -0.953,
+   "worst_pct": -7.358
+  },
+  "ex_beta_book": {
+   "legs": 3,
+   "mean_pnl_pct": -0.457,
+   "median_pnl_pct": -0.652,
+   "excess_vs_cash_pp": -4.692,
+   "winners": 0,
+   "losers": 2,
+   "best_pct": -0.0,
+   "worst_pct": -0.719
+  }
+ },
+ "delta": {
+  "mean_improvement_pp": 2.508,
+  "excess_improvement_pp": 2.508,
+  "legs_removed": 8,
+  "share_of_book_removed_pct": 72.7,
+  "still_below_cash_pp": -4.692,
+  "conclusion": "removal fixes 2.508 pp of a 7.200 pp shortfall; 4.692 pp of lag remains"
+ },
+ "kept_legs": [
+  {
+   "symbol": "XLE",
+   "strategy": "momentum_trend_v1",
+   "pnl_pct": -0.652
+  },
+  {
+   "symbol": "XLV",
+   "strategy": "momentum_trend_v1",
+   "pnl_pct": -0.0
+  },
+  {
+   "symbol": "COST",
+   "strategy": "momentum_trend_v1",
+   "pnl_pct": -0.719
+  }
+ ],
+ "excluded_legs": [
+  {
+   "symbol": "SPY",
+   "strategy": "R2_best_six_months",
+   "pnl_pct": -5.044
+  },
+  {
+   "symbol": "QQQ",
+   "strategy": "R2_best_six_months",
+   "pnl_pct": -7.358
+  },
+  {
+   "symbol": "DIA",
+   "strategy": "R2_best_six_months",
+   "pnl_pct": -3.162
+  },
+  {
+   "symbol": "IWM",
+   "strategy": "R2_best_six_months",
+   "pnl_pct": -3.622
+  },
+  {
+   "symbol": "EFA",
+   "strategy": "R2_best_six_months",
+   "pnl_pct": -2.093
+  },
+  {
+   "symbol": "EEM",
+   "strategy": "R2_best_six_months",
+   "pnl_pct": -6.509
+  },
+  {
+   "symbol": "SPY",
+   "strategy": "BOND-B1c",
+   "pnl_pct": -0.953
+  },
+  {
+   "symbol": "SPY",
+   "strategy": "T-CONTROL-SPY",
+   "pnl_pct": -2.5
+  }
+ ],
+ "by_strategy_full_book": {
+  "R2_best_six_months": {
+   "legs": 6,
+   "mean_pnl_pct": -4.631,
+   "excess_vs_cash_pp": -8.866
+  },
+  "momentum_trend_v1": {
+   "legs": 3,
+   "mean_pnl_pct": -0.457,
+   "excess_vs_cash_pp": -4.692
+  },
+  "BOND-B1c": {
+   "legs": 1,
+   "mean_pnl_pct": -0.953,
+   "excess_vs_cash_pp": -5.188
+  },
+  "T-CONTROL-SPY": {
+   "legs": 1,
+   "mean_pnl_pct": -2.5,
+   "excess_vs_cash_pp": -6.735
+  }
+ },
+ "why_the_beta_share_matters": {
+  "share": "8 of 11 priced legs (72.7%) are broad index ETFs.",
+  "worst_block": "R2_best_six_months is a six-leg strategy whose entire universe is broad index ETFs - beta by construction - and it is the weakest block at -4.631% mean / -8.866 pp excess.",
+  "spy_triple_duty": "SPY appears three times under three different strategies (R2_best_six_months, BOND-B1c, T-CONTROL-SPY), i.e. 27.3% of the book in one instrument acting as equity beta, bond proxy and control at once.",
+  "implication": "the -2.965% headline is largely a disguised market return, so reading it as strategy performance credits market direction to skill."
+ },
+ "verdict": {
+  "recommendation": "report index beta as a separate market-exposure line and exclude it from the strategy book average.",
+  "reasoning": "including it counts one market exposure eight times, lets a market decline read as strategy failure, and judges the single non-beta strategy against a beta-dominated average. The exclusion is justified by legibility, not by the number it produces.",
+  "honest_bottom_line": "after exclusion the book is three legs of one momentum strategy at -0.457%, which is 4.692 pp behind a 4.235% T-bill. Still a losing book, just a smaller and more legible one.",
+  "residual_concentration": "all three survivors are momentum_trend_v1, so concentration has moved rather than disappeared - the book becomes one strategy, not a diversified alpha book.",
+  "what_would_change_the_verdict": "a positive ex-beta mean clearing the cash hurdle AND at least three distinct strategies among non-beta legs."
+ },
+ "caveats": [
+  "exclusion is by SYMBOL, so a future non-index strategy trading SPY would be removed too; a universe-based rule would be cleaner.",
+  "no costs are added or removed; legs already carry net_pct after their recorded round turn.",
+  "presentation change only - moves no capital and changes no strategy status.",
+  "recomputed from the same source as_of (2026-12-07T21:53:01Z) as an earlier run and reproduced it to the digit (-2.9647 / -0.4570 / +2.5077 pp)."
+ ]
+}

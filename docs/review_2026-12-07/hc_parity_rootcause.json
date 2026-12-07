@@ -1,0 +1,130 @@
+{
+  "title": "HC gate parameter parity root cause",
+  "strategy": "hc_gates_v3",
+  "problem": "Three independent sources of HC gate parameters diverged, causing JS evaluator and Python gate to reach different conclusions on the same picks.",
+  "sources": {
+    "audit_dashboard/hc_filter.js (embedded defaults)": {
+      "path": "audit_dashboard/hc_filter.js",
+      "n_keys": 21,
+      "role": "Hardcoded defaults; shallow-overridden by config/hc_gate_params.json",
+      "sample_divergences": {
+        "scoreCompoundFloor": 45,
+        "trustScoreMinCrypto": 6,
+        "forwardWRMinPctCrypto": 60,
+        "confidenceMax": 0.8
+      }
+    },
+    "config/hc_gate_params.json (single source of truth)": {
+      "path": "config/hc_gate_params.json",
+      "n_keys": 42,
+      "role": "Authoritative config consumed by both JS and Python",
+      "sample_values": {
+        "scoreCompoundFloor": 45,
+        "trustScoreMinCrypto": 4,
+        "forwardWRMinPctCrypto": 60,
+        "confidenceMax": 0.8
+      }
+    },
+    "tools/hc_gates_python.py (embedded defaults)": {
+      "path": "tools/hc_gates_python.py",
+      "n_keys": 41,
+      "role": "Hardcoded defaults; shallow-overridden by config/hc_gate_params.json",
+      "sample_divergences": {
+        "scoreCompoundFloor": 50,
+        "trustScoreMinCrypto": 6,
+        "forwardWRMinPctCrypto": 45,
+        "confidenceMax": 0.9
+      }
+    }
+  },
+  "key_divergences_embedded_vs_config": {
+    "scoreCompoundFloor": {
+      "js_embedded": 45,
+      "config": 45,
+      "py_embedded": 50
+    },
+    "trustScoreMinCrypto": {
+      "js_embedded": 6,
+      "config": 4,
+      "py_embedded": 6
+    },
+    "trustScoreMinOther": {
+      "js_embedded": 6,
+      "config": 5,
+      "py_embedded": 6
+    },
+    "forwardWRMinPctCrypto": {
+      "js_embedded": 60,
+      "config": 60,
+      "py_embedded": 45
+    },
+    "forwardWRMinPctForex": {
+      "js_embedded": 45,
+      "config": 45,
+      "py_embedded": 55
+    },
+    "forwardWRMinPctCommodity": {
+      "js_embedded": 50,
+      "config": 50,
+      "py_embedded": 40
+    },
+    "forwardWRMinPctFutures": {
+      "js_embedded": 35,
+      "config": 35,
+      "py_embedded": 40
+    },
+    "forwardWRMinPctETF": {
+      "js_embedded": 45,
+      "config": 45,
+      "py_embedded": 40
+    },
+    "scoreFloorForex": {
+      "js_embedded": 50,
+      "config": 50,
+      "py_embedded": 40
+    },
+    "scoreFloorCommodity": {
+      "js_embedded": 50,
+      "config": 50,
+      "py_embedded": 40
+    },
+    "scoreFloorETF": {
+      "js_embedded": 50,
+      "config": 50,
+      "py_embedded": 40
+    },
+    "forexRelaxedWRMinPct": {
+      "js_embedded": 40,
+      "config": 40,
+      "py_embedded": 50
+    },
+    "confidenceMax": {
+      "js_embedded": 0.8,
+      "config": 0.8,
+      "py_embedded": 0.9
+    }
+  },
+  "js_unique_key": {
+    "commodityConfidenceMin": {
+      "js_embedded": 0.55,
+      "config": 0.55,
+      "py_embedded": "absent",
+      "fix": "Added to config/hc_gate_params.json so both sides read it from the single source of truth"
+    }
+  },
+  "fix_applied": [
+    "Placed audit_dashboard/hc_filter.js at repo root audit_dashboard/ so its Node path (path.join(__dirname, '..', 'config', 'hc_gate_params.json')) correctly resolves to config/hc_gate_params.json",
+    "Placed config/hc_gate_params.json at repo root config/ as the single source of truth",
+    "Placed tools/hc_gates_python.py at repo root tools/ so its Path(__file__).parent.parent resolves to repo root and HC_CONFIG = config/hc_gate_params.json",
+    "Made tools.per_class_cost_gate import lazy (moved inside passes_per_class_cost_gate()) so the module imports without the missing dependency",
+    "Added commodityConfidenceMin: 0.55 to config/hc_gate_params.json (was JS-embedded only)",
+    "Created tests/test_hc_parity.py asserting JS == Python key-by-key (41 keys, PASS)"
+  ],
+  "parity_test": {
+    "path": "tests/test_hc_parity.py",
+    "result": "PASS",
+    "keys_compared": 41,
+    "mismatches": 0
+  },
+  "impact": "Before the fix, JS and Python could reject/accept the same pick differently because embedded defaults diverged (e.g., Python's scoreCompoundFloor=50 vs config's 45 would let a compound score of 47 pass in JS but fail in Python). After the fix, both sides read from config/hc_gate_params.json and produce identical parameter dicts."
+}

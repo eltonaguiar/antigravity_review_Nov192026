@@ -1,0 +1,87 @@
+{
+ "schema": "external-review-picks/1",
+ "generated_utc": "2026-12-07T21:34:24Z",
+ "task": "t_e4355c87",
+ "inputs": [
+  "docs/data/live_picks_tracker.json (16,731 B)",
+  "docs/review_2026-12-07/eq03_etf_deep_audit.json (5,162 B)"
+ ],
+ "brief": {
+  "words": 377,
+  "chars": 2335,
+  "text": "Review this paper-trading book audit. Use ONLY the numbers quoted here; do not invent or estimate any figure. Say so explicitly if something needed is missing.\n\nBOOK (live_picks_tracker.json, as_of 2026-12-07T21:32Z): 12 positions, 11 real legs, 9 instruments, 0 winners / 10 losers / 1 flat, mean P&L -2.96%. Excess vs the 4.235% 13-week T-bill cash hurdle: -7.198 pp. 3 stop breaches (SPY -5.04%, QQQ -7.36%, EEM -6.51%), 6 EXIT / 5 HOLD. Largest concentration SPY 3 legs = 27.3% weight. Rule: EXIT iff daily close <= stop. Gate status: 0 strategies proven, capital not authorised.\n\nDEEP AUDIT of two candidates (eq03_etf_deep_audit.json):\nEQ-03 (post_earnings_drift, EQUITY, claimed 57.4% CAGR vs SPY 10.4%, Sharpe 1.45, PF 1.82): 211 trades, only 44 price-matched = 20.85%; 167 trades (79%) have no price file. Last 6 months: 21 trades, sum +52.92%, win 66.7%, beats buy-and-hold. Gate: raw t 3.138, clustered t 1.178, 95% CI [-0.884, +3.390] (crosses zero), published DSR 0.631, clustered DSR 0.219, n_eff 50, FAILS the full clustered rule on three counts. Price identity: 0 mismatches but only 15.9% of matched trades within 25 bps, median gap 11.05 bps, annualised drag -2.76%; date-only stamps, so entry-after-announcement cannot be verified (look-ahead risk judged High).\nETF-SWEEP-1 (top3_mom126_skip21_hold42, ETF, claimed 63.5% vs 15.8%, Sharpe 1.81, PF 1.94): 765 trades, all 765 price-matched. Last 6 months: 18 trades, sum -10.97%, win 38.9%, loses to buy-and-hold (+9.0% full period). Gate: raw t 6.892, clustered t 5.831, 95% CI [1.185, 2.394], published DSR 0.9999, clustered DSR 0.938, n_eff 242, FAILS only on clustered DSR < 0.95. Price identity: median gap 27.69 bps, only 13.2% within 25 bps, annualised drag -6.92%; all 765 entries LONG-only; 765 trades over 21 years.\n\nAnswer four numbered points, 60 words max each, no generic risk advice:\n1. The single most likely ERROR in this audit (not in the strategies) - name the specific mechanism.\n2. Whether the EQ-03 FAIL is sound given 79% of its trades have no price file, and what the verdict should be called instead if not.\n3. Whether ETF-SWEEP-1 failing only on clustered DSR 0.938 vs 0.95 is a real fail or a threshold artifact, and the one statistic that would settle it.\n4. One open question these two artifacts cannot answer that a reader will ask first.",
+  "instruction_to_reviewer": "use ONLY the quoted numbers; do not invent figures"
+ },
+ "routes": {
+  "asked": [
+   "qwen3.8-27b",
+   "gpt-6-luna"
+  ],
+  "endpoint": "http://127.0.0.1:31415/v1 (FreeLLMAPI)",
+  "note": "http://127.0.0.1:4000/v1 was dead (no listener); local Ollama deliberately unused per skill guidance"
+ },
+ "replies": [
+  {
+   "asked": "qwen3.8-27b",
+   "served": "qwen/qwen3.8-27b",
+   "status": 200,
+   "secs": 1.0,
+   "chars": 1240,
+   "text": "1. The matching logic incorrectly uses date-only stamps for EQ-03. This prevents verifying entry timing relative to earnings announcements, invalidating the lookahead risk assessment. The 15.9% price-match metric is structurally flawed because timestamps lack precision, making \u201cprice identity\u201d claims unverifyable despite reported gaps.\n\n2. No. A statistical gate test is invalid without complete price data. With 79% of trades unmatched, the t-statistic and confidence interval are uncomputable. The verdict should be \u201cInconclusive due to Data Insufficiency,\u201d not \u201cFAIL,\u201d as the strategy lacks verifiable execution evidence for most trades.\n\n3. It is a threshold artifact. The clustered DSR of 0.938 is statistically indistinguishable from the 0.95 cutoff. The 95% CI [1.185, 2.394] excludes zero, proving robustness. The definitive statistic is the raw clustered test p-value, which confirms significance despite the marginal DSR shortfall.\n\n4. The book shows 11 \u201creal legs\u201d but 12 positions. The relationship between legs and positions is undefined. Readers will ask if multi-leg positions are being miscounted as separate entities, potentially inflating diversification or hiding correlated exposure within the 27.3% SPY concentration."
+  },
+  {
+   "asked": "gpt-6-luna",
+   "served": "free/gpt-6-luna",
+   "status": 200,
+   "secs": 37.3,
+   "chars": 1037,
+   "text": "1. Treating mean book P&L as a single-sample statistic across instruments and legs despite shared market exposure, without clustering by instrument or date. The specific mechanism is pseudo-replication from ignored cross-position correlation.\n\n2. Not sound. With 79% of trades lacking price files, the audit can only confirm 44 trades; the rest is unverified. The verdict should be UNVERIFIED or INCOMPLETE, not FAIL, because no meaningful clustered statistic can be computed on missing data.\n\n3. Real fail under the stated rule, but 0.938 vs 0.95 is marginal and likely a threshold artifact rather than a material economic difference. The settled statistic is clustered DSR with its confidence interval or standard error, showing whether 0.95 lies inside the interval.\n\n4. Whether the 20.85% price-matched sample for EQ-03 and the 13.2% within-25-bps subsample for ETF-SWEEP-1 are random or systematically selected; a reader will ask first if the reported performance is survivorship-biased by which trades happened to have price files."
+  }
+ ],
+ "convergence": {
+  "same_defect_named_by_both": [
+   "the EQ-03 verdict label: both say FAIL is the wrong word for a result computed with 79% of trades unverified; both propose INCOMPLETE/UNVERIFIED/INCONCLUSIVE instead"
+  ],
+  "disagreed_on_remedy": true,
+  "note": "per skill guidance this is 'converged on the defect, disagreed on the fix' - the defect is corroborated, neither proposed fix is."
+ },
+ "challenges_and_verification": [
+  {
+   "challenge": "qwen: date-only stamps make price identity unverifiable (look-ahead on post-earnings entries)",
+   "verdict": "ALREADY DISCLOSED, not a new defect",
+   "evidence": "the audit's price_identity block states stamp_kind=date_only, intraday_timing_available=False, look_ahead_risk=High. Reviewer restated it as its own finding."
+  },
+  {
+   "challenge": "luna: the book mean P&L treats legs as independent draws across instruments with shared exposure (pseudo-replication)",
+   "verdict": "VALID AND UNADDRESSED",
+   "evidence": "mean_pnl -2.9646% is a single-sample mean over 11 legs / 9 instruments with SPY at 3 legs = 27.3% weight. No clustering or concentration adjustment is applied to it anywhere in the tracker. The tracker reports weighted_mean identical to mean (-2.963), which shows no weighting was applied either."
+  },
+  {
+   "challenge": "both: EQ-03 should not be labelled FAIL when 79% of trades are unverified",
+   "verdict": "PARTLY WRONG - the premise 'missing price data' is a misnomer",
+   "evidence": "EQ-03 carries entry_px and exit_px on ALL 211 trades in the cleaned ledger (0 without). What is missing is an external panel file to cross-check them against, so 167 trades are unverified rather than unpriced. The audit's phrase 'missing price files' reads as missing ledger data and should be 'no external panel'. The label challenge stands; the reason is different from the one both models gave."
+  },
+  {
+   "challenge": "qwen+luna: ETF-SWEEP-1 failing at clustered DSR 0.938 vs 0.95 is a threshold artifact, not a real fail",
+   "verdict": "CORRECT, with a correction to their reasoning",
+   "evidence": "the quoted CI [1.185, 2.394] is on the SHARPE scale (midpoint 1.79), not on returns, so 'CI excludes zero' is about Sharpe and does not bear on DSR. Under the audit's stated rule (clustered DSR >= 0.95) the FAIL is correct; it is marginal, not material. luna's ask - report clustered DSR with its own interval - is the right fix."
+  },
+  {
+   "challenge": "qwen: 11 legs vs 12 positions is ambiguous",
+   "verdict": "ANSWERED FROM THE ARTIFACT",
+   "evidence": "12 rows, 1 excluded non-position row (the 9-currency 'USD basket' carrying SCHEMA_VIOLATION and a 0.004% pnl), giving 11 legs over 9 instruments; SPY holds 3 of the 11 legs = 27.273% weight. Not an ambiguity, but the tracker should say so on the page rather than leave a reader to derive it."
+  },
+  {
+   "challenge": "luna: are the price-matched subsamples random or selectively chosen?",
+   "verdict": "VALID, AND THE ANSWER IS ADVERSE",
+   "evidence": "EQ-03 trades 211 times across 2021-2026 at roughly 44 per year (2021: 4, 2022: 44, 2023: 44, 2024: 45, 2025: 33, 2026: 41). The audit's n_matched_prices is 44 of 211 = 20.85%, i.e. exactly one year's volume. So panel coverage is almost certainly a single year, and every price-identity figure for EQ-03 (median gap 11.05 bps, 15.91% within 25 bps, drag -2.76%/yr) describes that one year rather than the strategy. The audit does not state which year.)"
+  }
+ ],
+ "headline_for_the_page": "An external reviewer asked whether the price-matched subsample was random. It is not: EQ-03's 44 verified trades match one year of a six-year record, so its price-identity statistics describe 2022-scale behaviour, not the strategy. Separately, 'missing price files' should read 'no external panel' - all 211 trades carry their own entry and exit prices.",
+ "open_questions": [
+  "which calendar year the 44 EQ-03 panels cover, and whether that year is the one with the best or worst returns",
+  "whether the SPY 3-leg concentration should weight the book mean rather than average across legs",
+  "why ETF-SWEEP-1, a momentum strategy, has 765 LONG-only entries"
+ ],
+ "follow_ups_filed": []
+}

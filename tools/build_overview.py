@@ -340,6 +340,7 @@ page = """<!DOCTYPE html>
 </style>
 </head>
 <body>
+<div id="snapshot-banner" style="margin:0 0 14px;padding:10px 14px;border:1px solid #d29922;border-radius:8px;background:#2d2410;color:#e6edf3;font:13px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif">{{CANON}}</div>
 <div class="wrap">
   <h1>Overview — what the evidence actually says</h1>
   <div class="sub">Generated {now} from strategies_hub.json ({hub_gen}) · audit_summary.json · state.json · forward_progress.json</div>

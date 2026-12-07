@@ -52,6 +52,14 @@ jobs:
       - name: DSR disclosure gate acceptance tests
         run: python tests/test_dsr_disclosure.py
 
+      # Two sibling artifacts describe the same 296 rows: the hub applies the price-identity
+      # quarantine, the export recomputes status from its own ledger and cannot see it. On
+      # 2026-12-07 exactly four rows disagreed (ET-05, FU-04, HERMES-CRYPTO-VOLTREND20,
+      # R13_meme_rev) and the export showed them as OBSERVE/ACCUMULATING/ELIMINATED, so a
+      # withheld row looked like a low-ranked one. This fails the next export that forgets.
+      - name: Export cannot unmask a quarantined row
+        run: python tools/reconcile_strategies_status.py --check
+
       # The measured dispersion is what every disclosed V/SD cites.  Reports drift rather
       # than blocking, because docs/all_trades_canonical.json is a derived (gitignored)
       # artifact that a CI checkout does not carry; the tracked-ledger measurement is

@@ -1,0 +1,100 @@
+{
+ "generated": "2026-12-07T22:22:24Z",
+ "corrects": "docs/review_2026-12-07/crypto_mtf_identity.json (kanban t_17830fd4)",
+ "headline": "The reported price-identity FAILURE for HERMES-CRYPTO-VOLTREND20 (23.12%) is a FALSE POSITIVE. Its prices and recorded returns agree on 4412/4412 trades (100.00%, median gap 0.000 pp) once the per-trade leverage field is applied.",
+ "what_the_prior_artifact_said": {
+  "artifact": "crypto_mtf_identity.json",
+  "generated_utc": "2026-12-07T22:21:10Z",
+  "method_quoted": "implied = (exit_px/entry_px - 1)*100*direction, compared with recorded gross_pct",
+  "VOLTREND20_verdict": "FAIL",
+  "pass_pct": 23.12,
+  "match": 1020,
+  "n": 4412,
+  "median_gap_pp": 3.23,
+  "conclusion_reached": "none of the three are quotable; VOLTREND20 fails price identity"
+ },
+ "root_cause": {
+  "omission": "the test compares an UNLEVERED price return with gross_pct, but VOLTREND20 scales every position by a per-trade `lev` multiplier, so gross_pct = (exit/entry - 1)*100*direction*lev.",
+  "lev_evidence": {
+   "field_present": true,
+   "distinct_values": 4386,
+   "min": 0.3821,
+   "max": 3.0,
+   "n_trades": 4412,
+   "reading": "roughly 96% of trades carry a distinct scaler - this is a vol-target sizing rule, not rounding"
+  },
+  "worked_example": [
+   {
+    "symbol": "BTC-USD",
+    "side": "LONG",
+    "entry_px": 423.561,
+    "exit_px": 375.01,
+    "unlevered_pct": -11.4626,
+    "lev": 0.858595,
+    "levered_pct": -9.8417,
+    "recorded_gross_pct": -9.8417,
+    "gap_pp": 0.0
+   },
+   {
+    "symbol": "BTC-USD",
+    "side": "LONG",
+    "entry_px": 420.735,
+    "exit_px": 369.604,
+    "unlevered_pct": -12.1528,
+    "lev": 0.863678,
+    "levered_pct": -10.4961,
+    "recorded_gross_pct": -10.4961,
+    "gap_pp": 0.0
+   }
+  ]
+ },
+ "recomputation": {
+  "test": "implied = (exit_px/entry_px - 1)*100*direction*lev, tolerance max(0.10 pp, 10% of |gross|)",
+  "HERMES-CRYPTO-VOLTREND20": {
+   "n": 4412,
+   "lev_present": true,
+   "without_lev": {
+    "match": 1020,
+    "pass_pct": 23.12,
+    "median_gap_pp": 2.118,
+    "verdict": "FAIL"
+   },
+   "with_lev": {
+    "match": 4412,
+    "pass_pct": 100.0,
+    "median_gap_pp": 0.0,
+    "verdict": "PASS"
+   }
+  },
+  "HERMES-CRYPTO-MTF20-50": {
+   "n": 1859,
+   "lev_present": false,
+   "without_lev": 100.0,
+   "with_lev": 100.0,
+   "median_gap_pp": 0.0,
+   "verdict": "PASS"
+  },
+  "HERMES-CRYPTO-MTF20-100": {
+   "n": 1697,
+   "lev_present": false,
+   "without_lev": 100.0,
+   "with_lev": 100.0,
+   "median_gap_pp": 0.0,
+   "verdict": "PASS"
+  },
+  "confirmation": "only VOLTREND20 has a lev field, and only VOLTREND20 'failed'. The two rows without a lev field pass 100% either way, which isolates the cause to the missing multiplier rather than to the data."
+ },
+ "what_stands_and_what_falls": {
+  "FALLS": "the price-identity failure for VOLTREND20, and any inference drawn from it. Its prices are exact.",
+  "STANDS": "the t-statistic verdict. The prior artifact's central point - that the iid t of 14.49 / 14.14 is not quotable and collapses to 0.56 / 1.04 under month clustering at n_eff 169 / 155 - is unaffected by the leverage question and is a separate, sound result.",
+  "ALSO_STANDS": "cycle 55's finding that VOLTREND20/BTC-USD is price-clean (entry/entry-close 1.0000, exit/exit-close 1.0000 over 4,025 fills). That was RIGHT; the later artifact contradicted it in error.",
+  "ALSO_UNCHANGED": "my own withdrawal of VOLTREND20 from the survivor set rests on bootstrap instability (p05 -235.7, P(excess<=0)=0.231), not on price identity. This correction neither revives nor further condemns it."
+ },
+ "process_lesson": {
+  "rule": "a price-identity test must be applied WITH each strategy's own return convention. A uniform 'price return vs gross_pct' test silently mis-scores any strategy that scales position size.",
+  "generalisation": "before reporting an identity failure, check the row for a sizing, leverage or cost field that sits between the price and the recorded return. If the test passes at 100% once that field is applied, the finding was about the test, not the data.",
+  "how_it_was_caught": "the raw pass rate was 23.12% and the median gap 2.118 pp - too large to be rounding and too uniform to be random error, which pointed at a systematic multiplier rather than corrupt prices. The gross-net cost column was also exactly 0.4000 pp on every trade (cost_bps_rt=40), showing the ledger's other fields are internally consistent."
+ },
+ "correction_of_record": "the prior artifact is not deleted. This file supersedes its VOLTREND20 price-identity verdict only; its t-statistic verdict is retained.",
+ "audit_path": "recomputed in-parent from docs/all_trades.json (37.8 MB); no push"
+}

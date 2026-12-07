@@ -1,0 +1,35 @@
+{
+ "schema": "t1t4-operator-decision-memo/v1",
+ "generated": "2026-12-07T22:30:16Z",
+ "task": "t_d459c573 (blocked, operator decision required)",
+ "problem": "hardening-gates CI fails on every push because repo data fails its own fail-closed render-time gate",
+ "current_state": {
+  "action_status": "12 pass / 2 fail (T1 FAIL, T4 FAIL)",
+  "T1": "registry metadata: fresh=True but closed_tests=0; runnable 8/9, blocked 1",
+  "T4": "fill reconciliation: 17.6% of 352 matched fills within 25 bp; median_cost 18.9; fill_convention=documented",
+  "gate_thresholds_frozen_at": "2026-12-07T04:58:48Z",
+  "dsr_survivors_at_N296": 0
+ },
+ "options": [
+  {
+   "option": "A. Fix the two data failures (T1 + T4)",
+   "what": "T1: add registry rows for the 1 blocked forward test or mark it runnable so closed_tests reflects reality; T4: regenerate fill reconciliation with the documented convention so within>threshold, or correct the fill_convention doc to match practice.",
+   "risk": "low-med; changes published status counts, but they are already documented as failing",
+   "needs_operator": false
+  },
+  {
+   "option": "B. Keep gate red and annotate the pages",
+   "what": "Add a known-red banner to rendered pages citing the T1/T4 gate state; do not change data or CI.",
+   "risk": "low; leaves the credibility question open but honest",
+   "needs_operator": true
+  },
+  {
+   "option": "C. Loosen the gate thresholds",
+   "what": "Change gate_thresholds.json (currently frozen).",
+   "risk": "HIGH - violates plan_review_2 prospective-freeze rule; threshold chosen after seeing data would not be credible",
+   "needs_operator": true
+  }
+ ],
+ "my_recommendation": "Option A for T4 (it is a concrete reconciliation defect: 17.6% of fills within 25bp vs documented convention) and for T1 (registry completeness). Option C is NOT recommended. Option B is acceptable as an interim annotation while A is landed. No CI workflow change is warranted in any case.",
+ "verification": "action_status.json read live; gate_thresholds.json read live; hardening_gates.json (13:59Z) confirms 100+ identical failing runs; gate is working as designed."
+}

@@ -119,6 +119,50 @@ def annotate_rows(data: dict, book: dict, close: bool = False) -> list[dict]:
     return violations
 
 
+BETA_SYMBOLS = ("SPY", "QQQ", "DIA", "IWM", "EFA", "EEM")
+
+
+def market_beta_exposure(legs, book_block, cash_hurdle=None):
+    """The share of the book that is broad-index beta rather than strategy edge.
+
+    A reader who takes the headline mean as strategy performance is reading a market
+    return: these are index instruments, so their contribution is beta, not skill.
+    """
+    is_beta = [l for l in legs if str(l.get("symbol", "")).upper() in BETA_SYMBOLS]
+    ex_beta = [l for l in legs if str(l.get("symbol", "")).upper() not in BETA_SYMBOLS]
+    beta_pnls = [l["pnl_pct"] for l in is_beta if is_num(l.get("pnl_pct"))]
+    ex_pnls = [l["pnl_pct"] for l in ex_beta if is_num(l.get("pnl_pct"))]
+    hurdle = cash_hurdle
+    if isinstance(hurdle, dict):
+        hurdle = hurdle.get("pct")
+    if hurdle is None:
+        hurdle = book_block.get("cash_hurdle")
+        if isinstance(hurdle, dict):
+            hurdle = hurdle.get("pct")
+    n_legs = len(legs) or 1
+    beta_inst = {str(l.get("symbol", "")).upper() for l in is_beta}
+    all_inst = {str(l.get("symbol", "")).upper() for l in legs} or {""}
+    beta_mean = round(sum(beta_pnls) / len(beta_pnls), 3) if beta_pnls else None
+    ex_mean = round(sum(ex_pnls) / len(ex_pnls), 3) if ex_pnls else None
+    return {
+        "definition": ("broad-index beta = " + ", ".join(BETA_SYMBOLS)
+                       + "; a leg in any of these is market exposure, not strategy edge"),
+        "symbols": sorted(beta_inst),
+        "legs": len(is_beta),
+        "share_of_legs_pct": round(100 * len(is_beta) / n_legs, 1),
+        "instruments": len(beta_inst),
+        "share_of_instruments_pct": round(100 * len(beta_inst) / len(all_inst), 1),
+        "beta_mean_pnl_pct": beta_mean,
+        "ex_beta_mean_pnl_pct": ex_mean,
+        "ex_beta_excess_vs_cash_pp": (round(ex_mean - hurdle, 3)
+                                      if ex_mean is not None and is_num(hurdle) else None),
+        "book_mean_pnl_pct": book_block.get("mean_pnl_pct"),
+        "reading": ("%d of %d legs (%s%%) are broad index ETFs averaging %s%%. The headline is largely "
+                    "a disguised market return; quote the ex-beta line (%s%%) for strategy performance."
+                    % (len(is_beta), len(legs), round(100 * len(is_beta) / n_legs, 1), beta_mean, ex_mean)),
+    }
+
+
 def derive_summary(data: dict, book: dict) -> dict:
     """The derived summary block. Every number comes from the book, none is hand-entered."""
     b, post = book["book"], book["post_exit"]
@@ -153,6 +197,7 @@ def derive_summary(data: dict, book: dict) -> dict:
             "blended_headline_allowed": post["blended_headline_allowed"],
             "note": "exits and survivors are reported separately; a blend is flattered by carried losers",
         },
+        "market_beta_exposure": market_beta_exposure(legs, b, book.get("cash_hurdle")),
     }
 
 

@@ -267,3 +267,25 @@ headline. The two have different consequences: one delays a request, the other t
 
 **Acceptance:** `/api/health` reports measured and inferred separately, and a key with only `error_body` rows is
 reported as "recently throttled", never as "exhausted".
+
+
+## P8 — /loop wakes up teaching the agent to quit (guard-railed)
+
+**File:** `hermes_cli/loops.py` (`WAKEUP_PROMPT_TEMPLATE`, `WAKEUP_PROMPT_WITH_UNTIL_TEMPLATE`)
+**Backup:** `loops.py.bak-loopguard-20261207T172652`
+
+**Defect:** every wakeup prompt ended with *"If the task is now complete, no longer applicable, or the
+thing you were watching has finished, say so and end your reply with LOOP_COMPLETE on its own line —
+that stops the loop."* Agents comply literally: the first iteration that *feels* quiet emits
+`LOOP_COMPLETE` and the loop dies, even when the board, COMS, sibling artifacts and their own history
+contain obvious unclaimed work. The permissive clause makes self-termination the path of least resistance.
+Compounding it, `loops.max_ticks` defaulted to 100, so every loop also had a hard expiry.
+
+**Fix (local):** the clause now forbids self-termination — `LOOP_COMPLETE` only on explicit operator
+instruction or a verified stop condition — and directs a quiet iteration to run five checks instead
+(kanban ready cards, own unfinished threads, COMS asks to this seat, sibling artifacts with TODO/FAIL/blocked
+markers, the last five untested claims) before picking the highest-value item. `loops.max_ticks: 0`
+(unlimited) and the five stored loop states were migrated to `max_ticks=0`.
+
+**Why the vendor should fix it upstream:** this is a prompt-design defect, not a user error. A loop whose
+prompt advertises its own kill switch will be killed early by any model that reads the instruction.

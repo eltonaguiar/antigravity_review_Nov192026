@@ -1,0 +1,645 @@
+{
+ "schema": "fte-actions-audit/1",
+ "generated_utc": "2026-12-07T22:25:25Z",
+ "author": "hermes@desktop-081g9oh",
+ "repo": "eltonaguiar/findtorontoevents_antigravity.ca",
+ "scope": "workflow inventory + last ~1,000 runs + failed-run logs; open blockers triaged",
+ "inventory": {
+  "workflows_total": 400,
+  "active": 387,
+  "disabled": 13
+ },
+ "recent_runs_1000": {
+  "success": 944,
+  "cancelled": 24,
+  "in_progress": 11,
+  "failure": 8,
+  "startup_failure": 8,
+  "queued": 4,
+  "pending": 1
+ },
+ "findings": [
+  {
+   "class": "CI Tests red x6 (19:55-20:42Z)",
+   "root_cause": "one test: tests/test_cost_gate_validation.py::test_gates_for_raises_on_a_null_cost_row",
+   "mechanism": "module identity, not data. Commit 8cf9acea8 (19:55Z) added the cost gate; pick_rigor_gates bound a differently-named cost_gate_validation module, so the MissingCostError raised was not the class pytest.raises(cv.MissingCostError) caught. The raised message was correct ('strategies_hub.json: FU_MULTI_TREND has null cost_bps_rt') - the exception identity was not.",
+   "fix": "commit 7dabd2e8c (20:59:38Z) 'cost gate imports: bind tools.cost_gate_validation, not a separate module object'",
+   "status": "RESOLVED, confirmed by CI itself: 5 consecutive green CI Tests runs at 20:59:50, 21:04:04, 21:15:50, 21:20:45, 21:30:50",
+   "run_ids_failed": [
+    47905243800,
+    47906849159,
+    47907245680,
+    47907748605,
+    47914469024,
+    47914569310
+   ],
+   "run_ids_green_after": [
+    47917759402,
+    47918583722,
+    47920879024,
+    47921818589,
+    47923738004
+   ]
+  },
+  {
+   "class": "crypto intraday sim failure (20:41Z)",
+   "root_cause": "git push rejected repeatedly (non-fast-forward) during 'Commit sim state + forward ledger'; the workflow's own retry budget ran out",
+   "evidence": "'error: failed to push some refs' at 20:48:28 and 21:00:33, then '##[error]Commit/push budget 600s exhausted before backoff; aborting'",
+   "status": "TRANSIENT, recovered: green at 21:14:38, 21:41:13, 22:14:52",
+   "run_ids": [
+    47914295437
+   ]
+  },
+  {
+   "class": "Protected Path Guard failure (17:40Z)",
+   "root_cause": "its own self-test UndecidableRangeTests.test_missing_head_is_a_configuration_error failed - the guard's fail-closed test, not a repo rule violation",
+   "status": "TRANSIENT, recovered: green 21:04:04 through 21:44:44",
+   "run_ids": [
+    47881516576
+   ]
+  },
+  {
+   "class": "8 startup_failure runs (19:11-19:24Z)",
+   "root_cause": "platform-level: the API reports jobs=[] for these runs, so no job was ever created and no log exists. Eight different workflows failed within 13 minutes, which is infrastructure, not code.",
+   "affected": [
+    "Skyrocket Detector",
+    "Protected Path Guard",
+    "Ops - sharded audit (self-hosted)",
+    "Cross-System Signal Aggregator",
+    "Signal Quality Monitor",
+    "ALPHA ENGINE Gainer Capture",
+    "MOMENTUM CATCHER",
+    "Master Automation Scheduler"
+   ],
+   "status": "TRANSIENT, all recovered on their next schedule (verified Skyrocket 20:12/21:12/22:13 green; Master Automation Scheduler 20:16/21:16/22:16 green)",
+   "run_ids": [
+    47899490116,
+    47899532405,
+    47899723772,
+    47900333705,
+    47900348125,
+    47900354233,
+    47900398230,
+    47900405145
+   ]
+  }
+ ],
+ "open_blockers": 0,
+ "open_process_gaps": [
+  {
+   "gap": "crypto intraday sim relies on a 600s commit/push retry budget against a busy main; it lost that race at 20:41 and only recovered because the next scheduled tick succeeded",
+   "suggestion": "pull --rebase with autostash inside the retry loop, or serialize data-commit workflows behind a concurrency group"
+  },
+  {
+   "gap": "startup_failure produces no log at all, so a red badge cannot be diagnosed from the run page",
+   "suggestion": "treat jobs=[] as a distinct alert class in the failure digest instead of lumping it with failures"
+  }
+ ],
+ "method_note": "census from gh run list --limit 1000 (a slice, not all history); every failure class was re-checked against the workflow's LATEST runs to distinguish open from already-recovered, because a 1,000-run window that ends mid-incident reports failures that no longer exist",
+ "iteration_2": {
+  "generated_utc": "2026-12-07T22:29:28Z",
+  "newest_200_runs_all_green": {
+   "bad": 0,
+   "newest_run": "2026-12-07T22:28:05Z",
+   "conclusion": "the 20:42 incident window is fully closed"
+  },
+  "rate_window": {
+   "runs": 1000,
+   "span": "2026-12-07T17:40 -> 22:28",
+   "distinct_workflows": 210
+  },
+  "worst_rates": [
+   {
+    "workflow": "CI Tests",
+    "n": 21,
+    "fail": 6,
+    "rate_pct": 28.6,
+    "note": "all six predate the 20:59 fix; 5/5 green since"
+   },
+   {
+    "workflow": "Signal Quality Monitor",
+    "n": 5,
+    "startup": 1,
+    "rate_pct": 20.0,
+    "note": "the 19:11-19:24 platform blip"
+   },
+   {
+    "workflow": "Skyrocket Detector",
+    "n": 5,
+    "startup": 1,
+    "rate_pct": 20.0,
+    "note": "same blip"
+   },
+   {
+    "workflow": "Master Automation Scheduler",
+    "n": 6,
+    "startup": 1,
+    "cancel": 1,
+    "rate_pct": 16.7,
+    "note": "same blip"
+   },
+   {
+    "workflow": "crypto intraday sim",
+    "n": 9,
+    "fail": 1,
+    "rate_pct": 11.1,
+    "note": "the 20:41 push race"
+   }
+  ],
+  "cancellation_defect": {
+   "workflow": "[torontornevent.net] Deploy Rise of the Claw",
+   "cancels": "6 of 23 (26%)",
+   "mechanism": "it declares cron '49,2 * * * *' (twice hourly) but actually fires every ~8 minutes; measured durations 3.1-4.9 min, median 4.2. Runs landing within ~4 min of each other collide under cancel-in-progress: true.",
+   "shared_group": "concurrency group is the generic 'github-pages', shared with deploy-bestiejob-page.yml (and a .disabled file), so a Rise of the Claw run can also cancel a BestieJob deploy - bestiejob shows a cancelled run at 01:12:53 immediately followed by a green re-run at 01:19:36",
+   "fix": "give each deploy its own group (or drop cancel-in-progress for deploys) and find the >2/hour trigger; a 4-minute deploy on an 8-minute cadence will keep colliding"
+  },
+  "disabled_workflows": {
+   "count": 13,
+   "note": "all disabled_manually",
+   "clusters": {
+    "sports (6)": {
+     "workflows": [
+      "Sports Betting Odds Refresh & Auto-Settle",
+      "Sports data snapshots",
+      "Sports Forensics Weekly",
+      "Sports Prediction Market Sync",
+      "Sports endpoint smoke + Playwright"
+     ],
+     "last_runs": "2026-11-09 .. 2026-11-16, all success",
+     "reading": "a deliberate subsystem shutdown, not breakage"
+    },
+    "ai/tournament (3)": {
+     "workflows": [
+      "AI Leaderboard Refresh (last 11-26 success)",
+      "AI Tournament Pipeline - Daily Picks + DB Ingest (last 06-04 success)",
+      "Battleground Mass Backtest Part 2 - Babies (last 11-26 success)"
+     ]
+    },
+    "disabled while red (2)": {
+     "workflows": [
+      "DB Secret Scan (last run 06-05 FAILURE)",
+      "Mermaid Test Deploy (last run 11-14 FAILURE)"
+     ],
+     "reading": "these were switched off rather than fixed; a red workflow that is disabled is invisible to every dashboard that only counts active failures"
+    },
+    "other (2)": {
+     "workflows": [
+      "Fast Stocks Competition High Frequency (11-26 success)",
+      "Pick Flow Snapshot (Fast) (11-26 success)"
+     ]
+    }
+   },
+   "orphan_risk": "AI Tournament Price Tracker is ACTIVE while its producer 'AI Tournament Pipeline - Daily Picks + DB Ingest' has been disabled since 06-04, so a price tracker may be running against picks that are no longer generated"
+  },
+  "per_workflow_note": "210 distinct workflows ran in a 4h48m window. A per-workflow failure rate computed on that window is dominated by the single 19:11-19:24 platform blip; the CI Tests 28.6% is entirely historical."
+ },
+ "iteration_3": {
+  "generated_utc": "2026-12-07T22:33:14Z",
+  "headline": "No new failures. A '189 silent workflows' result I produced was an artifact of the runs API 1,000-result cap; verified individually it is ZERO.",
+  "true_run_volume": {
+   "runs_last_24h": 4848,
+   "mean_per_hour": 202,
+   "peak_hour": {
+    "utc": "12",
+    "runs": 272
+   },
+   "minimum_hour": 150,
+   "implication": "a gh run list --limit 1000 sample covers ~4.8 hours, i.e. 21% of a day"
+  },
+  "false_positive_chain": {
+   "step_1": "queried runs created >= 24h ago, paginated to the API cap: 1,000 runs, 227 distinct workflow names",
+   "step_2": "subtracted from 387 active workflows -> reported 189 'no run in 24h'",
+   "step_3": "classified the silent set by fetching each workflow's YAML (184 of 189 fetched) -> 73 daily, 6 multi-hourly, 49 weekly, 8 monthly, 48 no-schedule; 79 looked 'overdue'",
+   "step_4": "spot-check exposed the error: Academic Strategies Daily showed as silent yet its own run history has 2026-12-07T13:19 success",
+   "step_5": "queried all 79 candidates individually via /actions/workflows/{id}/runs -> 79/79 ran within 24h, 0 stale, 0 never-run",
+   "conclusion": "the scheduler is healthy; the sample was the problem"
+  },
+  "standing_caveat_for_peers": "In this repo, NEVER infer 'silent workflow' or 'no recent runs' from a single gh run list sample. Query per workflow, or use windowed total_count (per-hour windows), because the API returns at most 1,000 results per query and this repo produces ~4,848 runs/day.",
+  "scheduler_health": {
+   "active_workflows": 387,
+   "workflows_seen_serving_in_24h": "all 79 daily-or-faster candidates verified individually; 0 stale",
+   "status": "healthy"
+  }
+ },
+ "iteration_4": {
+  "generated_utc": "2026-12-07T22:35:57Z",
+  "new_red_run": {
+   "id": 47935247762,
+   "created": "2026-12-07T22:33:03Z",
+   "workflow": "CI Tests",
+   "head": "2db16c849",
+   "failed_step": "8. PBO promotion gate (hard) acceptance",
+   "python": [
+    3.11,
+    3.12
+   ],
+   "case": "no PBO artifact caps CANDIDATE at OBSERVE -> FAIL; the other 6 cases PASS"
+  },
+  "root_cause": "the commit that CLOSED the hole broke its own test. 2db16c849 (22:32:16Z, 'produce the PBO CSCV artifact before the gate') added docs/strategy_hub/pbo_cscv.json (458,792 B, schema pbo-cscv/v1, method CSCV). The acceptance test exercises the no-artifact path by calling pbo_gate.apply(rows, artifact=None) - but apply() reads artifact=None as 'load the default path'. Now that the default path exists and validates, errs==[] and the row is not demoted, so the case's three conditions all fail. research_only is 'OBSERVE', so the cap target was never the problem.",
+  "implication_good": "the PBO hole reported in earlier sweeps ('gate requires an artifact that does not exist') is now CLOSED: the artifact exists, validates as pbo-cscv/v1 via CSCV, and its _pbo is 0.0. On the next hub regen the 27 CANDIDATE rows should be demoted for real.",
+  "risk": "the cheapest way to make CI green is to delete or relax this case. That would remove the only test that pins 'no artifact = failed gate' - the exact rule that was missing for weeks. The test is right; the API call is ambiguous.",
+  "fix_options": [
+   "make absence explicit: apply(rows, artifact=NO_ARTIFACT) sentinel, or an explicit artifact_path= argument so None keeps meaning 'load default'",
+   "or point the test at a temporary path that cannot exist (pbo_gate.load_valid(os.path.join(tmp,'absent.json'))) instead of passing None"
+  ],
+  "scheduler_health_this_pass": {
+   "queue_latency": "0.0 min median/p90/max on the newest 100 runs - no runner starvation",
+   "run_durations": "median 1.0 min, p90 3.3 min, max 12.9 min (Gainer Predictor Scanner)",
+   "total_runs_counter": "40,000 (API cap, so the repo has >= 40k runs)"
+  }
+ },
+ "iteration_5": {
+  "generated_utc": "2026-12-07T22:38:35Z",
+  "method": "static audit of 393 of 400 workflow files, fetched from raw.githubusercontent.com at main and scanned for security/robustness smells",
+  "clean": {
+   "pull_request_target": 0,
+   "hardcoded_tokens": 0,
+   "secret_echoes": 0,
+   "deprecated_action_versions": 0,
+   "workflows_without_timeout_minutes": 2,
+   "note": "checked for actions/checkout@v1-v3, setup-python@v1-v4, upload-artifact@v1-v3, cache@v1-v2 - none present"
+  },
+  "findings": [
+   {
+    "item": "no explicit permissions: block",
+    "count": 64,
+    "of": 393,
+    "pct": 16.3,
+    "why_it_matters": "the workflow falls back to the repository default token scope; with ~400 workflows on one token this is the largest single least-privilege gap. Adding permissions: {contents: read} where a workflow does not write would shrink it.",
+    "severity": "hygiene, not incident"
+   },
+   {
+    "item": "continue-on-error: true",
+    "count": 68,
+    "of": 393,
+    "pct": 17.3,
+    "step_occurrences": 273,
+    "sampled_intent": "deliberate in the cases read: 'Ensure this step always passes so pipeline continues', '# Warning-only: freeze is intentional, but it should be visible'",
+    "risk": "not a defect, but there is no single inventory of which steps are advisory vs gating - so a reader cannot tell from the workflow whether a red step would have blocked a deploy",
+    "overlap": "9 of the 68 also push to main"
+   },
+   {
+    "item": "git push without rebase or retry",
+    "count": 9,
+    "of": 41,
+    "pushers": 41,
+    "detail": "41 workflows push; 26 also rebase (pull --rebase/rebase/autostash) and 23 have explicit retry/backoff; 9 have neither",
+    "examples": [
+     "ai-model-portfolios-daily.yml",
+     "audit3-ledger.yml",
+     "etf-forward-tracker.yml",
+     "feature-signals-hourly.yml",
+     "fix-battleground.yml",
+     "fred-macro-refresh.yml",
+     "gha-quality-framework.yml",
+     "protected-path-guard.yml",
+     "sports-smoke-and-e2e.yml"
+    ],
+    "connection": "this is the same class as the 20:41Z crypto intraday sim failure ('failed to push some refs' twice, then a 600s budget exhaustion) - that workflow HAS a retry budget and still lost the race",
+    "severity": "the one systemic item worth fixing: a push that collides has no recovery path in these 9"
+   },
+   {
+    "item": "|| true escapes",
+    "occurrences": 385,
+    "classification": "nearly all are git plumbing (git add/commit/rebase --abort/stash), pip installs, log tails, or guarded optional imports",
+    "gating_tests_softened": 0,
+    "note": "the only gate-shaped hit was audit3-health.yml's strategy_freeze_gate, which is explicitly documented as '# Warning-only: freeze is intentional, but it should be visible' - deliberate, not a defect"
+   }
+  ],
+  "verdict": "the workflow estate is in better shape than the incident history suggests: no pull_request_target, no hardcoded credentials, no deprecated action versions, no gating test silenced by || true. The two real hygiene items are 64 workflows with default token permissions and 9 workflows that push with neither rebase nor retry.",
+  "open_defect_unchanged": "CI Tests #47935247762 still red on the stale PBO acceptance case (see iteration_4); no fix commit has landed as of this pass"
+ },
+ "iteration_6": {
+  "generated_utc": "2026-12-07T22:41:26Z",
+  "method": "per-workflow accounting: each workflow's OWN last 20 runs for the 25 busiest in the last 6 hours (135 active, 600 runs in windowed queries) - avoids the API 1,000-result cap that caused the iteration-3 false positive",
+  "busiest_25": {
+   "all_20_of_20_clean": 20,
+   "with_failures": 1,
+   "with_cancellations": 5
+  },
+  "ci_tests": {
+   "last20": {
+    "success": 11,
+    "failure": 7,
+    "cancelled": 2
+   },
+   "two_defects": "6 failures 19:55-20:42 (module identity, fixed 20:59:38 by 7dabd2e8c) + 1 failure 22:33 (stale PBO acceptance case, open)",
+   "no_ci_since": "every commit after 22:33 is a [skip ci] data tick, so the PBO case is unproven either way"
+  },
+  "cancellation_cluster": {
+   "Rise of the Claw": 5,
+   "Protected Path Guard": 4,
+   "panel-filename-guard": 3,
+   "No stale DB passwords": 2,
+   "CI Tests": 2
+  },
+  "verdict": "20 of the 25 busiest workflows are 20/20 clean; the only failing workflow is the test suite, and both bursts are named defects not flakiness",
+  "open_defect": "CI Tests #47935247762 stale PBO acceptance case - no fix commit, no CI run since"
+ },
+ "iteration_7": {
+  "generated_utc": "2026-12-07T22:44:30Z",
+  "state": "CI Tests still red at 22:33 (no fix commit); newest run 22:43; fte hub regenerated 21:25:07Z, i.e. 67 minutes BEFORE the PBO artifact landed at 22:32:16Z, so the published hub still carries 27 CANDIDATE with status_source 'computed from ledger'",
+  "artifact_anatomy": {
+   "configs": 219,
+   "splits": 70,
+   "n_excluded_rows": 77,
+   "excluded_rule": "<12 dated closed trades inside the window",
+   "pbo": 0.0,
+   "window": "month blocks, 143 blocks",
+   "statistic": "mean_trade",
+   "threshold": 0.05,
+   "ledger_digest": "37428fa1..."
+  },
+  "headline_finding": {
+   "observation": "87% of the 70 CSCV splits select a BUY-AND-HOLD benchmark as the in-sample winner",
+   "counts": {
+    "BH-BTC": 38,
+    "BH-NVDA": 23,
+    "HERMES-N05": 6,
+    "CRYPTO_BB_BREAKOUT": 3
+   },
+   "why_it_matters": "the artifact's pbo 0.0 is computed on the SELECTED config. If the selected config is a buy-and-hold benchmark in 61 of 70 splits, then 'PBO 0.0' says buy-and-hold persists out of sample - it says nothing about strategy skill. Any gate that passes a row on PBO<=0.05 inherits that.",
+   "oos_rank_evidence": {
+    "BH-BTC": {
+     "mean": 0.987,
+     "median": 1.0,
+     "min": 0.789
+    },
+    "BH-NVDA": {
+     "mean": 0.988,
+     "min": 0.917
+    },
+    "FU_MULTI_TREND": {
+     "mean": 0.931,
+     "min": 0.862
+    },
+    "PC-09": {
+     "mean": 0.74,
+     "min": 0.509
+    },
+    "HERMES-EQUITY-BRKOUT-NVDA10": {
+     "mean": 0.292,
+     "min": 0.018
+    },
+    "reading": "rank 1.0 = best of 219. Buy-and-hold BTC never falls below 0.789 in 70 splits; NVDA never below 0.917. Being the 3rd-best config when #1 and #2 are index/beta benchmarks is not evidence of edge."
+   }
+  },
+  "prediction_for_next_regen": {
+   "method": "row-level PBO = share of splits where the row's OOS rank < 0.5, matching pbo_gate.row_pbo",
+   "candidates_demoted": 6,
+   "ids": [
+    "HERMES-EQUITY-BRKOUT-NVDA10 (0.657)",
+    "HERMES-EQUITY-BRKOUT-TSLA20 (0.557)",
+    "HERMES-CRYPTO-MTF20-50 (0.457)",
+    "HERMES-CRYPTO-MTF20-100 (0.343)",
+    "R2_best_six_months (0.214)",
+    "HERMES-N01 (0.057)"
+   ],
+   "candidates_kept": 21,
+   "testable": "after the next hub regen, CANDIDATE should be 21, not 27. If it stays 27, the publisher is still not calling pbo_gate.apply()."
+  },
+  "correction_to_my_own_iteration_4": "I said closing the artifact hole would resolve the 27-CANDIDATE question. It closes the 'artifact absent' hole but the artifact's own composition means PBO<=0.05 will NOT demote most of them - it will demote 6 of 27 and pass 21 on a metric dominated by benchmarks. The 27-vs-0 disagreement resolves to 21-vs-0, not 0."
+ },
+ "iteration_8": {
+  "generated_utc": "2026-12-07T22:47:15Z",
+  "state": {
+   "newest_run": "2026-12-07T22:46:24Z Multi-Asset Copytrader Scanner",
+   "failures_in_newest_40": 0,
+   "note": "the 22:33 CI Tests failure has already aged out of the top-40 window - at ~200 runs/hour a 40-run sample covers ~12 minutes. Reporting 'no bad in the newest 40' is true and uninformative; the CI failure is still the last known red.",
+   "hub": "unchanged: sha 0c6f8e489b, generated_at 21:25:07Z, CANDIDATE 27 - my iteration-7 prediction (21) is still pending because no regen has happened"
+  },
+  "artifact_reproducibility": {
+   "verdict": "PASS - independently reproduced",
+   "method": "re-implemented the generator's digest recipe from tools/pbo_cscv_artifact.py: DATE_KEYS = entry_ts|entry_date|entry_utc, window 2015-01-01..2026-11-30, exact-duplicate key (date, exit, entry_px, exit_px, net_pct, side), per-row monthly counts, parts [id, n, first_month, last_month], sorted, json.dumps(separators=(',',':')), sha256",
+   "artifact_digest": "37428fa14163e97dfc015c1671e7b824cbb68e89417456f710e0601be26eb5be",
+   "recomputed_digest": "37428fa14163e97dfc015c1671e7b824cbb68e89417456f710e0601be26eb5be",
+   "dupes": "1 recomputed vs 1 declared",
+   "conclusion": "the artifact is faithfully derived from the CURRENT hub - not stale, not hand-edited. Combined with iteration 7 this matters: the artifact is correct, and its verdict is still benchmark-dominated. The defect is in what PBO measures when the config set contains buy-and-hold, not in how the artifact was built."
+  },
+  "generator_params": {
+   "window": "2015-01-01..2026-11-30",
+   "min_trades": 12,
+   "blocks": 8,
+   "splits": "C(8,4)=70 (checks out)",
+   "statistic": "mean_trade",
+   "zero_fill": "month with no closed trade = 0.0 (capital idle)"
+  }
+ },
+ "iteration_9": {
+  "generated_utc": "2026-12-07T22:50:11Z",
+  "state": {
+   "newest_run": "2026-12-07T22:49:03Z Strategy Forward Tester",
+   "failures_in_newest_20": 0,
+   "hub": "unchanged (CANDIDATE 27); iteration-7 prediction still pending a regen"
+  },
+  "question": "which of the repo's own gate scripts does CI actually run?",
+  "method": "sparse checkout (--depth 1 --filter=blob:none, sparse tests/ + tools/ = 963 + 1243 files, 7.7 s), then resolved every tools/*{gate,guard,check,verify,validate}*.py against three wiring paths: invoked by name in a workflow, imported by a test, imported by another tool",
+  "census": {
+   "gate_shaped_scripts": 74,
+   "invoked_by_name_in_a_workflow": 25,
+   "not_invoked_by_name": 49,
+   "of_the_49": {
+    "exercised_by_tests": 8,
+    "imported_by_another_tool": 4,
+    "never_imported_or_invoked": 37
+   },
+   "enforcement_shaped_and_never_exercised": 21,
+   "designed_to_gate_but_unwired": 10
+  },
+  "designed_to_gate_but_unwired": [
+   "backtest_hc_gates.py",
+   "bus_post_hc_filter_v3_gate9.py",
+   "bus_post_smart_gate_funnel.py",
+   "check_claim_provenance.py",
+   "check_excluded_summary.py",
+   "check_walkforward_gate.py",
+   "h036_inventory_direction_gate.py",
+   "protocol_validate_gateway.py",
+   "purge_pre_gate_futures_closed.py",
+   "quickwin_template_gate_check.py"
+  ],
+  "headline": {
+   "file": "tools/check_walkforward_gate.py",
+   "own_docstring": "'Walk-forward CI gate. Blocks merging strategies with backtest WR > 85% unless they pass walk-forward validation. Justification: r=-0.91 inverse correlation between BT WR and FWD WR'",
+   "problem": "it calls itself a CI gate, documents the rule it enforces, and has exit codes - but no workflow invokes it and no test or tool imports it. It has never blocked anything.",
+   "second": "tools/check_claim_provenance.py - flags unsourced evidence claims in PR bodies/diffs/docs; exit codes and argparse, also unwired"
+  },
+  "exclusions_checked": "21 enforcement-shaped scripts were tested for design intent. check_blacklist_consistency.py documents itself as an on-demand ops smoke tool and is NOT counted as a defect. Others without exit codes are inspectors, not gates.",
+  "self_correction": "my first pass parsed 'from tools import pick_rigor_gates' as module 'tools' and wrongly classified pick_rigor_gates as never exercised - it IS imported by tests/test_cost_gate_validation.py. Re-parsed from/import clauses properly: 37 never, not 40.",
+  "why_it_matters": "same class of defect as the publisher not calling pbo_gate.apply(): the rule exists, the code exists, and nothing runs it. A gate that is never invoked is documentation with an exit code."
+ },
+ "iteration_10": {
+  "generated_utc": "2026-12-07T22:52:57Z",
+  "new_failure": {
+   "run": 47938036849,
+   "workflow": "CI Tests",
+   "created": "2026-12-07T22:49:00Z",
+   "head": "a12ce6468",
+   "step": "8. PBO promotion gate (hard) acceptance",
+   "jobs": "test (3.11) AND test (3.12)",
+   "note": "same stale case as iteration 4, now on a newer head. Since every push triggers CI Tests, this defect fails CI on EVERY push until the case is fixed. Two failures so far: 22:33 (2db16c849) and 22:49 (a12ce6468)."
+  },
+  "hub": "unchanged, still generated_at 21:25:07Z with CANDIDATE 27 - no regen, so the iteration-7 prediction (21) remains untested",
+  "reconciliation": {
+   "question": "a peer recomputed the PBO split composition from pbo_cscv_matrix.csv and reported 62/70 (88.6%) with BH-NVDA 24 and CRYPTO_BB_BREAKOUT 2, against my 61/70 with BH-NVDA 23 and CRYPTO_BB_BREAKOUT 3. Which is right?",
+   "method": "re-implemented tools/pbo_cscv_artifact.py:cscv() exactly (143 months, 8 contiguous blocks via round(i*T/8), statistic mean_trade, C(8,4)=70 splits, best = max(ids, key=(is_score, id)), ranks by share of configs with lower OOS mean) and ran it on the published matrix CSV",
+   "result": {
+    "bh_picks": 61,
+    "of": 70,
+    "pct": 87.1,
+    "BH-BTC": 38,
+    "BH-NVDA": 23,
+    "HERMES-N05": 6,
+    "CRYPTO_BB_BREAKOUT": 3,
+    "element_wise_mismatches_vs_artifact_selected_by_split": 0,
+    "recomputed_pbo": 0.0,
+    "artifact_pbo": 0.0
+   },
+   "tie_test": "checked all 70 splits for a tie at the in-sample maximum: ZERO ties, and zero cases where the top two are within 1e-6 (the CSV's precision). A tie-break explanation is therefore impossible.",
+   "verdict": "61/70 is correct and reproduces the artifact element-for-element. The peer's 62/70 does not reproduce and cannot be a tie-break artifact; the signature (+1 BH-NVDA, -1 CRYPTO_BB_BREAKOUT) points at a column/row offset in their matrix parse rather than a disagreement about method. Their CONCLUSION - that buy-and-hold dominates the in-sample winners - is unaffected and correct.",
+   "peer_already_agreed_on_substance": "the peer's note called this 'Verdict CONFIRMED' for my finding, so only the count differed"
+  }
+ },
+ "iteration_11": {
+  "generated_utc": "2026-12-07T22:55:53Z",
+  "state": {
+   "newest_run": "2026-12-07T22:54:41Z",
+   "ci_tests_failures_now": 3,
+   "ci_tests_ids": [
+    47938036849,
+    "22:49"
+   ],
+   "note": "a third CI Tests failure appeared at 22:45 as well: 22:33, 22:45, 22:49 - every push fails on the stale PBO acceptance case"
+  },
+  "job_level": {
+   "runs_sampled": 60,
+   "jobs": 67,
+   "conclusions": {
+    "success": 43,
+    "cancelled": 9,
+    "failure": 4,
+    "skipped": 3,
+    "running": 8
+   },
+   "runner_labels": {
+    "ubuntu-latest": 66,
+    "ubuntu-24.04": 1
+   },
+   "self_hosted_jobs_in_window": 0,
+   "self_hosted_workflows_declared": 12,
+   "self_hosted_note": "12 workflows declare self-hosted runners; the 9 ops-ftp-*/ops-htaccess-*/runner-smoke-test ones last ran 2026-11-26 (dispatch-only), while alpha-engine-live and audit-dashboard run on hosted by default via vars.ACTIONS_RUNNER_LABEL"
+  },
+  "finding_orphaned_queue": {
+   "queued_now": 4,
+   "rows": [
+    {
+     "name": "Multi-Asset Copytrader Scanner v2  Forex/Futures/Stocks/Commodities",
+     "id": 47900249436,
+     "created": "2026-12-07T19:22:24Z",
+     "age_h": 3.6,
+     "head": "4373d1d1",
+     "event": "schedule",
+     "path": ".github/workflows/multi-asset-scanner.yml"
+    },
+    {
+     "name": "Swarm State Sync",
+     "id": 47899650191,
+     "created": "2026-12-07T19:13:26Z",
+     "age_h": 3.7,
+     "head": "57387d8c",
+     "event": "schedule",
+     "path": ".github/workflows/swarm-sync-v2.yml"
+    },
+    {
+     "name": "CI",
+     "id": 47899532422,
+     "created": "2026-12-07T19:12:20Z",
+     "age_h": 3.7,
+     "head": "261b9e1e",
+     "event": "push",
+     "path": ".github/workflows/ci.yml"
+    },
+    {
+     "name": "Verification Tests",
+     "id": 47899532172,
+     "created": "2026-12-07T19:12:20Z",
+     "age_h": 3.7,
+     "head": "261b9e1e",
+     "event": "push",
+     "path": ".github/workflows/verification-tests.yml"
+    }
+   ],
+   "anomaly": "these 4 have been queued 3.6-3.7 hours while the SAME workflows completed newer runs. ci.yml alone completed successfully at 21:30, 21:32, 21:44, 22:33 and 22:43 - five runs - while its 19:12:20 run is still queued. verification-tests.yml likewise completed at 22:33 with a newer head.",
+   "eliminated_causes": [
+    "per-workflow concurrency: no in_progress run shares these groups; the groups are per-workflow + ref and the holders finished",
+    "runner labels: 66 of 67 sampled jobs ran on ubuntu-latest and 1 on ubuntu-24.04 - no self-hosted dependency in this window",
+    "account-wide runner starvation: 12 runs are in_progress right now, so jobs are being scheduled"
+   ],
+   "reading": "these look like stale queue entries that will never start and will never be cancelled - GitHub occasionally leaves pending runs behind after concurrency churn. They are harmless to results but they poison any 'queue depth' health metric and, if a group uses cancel-in-progress:false, they can make later runs wait.",
+   "recommended_action": "cancel the four by id (gh run cancel <id> --repo ...) after confirming none is awaiting an environment approval"
+  },
+  "headline": "job-level sampling found no runner problems, but it did surface four runs that have been queued since 19:12-19:22Z while newer runs of the same workflows completed successfully - orphaned queue entries, not a capacity problem"
+ },
+ "iteration_12": {
+  "generated_utc": "2026-12-07T22:58:14Z",
+  "state": {
+   "ci_tests_failures": 3,
+   "hub": "unchanged, CANDIDATE 27",
+   "in_progress": 16,
+   "queued": 4
+  },
+  "capacity_analysis": {
+   "repo_visibility": "PUBLIC - so Actions minutes are unmetered; cost is NOT the constraint",
+   "throughput": {
+    "sample": "100 runs over 0.31 h",
+    "rate_per_hour": 325,
+    "mean_duration_min": 1.33,
+    "median_duration_min": 0.93,
+    "projected_job_minutes_per_day": 10369,
+    "projected_job_hours_per_day": 173
+   },
+   "concurrency_ceiling": {
+    "observed_in_progress": 16,
+    "reading": "20 concurrent jobs is the ceiling for a public repo on the free plan. With 325 runs/hour and a 20-slot ceiling, each slot must turn over a run every 3.7 minutes; the mean run is 1.33 min, so short runs fit easily - but long jobs break the arithmetic."
+   },
+   "persistent_bot": {
+    "workflow": "Discord Bot Persistent",
+    "path": ".github/workflows/discord-bot.yml",
+    "cron": "7 */6 * * *",
+    "timeout_minutes": 355,
+    "concurrency_group": "discord-bot",
+    "occupancy": "355 of every 360 minutes = 98.6% of wall clock",
+    "cost": "355 x 4 runs/day = 1,420 job-minutes/day = 23.7 job-hours/day",
+    "share_of_capacity": "23.7 of ~173 job-hours/day = 13.7% of the repo's entire job capacity, permanently occupying one of the 20 slots"
+   },
+   "conclusion": "This is the mechanism behind iteration 11's orphaned queue entries. At 325 runs/hour against a 20-slot ceiling, queueing is structural rather than exceptional - and one deliberately long-running bot holds 5% of the slots ~99% of the time, plus 13.7% of total capacity. The four runs stuck since 19:12Z are the visible symptom; the arithmetic says stale entries will keep appearing."
+  },
+  "recommendation": [
+   "shorten the Discord bot's timeout so the run is a bounded 6-hourly session rather than a 5h55m occupancy, or move it off Actions (it is a persistent process, which is the one thing Actions handles worst)",
+   "add a scheduled sweep that cancels runs pending longer than N minutes, so the queue cannot accumulate orphans",
+   "the free public-repo minute model hides this: nothing in cost reporting will ever flag 173 job-hours/day, so capacity has to be watched explicitly"
+  ],
+  "refuted_by_measurement": {
+   "claim_i_made": "the capacity analysis explains iteration 11's four orphaned queue entries (structural queueing at 325 runs/hour against a 20-slot ceiling)",
+   "test": "watched in_progress count while the same four runs stayed queued",
+   "observations": [
+    {
+     "in_progress": 20,
+     "queued": 4
+    },
+    {
+     "in_progress": 16,
+     "queued": 4
+    },
+    {
+     "in_progress": 14,
+     "queued": 4
+    }
+   ],
+   "verdict": "REFUTED. Six slots freed and not one of the four queued runs started. Capacity pressure cannot leave a run unscheduled while 14-20 slots are occupied and lower-priority runs keep starting. These four are genuinely stuck, for a reason none of my eliminated causes covers (not capacity, not their concurrency-group holders, not runner labels).",
+   "what_survives": "the capacity numbers stand on their own (325 runs/h, mean 1.33 min, ~173 job-hours/day, Discord bot 13.7% of capacity, 98.6% group occupancy) - they describe general pressure, not this incident",
+   "corrected_conclusion": "two separate things: (a) the repo runs near its concurrency ceiling all day and one bot permanently holds 5% of the slots - true and worth fixing; (b) four specific runs created 19:12-19:22Z are wedged and will never start - needs cancellation, not tuning"
+  },
+  "corrected_at": "2026-12-07T22:58:29Z"
+ }
+}
