@@ -501,6 +501,25 @@ Exit 1 = a mismatch, printed as `FAIL <assertion>: expected ... got ...` with th
 The tool is read-only by construction: it opens files for reading and shells `git show`, and never
 writes to either data file.
 
+### 9.1 The non-clobber guard (wired into CI)
+
+`tools/check_picks_guard.py` is the enforcement of §6.2 and §6.3, run by
+`.github/workflows/picks-guard.yml` on every change to either data file or to the picks tooling:
+
+```
+python tools/check_picks_guard.py              # guard: live-file hash, regeneration, invariants, staleness
+python tools/check_picks_guard.py --selftest   # negative controls (mutated scratch copies must fail)
+python tools/build_live_picks_effective.py --source live   # refresh the view from current marks
+```
+
+It hashes `docs/data/live_picks_tracker.json` before and after the derivation pipeline and fails on
+a single changed byte; requires the artifact to reproduce from its source with a `source_as_of` and
+names a stale one (age + refresh command) instead of accepting it; compares the live file's
+structural fingerprint with the pinned one so a marks-only writer cannot silently re-shape the book;
+and asserts the §4.1 invariants plus the §4.2 pinned values. `--selftest` proves it fails on a
+12-position live file, a 3-SPY-instrument live file, a hand-reverted artifact, a stale `as_of` and a
+pipeline that appends one byte to the live file. Details and remediation: `docs/data/LIVE_PICKS_GUARD.md`.
+
 ---
 
 ## 10. Alias table for v1 readers
