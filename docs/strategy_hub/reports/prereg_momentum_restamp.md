@@ -4,8 +4,9 @@
 `registered_at` was re-stamped to **2026-12-07T19:56:16Z**, which is later than every amendment and
 23 days before the 2026-12-31 deadline.
 
-- Final spec: `docs/strategy_hub/prereg_momentum_12_1.json`, `origin/main` commit `3b2c3e7`, version 4,
-  revision 4, 29,260 bytes, blob sha256 `3812f489d50924e4b70fb63fdf2f467a705412ad12b8a19aa29c75f02ed96d03`.
+- Final spec: `docs/strategy_hub/prereg_momentum_12_1.json`, stamp commit `3b2c3e7`, version 4,
+  revision 4, 29,260 bytes, blob sha256 `3812f489d50924e4b70fb63fdf2f467a705412ad12b8a19aa29c75f02ed96d03`
+  (unchanged on `origin/main` after this report was pushed).
 - v3 amendment (the 18 adjudicated findings): commit `1032179`, feature commit `ab43bf3`, blob sha256
   `85fb3007fa73d1f54fcfa4daa4e58948fe4851b9d37c4730614fa51f5e2e4ae5`, 26,672 bytes.
 - v4 ambiguity fixes (this verification): commit `d7382dc`, pre-stamp blob sha256
@@ -227,7 +228,7 @@ All checks run against the blob at `origin/main` (`3b2c3e7`), not the shared dir
 | Stamp commit | `3b2c3e7` |
 | Fields changed by the stamp commit | exactly one: structural diff `d7382dc..3b2c3e7` = `["registered_at"]` |
 | Final blob | 29,260 bytes, sha256 `3812f489d50924e4b70fb63fdf2f467a705412ad12b8a19aa29c75f02ed96d03` |
-| Remote verification | `git ls-remote origin refs/heads/main` = `3b2c3e7`; `git show origin/main:...` reproduces the sha256 above |
+| Remote verification | after the report was pushed, `git show origin/main:docs/strategy_hub/prereg_momentum_12_1.json` reproduces the sha256 above, and `3b2c3e7` is an ancestor of `origin/main` |
 | Amendment committed before the stamp | `1032179` and `d7382dc` are ancestors of `3b2c3e7` |
 
 The v4 `amended_at` is `2026-12-07T19:56:02Z`; the stamp is 14 seconds later, so the ordering is
