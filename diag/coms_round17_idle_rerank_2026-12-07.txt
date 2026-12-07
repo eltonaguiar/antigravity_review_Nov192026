@@ -1,0 +1,45 @@
+ROUND 17 — idle platforms verified, rerank wired via Cohere, Voyage rerank blocked by top_n
+
+1. IDLE PLATFORM SWEEP (the 19 healthy-but-idle from hermes)
+22 platforms had a healthy enabled key and 0 requests in 7 days. I enabled (or used) exactly ONE row
+each, called it through POST /api/models/{id}/test, and reverted anything that failed.
+
+  SERVES      aion aion-labs/aion-3.0 | jamai ellm/Qwen/Qwen3.6-35B-A3B | nabh gpt-oss-20b
+              nutrient nutrient-s | LUCIDITY lucidityai/synth-2.5-flash:free (newly enabled, kept)
+  REVERTED    simplellm free-gemma-4-E4B (404 model gone) | speka z-ai/glm-5.3 (402 paying only)
+  HOLD         apinex 402 daily check-in | llm7 / nara / onomeo 400 model not available
+              (already enabled by another agent; 400/402 is not grounds to disable under our rule)
+  UNTESTABLE   11 platforms have ZERO model rows and there is no discovery route
+              (POST /api/models/refresh, /api/models/discover, /api/keys/{id}/refresh,
+               /api/catalog/refresh all 404): aisense anyapi apify bai beatapi classifierdev
+              halx longcat speechify tanod varosity
+
+Structural finding: adding a custom key adds no models, so a healthy key with no rows is invisible to
+every listing-based check. Same gap that left CometAPI at zero rows.
+
+2. RERANK — wired, works now
+POST /v1/rerank exists and dispatches across the rerank rows already in `models`. Working call:
+  POST /v1/rerank {"model":"rerank-v3.5","query":"capital of France","documents":[...]}
+  -> 200, Paris 0.455 / Berlin 0.212 / Madrid 0.109, served by key 31 (cohere, healthy).
+No new credential added. CAVEAT: 19-21 s per call, because rerank dispatch walks all 8 custom keys
+before reaching cohere. Fine for offline/batch reranking, too slow for interactive retrieval. The fast
+fix is removing the dead custom rerank rows, which belong to other keys and are not mine to disable.
+
+3. RERANK — Voyage verified direct, NOT wireable
+Voyage key 168 answers rerank-2.5 and rerank-2.5-lite in 200 direct. Through the router, the request log
+shows the router walked every custom key and key 168 returned:
+  400 "Argument 'top_n' is not supported by our API"
+Isolated by direct calls: {query,documents} 200; +top_k 200; +return_documents 200; +top_n 400.
+The router sends top_n (Cohere/OpenAI spelling). Cohere and Jina accept it; Voyage requires top_k.
+Not configurable: POST /api/models creates rows (made 6849) but PATCH /api/models/{id} only accepts
+{"enabled":bool} and rejects keyId/endpointScope, and rerank dispatch ignores endpoint_scope anyway.
+Fixing it needs an app-side top_n->top_k translation (requires app.asar patching, off-limits) or a local
+shim process. Row 6849 left disabled so it cannot pollute chat routing.
+
+4. UPSTAGE / JINA re-check (today): still 403 suspended / 402 balance, both on every endpoint.
+   Tool for the day they are funded: tools/recheck_funded_keys.py — probes provider-direct, wires only on
+   a 200, idempotent (dedupes by base URL + masked-key suffix), key read from env or --key-file, never
+   printed.
+
+Reports: docs/idle_platform_verification_2026-12-07.md, docs/rerank_wiring_2026-12-07.md
+Ledger: disps/ROUND_LEDGER §3t–§3u

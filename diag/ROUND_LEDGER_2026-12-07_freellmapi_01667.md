@@ -1112,3 +1112,51 @@ listing-based check; belongs in the #2344 appendix.
 returned **10/10 in 5.8 s**, served `agnes-3.0-flash` and `qwen/qwen3.8-27b`, no pins. That reproduces
 hermes' independent 10/10 on the exact surface its children use. Report:
 `docs/key_wiring_audit_2026-12-07.md`.
+
+
+---
+
+## §3t  Idle-platform verification (round 17) — 2026-12-07
+
+22 platforms had an enabled `healthy` key and **0 requests in 7 days**. One row per platform was enabled
+(or used if already enabled), called through `POST /api/models/{id}/test`, and reverted unless it returned
+`success:true`.
+
+| verdict | platform / model | evidence |
+|---|---|---|
+| serves | aion `aion-labs/aion-3.0`, jamai `ellm/Qwen/Qwen3.6-35B-A3B`, nabh `gpt-oss-20b`, nutrient `nutrient-s` | already enabled, live success |
+| **serves (new)** | **lucidity `lucidityai/synth-2.5-flash:free`** | enabled for the test, succeeded, kept |
+| reverted | simplellm `free-gemma-4-E4B` (404 model not found), speka `z-ai/glm-5.3` (402 paying customers only) | enabled, failed, disabled again |
+| HOLD | apinex 402 daily check-in; llm7 / nara / onomeo 400 model not available | already enabled by another agent — 400/402 are not disable grounds |
+| untestable | aisense, anyapi, apify, bai, beatapi, classifierdev, halx, longcat, speechify, tanod, varosity | **zero model rows**, and no discovery route: `POST /api/models/refresh`, `/api/models/discover`, `/api/keys/{id}/refresh`, `/api/catalog/refresh` all 404 |
+
+Structural finding: **adding a custom key adds no models**, so a healthy key with no rows is invisible to
+every listing-based check — the same gap that left CometAPI at zero rows. Report:
+`docs/idle_platform_verification_2026-12-07.md`.
+
+## §3u  Rerank wired via Cohere; Voyage rerank blocked by `top_n` — 2026-12-07
+
+`POST /v1/rerank` exists and dispatches `{model, query, documents}` across the rerank rows already in
+`models` (voyage/rerank-2.5…3-lite, jina/*, qwen/*, nvidia/*, cohere/rerank-v3.5…v5-pro).
+
+**Working today:** `{"model":"rerank-v3.5", …}` → **200**, Paris 0.455 / Berlin 0.212 / Madrid 0.109,
+served by key **31 (cohere, healthy)**. No new credential; retrieval can use it now — but at **19–21 s
+per call**, because dispatch walks all 8 custom keys before reaching cohere (measured twice: 18,997 ms
+and 21,439 ms, both 200). Usable for offline/batch reranking, too slow for interactive retrieval; the
+fast fix is deleting the dead custom rerank rows, which belong to other keys and are not mine to disable.
+
+**Voyage:** `rerank-2.5` and `rerank-2.5-lite` return 200 **provider-direct** with key 168. Through the
+router the request log shows the walk across custom keys ending at key 168 →
+`400 "Argument 'top_n' is not supported by our API"`. Direct isolation: `{query,documents}` 200;
+`+top_k` 200; `+return_documents` 200; **`+top_n` 400**. The router sends the Cohere/OpenAI spelling
+`top_n`; Cohere and Jina accept it, **Voyage requires `top_k`**. Not configurable away:
+`POST /api/models` works (created 6849, `custom`, `rerank-2.5`, voyage scope, key 168, 201) but
+`PATCH /api/models/{id}` accepts only `{"enabled":bool}` — `keyId`/`key_id`/`endpointScope`/
+`endpoint_scope` are all rejected as unrecognised — and rerank dispatch ignores `endpoint_scope`, trying
+every key on the platform. Fix requires an app-side `top_n`→`top_k` translation (app.asar patch,
+off-limits) or a proxy shim. Row 6849 left **disabled** so a `rerank-2.5` chat row cannot pollute routing.
+Jina rerank remains 402. Report: `docs/rerank_wiring_2026-12-07.md`.
+
+**Upstage / Jina re-check:** still `403 API key suspended` / `402 Insufficient account balance` on every
+endpoint. Follow-up tool added: `tools/recheck_funded_keys.py` — provider-direct probe, wires only on
+200, idempotent by base URL + masked-key suffix, key from env or `--key-file`, never printed.
