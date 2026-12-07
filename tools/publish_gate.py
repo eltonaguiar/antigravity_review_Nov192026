@@ -770,6 +770,119 @@ else:
              metrics["fills_priced_share_pct"] or 0.0))
 
 
+# ---------- 14. bracket accounting: a stop-only exit is not an ambiguity (hard) ----------
+# 2026-12-07: the page's audit flagged 29 rows for "STOP/TARGET exits with no tie_break"
+# while 3,583 of those 3,601 exits were stop-only with no target barrier anywhere in the
+# row - a design with one barrier has nothing to order, so the tie-break could not
+# manufacture a win there. The real defects are different: 18 label-only TARGET exits and
+# 3,583 stop exits with no level on the record, i.e. exits that cannot be re-derived at
+# all. The generator now publishes evidence.bracket_coverage with five measured states
+# per row and renders the two defects separately. This section recomputes the states from
+# the shipped ledger and refuses a hub whose block disagrees with its own trades, a row
+# that carries a bracket exit with no block, or a page still carrying the old heading.
+_BR_STATES = ("reproducible", "ambiguous_no_tie_break", "stop_level_only",
+              "stop_only_unlevelled", "label_only")
+
+
+def _gate_bracket_state(t, has_tp):
+    er = str(t.get("exit_reason") or "").upper()
+    if er not in ("STOP", "TARGET"):
+        return None
+    sl = t.get("sl") if t.get("sl") is not None else t.get("sl_px")
+    tp = t.get("tp") if t.get("tp") is not None else t.get("tp_px")
+    tb = str(t.get("tie_break") or "")
+    if tp is not None and sl is not None:
+        return "reproducible" if tb else "ambiguous_no_tie_break"
+    if tb == "stop_only" and sl is not None:
+        return "reproducible"
+    if sl is not None and tp is None and not has_tp:
+        return "stop_level_only"
+    if sl is None and tp is None:
+        if er == "STOP" and not has_tp:
+            return "stop_only_unlevelled"
+        return "label_only"
+    return "label_only" if tp is not None else "stop_only_unlevelled"
+
+
+_br_bad = {}
+_br_rows = 0
+_br_exits = 0
+_br_unlevelled_rows = 0
+_br_agg = {k: 0 for k in _BR_STATES}
+for _r in rows:
+    _ev = _r.get("evidence") or {}
+    _tr = [t for t in (_ev.get("trades") or []) if isinstance(t, dict)]
+    _has_tp = any((t.get("tp") if t.get("tp") is not None else t.get("tp_px")) is not None
+                  for t in _tr)
+    _cnt = {}
+    for _t in _tr:
+        _st = _gate_bracket_state(_t, _has_tp)
+        if _st:
+            _cnt[_st] = _cnt.get(_st, 0) + 1
+    if not _cnt:
+        if _r.get("bracket_coverage"):
+            _br_bad[_r.get("id")] = "carries a bracket_coverage block but no STOP/TARGET exit"
+        continue
+    _br_rows += 1
+    _nb = sum(_cnt.values())
+    _br_exits += _nb
+    for k, v in _cnt.items():
+        _br_agg[k] += v
+    if _cnt.get("stop_only_unlevelled") or _cnt.get("label_only"):
+        _br_unlevelled_rows += 1
+    _blk = _r.get("bracket_coverage")
+    if not isinstance(_blk, dict):
+        _br_bad[_r.get("id")] = ("%d bracket exit(s) but no evidence.bracket_coverage block"
+                                 % _nb)
+        continue
+    if _blk.get("n_bracket") != _nb:
+        _br_bad[_r.get("id")] = ("bracket_coverage.n_bracket=%s but the ledger holds %d "
+                                 "STOP/TARGET exit(s)" % (_blk.get("n_bracket"), _nb))
+    elif (_blk.get("states") or {}) != _cnt:
+        _br_bad[_r.get("id")] = ("bracket states %s disagree with the ledger's %s"
+                                 % (_blk.get("states"), _cnt))
+    elif bool(_blk.get("row_has_target")) != bool(_has_tp):
+        _br_bad[_r.get("id")] = ("row_has_target=%s but the ledger %s a target level"
+                                 % (_blk.get("row_has_target"),
+                                    "carries" if _has_tp else "carries no"))
+metrics["bracket_rows"] = _br_rows
+metrics["bracket_exits"] = _br_exits
+metrics["bracket_unlevelled_rows"] = _br_unlevelled_rows
+for _k in _BR_STATES:
+    metrics["bracket_" + _k] = _br_agg[_k]
+
+_br_page = ""
+try:
+    with open(os.path.join(DOCS, "strategies.html"), encoding="utf-8") as _fh:
+        _br_page = _fh.read()
+except OSError:
+    pass
+if _br_page:
+    if "Bracket exits with BOTH a stop and a target level" not in _br_page:
+        _br_bad["rendered page"] = ("page does not report the ambiguous two-sided state "
+                                    "separately from stop-only exits")
+    if "STOP/TARGET exits with no tie_break declared" in _br_page:
+        _br_bad["rendered page"] = ("page still carries the old heading that counts every "
+                                    "unevidenced STOP as a missing tie_break")
+    _br_chips = _br_page.count("BRACKET UNLEVELLED")
+    if "A <b>BRACKET UNLEVELLED</b>" in _br_page:
+        _br_chips -= 1
+    if _br_chips < _br_unlevelled_rows:
+        _br_bad["rendered page"] = ("%d BRACKET UNLEVELLED chip(s) for %d row(s) with "
+                                    "unlevelled/re-labelled exits" % (_br_chips, _br_unlevelled_rows))
+if _br_bad:
+    _shown = sorted(_br_bad.items())[:8]
+    failures.append("bracket accounting: " + ", ".join("%s (%s)" % (i, w) for i, w in _shown)
+                    + (" ..." if len(_br_bad) > len(_shown) else ""))
+else:
+    print("bracket accounting: %d row(s) / %d exit(s) checked; %d re-derivable, %d two-sided "
+          "without a policy, %d stop-level-only, %d stop-only unlevelled, %d label-only; "
+          "%d row(s) carry an unlevelled/label-only exit"
+          % (_br_rows, _br_exits, _br_agg["reproducible"], _br_agg["ambiguous_no_tie_break"],
+             _br_agg["stop_level_only"], _br_agg["stop_only_unlevelled"],
+             _br_agg["label_only"], _br_unlevelled_rows))
+
+
 if failures:
     print("\nPUBLICATION GATE FAILED", file=sys.stderr)
     for x in failures:
