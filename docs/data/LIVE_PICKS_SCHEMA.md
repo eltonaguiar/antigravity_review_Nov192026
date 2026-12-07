@@ -389,7 +389,7 @@ derived fields.
 | **18:56** | **`a892cac` (pinned)** | **12** | **11** | **-2.972** | **6** | IWM crossed; the snapshot this spec is built on |
 | 19:16 | `live_picks_effective.json` built | 12 | 11 | -2.972 | 6 | derived view, no mutation |
 | 19:17 | `tools/check_picks.py` (`7734d83`) | 12 | 11 | -2.972 | 6 | closes `SPY / T-CONTROL-SPY` at `sl_px` 734.94 => 10 open legs; `summary` untouched |
-| 19:28 | mark refresher (uncommitted) | 12 | 11 | -2.904 | **5** | marks re-pulled; IWM 272.12 back above 271.95; `summary` recomputed, `real_positions: 11` added, `positions` still 12 |
+| 19:28 | `070d84a` (mark refresher) | 12 | 11 | -2.904 | **5** | marks re-pulled; IWM 272.12 back above 271.95; `summary` recomputed, `real_positions: 11` added, `positions` still 12. The commit message independently states "11 real positions at mean -2.90% … 5 still below their 2xATR stop (SPY QQQ DIA EFA EEM) and IWM is back 0.17 above its stop" — which matches this spec's derivation exactly |
 
 Consequences the implementation tracks must respect:
 1. Never assert a mark-dependent number against the live file — it changed three times in an hour.
@@ -409,7 +409,7 @@ Consequences the implementation tracks must respect:
 | PK-3 | medium | stop breach recorded, no action follows from it | present | §3.2, `action` |
 | PK-4 | medium | breach judged on intraday prints | present | §3.2 (close-based + `action_basis`) |
 | PK-5 | medium | no cash-hurdle comparison (-7.21 pp invisible) | present | §3.6 |
-| **D-a** | high | `summary` is hand-maintained and stale: -2.824 / 1 winner / 9 losers / best XLE +0.04 do not reconcile with the file's own rows (-2.972 / 0 winners / 11 losers / -0.079) | present (partly refreshed 19:28Z) | derive `summary` on write; never hand-enter it |
+| **D-a** | high | `summary` is hand-maintained and stale: -2.824 / 1 winner / 9 losers / best XLE +0.04 do not reconcile with the file's own rows (-2.972 / 0 winners / 11 losers / -0.079) | stale 18:56Z-19:29Z; recomputed at `070d84a` (mean -2.904, `real_positions: 11`) but `positions` still 12 | derive `summary` on write; never hand-enter it |
 | **D-b** | **high** | one leg carries **two** stops: `SPY / T-CONTROL-SPY` has `stop` 714.52 (2*ATR14) and `sl_px` 734.94 (hub bracket) with mark 720.02 and `status: STOP_BREACHED`. The book rule (§3.2) says HOLD; the row's own registered bracket says EXIT; `check_picks.py` closed it at 734.94 at 19:17Z. Both readings are defensible, the schema cannot ship two | present | §2.1 `source_bracket_px` + the decision below |
 | **D-c** | medium | two "cash hurdles" in one repo: 4.235 (T-bill, picks) vs 4.0 (`benchmark_sanity.json`, screening default) | present | §2 `cash_hurdle` object, single citation |
 | **D-d** | **high** | `tools/check_picks.py::classify()` reads `stop_px or sl_px or sl` and **never** the `stop` field. Empirically all 6 R2 legs classify `OPEN` despite being through their stop, and only `T-CONTROL-SPY` closes (via `sl_px`). PK-3 was therefore not a policy gap but a field-name bug in the enforcement tool | present | §2.1 canonical `stop_px`; the enforcer must read it |
@@ -471,6 +471,12 @@ Ordered migration (each step is a separate, reviewable change):
 1. Regenerate the artifact to `live-picks-effective/v2`: add `leg_id`, rename to `*_px` (§2.1), add
    `source_bracket_px`, `action_basis`, the `book` / `post_exit` blocks, the `cash_hurdle` object.
    `tools/verify_live_picks_effective.py` (§9) gates it.
+   **Prerequisite (verified, do not skip):** the artifact is committed but **not yet published**.
+   `https://eltonaguiar.github.io/antigravity_review_Nov192026/data/live_picks_effective.json`
+   returns 404 because the Pages workflow never started for the commits that carry it
+   (`f89eeee`: `pages.yml` hit `startup_failure` at 19:20; last successful deploy `17794d12`,
+   which published the 18:56Z tracker). Pointing the page at a 404 would replace a stale table
+   with an empty one — land a green Pages run first (`workflow_dispatch` is enabled as a fallback).
 2. Point `live_picks_tracker.html` at `data/live_picks_effective.json`; render
    `n_legs` / `n_instruments` / mean / hurdle / action counts from the `book` block instead of
    `picks.length` (D-e). Keep the tracker JSON untouched.
