@@ -68,10 +68,20 @@ def case_hub_fu_cost_is_explicit_int():
         "FU_MULTI_TREND cost_bps_rt is %r; a null must never be read as zero" % (val,))
 
 
-def case_page_states_kyt_20_and_fu_8():
+def case_page_states_kyt_20_and_fu_declared_cost():
+    """The page must state the cost the hub declares, not a number somebody typed.
+
+    FU_MULTI_TREND's figure moved from 8 to 10 when its cost basis was audited
+    (the engine charges 5 bps per side and the ledger's prices confirm 10 bps
+    round trip); reading it from the hub keeps this case from pinning a number
+    that a later adjudication legitimately corrects.
+    """
     txt = page()
+    fu = hub_rows()["FU_MULTI_TREND"]["cost_bps_rt"]
     assert "KYT-01..04 each carry cost_bps_rt=20" in txt, "page does not state KYT cost=20"
-    assert "FU_MULTI_TREND now carries an explicit cost_bps_rt=8" in txt, "page does not state FU cost=8"
+    needle = "FU_MULTI_TREND now carries an explicit cost_bps_rt=%d" % fu
+    assert needle in txt, "page does not state FU cost=%d (claims: %r)" % (
+        fu, re.findall(r"FU_MULTI_TREND now carries[^<]{0,40}", txt))
 
 
 def case_page_refutes_no_op_claim():

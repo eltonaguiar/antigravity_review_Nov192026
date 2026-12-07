@@ -60,7 +60,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 HUB = os.path.join(ROOT, "docs", "strategies_hub.json")
 SUMMARY = os.path.join(ROOT, "docs", "strategies.json")
+EXPORT = os.path.join(ROOT, "docs", "all_trades.json")
 LEDGER = os.path.join(ROOT, "docs", "all_trades_canonical.json")
+CANONICALISER = os.path.join(ROOT, "tools", "canonicalize_ledger.py")
 OUT_JSON = os.path.join(ROOT, "docs", "review_2026-12-07", "cost_basis_restatement.json")
 OUT_MD = os.path.join(ROOT, "docs", "review_2026-12-07", "COST_BASIS_RESTATEMENT.md")
 ARTIFACT_REL = "docs/review_2026-12-07/cost_basis_restatement.json"
@@ -268,6 +270,38 @@ def _dts(x):
             return datetime.datetime.strptime(s[:10], "%Y-%m-%d")
         except ValueError:
             return None
+
+
+def _format_of(path):
+    """(kind, indent, trailing_newline) of the JSON already in the file.
+
+    docs/strategies_hub.json has been written both ways in this repo's history
+    (one compact line, and an indent=1 rewrite of 1.5M lines). Rewriting it in
+    the other shape turns every unrelated row into a diff line, so the writer
+    preserves whatever shape the file has and lets the caller prove the change
+    is confined to the rows it touched.
+    """
+    if not os.path.exists(path):
+        return "compact", None, False
+    with open(path, encoding="utf-8", newline="") as fh:
+        head = fh.read(4096)
+        fh.seek(0)
+        trailing = fh.read()[-1:] == "\n"
+    if head.count("\n") == 0:
+        return "compact", None, trailing
+    second = head.split("\n")[1] if "\n" in head else ""
+    lead = len(second) - len(second.lstrip(" "))
+    return "indent", (lead or 1), trailing
+
+
+def _serialise_like(obj, kind, indent, trailing):
+    if kind == "compact":
+        text = json.dumps(obj, ensure_ascii=True, separators=(",", ":"))
+    else:
+        text = json.dumps(obj, ensure_ascii=True, indent=indent)
+    if trailing and not text.endswith("\n"):
+        text += "\n"
+    return text
 
 
 def _write_atomic(path, text, tries=6):
@@ -623,30 +657,65 @@ def _block(trades, basis):
 
 def remeasure_row(row, rec):
     """One row: measure the cost actually applied, adopt max(declared, applied),
-    restate every trade, and report the statistic before and after."""
+    restate every trade, and report the statistic before and after.
+
+    Idempotent by construction: a row that already carries a cost_basis block at
+    the same basis is read back from that block (historical declaration, historical
+    applied cost, historical before-figures) and its trades are NOT shifted again.
+    Without that guard a second run would charge a no-gross row's cost twice,
+    because its applied cost cannot be re-measured from the ledger.
+    """
     tr0 = trades_of(row)
+    ev = row.get("evidence") or {}
+    existing = ev.get("cost_basis") if isinstance(ev.get("cost_basis"), dict) else {}
     declared = declared_of(row)
+    if existing.get("declared_bps_rt") is not None:
+        declared = float(existing["declared_bps_rt"])       # the pre-restatement declaration
     applied, applied_source, gross_available = measured_applied(row, rec)
+    preserved = False
     basis = max(declared, applied) if declared is not None else applied
-    tr1 = restate_trades(tr0, applied, basis)
+    if (existing.get("basis_bps_rt") is not None
+            and existing.get("measured_applied_bps") is not None
+            and abs(float(existing["basis_bps_rt"])
+                    - max(float(declared or 0.0), float(existing["measured_applied_bps"]))) < 1e-9
+            and isinstance(existing.get("before"), dict)):
+        basis = float(existing["basis_bps_rt"])
+        applied = float(existing["measured_applied_bps"])
+        applied_source = existing.get("applied_source") or applied_source
+        preserved = True
+    basis = int(basis) if float(basis).is_integer() else round(basis, 2)
+    tr1 = tr0 if preserved else restate_trades(tr0, applied, basis)
+    if preserved:
+        for t in tr1:
+            t["cost_bps_rt"] = basis
 
     before = _block(tr0, applied)
     after = _block(tr1, basis)
-    vals_b, vals_a = before.pop("values_at_basis"), after.pop("values_at_basis")
+    if preserved:
+        before.update({k: v for k, v in existing["before"].items() if k in before})
+    vals_b, vals_a = before.pop("values_at_basis", None), after.pop("values_at_basis")
+    gross_available = bool(existing.get("gross_available", gross_available)) if preserved \
+        else gross_available
 
-    # Sensitivity: what each candidate cost would publish, on the same trades.
     grid = {}
     for c in sorted(set(GRID) | {basis, declared, applied}):
-        trc = restate_trades(tr0, applied, c)
-        bt, _src, _ = headline_t(trc)
-        ho = gated_holdout(trc)
-        vals_c = [float(t["net_pct"]) for t in trc if _num(t.get("net_pct"))]
+        if preserved and not gross_available:
+            # no gross column: only the delta from the published basis is knowable
+            vals_c = [float(t["net_pct"]) + (basis - c) / 100.0 for t in tr1
+                      if _num(t.get("net_pct"))]
+            ho = None
+            bt = None
+        else:
+            trc = restate_trades(tr0, applied, c)
+            bt, _src, _ = headline_t(trc)
+            ho = gated_holdout(trc)
+            vals_c = [float(t["net_pct"]) for t in trc if _num(t.get("net_pct"))]
         grid["%gbps" % c] = {
             "full": {"n": len(vals_c),
                      "mean_pct": round(statistics.mean(vals_c), 4) if vals_c else None,
                      "t": bt},
-            "holdout_oos": ({"n": ho["n"], "mean_pct": ho["mean_pct"], "cluster_t": ho["cluster_t"]}
-                            if ho else None),
+            "holdout_oos": ({"n": ho["n"], "mean_pct": ho["mean_pct"],
+                             "cluster_t": ho["cluster_t"]} if ho else None),
         }
 
     ho_after = after.get("holdout") or {}
@@ -654,7 +723,6 @@ def remeasure_row(row, rec):
     be_ho = (breakeven_bps([], basis, None) if not ho_after else
              breakeven_bps(_holdout_values(tr1, ho_after["cutoff"], ho_after["cut_frac"]),
                            basis, ho_after["cluster_t"]))
-    trials = None  # filled by measure()
     return {
         "id": row.get("id"), "name": row.get("name"),
         "asset_class": row.get("asset_class"),
@@ -676,6 +744,7 @@ def remeasure_row(row, rec):
         "breakeven_cost": {"full_sample": be_full, "gated_holdout_oos": be_ho},
         "sensitivity": grid,
         "not_restatable_from_ledger": not gross_available,
+        "preserved_before": preserved,
         "bound_if_applied_zero": ({k: (round(v - basis / 100.0, 4) if isinstance(v, float) else v)
                                    for k, v in before.items() if k in ("mean_pct",)}
                                   if not gross_available else None),
@@ -715,15 +784,17 @@ def measure():
             "pf": (row.get("evidence") or {}).get("pf"),
             "winrate_pct": (row.get("evidence") or {}).get("winrate_pct"),
         }
+        expected = m["after"]["mean_pct"] if m["preserved_before"] else m["before"]["mean_pct"]
         m["published_matches_measurement"] = (
             m["published"]["cost_bps_rt"] is not None
-            and abs(m["published"]["mean_net_pct"] - m["before"]["mean_pct"]) <= STAT_TOL)
-        if abs(m["published"]["mean_net_pct"] - m["before"]["mean_pct"]) > STAT_TOL:
+            and abs(m["published"]["mean_net_pct"] - expected) <= STAT_TOL)
+        if abs(m["published"]["mean_net_pct"] - expected) > STAT_TOL:
             findings.append("%s: published mean %r is not the mean of its own trades (%r)"
-                            % (rid, m["published"]["mean_net_pct"], m["before"]["mean_pct"]))
-        if m["published"]["cost_bps_rt"] != rec["declared"]:
-            findings.append("%s: hub declares %r, adjudicated %r"
-                            % (rid, m["published"]["cost_bps_rt"], rec["declared"]))
+                            % (rid, m["published"]["mean_net_pct"], expected))
+        if m["published"]["cost_bps_rt"] not in (rec["declared"], m["basis_bps_rt"]):
+            findings.append("%s: hub declares %r; this card adjudicated %r (basis %r)"
+                            % (rid, m["published"]["cost_bps_rt"], rec["declared"],
+                               m["basis_bps_rt"]))
         audited.append(m)
 
     # Board scan: every row whose trades carry gross on all of them, audited or not.
@@ -834,8 +905,13 @@ def _evidence_block(m):
         "measured_applied_bps": m["measured_applied_bps"],
         "applied_source": m["applied_source"],
         "direction": m["direction"],
+        "status": ("not_restatable_from_ledger" if not m["gross_available"]
+                   else "already_at_declared" if m["direction"] == "already_at_declared"
+                   else "declaration_corrected" if m["direction"] == "declaration_corrected_to_measured"
+                   else "restated_at_declared_cost"),
         "restatement": m["restatement"],
         "gross_available": m["gross_available"],
+        "not_restatable_from_ledger": not m["gross_available"],
         "before": {k: before[k] for k in ("n", "mean_pct", "t", "pf", "winrate_pct", "ann_pct")},
         "after": {k: after[k] for k in ("n", "mean_pct", "t", "pf", "winrate_pct", "ann_pct")},
         "delta_mean_pp": m["delta_mean_pp"],
@@ -967,12 +1043,103 @@ def apply(payload):
             r["cost_basis"] = _evidence_block(m)
         changed.append({"id": rid, "cost_bps_rt_from": before_cost, "cost_bps_rt_to": basis})
 
+    for path, obj in ((HUB, hub), (SUMMARY, summary)):
+        kind, indent, trailing = _format_of(path)
+        _write_atomic(path, _serialise_like(obj, kind, indent, trailing))
+    payload["ledger_sync"] = sync_export(payload)
     for m in payload["rows"]:
         m.pop("_trades_before", None)
         m.pop("_trades_after", None)
-    _write_atomic(HUB, json.dumps(hub, ensure_ascii=True, separators=(",", ":")))
-    _write_atomic(SUMMARY, json.dumps(summary, ensure_ascii=True, indent=2))
     return changed
+
+
+def sync_export(payload):
+    """Carry the restatement into the published flat export, then rebuild the
+    canonical ledger from it.
+
+    docs/all_trades.json is the flat export of every embedded ledger and the input
+    to tools/canonicalize_ledger.py. Leaving it at the old cost means every reader
+    of the canonical artifact re-derives the defect this tool just removed - which
+    is exactly what tools/units_annualization_report.py kept reporting for OP-10.
+    """
+    if not os.path.exists(EXPORT):
+        return {"synced": 0, "note": "docs/all_trades.json absent"}
+    with open(EXPORT, encoding="utf-8", newline="") as fh:
+        raw = fh.read()
+    records = json.loads(raw)
+    index = {}
+    for i, r in enumerate(records):
+        key = (r.get("strategy_id"),
+               str(r.get("entry_ts") or "")[:10], str(r.get("exit_ts") or "")[:10])
+        index.setdefault(key, []).append(i)
+    used, synced, missing = {}, 0, []
+    for m in payload["rows"]:
+        for t in m.get("_trades_after") or []:
+            key = (m["id"],
+                   str(t.get("entry_ts") or t.get("entry_date") or "")[:10],
+                   str(t.get("exit_ts") or t.get("exit_date") or "")[:10])
+            idxs = index.get(key) or []
+            n = used.get(key, 0)
+            if n >= len(idxs):
+                missing.append(key)
+                continue
+            used[key] = n + 1
+            rec = records[idxs[n]]
+            rec["net_pct"] = t.get("net_pct")
+            rec["cost_bps_rt"] = t.get("cost_bps_rt")
+            synced += 1
+    crlf = "\r\n" in raw
+    nonascii = any(ord(ch) > 127 for ch in raw[:2_000_000])
+    text = json.dumps(records, indent=2, ensure_ascii=not nonascii)
+    if crlf:
+        text = text.replace("\n", "\r\n")
+    if raw.endswith("\n"):
+        text += "\r\n" if crlf else "\n"
+    _write_atomic(EXPORT, text)
+    out = {"synced": synced, "missing": len(missing),
+           "missing_sample": missing[:5], "export_records": len(records)}
+    if os.path.exists(CANONICALISER):
+        import subprocess
+        env = dict(os.environ)
+        env.pop("PYTHONPATH", None)
+        r = subprocess.run([sys.executable, CANONICALISER], cwd=ROOT,
+                           capture_output=True, text=True, env=env, timeout=900)
+        out["canonicaliser_rc"] = r.returncode
+        out["canonicaliser_tail"] = (r.stdout or r.stderr or "").strip().splitlines()[-3:]
+        if r.returncode == 0 and os.path.exists(LEDGER):
+            out["ledger_sha256"] = _sha(LEDGER)
+    return out
+
+
+def verify_applied(payload):
+    """Did the republished rows actually land? The hub is regenerated by other
+    processes, so a write can be replaced between the dump and the next read."""
+    hub = load_hub()
+    summary = load_summary()
+    hidx = rows_by_id(hub)
+    sidx = {r.get("id"): r for r in summary.get("rows") or []}
+    problems = []
+    for m in payload["rows"]:
+        rid = m["id"]
+        row = hidx.get(rid)
+        if row is None:
+            problems.append("%s: gone from the hub" % rid)
+            continue
+        if abs(float(row.get("cost_bps_rt") or -1) - m["basis_bps_rt"]) > 1e-9:
+            problems.append("%s: cost_bps_rt=%r, expected %r"
+                            % (rid, row.get("cost_bps_rt"), m["basis_bps_rt"]))
+        ev = row.get("evidence") or {}
+        cb = ev.get("cost_basis") or {}
+        if cb.get("basis_bps_rt") != m["basis_bps_rt"]:
+            problems.append("%s: cost_basis block missing or on another basis" % rid)
+        if ev.get("mean_net_pct") is None or m["after"]["mean_pct"] is None or \
+                abs(ev["mean_net_pct"] - m["after"]["mean_pct"]) > STAT_TOL:
+            problems.append("%s: published mean %r != republished %r"
+                            % (rid, ev.get("mean_net_pct"), m["after"]["mean_pct"]))
+        sx = sidx.get(rid)
+        if sx is None or sx.get("cost_bps_round_trip") != m["basis_bps_rt"]:
+            problems.append("%s: strategies.json row not republished" % rid)
+    return problems
 
 
 def _cmp(name, published, recomputed, tol, bad, rid):
@@ -985,13 +1152,13 @@ def _cmp(name, published, recomputed, tol, bad, rid):
         bad.append("%s: %s published %r != recomputed %r" % (rid, name, published, recomputed))
 
 
-def check(payload=None):
+def check(hub=None, summary=None):
     """Nothing on this board may publish a statistic on a basis its declaration
     contradicts. Works from the published hub alone (the embedded ledgers), so it
     runs in CI where the gitignored canonical export is absent."""
     bad = []
-    hub = load_hub()
-    summary = load_summary()
+    hub = hub if hub is not None else load_hub()
+    summary = summary if summary is not None else load_summary()
     hidx = rows_by_id(hub)
     sidx = {r.get("id"): r for r in summary.get("rows") or []}
     trials = sum(1 for s in hub.get("strategies") or [] if trades_of(s))
@@ -1087,6 +1254,13 @@ def check(payload=None):
         if bef is not None and aft is not None and aft > bef + 1e-9:
             bad.append("%s: restatement IMPROVED the published mean (%r -> %r); the basis may "
                        "only move up" % (rid, bef, aft))
+        if cb.get("status") not in ("restated_at_declared_cost", "already_at_declared",
+                                    "declaration_corrected", "not_restatable_from_ledger"):
+            bad.append("%s: cost_basis.status=%r is not one of the audited states"
+                       % (rid, cb.get("status")))
+        if not cb.get("gross_available") and cb.get("status") != "not_restatable_from_ledger":
+            bad.append("%s: ledger has no gross_pct but cost_basis.status=%r"
+                       % (rid, cb.get("status")))
         if cb.get("direction") not in ("already_at_declared", "repriced_stricter",
                                       "declaration_corrected_to_measured"):
             bad.append("%s: cost_basis.direction=%r is not an audited direction"
@@ -1280,9 +1454,19 @@ def main():
                   indent=1, ensure_ascii=True)
         write_record(payload)
     if a.apply:
-        changed = apply(payload)
+        changed, problems = [], []
+        for attempt in range(3):
+            changed = apply(payload)
+            problems = verify_applied(payload)
+            if not problems:
+                break
+            print("write was replaced by a concurrent regeneration (%d problem(s)); retrying"
+                  % len(problems))
         json.dump(strip_trades(payload), open(OUT_JSON, "w", encoding="utf-8"),
                   indent=1, ensure_ascii=True)
+        if problems:
+            print("NOT REPUBLISHED: %s" % "; ".join(problems[:4]))
+            return 1
         print("republished %d rows" % len(changed))
         for c in changed:
             if c["cost_bps_rt_from"] != c["cost_bps_rt_to"]:

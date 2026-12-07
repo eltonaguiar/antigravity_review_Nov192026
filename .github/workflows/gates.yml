@@ -60,6 +60,18 @@ jobs:
       - name: Export cannot unmask a quarantined row
         run: python tools/reconcile_strategies_status.py --check
 
+      # A row may not publish a statistic on a cost basis its declaration
+      # contradicts. A row declares cost_bps_rt; its mean/t/PF/win-rate/holdout were
+      # recomputed from net_pct values its engine emitted at its own cost, so 27 rows
+      # on this board quoted numbers the declaration did not describe (t_59dd65e5).
+      # Ledger-free: it re-derives everything from the trades the hub embeds, so it
+      # runs on a checkout that has no canonical-ledger artifact.
+      - name: Declared cost is the basis of every published statistic
+        run: python tools/cost_basis_restatement.py --check
+
+      - name: Cost-basis gate acceptance tests
+        run: python tests/test_cost_basis_restatement.py
+
       # The measured dispersion is what every disclosed V/SD cites.  Reports drift rather
       # than blocking, because docs/all_trades_canonical.json is a derived (gitignored)
       # artifact that a CI checkout does not carry; the tracked-ledger measurement is

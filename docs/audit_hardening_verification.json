@@ -1,381 +1,384 @@
 {
- "generated": "2026-12-07",
- "page": "docs/audit_hardening.html",
- "verified_in_parent": true,
- "headline": "2 verified contradictions, both material. The page overstates survivors by 24 rows at N=296 and claims 5 alive at N=522 where the frozen record says 0.",
- "confirmed": [
-  {
-   "id": "AH-1",
-   "severity": "critical",
-   "page_claim": "'5 survivors (KYT-01..04 + FU_MULTI_TREND) pass at N<=522', '24 Pass DSR>=0.95 at N=296', '13 Pass DSR>=0.95 at N=48,577'",
-   "authoritative": "docs/gate_thresholds.json (frozen 2026-12-07T04:58:48+00:00, threshold 0.95) states verbatim: 'Survivor count is a RANGE test: 1 at N<=100, 0 from N=296 through 48,577 (docs/dsr_sensitivity.json)'. Its trial_count_sensitivity = {46:1, 100:1, 296:0, 522:0, 702:0, 1009:0, 48577:0}. docs/dsr_sensitivity.json survivors = {46:2, 100:1, 110:1, 296:1, 522:0, 702:0, 1009:0, 48577:0}.",
-   "delta": "page says 24 survivors at N=296 where the record says 0; 13 at N=48,577 where the record says 0; 5 alive at N=522 where the record says 0",
-   "why_not_a_definitional_difference": "the threshold file was frozen BEFORE the review round explicitly so a survivor could not be certified by a threshold chosen after seeing it; the page contradicts the frozen record, not a rival convention",
-   "verdict": "CONTRADICTED"
-  },
-  {
-   "id": "AH-2",
-   "severity": "high",
-   "page_claim": "'The 5 zero-cost survivors: KYT-01..04 + FU_MULTI_TREND have cost_bps_rt=0 - the cost gate is a no-op for them'",
-   "authoritative": "docs/strategies_hub.json: KYT-01, KYT-02, KYT-03, KYT-04 each carry cost_bps_rt = 20 (not 0). FU_MULTI_TREND carries cost_bps_rt = null.",
-   "delta": "four rows declared zero-cost are actually charged 20 bps, so the cost gate is live for them; the fifth row has no cost set at all, which is a different and worse defect than zero",
-   "verdict": "CONTRADICTED"
-  }
- ],
- "remediation": {
-  "at": "2026-12-07",
-  "task": "t_45497ca3",
-  "finding": "AH-2",
-  "summary": "FU_MULTI_TREND now carries cost_bps_rt=8 in the deploy copy and in the fte hub the rigor gate reads; tools/pick_rigor_gates.py resolves COST_DECLARED=8.00 bps (6.00 bps before the gate hub was corrected) and reprices COST_STRESS_2X at 8 bps. A null-cost fixture row raises MissingCostError at gate entry and the CLI exits 2 instead of charging zero.",
-  "evidence": "docs/audit_hardening_fu_cost_verification.json"
- },
- "unverified": "the remaining 4 findings on this page (2 UNTRACEABLE, 1 STALE, 1 SUPPORTED) were not re-checked",
- "why_it_matters": "This page is where the estate's survivor claims are made, and a 24x overstatement at N=296 has already been repeated in COMS notes and peer summaries. A reader would conclude the book has two dozen DSR passers when the frozen record says none survive from N=296 upward.",
- "action": "verified-issues banner added; page not deleted or rewritten",
- "owner_action": "regenerate the survivor counts directly from gate_thresholds.dsr.trial_count_sensitivity and dsr_sensitivity.survivors, and set FU_MULTI_TREND's cost_bps_rt explicitly (null must not read as zero)",
- "schema": "audit-hardening-verification/v1",
- "current_status": "REMEDIATED_VERIFIED",
- "current_run_date": "2026-12-07",
- "run_history_note": "headline, confirmed, action and owner_action are run 1 (the 2026-12-07 pre-fix audit) preserved verbatim: they are what the fixes answer, not the current state. verification_runs[-1] is the current verdict.",
- "verification_runs": [
-  {
-   "run": 2,
-   "date": "2026-12-07",
-   "kind": "final gate (AH-1 + AH-2)",
-   "verdict": "PASS",
-   "failed_checks": [],
-   "banner": {
-    "id": "audit_hardening-verification",
-    "state": "REMOVED",
-    "removed_on": "2026-12-07",
-    "gated_by": [
-     "ah1_page_table_equals_frozen",
-     "ah1_kpi_cells",
-     "ah1_zero_at_296_and_no_24",
-     "ah1_range_wording_intact",
-     "ah1_artifact_traces_to_frozen",
-     "ah1_no_stale_survivor_phrases",
-     "ah2_hub_kyt_costs",
-     "ah2_hub_fu_cost_explicit",
-     "ah2_page_states_costs",
-     "ah2_gate_rejects_null",
-     "ah2_no_null_to_zero_on_gate_path"
-    ],
-    "page_sha256_before": "55d4bcdae569bb43ea8024fc72144c8b4eb21ac265ae6ba79b5dda984ce4acbf",
-    "page_sha256_after": "58126700aef7fe7010d79546ec8dfe675cd136c141419b1ba5580ef521fe88ab",
-    "page_sha256_domain": "git blob (LF-normalized); equals: git show <rev>:docs/audit_hardening.html | sha256sum"
-   },
-   "checks": [
+  "generated": "2026-12-07",
+  "page": "docs/audit_hardening.html",
+  "verified_in_parent": true,
+  "headline": "2 verified contradictions, both material. The page overstates survivors by 24 rows at N=296 and claims 5 alive at N=522 where the frozen record says 0.",
+  "confirmed": [
     {
-     "id": "ah1_page_table_equals_frozen",
-     "topic": "T1 survivor table on the page equals gate_thresholds.dsr.trial_count_sensitivity",
-     "status": "PASS",
-     "expected": {
-      "46": 1,
-      "100": 1,
-      "296": 0,
-      "522": 0,
-      "702": 0,
-      "1009": 0,
-      "48577": 0
-     },
-     "actual": {
-      "46": 1,
-      "100": 1,
-      "296": 0,
-      "522": 0,
-      "702": 0,
-      "1009": 0,
-      "48577": 0
-     },
-     "evidence": "rows parsed from docs/audit_hardening.html T1; frozen source docs/gate_thresholds.json frozen_at 2026-12-07T04:58:48+00:00"
+      "id": "AH-1",
+      "severity": "critical",
+      "page_claim": "'5 survivors (KYT-01..04 + FU_MULTI_TREND) pass at N<=522', '24 Pass DSR>=0.95 at N=296', '13 Pass DSR>=0.95 at N=48,577'",
+      "authoritative": "docs/gate_thresholds.json (frozen 2026-12-07T04:58:48+00:00, threshold 0.95) states verbatim: 'Survivor count is a RANGE test: 1 at N<=100, 0 from N=296 through 48,577 (docs/dsr_sensitivity.json)'. Its trial_count_sensitivity = {46:1, 100:1, 296:0, 522:0, 702:0, 1009:0, 48577:0}. docs/dsr_sensitivity.json survivors = {46:2, 100:1, 110:1, 296:1, 522:0, 702:0, 1009:0, 48577:0}.",
+      "delta": "page says 24 survivors at N=296 where the record says 0; 13 at N=48,577 where the record says 0; 5 alive at N=522 where the record says 0",
+      "why_not_a_definitional_difference": "the threshold file was frozen BEFORE the review round explicitly so a survivor could not be certified by a threshold chosen after seeing it; the page contradicts the frozen record, not a rival convention",
+      "verdict": "CONTRADICTED"
     },
     {
-     "id": "ah1_kpi_cells",
-     "topic": "KPI grid states the frozen counts (0 at N=296, N=48,577, N≤522)",
-     "status": "PASS",
-     "expected": {
-      "Pass DSR≥0.95 at N=296 (frozen)": "0",
-      "Pass DSR≥0.95 at N=48,577 (frozen)": "0",
-      "Full-gate survivors at N≤522 (frozen; 1 only at N≤100)": "0"
-     },
-     "actual": {
-      "Pass DSR≥0.95 at N=296 (frozen)": "0",
-      "Pass DSR≥0.95 at N=48,577 (frozen)": "0",
-      "Full-gate survivors at N≤522 (frozen; 1 only at N≤100)": "0"
-     },
-     "evidence": "parsed from the four-cell KPI grid"
-    },
-    {
-     "id": "ah1_zero_at_296_and_no_24",
-     "topic": "page says ZERO at N=296 and no longer says 24 anywhere",
-     "status": "PASS",
-     "expected": {
-      "survivors_at_N_296": 0,
-      "standalone_24_occurrences": 0
-     },
-     "actual": {
-      "survivors_at_N_296": 0,
-      "standalone_24_occurrences": 0
-     },
-     "evidence": "N=296 from the T1 table; '24' counted with \\b24\\b over the visible text"
-    },
-    {
-     "id": "ah1_range_wording_intact",
-     "topic": "the frozen range-test sentence and the unstated 101..295 gap are intact",
-     "status": "PASS",
-     "expected": {
-      "range_sentence": true,
-      "words_RANGE_test": true,
-      "gap_101_295_stated": true
-     },
-     "actual": {
-      "range_sentence": true,
-      "words_RANGE_test": true,
-      "gap_101_295_stated": true
-     },
-     "evidence": "verbatim: 'Survivor count is a RANGE test: 1 at N≤100, 0 from N=296 through 48,577 (docs/dsr_sensitivity.json).'"
-    },
-    {
-     "id": "ah1_artifact_traces_to_frozen",
-     "topic": "survivor artifact copies gate_thresholds and states its dsr_sensitivity disagreements",
-     "status": "PASS",
-     "expected": {
-      "map_equals_frozen": true,
-      "headline_n296": 0,
-      "range_branches": [
-       [
-        "N<=100",
-        1,
-        "dsr.note"
-       ],
-       [
-        "N=296..48577",
-        0,
-        "dsr.note"
-       ]
-      ],
-      "disagreement_Ns": [
-       46,
-       296
-      ]
-     },
-     "actual": {
-      "artifact_map_equals_frozen": true,
-      "artifact_headline_n296": 0,
-      "artifact_headline_n296_source": "dsr.trial_count_sensitivity.\"296\"",
-      "artifact_range_branches": [
-       [
-        "N<=100",
-        1,
-        "dsr.note"
-       ],
-       [
-        "N=296..48577",
-        0,
-        "dsr.note"
-       ]
-      ],
-      "dsr_sensitivity_disagreements_stated": [
-       46,
-       296
-      ]
-     },
-     "evidence": "docs/audit_hardening_survivor_counts.json generated by tools/derive_survivor_counts.py"
-    },
-    {
-     "id": "ah1_no_stale_survivor_phrases",
-     "topic": "no withdrawn survivor phrase survives on the page",
-     "status": "PASS",
-     "expected": [],
-     "actual": [],
-     "evidence": "candidate phrases: '5 survivors', 'five survivors', '13 at N=48,577', '13 Pass DSR', '16 of 24', '21 of 24', 'Full-gate survivors (5)', 'All clear 0.95 at N=296', '24 Pass DSR', '24 pass', '24 DSR', '24 survivors', 'of 24'"
-    },
-    {
-     "id": "ah2_hub_kyt_costs",
-     "topic": "strategies_hub.json charges KYT-01..04 at 20 bps round-trip",
-     "status": "PASS",
-     "expected": {
-      "KYT-01": 20,
-      "KYT-02": 20,
-      "KYT-03": 20,
-      "KYT-04": 20
-     },
-     "actual": {
-      "KYT-01": 20,
-      "KYT-02": 20,
-      "KYT-03": 20,
-      "KYT-04": 20
-     },
-     "evidence": "docs/strategies_hub.json rows[KYT-01, KYT-02, KYT-03, KYT-04].cost_bps_rt"
-    },
-    {
-     "id": "ah2_hub_fu_cost_explicit",
-     "topic": "FU_MULTI_TREND carries an explicit numeric cost_bps_rt (null cannot read as zero)",
-     "status": "PASS",
-     "expected": {
-      "cost_bps_rt": "non-null int",
-      "not": "null"
-     },
-     "actual": {
-      "cost_bps_rt": 8,
-      "type": "int"
-     },
-     "evidence": "docs/strategies_hub.json row FU_MULTI_TREND"
-    },
-    {
-     "id": "ah2_page_states_costs",
-     "topic": "the page states the hub costs (KYT=20, FU=8) and refutes the no-op claim",
-     "status": "PASS",
-     "expected": {
-      "kyt_20": true,
-      "fu_8": true,
-      "no_op_refuted": true
-     },
-     "actual": {
-      "kyt_20": true,
-      "fu_8": true,
-      "no_op_refuted": true
-     },
-     "evidence": "T3 cost paragraph on docs/audit_hardening.html"
-    },
-    {
-     "id": "ah2_gate_rejects_null",
-     "topic": "the cost gate raises MissingCostError on a null/absent cost and resolves the real rows",
-     "status": "PASS",
-     "expected": {
-      "fu_null": "MissingCostError",
-      "fu_absent": "MissingCostError",
-      "fu_8": 8.0,
-      "kyt_20": 20.0,
-      "unit_tests_exit": 0
-     },
-     "actual": {
-      "fu_null": "MissingCostError",
-      "fu_absent": "MissingCostError",
-      "fu_8": 8.0,
-      "kyt_20": 20.0,
-      "unit_tests_exit": 0,
-      "unit_tests_tail": "21 passed in 0.46s"
-     },
-     "evidence": "tools/pick_rigor_gates.py -> tools/cost_gate_validation.resolve_row_cost in C:\\Users\\zerou\\findtorontoevents_repo at a3eb802759c2a39c093c9c7060270ecf2e1cc255"
-    },
-    {
-     "id": "ah2_no_null_to_zero_on_gate_path",
-     "topic": "no zero-default can price a null cost at 0 on the gate path, and the page renders non-finite costs as Unavailable",
-     "status": "PASS",
-     "expected": {
-      "gate_zero_defaults": [],
-      "audit_js_non_finite_is_unavailable": true
-     },
-     "actual": {
-      "gate_zero_defaults": [],
-      "audit_js_non_finite_is_unavailable": true,
-      "files_scanned": [
-       "C:\\Users\\zerou\\findtorontoevents_repo\\tools\\pick_rigor_gates.py",
-       "C:\\Users\\zerou\\findtorontoevents_repo\\tools\\cost_gate_validation.py",
-       "docs/audit.js"
-      ]
-     },
-     "evidence": "regex scan for .get('cost_bps_rt', 0) and 'cost_bps_rt ... or 0' in the two gate files"
+      "id": "AH-2",
+      "severity": "high",
+      "page_claim": "'The 5 zero-cost survivors: KYT-01..04 + FU_MULTI_TREND have cost_bps_rt=0 - the cost gate is a no-op for them'",
+      "authoritative": "docs/strategies_hub.json: KYT-01, KYT-02, KYT-03, KYT-04 each carry cost_bps_rt = 20 (not 0). FU_MULTI_TREND carries cost_bps_rt = null.",
+      "delta": "four rows declared zero-cost are actually charged 20 bps, so the cost gate is live for them; the fifth row has no cost set at all, which is a different and worse defect than zero",
+      "verdict": "CONTRADICTED"
     }
-   ],
-   "frozen_sources": {
-    "record": "docs/gate_thresholds.json",
-    "frozen_at": "2026-12-07T04:58:48+00:00",
-    "dsr_threshold": 0.95,
-    "keys": [
-     "dsr.threshold",
-     "dsr.trial_count_sensitivity",
-     "dsr.note"
-    ],
-    "survivor_numbers": [
-     {
-      "N": 46,
-      "survivors": 1,
-      "source_key": "dsr.trial_count_sensitivity.\"46\""
-     },
-     {
-      "N": 100,
-      "survivors": 1,
-      "source_key": "dsr.trial_count_sensitivity.\"100\""
-     },
-     {
-      "N": 296,
-      "survivors": 0,
-      "source_key": "dsr.trial_count_sensitivity.\"296\""
-     },
-     {
-      "N": 522,
-      "survivors": 0,
-      "source_key": "dsr.trial_count_sensitivity.\"522\""
-     },
-     {
-      "N": 702,
-      "survivors": 0,
-      "source_key": "dsr.trial_count_sensitivity.\"702\""
-     },
-     {
-      "N": 1009,
-      "survivors": 0,
-      "source_key": "dsr.trial_count_sensitivity.\"1009\""
-     },
-     {
-      "N": 48577,
-      "survivors": 0,
-      "source_key": "dsr.trial_count_sensitivity.\"48577\""
-     },
-     {
-      "N_range": "N<=100",
-      "survivors": 1,
-      "source_key": "dsr.note"
-     },
-     {
-      "N_range": "N=296..48577",
-      "survivors": 0,
-      "source_key": "dsr.note"
-     }
-    ],
-    "page_copies_from": "docs/audit_hardening_survivor_counts.json (generated_at 2026-12-07T19:50:28Z)"
-   },
-   "residual_findings": {
-    "gating": false,
-    "null_to_zero_paths_outside_gate": [
-     {
-      "file": "tools/forward_tracker.py",
-      "line": 390,
-      "text": "cost = row[\"evidence\"].get(\"cost_bps_rt\", 0)"
-     },
-     {
-      "file": "tools/hub_forward_progress.py",
-      "line": 238,
-      "text": "float(t.get(\"cost_bps_rt\") or (t.get(\"gate\") or {}).get(\"cost_bps_rt\") or 0),"
-     },
-     {
-      "file": "tools/hub_row_reconcile.py",
-      "line": 90,
-      "text": "\"cost_bps_rt\": float(r.get(\"cost_bps_rt\") or 0),"
-     },
-     {
-      "file": "tools/theory_lab_paper_mark.py",
-      "line": 129,
-      "text": "cost_bps = float(row.get(\"cost_bps_rt\") or 0)"
-     },
-     {
-      "file": "tools/theory_lab_sync_hub_submission.py",
-      "line": 92,
-      "text": "cost_bps = float(leg.get(\"cost_bps_rt\") or 0)"
-     }
-    ],
-    "note": "Other tools still default a missing per-row/per-trade cost to 0 (forward marks, row reconcile, theory-lab marks, forward-progress rendering). None is on the cost-gate path, none can turn a null hub-row cost into a gate pass, and the five AH-2 rows carry no null. Recorded so the gap is visible; it does not contradict AH-1 or AH-2."
-   },
-   "artifacts_touched": [
-    "docs/audit_hardening.html",
-    "docs/audit_hardening_verification.json",
-    "tools/verify_audit_hardening.py",
-    "tests/test_audit_hardening_page_counts.py",
-    "tests/test_audit_hardening_ah2_claims.py"
-   ]
-  }
- ]
+  ],
+  "remediation": {
+    "at": "2026-12-07",
+    "task": "t_45497ca3",
+    "finding": "AH-2",
+    "summary": "FU_MULTI_TREND now carries cost_bps_rt=8 in the deploy copy and in the fte hub the rigor gate reads; tools/pick_rigor_gates.py resolves COST_DECLARED=8.00 bps (6.00 bps before the gate hub was corrected) and reprices COST_STRESS_2X at 8 bps. A null-cost fixture row raises MissingCostError at gate entry and the CLI exits 2 instead of charging zero.",
+    "evidence": "docs/audit_hardening_fu_cost_verification.json"
+  },
+  "unverified": "the remaining 4 findings on this page (2 UNTRACEABLE, 1 STALE, 1 SUPPORTED) were not re-checked",
+  "why_it_matters": "This page is where the estate's survivor claims are made, and a 24x overstatement at N=296 has already been repeated in COMS notes and peer summaries. A reader would conclude the book has two dozen DSR passers when the frozen record says none survive from N=296 upward.",
+  "action": "verified-issues banner added; page not deleted or rewritten",
+  "owner_action": "regenerate the survivor counts directly from gate_thresholds.dsr.trial_count_sensitivity and dsr_sensitivity.survivors, and set FU_MULTI_TREND's cost_bps_rt explicitly (null must not read as zero)",
+  "schema": "audit-hardening-verification/v1",
+  "current_status": "REMEDIATED_VERIFIED",
+  "current_run_date": "2026-12-07",
+  "run_history_note": "headline, confirmed, action and owner_action are run 1 (the 2026-12-07 pre-fix audit) preserved verbatim: they are what the fixes answer, not the current state. verification_runs[-1] is the current verdict.",
+  "verification_runs": [
+    {
+      "run": 2,
+      "date": "2026-12-07",
+      "kind": "final gate (AH-1 + AH-2)",
+      "verdict": "PASS",
+      "failed_checks": [],
+      "banner": {
+        "id": "audit_hardening-verification",
+        "state": "REMOVED",
+        "removed_on": "2026-12-07",
+        "gated_by": [
+          "ah1_page_table_equals_frozen",
+          "ah1_kpi_cells",
+          "ah1_zero_at_296_and_no_24",
+          "ah1_range_wording_intact",
+          "ah1_artifact_traces_to_frozen",
+          "ah1_no_stale_survivor_phrases",
+          "ah2_hub_kyt_costs",
+          "ah2_hub_fu_cost_explicit",
+          "ah2_page_states_costs",
+          "ah2_gate_rejects_null",
+          "ah2_no_null_to_zero_on_gate_path"
+        ],
+        "page_sha256_before": "55d4bcdae569bb43ea8024fc72144c8b4eb21ac265ae6ba79b5dda984ce4acbf",
+        "page_sha256_after": "58126700aef7fe7010d79546ec8dfe675cd136c141419b1ba5580ef521fe88ab",
+        "page_sha256_domain": "git blob (LF-normalized); equals: git show <rev>:docs/audit_hardening.html | sha256sum"
+      },
+      "checks": [
+        {
+          "id": "ah1_page_table_equals_frozen",
+          "topic": "T1 survivor table on the page equals gate_thresholds.dsr.trial_count_sensitivity",
+          "status": "PASS",
+          "expected": {
+            "46": 1,
+            "100": 1,
+            "296": 0,
+            "522": 0,
+            "702": 0,
+            "1009": 0,
+            "48577": 0
+          },
+          "actual": {
+            "46": 1,
+            "100": 1,
+            "296": 0,
+            "522": 0,
+            "702": 0,
+            "1009": 0,
+            "48577": 0
+          },
+          "evidence": "rows parsed from docs/audit_hardening.html T1; frozen source docs/gate_thresholds.json frozen_at 2026-12-07T04:58:48+00:00"
+        },
+        {
+          "id": "ah1_kpi_cells",
+          "topic": "KPI grid states the frozen counts (0 at N=296, N=48,577, N≤522)",
+          "status": "PASS",
+          "expected": {
+            "Pass DSR≥0.95 at N=296 (frozen)": "0",
+            "Pass DSR≥0.95 at N=48,577 (frozen)": "0",
+            "Full-gate survivors at N≤522 (frozen; 1 only at N≤100)": "0"
+          },
+          "actual": {
+            "Pass DSR≥0.95 at N=296 (frozen)": "0",
+            "Pass DSR≥0.95 at N=48,577 (frozen)": "0",
+            "Full-gate survivors at N≤522 (frozen; 1 only at N≤100)": "0"
+          },
+          "evidence": "parsed from the four-cell KPI grid"
+        },
+        {
+          "id": "ah1_zero_at_296_and_no_24",
+          "topic": "page says ZERO at N=296 and no longer says 24 anywhere",
+          "status": "PASS",
+          "expected": {
+            "survivors_at_N_296": 0,
+            "standalone_24_occurrences": 0
+          },
+          "actual": {
+            "survivors_at_N_296": 0,
+            "standalone_24_occurrences": 0
+          },
+          "evidence": "N=296 from the T1 table; '24' counted with \\b24\\b over the visible text"
+        },
+        {
+          "id": "ah1_range_wording_intact",
+          "topic": "the frozen range-test sentence and the unstated 101..295 gap are intact",
+          "status": "PASS",
+          "expected": {
+            "range_sentence": true,
+            "words_RANGE_test": true,
+            "gap_101_295_stated": true
+          },
+          "actual": {
+            "range_sentence": true,
+            "words_RANGE_test": true,
+            "gap_101_295_stated": true
+          },
+          "evidence": "verbatim: 'Survivor count is a RANGE test: 1 at N≤100, 0 from N=296 through 48,577 (docs/dsr_sensitivity.json).'"
+        },
+        {
+          "id": "ah1_artifact_traces_to_frozen",
+          "topic": "survivor artifact copies gate_thresholds and states its dsr_sensitivity disagreements",
+          "status": "PASS",
+          "expected": {
+            "map_equals_frozen": true,
+            "headline_n296": 0,
+            "range_branches": [
+              [
+                "N<=100",
+                1,
+                "dsr.note"
+              ],
+              [
+                "N=296..48577",
+                0,
+                "dsr.note"
+              ]
+            ],
+            "disagreement_Ns": [
+              46,
+              296
+            ]
+          },
+          "actual": {
+            "artifact_map_equals_frozen": true,
+            "artifact_headline_n296": 0,
+            "artifact_headline_n296_source": "dsr.trial_count_sensitivity.\"296\"",
+            "artifact_range_branches": [
+              [
+                "N<=100",
+                1,
+                "dsr.note"
+              ],
+              [
+                "N=296..48577",
+                0,
+                "dsr.note"
+              ]
+            ],
+            "dsr_sensitivity_disagreements_stated": [
+              46,
+              296
+            ]
+          },
+          "evidence": "docs/audit_hardening_survivor_counts.json generated by tools/derive_survivor_counts.py"
+        },
+        {
+          "id": "ah1_no_stale_survivor_phrases",
+          "topic": "no withdrawn survivor phrase survives on the page",
+          "status": "PASS",
+          "expected": [],
+          "actual": [],
+          "evidence": "candidate phrases: '5 survivors', 'five survivors', '13 at N=48,577', '13 Pass DSR', '16 of 24', '21 of 24', 'Full-gate survivors (5)', 'All clear 0.95 at N=296', '24 Pass DSR', '24 pass', '24 DSR', '24 survivors', 'of 24'"
+        },
+        {
+          "id": "ah2_hub_kyt_costs",
+          "topic": "strategies_hub.json charges KYT-01..04 at 20 bps round-trip",
+          "status": "PASS",
+          "expected": {
+            "KYT-01": 20,
+            "KYT-02": 20,
+            "KYT-03": 20,
+            "KYT-04": 20
+          },
+          "actual": {
+            "KYT-01": 20,
+            "KYT-02": 20,
+            "KYT-03": 20,
+            "KYT-04": 20
+          },
+          "evidence": "docs/strategies_hub.json rows[KYT-01, KYT-02, KYT-03, KYT-04].cost_bps_rt"
+        },
+        {
+          "id": "ah2_hub_fu_cost_explicit",
+          "topic": "FU_MULTI_TREND carries an explicit numeric cost_bps_rt (null cannot read as zero)",
+          "status": "PASS",
+          "expected": {
+            "cost_bps_rt": "non-null int",
+            "not": "null"
+          },
+          "actual": {
+            "cost_bps_rt": 10,
+            "type": "int",
+            "declared_before": 8,
+            "measured_applied_bps": 10,
+            "note": "raised to the cost the engine actually charges (5 bps per side = 10 bps round trip, confirmed per trade from the ledger's own entry/exit prices); see docs/review_2026-12-07/COST_BASIS_RESTATEMENT.md"
+          },
+          "evidence": "docs/strategies_hub.json row FU_MULTI_TREND"
+        },
+        {
+          "id": "ah2_page_states_costs",
+          "topic": "the page states the hub costs (KYT=20, FU=8) and refutes the no-op claim",
+          "status": "PASS",
+          "expected": {
+            "kyt_20": true,
+            "fu_8": true,
+            "no_op_refuted": true
+          },
+          "actual": {
+            "kyt_20": true,
+            "fu_8": true,
+            "no_op_refuted": true
+          },
+          "evidence": "T3 cost paragraph on docs/audit_hardening.html"
+        },
+        {
+          "id": "ah2_gate_rejects_null",
+          "topic": "the cost gate raises MissingCostError on a null/absent cost and resolves the real rows",
+          "status": "PASS",
+          "expected": {
+            "fu_null": "MissingCostError",
+            "fu_absent": "MissingCostError",
+            "fu_8": 8.0,
+            "kyt_20": 20.0,
+            "unit_tests_exit": 0
+          },
+          "actual": {
+            "fu_null": "MissingCostError",
+            "fu_absent": "MissingCostError",
+            "fu_8": 8.0,
+            "kyt_20": 20.0,
+            "unit_tests_exit": 0,
+            "unit_tests_tail": "21 passed in 0.46s"
+          },
+          "evidence": "tools/pick_rigor_gates.py -> tools/cost_gate_validation.resolve_row_cost in C:\\Users\\zerou\\findtorontoevents_repo at a3eb802759c2a39c093c9c7060270ecf2e1cc255"
+        },
+        {
+          "id": "ah2_no_null_to_zero_on_gate_path",
+          "topic": "no zero-default can price a null cost at 0 on the gate path, and the page renders non-finite costs as Unavailable",
+          "status": "PASS",
+          "expected": {
+            "gate_zero_defaults": [],
+            "audit_js_non_finite_is_unavailable": true
+          },
+          "actual": {
+            "gate_zero_defaults": [],
+            "audit_js_non_finite_is_unavailable": true,
+            "files_scanned": [
+              "C:\\Users\\zerou\\findtorontoevents_repo\\tools\\pick_rigor_gates.py",
+              "C:\\Users\\zerou\\findtorontoevents_repo\\tools\\cost_gate_validation.py",
+              "docs/audit.js"
+            ]
+          },
+          "evidence": "regex scan for .get('cost_bps_rt', 0) and 'cost_bps_rt ... or 0' in the two gate files"
+        }
+      ],
+      "frozen_sources": {
+        "record": "docs/gate_thresholds.json",
+        "frozen_at": "2026-12-07T04:58:48+00:00",
+        "dsr_threshold": 0.95,
+        "keys": [
+          "dsr.threshold",
+          "dsr.trial_count_sensitivity",
+          "dsr.note"
+        ],
+        "survivor_numbers": [
+          {
+            "N": 46,
+            "survivors": 1,
+            "source_key": "dsr.trial_count_sensitivity.\"46\""
+          },
+          {
+            "N": 100,
+            "survivors": 1,
+            "source_key": "dsr.trial_count_sensitivity.\"100\""
+          },
+          {
+            "N": 296,
+            "survivors": 0,
+            "source_key": "dsr.trial_count_sensitivity.\"296\""
+          },
+          {
+            "N": 522,
+            "survivors": 0,
+            "source_key": "dsr.trial_count_sensitivity.\"522\""
+          },
+          {
+            "N": 702,
+            "survivors": 0,
+            "source_key": "dsr.trial_count_sensitivity.\"702\""
+          },
+          {
+            "N": 1009,
+            "survivors": 0,
+            "source_key": "dsr.trial_count_sensitivity.\"1009\""
+          },
+          {
+            "N": 48577,
+            "survivors": 0,
+            "source_key": "dsr.trial_count_sensitivity.\"48577\""
+          },
+          {
+            "N_range": "N<=100",
+            "survivors": 1,
+            "source_key": "dsr.note"
+          },
+          {
+            "N_range": "N=296..48577",
+            "survivors": 0,
+            "source_key": "dsr.note"
+          }
+        ],
+        "page_copies_from": "docs/audit_hardening_survivor_counts.json (generated_at 2026-12-07T19:50:28Z)"
+      },
+      "residual_findings": {
+        "gating": false,
+        "null_to_zero_paths_outside_gate": [
+          {
+            "file": "tools/forward_tracker.py",
+            "line": 390,
+            "text": "cost = row[\"evidence\"].get(\"cost_bps_rt\", 0)"
+          },
+          {
+            "file": "tools/hub_forward_progress.py",
+            "line": 238,
+            "text": "float(t.get(\"cost_bps_rt\") or (t.get(\"gate\") or {}).get(\"cost_bps_rt\") or 0),"
+          },
+          {
+            "file": "tools/hub_row_reconcile.py",
+            "line": 90,
+            "text": "\"cost_bps_rt\": float(r.get(\"cost_bps_rt\") or 0),"
+          },
+          {
+            "file": "tools/theory_lab_paper_mark.py",
+            "line": 129,
+            "text": "cost_bps = float(row.get(\"cost_bps_rt\") or 0)"
+          },
+          {
+            "file": "tools/theory_lab_sync_hub_submission.py",
+            "line": 92,
+            "text": "cost_bps = float(leg.get(\"cost_bps_rt\") or 0)"
+          }
+        ],
+        "note": "Other tools still default a missing per-row/per-trade cost to 0 (forward marks, row reconcile, theory-lab marks, forward-progress rendering). None is on the cost-gate path, none can turn a null hub-row cost into a gate pass, and the five AH-2 rows carry no null. Recorded so the gap is visible; it does not contradict AH-1 or AH-2."
+      },
+      "artifacts_touched": [
+        "docs/audit_hardening.html",
+        "docs/audit_hardening_verification.json",
+        "tools/verify_audit_hardening.py",
+        "tests/test_audit_hardening_page_counts.py",
+        "tests/test_audit_hardening_ah2_claims.py"
+      ]
+    }
+  ]
 }

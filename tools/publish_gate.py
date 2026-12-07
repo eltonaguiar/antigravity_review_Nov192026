@@ -568,6 +568,36 @@ else:
           "capital-scaled drawdown that agree" % _cp_checked)
 
 
+# A cost-basis restatement moves the recomputed ledger away from the submission's
+# published headline by construction: net_pct = gross_pct - declared_cost/100 at a
+# cost the engine did not charge. That delta has a named cause and a before/after
+# record on evidence.cost_basis, so it is accounted for here instead of being
+# reported as an unexplained disagreement. Everything else still fails.
+def _cost_basis_delta(ev):
+    """before/after of the row's own declared-cost restatement, or None.
+
+    The block records what the ledger said at the cost the engine charged
+    (``before``) and at the declared cost (``after``). Undoing the restatement is
+    therefore just reading ``before``: that is the number the submission's
+    headline is comparable to.
+    """
+    cb = ev.get("cost_basis") if isinstance(ev.get("cost_basis"), dict) else None
+    if not cb:
+        return None
+    out = {}
+    for side in ("before", "after"):
+        blk = cb.get(side) or {}
+        if not isinstance(blk, dict):
+            return None
+        out[side + "_mean"] = fnum(blk.get("mean_pct"))
+        out[side + "_pf"] = fnum(blk.get("pf"))
+        out[side + "_winrate"] = fnum(blk.get("winrate_pct"))
+    if out["before_mean"] is None or out["after_mean"] is None:
+        return None
+    out["mean"] = out["after_mean"] - out["before_mean"]
+    return out
+
+
 # ---------- 11. headline claim vs recomputed ledger (hard) ----------
 # The hub publishes its own recompute (n / mean / PF from the deduplicated per-trade
 # ledger) and keeps the submission's published numbers as evidence.headline. When the
@@ -584,6 +614,7 @@ HM_SLACK = 0.01      # hysteresis: the gate never fights the generator over a bo
 _hm_bad = {}
 _hm_flagged = 0
 _hm_checked = 0
+_hm_explained = 0
 for _r in rows:
     _ev = _r.get("evidence") or {}
     _hl = _ev.get("headline") if isinstance(_ev.get("headline"), dict) else None
@@ -608,16 +639,39 @@ for _r in rows:
                  or (_dp is not None and abs(_dp) > HM_PF_TOL + HM_SLACK))
     _inside = (abs(_dm) < HM_MEAN_TOL - HM_SLACK
                and (_dp is None or abs(_dp) < HM_PF_TOL - HM_SLACK))
-    if _material:
+    # Is the gap the declared-cost restatement? Undo the disclosed shift and ask
+    # whether the two numbers would still disagree materially. If they would not,
+    # the restatement is the whole cause and it is disclosed on the row
+    # (cost_basis.before -> after) - not an unexplained headline claim.
+    _cb = _cost_basis_delta(_ev)
+    _material_after_shift = None
+    if _cb is not None:
+        _dm_ex = (_cb["before_mean"] if _cb["before_mean"] is not None else _led_m) - _claim_m
+        _dp_ex = ((_cb["before_pf"] - _claim_pf)
+                  if (_cb["before_pf"] is not None and _claim_pf is not None) else None)
+        _material_after_shift = (abs(_dm_ex) > HM_MEAN_TOL + HM_SLACK
+                                 or (_dp_ex is not None and abs(_dp_ex) > HM_PF_TOL + HM_SLACK))
+    if _inside:
+        if isinstance(_flag, dict):
+            if _cb is not None:
+                # the numbers now agree; the flag predates the restatement
+                _r.pop("headline_mismatch", None)
+                _hm_explained += 1
+            else:
+                _hm_bad[_r.get("id")] = ("carries a HEADLINE OFF flag but is inside the "
+                                         "tolerance")
+    elif _cb is not None and not _material_after_shift:
+        _hm_explained += 1
+    elif _material:
         _hm_flagged += 1
         if not isinstance(_flag, dict):
             _hm_bad[_r.get("id")] = ("headline differs by %+.3f pp/trade (PF %s) with "
                                      "no headline_mismatch flag"
                                      % (_dm, ("%+.2f" % _dp) if _dp is not None else "n/a"))
-    elif isinstance(_flag, dict) and _inside:
-        _hm_bad[_r.get("id")] = "carries a HEADLINE OFF flag but is inside the tolerance"
+
 metrics["headline_mismatch_rows"] = _hm_flagged
 metrics["headline_mismatch_unflagged"] = len(_hm_bad)
+metrics["headline_moved_by_cost_basis"] = _hm_explained
 
 _hm_page = ""
 try:
@@ -636,7 +690,8 @@ if _hm_bad:
                     + (" ..." if len(_hm_bad) > len(_shown) else ""))
 else:
     print("headline claim: %d row(s) checked against their ledger; %d flagged and "
-          "rendered; 0 unflagged disagreements" % (_hm_checked, _hm_flagged))
+          "rendered; %d moved by a disclosed cost-basis restatement; 0 unflagged "
+          "disagreements" % (_hm_checked, _hm_flagged, _hm_explained))
 
 
 # ---------- 12. win-rate claim vs recomputed ledger, unit-normalised (hard) ----------
@@ -652,6 +707,7 @@ WRM_SLACK = 0.01    # hysteresis: never fight the generator over a boundary
 _wrm_bad = {}
 _wrm_flagged = 0
 _wrm_checked = 0
+_wrm_explained = 0
 for _r in rows:
     _ev = _r.get("evidence") or {}
     _claim = fnum(_ev.get("winrate_claim_pct"))
@@ -670,15 +726,30 @@ for _r in rows:
     _norm = (_claim * 100.0) if (_claim <= 1.0 and _wr_led >= 5.0) else _claim
     _delta = _wr_led - _norm
     _flag = _r.get("winrate_mismatch")
-    if abs(_delta) > WRM_TOL_PP + WRM_SLACK:
+    _cbw = _cost_basis_delta(_ev)
+    _cb_wr = None
+    if _cbw and _cbw.get("before_winrate") is not None and _cbw.get("after_winrate") is not None:
+        _cb_wr = _cbw["after_winrate"] - _cbw["before_winrate"]
+    _inside_w = abs(_delta) < WRM_TOL_PP - WRM_SLACK
+    if _inside_w:
+        if isinstance(_flag, dict):
+            if _cb_wr is not None:
+                _r.pop("winrate_mismatch", None)
+                _wrm_explained += 1
+            else:
+                _wrm_bad[_r.get("id")] = ("carries a WINRATE OFF flag but is inside the "
+                                          "tolerance")
+    elif _cb_wr is not None and abs(_delta - _cb_wr) <= 0.5:
+        _wrm_explained += 1
+    elif abs(_delta) > WRM_TOL_PP + WRM_SLACK:
         _wrm_flagged += 1
         if not isinstance(_flag, dict):
             _wrm_bad[_r.get("id")] = ("win rate differs by %+.2f pp after unit "
                                       "normalisation with no winrate_mismatch flag" % _delta)
-    elif isinstance(_flag, dict) and abs(_delta) < WRM_TOL_PP - WRM_SLACK:
-        _wrm_bad[_r.get("id")] = "carries a WINRATE OFF flag but is inside the tolerance"
+
 metrics["winrate_mismatch_rows"] = _wrm_flagged
 metrics["winrate_mismatch_unflagged"] = len(_wrm_bad)
+metrics["winrate_moved_by_cost_basis"] = _wrm_explained
 
 _wrm_page = ""
 try:

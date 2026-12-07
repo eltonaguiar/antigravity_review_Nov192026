@@ -43,11 +43,21 @@ def test_restatement_arithmetic():
         assert len(nets) == len(trades)
         for t, net in zip(trades, nets):
             assert abs(net - (t["gross_pct"] - cost / 100.0)) < 1e-12, (t["entry_ts"], cost)
-    # the actual defect: the ledger applied a cost to only part of the row
-    applied = [t.get("cost_bps_rt") or 0.0 for t in trades]
-    assert sum(1 for c in applied if c == 0) == 124 and sum(1 for c in applied if c == 10) == 45, \
-        "ledger cost emission changed; re-derive the mixed-cost note before trusting it"
-    assert abs(sum(applied) / len(applied) - 2.6627) < 0.001
+    # The defect this case pinned was a PARTIAL application: 0 bps on 124 of 169
+    # trades, 10 on 45 (mean 2.66), so the published figures sat at no declared
+    # cost. The ledger has since been republished at the single declared 30 bps
+    # (t_59dd65e5), so the pin now forbids a relapse into a partial emission: every
+    # trade must carry the declared cost, and its net must be gross - 30/100.
+    applied = [t.get("cost_bps_rt") for t in trades]
+    relapsed = [c for c in applied if c is None or abs(float(c) - m.DECLARED_COST_BPS_RT) > 1e-9]
+    assert not relapsed, (
+        "%d/%d trades do not carry the declared %g bps (values: %r); a partial or mixed "
+        "emission is the defect this case exists to catch"
+        % (len(relapsed), len(trades), m.DECLARED_COST_BPS_RT, sorted(set(applied), key=str)))
+    off = [t for t in trades
+           if abs((t["gross_pct"] - m.DECLARED_COST_BPS_RT / 100.0) - t["net_pct"]) > 1e-4]
+    assert not off, ("%d/%d trades are not net = gross - %g/100"
+                     % (len(off), len(trades), m.DECLARED_COST_BPS_RT))
 
 
 def test_reproduces_the_declared_basis():
