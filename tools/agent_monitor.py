@@ -26,6 +26,8 @@ OUT = os.path.join(ROOT, "docs", "agent_monitor.json")
 ARCHIVE = {"deleg_5cfa5395", "deleg_8ecbbea2"}
 
 WATCH = {
+    "deleg_13fd217b": ["docs/dispersion_gate__e6a1.json", "docs/evidence_dedupe__e7b2.json",
+                       "docs/ledger_v2_reconciliation__e10c3.json"],
     "deleg_433eb7fb": ["docs/convention_stats__equity_etf.json", "docs/convention_stats__crypto.json"],
     "deleg_8ecbbea2": ["docs/strategies_quality.json", "docs/convention_class_verdicts__b.json"],
     "deleg_5cfa5395": ["docs/convention_recompute__paid.json"],
