@@ -75,12 +75,18 @@ Three findings matter, and the first two correct an earlier version of this sect
    (2026-12-04), so the cause is a post-data stamp, not a weekend fill. The audit now classifies
    `after_data_end` before `weekend`, because ordering the tests the other way invents an impossible
    fill that never existed. Counts: 3 FX + 1 ETF after the last bar, 0 weekend.
-2. **22,263 of 75,382 trades (29.53%) open and close on the same date.** Under rule 4 above - one bar
-   minimum - those are not fillable at all: an entry at the next bar's open cannot exit at that same
-   bar's open. FU-01 (13,130) and FU-05 (6,487) carry almost all of them. This is the single largest
-   inventory defect found so far and it was invisible to both the price reconciliation and the
-   calendar audit, because each asked only whether a price and a date existed - not whether the trade
-   had any duration.
+2. **A same-day open and close is not automatically impossible — and my earlier claim said it was.**
+   The original text reported "22,263 of 75,382 trades (29.53%) open and close on the same date" and
+   concluded they could not exist. An external reviewer attacked exactly that, and the attack was
+   right: **14,897 rows carry a time component**, so same-day trades can be legitimate intraday
+   positions. Recomputed by resolution:
+   - **4 rows have an identical entry and exit timestamp** (all FU-03) — genuinely zero-duration,
+     impossible under any one-bar rule.
+   - **1,937 rows open and close the same day at different times** — intraday, fine.
+   - **20,322 rows are date-only and same-day** — *ambiguous*: with no time component the fill
+     convention can neither be applied nor refuted. That is an evidential gap, not a proven defect.
+   - **80.24% of the ledger is date-only**, which is the number that actually matters: for four fifths
+     of the book the fill convention is unverifiable in principle, not merely unverified.
 3. **Equity 27.18% and futures 16.43% of entries fall on a holiday**, where the median fill is one bar
    later. That finding stands unchanged and is the calendar twin of the price-convention defect.
 

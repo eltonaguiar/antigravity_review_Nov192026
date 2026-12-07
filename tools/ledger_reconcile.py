@@ -248,11 +248,22 @@ def main(argv=None):
                       "median_excess_sharpe_by_class": {k: round(statistics.median(v), 2) for k, v in classes.items()}},
     }
 
-    zero_dur = [x for x in valid if str(x.get("entry_ts"))[:10] == str(x.get("exit_ts"))[:10]]
-    report["zero_duration"] = {
-        "trades": len(zero_dur), "pct": round(100.0 * len(zero_dur) / len(valid), 2) if valid else None,
-        "worst": collections.Counter(x["strategy_id"] for x in zero_dur).most_common(5),
-        "why": "a trade that opens and closes on the same date cannot satisfy the one-bar-minimum rule in docs/fill_convention.md"}
+    def _has_time(s):
+        return isinstance(s, str) and ":" in s
+    both_ts = [x for x in valid if _has_time(x.get("entry_ts")) and _has_time(x.get("exit_ts"))]
+    date_only = [x for x in valid if not (_has_time(x.get("entry_ts")) and _has_time(x.get("exit_ts")))]
+    identical = [x for x in both_ts if x["entry_ts"] == x["exit_ts"]]
+    same_day_timed = [x for x in both_ts if x["entry_ts"][:10] == x["exit_ts"][:10] and x["entry_ts"] != x["exit_ts"]]
+    same_day_dateonly = [x for x in date_only if str(x.get("entry_ts"))[:10] == str(x.get("exit_ts"))[:10]]
+    report["duration"] = {
+        "identical_timestamps": len(identical),
+        "same_day_with_distinct_times": len(same_day_timed),
+        "same_day_date_only": len(same_day_dateonly),
+        "date_only_share_pct": round(100.0 * len(date_only) / len(valid), 2) if valid else None,
+        "why": ("an identical entry/exit timestamp is a zero-duration trade and cannot satisfy a one-bar rule; "
+                "a date-only same-day row is AMBIGUOUS - it may be intraday, and without a time component the "
+                "fill convention cannot be applied or refuted. Report it, do not call it impossible."),
+        "worst_identical": collections.Counter(x["strategy_id"] for x in identical).most_common(5)}
 
     gates = [
         ("accounting identity raw = canonical + undated + dupes",
@@ -260,7 +271,7 @@ def main(argv=None):
         ("no undated trades in the scored ledger", (len(trades) - len(valid)) == 0),
         ("no exit-before-entry rows", len(bad_order) == 0),
         ("no duplicate rows in the scored ledger", duplicates == 0),
-        ("zero-duration trades below 5%", (report["zero_duration"]["pct"] or 0) < 5),
+        ("no identical-timestamp (zero-duration) trades", report["duration"]["identical_timestamps"] == 0),
         ("top-5 overlap below 50%", all(v["overlap_pct"] < 50 for v in overlap.values())),
         ("price reconciliation >=80%", (report["price_reconciliation"]["within_pct"] or 0) >= 80),
         ("majority beat own benchmark", (report["benchmark"]["beat_pct"] or 0) >= 50),
