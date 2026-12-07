@@ -631,6 +631,67 @@ else:
           "rendered; 0 unflagged disagreements" % (_hm_checked, _hm_flagged))
 
 
+# ---------- 12. win-rate claim vs recomputed ledger, unit-normalised (hard) ----------
+# Same claim/evidence rule as section 11, applied to the win rate, with the unit trap
+# this field actually has: 28 rows shipped a 0-1 FRACTION into a field the hub reads as
+# a percentage (0.71 meaning 71%). A raw comparison called 29 rows disagreements; after
+# normalising the unit only ONE is real (E1-MIMO 64.5% published vs 71.6% ledger over
+# 169 trades). The generator normalises first, then stamps row["winrate_mismatch"] and
+# renders a WINRATE OFF chip. This gate refuses a hub with a material disagreement and
+# no flag, a spurious flag, or a page carrying fewer chips than flagged rows.
+WRM_TOL_PP = 5.0    # same constant as tools/strategy_hub.py HEADLINE_WINRATE_TOL_PP
+WRM_SLACK = 0.01    # hysteresis: never fight the generator over a boundary
+_wrm_bad = {}
+_wrm_flagged = 0
+_wrm_checked = 0
+for _r in rows:
+    _ev = _r.get("evidence") or {}
+    _claim = fnum(_ev.get("winrate_claim_pct"))
+    _led = fnum(_ev.get("winrate_pct"))
+    if _claim is None or _led is None:
+        continue
+    _nets = [fnum(t.get("net_pct")) for t in (_ev.get("trades") or []) if isinstance(t, dict)]
+    _nets = [x for x in _nets if x is not None]
+    if len(_nets) < 5:
+        continue
+    _wr_led = 100.0 * sum(1 for x in _nets if x > 0) / len(_nets)
+    if abs(_wr_led - _led) > 0.5:
+        # the published rate itself must match the ledger (section 8 covers the rest)
+        continue
+    _wrm_checked += 1
+    _norm = (_claim * 100.0) if (_claim <= 1.0 and _wr_led >= 5.0) else _claim
+    _delta = _wr_led - _norm
+    _flag = _r.get("winrate_mismatch")
+    if abs(_delta) > WRM_TOL_PP + WRM_SLACK:
+        _wrm_flagged += 1
+        if not isinstance(_flag, dict):
+            _wrm_bad[_r.get("id")] = ("win rate differs by %+.2f pp after unit "
+                                      "normalisation with no winrate_mismatch flag" % _delta)
+    elif isinstance(_flag, dict) and abs(_delta) < WRM_TOL_PP - WRM_SLACK:
+        _wrm_bad[_r.get("id")] = "carries a WINRATE OFF flag but is inside the tolerance"
+metrics["winrate_mismatch_rows"] = _wrm_flagged
+metrics["winrate_mismatch_unflagged"] = len(_wrm_bad)
+
+_wrm_page = ""
+try:
+    with open(os.path.join(DOCS, "strategies.html"), encoding="utf-8") as _fh:
+        _wrm_page = _fh.read()
+except OSError:
+    pass
+_wrm_chips = _wrm_page.count("WINRATE OFF") - (1 if "A <b>WINRATE OFF</b> chip" in _wrm_page else 0)
+if _wrm_page and _wrm_chips < _wrm_flagged:
+    _wrm_bad["rendered page"] = ("%d WINRATE OFF chip(s) for %d flagged row(s) - the "
+                                 "flag did not reach the page" % (max(0, _wrm_chips), _wrm_flagged))
+if _wrm_bad:
+    _shown = sorted(_wrm_bad.items())[:8]
+    failures.append("win-rate claim vs ledger: "
+                    + ", ".join("%s (%s)" % (i, w) for i, w in _shown)
+                    + (" ..." if len(_wrm_bad) > len(_shown) else ""))
+else:
+    print("win-rate claim: %d row(s) checked in normalised units; %d flagged and "
+          "rendered; 0 unflagged disagreements" % (_wrm_checked, _wrm_flagged))
+
+
 if failures:
     print("\nPUBLICATION GATE FAILED", file=sys.stderr)
     for x in failures:
