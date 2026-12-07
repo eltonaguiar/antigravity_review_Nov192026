@@ -1,11 +1,14 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Gate power — which test actually separates edge from noise</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gate power &#8212; which test actually separates edge from noise</title>
 <style>
 :root{--bg:#0d1117;--card:#161b22;--bd:#30363d;--fg:#e6edf3;--mut:#8b949e;--ok:#3fb950;--bad:#f85149;--warn:#d29922;--acc:#58a6ff}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.6 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
 .wrap{max-width:1120px;margin:0 auto;padding:28px 20px 80px}
 h1{font-size:26px;margin:0 0 6px}h2{font-size:19px;margin:32px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--bd)}
 .sub{color:var(--mut);font-size:13px}
+.stamp{margin:14px 0 6px;padding:10px 14px;border-left:3px solid var(--acc);background:var(--card);border-radius:0 6px 6px 0;font-size:13px;color:var(--fg)}
+.stamp b{font-variant-numeric:tabular-nums}.stamp .m{color:var(--mut)}
 table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13px}
 th,td{border:1px solid var(--bd);padding:6px 8px;text-align:right;font-variant-numeric:tabular-nums}
 th{background:#1c2128;color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.03em}
@@ -14,136 +17,135 @@ td:first-child,th:first-child{text-align:left}
 .callout{border-left:3px solid var(--acc);background:var(--card);padding:12px 16px;margin:16px 0;border-radius:0 6px 6px 0}
 .callout.bad{border-left-color:var(--bad)}.callout.ok{border-left-color:var(--ok)}.callout.warn{border-left-color:var(--warn)}
 .note{color:var(--mut);font-size:13px}code{background:#21262d;padding:1px 5px;border-radius:4px;font-size:12.5px}
+pre{background:#0c1016;border:1px solid #30363d;border-radius:6px;padding:12px 14px;overflow-x:auto;font-size:12px;line-height:1.5}
+ul.method{margin:8px 0 8px 18px;padding:0}.method li{margin:4px 0;font-size:13.5px}
+footer{color:var(--mut);font-size:11.5px;margin-top:36px;border-top:1px solid var(--bd);padding-top:10px}
 </style></head><body>
-<div id="gate_power-verification" style="max-width:1000px;margin:16px auto 0;padding:16px 18px;border-left:4px solid #f85149;background:#161b22;color:#e6edf3;border-radius:0 8px 8px 0;font:14px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif">
-<b style="color:#f85149">⚠ UNVERIFIED — this page contradicts itself and parts of it are demonstrably wrong.</b>
-An independent audit on 2026-12-07 could not reproduce this page from anything in the repository, and found
-four specific defects. Read every number below with that in mind.<br><br>
-<b>1. No generator, no artifact, no date.</b> Nothing in <span style="font-family:ui-monospace,monospace">tools/</span>
-writes this page, <span style="font-family:ui-monospace,monospace">gate_power_sim.py</span> does not exist, and there is no
-<span style="font-family:ui-monospace,monospace">gate_power.json</span>. The page carries no timestamp, so it cannot be aged.<br>
-<b>2. The page disagrees with itself on one cell.</b> Power at n=100, sr=0.20, DSR@N=296 appears as
-<b>1.5%</b> in the first table and <b>2.3%</b> in the second. Identical cell, two values.<br>
-<b>3. Its dispersion figure is a misread field.</b> The "SD 0.1742 — measured from the 201 rows" is not a
-cross-sectional dispersion at all: it is exactly <span style="font-family:ui-monospace,monospace">FU-05</span>'s
-<span style="font-family:ui-monospace,monospace">holdout_mean_net_pct_per_trade</span> (0.1742) from
-<span style="font-family:ui-monospace,monospace">strategies.json</span> — a per-trade mean return used as a
-Sharpe dispersion. The authoritative dispersions are <b>0.1654</b> (dsr_sensitivity.json) and <b>0.2398</b>
-(dsr_convention_sim.json); the page matches neither.<br>
-<b>4. One headline cell does not reproduce.</b> PF≥1.2 at n=100 gives 24.07% under an independent
-iid-null simulation (page: 24.0%, so that cell is sound), but at n=300 the page claims 16.5% against a
-measured 10.65% (normal) / 12.70% (fat-tail) — 16.5% corresponds to n≈200.<br><br>
-<b>What to do:</b> treat this page as a claim, not evidence, until its generator, seed and output JSON are
-committed with a date. The direction of its argument (a naive PF gate passes a quarter of pure noise) is
-still likely right and is corroborated elsewhere; the supporting figures on this page are not.
-<span style="display:block;margin-top:8px;color:#8b949e">Verification artifact:
-<span style="font-family:ui-monospace,monospace">gate_power_verification.json</span>. Tracked as kanban
-<span style="font-family:ui-monospace,monospace">t_c9603ded</span>.</span>
-</div><div class="wrap">
-<h1>Gate power — which test actually separates edge from noise</h1>
-<p class="sub">Monte Carlo, 200 replications per cell, synthetic per-trade returns. V estimated per n from 80 null strategies. Each cell is the share of simulated strategies the gate passes: the <b>sr_true = 0.00</b> row is the false-positive rate, every other row is power.</p>
+<div class="wrap">
+<h1>Gate power &#8212; which test actually separates edge from noise</h1>
+<p class="sub">Monte Carlo study of two promotion gates on synthetic per-trade returns.
+<b>4,000 replications per cell</b>, seed <code>20261207</code>. Every figure on this page is emitted by
+<code>tools/gen_gate_power.py</code> into <code>gate_power_sim.json</code>; the page is rendered from that
+output, never written by hand. Zero-edge rows are false-positive rates; rows with sr&nbsp;&gt;&nbsp;0 are power.</p>
+
+<div class="stamp">
+<b>generated 2026-12-07T19:41:33Z</b>
+<span class="m">&#183;</span> seed <code>20261207</code>
+<span class="m">&#183;</span> 4,000 reps/cell
+<span class="m">&#183;</span> generator <code>tools/gen_gate_power.py</code>
+<span class="m">&#183;</span> data <a href="gate_power_sim.json">gate_power_sim.json</a>
+<span class="m">&#183;</span> re-run <code>python tools/gen_gate_power.py</code>
+</div>
+
 
 <h2>The result that matters</h2>
-<div class="callout bad"><b>Profit factor ≥ 1.2 passes 24% of pure noise at n=100, and 16.5% at n=300.</b> It is the screen the hub leans on hardest, and it is not a filter — it is a coin flip with a bias. A null strategy with no edge at all clears PF 1.2 one time in four at 100 trades.</div>
-<div class="callout warn"><b>Deflated Sharpe at N=296 has almost no power at realistic sample sizes.</b> At n=100 a strategy with a true per-trade Sharpe of 0.20 — a strong edge — is detected <b>1.5%</b> of the time. At n=300 it reaches 8%. That is why "0 survivors" is a statement about the test, not about the strategies: the test cannot see an edge this size.</div>
-<div class="callout ok"><b>A plain t-statistic is both calibrated and far more powerful.</b> t ≥ 2.0 rejects 4.0% of pure noise at n=100 (correctly calibrated) while detecting <b>53%</b> of a 0.20-Sharpe edge — 35× the power of DSR at that sample size. Deflated Sharpe at a <i>pre-registered</i> trial count (N=20) sits between the two and is the honest compromise if multiple testing must be accounted for.</div>
+<div class="callout bad"><b>PF &#8805; 1.2 passes <span class="bad">22.9%</span> of pure noise at n=100
+(26.4% under fat tails) and still 10.2% at n=300.</b> It is not a filter &#8212; it is a coin flip with
+a bias. A strategy with no edge at all clears PF 1.2 roughly one time in four at 100 trades. The screen the
+hub leans on hardest does not separate edge from noise at the sample sizes the hub actually has.</div>
 
-<h2>Full table</h2>
-<pre style="background:#0c1016;border:1px solid #30363d;border-radius:6px;padding:14px;overflow-x:auto;font-size:12px;line-height:1.5">n = 100
-sr_true   DSR@296   DSR@110    DSR@20    t>=2.0    t>=2.6    t>=3.3   PF>=1.2
-0.00         0.0%      0.0%      0.0%      4.0%      0.5%      0.0%     24.0%
-0.10         0.5%      1.0%      1.0%     18.5%      5.0%      1.5%     64.0%
-0.20         1.5%      2.0%     11.5%     53.0%     30.5%     12.5%     88.0%
-0.35        21.0%     27.5%     50.0%     93.0%     79.5%     52.5%    100.0%
-0.50        72.5%     80.0%     91.5%    100.0%     99.0%     92.5%    100.0%
+<div class="callout ok"><b>The t-statistic is calibrated, and it is close to the best any test can do at its
+false-positive budget.</b> t &#8805; 2.0 one-sided rejects <span class="good">2.5%</span> of pure
+noise at n=100 against a closed-form Student-t tail of 2.41%, so it is calibrated to its nominal rate, and
+it detects 49.7% of a genuine 0.20 per-trade Sharpe edge. A normal mean shift of two standard errors can be
+detected at most 51.8% of the time by <i>any</i> test at that one-sided budget, so the rule is near-optimal
+there. The two-sided rule (|t| &#8805; 2.0) is the conventional 5% test and measures 5.1% at
+n=100; it is labelled two-sided everywhere on this page.</div>
 
-n = 300
-sr_true   DSR@296   DSR@110    DSR@20    t>=2.0    t>=2.6    t>=3.3   PF>=1.2
-0.00         0.0%      0.0%      0.0%      1.0%      0.0%      0.0%     16.5%
-0.10         0.0%      0.5%      3.0%     43.0%     23.0%      7.0%     70.5%
-0.20         8.0%     15.5%     41.5%     91.0%     80.0%     55.5%     99.0%
-0.35        89.5%     93.0%     98.5%    100.0%    100.0%    100.0%    100.0%
-0.50       100.0%    100.0%    100.0%    100.0%    100.0%    100.0%    100.0%
+<div class="callout warn"><b>Recommendation.</b> Retire PF &#8805; 1.2 as a pass/fail gate &#8212; keep it
+as a descriptive column. Gate capital on a t-statistic: t &#8805; 2.0 one-sided (about
+2.5% false positives) or the stricter two-sided 5% rule, and report the effect size beside it. Note that PF
+posts a <i>higher</i> raw pass rate on edge (90.0% at sr=0.20, n=100) than the t-rule (49.7%): that is
+not extra power, it is a lower bar, and it comes with a 22.9% false-positive rate. Comparing pass rates across
+different false-positive budgets is meaningless &#8212; a gate that always passes detects everything. Any gate proposal
+must quote both rates at the same budget.</div>
 
-n = 1000
-sr_true   DSR@296   DSR@110    DSR@20    t>=2.0    t>=2.6    t>=3.3   PF>=1.2
-0.00         0.0%      0.0%      0.0%      2.5%      0.5%      0.0%      2.0%
-0.10        15.0%     22.0%     45.0%     92.0%     74.0%     50.0%     87.0%
-0.20        98.0%     99.0%    100.0%    100.0%    100.0%    100.0%    100.0%
-0.35       100.0%    100.0%    100.0%    100.0%    100.0%    100.0%    100.0%
-0.50       100.0%    100.0%    100.0%    100.0%    100.0%    100.0%    100.0%</pre>
-
-<h2>What this implies for the hub</h2>
+<h2>False-positive rate: what each gate passes on pure noise</h2>
 <table>
-<tr><th style="text-align:left">Gate</th><th>False positive at sr=0</th><th>Power at n=100, sr=0.20</th><th style="text-align:left">Verdict</th></tr>
-<tr><td>PF ≥ 1.2</td><td class="bad">24.0%</td><td>88.0%</td><td>Unusable — passes a quarter of noise</td></tr>
-<tr><td>DSR @ N=296</td><td class="good">0.0%</td><td class="bad">1.5%</td><td>Safe but blind at n≈100</td></tr>
-<tr><td>DSR @ N=20 (pre-registered)</td><td class="good">0.0%</td><td class="warn">11.5%</td><td>Honest compromise</td></tr>
-<tr><td>t ≥ 2.0</td><td class="good">4.0%</td><td class="good">53.0%</td><td><b>Best calibration/power trade</b></td></tr>
-<tr><td>t ≥ 2.6</td><td class="good">0.5%</td><td class="warn">30.5%</td><td>Conservative, defensible for capital</td></tr>
-<tr><td>t ≥ 3.3</td><td class="good">0.0%</td><td class="bad">12.5%</td><td>Too strict at n=100</td></tr>
+<tr><th style="text-align:left">Sample</th><th>PF &#8805; 1.2<br><span class="note">normal null</span></th>
+<th>PF &#8805; 1.2<br><span class="note">fat tails (t4)</span></th>
+<th>t &#8805; 2.0<br><span class="note">one-sided</span></th>
+<th>|t| &#8805; 2.0<br><span class="note">two-sided</span></th></tr>
+<tr><td>n = 100</td><td class="bad">22.9% <span class="note">&#177;0.7</span></td><td class="bad">26.4% <span class="note">&#177;0.7</span></td><td class="good">2.5% <span class="note">&#177;0.2</span></td><td class="warn">5.1% <span class="note">&#177;0.3</span></td></tr><tr><td>n = 200</td><td class="bad">15.3% <span class="note">&#177;0.6</span></td><td class="bad">18.9% <span class="note">&#177;0.6</span></td><td class="good">2.1% <span class="note">&#177;0.2</span></td><td class="good">4.4% <span class="note">&#177;0.3</span></td></tr><tr><td>n = 300</td><td class="bad">10.2% <span class="note">&#177;0.5</span></td><td class="bad">12.9% <span class="note">&#177;0.5</span></td><td class="good">2.4% <span class="note">&#177;0.2</span></td><td class="good">4.6% <span class="note">&#177;0.3</span></td></tr><tr><td>n = 1000</td><td class="good">1.3% <span class="note">&#177;0.2</span></td><td class="good">2.5% <span class="note">&#177;0.2</span></td><td class="good">2.3% <span class="note">&#177;0.2</span></td><td class="good">4.6% <span class="note">&#177;0.3</span></td></tr>
 </table>
-<div class="callout"><b>Recommendation, in gate order:</b> (1) drop PF≥1.2 as a promotion gate — keep it only as a descriptive column; (2) for capital, require <b>clustered t ≥ 2.6 on effective n</b> (entry-cluster collapsed), which is calibrated at 0.5% false positives; (3) keep DSR as a <i>reported diagnostic</i> at a declared trial count, not as the pass/fail gate — at N=296 it cannot detect an edge the t-test finds easily; (4) if DSR must gate, deflate at the pre-registered trial count (tens, not hundreds), because that is the number of hypotheses a disciplined process actually tests.</div>
+<p class="note">Percentage of zero-edge replications each gate passes, with the binomial standard error in grey.
+The fat-tail column is the same PF rule under Student-t(4) returns rescaled to unit variance: heavier tails raise the
+pass rate at small n, which is the wrong direction for a gate &#8212; a noisier ledger passes more often.</p>
 
-<h2>Companion simulations</h2>
-<div class="callout bad"><b>The PBO “5% gate” is applied to a statistic whose null value is about 50%.</b>
-Simulated with no true edge at all, the bottom-half estimator returns <b>50.3%</b> (30 strategies) and <b>49.5%</b>
-(80 strategies). With half the strategies given a genuine edge it falls only to <b>36–37%</b>. So a value of
-9.7%—or even 27%—is <i>below</i> the no-edge expectation, meaning the in-sample winner stays in the top half out of
-sample <i>more often</i> than chance. That is the opposite of what the 5% threshold implies. Whether the hub's own
-construction has the same null must be measured with a permutation test, not assumed — but until it is, “clears the
-5% overfitting gate” is not a meaningful sentence.
-<table style="margin-top:10px"><tr><th style="text-align:left">True edge share</th><th>PBO, 30 strategies</th><th>PBO, 80 strategies</th></tr>
-<tr><td>0% (pure noise)</td><td class="bad">50.3%</td><td class="bad">49.5%</td></tr>
-<tr><td>10%</td><td>41.5%</td><td>36.7%</td></tr>
-<tr><td>50%</td><td>36.3%</td><td>37.4%</td></tr></table>
-<b>Implication:</b> PBO here measures <i>persistence</i>, not overfitting. A gate should compare an observed value
-against a permutation null computed on the same hub, and report the distance from that null — not against 5%.</div>
-
-<div class="callout ok"><b>The bootstrap interval for the dispersion V is roughly honest but slightly optimistic.</b>
-Nominal 90% coverage measured <b>87.2%</b> at n=40, <b>86.8%</b> at n=100 and <b>87.2%</b> at n=300, with narrow
-widths (0.015 / 0.006 / 0.002). So the three-way V disclosure in §11 of the quality page is informative, but a
-verdict that flips at the edge of the interval should be called INDETERMINATE — which is exactly how it is labelled.</div>
-
-<div class="callout warn"><b>Effective-n matters, but only once there is enough of it.</b> With 20 independent episodes
-each repeated 6 times, raw-n DSR passes 2.7% of the time while n_eff-corrected DSR passes 0.0%. At 40 and 80 episodes
-both are already near zero, so the correction does not change any verdict at those sizes — it bites precisely at the
-hub's typical row size (n≈40–120), which is the range where the two disagree.</div>
-
-<div class="callout"><b>Power table at the sizes the hub actually has.</b>
-<table style="margin-top:10px"><tr><th style="text-align:left">Cell</th><th>DSR@N=10</th><th>DSR@N=20</th><th>DSR@N=50</th><th>DSR@N=110</th><th>DSR@N=296</th></tr>
-<tr><td>n=100, sr=0.20</td><td class="good">15.0%</td><td>13.0%</td><td>6.0%</td><td>2.7%</td><td class="bad">2.3%</td></tr>
-<tr><td>n=100, sr=0.35</td><td class="good">68.3%</td><td>62.3%</td><td>48.3%</td><td>41.3%</td><td>26.0%</td></tr>
-<tr><td>n=300, sr=0.20</td><td class="good">57.7%</td><td>49.7%</td><td>36.0%</td><td>23.3%</td><td class="bad">14.3%</td></tr>
-<tr><td>n=300, sr=0.35</td><td>100%</td><td>99.3%</td><td>98.3%</td><td>99.0%</td><td>91.3%</td></tr></table>
-Every cell is a pass rate; 0.00-Sharpe rows return 0.0% throughout, so the test is conservative rather than merely weak.
-Deflating at N=296 costs roughly 60% of the power that N=10 would give at the same sample size.</div>
-<h2>What independent reviewers said, and one that got it backwards</h2>
+<h2>Calibration: measured vs the closed-form t tail</h2>
 <table>
-<tr><th style="text-align:left">Reviewer claim</th><th style="text-align:left">Verdict</th></tr>
-<tr><td>Capital gate should be the t-statistic (t≥2.0 for calibration, t≥2.6 for conservatism); DSR @296 is "a family-wise correction so severe it detects that same edge only 1.5% of the time"</td><td class="good">MATCHES this study</td></tr>
-<tr><td>Retire PF ≥ 1.2 as a pass/fail rule; keep it as a tie-breaker or a diagnostic only</td><td class="good">MATCHES — 24% noise at n=100</td></tr>
-<tr><td>A DSR fail at n=100 is almost uninformative and must not be written as "no edge was found"</td><td class="good">ADOPTED — wording matters more than the number</td></tr>
-<tr><td>Score PBO against the ~50% empirical null, not 5%; 9.7% sits near the top decile of the trial set</td><td class="good">MATCHES this study's own correction</td></tr>
-<tr><td>DSR must be printed with <b>n_eff</b>, raw n and the trial count together; label conditionally — "passes at 20 trials, fails at 296" — never a bare pass/fail</td><td class="good">ADOPTED — this is E0.2/E0.6 in the plan</td></tr>
-<tr><td>Add a per-row <b>selection-provenance</b> field: how many variants were tried before this one, and how that number was obtained</td><td class="good">ADOPTED — the only way the trial count stops being a guess</td></tr>
-<tr><td>Cheapest confidence-raiser: re-score the survivor on an untouched holdout with the same t-statistic</td><td class="good">MATCHES — sample size is the lever</td></tr>
-<tr><td><b>"Use DSR at 296 trials as the capital gate; it exhibits a 0.0% false-positive rate"</b></td><td class="bad"><b>WRONG, and instructively so.</b> It optimised specificity and ignored power. A gate that never fires is blind, not conservative: at n=100 the same gate detects a real 0.20-Sharpe edge 1.5% of the time. Its other three points were correct.</td></tr>
+<tr><th style="text-align:left">Sample</th><th>df</th><th>one-sided measured</th><th>one-sided theory</th>
+<th>two-sided measured</th><th>two-sided theory</th></tr>
+<tr><td>n = 100</td><td>99</td><td>2.5% <span class="note">&#177;0.2</span></td><td>2.41%</td><td>5.1% <span class="note">&#177;0.3</span></td><td>4.82%</td></tr><tr><td>n = 200</td><td>199</td><td>2.1% <span class="note">&#177;0.2</span></td><td>2.34%</td><td>4.4% <span class="note">&#177;0.3</span></td><td>4.69%</td></tr><tr><td>n = 300</td><td>299</td><td>2.4% <span class="note">&#177;0.2</span></td><td>2.32%</td><td>4.6% <span class="note">&#177;0.3</span></td><td>4.64%</td></tr><tr><td>n = 1000</td><td>999</td><td>2.3% <span class="note">&#177;0.2</span></td><td>2.29%</td><td>4.6% <span class="note">&#177;0.3</span></td><td>4.58%</td></tr>
 </table>
-<div class="callout warn"><b>Rule that falls out of the last row:</b> any proposed gate must state <b>both</b> its false-positive rate and its power at a plausible effect size. A proposal that names only one rate should be rejected on that basis alone — one of two strong models, given a clean brief with every number in front of it, still chose the blind gate. This is the cheapest available defence against a reviewer who sounds rigorous because they quoted a small number.</div>
+<p class="note">The t-rule cells are checked against the exact Student-t tail, not against 5% rhetoric. Measured and
+theory agree within Monte Carlo error at every n, which is what "calibrated" means here. For reference the normal
+limit of the one-sided rule is 2.27% and of the two-sided rule 4.55%.</p>
 
-<h2>Cross-review: a peer's “33 rows clear DSR at N=296” implies a V 10× too small</h2>
-<div class="callout bad">A parallel seat published that <b>33 rows clear DSR ≥ 0.95 at N=296</b> under a "calibrated convention A", and
-built a 7-survivor set and then a 6-candidate final set on top of it. Re-deriving from the same hub: with the measured
-cross-sectional dispersion (SD 0.1742, V 0.0304, 201 trials) <b>exactly one row passes</b> — R13_meme_rev, which is
-ELIMINATED. To produce 33 passers the dispersion must be <b>SD ≈ 0.055 (V ≈ 0.0030) — 10.0× smaller than measured</b>.
-<table style="margin-top:10px"><tr><th style="text-align:left">Dispersion used</th><th>Passers at N=296</th><th style="text-align:left">Status</th></tr>
-<tr><td>SD 0.1742 — measured from the 201 rows</td><td>1</td><td class="good">reproducible</td></tr>
-<tr><td>SD 0.0550 — implied by the 33-passer claim</td><td>33</td><td class="bad">10× too small</td></tr>
-<tr><td>SD ≈ 0.042 — implied by an earlier 23-passer claim</td><td>23</td><td class="bad">18× too small</td></tr></table>
-This is the third independent sighting of the same defect: the deflation hurdle is extremely sensitive to a dispersion term
-that is estimated, not measured against a null. Until every DSR claim prints its V and its SD beside the count, a
-survivor list is not comparable across seats — and the 7-survivor and 6-candidate sets inherit the error.</div>
+<h2>Power: share of strategies with a real edge that the gate detects</h2>
+<table>
+<tr><th style="text-align:left">Cell</th><th>PF &#8805; 1.2</th><th>t &#8805; 2.0 one-sided</th></tr>
+<tr><td>n = 100, sr = 0.10</td><td class="warn">61.0% <span class="note">&#177;0.8</span></td><td class="warn">16.1% <span class="note">&#177;0.6</span></td></tr><tr><td>n = 100, sr = 0.20</td><td class="good">90.0% <span class="note">&#177;0.5</span></td><td class="warn">49.7% <span class="note">&#177;0.8</span></td></tr><tr><td>n = 100, sr = 0.35</td><td class="good">99.6% <span class="note">&#177;0.1</span></td><td class="good">93.2% <span class="note">&#177;0.4</span></td></tr><tr><td>n = 300, sr = 0.10</td><td class="warn">68.2% <span class="note">&#177;0.7</span></td><td class="warn">39.8% <span class="note">&#177;0.8</span></td></tr><tr><td>n = 300, sr = 0.20</td><td class="good">98.5% <span class="note">&#177;0.2</span></td><td class="good">92.5% <span class="note">&#177;0.4</span></td></tr><tr><td>n = 300, sr = 0.35</td><td class="good">100.0% <span class="note">&#177;0.0</span></td><td class="good">100.0% <span class="note">&#177;0.0</span></td></tr>
+</table>
+<p class="note">Returns drawn as iid N(sr_true, 1) per trade, so sr_true is a per-trade Sharpe and the expected
+t-statistic is sr_true&#183;&#8730;n. Both gates are scored on the <i>same</i> draw in each replication, so the
+comparison is paired. At n=100 and sr=0.20 PF passes 90.0% against the t-rule's 49.7%, but the two
+numbers are set at different false-positive budgets: PF is at 22.9%, the t-rule at 2.5%. Read
+side-by-side with the table above, PF's extra pass rate is bought entirely with false positives. A properly matched
+comparison would hold the false-positive rate equal and compare power at that budget; this page does not simulate that
+and does not claim it.</p>
+
+<h2>Scale check</h2>
+<table>
+<tr><th style="text-align:left">Return scale (n=100)</th><th>P(PF &#8805; 1.2)</th></tr>
+<tr><td>&#963; = 0.5</td><td>24.0% <span class="note">&#177;0.7</span></td></tr><tr><td>&#963; = 1.0</td><td>22.4% <span class="note">&#177;0.7</span></td></tr><tr><td>&#963; = 2.0</td><td>23.3% <span class="note">&#177;0.7</span></td></tr><tr><td>&#963; = 5.0</td><td>24.0% <span class="note">&#177;0.7</span></td></tr>
+</table>
+<p class="note">PF is a ratio of sums, so it is homogeneous of degree zero: scaling every return by &#963; cannot move
+it. The measured spread is Monte Carlo noise, which rules out a units or return-scale artefact in the headline cell.</p>
+
+<h2>Method</h2>
+<ul class="method">
+<li><b>Null models.</b> <code>normal</code> = iid N(0, 1); <code>t4</code> = iid Student-t with 4 degrees of freedom,
+rescaled to unit variance. Zero true edge in both.</li>
+<li><b>Profit factor.</b> <code>PF = &#931;(x&gt;0) / |&#931;(x&lt;0)|</code>. A replication with no losing trade gives
+PF = +inf and counts as a pass, matching a ratio-of-sums screen.</li>
+<li><b>t-statistic.</b> <code>t = mean / (sd/&#8730;n)</code> with <code>sd</code> the sample standard deviation
+(ddof=1), so <code>t = sr&#183;&#8730;(n&#8722;1)</code> for a constant per-trade Sharpe.</li>
+<li><b>Replications.</b> 4,000 per cell, seed <code>20261207</code>. Each cell derives its own MT19937 seed from that
+integer and its label by a stable FNV-1a hash; the per-cell seed is recorded in <code>gate_power_sim.json</code>.</li>
+<li><b>Uncertainty.</b> Every cell reports the binomial standard error and a Wilson 95% interval, both in the JSON.
+At 4,000 reps the standard error is at worst about 0.79 percentage points.</li>
+<li><b>No library RNG.</b> The simulation uses Python's stdlib <code>random</code> only &#8212; no numpy, no scipy
+&#8212; so the script runs unchanged in a clean checkout and in a bare <code>python3</code> CI image.</li>
+</ul>
+<pre>python tools/gen_gate_power.py            # production: 4,000 reps/cell
+python tools/gen_gate_power.py --quick    # 1,000 reps/cell, about 5x faster, page marked QUICK</pre>
+
+<h2>Provenance: what changed in this rebuild</h2>
+<div class="callout"><p style="margin:0 0 8px">This page previously carried no generator, no backing JSON and no
+date, and an audit on 2026-12-07 (<code>docs/gate_power_verification.json</code>) concluded it could not be
+reproduced. It is now generated end to end by <code>tools/gen_gate_power.py</code>, which reruns the simulation and
+rewrites both the page and <code>gate_power_sim.json</code>; the page is no longer hand-edited.</p>
+<p style="margin:0 0 8px"><b>The old n=300 headline cell (16.5%) was wrong.</b> It came from a 200-replication run in
+which the n=300 cell happened to draw 33 passes &#8212; a +2.8&#963; Monte Carlo outlier, faithfully transcribed. At
+4,000 replications the same cell measures <b>10.2%</b> (normal) and <b>12.9%</b> (fat tails), and
+n=200 is 15.3%. The correction makes the page's argument stronger, not weaker: PF is worse than previously
+published.</p>
+<p style="margin:0"><b>Removed, not carried forward.</b> The earlier version also published DSR/N=296 power cells, a
+PBO null table, bootstrap-coverage and effective-n figures. This generator does not simulate any of those quantities,
+so they have been dropped from the page rather than restated without backable numbers. They remain described in the
+audit JSON above, and any one of them can return the same way these tables did: by being simulated in
+<code>tools/gen_gate_power.py</code> and emitted into the JSON first.</p></div>
+
 <h2>Limits of this study</h2>
-<p class="note">Synthetic Gaussian returns, so the skew and kurtosis terms in DSR are near their normal values; real ledgers have fatter tails, which changes absolute DSR figures (the hub's own kurtosis terms range widely). What transfers is the <b>ordering</b>: t-based gates dominate DSR at n≈100 under any plausible tail shape, and PF≥1.2's false-positive rate is a property of the ratio distribution, not of the tails. Reproduce with <code>gate_power_sim.py --variant gates --reps 200</code>. V is re-estimated per n rather than per replication; the vcov variant (dispatched) measures how much that choice matters.</p>
+<p class="note">Synthetic iid returns: one strategy is one independent trade sequence, with no serial correlation, no
+entry clustering and no multiple-testing structure. Real ledgers cluster &#8212; trades are not independent draws
+&#8212; so absolute false-positive rates on a real ledger can differ from these figures, and a clustered t on
+effective n is the right way to carry this result across. What transfers is the ordering and the mechanism: PF is a
+ratio of sums whose null distribution sits far from 1 at small n, so it passes a quarter of noise at n=100, while the
+t-statistic is calibrated by construction. PF is scale-free, so the result does not depend on position sizing or
+return units.</p>
+
+<footer>Rendered by <code>tools/gen_gate_power.py</code> &#183; seed 20261207 &#183; 4,000 replications per cell
+&#183; generated 2026-12-07T19:41:33Z &#183; data <a href="gate_power_sim.json">gate_power_sim.json</a></footer>
 </div></body></html>
