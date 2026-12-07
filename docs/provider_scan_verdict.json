@@ -1,0 +1,87 @@
+{
+ "schema": "provider-scan-verdict/v1",
+ "at": "2026-12-07T11:01:43Z",
+ "verdict": "both scanner reports are candidate lists, not usable providers - neither child ever completed a chat request, and several host checks are meaningless because these providers serve /v1/models unauthenticated",
+ "my_own_error": {
+  "claim": "I reported sambanova, deepinfra, novita and modelscope as 'validated' and added them to the router",
+  "why_wrong": "I validated with GET /v1/models. SambaNova serves that endpoint WITHOUT a key (confirmed: 200 with and without), so a 200 proves nothing about the credential.",
+  "actual": "sambanova chat 401 'Incorrect API key'; deepinfra chat 402 'need positive balance'; novita chat 403 ACCESS_DENY; modelscope chat 401 'Authentication failed'",
+  "action_taken": "keys 158/159/160/116 disabled, 139 model rows disabled - reverted"
+ },
+ "the_rule": "a provider is only validated by a successful chat completion; the models catalogue is public on most providers and proves nothing",
+ "claims_checked": [
+  {
+   "claim": "Mistral unusable, no free API",
+   "ours": "a mistral key exists with 10 tool-capable >=64K models; 7d 1/7 success",
+   "verdict": "claim wrong - weak, not absent"
+  },
+  {
+   "claim": "Cerebras usable",
+   "ours": "key 402 (free quota gone), 0 requests in 7 days",
+   "verdict": "claim wrong for us"
+  },
+  {
+   "claim": "Groq usable",
+   "ours": "7d 206/234 success",
+   "verdict": "correct"
+  },
+  {
+   "claim": "NVIDIA marginal, 40 RPM",
+   "ours": "7d 6027/6189 success - our single best provider",
+   "verdict": "claim inverted the ranking"
+  },
+  {
+   "claim": "Cloudflare usable",
+   "ours": "7d 35/66",
+   "verdict": "marginal, not usable"
+  },
+  {
+   "claim": "SambaNova programme ended",
+   "ours": "key 401 on chat; catalogue is public",
+   "verdict": "outcome right, reason wrong"
+  },
+  {
+   "claim": "GitHub Models retired 2026-07-30",
+   "ours": "models.github.ai answers text/plain OK to every path, with and without auth",
+   "verdict": "consistent with our own finding"
+  }
+ ],
+ "new_candidates_worth_a_signup": [
+  {
+   "name": "Nebius Token Factory",
+   "why": "auth-gated /v1/models returns 401 without a key, so it is a real provider; 131K ctx",
+   "priority": 1
+  },
+  {
+   "name": "Hetzner Inference",
+   "why": "real 401 gate and 262K ctx, BUT the free experiment reportedly ends 2026-12-08 - skip",
+   "priority": 3
+  },
+  {
+   "name": "HPC-AI / Volcengine Ark / OpenTyphoon / Sarvam",
+   "why": "real auth gates; free quotas unverified and small",
+   "priority": 3
+  }
+ ],
+ "fake_free_relays": [
+  {
+   "name": "crowllm / freeinference / voidai / mnn / dahl / zukijourney",
+   "why": "unauth /v1/models returns a model list, but every chat call returns 401/403 - catalogue is public, service is not"
+  }
+ ],
+ "duplicate_of_existing": [
+  "modelscope",
+  "requesty",
+  "simplellm",
+  "navy",
+  "ollama",
+  "nous (via custom)"
+ ],
+ "counts": {
+  "scanner_new_providers": 23,
+  "scanner_verify_providers": 19,
+  "validated_usable_here": 0,
+  "disproven_claims": 4,
+  "left_added": 1
+ }
+}
