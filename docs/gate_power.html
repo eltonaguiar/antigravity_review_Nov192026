@@ -93,6 +93,32 @@ hub's typical row size (n≈40–120), which is the range where the two disagree
 <tr><td>n=300, sr=0.35</td><td>100%</td><td>99.3%</td><td>98.3%</td><td>99.0%</td><td>91.3%</td></tr></table>
 Every cell is a pass rate; 0.00-Sharpe rows return 0.0% throughout, so the test is conservative rather than merely weak.
 Deflating at N=296 costs roughly 60% of the power that N=10 would give at the same sample size.</div>
+<h2>What independent reviewers said, and one that got it backwards</h2>
+<table>
+<tr><th style="text-align:left">Reviewer claim</th><th style="text-align:left">Verdict</th></tr>
+<tr><td>Capital gate should be the t-statistic (t≥2.0 for calibration, t≥2.6 for conservatism); DSR @296 is "a family-wise correction so severe it detects that same edge only 1.5% of the time"</td><td class="good">MATCHES this study</td></tr>
+<tr><td>Retire PF ≥ 1.2 as a pass/fail rule; keep it as a tie-breaker or a diagnostic only</td><td class="good">MATCHES — 24% noise at n=100</td></tr>
+<tr><td>A DSR fail at n=100 is almost uninformative and must not be written as "no edge was found"</td><td class="good">ADOPTED — wording matters more than the number</td></tr>
+<tr><td>Score PBO against the ~50% empirical null, not 5%; 9.7% sits near the top decile of the trial set</td><td class="good">MATCHES this study's own correction</td></tr>
+<tr><td>DSR must be printed with <b>n_eff</b>, raw n and the trial count together; label conditionally — "passes at 20 trials, fails at 296" — never a bare pass/fail</td><td class="good">ADOPTED — this is E0.2/E0.6 in the plan</td></tr>
+<tr><td>Add a per-row <b>selection-provenance</b> field: how many variants were tried before this one, and how that number was obtained</td><td class="good">ADOPTED — the only way the trial count stops being a guess</td></tr>
+<tr><td>Cheapest confidence-raiser: re-score the survivor on an untouched holdout with the same t-statistic</td><td class="good">MATCHES — sample size is the lever</td></tr>
+<tr><td><b>"Use DSR at 296 trials as the capital gate; it exhibits a 0.0% false-positive rate"</b></td><td class="bad"><b>WRONG, and instructively so.</b> It optimised specificity and ignored power. A gate that never fires is blind, not conservative: at n=100 the same gate detects a real 0.20-Sharpe edge 1.5% of the time. Its other three points were correct.</td></tr>
+</table>
+<div class="callout warn"><b>Rule that falls out of the last row:</b> any proposed gate must state <b>both</b> its false-positive rate and its power at a plausible effect size. A proposal that names only one rate should be rejected on that basis alone — one of two strong models, given a clean brief with every number in front of it, still chose the blind gate. This is the cheapest available defence against a reviewer who sounds rigorous because they quoted a small number.</div>
+
+<h2>Cross-review: a peer's “33 rows clear DSR at N=296” implies a V 10× too small</h2>
+<div class="callout bad">A parallel seat published that <b>33 rows clear DSR ≥ 0.95 at N=296</b> under a "calibrated convention A", and
+built a 7-survivor set and then a 6-candidate final set on top of it. Re-deriving from the same hub: with the measured
+cross-sectional dispersion (SD 0.1742, V 0.0304, 201 trials) <b>exactly one row passes</b> — R13_meme_rev, which is
+ELIMINATED. To produce 33 passers the dispersion must be <b>SD ≈ 0.055 (V ≈ 0.0030) — 10.0× smaller than measured</b>.
+<table style="margin-top:10px"><tr><th style="text-align:left">Dispersion used</th><th>Passers at N=296</th><th style="text-align:left">Status</th></tr>
+<tr><td>SD 0.1742 — measured from the 201 rows</td><td>1</td><td class="good">reproducible</td></tr>
+<tr><td>SD 0.0550 — implied by the 33-passer claim</td><td>33</td><td class="bad">10× too small</td></tr>
+<tr><td>SD ≈ 0.042 — implied by an earlier 23-passer claim</td><td>23</td><td class="bad">18× too small</td></tr></table>
+This is the third independent sighting of the same defect: the deflation hurdle is extremely sensitive to a dispersion term
+that is estimated, not measured against a null. Until every DSR claim prints its V and its SD beside the count, a
+survivor list is not comparable across seats — and the 7-survivor and 6-candidate sets inherit the error.</div>
 <h2>Limits of this study</h2>
 <p class="note">Synthetic Gaussian returns, so the skew and kurtosis terms in DSR are near their normal values; real ledgers have fatter tails, which changes absolute DSR figures (the hub's own kurtosis terms range widely). What transfers is the <b>ordering</b>: t-based gates dominate DSR at n≈100 under any plausible tail shape, and PF≥1.2's false-positive rate is a property of the ratio distribution, not of the tails. Reproduce with <code>gate_power_sim.py --variant gates --reps 200</code>. V is re-estimated per n rather than per replication; the vcov variant (dispatched) measures how much that choice matters.</p>
 </div></body></html>
