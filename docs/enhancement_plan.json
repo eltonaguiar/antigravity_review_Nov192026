@@ -15,7 +15,9 @@
    "accept": "tools/coms_snapshot.py subscribes notes/2026-12-07/# and notes/live-picks-2026-12-01/# separately, and its output contains at least one topic stamped with today's date; a unit test asserts the two-subscription result is non-empty when the single '#' sweep is empty.",
    "owner": "parent",
    "effort_h": "0.5",
-   "verify": "python tools/coms_snapshot.py | findstr 2026-12-07"
+   "verify": "python tools/coms_snapshot.py | findstr 2026-12-07",
+   "status": "shipped",
+   "result": "shipped: per-partition COMS subscribe (found 24 today topics a broad sweep missed)"
   },
   {
    "id": "E2",
@@ -25,7 +27,8 @@
    "accept": "every dispatched review brief requires the worker to report input_sha256 (hash of the exact files it read) and the parent records it; two 'independent' artifacts with identical input_sha256 are marked correlated, not corroborating.",
    "owner": "parent",
    "effort_h": "1",
-   "verify": "grep input_sha256 in docs/crosscheck/*.json"
+   "verify": "grep input_sha256 in docs/crosscheck/*.json",
+   "status": "queued"
   },
   {
    "id": "E3",
@@ -35,7 +38,8 @@
    "accept": "before a batch, each option is probed with a 16-token completion and the served model recorded; the batch is refused unless the resolved-model set size equals the task count; the log is published with the batch.",
    "owner": "parent",
    "effort_h": "1",
-   "verify": "BENCH_FREELLMAPI_ROUTES_2026-12-06.MD plus a run log naming each served backend"
+   "verify": "BENCH_FREELLMAPI_ROUTES_2026-12-06.MD plus a run log naming each served backend",
+   "status": "queued"
   },
   {
    "id": "E4",
@@ -45,7 +49,8 @@
    "accept": "agent_monitor flags a task as stalled after 60s without log growth; the cron kills it and re-dispatches on a model excluded from the failed set for 6 hours.",
    "owner": "parent",
    "effort_h": "1",
-   "verify": "cron output names the killed task and its replacement route"
+   "verify": "cron output names the killed task and its replacement route",
+   "status": "queued"
   },
   {
    "id": "E5",
@@ -55,7 +60,8 @@
    "accept": "every dispatch carries a nonce in its output path (e.g. *_<nonce>.json); a post-batch scan fails if any path outside the allowed set changed.",
    "owner": "parent",
    "effort_h": "0.5",
-   "verify": "git status after a batch shows only nonce paths"
+   "verify": "git status after a batch shows only nonce paths",
+   "status": "queued"
   },
   {
    "id": "E6",
@@ -65,7 +71,9 @@
    "accept": "build_dsr_sensitivity refuses to publish when |sd_cs_used/sd_cs_measured - 1| > 0.25, and prints both values.",
    "owner": "worker",
    "effort_h": "0.5",
-   "verify": "python tools/build_dsr_sensitivity.py exits 2 when sd is doctored"
+   "verify": "python tools/build_dsr_sensitivity.py exits 2 when sd is doctored",
+   "status": "shipped",
+   "result": "shipped: 11/11 tests, wired into build_dsr_sensitivity as a publish guard"
   },
   {
    "id": "E7",
@@ -75,7 +83,9 @@
    "accept": "the registry reports n_distinct_evidence (hash of the evidence payload) alongside n_enumerated, and the DSR gate uses the smaller of the two, stated on the page.",
    "owner": "worker",
    "effort_h": "2",
-   "verify": "trial_registry_summary.json contains n_distinct_evidence"
+   "verify": "trial_registry_summary.json contains n_distinct_evidence",
+   "status": "shipped",
+   "result": "shipped: 110 distinct evidence payloads of 536 rows (4.87x), chain valid"
   },
   {
    "id": "E8",
@@ -85,7 +95,9 @@
    "accept": "docs/contracts.html renders both contracts plus the trial-count sensitivity grid, linked as a tab from strategies_merged.html with 33 tabs / 33 panes.",
    "owner": "parent",
    "effort_h": "1",
-   "verify": "live page shows the tab and the sensitivity table"
+   "verify": "live page shows the tab and the sensitivity table",
+   "status": "shipped",
+   "result": "shipped: contracts.html + tab, 35 tabs / 35 panes, live"
   },
   {
    "id": "E9",
@@ -95,7 +107,8 @@
    "accept": "docs/prereg_reregistration_spec.json is turned into a filled registry (family+params for at least 1 test) OR the tests are formally archived with the reason; the choice is recorded with the trial-budget consequence (2 trials affordable at n=300).",
    "owner": "owner-decision",
    "effort_h": "0.5",
-   "verify": "prereg_forward_audit.json runnable >= 1 or archived=true"
+   "verify": "prereg_forward_audit.json runnable >= 1 or archived=true",
+   "status": "queued"
   },
   {
    "id": "E10",
@@ -105,7 +118,9 @@
    "accept": "a ledger variant exists in which every row has a resolved price on both legs, side agrees with the price move (or the row is dropped), and the reconciliation rate on that variant is reported alongside the original.",
    "owner": "worker",
    "effort_h": "3",
-   "verify": "docs/ledger_v2_reconciliation.json within_pct reported, row counts reconcile"
+   "verify": "docs/ledger_v2_reconciliation.json within_pct reported, row counts reconcile",
+   "status": "shipped",
+   "result": "shipped (built in-parent after a 429): 55,028 kept rows, 21.0% reconcile, median |gap| 74.6 bps"
   }
  ],
  "order": [
@@ -120,5 +135,16 @@
   "E10",
   "E9"
  ],
- "principle": "every enhancement must ship with the test that proves it, and no gate may be loosened to make a page claim true"
+ "principle": "every enhancement must ship with the test that proves it, and no gate may be loosened to make a page claim true",
+ "status_summary": {
+  "shipped": 5,
+  "open": 5,
+  "open_ids": [
+   "E2",
+   "E3",
+   "E4",
+   "E5",
+   "E9"
+  ]
+ }
 }
