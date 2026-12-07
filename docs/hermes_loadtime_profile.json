@@ -1,0 +1,71 @@
+{
+  "schema": "hermes_loadtime_profile.v1",
+  "generated": "2026-12-07T12:20:40-05:00",
+  "timings": {
+    "version_run1_s": 3.016,
+    "version_run2_s": 1.235,
+    "version_run3_s": 1.242,
+    "doctor_s": 119.066
+  },
+  "inventory": {
+    "profiles": 1,
+    "skills": 144,
+    "cron_jobs": 89,
+    "model_options": 53,
+    "session_files": 605,
+    "state_db_gb": 2.61,
+    "state_db_wal_mb": 27.93,
+    "cache_gb": 34.27
+  },
+  "causes": [
+    {
+      "cause": "state.db bloat (2.4-2.6 GB, 342,852 messages, 6,272 sessions, FTS trigram tables) -> session restore/settle stall and writer-mutex contention",
+      "seconds": 18,
+      "basis": "ESTIMATED",
+      "evidence": "Gateway boot timeline (agent.log 2026-12-07): plugin discovery complete 07:26:38.6 -> 'Starting Hermes Gateway' 07:26:59.1 = ~20.4s unlogged settle window; first session claim deferred by 'state.db writer mutex exceeded write patience' at 07:27:42; 'read pool at capacity (8)' warnings; 44 writer-mutex/read-pool warnings on 12-07 alone (7 on 12-06); doctor refuses >1GB write-health probe. menu-optimize.log shows FTS+VACUUM reclaims only ~39MB (2529->2490MB).",
+      "fix": "Enable sessions.auto_prune in config.yaml; run `hermes sessions optimize` (FTS merge + VACUUM) during a full gateway stop; archive/delete old sessions to bound growth.",
+      "risk": "Pruning removes history if thresholds mis-set; VACUUM needs exclusive lock (gateway stopped)."
+    },
+    {
+      "cause": "Startup network probes / platform connects (whatsapp bridge, provider model-context warm, auth credential pool checks)",
+      "seconds": 8,
+      "basis": "ESTIMATED",
+      "evidence": "whatsapp connect measured 5.8s in boot log (07:26:59.6 -> 07:27:05.4); 'Model context warmed: deepseek-chat -> 1000000 tokens (detected)' implies live API metadata probe; doctor ran 44 parallel connectivity checks and spent most of its 119s wall there (only 7 providers visibly ticked); empty xai-oauth credential pool re-checked multiple times per boot.",
+      "fix": "Pre-seed model-metadata cache (endpoint_model_metadata.json / local_endpoint_probes.json), drop un-authenticated providers from probes, shorten connect timeouts.",
+      "risk": "Removing auth provider checks disables corresponding tools; stale metadata cache can pin wrong ctx lengths."
+    },
+    {
+      "cause": "Plugin/skill/tool enumeration (65 plugins found/60 enabled; 144 skill dirs; 19 tool schemas materialized)",
+      "seconds": 3,
+      "basis": "ESTIMATED",
+      "evidence": "'Plugin discovery complete: 65 found, 60 enabled' (1s); 'Turn machinery warmed in 2.2s (19 tool schema(s) materialized)'; Discord autocomplete historically registered 95-120 skills; doctor: 22 hub-installed skills.",
+      "fix": "Disable unused plugins in config.yaml; prune non-essential local skills; lazy-load skill contents.",
+      "risk": "Losing access to tools/skills that are actually used."
+    },
+    {
+      "cause": "Cold-start Python/interpreter import overhead",
+      "seconds": 1.8,
+      "basis": "MEASURED",
+      "evidence": "`hermes --version`: run1 3.016s (cold) vs run2 1.235s / run3 1.242s (warm) -> ~1.8s cold penalty; Python 3.14.9.",
+      "fix": "Keep a resident gateway daemon and have the CLI attach to it instead of cold-starting a new interpreter.",
+      "risk": "None."
+    },
+    {
+      "cause": "Cron scheduler load (89 jobs, 50 enabled; re-enumerated every 60s cycle)",
+      "seconds": 1.5,
+      "basis": "ESTIMATED",
+      "evidence": "cron/jobs.json has 89 jobs; boot log: 'In-process cron scheduler started (interval=60s)' + 're-enumerated every cycle'; 'Marked 6 interrupted cron execution(s)' at boot; menu-optimize.log shows cron jobs running during startup windows.",
+      "fix": "Disable unused cron jobs (39 already disabled); stagger hot jobs away from boot.",
+      "risk": "Missed scheduled work if over-pruned."
+    },
+    {
+      "cause": "Cache/scratch size (cache 34.3 GB; scratch 32.0 GB across 559,889 files) -> slow I/O and AV scan surface",
+      "seconds": 1.5,
+      "basis": "ESTIMATED",
+      "evidence": "Measured cache breakdown: scratch 32.03 GB (559,889 files), pnpm 0.69GB, uv 0.46GB, terminal-output 0.32GB, exec 0.23GB; tools 2.88GB, installs 2.63GB, browser-profile 1.05GB.",
+      "fix": "Keep scratch auto-prune on; move large project workspaces out of scratch; consider excluding the hermes cache dir from real-time AV scanning.",
+      "risk": "AV exclusion is a security tradeoff."
+    }
+  ],
+  "top_recommendation": "Enable sessions.auto_prune in config.yaml and run `hermes sessions optimize` (FTS merge + VACUUM) during a full gateway stop to shrink the 2.4 GB state.db and eliminate its write-contention stalls; keep a resident gateway so interactive CLI launches skip the ~28s cold boot."
+}

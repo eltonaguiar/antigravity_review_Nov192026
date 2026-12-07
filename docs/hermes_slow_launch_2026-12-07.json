@@ -1,0 +1,118 @@
+{
+ "schema": "hermes-slow-launch-2026-12-07/v1",
+ "at": "2026-12-07T17:27:46Z",
+ "question": "why does hermes take a long time to load (operator's hermes doctor paste: state.db 2.4 GB, 6267 sessions, 342k messages, 89 cron jobs)",
+ "cli_is_fine": {
+  "hermes --version": [
+   3.016,
+   1.235,
+   1.242
+  ],
+  "hermes doctor": 119.1,
+  "reading": "the CLI starts in 1.2-3.0 s. The slow thing is the DESKTOP launch, not the CLI."
+ },
+ "today_launches_from_desktop.log": {
+  "launch1": "07:21:44 -> 'gateway is ready' 07:27:07 = 322.4 s AND IT ABORTED",
+  "launch1_timeline": [
+   "+1.7 s  GET /api/local-models/jobs: Timed out connecting to Hermes",
+   "+4.9 s  main-process event loop lagged 2879 ms",
+   "+15.9 s main-process event loop lagged 14948 ms",
+   "+13.1 s package-reap: process enumeration failed: spawnSync powershell.exe ETIMEDOUT",
+   "+5.9 s  default-plugins exit=aborted while starting elapsed_ms=19121",
+   "07:22:27 'Hermes Desktop is quitting' -> user relaunched",
+   "+255.7 s nothing logged, then [tls] trusting 67 OS CA certificates",
+   "+22.7 s gateway ready"
+  ],
+  "launch2": "07:26:43 -> ready 07:27:07 = 24.1 s (single 22.7 s jump)"
+ },
+ "smoking_gun": {
+  "update_marker": [
+   {
+    "t": "2026-12-07 07:22:07",
+    "line": "[updates] no update marker: script helper says error"
+   },
+   {
+    "t": "2026-12-07 07:26:43",
+    "line": "[updates] no update marker: script helper says absent"
+   }
+  ],
+  "reading": "the gate is not the lock file this time - the helper itself ERRORED on the failed launch and reported cleanly 'absent' on the good one. Same component as the 2026-11-29 diagnosis, different failure mode.",
+  "stale_lock_also_present": "hermes-agent/.git/hermes-update.lock existed again (pid 4052, dead, mtime 2026-12-06 08:56). Removed to cache/scratch/hermes-update.lock.bak-20261207T122601."
+ },
+ "powershell_is_the_common_cause": {
+  "measured_now": {
+   "powershell -NoProfile -Command exit": 2.6,
+   "powershell Get-Process -Id 4": 3.7,
+   "powershell -NoProfile -Command echo ok": 6.1,
+   "pwsh -NoProfile -Command echo ok": 22.0
+  },
+  "healthy_reference": "0.3-0.6 s on a normal Windows box",
+  "why_it_matters": "the boot path shells out to PowerShell twice - the update-marker helper and package-reap process enumeration. Both pay the tax, one of them times out at 13.1 s, and that is what the 19.1 s default-plugins abort rides on.",
+  "system_load_ruled_out": {
+   "cpu_percent": 19.9,
+   "memory_percent": 44.2,
+   "processes": 392,
+   "note": "the box is not saturated, so this is spawn cost (AV/assembly load/indexer), not contention"
+  },
+  "largest_resident": "Everything.exe 1083 MB, Hermes Agent.exe 764 MB, chrome 725 MB"
+ },
+ "prior_art": "COMS 2026-11-29: notes/freebuff-deepseek-v4-1-flash-fast-hermes-agent-slow-launch-2026-11-29 (8.1 s false marker wait, 29.0 s vs 12.9 s two launches), notes/hermes-desktop-slow-launch-diagnosis-2026-11-29, -fixplan, -addendum. The addendum explicitly says the lock removal was 'NOT YET RE-TESTED'. Today is that re-test, and it regressed.",
+ "state_db_is_not_the_main_cause": {
+  "size_gb": 2.615,
+  "messages": 342910,
+  "sessions": 6272,
+  "wal_mb": 26.6,
+  "all_data_under_30_days": true,
+  "freelist_gb": 0.107,
+  "freelist_ratio": "4.5% (below the 25% auto-vacuum gate, auto_vacuum=0 so it never self-shrinks)",
+  "zero_loss_reclaim_gb": 0.118,
+  "requires_consent_reclaim_gb": 0.559,
+  "reading": "every row is < 30 days old, so there is no age-based prune. VACUUM returns only 0.11 GB and needs a full gateway stop. shaving this buys ~3 s (ESTIMATED) - real, but an order of magnitude smaller than the PowerShell tax."
+ },
+ "other_measured_costs": {
+  "gateway_start_to_ready_s": 22.7,
+  "whatsapp_bridge_spawn_s": 5.8,
+  "default_route_context_probe_s": 2.2,
+  "cron_enabled_jobs": 50,
+  "cron_firing_under_30min": 11,
+  "mcp_servers": 0
+ },
+ "ranked_fixes": [
+  {
+   "fix": "remove or de-PowerShell the two boot-path spawns (update-marker helper, package-reap)",
+   "win_s": "13-23 s and it is what turns a slow launch into an aborted one",
+   "effort": "vendor-side or a config flag to skip package-reap"
+  },
+  {
+   "fix": "keep a resident gateway; interactive launches then skip the 22.7 s cold boot",
+   "win_s": 22.7,
+   "effort": "low"
+  },
+  {
+   "fix": "fix PowerShell spawn cost on this host (Defender exclusions for the PowerShell DLLs, or stop Everything.exe indexing while booting)",
+   "win_s": "3-22 s across every spawn",
+   "effort": "low, testable"
+  },
+  {
+   "fix": "thin the cron schedule: 11 of 50 enabled jobs fire every <=30 min and contend with boot",
+   "win_s": "1-3 s ESTIMATED + less variance",
+   "effort": "low"
+  },
+  {
+   "fix": "enable sessions.auto_prune to bound future growth",
+   "win_s": "0 today, prevents the next problem",
+   "effort": "low"
+  },
+  {
+   "fix": "VACUUM state.db during a gateway stop",
+   "win_s": "0.11 GB and ~3 s ESTIMATED",
+   "effort": "medium, needs downtime"
+  }
+ ],
+ "artifacts": [
+  "docs/hermes_loadtime_profile.json",
+  "docs/hermes_state_db_audit.json",
+  "docs/hermes_config_load_audit.json (three delegated audits)"
+ ],
+ "not_claimed": "no change was made to config.yaml; the only mutation was removing a stale lock file whose pid was dead."
+}
