@@ -1,0 +1,24 @@
+{
+ "schema": "ledger_price_basis_declaration/v1",
+ "declared_utc": "2026-12-08T04:00Z",
+ "applies_to": [
+  "docs/all_trades_canonical.json",
+  "docs/all_trades.json",
+  "docs/strategies.json"
+ ],
+ "price_basis": "RAW / UNADJUSTED daily prices (no dividend adjustment, split handling per source vendor)",
+ "evidence": {
+  "test": "3,000 sampled trades: ledger entry_px vs panel price on the same date",
+  "raw_panel_median_rel_diff_pct": 0.116,
+  "raw_panel_within_25bps_pct": 57.3,
+  "adjusted_panel_median_rel_diff_pct": 8.857,
+  "adjusted_panel_within_25bps_pct": 31.2
+ },
+ "implication": [
+  "every gross_pct/net_pct in these files is a PRICE-ONLY return, not a total return",
+  "multi-period holds on dividend payers understate total return",
+  "11,851 of 78,246 comparable trades (15.1%) sit on dates where adjusted and raw differ by more than 10%"
+ ],
+ "reconciliation_note": "the render-time gate reconciles against the ADJUSTED panel, which is why T4 reads 17.6% within 25bps. Reconcile on the same basis (raw) or rebuild the ledger on adjusted/total-return prices - do not lower the gate.",
+ "artifact": "docs/review_2026-12-07/ledger_price_basis.json"
+}

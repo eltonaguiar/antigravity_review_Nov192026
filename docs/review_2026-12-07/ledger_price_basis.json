@@ -1,0 +1,39 @@
+{
+ "schema": "ledger_price_basis/v1",
+ "generated_utc": "2026-12-08T03:35Z",
+ "question": "which price basis is the ledger actually built on, and does that explain T4?",
+ "test": "for 3,000 sampled trades, compare ledger entry_px to the adj and raw panel prices on the same date",
+ "results": {
+  "adj_panel": {
+   "matches": 5138,
+   "median_rel_diff_pct": 8.857,
+   "within_25bps_pct": 31.2
+  },
+  "raw_panel": {
+   "matches": 5552,
+   "median_rel_diff_pct": 0.116,
+   "within_25bps_pct": 57.3
+  }
+ },
+ "conclusion": "the ledger is built on UNADJUSTED (raw) prices - median discrepancy 0.116% against the raw panel versus 8.86% against the adjusted one. The reconciliation gate compares against the adjusted panel, so T4's 17.6% is a BASIS mismatch before it is anything else.",
+ "second_order_effect": {
+  "trades_on_dates_where_adj_and_raw_diverge_by_over_10pct": 11851,
+  "comparable_trades": 78246,
+  "share_pct": 15.1,
+  "top_symbols": {
+   "SPY": 2978,
+   "TLT": 2491,
+   "IWM": 1387,
+   "QQQ": 1059,
+   "MSFT": 681,
+   "AAPL": 656
+  },
+  "meaning": "raw prices exclude dividends and split adjustments, so any multi-period hold on a dividend payer understates total return. 15.1% of comparable trades sit on dates where the two bases differ by more than 10%, so their measured returns are basis-dependent."
+ },
+ "what_this_means": [
+  "T4 should be reconciled on the RAW basis (the gate already carries data_raw) OR the ledger rebuilt on adjusted/total-return prices",
+  "either way the ledger must RECORD its basis in-band, because right now nothing in the file states it",
+  "if the goal is realistic strategy returns, adjusted/total-return is the correct basis - which means every backtest number computed on raw prices is a price-only return"
+ ],
+ "not_a_fix": "aliases and extra symbols were tested earlier and do not move the reconciliation"
+}

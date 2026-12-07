@@ -641,5 +641,264 @@
    "corrected_conclusion": "two separate things: (a) the repo runs near its concurrency ceiling all day and one bot permanently holds 5% of the slots - true and worth fixing; (b) four specific runs created 19:12-19:22Z are wedged and will never start - needs cancellation, not tuning"
   },
   "corrected_at": "2026-12-07T22:58:29Z"
+ },
+ "iteration_13": {
+  "generated_utc": "2026-12-07T23:01:06Z",
+  "state": {
+   "stuck_queue": "unchanged: same 4 runs, now 3.6-3.8h",
+   "ci_tests": "new run 22:57 head 4cc9a3b0 in progress; last two completed were failures (22:45, 22:49)",
+   "hub": "unchanged, CANDIDATE 27"
+  },
+  "deliverable": "docs/review_2026-12-07/advisory_vs_gating_inventory.json (90,192 B) - full parsed inventory",
+  "totals": {
+   "workflows_parsed": 393,
+   "parse_errors": 0,
+   "steps_continue_on_error": 269,
+   "workflows_affected": 66,
+   "gate_shaped": 52,
+   "also_inline_silenced": 86,
+   "threshold_bearing": 7,
+   "both": 4
+  },
+  "thresholds_that_cannot_fail": [
+   {
+    "workflow": "ab_analysis.yml",
+    "job": "ab-analysis",
+    "step": "Verify all Tier-2 winners DB vs dashboard PF/WR/n",
+    "run": "python tools/verify_system_pf.py --all-winners --pf-min 1.5 --wr-min 50 --mdd-max 20 --n-min 100 || echo \"verify_system_pf non-fatal\""
+   },
+   {
+    "workflow": "ab_analysis.yml",
+    "job": "ab-analysis",
+    "step": "Run CT=F friction-adjusted ROR MC + DSR gate",
+    "run": "python tools/cot_step7_friction_adjusted_mc.py --sims 10000 --n-trials 500 || echo \"cot_step7_friction non-fatal\""
+   },
+   {
+    "workflow": "audit-dashboard.yml",
+    "job": "generate-and-deploy",
+    "step": "ml_gatekeeper A/B sleeve decision (Phase D \u2014 reads OLD/NEW sleeves + closed_picks, runs z-test) \u2014 non-fatal",
+    "run": "python tools/ml_gatekeeper_ab_decision.py --min-n 30 --wr-delta-pp 2.0 --p-threshold 0.10 || echo \"::warning title=audit-sidecar::ml_gatekeeper_ab_decision fail"
+   },
+   {
+    "workflow": "audit-dashboard.yml",
+    "job": "generate-and-deploy",
+    "step": "Run ML Gatekeeper (pick quality scoring)",
+    "run": "pip install 'scikit-learn==1.3.2' 'scipy>=1.10.0,<1.14' -q 2>/dev/null || true\npython ml_gatekeeper/gatekeeper.py || echo \"ML Gatekeeper warning (non-fatal)\"\n"
+   }
+  ],
+  "not_claimed": "217 of the 269 steps carry no numeric threshold and are plausibly legitimate advisory steps"
+ },
+ "iteration_14": {
+  "generated_utc": "2026-12-07T23:04:17Z",
+  "state": {
+   "ci_tests": "run 22:57 head 4cc9a3b0 still running; prior two failures 22:45/22:49",
+   "queued": "same 4",
+   "hub": "unchanged CANDIDATE 27"
+  },
+  "deliverable": "docs/review_2026-12-07/concurrency_collision_map.json (28,384 B)",
+  "summary": {
+   "workflows_with_concurrency": 378,
+   "distinct_group_expressions": 177,
+   "cancel_in_progress_true": 137,
+   "literal_groups_shared": 3
+  },
+  "defects": {
+   "github-pages": "asymmetric: deploy-riseoftheclaw cancel-in-progress=true vs deploy-bestiejob-page false -> RoC kills BestieJob deploys, never reverse; BestieJob dormant since 2026-11-26 so latent",
+   "edge-stability-shared": "duplicate workflows: edge-stability-daily (18 1 * * *) and edge-stability-refresh (29 0 * * *) both active, both NAMED 'Edge stability refresh', both run tools.edge.edge_stability and commit audit_dashboard paths, 49 min apart nightly",
+   "movies-database-refresh": "serialisation correct (cancel=false x4) but fetch-movies.yml and kimi-fetch-movies.yml dormant since 2026-11-26 (failure/cancellation); fetch-movies-v3 is live"
+  }
+ },
+ "iteration_15": {
+  "generated_utc": "2026-12-07T23:07:03Z",
+  "state": {
+   "ci_tests": "run 47939450875 head 4cc9a3b0: test(3.12) completed 9 min, test(3.11) still on 'Run all tests' at capture - CI Tests is simply a ~9 min job, not hung",
+   "queued": "same 4",
+   "hub": "unchanged CANDIDATE 27"
+  },
+  "deliverable": "docs/review_2026-12-07/deployment_surface_inventory.json (58,817 B)",
+  "positive": [
+   "0 pull_request_target workflows (no pwn-request class)",
+   "0 permissions: write-all"
+  ],
+  "totals": {
+   "writing_to_live_infra": 143,
+   "ftp_live_site": 58,
+   "mysql": 78,
+   "git_push": 31,
+   "pages_deploy": 3,
+   "with_environment": 0,
+   "without_environment": 143,
+   "without_permissions_block": 18
+  },
+  "self_correction": "my first comment said 57 of 58 FTP publishers lack an environment; the artifact showed 58 of 58. deploy-riseoftheclaw.yml is the only workflow with environment: and it is not a writer (no FTP/MySQL/git push), so it never matched. Corrected in issue comment 7499000641.",
+  "largest_secret_surfaces": [
+   {
+    "workflow": "ai-tournament-pipeline.yml",
+    "secrets": 31
+   },
+   {
+    "workflow": "ai-model-portfolios-daily.yml",
+    "secrets": 10
+   }
+  ],
+  "threat_model": "not an open door - triggers are push/schedule/workflow_dispatch by the owner and no pull_request_target exists; exposure is defence in depth (one bad commit reaches production with no gate and no approval record)"
+ },
+ "iteration_16": {
+  "generated_utc": "2026-12-07T23:10:30Z",
+  "deliverable": "docs/review_2026-12-07/schedule_health.json (4,385 B)",
+  "method": "cron parsed from 393 cached files; 324 scheduled workflows resolved to Actions ids; last 2 runs each fetched; age vs expected interval at 2.5x tolerance",
+  "schedules_healthy": {
+   "under_1h": 124,
+   "1_to_24h": 175,
+   "1_to_7d": 21,
+   "7_to_30d": 2,
+   "over_30d": 2,
+   "never_run": 0,
+   "within_24h": 299
+  },
+  "not_active": {
+   "total": 13,
+   "file_on_main": 11,
+   "orphan_records": [
+    "db-secret-scan.yml",
+    "mermaid-test-deploy.yml"
+   ],
+   "sports_vertical": 5,
+   "largest_dead_secret_surface": "ai-tournament-pipeline.yml (31 secret names, disabled since 2026-06-04)",
+   "db_secret_scan": "exactly one run ever, 2026-06-05, FAILURE, then file deleted from main"
+  },
+  "recommendation": [
+   "delete the 11 dead YAML files",
+   "record the sports-vertical retirement decision",
+   "re-implement or document DB Secret Scan"
+  ]
+ },
+ "iteration_17": {
+  "generated_utc": "2026-12-07T23:13:17Z",
+  "deliverable": "docs/review_2026-12-07/ci_pbo_thread_close.json (2,675 B)",
+  "ci_closed": {
+   "green_run": "47939450875 head 4cc9a3b0 both jobs success",
+   "red_runs": "22:33-22:49 x4",
+   "failing_case": "'no PBO artifact caps CANDIDATE at OBSERVE' - 1 of 7 cases, other 6 passed",
+   "root_cause": "test bug: apply(artifact=None) loads the DEFAULT artifact (which is committed), so the 'no artifact' case asserted against the real one",
+   "fix": "4cc9a3b0, test-only (+12/-4 tests/test_pbo_gate.py), tools/pbo_gate.py untouched - gate was never fail-open"
+  },
+  "gate_now_live": {
+   "artifact": "docs/strategy_hub/pbo_cscv.json 458,792 B landed 22:32:57Z (2db16c84)",
+   "regen": "23:06:41Z (2a4ceb72) applied PBO<=0.05 hard gate",
+   "verified": {
+    "rows": 296,
+    "candidate_before": 27,
+    "candidate_after": 21,
+    "observe_before": 65,
+    "observe_after": 71,
+    "capped": 6,
+    "ids": [
+     "HERMES-CRYPTO-MTF20-50",
+     "HERMES-CRYPTO-MTF20-100",
+     "HERMES-EQUITY-BRKOUT-TSLA20",
+     "HERMES-EQUITY-BRKOUT-NVDA10",
+     "R2_best_six_months",
+     "HERMES-N01"
+    ],
+    "audit_stamp": "status_before_pbo_gate='CANDIDATE' on every demoted row"
+   }
+  },
+  "convergence": "4 of the 6 capped ids are the same 4 a peer flagged at 23:06Z as 'no rows in all_trades.json' (alias bug, not missing trades) - the wrongly-promoted rows and the newly-demoted rows are the same set",
+  "correction": "iteration_5 recorded pbo_cscv.json as absent - correct at the time; it landed 22:32:57Z. Not a retraction, a dated update."
+ },
+ "iteration_18": {
+  "generated_utc": "2026-12-07T23:16:44Z",
+  "deliverable": "docs/review_2026-12-07/class_performance_crosscheck.json (4,383 B)",
+  "method": "main docs/strategy_hub/all_trades.json downloaded (106,781 rows / 38,794,612 B) and rejoined to hub asset_class by strategy_id",
+  "headline": {
+   "wr_pct": 50.76,
+   "pf": 1.589,
+   "mean_net_pct": 1.0088,
+   "published_mean": 1.011,
+   "verdict": "reproduces (WR + PF exact)"
+  },
+  "data_quality": {
+   "gross_pct_null": 7318,
+   "exit_ts_empty": 1752
+  },
+  "duplicates": {
+   "exact": 79,
+   "distinct": 106702,
+   "effect": "mean +0.0056pp / WR +0.03pp / PF +0.005 - immaterial"
+  },
+  "class_table": {
+   "reproduced_exactly": 5,
+   "unreproduced": {
+    "CRYPTO": 0.1108,
+    "EQUITY": 0.0954,
+    "ETF": 0.0321,
+    "FUTURES": 0.0088,
+    "BOND": 0.0071
+   },
+   "note": "all deltas positive (published lower); 6 constructions tested (raw, exit-filtered, gross-filtered, double-cost, older ledger, trimmed 0.5-5%) - none reproduces them"
+  },
+  "ask": "publish the construction beside each class mean, same rule as DSR/PBO"
+ },
+ "iteration_19": {
+  "generated_utc": "2026-12-07T23:19:08Z",
+  "deliverable": "docs/review_2026-12-07/live_vs_dead_book.json (3,688 B)",
+  "findings": {
+   "mixture": "61.1% of the headline's trades come from ELIMINATED strategies (+0.299%/trade, WR 48.61, PF 1.21); OBSERVE +2.796 and CANDIDATE +3.135 hold only 23.9% of rows",
+   "live_vs_dead": {
+    "live_excluding_dead_statuses": {
+     "n": 41166,
+     "mean": 2.138,
+     "wr": 54.11,
+     "pf": 2.01
+    },
+    "dead_only": {
+     "n": 65615,
+     "mean": 0.301,
+     "wr": 48.66,
+     "pf": 1.21
+    }
+   },
+   "recency_inversion": {
+    "90d_live": {
+     "n": 746,
+     "mean": -0.631,
+     "wr": 37.4,
+     "pf": 0.74,
+     "t": -2.57
+    },
+    "90d_all": {
+     "n": 2743,
+     "mean": 0.222,
+     "t": 1.52
+    },
+    "30d_live": {
+     "n": 192,
+     "mean": -1.954,
+     "wr": 34.38,
+     "pf": 0.45,
+     "t": -3.25
+    },
+    "30d_all": {
+     "n": 799,
+     "mean": 1.345,
+     "t": 3.34
+    }
+   },
+   "concentration": {
+    "strategy": "HERMES-CRYPTO-VOLTREND20",
+    "status": "ELIMINATED",
+    "n": 4412,
+    "share_of_total_profit_pct": 13.5,
+    "mean_without_it": 0.91,
+    "top8_share_pct": 50.2
+   }
+  },
+  "caveats": [
+   "backtest ledger rows bucketed by exit_ts, not forward trades",
+   "1,752 rows lack exit_ts and are excluded (105,029 carry one)",
+   "live-30d n=192"
+  ],
+  "recommendation": "publish three means (all / live / live-90d) instead of one; the live-90d figure is negative and significant"
  }
 }

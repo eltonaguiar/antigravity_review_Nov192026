@@ -1,0 +1,51 @@
+{
+ "schema": "t4_reconciliation_rootcause/v1",
+ "generated_utc": "2026-12-08T03:20Z",
+ "gate_rule": "within_pct >= 80, matched >= 400, median implied cost <= 26bps, fill_convention documented",
+ "gate_current": {
+  "within_pct": 17.6,
+  "matched": 352,
+  "sampled": 600,
+  "excluded": {
+   "no_bar_after_entry_or_exit": 174,
+   "no_price_file": 74
+  }
+ },
+ "experiments": {
+  "alias_resolution": {
+   "pseudo_tickers_found": [
+    "NVDA10 -> NVDA",
+    "TSLA20 -> TSLA"
+   ],
+   "trades_resolved": 1595,
+   "within_25bps_after_alias": "14.3% (228/1591)",
+   "conclusion": "resolving pseudo-tickers does NOT lift the reconciliation - coverage is not the blocker"
+  },
+  "convention_comparison": {
+   "method": "external adj panel diag/edge/data, 25bps tolerance, side-aware",
+   "same_bar_close_to_close": {
+    "measurable": 76694,
+    "within": 30716,
+    "pct": 40.1
+   },
+   "next_open_to_next_open": {
+    "measurable": 76656,
+    "within": 18573,
+    "pct": 24.2
+   },
+   "conclusion": "neither convention reaches 80%. The ledger's recorded gross_pct is not reproducible from the panel under either basis."
+  },
+  "panel_vintage": {
+   "SPY_panel_first_bar": "2005-01-03",
+   "ledger_history_starts": "1980s",
+   "note": "the adjusted panel is truncated relative to the ledger, so long-history trades cannot be checked at all"
+  }
+ },
+ "root_cause": "the ledger is INTERNALLY consistent (its own entry_px/exit_px reproduce gross_pct for many strategies) but its prices do not match the reconciliation panel within 25bps. That is a vintage/basis mismatch between the ledger's price source and the panel, not a symbol-coverage gap.",
+ "what_would_fix_it": [
+  "rebuild the ledger's prices against the panel's vintage and basis, or extend the panel back to the ledger's start dates",
+  "record the fill convention in the ledger itself (next-open), then re-run reconciliation",
+  "only then can matched>=400 and within>=80 be met honestly"
+ ],
+ "not_a_fix": "adding aliases or more symbols - both tested and neither moves within_pct"
+}

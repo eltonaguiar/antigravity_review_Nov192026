@@ -1,0 +1,26 @@
+{
+ "schema": "t1_t4_decision_brief/v1",
+ "generated_utc": "2026-12-08T03:00Z",
+ "card": "t_d459c573 (blocked, needs_input)",
+ "gate": "docs/gate_stamp.json status=BLOCKED, 12 pass / 2 fail, blocking=[T1,T4]",
+ "T1": {
+  "rule": "a forward trade must actually CLOSE (closed_tests >= 1); a fresh progress file is not enough",
+  "current": "closed_tests=0; registry runnable=8/9 blocked=1",
+  "can_code_fix_it": false,
+  "why": "no forward trade has closed yet - this is a TIME requirement, not a defect",
+  "options": [
+   "start the forward clock on the registered strategies and wait for the first close",
+   "annotate the CI as expected-open (pre-forward) with the date the clock started"
+  ]
+ },
+ "T4": {
+  "rule": "price reconciliation: within_pct >= 80, matched >= 400, median implied cost <= 26 bps, fill_convention documented",
+  "current": "within=17.6 (needs 80), matched=352 (needs 400), median_cost=18.9 (ok), fill_convention=documented (ok)",
+  "can_code_fix_it": true,
+  "why": "only 17.6% of trades reconcile within tolerance and there are 352 matched pairs instead of 400 - a REAL data defect, and the same missing-price-panel root cause already carded as t_219716db",
+  "options": [
+   "rebuild the price panel, re-run the reconciliation, and re-measure within_pct and matched"
+  ]
+ },
+ "recommendation": "T4 is a data bug worth fixing now (it is the same price-panel work already carded). T1 cannot be fixed by anyone until a forward trade closes, so the honest annotation is 'expected-open until first forward close', dated. Neither is a reason to weaken the P0 gate."
+}
