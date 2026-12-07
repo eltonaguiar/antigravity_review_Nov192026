@@ -374,6 +374,10 @@ else:
 # sign on a material share of its trades is mislabelled. Observed 2026-12-05:
 # HERMES-CRYPTO-VOLTREND20 stamped all 4,412 trades LONG while its engine
 # shorted on down-trends (1,973 shorts; 43.7% of material moves contradicted).
+# CORRECTED 2026-12-07: the shipped ledger carries 2,439 LONG / 1,973 SHORT for that
+# strategy and the side-sign audit reads 1.3% contradictions. The 44.2% "all LONG"
+# figure was published from a stale untracked canonical ledger; only this gate's own
+# fill-price check is authoritative for the current ledger.
 # Exempt surfaces whose price columns are not one instrument's price: pair /
 # spread symbols (ratio legs) and rows that declare leverage_note or
 # instrument_type in {spread, synthetic, pair}.

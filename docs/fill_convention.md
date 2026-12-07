@@ -19,18 +19,45 @@ without knowing which price each leg was filled at. This document fixes the conv
 
 ## Measured: the current ledger is a look-ahead artifact
 
-Sampled 1,500 canonical trades; 700 matched a price file under both conventions
-(`docs/execution_sim.json`):
+Sampled 1,500 canonical trades from the ledger rebuilt on 2026-12-07 (16:21Z canonical, sha256
+`a8eacfd4...`; `docs/execution_sim.json`). Every stamp resolves to a bar within 7 days of it, and a
+stamp outside the price cache is skipped by reason rather than clamped to the nearest edge bar:
 
-| convention | within 25 bps | median gap | impossible (>200 bps) |
-|---|---|---|---|
-| A same-bar close->close | 35.3% | 5.8 bps | 20.3% |
-| B next-open->next-open (tradeable) | 19.3% | 21.5 bps | 24.4% |
-| C next-open entry, close exit | 23.5% | 18.9 bps | 22.2% |
+| convention | matched | within 25 bps | median gap | impossible (>200 bps) |
+|---|---|---|---|---|
+| A same-bar close->close | 828 | 36.1% | 5.0 bps | 19.7% |
+| B next-open->next-open (tradeable) | 826 | 17.7% | 18.9 bps | 23.8% |
+| C next-open entry, close exit | 788 | 21.3% | 12.9 bps | 21.2% |
 
-The ledger fits **A** best and loses roughly 15.7 bps of median return per trade the moment a
+The ledger fits **A** best and loses roughly 14 bps of median return per trade the moment a
 tradeable fill is required. That is the signature of entries priced at the close of the bar that
-generated the signal: returns nobody could have captured.
+generated the signal: returns nobody could have captured. Skipped per convention: 168 pre-cache,
+304 zero-window, 2 post-cache, 200 symbols with no price file (of 1,500 sampled).
+
+History: the first measurement (2026-12-07 04:51Z) read A 35.3% / B 19.3% / C 23.5% on 700 matched
+trades from the *pre-rebuild* ledger. The rebuilt ledger moved the rates by under 2 pp and left the
+verdict unchanged; the sample composition changed because the rebuild dropped 9,221 trades.
+
+### Stamp resolution (cycle 53, 2026-12-07)
+
+`tools/execution_sim.py`, `tools/side_sign_audit.py` and `tools/convention_recompute__paid.py` used
+`bisect_left`/`bisect_right` with no exact-date or distance check, so a stamp before a symbol's cache
+start resolved to **bar 0** - a bar in the future - and a stamp after the cache end reused the last
+bar. Measured on the 1,500-trade sample: 168 trades (11.2%) had an entry stamp before the cache start,
+median 1,161 days early, maximum 8,736 days. Both ends of such a trade clamped to the same bar, which
+the old code counted as "flat" and excluded, so the published rates did not move; the latent damage was
+any trade whose exit fell inside the cache (wrong window scored as a real observation) and the silent
+loss of 11% of the ledger from the denominator. Both are now explicit skip reasons.
+
+### Provenance correction: HERMES-CRYPTO-VOLTREND20
+
+The board carried "44.2% of VOLTREND20's trades contradict their LONG stamp (n=4,391, all LONG)" from a
+`side_sign_audit.json` generated at 04:51Z. That artifact was computed from a **stale untracked**
+`docs/all_trades_canonical.json` (gitignored, 29.6 MB). The tracked `docs/all_trades.json` has carried
+2,439 LONG / 1,973 SHORT for the strategy at every commit checked, and the refreshed audit reads
+**1.3% contradictions (n=4,390)**. The claim is withdrawn; the strategy is no longer a side-label
+suspect. All three tools now stamp `inputs.sha256` / row count and `side_sign_audit.py` cross-checks
+per-strategy LONG/SHORT presence against the tracked export, printing `WARN stale-input` on mismatch.
 
 ## Current standing under the normative convention
 

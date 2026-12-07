@@ -34,7 +34,7 @@ Every published figure names its generator:
 | 522 enumerated trials vs 48,577 reported | `docs/trial_registry.jsonl` | `tools/build_trial_registry.py` |
 | regime gate does not discriminate (28 real vs 25.8 shuffled, p=0.255) | `docs/regime_permutation.json` | `tools/regime_permutation.py` |
 | 0 DSR survivors at N>=296, 2 trials affordable at n=300 | `docs/dsr_sensitivity.json`, `docs/dsr_power_design.json` | `tools/build_dsr_sensitivity.py`, `tools/dsr_power_design.py` |
-| ledger fits same-bar close (35.3%) not next-open (19.3%) | `docs/execution_sim.json` | `tools/execution_sim.py` |
+| ledger fits same-bar close (36.1%) not next-open (17.7%) | `docs/execution_sim.json` | `tools/execution_sim.py` |
 | forward registry is metadata-only, 0 runnable | `docs/prereg_forward_audit.json` | `tools/prereg_forward_audit.py` |
 | 14,255 of 75,382 trades predate their symbol's data | `docs/universe_reconciliation.json` | `tools/build_universe_snapshots.py` |
 
@@ -46,3 +46,8 @@ Every published figure names its generator:
 
 If a row in this table disagrees with the page, the artifact is right and the page is stale — the
 artifacts are generated, the prose is not.
+
+Every artifact also carries `inputs`: the ledger path, its sha256, byte size and mtime. `docs/all_trades_canonical.json`
+is gitignored, so an artifact built from a stale local copy is not reproducible from the repo - check the sha256
+before quoting a number, and re-run the generator if it differs. `tools/side_sign_audit.py` prints
+`WARN stale-input` when its input disagrees with the tracked export on per-strategy LONG/SHORT presence.

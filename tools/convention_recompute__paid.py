@@ -6,6 +6,7 @@ import bisect
 import collections
 import csv
 import datetime
+import hashlib
 import json
 import os
 import statistics
@@ -21,6 +22,28 @@ OUT_JSON = os.path.join(DOCS, "convention_recompute__paid.json")
 MIN_TRADES = 30
 TOL_BPS = 25.0
 TRADES_PER_YEAR = 25.0
+MAX_GAP_DAYS = 7
+
+def ledger_path():
+    """Prefer the canonical ledger; fall back to the tracked export when it is absent.
+
+    docs/all_trades_canonical.json is gitignored (29.6 MB derived file), so an artifact built from it
+    cannot be reproduced from the repo and can go stale silently. Both files are stamped into the
+    payload (sha256 + row count) so a reader can tell which input produced the numbers.
+    """
+    for name in ("all_trades_canonical.json", "all_trades.json"):
+        p = os.path.join(DOCS, name)
+        if os.path.exists(p):
+            return p
+    raise SystemExit("no ledger under %s" % DOCS)
+
+
+def input_stamp(path):
+    st = os.stat(path)
+    return {"path": os.path.relpath(path, ROOT).replace("\\", "/"),
+            "sha256": hashlib.sha256(open(path, "rb").read()).hexdigest(),
+            "bytes": st.st_size,
+            "mtime_utc": datetime.datetime.fromtimestamp(st.st_mtime, datetime.timezone.utc).isoformat(timespec="seconds")}
 
 
 def price_filename(sym):
@@ -46,27 +69,44 @@ def load_prices(sym):
 
 
 def strictly_after(dates, d):
+    """First bar strictly after the stamp. Returns (idx, skip_reason).
+
+    A stamp before the cache start used to resolve to bar 0 (a FUTURE bar); a stamp after the cache
+    end returned None but a stale final bar was reused by the at-or-before sibling. Both are skipped
+    now: the resolved bar must sit within MAX_GAP_DAYS of the stamp it replaces."""
     i = bisect.bisect_right(dates, d)
-    return i if i < len(dates) else None
+    if i >= len(dates):
+        return None, "post_cache"
+    if d < dates[0]:
+        return None, "pre_cache"
+    gap = (datetime.date.fromisoformat(dates[i]) - datetime.date.fromisoformat(d)).days
+    if gap > MAX_GAP_DAYS:
+        return None, "gap_too_wide"
+    return i, None
 
 
 def recompute_next_open(trade, bars):
+    """Returns (gross_pct, skip_reason); gross_pct is None when the trade cannot be priced."""
     e_d = trade["entry_ts"][:10]
     x_d = trade["exit_ts"][:10]
     dates, opens = bars
-    iB = strictly_after(dates, e_d)
-    jB = strictly_after(dates, x_d)
-    if iB is None or jB is None or jB <= iB:
-        return None
+    iB, r1 = strictly_after(dates, e_d)
+    jB, r2 = strictly_after(dates, x_d)
+    if iB is None or jB is None:
+        return None, (r1 or r2)
+    if jB <= iB:
+        return None, "zero_window"
     gross_pct = (opens[jB] / opens[iB] - 1.0) * 100.0
     side = str(trade.get("side") or "LONG").upper()
     if side.startswith("SHORT"):
         gross_pct = -gross_pct
-    return gross_pct
+    return gross_pct, None
 
 
 def main():
-    with open(TRADES_JSON, encoding="utf-8") as fh:
+    path = ledger_path()
+    in_stamp = input_stamp(path)
+    with open(path, encoding="utf-8") as fh:
         trades = json.load(fh)["trades"]
 
     by_strategy = collections.defaultdict(list)
@@ -83,6 +123,7 @@ def main():
         gaps = []
         missing_file = 0
         no_bars = 0
+        skip_reasons = collections.Counter()
         for t in st:
             sym = t["symbol"]
             if sym not in price_cache:
@@ -91,9 +132,10 @@ def main():
             if bars is None:
                 missing_file += 1
                 continue
-            g = recompute_next_open(t, bars)
+            g, why = recompute_next_open(t, bars)
             if g is None:
                 no_bars += 1
+                skip_reasons[why] += 1
                 continue
             gaps.append((g - float(t["net_pct"])) * 100.0)
         n = len(gaps)
@@ -104,6 +146,7 @@ def main():
             "n_unmatched": len(st) - n,
             "n_missing_price_file": missing_file,
             "n_out_of_range": no_bars,
+            "n_unpriceable_by_reason": dict(skip_reasons),
             "median_gap_bps": round(statistics.median(gaps), 2) if n else None,
             "mean_gap_bps": round(statistics.mean(gaps), 2) if n else None,
             "share_within_25bps": round(100.0 * sum(1 for x in gaps if abs(x) <= TOL_BPS) / n, 2) if n else None,
@@ -148,8 +191,11 @@ def main():
             "exit": "open of first bar strictly after exit_ts",
             "gap_definition": "(recomputed_next_open_return_pct - net_pct) * 100",
             "tolerance_bps": TOL_BPS,
+            "max_gap_days": MAX_GAP_DAYS,
+            "pre_cache_bar0_clamp": False,
             "annualised_drag_assumed_trades_per_year": TRADES_PER_YEAR,
         },
+        "inputs": in_stamp,
         "summary": summary,
         "strategies": per_strategy,
         "worst_10": worst_10,
