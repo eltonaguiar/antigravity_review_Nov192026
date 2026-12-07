@@ -26,6 +26,18 @@ def resolve_trials(hub: dict, override: int | None) -> tuple[int, str]:
     """
     if override:
         return override, "cli --trials"
+    # N must count INDEPENDENT evidence, not log rows. docs/evidence_dedupe__e7b2.json collapses the
+    # 536 registry rows onto distinct (family, params_hash) payloads; using rows over-penalises every
+    # candidate (4.87x inflated denominator on 2026-12-07).
+    dedupe = REPO / "docs" / "evidence_dedupe__e7b2.json"
+    if dedupe.exists():
+        try:
+            d = json.loads(dedupe.read_text(encoding="utf-8"))
+            n = d.get("n_distinct_family_params")
+            if isinstance(n, int) and n > 0:
+                return n, "docs/evidence_dedupe__e7b2.json:n_distinct_family_params (evidence-based)"
+        except (ValueError, OSError):
+            pass
     summary = REPO / "docs" / "trial_registry_summary.json"
     if summary.exists():
         try:
