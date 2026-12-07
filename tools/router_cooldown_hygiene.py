@@ -2,15 +2,12 @@
 """Router cooldown hygiene: report the benches, and clear ONLY the ones whose own evidence disproves them.
 
 There is no age-based deletion. A credit or heuristic row is removed for exactly two reasons:
-  LEGACY     its written duration exceeds 1.5x routing_cooldown_ceiling_ms, i.e. it predates the ceiling
-             and can never be honest (the 24-hour key-wide rows);
   RECOVERED  the same platform+model_id has a SUCCESSFUL request created after set_at_ms, which is direct
              proof the claim was false.
 `authoritative` and `tier` rows are never touched: they describe something real.
 
-NOTE ON FLAGS: `--credit-minutes` and `--heuristic-minutes` are accepted for compatibility with existing
-callers (the hourly cron passes them) and DO NOTHING. Age is not evidence. They will be removed in a
-future version; do not rely on them.
+FLAGS: --credit-minutes and --heuristic-minutes were REMOVED. Age is not evidence, and after router
+0.16.67 every credit/tier row is written at the ceiling anyway, so a duration test can never fire.
 
 Read-only by default; `--apply` backs the database up first.
 """
@@ -36,8 +33,7 @@ def snapshot(con, now):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--apply", action="store_true")
-    ap.add_argument("--credit-minutes", type=int, default=120)
-    ap.add_argument("--heuristic-minutes", type=int, default=60)
+
     a = ap.parse_args()
     if not os.path.exists(DB):
         print("router db not found:", DB); return 2
@@ -51,58 +47,38 @@ def main():
     if a.apply:
         bak = DB + ".bak-hygiene-" + time.strftime("%Y%m%dT%H%M%S")
         shutil.copy2(DB, bak)
-        # Evidence-based, not age-based. A credit bench is deleted only when:
-        #   LEGACY  - its written duration exceeds 1.5x the configured ceiling, i.e. it was written
-        #             before the ceiling existed (the 24h key-wide rows) and can never be honest;
-        #   RECOVERED - the same platform+model_id has a SUCCESSFUL request created after the bench was
-        #             set, which is direct proof the claim "this account is out of credit" was wrong.
-        # A genuine credit bench therefore stays until it expires.
+        # Exactly one rule: a credit/heuristic row is deleted when the SAME platform+model has a
+        # successful request created AFTER set_at_ms. That is direct proof the claim was false.
+        # There is no age rule and no duration rule: after router 0.16.67 every credit/tier row is
+        # written at the ceiling (measured 10.0 min), so a duration test can never fire; and age alone
+        # was never evidence. There is also no key-level rule: free tiers are metered per model, so a
+        # sibling model succeeding says nothing about this one.
         ceiling = 600000
         row = con.execute("SELECT value FROM settings WHERE key='routing_cooldown_ceiling_ms'").fetchone()
         if row:
-            try: ceiling = int(row[0])
-            except (TypeError, ValueError): pass
+            try:
+                ceiling = int(row[0])
+            except (TypeError, ValueError):
+                pass
         cand = con.execute("SELECT rowid, platform, model_id, set_at_ms, created_at, source, expires_at_ms "
                            "FROM rate_limit_cooldowns WHERE source IN ('credit','heuristic') "
                            "AND expires_at_ms>?", (now,)).fetchall()
-        legacy, recovered = [], []
+        recovered = []
         for rid, plat, model, set_at, created, src, exp in cand:
-            if (exp - set_at) > 1.5 * ceiling:
-                legacy.append(rid); continue
+            after_ts = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(set_at / 1000))
             ok = con.execute("SELECT 1 FROM requests WHERE platform=? AND model_id=? AND status='success' "
-                             "AND created_at>? LIMIT 1",
-                             (plat, model, time.strftime("%Y-%m-%d %H:%M:%S",
-                                                         time.localtime(set_at / 1000)))).fetchone()
+                             "AND created_at>? LIMIT 1", (plat, model, after_ts)).fetchone()
             if ok:
                 recovered.append(rid)
-        # NO key-level disproof. A sibling model succeeding on the same key does NOT refute a
-        # per-model credit bench: free tiers are metered per model (huggingface $0.10/mo, aclide EUR20/mo,
-        # sail $5/mo wallet), and live data shows keys with wildly mixed outcomes per model
-        # (key 18: gemini-3.7-flash 2 ok / 22 fail next to gemini-3.5-flash-lite 20 ok / 2 fail).
-        # Deleting on sibling evidence re-probes a route that is genuinely out of credit, which
-        # re-benches it and churns the fleet - the exact loop this tool exists to stop.
-        # Per-model disproof is the only sound form, and it must compare against set_at_ms:
-        # created_at can PREDATE the write by ~11 minutes (measured, up to 47), so "success after
-        # created_at" can be a success before the bench existed.
-        heuristic_recovered = []
-        for rid, plat, model, set_at, created, src, exp in cand:
-            if src != 'heuristic':
-                continue
-            ok = con.execute("SELECT 1 FROM requests WHERE platform=? AND model_id=? AND status='success' "
-                             "AND created_at>? LIMIT 1",
-                             (plat, model, time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(set_at / 1000)))).fetchone()
-            if ok:
-                heuristic_recovered.append(rid)
-        key_disproved = heuristic_recovered
-        for rid in set(legacy + recovered + key_disproved):
+        for rid in set(recovered):
             con.execute("DELETE FROM rate_limit_cooldowns WHERE rowid=?", (rid,))
         con.commit()
-        n1, n2, n3 = len(legacy), len(set(recovered)), len(set(key_disproved))
+        n_recovered = len(set(recovered))
         after = snapshot(con, now)
         report.update({"backup": os.path.basename(bak), "ceiling_ms": ceiling,
-                       "deleted_legacy_duration": n1, "deleted_evidence_recovered": n2, "after": after})
-        print("deleted legacy=%d model_recovered=%d heuristic_recovered=%d (ceiling %dms) -> active now %d"
-              % (n1, n2, n3, ceiling, after["active"]))
+                       "deleted_evidence_recovered": n_recovered, "after": after})
+        print("deleted evidence_recovered=%d (ceiling %dms) -> active now %d"
+              % (n_recovered, ceiling, after["active"]))
     con.close()
     json.dump(report, open(OUT, "w", encoding="utf-8"), indent=1)
     stale = before["active"] > 300 or any(b["rows"] >= 50 for b in before["largest_bursts"])
