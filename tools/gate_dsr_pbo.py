@@ -34,8 +34,15 @@ def resolve_trials(hub: dict, override: int | None) -> tuple[int, str]:
         try:
             d = json.loads(dedupe.read_text(encoding="utf-8"))
             n = d.get("n_distinct_family_params")
-            if isinstance(n, int) and n > 0:
-                return n, "docs/evidence_dedupe__e7b2.json:n_distinct_family_params (evidence-based)"
+            reg = REPO / "docs" / "trial_registry.jsonl"
+            rows_now = sum(1 for _ in reg.open(encoding="utf-8")) if reg.exists() else None
+            stale = d.get("n_rows") is not None and rows_now is not None and d["n_rows"] != rows_now
+            if stale:
+                print("gate_dsr_pbo: WARNING dedupe snapshot is stale (%s rows in snapshot, %s in registry) - "
+                      "regenerate docs/evidence_dedupe__e7b2.json; falling back"
+                      % (d.get("n_rows"), rows_now))
+            elif isinstance(n, int) and n > 0:
+                return n, "docs/evidence_dedupe__e7b2.json:n_distinct_family_params (evidence-based, rows match registry)"
         except (ValueError, OSError):
             pass
     summary = REPO / "docs" / "trial_registry_summary.json"
@@ -58,7 +65,15 @@ def main() -> int:
     override = None
     for a in sys.argv[1:]:
         if a.startswith("--trials="):
-            override = int(a.split("=", 1)[1])
+            raw = a.split("=", 1)[1]
+            try:
+                override = int(raw)
+            except ValueError:
+                print("gate_dsr_pbo: --trials=%r is not an integer" % raw)
+                return 2
+            if override < 1:
+                print("gate_dsr_pbo: --trials must be >= 1 (got %d)" % override)
+                return 2
     hub_path = Path(args[0]) if args else REPO / "docs" / "strategies_hub.json"
     if not hub_path.exists():
         print(f"gate_dsr_pbo: hub not found: {hub_path}")
@@ -112,13 +127,15 @@ def main() -> int:
             f"  GATE_FAIL {f['id']} ({f['name']}) status={f['status']} "
             f"n={f['n']} t={f['t']} sr={f['sr_obs']} DSR={f['dsr']} 1-DSR={f['dsr_complement']}"
         )
-    if failures:
+    if True:  # always write: a missing report must not be readable as "all passed"
         out = hub_path.with_name("dsr_pbo_gate_report.json")
         out.write_text(
             json.dumps({
                 "generated_at": hub.get("generated_at"),
                 "n_trials": n_trials,
                 "n_source": n_source,
+                "pbo_is_not_dsr_complement": True,
+                "note": "dsr_complement is 1-DSR. It is NOT PBO. PBO needs CSCV on the full trial-return matrix and is unavailable here.",
                 "hurdle_dsr": HURDLE_DSR,
                 "evaluated": evaluated,
                 "failures": failures,

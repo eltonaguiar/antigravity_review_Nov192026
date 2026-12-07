@@ -133,16 +133,18 @@ def strike_count(model, window_min=60):
 
 def one_per_domain(live_models, domains):
     """One child per QUOTA DOMAIN, not per model name. Six model names on one key self-throttle."""
-    seen, out = set(), []
+    best = {}
     for m, routes in live_models.items():
         r = routes[0]
         d = domains.get(r)
-        if d in seen:
-            continue
-        seen.add(d)
-        out.append((r, m, d))
+        if d is None:
+            d = "model:%s" % m          # unknown domain must not collapse every unknown into one bucket
+        k = strike_count(m)
+        cur = best.get(d)
+        if cur is None or k < cur[0]:
+            best[d] = (k, r, m)
     # least-benched first: a fresh backend is worth more than a recently capped one
-    return sorted(out, key=lambda x: strike_count(x[1]))
+    return sorted(((r, m, d) for d, (k, r, m) in best.items()), key=lambda x: strike_count(x[1]))
 
 
 def account_capped(model, window_min=60):

@@ -1,0 +1,43 @@
+{
+ "model_self": "kilo-auto/free",
+ "target": "dispatch_pacer.py",
+ "verdict": "DEFECT",
+ "defects": [
+  {
+   "severity": "high",
+   "claim": "one_per_domain selects first model per quota domain (arbitrary dict iteration order), not the least-struck model. The final wave is sorted by strikes, but the one-per-domain selection ignores strikes entirely.",
+   "line_hint": "tools/dispatch_pacer.py:128-136 (one_per_domain function)"
+  },
+  {
+   "severity": "high",
+   "claim": "account_capped ignores its window_min parameter (default 1440 = 24h) and uses a fixed row window of last 2000 global attempts instead of a time window.",
+   "line_hint": "tools/dispatch_pacer.py:147-155 (account_capped function)"
+  },
+  {
+   "severity": "med",
+   "claim": "benched() suffix matching (model.split('/')[-1]) causes false positives: two different models with same suffix (e.g., 'providerA/model' and 'providerB/model') are both treated as benched if either is.",
+   "line_hint": "tools/dispatch_pacer.py:175-177 (main loop benched check)"
+  },
+  {
+   "severity": "med",
+   "claim": "quota_domain fallback to 'platform:?' when no DB history exists collapses all unknown models into one quota domain, causing incorrect one-per-domain limiting.",
+   "line_hint": "tools/dispatch_pacer.py:95-96 (quota_domain function)"
+  },
+  {
+   "severity": "low",
+   "claim": "strike_count queries set_at_ms column but benched() uses expires_at_ms; if set_at_ms doesn't exist in rate_limit_cooldowns table, strikes are silently undercounted as 0.",
+   "line_hint": "tools/dispatch_pacer.py:118-123 (strike_count function)"
+  },
+  {
+   "severity": "low",
+   "claim": "N+1 query problem: assign list comprehension calls strike_count(m) per selected model, each opening a new DB connection.",
+   "line_hint": "tools/dispatch_pacer.py:190-192 (assign comprehension)"
+  },
+  {
+   "severity": "low",
+   "claim": "POOL_DOMAINS = pool_domains() executes at module import time; changes to docs/route_pool.json require process restart to take effect.",
+   "line_hint": "tools/dispatch_pacer.py:82 (module-level POOL_DOMAINS)"
+  }
+ ],
+ "missed": "No handling for quota_domain returning None (DB missing) -> None key in domains dict; probe() doesn't validate response content (only HTTP success); no retry on transient probe failures; --need caps wave but doesn't re-probe if insufficient live routes; plan only printed to stdout, not persisted to file."
+}

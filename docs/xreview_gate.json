@@ -1,0 +1,23 @@
+{
+  "model_self": "deepseek/deepseek-v4-flash-0731free via freellmapi (subagent cross-review; checked gate_dsr_pbo.py against evidence_dedupe__e7b2.json, multiple_testing.deflated_sharpe/expected_max_sharpe, trial_registry_summary.json, strategies_hub.json and the live trial_registry.jsonl)",
+  "target": "gate_dsr_pbo.py",
+  "verdict": "DEFECT",
+  "defects": [
+    {
+      "severity": "medium",
+      "claim": "N can go stale with no guard: resolve_trials prefers docs/evidence_dedupe__e7b2.json (a one-off nonce snapshot) over trial_registry_summary.json and never verifies the snapshot against the live registry. It reads n_distinct_family_params (110) without checking the dedupe's last_hash/n_rows against the current trial_registry.jsonl tail, so any append to the registry silently leaves N=110. Understated N inflates DSR (smaller deflation), which is fail-open for a hard gate. Verified fresh today (registry 536 lines, recomputed tail hash 69aee580... matches), so this is latent, not currently triggered.",
+      "line_hint": "resolve_trials dedupe branch, lines 33-38 (json.loads(dedupe) -> n_distinct_family_params with no freshness check; dedupe checked before summary at lines 42-46)"
+    },
+    {
+      "severity": "low",
+      "claim": "CLI override is unvalidated and can silently fail open: '--trials=0' is falsy so it is ignored without warning, and '--trials=-5' is truthy so N=-5 reaches deflated_sharpe, where expected_max_sharpe raises ValueError for n_trials<1; the except ValueError: continue at line 86 then skips every row, yielding evaluated=0, failures=[], exit 0 - a silent pass with zero evaluation. '--trials=abc' crashes with an uncaught int() ValueError.",
+      "line_hint": "line 27 'if override:' and line 86 'except ValueError: continue'"
+    },
+    {
+      "severity": "low",
+      "claim": "Report is mostly safe on PBO but the JSON alone carries no disclaimer: each failure row sets 'pbo': null with 'pbo_status': 'unavailable: needs CSCV...' and names the number dsr_complement (1-DSR), which correctly prevents machine-level conflation; but the semantic warning '1-DSR is NOT PBO' exists only on stdout, the report file is named dsr_pbo_gate_report.json (pbo is always null in it), and the top-level JSON has no field stating dsr_complement is not PBO, so a reader or consumer of the file alone can still mistake dsr_complement for the PBO figure.",
+      "line_hint": "line 91 dsr_complement = 1.0 - dsr; lines 103-104 pbo/pbo_status; report header at lines 108-118"
+    }
+  ],
+  "missed": "The 110-vs-536 choice itself is documented and defensible if the search space is per-round (round-qualified key degenerates to row ids, 536==n_rows), but the dedupe text admits payloads recur across rounds; if selection scanned across the 33 rounds, the effective trial count lies between 110 and 536 and 110 may understate selection, so the gate inherits that judgment call. Also, when every gated row passes, no report file is written at all (exit 0), so 'missing dsr_pbo_gate_report.json' implicitly means pass - a consumer cannot distinguish 'no gated rows' from 'all passed'."
+}

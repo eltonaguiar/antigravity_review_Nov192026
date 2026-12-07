@@ -1,0 +1,43 @@
+{
+ "model_self": "Agnes-2.5-Flash (Sapiens AI)",
+ "target": "route_pool.py",
+ "verdict": "DEFECT",
+ "defects": [
+  {
+   "severity": "high",
+   "claim": "Context gate is platform/key-blind: ctx_ok runs SELECT max(context_window) over ALL models rows for the model_id (line 94), but models holds one row per key/endpoint_scope and per platform (e.g. DeepSeek-V4-Flash: custom/key131 ctx=1048576 vs custom/key130 ctx=NULL vs radeon ctx=1048576). A model passes the >=64000 gate via a sibling row even when the row the router may actually serve has NULL window. In the 2026-12-07T02:36:36 run, 6 of 32 live entries (DeepSeek-V4-Flash, DeepSeek-V4.1-Flash, Gemma-4-31B-IT, MiniCPM-V-4.7-35B-A3B, Qwen3.8-27B on custom) had a NULL/0 window on their candidate platform and passed only via another platform's or sibling key's row - Hermes's 64k check could still reject the served model, so the pool overstates usable capacity.",
+   "line_hint": "lines 90-94 (ctx_ok SELECT max without platform scope)"
+  },
+  {
+   "severity": "high",
+   "claim": "Pool ships models that are benched: the benched filter (line 34) is computed BEFORE the probe, and the probe itself adds cooldown rows (run log: rows_before 1186 -> rows_after 1210, +24) with no re-filter of 'ok' before writing. At inspection time 5 of the 32 live entries in docs/route_pool.json (Qwen3.8-27B, nemotron-3-ultra via kilo, command-r7b-12-2024, gpt-oss-120b on cloudflare and ovh) have active rate_limit_cooldowns rows, so the published pool lists models the router will immediately bench.",
+   "line_hint": "line 34 (benched pre-probe) + lines 99-107 (no cooldown recheck before write)"
+  },
+  {
+   "severity": "medium",
+   "claim": "Recent-success window is silently 11h wide on this host: since is computed with time.localtime (line 27) while requests.created_at is stored in UTC (max(created_at) == UTC now, host is UTC-5). The 'last 6 hours' platform set is actually 11 hours, so cold platforms that only succeeded 7-11h ago are admitted as 'recent' - a selection bias that shifts with the host timezone (narrower on UTC+ hosts).",
+   "line_hint": "line 27 (time.localtime on a UTC-stored timestamp)"
+  },
+  {
+   "severity": "medium",
+   "claim": "out_of_credits/forbidden exclusion is permanent, not windowed: capped (line 31) scans all of request_attempts with no time bound (253 historical out_of_credits/forbidden attempts). A model that hit a transient credit/auth wall months ago is silently excluded forever - the pool monotonically shrinks and never recovers models, while a model about to exhaust credits (which a 2-token probe cannot detect) stays 'live'.",
+   "line_hint": "lines 31-33 (capped query, no created_at filter)"
+  },
+  {
+   "severity": "medium",
+   "claim": "Hot-platform concentration contradicts the tool's own stated purpose: platforms are ordered by success count DESC (line 30) and only the first 80 rows per platform (no ORDER BY, line 42) feed per-platform picks, with global seen-dedupe attributing any model_id shared across 383 duplicate model_ids to the hottest platform first. The 02:36 run put 6 of 32 live entries on 'custom' - the single relay account the docstring says the tool exists to diversify away from - while 'distinct_domains: 12' overstates real quota diversity because kilo's 4 live entries actually serve as openrouter aliases (34/19253 recent successes had served_model != requested).",
+   "line_hint": "lines 29-30 (ORDER BY count(*) DESC), line 42 (LIMIT 80, no ORDER BY), line 104 (by_domain keyed on candidate platform)"
+  },
+  {
+   "severity": "low",
+   "claim": "'live' overstates usable capacity by construction: a 200 on a 2-token tool probe (probe, lines 55-72) counts as live with no check of choices/content (empty completions or 200-wrapped provider errors count), and quota-near-exhausted providers still pass a 2-token probe; 9 of 48 probed returned 429, 5 returned 502 - the pool reports 'live 32' capacity without any per-domain token budget check (provider_quota_state is never consulted).",
+   "line_hint": "lines 55-72 (probe ok=True on bare HTTP 200), lines 99-110 (live count)"
+  },
+  {
+   "severity": "low",
+   "claim": "Exit gate 'distinct_domains >= 10' (line 121) returns 1 after still writing the file; callers that key off the exit code will treat a valid sub-10-domain pool as failure and vice versa a 10-domain pool with 5 benched entries as success.",
+   "line_hint": "line 121"
+  }
+ ],
+ "missed": "Could not verify which key/endpoint_scope the router actually dispatches for a given model_id (sibling-row NULL-window dispatch is inferred from schema+rows, not observed routing); no cross-check of pool entries against provider_quota_state or per-domain token budgets; timezone bug severity varies by host TZ (host here is UTC-5); the probe's 429/502 classes could not be tied to specific quota exhaustion events."
+}

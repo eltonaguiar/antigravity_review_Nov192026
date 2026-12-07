@@ -24,12 +24,17 @@ def router_key():
 def candidates(per_platform=3, hours=6):
     con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
     now = int(time.time() * 1000)
-    since = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(time.time() - hours * 3600))
+    # requests.created_at is stored in UTC; using localtime silently widened the window (11h for a
+    # "6 hour" filter on this UTC-5 host)
+    since = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() - hours * 3600))
     good = [r[0] for r in con.execute(
         "SELECT platform FROM requests WHERE status='success' AND created_at>? "
         "GROUP BY platform ORDER BY count(*) DESC", (since,))]
+    # window the exclusion: a credit wall months ago must not blacklist a model forever
+    cap_since = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() - 48 * 3600))
     capped = {r[0] for r in con.execute(
-        "SELECT DISTINCT model_id FROM request_attempts WHERE outcome IN ('out_of_credits','forbidden')")}
+        "SELECT DISTINCT a.model_id FROM request_attempts a JOIN requests r ON r.id=a.request_id "
+        "WHERE a.outcome IN ('out_of_credits','forbidden') AND r.created_at>?", (cap_since,))}
     benched = {r[0] for r in con.execute(
         "SELECT DISTINCT model_id FROM rate_limit_cooldowns WHERE expires_at_ms>?", (now,))}
     out, seen = [], set()
@@ -39,7 +44,8 @@ def candidates(per_platform=3, hours=6):
         # first prompt and then fails with "model lacks tool-calling" - two children died that way on
         # 2026-12-07 after passing a plain-completion probe.
         rows = con.execute("SELECT model_id FROM models WHERE platform=? AND enabled=1 "
-                           "AND COALESCE(context_window,0)>=? AND COALESCE(supports_tools,0)=1 LIMIT 80",
+                           "AND COALESCE(context_window,0)>=? AND COALESCE(supports_tools,0)=1 "
+                           "ORDER BY COALESCE(intelligence_rank, 999) LIMIT 80",
                            (plat, MIN_CTX)).fetchall()
         picked = 0
         for (m,) in rows:
@@ -63,6 +69,9 @@ def probe(item, key, timeout=45):
     t0 = time.time()
     try:
         d = json.load(urllib.request.urlopen(req, timeout=timeout))
+        choices = d.get("choices") or []
+        if not choices:
+            return {**item, "ok": False, "code": "EMPTY", "err": "200 with no choices"}
         return {**item, "ok": True, "served": d.get("model"), "secs": round(time.time() - t0, 1)}
     except urllib.error.HTTPError as e:
         return {**item, "ok": False, "code": e.code, "err": e.read()[:120].decode("utf-8", "replace")}
@@ -95,13 +104,19 @@ def main():
         for mid in (r["model"], r.get("served")):
             if not mid:
                 continue
-            row = con.execute("SELECT max(COALESCE(context_window,0)) FROM models WHERE model_id=?",
-                              (mid,)).fetchone()
+            row = con.execute("SELECT max(COALESCE(context_window,0)) FROM models "
+                              "WHERE model_id=? AND platform=?", (mid, r["platform"])).fetchone()
             if row and row[0]:
                 seen.append(row[0])
         return bool(seen) and min(seen) >= 64000
     ctx_rejected = [r for r in results if r["ok"] and not ctx_ok(r)]
     ok = [r for r in results if r["ok"] and ctx_ok(r)]
+    # the probe itself writes cooldown rows; anything that just got benched must not be published
+    now_ms = int(time.time() * 1000)
+    benched_now = {r[0] for r in con.execute("SELECT DISTINCT model_id FROM rate_limit_cooldowns "
+                                             "WHERE expires_at_ms>?", (now_ms,))}
+    dropped_benched = [r for r in ok if r.get("served") in benched_now or r["model"] in benched_now]
+    ok = [r for r in ok if r not in dropped_benched]
     con.close()
     by_domain = collections.defaultdict(list)
     for r in ok:
@@ -114,6 +129,7 @@ def main():
             "probed": len(results), "live": len(ok), "distinct_domains": len(by_domain),
             "rows_before": rows_before, "rows_after": rows_after,
             "failure_classes": dict(fails), "domains": by_domain,
+            "dropped_benched_by_probe": [{"platform": r["platform"], "model": r["model"]} for r in dropped_benched],
             "rejected_small_context": [{"platform": r["platform"], "served": r.get("served")} for r in ctx_rejected]}
     out = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "route_pool.json")
     json.dump(pool, open(out, "w", encoding="utf-8"), indent=1)
