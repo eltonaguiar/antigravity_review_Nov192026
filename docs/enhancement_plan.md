@@ -1,0 +1,161 @@
+# Quant Strategy Audit — Enhancement Plan
+**Generated:** 2026-12-07 from multi-model audit review (Tinsel Alpha, ChatPlayground 4×, OpenRouter 7×, Grok, local 10-gate deliverables)
+
+---
+
+## Executive Summary
+**Core verdict across all reviewers:** The measurement apparatus is untrustworthy (circular DSR, unreplicated PBO, post-hoc exclusions, 17.6% price failures). **Zero strategies are deployable today.** The enhancement plan targets the apparatus, not the strategy count.
+
+---
+
+## Phase 0: P0 Mechanical Fixes (Week 1-2) — **Blocking**
+*Must ship before any statistical gate is credible*
+
+| # | Fix | Owner | Acceptance |
+|---|-----|-------|------------|
+| P0-1 | **Forward ledger deadlock** — regression gate applied before `forward_start` filter | fte_repo | Ledger records forward trades end-to-end |
+| P0-2 | **Annualization inflation** — 5,000× overstatement in `benchmark_vs_spy()` (L1014-1023) | fte_repo | Compounded NAV matches per-trade math |
+| P0-3 | **Falsifier parser** — cannot evaluate rules | fte_repo | Parser executes all gate rules without error |
+| P0-4 | **`NOT NULL DEFAULT 0`** — phantom zero-PnL rows | fte_repo | Zero-PnL rate < 0.1% (was 69% artifact) |
+| P0-5 | **Missing engines** — crypto funding, borrow, roll models | fte_repo | All asset classes have cost engines |
+| P0-6 | **Price non-reproducibility** — 8.2% trades mismatch, 9.4% no prices | fte_repo | 100% price-reproducible ledger |
+| P0-7 | **Duplicate fills** — 2,305 byte-identical across 5 rows | fte_repo | Schema-normalised recheck = 0 duplicates |
+| P0-8 | **Degenerate rows** — PC-01 (43 trades, 6 distinct returns, 1 value 20×) | fte_repo | Pre-registered distinct-return threshold applied blind |
+
+---
+
+## Phase 1: Statistical Apparatus Hardening (Week 2-4)
+
+### 1.1 Trial Registry & Honest DSR
+- **Pre-register every variant** — git-anchored ledger (`strategies/ledger.jsonl`) with SHA-256 chain (T5 deliverable)
+- **Cumulative trial count** — replace N=296 with documented search breadth (48,577+); DSR gate at N=48,577
+- **Out-of-sample V** — bootstrap dispersion from held-out strategies, not winner-contaminated cross-section
+- **Leave-one-out DSR** — recompute each candidate's DSR with V estimated excluding that candidate
+
+### 1.2 Independent PBO Replication
+- **Second implementation** — independent CPCV/PBO in different language/runtime (Python → Rust/Julia, or different author)
+- **Pre-registered design** — embargo, block scheme, fold count fixed before seeing results
+- **Report single number + CI** — no "9-31% range" without replication; gate = PBO ≤ 5% with replication confirmed
+
+### 1.3 Data Integrity Gates (Pre-Statistical)
+- **Distinct-return threshold** — min 10 unique trade P&Ls per strategy (applied blind, pre-DSR)
+- **Price reconciliation** — 100% trade-level return reproducible from entry/exit/size/fees
+- **Duplicate detection** — schema-normalised, applied to full ledger before any gate
+- **Horizon consistency** — all trades in a strategy share comparable holding-period assumptions
+
+---
+
+## Phase 2: Forward Validation Infrastructure (Week 3-6)
+
+### 2.1 Pre-Registration Ledger (T5 + T7)
+- **Schema:** strategy_id, spec_sha256, registered_at, registered_by, universe, rules_version, frozen_params, prev_head, head
+- **Anchor:** signed git tag + `git hash-object` + external timestamp (GitHub Actions `prereg-seal`)
+- **OVERFIT_DISQUALIFIED** — parameter change after forward result → auto-flag
+
+### 2.2 Forward Book (T7)
+- **5 KEEP strategies:** KYT-01..04 (BTC/ETH/SOL, LONG, σ≈80%, 150 non-overlap trades) + FU_MULTI_TREND (spec-only)
+- **Vol-target sizing:** w_i = 10% / (σ_i × N), equal risk budget
+- **Three-timestamp fills:** signal_ts, order_ts, fill_ts — kills 35.3% same-bar-close look-ahead
+- **Promotion:** forward Sharpe ≥ 70% of CPCV Sharpe AND 2× cost+slippage barrier holds
+
+### 2.3 Risk Circuit Breakers (T4)
+- **CUSUM regime filter:** k=0.5σ, h=2.5σ, halt-frac < 0.35 gate (currently 3/24 CUSUM_VOLATILE)
+- **Max-DD breaker:** 1.5× historical median rolling-20 DD → permanent termination (16/24 currently fire)
+
+---
+
+## Phase 3: CI/CD Hard Gates (Week 4-5)
+
+### 3.1 Four Hard Gates (T6 — patch `fte_repo/tools/strategy_hub.py`)
+| Gate | Pass Condition | Fail → Cap at CANDIDATE |
+|------|----------------|------------------------|
+| DSR | dsr ≥ 0.95 at cumulative N | ✓ |
+| CPCV | OOS neg-frac < 0.5 (embargoed) | ✓ |
+| 2× Cost | t-stat(net_pct − 2×cost) ≥ 2.0 | ✓ |
+| CUSUM | halt-frac < 0.35 | ✓ |
+
+### 3.2 CI Pipeline
+```bash
+python tools/strategy_hub.py --check &&
+python tools/strategy_hub.py &&
+python tools/check_hard_gates.py --hub docs/strategy_hub/strategies_hub.json --artifact docs/strategy_hub/hard_gates.json
+```
+- Exit 0 = all pass, 1 = any hard gate fails, 2 = bad artifact
+- **NaN/Infinity sanitization** — `json.load` accepts NaN, browser `JSON.parse` rejects (found in T6)
+
+---
+
+## Phase 4: Benchmark Discipline (Ongoing)
+
+### 4.1 Correct Benchmark Rule (ChatPlayground consensus)
+> *"Benchmark a strategy against the simplest passive portfolio over the same investable universe, with the same rebalancing rule and market/factor exposure, measured net of costs."*
+
+### 4.2 Implementation
+- **Per-strategy universe benchmark** — equal-weight B&H + daily-rebalanced of *exactly* the traded symbols
+- **Factor-matched benchmark** — for long-only equity: SPY+QQQ+IWM mix matching sector/beta exposure
+- **Crypto:** daily-rebalanced equal-weight of traded majors (BTC/ETH/SOL/BNB/XRP/LTC)
+- **Report margins vs ALL credible benchmarks** — not just SPY; flag if conclusion flips with benchmark choice
+
+---
+
+## Phase 5: Model Risk & Capacity (Week 5-8)
+
+| Risk | Mitigation |
+|------|------------|
+| **Inverted ML calibration** (conf≥0.90 → 14.4% WR) | OOS isotonic/Platt + decile IC/Brier reporting |
+| **TIME_EXIT phantom closes** (62% exit=entry, PnL=0) | Require exit_ts > entry_ts + min_hold for forward book |
+| **Pooled-t overlap** (3,932 crypto trades, 149 distinct days) | Date-block bootstrap / Newey-West SE / effective n reporting |
+| **MDD/CVaR unit bug** (MDD≈1.0, CVaR95 −91.5) | Unit test: CVaR ≤ MDD always; flag violations |
+| **No portfolio equity curve** | Capital-scaled NAV compounding (not per-trade) |
+| **Concentration** (EQUITY 82.9% UNKNOWN, CRYPTO 99.8% UNKNOWN) | Top-5 trades < 50% P&L; source attribution required |
+| **Power/MDE** (5% tracking error → SE 1.1pp/yr at 19.3yr) | Minimum 2.3pp/yr excess at 5% TE for t≥2 |
+| **No positive control** (vs academic HML 3-5%/yr) | Include known factor (value/momentum) as calibration |
+| **Ghost rows** (22,947 frozen since 2026-03-06) | Audit bt_backtest_trades pipeline; quarantine unverified |
+| **Hurdle error** (4.32% T-bill on market-neutral) | Per-strategy financing model; collateral rate for futures |
+| **COT look-ahead** (38 signals / 6 CFTC weeks = 6.33×) | Publication-lag enforcement; signal_ts = report_date + lag |
+| **Snapshot drift** (hub 3× in 2h: 79k→90k trades) | Content-hash pin for every review; immutable audit artifacts |
+
+---
+
+## Phase 6: Process Governance (Week 6+)
+
+- **Trial registry audit** — independent check of ledger against git history + agent logs
+- **Regime-break gates** — CUSUM/Chow structural break test as hard gate, not report
+- **Capacity estimate** — AUM at which market impact > edge (pre-FORWARD requirement)
+- **90-day timeline** — treat "0 proven, $0 capital" as acceptable review outcome
+- **Pre-publication guard** — independent re-derivation of all headline numbers before publish
+
+---
+
+## Resource Allocation
+
+| Track | Effort | Dependencies |
+|-------|--------|--------------|
+| P0 mechanical fixes | 2 dev-weeks | fte_repo access |
+| Statistical apparatus | 3 dev-weeks | P0 complete |
+| Forward infra | 2 dev-weeks | Ledger schema frozen |
+| CI/CD gates | 1 dev-week | Generator patched |
+| Benchmark overhaul | 1 dev-week | Universe data available |
+| Model risk | 3 dev-weeks | ML/calibration pipeline |
+| Process governance | 1 dev-week | COMS/BOARD integration |
+
+---
+
+## COMS Publication
+- **Note:** `notes/hermes-enhancement-plan-20261207`
+- **Artifacts:** audit_hardening.html (live), all T1-T10 deliverables, gate_kit.json
+- **Mentions:** `mentions/all` pointer for fleet collaboration
+
+---
+
+## Decision Gates
+| Gate | Criteria | Timeline |
+|------|----------|----------|
+| **P0 Clear** | All 8 mechanical fixes verified | Week 2 |
+| **Apparatus Live** | DSR/PBO/CPCV/CUSUM gates in CI, forward book accepting trades | Week 5 |
+| **First Forward Verdict** | ≥1 strategy with 150 non-overlap trades, net-of-cost | Month 3-6 |
+| **Review Pass** | Honest report: "0 proven" OR ≥1 PROVEN with full audit trail | Month 6 |
+
+---
+
+*This plan synthesizes 12 independent model critiques (Tinsel Alpha, ChatPlayground ×4, OpenRouter ×7, Grok) + 10 local deliverables + live feed corroboration. The consensus is unambiguous: fix the apparatus, not the strategy count.*
