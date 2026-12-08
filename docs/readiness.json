@@ -1,8 +1,8 @@
 {
- "generated_at": "2026-12-07T19:30:56Z",
+ "generated_at": "2026-12-08T00:27:42Z",
  "summary": {
-  "pass": 7,
-  "fail": 12,
+  "pass": 8,
+  "fail": 11,
   "not_wired": 5,
   "total": 24
  },
@@ -48,21 +48,21 @@
    "id": "3",
    "criterion": "DSR \u2265 0.95 at honest N (658) and PBO < 0.05",
    "status": "FAIL",
-   "evidence": "3 of 114 active rows clear DSR 0.95 at N=658. PBO is not computed anywhere in the build.",
+   "evidence": "3 of 111 active rows clear DSR 0.95 at N=658. PBO is not computed anywhere in the build.",
    "next_action": "Compute DSR and PBO at build time; demote anything that fails."
   },
   {
    "id": "4",
    "criterion": "Dedup < 1% and price reproduction < 1%",
    "status": "FAIL",
-   "evidence": "8 excess duplicate rows (0.0% vs 1% target); 5,961 of 68,944 prices unreconciled (8.6% vs 1%). A repaired export exists (69,629 rows after dropping duplicates and quarantining price-less rows) but the published ledger is still the raw one.",
+   "evidence": "8 excess duplicate rows (0.0% vs 1% target); 5,961 of 68,944 prices unreconciled (8.6% vs 1%). A repaired export exists (99,532 rows after dropping duplicates and quarantining price-less rows) but the published ledger is still the raw one.",
    "next_action": "Swap the published ledger for the repaired export, then re-derive every statistic from it."
   },
   {
    "id": "5",
    "criterion": "UTC timestamps on every forward/paper trade",
    "status": "FAIL",
-   "evidence": "99,315 of 106,779 ledger rows are date_only; in the forward cohort itself 2 of 12 are date_only.",
+   "evidence": "99,317 of 106,781 ledger rows are date_only; in the forward cohort itself 2 of 12 are date_only.",
    "next_action": "Reject date-only stamps in the forward cohort; keep them research-only."
   },
   {
@@ -104,14 +104,14 @@
    "id": "11",
    "criterion": "Top 5% of trades carry < 50% of P&L",
    "status": "FAIL",
-   "evidence": "The largest 5% of trades (5,338) carry 55.2% of gross profit.",
+   "evidence": "The largest 5% of trades (5,339) carry 55.2% of gross profit.",
    "next_action": "Cap single-trade contribution per strategy; report concentration on every candidate."
   },
   {
    "id": "12",
    "criterion": "Active hub \u2264 20 strategies, archive separate, trial registry published",
    "status": "FAIL",
-   "evidence": "Active rows (CANDIDATE/ACCUMULATING/GATE/OBSERVE): 153; total 296. No published trial registry.",
+   "evidence": "Active rows (CANDIDATE/ACCUMULATING/GATE/OBSERVE): 150; total 296. No published trial registry.",
    "next_action": "Freeze new additions, archive the rest, publish the trial registry."
   },
   {
@@ -146,7 +146,7 @@
    "id": "G5",
    "criterion": "Gates enforced in CI, not prose",
    "status": "PASS",
-   "evidence": "tools/publish_gate.py runs in the Pages build: hard fail on registry tamper (chain + head hash), and a 5% ratchet against docs/quality_baseline.json on 11 metrics (2.9532% duplicates, 90.6042% date-only, 3 DSR passes). Statistical promotion of a new CANDIDATE still needs the ratchet to be tightened by hand.",
+   "evidence": "tools/publish_gate.py runs in the Pages build: hard fail on registry tamper (chain + head hash), and a 5% ratchet against docs/quality_baseline.json on 11 metrics (0.0075% duplicates, 93.0099% date-only, 3 DSR passes). Statistical promotion of a new CANDIDATE still needs the ratchet to be tightened by hand.",
    "next_action": "Tighten the ratchet deliberately as repairs land; never raise a floor to make a run pass."
   },
   {
@@ -173,15 +173,15 @@
   {
    "id": "G9",
    "criterion": "Every active strategy pre-registered and hashed",
-   "status": "FAIL",
-   "evidence": "152 of 153 active strategies are hash-registered (99%), so the active set passes; but 108 eliminated/retired rows are NOT registered, so the trial space a deflated Sharpe depends on is still incomplete.",
+   "status": "PASS",
+   "evidence": "150 of 150 active strategies are hash-registered (100%), so the active set passes; but 106 eliminated/retired rows are NOT registered, so the trial space a deflated Sharpe depends on is still incomplete.",
    "next_action": "Register the full trial space including discarded variants; publish the registry head hash externally."
   },
   {
    "id": "G10",
    "criterion": "At least one class beats its benchmark with a CI excluding zero",
    "status": "PASS",
-   "evidence": "1 of 10 classes show a positive annualised excess whose 95% interval excludes zero. EQUITY +1.6% [-4.8,+8.0], CRYPTO +14.2% [-15.1,+43.6], ETF -1.0% [-4.2,+2.1], BOND +1.6% [+0.5,+2.7]. Two classes (BOND, FOREX) have intervals entirely negative, so they reliably underperform their own benchmark.",
+   "evidence": "1 of 10 classes show a positive annualised excess whose 95% interval excludes zero. EQUITY +1.5% [-4.9,+7.9], CRYPTO +14.0% [-15.4,+43.4], ETF -1.1% [-4.3,+2.0], BOND +1.6% [+0.5,+2.7]. Two classes (BOND, FOREX) have intervals entirely negative, so they reliably underperform their own benchmark.",
    "next_action": "Promote nothing until a class clears zero on annualised excess; treat systematically negative classes as evidence the signal is inverted or the cost model is wrong."
   },
   {
@@ -195,7 +195,7 @@
    "id": "G12",
    "criterion": "Every advertised strategy has trades in the published ledger",
    "status": "PASS",
-   "evidence": "0 rows claim trades but have no ledger rows at all, accounting for 0 of 106,779 claimed trades (0.0%). 0 of those are CANDIDATE or ACCUMULATING. Their statistics cannot be recomputed by anyone holding the ledger.",
+   "evidence": "0 rows claim trades but have no ledger rows at all, accounting for 0 of 106,781 claimed trades (0.0%). 0 of those are CANDIDATE or ACCUMULATING. Their statistics cannot be recomputed by anyone holding the ledger.",
    "next_action": "Publish the trades or demote the row to BLOCKED_ON_DATA; a candidate whose evidence is not in the ledger is not a candidate."
   }
  ],
@@ -206,7 +206,7 @@
    "class": "FOREX",
    "expected_n": 145,
    "realized_n": 0,
-   "days_open": 4,
+   "days_open": 5,
    "pct_done": 0.0,
    "viable": false
   },
@@ -216,7 +216,7 @@
    "class": "FOREX",
    "expected_n": 178,
    "realized_n": 0,
-   "days_open": 4,
+   "days_open": 5,
    "pct_done": 0.0,
    "viable": false
   },
@@ -226,7 +226,7 @@
    "class": "CRYPTO",
    "expected_n": 289,
    "realized_n": 0,
-   "days_open": 3,
+   "days_open": 4,
    "pct_done": 0.0,
    "viable": false
   },
@@ -236,7 +236,7 @@
    "class": "CRYPTO",
    "expected_n": 273,
    "realized_n": 0,
-   "days_open": 3,
+   "days_open": 4,
    "pct_done": 0.0,
    "viable": false
   },
@@ -246,7 +246,7 @@
    "class": "CRYPTO",
    "expected_n": 246,
    "realized_n": 0,
-   "days_open": 3,
+   "days_open": 4,
    "pct_done": 0.0,
    "viable": false
   },
@@ -256,7 +256,7 @@
    "class": "CRYPTO",
    "expected_n": 157,
    "realized_n": 0,
-   "days_open": 3,
+   "days_open": 4,
    "pct_done": 0.0,
    "viable": false
   },
@@ -266,7 +266,7 @@
    "class": "FOREX",
    "expected_n": 100,
    "realized_n": 0,
-   "days_open": 171,
+   "days_open": 172,
    "pct_done": 0.0,
    "viable": false
   },
@@ -276,7 +276,7 @@
    "class": "FOREX",
    "expected_n": 100,
    "realized_n": 0,
-   "days_open": -1,
+   "days_open": 0,
    "pct_done": 0.0,
    "viable": false
   },
@@ -286,7 +286,7 @@
    "class": "FOREX",
    "expected_n": 144,
    "realized_n": 0,
-   "days_open": -1,
+   "days_open": 0,
    "pct_done": 0.0,
    "viable": false
   }
