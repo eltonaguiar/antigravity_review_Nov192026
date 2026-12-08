@@ -10,6 +10,12 @@ sets, so the gate is tested the way CI runs it:
   * a disclosure hidden in an HTML comment or a data-* attribute FAILS
   * V and SD that contradict each other (V != SD^2) FAIL
   * a claim "at N=296" disclosed as "N=48577" FAILS
+  * a cited V/SD that is a SUPERSEDED basis of the artifact the page names FAILS,
+    even though its SD lands within the old 2% window of a published measurement
+  * a disclosure that names no artifact FAILS
+  * a 4-dp citation that is a correct rounding of the artifact PASSES
+  * the dispersion pin docs/dsr_sensitivity.json records is validated semantically:
+    generated_at may move, a changed sd or input sha may not
   * every phrasing a page actually published ("N/D rows pass DSR", "N of D rows reach
     DSR", "pass count is N/D", "N rows clear .95 at their class count") is detected
   * a basis printed in the same sentence as the count is not blanked with the claim
@@ -37,10 +43,18 @@ import dsr_disclosure as rule  # noqa: E402
 RESULTS = []
 
 BAD_CLAIM = "<p>The hub has <b>33 rows clear DSR &ge; 0.95 at N=296</b>.</p>"
-GOOD_BASIS = ('<p class="sub">DSR basis &mdash; V = 0.0302 &middot; SD = 0.1737 &middot; '
-              'N = 296 &middot; construction = cross-sectional '
-              '(SR0 = SD &times; bracket(N); dispersion of per-trade Sharpe over 201 eligible rows)'
-              '</p>')
+#: A disclosure must print the basis of the artifact it NAMES.  These are the canonical
+#: (195-row) values in docs/dsr_sensitivity.json / docs/dsr_dispersion_measurement.json.
+GOOD_BASIS = ('<p class="sub">DSR basis &mdash; V = 0.0272624 &middot; SD = 0.1651132 &middot; '
+              'N = 46/100/110/296/522/702/1009/48577 &middot; construction = cross-sectional '
+              '(SR0 = SD &times; bracket(N); 195 canonical rows with &ge;30 dated trades) '
+              '&mdash; record: <code>docs/dsr_sensitivity.json</code></p>')
+#: The basis the pages printed before 2026-12-08: a superseded re-measurement of the same
+#: record.  0.165411 is 0.18% from the artifact's 0.1651132, so the old "any published
+#: measurement within 2%" rule waved it through; V was never compared to anything.
+STALE_BASIS = ('<p class="sub">DSR basis &mdash; V = 0.0273537 &middot; SD = 0.165411 &middot; '
+               'N = 46/100/110/296/522/702/1009/48577 &middot; construction = cross-sectional '
+               '&mdash; record: <code>docs/dsr_sensitivity.json</code></p>')
 
 
 def record(name, passed, detail=""):
@@ -61,13 +75,13 @@ def make_repo(pages, measurement=True):
         with open(os.path.join(docs, name), "w", encoding="utf-8", newline="\n") as fh:
             fh.write(page(body))
     if measurement:
-        src = os.path.join(ROOT, "docs", "dsr_dispersion_measurement.json")
-        if os.path.exists(src):
-            with open(src, encoding="utf-8") as fh:
-                art = json.load(fh)
-            with open(os.path.join(docs, "dsr_dispersion_measurement.json"), "w",
-                      encoding="utf-8", newline="\n") as fh:
-                json.dump(art, fh)
+        for name in ("dsr_dispersion_measurement.json", "dsr_sensitivity.json"):
+            src = os.path.join(ROOT, "docs", name)
+            if os.path.exists(src):
+                with open(src, encoding="utf-8") as fh:
+                    art = json.load(fh)
+                with open(os.path.join(docs, name), "w", encoding="utf-8", newline="\n") as fh:
+                    json.dump(art, fh)
     return d
 
 
@@ -108,7 +122,7 @@ def case_comment_and_attribute_do_not_count():
 
 
 def case_v_sd_inconsistent_fails():
-    bad = BAD_CLAIM + GOOD_BASIS.replace("SD = 0.1737", "SD = 0.3000")
+    bad = BAD_CLAIM + GOOD_BASIS.replace("SD = 0.1651132", "SD = 0.3000")
     repo = make_repo({"inconsistent.html": bad})
     rc, out = run(repo, "--strict")
     record("V and SD disagree (V != SD^2): exit 1", rc == 1, "rc=%d\n%s" % (rc, out))
@@ -116,7 +130,7 @@ def case_v_sd_inconsistent_fails():
 
 
 def case_n_mismatch_fails():
-    bad = BAD_CLAIM + GOOD_BASIS.replace("N = 296", "N = 48577")
+    bad = BAD_CLAIM + GOOD_BASIS.replace("N = 46/100/110/296/522/702/1009/48577", "N = 48577")
     repo = make_repo({"nmismatch.html": bad})
     rc, out = run(repo, "--strict")
     record("claim at N=296 disclosed as N=48577: exit 1", rc == 1, "rc=%d\n%s" % (rc, out))
@@ -124,8 +138,9 @@ def case_n_mismatch_fails():
 
 
 def case_missing_construction_fails():
-    bad = BAD_CLAIM + ('<p class="sub">DSR basis &mdash; V = 0.0302 &middot; SD = 0.1737 &middot; '
-                       'N = 296</p>')
+    bad = BAD_CLAIM + ('<p class="sub">DSR basis &mdash; V = 0.0272624 &middot; SD = 0.1651132 &middot; '
+                       'N = 46/100/110/296/522/702/1009/48577 '
+                       '(<code>docs/dsr_sensitivity.json</code>)</p>')
     repo = make_repo({"noconstruction.html": bad})
     rc, out = run(repo, "--strict")
     record("basis without construction: exit 1", rc == 1, "rc=%d\n%s" % (rc, out))
@@ -155,7 +170,9 @@ def case_unmatched_phrasings():
     # a disclosure that starts in the same sentence as the count must not be blanked
     # away with the claim ("... leaves 1 rows clearing 0.95. DSR basis: V = ...")
     inline = ('<p>That variant leaves <b>1</b> rows clearing 0.95. DSR basis: V = 0.0221017; '
-              'SD = 0.148667; N = 237; construction = cross-sectional (sr0 = SD_cs * bracket(N)).</p>')
+              'SD = 0.148667; N = 237; construction = cross-sectional (sr0 = SD_cs * bracket(N), '
+              'measured into <code>docs/dsr_dispersion_measurement.json</code> as '
+              'pooled_cluster_hurdle).</p>')
     repo = make_repo({"inline.html": inline})
     rc, out = run(repo, "--strict")
     record("count immediately followed by its basis: exit 0", rc == 0, "rc=%d\n%s" % (rc, out))
@@ -225,10 +242,90 @@ def case_measurement_artifact():
                str(m.get("inputs")))
 
 
+def case_superseded_basis_fails():
+    """The defect this gate was tightened for: a stale V printed beside its own record.
+
+    The stale SD (0.165411) is only 0.18% from the artifact's, so the retired rule --
+    "any published measurement within 2%" -- passed it; the cited V was never compared.
+    """
+    repo = make_repo({"stale.html": "<p>Summary of the gate.</p>" + BAD_CLAIM + STALE_BASIS})
+    rc, out = run(repo, "--strict")
+    record("superseded V/SD of the named artifact: exit 1", rc == 1, "rc=%d\n%s" % (rc, out))
+    record("superseded basis names the record and its current V",
+           "docs/dsr_sensitivity.json" in out and "0.02726238" in out, out)
+    art = json.load(open(os.path.join(ROOT, "docs", "dsr_sensitivity.json"), encoding="utf-8"))
+    sd_now = float(art["survivor_count_basis"]["sd"])
+    gap = abs(0.165411 - sd_now) / sd_now
+    record("regression guard: the stale SD is inside the retired 2% window", gap <= 0.02,
+           "gap %.4f%% of the current SD" % (100 * gap))
+
+
+def case_no_artifact_named_fails():
+    bad = BAD_CLAIM + GOOD_BASIS.replace(
+        " &mdash; record: <code>docs/dsr_sensitivity.json</code>", "")
+    repo = make_repo({"noartifact.html": bad})
+    rc, out = run(repo, "--strict")
+    record("disclosure that names no artifact: exit 1", rc == 1, "rc=%d\n%s" % (rc, out))
+    record("no-artifact failure says what is missing", "names no artifact" in out, out)
+
+
+def case_rounded_citation_passes():
+    rounded = BAD_CLAIM + ('<p class="sub">DSR basis &mdash; V = 0.0273 &middot; SD = 0.1651 &middot; '
+                           'N = 46/100/110/296/522/702/1009/48577 &middot; construction = cross-sectional '
+                           '(<code>docs/dsr_sensitivity.json</code>)</p>')
+    repo = make_repo({"rounded.html": rounded})
+    rc, out = run(repo, "--strict")
+    record("4-dp citation that rounds to the artifact: exit 0", rc == 0, "rc=%d\n%s" % (rc, out))
+    too_coarse = BAD_CLAIM + rounded.split("</p>")[0].replace("V = 0.0273", "V = 0.0274") + "</p>"
+    repo = make_repo({"misrounded.html": too_coarse})
+    rc, out = run(repo, "--strict")
+    record("4-dp citation that does NOT round to it: exit 1", rc == 1, "rc=%d\n%s" % (rc, out))
+
+
+def case_pin_check():
+    """The dispersion pin is semantic: generated_at may move, sd / input shas may not."""
+    pin_tool = os.path.join(TOOLS, "check_dsr_pins.py")
+
+    def run_pin(repo):
+        p = subprocess.run([sys.executable, pin_tool, "--repo", repo], capture_output=True, text=True)
+        return p.returncode, p.stdout + p.stderr
+
+    repo = make_repo({"plain.html": "<p>no claim here</p>"})
+    rc, out = run_pin(repo)
+    record("pin: in sync -> exit 0", rc == 0, out)
+    mp = os.path.join(repo, "docs", "dsr_dispersion_measurement.json")
+    with open(mp, encoding="utf-8") as fh:
+        art = json.load(fh)
+    art["generated_at"] = "2099-01-01T00:00:00Z"
+    with open(mp, "w", encoding="utf-8", newline="\n") as fh:
+        json.dump(art, fh)
+    rc, out = run_pin(repo)
+    record("pin: generated_at moved, content unchanged -> exit 0", rc == 0, out)
+    record("pin: the advisory move is reported", "advisory" in out, out)
+    art["measurements"]["canonical_ledger"]["sd"] = 0.17
+    with open(mp, "w", encoding="utf-8", newline="\n") as fh:
+        json.dump(art, fh)
+    rc, out = run_pin(repo)
+    record("pin: measurement sd changed -> exit 1", rc == 1, out)
+    record("pin: the changed field is named", "sd" in out, out)
+
+    repo = make_repo({"plain.html": "<p>no claim here</p>"})
+    sp = os.path.join(repo, "docs", "dsr_sensitivity.json")
+    with open(sp, encoding="utf-8") as fh:
+        sens = json.load(fh)
+    sens["inputs"]["dispersion_measurement_pin"]["sd"] = 0.17
+    with open(sp, "w", encoding="utf-8", newline="\n") as fh:
+        json.dump(sens, fh)
+    rc, out = run_pin(repo)
+    record("pin: the artifact's own pin edited -> exit 1", rc == 1, out)
+
+
 def main():
     for fn in (case_bad_page_fails, case_corrected_page_passes,
                case_comment_and_attribute_do_not_count, case_v_sd_inconsistent_fails,
                case_n_mismatch_fails, case_missing_construction_fails, case_unmatched_phrasings,
+               case_superseded_basis_fails, case_no_artifact_named_fails,
+               case_rounded_citation_passes, case_pin_check,
                case_ratchet, case_gate_scripts_refuse, case_measurement_artifact):
         try:
             fn()

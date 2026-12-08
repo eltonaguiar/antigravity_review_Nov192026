@@ -23,8 +23,12 @@ masked and cannot satisfy the rule):
 
 Disclosure: within +/-WINDOW characters of the claim the page must print
 V=<num>, SD=<num>, N=<trials>, construction=<slug or alias>; V must equal SD^2
-within 5%; and an N the claim itself states ("at N=296") must appear in the
-disclosed N set.
+within 5%; an N the claim itself states ("at N=296") must appear in the disclosed
+N set; and the printed V/SD must be the basis of the artifact the page NAMES --
+each figure a correct rounding of that artifact's value at the precision printed
+(tools/dsr_disclosure.py: citation_agrees_with_named_artifact).  A page that
+cites a superseded basis of its own record now fails even when the stale figure
+lands within a couple of percent of some other published measurement.
 
 Ratchet: --baseline holds the current burn-down debt as per-file counts of
 undisclosed claims.  The gate fails on any page not in the baseline and on any
@@ -262,7 +266,7 @@ def claim_n(masked, start, end):
     return int(m.group(1).replace(",", ""))
 
 
-def check_page(path, rel, verbose=False):
+def check_page(path, rel, repo=None, verbose=False):
     src = open(path, encoding="utf-8", errors="replace").read()
     masked = mask_html(src)
     claims = prose_claims(masked) + table_claims(src)
@@ -293,15 +297,23 @@ def check_page(path, rel, verbose=False):
             window = window[:a - lo] + " " * (min(b, hi) - a) + window[min(b, hi) - lo:]
         basis, missing = rule.parse_text_basis(window)
         errs = list(missing)
+        named = rule.named_artifacts(window)
         if not missing:
             errs = rule.check_basis(basis)
             n_claim = c.get("n_claim") or claim_n(masked, kept_span[0], kept_span[1])
             if n_claim is not None and isinstance(basis.get("n"), list) and n_claim not in basis["n"]:
                 errs.append("the claim is at N=%d but the disclosure names N=%s"
                             % (n_claim, "/".join(str(x) for x in basis["n"])))
+            # The cited figure must BE the basis of the record the page names.  The old rule
+            # accepted any published measurement within 2%, which is how a superseded
+            # V = 0.0273537 survived beside an artifact publishing V = 0.0272624.
+            msg = rule.citation_agrees_with_named_artifact(
+                basis, named, repo or os.path.dirname(os.path.dirname(os.path.abspath(path))))
+            if msg:
+                errs.append(msg)
         entry = {"file": rel, "line": line_of(src, i), "count": c["num"], "claim": c["claim"],
                  "basis": {k: basis.get(k) for k in ("v", "sd", "n", "construction")},
-                 "errors": errs}
+                 "artifacts": named, "errors": errs}
         if verbose:
             print("  %s:%d  count=%s  %s" % (rel, entry["line"], c["num"],
                                              "OK" if not errs else "FAIL: " + "; ".join(errs)))
@@ -364,7 +376,7 @@ def main(argv=None):
     measurements = rule.load_measurements(repo)
     total, problems = 0, []
     for path, rel in pages:
-        claims, bad = check_page(path, rel, verbose=args.list)
+        claims, bad = check_page(path, rel, repo=repo, verbose=args.list)
         total += len(claims)
         problems += bad
     warnings = []

@@ -53,6 +53,18 @@ import sys
 from collections import defaultdict
 from datetime import datetime, timezone
 
+def sha256_lf(path):
+    """sha256 of a file's CONTENT with line endings folded to LF.
+
+    The checkout writes CRLF when core.autocrlf=true, so hashing raw bytes bakes a
+    platform-specific sha into a published artifact (measured: the same hub hashed
+    d773ca3e on a Windows checkout and 9cf42cf4 on an LF one).  Every input
+    fingerprint in this artifact is content, not checkout.
+    """
+    with open(path, "rb") as fh:
+        return hashlib.sha256(fh.read().replace(b"\r\n", b"\n")).hexdigest()
+
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HERE = os.path.dirname(os.path.abspath(__file__))   # was referenced but never defined:
                                                     # the E6 dispersion gate silently disabled itself
@@ -191,7 +203,28 @@ _meas_canon = _meas["measurements"]["canonical_ledger"]
 _gate.publish_guard(sd_cs, float(_meas_canon["sd"]), tol=0.25)
 
 # ---------------- disclosure rule: a survivor count is not emitted without its basis
-MEASUREMENT_SHA = rule_dsr.sha256_file(os.path.join(REPO, "docs", "dsr_dispersion_measurement.json"))
+MEASUREMENT_PATH = os.path.join(REPO, "docs", "dsr_dispersion_measurement.json")
+MEASUREMENT_SHA = sha256_lf(MEASUREMENT_PATH)
+#: The pin a citation actually depends on is the measurement's SEMANTIC content (the sd, the
+#: eligible-row count and the input shas).  The file sha cannot serve as that pin:
+#: tools/measure_dsr_dispersion.py stamps generated_at on every run, so a byte-identical
+#: measurement re-emitted a second later has a different file sha.  The file sha is recorded
+#: marked advisory, and tools/check_dsr_pins.py validates the semantic pin against the
+#: measurement instead of demanding the bytes never move.
+MEASUREMENT_PIN = {
+    "artifact": "docs/dsr_dispersion_measurement.json",
+    "measurement": "canonical_ledger",
+    "generated_at": _meas_canon.get("generated_at") or _meas.get("generated_at"),
+    "sd": float(_meas_canon["sd"]),
+    "v": float(_meas_canon["v"]),
+    "rows_eligible": int(_meas_canon.get("rows_eligible") or 0),
+    "inputs_sha256": (_meas_canon.get("inputs") or {}).get("sha256"),
+    "file_sha256": MEASUREMENT_SHA,
+    "file_sha256_is_advisory": True,
+    "pin_rule": ("a citation depends on sd / v / rows / input shas, not on the file bytes: "
+                 "generated_at moves the file sha on every run, so file_sha256 and generated_at "
+                 "are advisory (tools/check_dsr_pins.py reports them, never fails on them)"),
+}
 SURVIVOR_BASIS = {
     "v": sd_cs ** 2,
     "sd": sd_cs,
@@ -208,6 +241,8 @@ SURVIVOR_BASIS = {
                         int(_meas_canon.get("rows_eligible") or 0))),
     "source": "docs/dsr_dispersion_measurement.json:canonical_ledger",
     "source_sha256": MEASUREMENT_SHA,
+    "source_sha256_is_advisory": True,
+    "source_pin_ref": "inputs.dispersion_measurement_pin",
 }
 rule_dsr.require_basis(SURVIVOR_BASIS, context="DSR survivor count (docs/dsr_sensitivity.json, cross-sectional)")
 print(rule_dsr.basis_line(SURVIVOR_BASIS))
@@ -284,7 +319,8 @@ ROW_VAR_BASIS = {
                      % (len(gate_rows),
                         min(_inv_n, default=0.0), max(_inv_n, default=0.0))),
     "source": "docs/strategies_hub.json:strategies[].evidence.trades",
-    "source_sha256": hashlib.sha256(open(_ARGS.hub, "rb").read()).hexdigest(),
+    "source_sha256": sha256_lf(_ARGS.hub),
+    "source_sha256_basis": "sha256 of docs/strategies_hub.json content with CRLF folded to LF",
 }
 ROW_VAR_BASIS["sd"] = math.sqrt(ROW_VAR_BASIS["v"]) if ROW_VAR_BASIS["v"] else None
 rule_dsr.require_basis(ROW_VAR_BASIS, context="DSR survivor count (docs/dsr_sensitivity.json, per-row basis)")
@@ -360,13 +396,14 @@ report = {
               "row-variance (gate basis of record, mirrors the hub's evidence.dsr)"],
     "inputs": {
         "hub": "docs/strategies_hub.json",
-        "hub_sha256": hashlib.sha256(open(_ARGS.hub, "rb").read()).hexdigest(),
+        "hub_sha256": sha256_lf(_ARGS.hub),
         "trades": _cross_source,
-        "trades_sha256": (hashlib.sha256(open(_ledger_path, "rb").read()).hexdigest()
-                          if _ledger_present else None),
+        "trades_sha256": (sha256_lf(_ledger_path) if _ledger_present else None),
         "cross_sectional_source": _cross_source,
         "dispersion_measurement": "docs/dsr_dispersion_measurement.json",
         "dispersion_measurement_sha256": MEASUREMENT_SHA,
+        "dispersion_measurement_sha256_is_advisory": True,
+        "dispersion_measurement_pin": MEASUREMENT_PIN,
         "min_dated_trades": MIN_N,
         "min_row_basis_trades": _ARGS.min_row_n,
         "dsr_threshold": DSR_THRESHOLD,

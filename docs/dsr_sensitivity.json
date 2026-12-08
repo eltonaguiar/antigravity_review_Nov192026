@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-08T03:34:31Z",
+  "generated_at": "2026-12-08T12:42:23Z",
   "tool": "tools/build_dsr_sensitivity.py",
   "dsr_impl": "dsr-v2.0.0",
   "bases": [
@@ -8,12 +8,25 @@
   ],
   "inputs": {
     "hub": "docs/strategies_hub.json",
-    "hub_sha256": "1e2bfeb59d23fb0cf6a2f5273bd4317f0e514ee0297d24714868d35c19db33b4",
+    "hub_sha256": "9cf42cf4dc213b937c40058d0f443800986975a36d304ac5bc59e8477a5a5b84",
     "trades": "docs/all_trades_canonical.json",
     "trades_sha256": "713ab983c9f5c40df7630044a97d3e0e82886acfce17efc32b5adacbc10aa070",
     "cross_sectional_source": "docs/all_trades_canonical.json",
     "dispersion_measurement": "docs/dsr_dispersion_measurement.json",
-    "dispersion_measurement_sha256": "1d186453df90fb447faacb0130c1c086078627b69e9b54e1ef1c8d53a39fef5a",
+    "dispersion_measurement_sha256": "9c4502f2ea5e63c4257da854d539fd003df5c2e117e25fab867d4afc23667c73",
+    "dispersion_measurement_sha256_is_advisory": true,
+    "dispersion_measurement_pin": {
+      "artifact": "docs/dsr_dispersion_measurement.json",
+      "measurement": "canonical_ledger",
+      "generated_at": "2026-12-08T12:32:01Z",
+      "sd": 0.16511323750423584,
+      "v": 0.027262381199130194,
+      "rows_eligible": 195,
+      "inputs_sha256": "1fce5505b91714ec305853e70a812074464796bd870ff9383be71e5f188dfd26",
+      "file_sha256": "9c4502f2ea5e63c4257da854d539fd003df5c2e117e25fab867d4afc23667c73",
+      "file_sha256_is_advisory": true,
+      "pin_rule": "a citation depends on sd / v / rows / input shas, not on the file bytes: generated_at moves the file sha on every run, so file_sha256 and generated_at are advisory (tools/check_dsr_pins.py reports them, never fails on them)"
+    },
     "min_dated_trades": 30,
     "min_row_basis_trades": 10,
     "dsr_threshold": 0.95,
@@ -5532,7 +5545,9 @@
     "construction_text": "SR0(N) = SD_cs * [(1-g)*PhiInv(1-1/N) + g*PhiInv(1-1/(N*e))], g = 0.5772156649; DSR = Phi((sr - SR0) * sqrt(n-1) / denom), denom = sqrt(1 - skew*sr + (kurt-1)/4 * sr^2)",
     "v_definition": "cross-sectional sample variance (ddof=1) of per-trade Sharpe (mean(net_pct)/stdev(net_pct)) across 195 strategy rows with >= 30 dated trades in docs/all_trades_canonical.json; independent measurement: docs/dsr_dispersion_measurement.json:canonical_ledger (rows_eligible 195)",
     "source": "docs/dsr_dispersion_measurement.json:canonical_ledger",
-    "source_sha256": "1d186453df90fb447faacb0130c1c086078627b69e9b54e1ef1c8d53a39fef5a"
+    "source_sha256": "9c4502f2ea5e63c4257da854d539fd003df5c2e117e25fab867d4afc23667c73",
+    "source_sha256_is_advisory": true,
+    "source_pin_ref": "inputs.dispersion_measurement_pin"
   },
   "rows_row_basis": [
     {
@@ -14292,7 +14307,8 @@
     "construction_text": "SR0(N) = sqrt(1/n) * [(1-g)*PhiInv(1-1/N) + g*PhiInv(1-1/(N*e))], g = 0.5772156649; DSR = Phi((sr - SR0) * sqrt(n-1) / denom), denom = sqrt(1 - skew*sr + (kurt-1)/4 * sr^2); sr, skew and kurt are the row's own population moments (ddof=0), exactly as the hub's evidence.dsr is computed",
     "v_definition": "per-row variance of the Sharpe estimator, V_row = 1/n (the hub's convention: sr0 = bracket(N)/sqrt(n)); the number reported here is the MEDIAN V_row over the 224 rows in rows_row_basis (range 7.61441e-05 .. 0.0909091). There is no single pooled dispersion in this construction - the hurdle is evaluated per row",
     "source": "docs/strategies_hub.json:strategies[].evidence.trades",
-    "source_sha256": "1e2bfeb59d23fb0cf6a2f5273bd4317f0e514ee0297d24714868d35c19db33b4",
+    "source_sha256": "9cf42cf4dc213b937c40058d0f443800986975a36d304ac5bc59e8477a5a5b84",
+    "source_sha256_basis": "sha256 of docs/strategies_hub.json content with CRLF folded to LF",
     "sd": 0.07428658060657457
   },
   "gate_basis": {

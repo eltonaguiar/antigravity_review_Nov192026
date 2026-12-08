@@ -158,6 +158,57 @@ def build(repo):
     if frozen_bytes is not None:
         dsr_identical = json.loads(frozen_bytes)["dsr"] == dsr
 
+    # --- the frozen DISPERSION basis the page's frozen citations print --------------------
+    # The page's survivor table is the freeze-time record, so its V/SD are the freeze-time
+    # dispersion (158 rows), not the post-freeze rebuild's (195 rows).  The disclosure gate
+    # requires a cited V to BE the basis of the artifact the page names, so the freeze-time
+    # basis is copied here out of the frozen blob -- never typed.  Without this block the
+    # page could only satisfy the gate by restating a frozen table on a dispersion that did
+    # not produce it, or by citing a number no artifact carries.
+    frozen_ds_bytes, frozen_ds_sha, _ = git_blob(repo, FROZEN_COMMIT, DS_PATH)
+    frozen_basis = None
+    if frozen_ds_bytes is not None:
+        fds = json.loads(frozen_ds_bytes)
+        sd_frozen = fds.get("sd_cross_sectional")
+        if sd_frozen:
+            frozen_basis = {
+                "v": float(sd_frozen) ** 2,
+                "sd": float(sd_frozen),
+                "rows_eligible": fds.get("strategies_evaluated"),
+                "n": fds.get("n_values"),
+                "construction": "cross-sectional",
+                "construction_text": (
+                    "SR0(N) = SD_cs * [(1-g)*PhiInv(1-1/N) + g*PhiInv(1-1/(N*e))], g = %.10f; "
+                    "SD_cs = cross-sectional sample sd of per-trade Sharpe over the %s rows with "
+                    ">= %s dated trades in the freeze-time canonical ledger; each row's own "
+                    "skew/kurt in the denominator"
+                    % (float(fds.get("inputs", {}).get("g") or 0.5772156649),
+                       fds.get("strategies_evaluated"),
+                       (fds.get("inputs") or {}).get("min_dated_trades"))),
+                "source": ("docs/dsr_sensitivity.json at generated_at %s (commit %s), the record "
+                           "the frozen note cites" % (fds.get("generated_at"), FROZEN_COMMIT)),
+                "source_sha256": sha256_bytes(frozen_ds_bytes),
+                "generated_at": fds.get("generated_at"),
+                "why": ("docs/audit_hardening.html's survivor table is the freeze-time record "
+                        "(docs/gate_thresholds.json, frozen %s). Its citations print the "
+                        "dispersion that produced THAT record; the post-freeze rebuild "
+                        "(%s rows, sd %s) is a different population and must not be substituted."
+                        % (gt["frozen_at"], ds.get("strategies_evaluated"),
+                           ds.get("sd_cross_sectional"))),
+            }
+    if frozen_basis is None:
+        # A shallow clone cannot produce the frozen blob.  Keep the committed block rather
+        # than emitting null: the block is verified whenever history is present (CI, and any
+        # full clone), and dropping it would make every frozen citation uncoverable.
+        try:
+            frozen_basis = json.load(open(os.path.join(repo, OUT_PATH),
+                                          encoding="utf-8")).get("frozen_dispersion_basis")
+        except (OSError, ValueError):
+            frozen_basis = None
+        print("derive_survivor_counts: note - frozen blob %s:%s unavailable (shallow clone?); "
+              "keeping the committed frozen_dispersion_basis, unverified this run"
+              % (FROZEN_COMMIT, DS_PATH))
+
     headline = {
         "survivors_at_N_296": tcs["296"],
         "survivors_at_N_296_source_key": 'dsr.trial_count_sensitivity."296"',
@@ -220,6 +271,7 @@ def build(repo):
                      "byte-identical in JSON terms to the frozen blob, so dsr.threshold and "
                      "dsr.trial_count_sensitivity are still the frozen values."),
         },
+        "frozen_dispersion_basis": frozen_basis,
         "trial_count_sensitivity": {
             "source_path": GT_PATH,
             "source_key": "dsr.trial_count_sensitivity",

@@ -26,8 +26,14 @@ This module is the single source of truth shared by
   * tools/derive_survivor_counts.py (copies counts out of frozen artifacts)
   * tools/measure_dsr_dispersion.py (publishes the measured dispersion)
 
-Changing the vocabulary or the V = SD^2 tolerance is a policy change: update
-docs/DSR_PBO_CONTRACT.md in the same commit.
+A citation is checked against the artifact the page NAMES.  "Any published
+measurement within 2%" is how a superseded basis kept passing the gate: the pages
+printed V = 0.0273537 / SD = 0.165411 for a record that publishes V = 0.0272624 /
+SD = 0.1651132 (a 0.34% gap in V, 0.18% in SD).  The cited figure must therefore be
+a correct ROUNDING of the named artifact's value at the precision the page prints.
+
+Changing the vocabulary, the V = SD^2 tolerance or the artifact rule is a policy
+change: update docs/DSR_PBO_CONTRACT.md in the same commit.
 """
 from __future__ import annotations
 
@@ -54,10 +60,26 @@ CONSTRUCTION_SLUGS = tuple(CONSTRUCTIONS)
 #: V and SD must agree to this relative tolerance, or the page contradicts itself.
 V_SD_TOL = 0.05
 
-#: The two reproducible measurements of the hub's cross-sectional Sharpe
-#: dispersion (docs/dsr_dispersion_measurement.json).  Used to tell a page that
-#: cites a real measurement from one that invented a number.
+#: The reproducible measurement of the hub's cross-sectional Sharpe dispersion
+#: (docs/dsr_dispersion_measurement.json), used only for the advisory
+#: "SD matches no published measurement" warning.
 MEASUREMENT_PATH = "docs/dsr_dispersion_measurement.json"
+
+#: An artifact publishes its dispersion under one of these keys.  ``survivor_count_basis``
+#: is the current schema; ``dispersion_basis`` / ``frozen_dispersion_basis`` are the pinned
+#: variants; a pre-disclosure artifact published only ``sd_cross_sectional``.
+BASIS_KEYS = ("survivor_count_basis", "dispersion_basis", "frozen_dispersion_basis",
+              "row_variance")
+
+#: The record a citation is checked against is the one the page NAMES (a path in the
+#: disclosure window), not "any measurement the repo happens to publish".
+ARTIFACT_RE = re.compile(r"(docs/[A-Za-z0-9_./-]+\.json)")
+
+#: A cited figure must be a correct ROUNDING of the artifact's value at the precision it
+#: prints: |cited - artifact| <= ROUNDING_SLACK * 10^-decimals.  Precision-adaptive, with
+#: no invented percentage: 0.0273 is a correct 4-dp rounding of 0.0272624, the superseded
+#: 0.0273537 is not a rounding of it at any precision, and 0.0272624 is exact at 7 dp.
+ROUNDING_SLACK = 0.51
 
 
 def sha256_file(path):
@@ -192,6 +214,95 @@ def match_measurement(sd, measurements, tol=0.02):
         if cand > 0 and abs(sd - cand) / cand <= tol:
             return name
     return None
+
+
+def decimals(text):
+    """How many decimal places a cited figure prints."""
+    s = str(text).strip()
+    if not s or "e" in s.lower() or "." not in s:
+        return 0
+    return len(s.split(".", 1)[1])
+
+
+def value_is_a_rounding_of(cited, artifact_value):
+    """Is ``cited`` a correct rounding of ``artifact_value`` at the precision it prints?"""
+    c, want = _num(cited), _num(artifact_value)
+    if c is None or want is None:
+        return False
+    return abs(c - want) <= ROUNDING_SLACK * 10.0 ** (-decimals(cited))
+
+
+def named_artifacts(text):
+    """Every repo-relative JSON artifact a disclosure window names, in order."""
+    out = []
+    for m in ARTIFACT_RE.finditer(text or ""):
+        if m.group(1) not in out:
+            out.append(m.group(1))
+    return out
+
+
+def artifact_bases(path):
+    """[(basis, where)] the dispersion bases an artifact publishes; ([], reason) if none.
+
+    ``where`` names the key the basis was read from so an error can point at it.
+    """
+    try:
+        with open(path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError) as exc:
+        return [], "unreadable (%s)" % exc.__class__.__name__
+    if not isinstance(doc, dict):
+        return [], "not a JSON object"
+    out = []
+    for key in BASIS_KEYS:
+        b = doc.get(key)
+        if isinstance(b, dict) and _num(b.get("v")) and _num(b.get("sd")):
+            out.append((b, key))
+    for name, m in (doc.get("measurements") or {}).items():
+        if isinstance(m, dict) and _num(m.get("v")) and _num(m.get("sd")):
+            out.append((m, "measurements." + str(name)))
+    sd = _num(doc.get("sd_cross_sectional"))
+    if sd and sd > 0:   # pre-disclosure schema: the sd was published without a basis block
+        out.append(({"v": sd * sd, "sd": sd, "construction": "cross-sectional",
+                     "construction_text": "sd_cross_sectional, published without a basis block"},
+                    "sd_cross_sectional"))
+    if not out:
+        return [], "publishes no dispersion basis"
+    return out, None
+
+
+def citation_agrees_with_named_artifact(basis, named, repo_root):
+    """None when the cited V/SD is the basis of an artifact the page names, else the error."""
+    if not named:
+        return ("the disclosure names no artifact record: say which JSON carries these numbers "
+                "(e.g. docs/dsr_sensitivity.json)")
+    checked, closest = [], None
+    for rel in named:
+        bases, reason = artifact_bases(os.path.join(repo_root, rel))
+        if reason:
+            checked.append("%s: %s" % (rel, reason))
+            continue
+        for b, where in bases:
+            bcon = str(b.get("construction") or "").strip().lower()
+            ccon = str(basis.get("construction") or "").strip().lower()
+            if bcon and ccon and bcon != ccon:
+                checked.append("%s:%s is %s, not %s" % (rel, where, bcon, ccon))
+                continue
+            if (value_is_a_rounding_of(basis.get("v"), b.get("v"))
+                    and value_is_a_rounding_of(basis.get("sd"), b.get("sd"))):
+                return None
+            gap = abs(_num(basis.get("v")) - _num(b.get("v")))
+            if closest is None or gap < closest[0]:
+                closest = (gap, rel, where, b)
+    msg = ("cited V = %s / SD = %s is not the basis of the artifact this page names (%s)"
+           % (basis.get("v"), basis.get("sd"), ", ".join(named)))
+    if closest:
+        _, rel, where, b = closest
+        msg += ("; %s:%s publishes V = %.10g, SD = %.10g -- restate from the artifact, do not "
+                "re-round a superseded one" % (rel, where, _num(b.get("v")), _num(b.get("sd"))))
+    elif checked:
+        msg += "; " + "; ".join(checked)
+    return msg
 
 
 # --- text-level parsing (used by the HTML checker) ---------------------------

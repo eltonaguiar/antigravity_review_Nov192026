@@ -676,7 +676,9 @@ def page(art):
         "<li>Hurdle sensitivity: re-deriving sr0 from the population dispersion of the clustered per-trade Sharpe " \
         "(sd " + fmt(pooled["sd_cross_sectional_cluster"], 4) + ", the 'same convention for every row' variant) " \
         "leaves <b>" + str(pooled["rows_clearing_0p95"]) + "</b> rows clearing 0.95. " \
-        + esc(rule_dsr.basis_line(pooled["basis"])) + ". This page does not use that " \
+        + esc(rule_dsr.basis_line(pooled["basis"])) \
+        + ", the dispersion measured into <code>docs/dsr_dispersion_measurement.json</code> " \
+        + "(<code>measurements.pooled_cluster_hurdle</code>). This page does not use that " \
         "variant: each row keeps the hurdle its published DSR used, so every difference is attributable to " \
         "clustering, not to a new deflation rule.</li>" \
         "<li>" + str(len(art["skipped"])) + " hub rows were not evaluable (no embedded ledger or fewer than " + \
