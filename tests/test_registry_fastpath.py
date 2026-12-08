@@ -225,6 +225,22 @@ def test_watchdog_pages_on_a_red_sender_run():
         assert state["sender"]["failed_runs"], state["sender"]
 
 
+def test_watchdog_does_not_keep_paging_after_a_dispatch_succeeds():
+    """A page that cannot clear itself is a page people mute."""
+    with tempfile.TemporaryDirectory() as tmp:
+        runs = _runs((1, "repository_dispatch", "failure", "2026-12-08T06:39:17Z"),
+                     (7, "repository_dispatch", "success", "2026-12-08T09:10:00Z"))
+        commits = [_commit("a" * 40, "2026-12-08T06:39:06Z")]
+        out = os.path.join(tmp, "wd.json")
+        result = _watchdog(tmp, runs, commits, extra=["--json", out])
+        assert result.returncode == 0, result.stdout
+        state = json.load(open(out, encoding="utf-8"))
+        assert state["state"] == "dispatch_live", state["state"]
+        assert state["sync"]["failed_dispatch_runs"], \
+            "history must stay in the evidence even when it no longer pages"
+        assert "history" in " ".join(state["reasons"])
+
+
 def test_watchdog_replays_the_pre_fast_path_world():
     """At 06:00Z on 2026-12-08 the registry had moved and no dispatch existed yet.
 

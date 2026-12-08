@@ -112,6 +112,8 @@ def measure(args, as_of, since, token, repo):
         "last_schedule": last.get("schedule"),
     })
 
+    sender_runs = []
+    failed_sender = []
     try:
         if args.sender_runs_json:
             sender_runs = rp.list_sender_runs_from_fixture(args.sender_runs_json, since)
@@ -127,41 +129,64 @@ def measure(args, as_of, since, token, repo):
         # absence must not turn "no dispatch arrived" into "unknown".
         state["sender"]["unavailable_reason"] = str(exc)
         failed_sender = []
+        sender_runs = []
 
     grace_cutoff = as_of - datetime.timedelta(minutes=args.grace_minutes)
     countable = [c for c in changes
                  if (rp.parse_iso(c.get("committed_at")) or as_of) <= grace_cutoff]
     state["fte"]["changes_outside_grace"] = len(countable)
 
-    if failed_dispatch:
-        state["state"] = "dispatch_failed"
-        state["reasons"].append(
-            "%d dispatch-sourced sync run(s) failed in the window: %s"
-            % (len(failed_dispatch),
-               ", ".join("#%s" % (r.get("id")) for r in failed_dispatch[:5])))
-    if failed_sender:
-        state["state"] = "dispatch_failed"
-        state["reasons"].append(
-            "%d sender run(s) of `%s` failed in the window: %s"
-            % (len(failed_sender), rp.FTE_SENDER_WORKFLOW,
-               ", ".join("#%s" % (r.get("id")) for r in failed_sender[:5])))
+    # Only the NEWEST evidence on each side may make the state `dispatch_failed`.
+    # A failure followed by a success is history: it stays in the artifact, but
+    # paging on it would keep the issue open for the whole window after the fast
+    # path recovered, and a page that cannot clear itself is a page people mute.
+    successful_dispatch = [r for r in dispatch_runs if r.get("conclusion") == "success"]
+    newest_dispatch = dispatch_runs[0] if dispatch_runs else None
+    newest_sender = sender_runs[0] if sender_runs else None
+    newest_sender_failed = bool(newest_sender and newest_sender.get("conclusion") == "failure")
 
-    if state["state"] not in BROKEN:
-        if countable and not dispatch_runs:
-            state["state"] = "dispatch_absent"
+    dispatch_failure_is_current = bool(newest_dispatch
+                                       and newest_dispatch.get("conclusion") == "failure")
+    sender_failure_is_current = bool(
+        newest_sender_failed
+        and not any((r.get("created_at") or "") > (newest_sender.get("created_at") or "")
+                    for r in successful_dispatch))
+
+    if dispatch_failure_is_current:
+        state["state"] = "dispatch_failed"
+        state["reasons"].append(
+            "the newest dispatch-sourced sync run FAILED (run #%s at %s); the "
+            "failure is the current state of the fast path, not history"
+            % (newest_dispatch.get("id"), newest_dispatch.get("created_at")))
+    elif sender_failure_is_current:
+        state["state"] = "dispatch_failed"
+        state["reasons"].append(
+            "the newest sender run of `%s` FAILED (run #%s at %s) and no dispatch-sourced "
+            "sync succeeded afterwards - a revoked or mis-scoped PAT does not announce "
+            "itself any other way"
+            % (rp.FTE_SENDER_WORKFLOW, newest_sender.get("id"),
+               newest_sender.get("created_at")))
+    elif countable and not successful_dispatch:
+        state["state"] = "dispatch_absent"
+        state["reasons"].append(
+            "the FTE registry changed %d time(s) in the last %gh (newest `%s` at %s) "
+            "and no dispatch-sourced sync run succeeded in that window"
+            % (len(countable), args.window_hours,
+               (countable[0].get("sha") or "?")[:12],
+               countable[0].get("committed_at")))
+    elif successful_dispatch:
+        state["state"] = "dispatch_live"
+        if failed_dispatch or failed_sender:
             state["reasons"].append(
-                "the FTE registry changed %d time(s) in the last %dh (newest `%s` at %s) "
-                "and no dispatch-sourced sync run exists in that window"
-                % (len(countable), args.window_hours,
-                   (countable[0].get("sha") or "?")[:12],
-                   countable[0].get("committed_at")))
-        elif dispatch_runs:
-            state["state"] = "dispatch_live"
-        else:
-            state["state"] = "no_fte_change"
-            state["reasons"].append(
-                "no FTE registry change outside the %d-minute grace window, so no "
-                "dispatch was owed" % args.grace_minutes)
+                "%d earlier dispatch failure(s) in the window are history: the newest "
+                "dispatch-sourced sync succeeded at %s"
+                % (len(failed_dispatch) + len(failed_sender),
+                   successful_dispatch[0].get("created_at")))
+    else:
+        state["state"] = "no_fte_change"
+        state["reasons"].append(
+            "no FTE registry change outside the %d-minute grace window, so no "
+            "dispatch was owed" % args.grace_minutes)
     return state
 
 
