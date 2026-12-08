@@ -1,3 +1,10 @@
+> **Follow-up (2026-12-08, card `t_dc7a4d0c`):** the 89.5% below is *convention fit* -
+> self-consistency, not tradeability. 154 of the 196 engines fill at the open/close of the
+> same daily bar their signal was read from, which is not executable. The gate is now named
+> `ledger convention fit` (metric `convention_fit_of_the_ledger`) and the executable reading
+> is published beside it as **T4T: 29.51% of 67,317 priced rows, FAILING**. Read this file
+> for how the measurement was corrected, and `docs/fill_convention.md` for what it means.
+
 # T4 per-engine fill convention - root cause and re-measurement (2026-12-08)
 
 Card `t_4d3e408e`. Decision card `t_d459c573` rejected option C, so **the 25 bps tolerance
