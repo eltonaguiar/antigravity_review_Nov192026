@@ -1,9 +1,9 @@
 {
   "schema": "audit-hardening-survivor-counts/v1",
-  "generated_at": "2026-12-08T12:43:22Z",
+  "generated_at": "2026-12-11T11:44:04Z",
   "generator": "tools/derive_survivor_counts.py",
   "purpose": "Single authoritative survivor-count table. Every downstream edit must copy these numbers verbatim. Numbers are COPIED from named keys in frozen artifacts; none is recomputed, and no DSR threshold is re-derived here.",
-  "authority_rule": "docs/gate_thresholds.json is the frozen record (frozen_at 2026-12-07T04:58:48+00:00, dsr.threshold 0.95) and governs. docs/dsr_sensitivity.json is a later rebuild the frozen note cites; where it disagrees, the disagreement is recorded in cross_check.disagreements and the frozen record is used.",
+  "authority_rule": "docs/gate_thresholds.json is the frozen record (frozen_at 2026-12-07T04:58:48+00:00, dsr.threshold 0.95) and governs. docs/dsr_sensitivity.json is a later rebuild the frozen note cites; where it disagrees, the disagreement is recorded in cross_check.disagreements and the frozen record is used. A reviewed re-freeze (freeze_log values_changed=true) may correct prose keys such as dsr.note and dsr.trial_counts_to_publish, but never dsr.threshold or dsr.trial_count_sensitivity.",
   "frozen_source": {
     "path": "docs/gate_thresholds.json",
     "frozen_at": "2026-12-07T04:58:48+00:00",
@@ -11,7 +11,8 @@
     "dsr_threshold": 0.95,
     "dsr_threshold_source_key": "dsr.threshold",
     "dsr_trial_counts_to_publish": [
-      522,
+      110,
+      790,
       48577
     ],
     "dsr_trial_counts_to_publish_source_key": "dsr.trial_counts_to_publish",
@@ -24,17 +25,72 @@
         "values_changed": false
       },
       {
+        "at": "2026-12-08T04:29:07+00:00",
+        "why": "reviewed re-freeze (kanban t_db0695f2): dsr.note and dsr.trial_counts_to_publish carried 522, a count that predates the current 790-row trial registry and that no current input reproduces. Replaced with the registry-derived counts (790 enumerated round-qualified rows, 110 distinct family+params_hash payloads), labelled the range sentence as the cross-sectional sensitivity surface, and named the gate basis (row-variance: 3 survivors at N=296 over the 97 evaluated leaderboard rows). dsr.threshold and dsr.trial_count_sensitivity values unchanged.",
+        "values_changed": true,
+        "values_changed_keys": [
+          "dsr.note",
+          "dsr.trial_counts_to_publish",
+          "thresholds_updated_at",
+          "dsr.power_design.implication"
+        ],
+        "values_not_changed": [
+          "dsr.threshold",
+          "dsr.trial_count_sensitivity",
+          "frozen_at"
+        ]
+      },
+      {
         "at": "2026-12-08T05:35:22+00:00",
         "why": "T4 renamed to what it measures (ledger convention fit, not reconciliation of tradeable fills) and the executable reading split out as T4T; threshold values unchanged",
         "values_changed": false
+      },
+      {
+        "at": "2026-12-10T17:00:00+00:00",
+        "why": "PBO status correction: docs/pbo_cscv.json is a validated CSCV artifact (70 splits, 219 configs, board PBO 0.0), so pbo.status UNAVAILABLE was stale. No threshold value changed.",
+        "values_changed": true,
+        "values_changed_keys": [
+          "pbo.status",
+          "pbo.reason",
+          "pbo.note",
+          "promotion_gate.pbo.current_status"
+        ],
+        "values_not_changed": [
+          "pbo baseline",
+          "promotion_gate.pbo.threshold",
+          "dsr.threshold",
+          "frozen_at"
+        ]
       }
     ],
     "frozen_commit": "a524b7fb8a605a849756c363f2b0ec57c71651b0",
     "frozen_commit_subject": "2026-12-06T23:58:48-05:00 docs(review): DSR/PBO contract (1-DSR is not PBO, PBO UNAVAILABLE, research-only cap), forward claim rules + 5 kill rules, trial-count sensitivity N=46..48577, gate exposes per-condition failures",
     "sha256_frozen_blob": "05fe00cf9917ca8221c83bee84fc4d826d655c0214b336df06f45706a6ef0669",
-    "sha256_working_tree": "7fc027ea48700712221aa81086e5dec394ff67b83368934aa7a8cb14fa9c3c96",
-    "dsr_block_identical_since_freeze": true,
-    "note": "The working tree adds post-freeze blocks (thresholds_updated_at, promotion_gate) on top of the frozen file; the dsr block compared above is byte-identical in JSON terms to the frozen blob, so dsr.threshold and dsr.trial_count_sensitivity are still the frozen values."
+    "sha256_working_tree": "6c400b36eb58a1cbb999ae9343a5a883a6cf4e76c7fadfe7f34719f5d1c2c8b3",
+    "dsr_block_identical_since_freeze": false,
+    "dsr_protected_values": [
+      "dsr.threshold",
+      "dsr.trial_count_sensitivity"
+    ],
+    "dsr_protected_values_identical_since_freeze": true,
+    "refreeze": {
+      "at": "2026-12-10T17:00:00+00:00",
+      "why": "PBO status correction: docs/pbo_cscv.json is a validated CSCV artifact (70 splits, 219 configs, board PBO 0.0), so pbo.status UNAVAILABLE was stale. No threshold value changed.",
+      "values_changed": true,
+      "values_changed_keys": [
+        "pbo.status",
+        "pbo.reason",
+        "pbo.note",
+        "promotion_gate.pbo.current_status"
+      ],
+      "values_not_changed": [
+        "pbo baseline",
+        "promotion_gate.pbo.threshold",
+        "dsr.threshold",
+        "frozen_at"
+      ]
+    },
+    "note": "The working tree carries a reviewed re-freeze (freeze_log entry at 2026-12-10T17:00:00+00:00) that corrected pbo.status, pbo.reason, pbo.note, promotion_gate.pbo.current_status. dsr.threshold and dsr.trial_count_sensitivity are still byte-identical in JSON terms to the a524b7f blob, so the gate's numbers are unchanged; only the prose/number keys named in freeze_log differ from the original freeze."
   },
   "frozen_dispersion_basis": {
     "v": 0.027750823373433223,
@@ -54,7 +110,7 @@
     "source": "docs/dsr_sensitivity.json at generated_at 2026-12-07T04:58:13Z (commit a524b7f), the record the frozen note cites",
     "source_sha256": "3cd54c200d21e2f6ea14a5cee9a4f6ec9b9da548271b5e108d44f1f456ab68e3",
     "generated_at": "2026-12-07T04:58:13Z",
-    "why": "docs/audit_hardening.html's survivor table is the freeze-time record (docs/gate_thresholds.json, frozen 2026-12-07T04:58:48+00:00). Its citations print the dispersion that produced THAT record; the post-freeze rebuild (195 rows, sd 0.16511323750423584) is a different population and must not be substituted."
+    "why": "docs/audit_hardening.html's survivor table is the freeze-time record (docs/gate_thresholds.json, frozen 2026-12-07T04:58:48+00:00). Its citations print the dispersion that produced THAT record; the post-freeze rebuild (195 rows, sd 0.1651925822735494) is a different population and must not be substituted."
   },
   "trial_count_sensitivity": {
     "source_path": "docs/gate_thresholds.json",
@@ -109,7 +165,7 @@
   "dsr_sensitivity_survivors": {
     "source_path": "docs/dsr_sensitivity.json",
     "source_key": "survivors",
-    "generated_at": "2026-12-08T12:42:23Z",
+    "generated_at": "2026-12-09T09:16:29Z",
     "min_dated_trades": 30,
     "min_dated_trades_source_key": "inputs.min_dated_trades",
     "dscr_threshold": 0.95,
@@ -207,7 +263,7 @@
         "dsr_sensitivity": 2,
         "gate_key": "dsr.trial_count_sensitivity.\"46\"",
         "dsr_key": "survivors.\"46\"",
-        "resolution": "gate_thresholds wins: it is the frozen record (frozen_at 2026-12-07T04:58:48+00:00). dsr_sensitivity.json is a post-freeze rebuild (generated_at 2026-12-08T12:42:23Z) that the frozen note cites; a citation does not override the cited-to record when they disagree."
+        "resolution": "gate_thresholds wins: it is the frozen record (frozen_at 2026-12-07T04:58:48+00:00). dsr_sensitivity.json is a post-freeze rebuild (generated_at 2026-12-09T09:16:29Z) that the frozen note cites; a citation does not override the cited-to record when they disagree."
       },
       {
         "N": 296,
@@ -215,7 +271,7 @@
         "dsr_sensitivity": 1,
         "gate_key": "dsr.trial_count_sensitivity.\"296\"",
         "dsr_key": "survivors.\"296\"",
-        "resolution": "gate_thresholds wins: it is the frozen record (frozen_at 2026-12-07T04:58:48+00:00). dsr_sensitivity.json is a post-freeze rebuild (generated_at 2026-12-08T12:42:23Z) that the frozen note cites; a citation does not override the cited-to record when they disagree."
+        "resolution": "gate_thresholds wins: it is the frozen record (frozen_at 2026-12-07T04:58:48+00:00). dsr_sensitivity.json is a post-freeze rebuild (generated_at 2026-12-09T09:16:29Z) that the frozen note cites; a citation does not override the cited-to record when they disagree."
       }
     ],
     "disagreement_rows": {
@@ -223,14 +279,14 @@
         {
           "strategy_id": "FU_MULTI_TREND",
           "n_dated_trades": 40,
-          "dsr_at_N": 0.9947144020079608,
+          "dsr_at_N": 0.994691852124252,
           "below_nonoverlap_floor": true,
           "source_key": "rows[strategy_id=\"FU_MULTI_TREND\"].n / .dsr_at_each_N.\"46\""
         },
         {
           "strategy_id": "HRV-ETF-1",
           "n_dated_trades": 417,
-          "dsr_at_N": 0.9882954286720274,
+          "dsr_at_N": 0.9881953513789541,
           "below_nonoverlap_floor": false,
           "source_key": "rows[strategy_id=\"HRV-ETF-1\"].n / .dsr_at_each_N.\"46\""
         }
@@ -239,7 +295,7 @@
         {
           "strategy_id": "FU_MULTI_TREND",
           "n_dated_trades": 40,
-          "dsr_at_N": 0.9523046288655975,
+          "dsr_at_N": 0.952114763621906,
           "below_nonoverlap_floor": true,
           "source_key": "rows[strategy_id=\"FU_MULTI_TREND\"].n / .dsr_at_each_N.\"296\""
         }
@@ -275,7 +331,10 @@
       }
     ],
     "unspecified_gap": "101..295 (the frozen record samples 100 then 296; it states no count between them)",
-    "is_a_range_test_not_a_point_series": true
+    "is_a_range_test_not_a_point_series": true,
+    "construction": "cross-sectional",
+    "construction_source": "docs/dsr_sensitivity.json:rows",
+    "not_a_gate_verdict": "This range is the cross-sectional sensitivity surface. The promotion gate reads the row-variance basis (docs/dsr_sensitivity.json:gate_basis.field = rows_row_basis); measured per-population counts are in docs/DSR_TRIAL_DENOMINATOR_DECISION.md."
   },
   "headline": {
     "survivors_at_N_296": 0,

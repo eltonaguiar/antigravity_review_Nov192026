@@ -45,11 +45,63 @@ def load(p):
         return json.load(fh)
 
 
+PROTECTED_DSR_KEYS = ("dsr.threshold", "dsr.trial_count_sensitivity")
+
+
 def case_frozen_record_identity():
-    gt = load(GT)
+    gt, art = load(GT), load(ART)
     assert gt["frozen_at"] == FROZEN_AT, "frozen_at moved: %r" % gt["frozen_at"]
     assert gt["dsr"]["threshold"] == DSR_THRESHOLD, "dsr.threshold moved: %r" % gt["dsr"]["threshold"]
-    assert gt["freeze_log"][-1]["values_changed"] is False, "freeze_log reports changed values"
+    log = gt["freeze_log"]
+    assert log, "freeze_log is empty"
+    for e in log:
+        assert set(("at", "why", "values_changed")) <= set(e), "freeze_log entry missing at/why/values_changed: %r" % e
+    assert log[0]["values_changed"] is False, "the original freeze must record values_changed=false"
+    # A reviewed re-freeze may correct prose/number keys; it may never move the hurdle or the
+    # sensitivity table. The generator records that distinction, so assert both halves.
+    changed = [e for e in log if e["values_changed"]]
+    if changed:
+        last = changed[-1]
+        keys = last.get("values_changed_keys") or []
+        assert keys, "a values_changed=true re-freeze must name the keys it changed"
+        for protected in PROTECTED_DSR_KEYS:
+            assert protected not in keys, "re-freeze changed a protected key: %s" % protected
+        assert art["frozen_source"]["dsr_protected_values_identical_since_freeze"] is True, (
+            "the dsr block claims a re-freeze yet a protected value no longer matches the freeze blob")
+        assert art["frozen_source"]["refreeze"]["at"] == last["at"], "artifact does not carry the re-freeze record"
+
+
+def case_note_quotes_current_registry_counts():
+    """The frozen note must quote the registry the repo actually carries, not 522."""
+    gt = load(GT)
+    note = gt["dsr"]["note"]
+    dedupe = load(os.path.join(ROOT, "docs", "evidence_dedupe__e7b2.json"))
+    assert "522 distinct" not in note, "the note still claims 522 distinct hypotheses"
+    assert str(dedupe["n_rows"]) in note, "the note does not quote the registry row count (%s)" % dedupe["n_rows"]
+    assert str(dedupe["n_distinct_family_params"]) in note, (
+        "the note does not quote the distinct payload count (%s)" % dedupe["n_distinct_family_params"])
+    assert dedupe["n_rows"] == dedupe["n_distinct_family_params_round"], (
+        "registry snapshot changed: row count %r != round-qualified distinct %r"
+        % (dedupe["n_rows"], dedupe["n_distinct_family_params_round"]))
+    assert "cross-sectional" in note and "row-variance" in note, "the note does not name both bases"
+    assert RANGE_WORDING in note, "the verbatim range sentence was lost while relabelling its basis"
+
+
+def case_trial_counts_to_publish_current():
+    gt, art = load(GT), load(ART)
+    pub = gt["dsr"]["trial_counts_to_publish"]
+    assert 522 not in pub, "522 is still published as a trial count: %r" % pub
+    assert pub == [110, 790, 48577], pub
+    assert art["frozen_source"]["dsr_trial_counts_to_publish"] == pub, "artifact did not copy the new list"
+
+
+def case_contract_names_gate_basis():
+    """The contract's trial-count section must not call 522 the enumerated count."""
+    txt = open(os.path.join(ROOT, "docs", "DSR_PBO_CONTRACT.md"), encoding="utf-8").read()
+    assert "`522` is the enumerated count" not in txt, "contract still calls 522 the enumerated count"
+    assert "`790` is the enumerated count" in txt, "contract does not quote the 790-row registry"
+    assert "cross-sectional sensitivity surface" in txt, "contract does not label the table's basis"
+    assert "docs/DSR_TRIAL_DENOMINATOR_DECISION.md" in txt, "contract does not point at the decision record"
 
 
 def case_headline_matches_source_keys():
@@ -127,6 +179,9 @@ def case_generator_has_no_threshold_constant():
 
 for name, fn in [
     ("frozen_record_identity", case_frozen_record_identity),
+    ("note_quotes_current_registry_counts", case_note_quotes_current_registry_counts),
+    ("trial_counts_to_publish_current", case_trial_counts_to_publish_current),
+    ("contract_names_gate_basis", case_contract_names_gate_basis),
     ("headline_matches_source_keys", case_headline_matches_source_keys),
     ("ordered_map_complete_and_traceable", case_ordered_map_is_complete_and_traceable),
     ("range_wording_verbatim", case_range_wording_is_verbatim),

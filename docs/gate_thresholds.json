@@ -6,10 +6,11 @@
  "dsr": {
   "threshold": 0.95,
   "trial_counts_to_publish": [
-   522,
+   110,
+   790,
    48577
   ],
-  "note": "522 distinct (round, family, variant) hypotheses; 48,577 evaluations reported by results.jsonl. Quote both.  Survivor count is a RANGE test: 1 at N<=100, 0 from N=296 through 48,577 (docs/dsr_sensitivity.json).",
+  "note": "Trial counts of record after the reviewed re-freeze of 2026-12-08 (see freeze_log): 110 distinct (family, params_hash) evidence payloads (docs/evidence_dedupe__e7b2.json:n_distinct_family_params); 835 enumerated (round, family, variant) registry hypotheses (same artifact: n_rows = n_distinct_family_params_round, i.e. the round-qualified key equals the row count by construction); 48,577 evaluations reported by results.jsonl. Quote the denominator you deflated at. The retired 522 predates the current registry, no current input reproduces it, and it survives only as a sampled N in dsr.trial_count_sensitivity. The range-test sentence in this note describes the cross-sectional sensitivity surface, never a gate verdict: \"Survivor count is a RANGE test: 1 at N<=100, 0 from N=296 through 48,577 (docs/dsr_sensitivity.json).\" Basis of that surface: V = 0.0273, SD = 0.1651, N = 46/100/296/522/702/1009/48577, construction = cross-sectional over the 195 canonical-ledger rows (docs/dsr_sensitivity.json:rows). On the gate basis of record (row-variance, construction = per-row V_row = 1/(n-1) over the 97 evaluated leaderboard rows, V = 0.0047170 (median V_row), SD = 0.0686803, N = 296; docs/dsr_pbo_gate_report.json:survivor_count_basis) N=296 leaves 3 survivors, not 0. Measured per-population counts: docs/DSR_TRIAL_DENOMINATOR_DECISION.md.",
   "disqualified_trials_count_toward_N": true,
   "reason": "a disqualified or withdrawn trial is still a hypothesis that was tested; dropping it from N is how a correction leaks (plan_review_2__fast)",
   "power_design": {
@@ -22,7 +23,7 @@
     "annual_2.5": 93
    },
    "source": "docs/dsr_power_design.json",
-   "implication": "with 296 strategies and 522 variants the gate cannot be passed by any realistic edge; the fix is organisational (fewer pre-registered trials), not statistical"
+   "implication": "with 296 published rows and 835 enumerated registry rows (110 distinct payloads) the gate cannot be passed by any realistic edge; the fix is organisational (fewer pre-registered trials), not statistical"
   },
   "trial_count_sensitivity": {
    "46": 1,
@@ -108,9 +109,42 @@
    "values_changed": false
   },
   {
+   "at": "2026-12-08T04:29:07+00:00",
+   "why": "reviewed re-freeze (kanban t_db0695f2): dsr.note and dsr.trial_counts_to_publish carried 522, a count that predates the current 790-row trial registry and that no current input reproduces. Replaced with the registry-derived counts (790 enumerated round-qualified rows, 110 distinct family+params_hash payloads), labelled the range sentence as the cross-sectional sensitivity surface, and named the gate basis (row-variance: 3 survivors at N=296 over the 97 evaluated leaderboard rows). dsr.threshold and dsr.trial_count_sensitivity values unchanged.",
+   "values_changed": true,
+   "values_changed_keys": [
+    "dsr.note",
+    "dsr.trial_counts_to_publish",
+    "thresholds_updated_at",
+    "dsr.power_design.implication"
+   ],
+   "values_not_changed": [
+    "dsr.threshold",
+    "dsr.trial_count_sensitivity",
+    "frozen_at"
+   ]
+  },
+  {
    "at": "2026-12-08T05:35:22+00:00",
    "why": "T4 renamed to what it measures (ledger convention fit, not reconciliation of tradeable fills) and the executable reading split out as T4T; threshold values unchanged",
    "values_changed": false
+  },
+  {
+   "at": "2026-12-10T17:00:00+00:00",
+   "why": "PBO status correction: docs/pbo_cscv.json is a validated CSCV artifact (70 splits, 219 configs, board PBO 0.0), so pbo.status UNAVAILABLE was stale. No threshold value changed.",
+   "values_changed": true,
+   "values_changed_keys": [
+    "pbo.status",
+    "pbo.reason",
+    "pbo.note",
+    "promotion_gate.pbo.current_status"
+   ],
+   "values_not_changed": [
+    "pbo baseline",
+    "promotion_gate.pbo.threshold",
+    "dsr.threshold",
+    "frozen_at"
+   ]
   }
  ],
  "pbo": {

@@ -45,8 +45,12 @@ seeing the result is not a gate.
 
 `296` is a **label count** (rows in the hub), not the number of independent hypotheses examined.
 `702` is a candidate universe of database names — aliases need deduplication before it means anything.
-`522` is the enumerated count in `docs/trial_registry.jsonl`. `48,577` is the sum of `trials_total`
-reported by `results.jsonl`. None of these is definitive.
+`790` is the enumerated count in `docs/trial_registry.jsonl` (790 rows; the round-qualified key
+`(family, params_hash, round_id)` equals the row count by construction) and `110` is the distinct
+`(family, params_hash)` payload count in the same registry (`docs/evidence_dedupe__e7b2.json`).
+`48,577` is the sum of `trials_total` reported by `results.jsonl`. None of these is definitive; `522`
+is retired — it predates the current registry and no current input reproduces it (it survives only as a
+sampled N in the frozen sensitivity grid below).
 
 **Decision of record (2026-12-08).** The promotion gate's trial denominator is the evidence-based count,
 **N=110** distinct `(family, params_hash)` payloads, applied together with **N=296** (published hub rows):
@@ -54,7 +58,15 @@ a row must clear DSR ≥ 0.95 at both. The cross-sectional table below is the se
 unchanged by that decision. Rationale, measured survivor counts per construction and the V-convention:
 `docs/DSR_TRIAL_DENOMINATOR_DECISION.md`.
 
-Measured sensitivity of the survivor count (DSR ≥ 0.95, full skew/kurt denominator):
+**The gate basis is different, and it is the one that decides promotion.** At row-variance (`V_row = 1/(n-1)`
+per row — the null variance of one per-trade Sharpe estimator at true SR=0 — the published dispersion over the
+97 evaluated leaderboard rows is V = 0.0047170 (the median `V_row`), SD = 0.0686803, N = 110/296/790 and
+construction = row-variance (`docs/dsr_pbo_gate_report.json:survivor_count_basis`). On that basis **8 rows clear DSR ≥ 0.95 at N=110, 3 at N=296
+and 3 at N=790**, against 1 at N=110 and 1 at N=296 on the cross-sectional table below. Neither basis is wrong; they are different nulls over different
+populations, and only the row-variance one is a gate verdict. Measured per-population counts:
+`docs/DSR_TRIAL_DENOMINATOR_DECISION.md`.
+
+Measured sensitivity of the survivor count — **cross-sectional sensitivity surface only, never a gate verdict** — (DSR ≥ 0.95, full skew/kurt denominator; V = 0.0273, SD = 0.1651, 195 canonical rows, `docs/dsr_sensitivity.json:rows`):
 
 | N | 46 | 100 | **110** | **296** | 522 | 702 | 1009 | 48577 |
 |---|---|---|---|---|---|---|---|---|
@@ -63,11 +75,12 @@ Measured sensitivity of the survivor count (DSR ≥ 0.95, full skew/kurt denomin
 
 **Disclosure of that table (binding).** V = 0.0273; SD = 0.1652; N = 46/100/110/296/522/702/1009/48577; construction = cross-sectional (SR0(N) = SD_cs x [(1-g)PhiInv(1-1/N) + gPhiInv(1-1/(N*e))], DSR = Phi((sr - SR0) x sqrt(n-1) / denom), denom = sqrt(1 - skew*sr + (kurt-1)/4 x sr^2)). V and SD are the cross-sectional dispersion of per-trade Sharpe over the 195 strategy rows with >= 30 dated trades in `docs/all_trades_canonical.json`, measured by `tools/measure_dsr_dispersion.py` into `docs/dsr_dispersion_measurement.json`.
 
-**At the evidence-based count (N=110, distinct `family+params_hash` payloads, E7) exactly one strategy clears DSR: FU_MULTI_TREND, n=40 trades, per-trade Sharpe 0.678, DSR 0.982.** It is blocked from promotion by the sample floor (40 non-overlapping trades against a 200 minimum), not by the deflation. Zero survivors is therefore a statement at N>=296, not a universal claim — and the earlier headline that said "zero" at every N was too broad.
+**On the cross-sectional surface, at the evidence-based count (N=110, distinct `family+params_hash` payloads, E7) exactly one strategy clears DSR: FU_MULTI_TREND, n=40 trades, per-trade Sharpe 0.678, DSR 0.982.** It is blocked from promotion by the sample floor (40 non-overlapping trades against a 200 minimum), not by the deflation. Zero survivors on this cross-sectional surface (construction = cross-sectional, V = 0.0273, SD = 0.1651) is therefore a statement at N>=296, not a universal claim — and the earlier headline that said "zero" at every N was too broad. The gate basis leaves 8 at the same N=110 (row-variance, above), so "exactly one" is a statement about this surface, not about the gate.
 
-The conclusion of zero survivors is stable from N=296 upward, which spans both the enumerated (522)
+The conclusion of zero survivors is stable from N=296 upward, which spans both the enumerated (790)
 and the reported (48,577) counts. It is **not** stable below 296, so a claim of "zero survivors" must
-state the N it was computed at. `docs/dsr_sensitivity.json` carries the whole grid.
+state the N, the V and the construction it was computed at (here N>=296, V = 0.0273, SD = 0.1651,
+construction = cross-sectional). `docs/dsr_sensitivity.json` carries the whole grid.
 
 Why the row set belongs in the disclosure: the same hub measured on the flat export (`docs/all_trades.json`, 201 eligible rows) gives SD 0.1737 and V 0.0302. Moving six rows and ~1,750 trades moves V by 10%. For scale, 33 passers at N=296 implies V around 0.0030 (ten times smaller than either measurement) and 23 passers implies V around 0.0018; neither is reproducible from either ledger, so neither number is a measurement of this hub.
 
