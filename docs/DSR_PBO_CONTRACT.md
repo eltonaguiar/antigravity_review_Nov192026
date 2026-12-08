@@ -48,6 +48,12 @@ seeing the result is not a gate.
 `522` is the enumerated count in `docs/trial_registry.jsonl`. `48,577` is the sum of `trials_total`
 reported by `results.jsonl`. None of these is definitive.
 
+**Decision of record (2026-12-08).** The promotion gate's trial denominator is the evidence-based count,
+**N=110** distinct `(family, params_hash)` payloads, applied together with **N=296** (published hub rows):
+a row must clear DSR ≥ 0.95 at both. The cross-sectional table below is the sensitivity surface and is
+unchanged by that decision. Rationale, measured survivor counts per construction and the V-convention:
+`docs/DSR_TRIAL_DENOMINATOR_DECISION.md`.
+
 Measured sensitivity of the survivor count (DSR ≥ 0.95, full skew/kurt denominator):
 
 | N | 46 | 100 | **110** | **296** | 522 | 702 | 1009 | 48577 |
