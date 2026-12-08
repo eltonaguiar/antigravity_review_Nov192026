@@ -253,6 +253,7 @@ def _tradeable_clause(pr):
             f"a per-engine verdict needs n&ge;{per.get('gate_floor')} gate-sample rows, so "
             f"{per.get('engines_unscored_below_floor')} engines are UNSCORED, not passed on too "
             f"few rows")
+    parts = [p[:1].upper() + p[1:] if p else p for p in parts]
     return ". ".join(parts) + "." if parts else ""
 
 

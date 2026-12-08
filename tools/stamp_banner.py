@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -21,6 +22,20 @@ DOCS = os.path.join(ROOT, "docs")
 STAMP = os.path.join(DOCS, "gate_stamp.json")
 PAGES = [os.path.join(DOCS, "index.html"), os.path.join(DOCS, "overview.html")]
 MARKER = "gate-verdict-banner"
+
+#: Pages that carry the verdict in prose have no builder of their own, so the verdict
+#: is stamped into them here instead of being typed by hand. Any element carrying
+#: data-gate-verdict gets "STATUS (P pass / F fail)"; data-gate-status gets "STATUS".
+#: These surfaces are excluded from tools/check_gate_phrases.py for the same reason the
+#: banner is: pages.yml rewrites them from the stamp on every deploy, so their committed
+#: bytes are not a claim the site ships.
+SPAN_PAGES = [os.path.join(DOCS, f) for f in (
+    "index.html", "overview.html", "live_picks_tracker.html", "strategies_merged.html",
+    "market_snapshot.html", "clean_data_tests.html", "picks_vs_benchmark.html",
+    "simulations.html")]
+SPAN_RE = re.compile(
+    r"<(?P<tag>[a-z][a-z0-9]*)(?P<attrs>[^>]*\bdata-gate-(?:verdict|status)\b[^>]*)>"
+    r"(?P<body>.*?)</(?P=tag)>", re.S | re.I)
 
 
 def banner(stamp):
@@ -49,6 +64,20 @@ def banner(stamp):
         f'<b style="color:{colour}">{bits[0]}</b> &middot; ' + " &middot; ".join(bits[1:]) +
         "</div>\n"
     )
+
+
+def phrases(stamp):
+    status = str(stamp.get("status") or "UNKNOWN")
+    summary = stamp.get("summary") or {}
+    p, f = summary.get("pass", "?"), summary.get("fail", "?")
+    return {"verdict": f"{status} ({p} pass / {f} fail)", "status": status}
+
+
+def stamp_spans(html, phr):
+    def sub(m):
+        body = phr["verdict"] if "data-gate-verdict" in m.group("attrs").lower() else phr["status"]
+        return f"<{m.group('tag')}{m.group('attrs')}>{body}</{m.group('tag')}>"
+    return SPAN_RE.sub(sub, html)
 
 
 def main():
@@ -82,7 +111,23 @@ def main():
         with open(page, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(html)
         written.append(os.path.basename(page))
+    phr = phrases(stamp)
+    spanned = []
+    for page in SPAN_PAGES:
+        if not os.path.exists(page):
+            continue
+        with open(page, encoding="utf-8") as fh:
+            html = fh.read()
+        if "data-gate-verdict" not in html and "data-gate-status" not in html:
+            continue
+        new = stamp_spans(html, phr)
+        if new != html:
+            with open(page, "w", encoding="utf-8", newline="\n") as fh:
+                fh.write(new)
+            spanned.append(os.path.basename(page))
     print("gate banner " + str(stamp.get("status")) + " written to: " + ", ".join(written))
+    if spanned:
+        print("stamped verdict span(s) in: " + ", ".join(spanned))
     return 0
 
 

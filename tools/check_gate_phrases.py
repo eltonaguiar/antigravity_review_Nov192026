@@ -59,6 +59,12 @@ SPLIT_RE = re.compile(r"\b(\d+)\s*pass\s*/\s*(\d+)\s*fail\b", re.I)
 #: shipped claim and are excluded; hand-typed prose has no such restamp step, and that
 #: is what this gate is for.
 BANNER_RE = re.compile(r'<div id="gate-verdict-banner".*?</div>\s*', re.S)
+#: Same reasoning for the prose verdict tools/stamp_banner.py keeps current: any element
+#: carrying data-gate-verdict / data-gate-status is rewritten from the stamp on every
+#: deploy, so its committed bytes are not a shipped claim.
+STAMPED_RE = re.compile(
+    r"<(?P<tag>[a-z][a-z0-9]*)[^>]*\bdata-gate-(?:verdict|status)\b[^>]*>.*?</(?P=tag)>",
+    re.S | re.I)
 SPLIT_NEEDLES = ("action_status", "render-time gate", "strategy gate", "research gate",
                  "gate status", "gate_state", "gate stamp", "gate_stamp", "gate reads",
                  "gate blocked", "gate clean", "gate is")
@@ -139,7 +145,7 @@ def main(argv=None):
                 text = fh.read()
         except OSError:
             continue
-        text = BANNER_RE.sub("", text)
+        text = STAMPED_RE.sub("", BANNER_RE.sub("", text))
         for kind, found, raw, ctx in claims(text):
             checked += 1
             if kind == "status":
