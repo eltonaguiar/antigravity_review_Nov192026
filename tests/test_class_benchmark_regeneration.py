@@ -9,10 +9,18 @@ absent.
 """
 import json
 import os
+import pathlib
 import subprocess
 import sys
+import tempfile
+import traceback
 
-import pytest
+# No third-party imports here on purpose. When a84cb76 landed, .github/workflows/
+# gates.yml ran this file with the runner's stock Python and had no pip step, so
+# `import pytest` killed the step with ModuleNotFoundError before a single pin ran
+# and every later gate in the job was skipped. CI now installs pytest (210ccc5),
+# but the __main__ runner below keeps the pins executable with the stdlib alone -
+# the gate must not depend on a step earlier in the same job to be able to fail.
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
@@ -144,3 +152,22 @@ def test_flip_audit_reproduces_the_restore_claim_within_one_row():
     # difference must stay a boundary (cutoff-bar) difference, never a bigger gap.
     assert abs(rep["sum"] - fresh["claim"]["claimed_flips"]) <= 1, rep
     assert rep["flips_vs_full_spy"] < rep["flips_vs_10y_spy_proxy"]
+
+if __name__ == "__main__":
+    # Run the pins without pytest, so the CI step that invokes this file is not
+    # a no-op (or an ImportError). A tmp_path argument is supplied from tempfile.
+    failures = 0
+    for name in sorted(n for n in globals() if n.startswith("test_")):
+        fn = globals()[name]
+        kwargs = {}
+        if "tmp_path" in fn.__code__.co_varnames[:fn.__code__.co_argcount]:
+            kwargs["tmp_path"] = pathlib.Path(tempfile.mkdtemp(prefix="cb-regression-"))
+        try:
+            fn(**kwargs)
+            print("ok  ", name)
+        except Exception:  # noqa: BLE001 - a runner prints and counts
+            failures += 1
+            print("FAIL", name)
+            traceback.print_exc()
+    print("%d failure(s)" % failures)
+    sys.exit(1 if failures else 0)
