@@ -33,6 +33,7 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -51,6 +52,16 @@ FTE_COMMIT_API = "https://api.github.com/repos/{repo}/commits/{ref}"
 #: loses either side's provenance fails instead of publishing a quieter retry.
 REREG_ID = "KYT-05R"
 VOID_ID = "KYT-05"
+
+#: Phrases that place a retired filing OUTSIDE its family's multiple-comparison
+#: denominator. The arithmetic in this module keeps it IN; a sentence that says
+#: otherwise publishes two answers to the same question, and the reader believes
+#: the prose. Matched on the retired entry and on the correction that superseded it.
+DENOMINATOR_EXCLUSION = re.compile(
+    r"not\s+counted|does\s+not\s+count|excluded\s+from\s+the\s+"
+    r"(?:trial\s+|bonferroni\s+|multiple[- ]comparison\s+)?denominator"
+    r"|not\s+a\s+separate\s+trial|not\s+in\s+the\s+denominator",
+    re.IGNORECASE)
 
 
 class SourceUnavailable(RuntimeError):
@@ -168,6 +179,21 @@ def _clip(value, limit=320):
             return text[:limit] + "...[%d chars]" % len(text)
         return value
     return value
+
+
+def string_fields(node, prefix=""):
+    """Yield (path, text) for every string field, so a prose check names its location."""
+    if isinstance(node, dict):
+        for key, value in node.items():
+            sub = "%s.%s" % (prefix, key) if prefix else str(key)
+            for item in string_fields(value, sub):
+                yield item
+    elif isinstance(node, list):
+        for i, value in enumerate(node):
+            for item in string_fields(value, "%s[%d]" % (prefix, i)):
+                yield item
+    elif isinstance(node, str):
+        yield prefix, node
 
 
 def _diff_entry(path, mirror_value, fte_value, kind, test_id=None):
@@ -372,6 +398,35 @@ def reregistration_invariants(doc):
                     failures.append("multiple_testing.family_trials.%s is %r, expected %d "
                                     "(active %d + retired %d)"
                                     % (fam, declared, want, active.get(fam, 0), want - active.get(fam, 0)))
+
+                # The arithmetic above is only half the claim. The registry also carries prose
+                # about the retirement, and prose that says the filing left the denominator
+                # contradicts the bar the runner actually uses. Pin the structured flag and scan
+                # the sentences, naming the field that disagrees.
+                entry = next((e for e in (doc.get("superseded_entries") or [])
+                              if e.get("id") == rid), None)
+                if entry is None:
+                    continue
+                if entry.get("counts_in_bonferroni_denominator") is not True:
+                    failures.append("%s.counts_in_bonferroni_denominator is %r, expected True: "
+                                    "multiple_testing keeps this filing in the %s denominator"
+                                    % (rid, entry.get("counts_in_bonferroni_denominator"), fam))
+                for path, text in string_fields(entry):
+                    m = DENOMINATOR_EXCLUSION.search(text)
+                    if m:
+                        failures.append("%s.%s says %r while multiple_testing counts %s in the %s "
+                                        "denominator: the prose and the bar disagree"
+                                        % (rid, path, m.group(0), rid, fam))
+
+        # A correction that superseded the retired filing carries the same kind of prose.
+        # Its sentence is the one a reader meets first ("why was this filed twice?"), so it
+        # cannot answer "it does not count" while the bar counts it.
+        for path, text in string_fields((void or {}).get("universe_correction") or {}):
+            m = DENOMINATOR_EXCLUSION.search(text)
+            if m:
+                failures.append("%s.universe_correction.%s says %r while multiple_testing "
+                                "counts %s in the denominator: the prose and the bar disagree"
+                                % (VOID_ID, path, m.group(0), ", ".join(sorted(retired or {}))))
 
     def _pick(t, keys):
         return {k: (t or {}).get(k) for k in keys}

@@ -184,7 +184,8 @@ def _corrected_registry(**overrides):
         "superseded_entries": [
             {"id": "KYT-05R", "family": "z_fade", "registered_at": "2026-12-07T14:07:45Z",
              "universe": ["EURUSD=X", "GBPUSD=X"], "re_registration_of": "KYT-05",
-             "counts_as_new_trial": True, "re_registration_reason": REREG_REASON},
+             "counts_as_new_trial": True, "counts_in_bonferroni_denominator": True,
+             "re_registration_reason": REREG_REASON},
         ],
         "multiple_testing": {
             "retired_trials_counted": {"KYT-05R": "z_fade"},
@@ -347,3 +348,102 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
+
+# ---------------------------------------------------------------------------
+# F: the arithmetic and the prose must give one answer about a retired filing
+#
+# The registry keeps KYT-05R in the z_fade Bonferroni denominator (5 filed trials,
+# bar 2.58) after correcting KYT-05's ticker spelling in place. Two sentences in
+# the same document called it "not counted", which is the bar a reader would quote.
+# These pin the structured flag, the arithmetic and the prose together.
+# ---------------------------------------------------------------------------
+def _corrected_with_retired(**overrides):
+    doc = {
+        "schema": "strategy-hub-prereg/v1",
+        "tests": [
+            {"id": "KYT-05", "family": "z_fade", "registered_at": "2026-06-19T12:00:00Z",
+             "universe": ["EURUSD=X", "GBPUSD=X"],
+             "universe_correction": {
+                 "corrected_utc": "2026-12-08T05:05:00Z", "field": "universe",
+                 "from": ["EURUSD", "GBPUSD"], "to": ["EURUSD=X", "GBPUSD=X"],
+                 "kind": "symbol-spelling correction (not a rule change)",
+                 "evidence": HISTORY_EVIDENCE, "unchanged": ["params", "rule"],
+                 "why_in_place": ("the six characters are the instrument identifier, not the "
+                                  "hypothesis; KYT-05R is superseded and no longer measured but "
+                                  "stays in the z_fade denominator")},
+             "measurement_void_reason_history": {"text": HISTORY_TEXT,
+                                                 "retired_by": "universe_correction"}},
+            {"id": "KYT-06", "family": "z_fade", "universe": ["BTC-USD"]},
+        ],
+        "superseded_entries": [
+            {"id": "KYT-05R", "family": "z_fade", "counts_as_new_trial": True,
+             "universe": ["EURUSD=X", "GBPUSD=X"],
+             "re_registration_of": "KYT-05", "re_registration_reason": REREG_REASON,
+             "counts_in_bonferroni_denominator": True,
+             "superseded_reason": "duplicate of KYT-05; preserved for the record"},
+        ],
+        "multiple_testing": {"retired_trials_counted": {"KYT-05R": "z_fade"},
+                             "family_trials": {"z_fade": 3},
+                             "active_tests_per_family": {"z_fade": 2}},
+    }
+    for path, value in overrides.items():
+        node = doc
+        keys = path.split(".")
+        for k in keys[:-1]:
+            node = node[int(k)] if isinstance(node, list) else node[k]
+        if value is None:
+            del node[keys[-1]]
+        else:
+            node[keys[-1]] = value
+    return doc
+
+
+def test_corrected_shape_with_a_counted_retired_trial_passes():
+    """F1: the honest shape - corrected in place, retired filing still in the bar."""
+    inv = R.reregistration_invariants(_corrected_with_retired())
+    assert inv["ok"] is True, inv["failures"]
+    assert inv["shape"] == "corrected_in_place"
+    assert inv["multiple_testing"]["family_trials"] == {"z_fade": 3}
+
+
+def test_retired_entry_must_declare_the_denominator_flag():
+    """F2: the structured claim cannot be dropped while the arithmetic counts it."""
+    doc = _corrected_with_retired(**{"superseded_entries.0.counts_in_bonferroni_denominator": None})
+    inv = R.reregistration_invariants(doc)
+    assert inv["ok"] is False
+    assert any("counts_in_bonferroni_denominator" in f for f in inv["failures"]), inv["failures"]
+
+
+def test_family_trials_must_include_the_retired_filing():
+    """F3: dropping the retired filing from family_trials is the bar-lowering bug."""
+    doc = _corrected_with_retired(**{"multiple_testing.family_trials": {"z_fade": 2}})
+    inv = R.reregistration_invariants(doc)
+    assert inv["ok"] is False
+    assert any("family_trials.z_fade" in f for f in inv["failures"]), inv["failures"]
+
+
+def test_prose_sentences_cannot_exclude_the_retired_filing():
+    """F4: "not counted" in any field of the retirement contradicts the bar."""
+    cases = {
+        "tests.0.universe_correction.why_in_place":
+            "the ticker is corrected; KYT-05R is not counted as a separate trial",
+        "superseded_entries.0.superseded_reason":
+            "duplicate of KYT-05, preserved for the record; excluded from the denominator",
+    }
+    for path, text in cases.items():
+        inv = R.reregistration_invariants(_corrected_with_retired(**{path: text}))
+        assert inv["ok"] is False, path
+        field = path.rsplit(".", 1)[-1]
+        hit = [f for f in inv["failures"] if field in f]
+        assert hit, (path, inv["failures"])
+
+
+def test_shipped_mirror_does_not_contradict_its_own_denominator():
+    """F5: the registry this repo publishes must pass its own invariant."""
+    path = os.path.join(ROOT, "docs", "kyt_preregistrations.json")
+    if not os.path.exists(path):
+        return
+    doc = json.load(open(path, encoding="utf-8"))
+    inv = R.reregistration_invariants(doc)
+    assert inv["ok"] is True, inv["failures"]
