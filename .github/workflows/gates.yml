@@ -29,9 +29,34 @@ jobs:
       # unreadable source, or a lost KYT-05R re-registration fails here. Placed
       # before the fail-closed DSR/PBO gates: while one of those is red it would
       # starve every later step, and this one must never be the hidden one.
+      #
+      # Exit-code policy is NOT left to `bash -e`. registry_sync.py already
+      # separates 0 (in sync) / 1 (drift) / 2 (source unavailable); under `-e`
+      # both 1 and 2 abort the step and read as one failure, so a foreign repo's
+      # transient 404 was indistinguishable from our own drift - and this step,
+      # placed first, starved every later one. tools/registry_sync_gate.py owns
+      # the policy: 1 fails closed as drift; 2 retries (3 attempts, 20 s then
+      # 60 s) and, if the source is still unreadable, exits 2 with a distinct
+      # verdict and publishes registry_in_sync: null. Unknown is a third state:
+      # never true (nothing current was read), never false (drift unobserved).
       - name: Forward registry mirror equals the source of record (fail closed)
         run: |
-          python tools/registry_sync.py --check
+          set +e
+          python tools/registry_sync_gate.py --json diag/registry_sync_gate.json
+          rc=$?
+          set -e
+          if [ "$rc" -eq 1 ]; then
+            echo "::error::registry DRIFT - the mirror differs from the source of record; the moved fields are named above"
+            exit 1
+          elif [ "$rc" -eq 2 ]; then
+            echo "::error::registry SOURCE UNAVAILABLE - the source of record was not read, so registry_in_sync is null (unknown), not drift"
+            exit 2
+          elif [ "$rc" -ne 0 ]; then
+            echo "::error::registry sync gate errored (exit $rc) - refusing to report drift it did not measure"
+            exit 3
+          fi
+          # Source was read and matches. Lost provenance still fails hard here:
+          # --require-sync re-reads the record and pins KYT-05R.
           python tools/prereg_forward_audit.py --require-sync
 
       - name: Verify action plan
@@ -172,6 +197,9 @@ jobs:
           # The registry sync gate: CRLF is not drift, a moved field is named, and
           # sync refuses a source that lost the KYT-05R provenance (no network).
           python tests/test_registry_sync.py
+          # Exit-code policy: 0/1/2 are stubbed through the gate so 2 (source
+          # unavailable) can never be silently flattened into 1 (drift) again.
+          python tests/test_registry_sync_gate.py
 
       # EQ-05 was filed as SPDR sector rotation and implemented as QQQ vs SPY. This gate
       # fails if any published surface goes back to the withdrawn claim, if the artifact's
