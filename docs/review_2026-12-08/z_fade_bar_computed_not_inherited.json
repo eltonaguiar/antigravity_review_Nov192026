@@ -1,0 +1,111 @@
+{
+ "schema": "review-evidence/z-fade-bar/v1",
+ "card": "t_633f452c",
+ "measured_at": "2026-12-08T06:35:00Z",
+ "claim_before": {
+  "page": "docs/strategies.html (forward-test block)",
+  "z_fade_bar_published": 2.24,
+  "note": "2.24 is bonferroni_t(2) - the hurdle for TWO filed trials; the caveat and rows were inherited from the artifact's gate, not computed from the registry",
+  "rows_before": {
+   "PR-2026-12-03-01": 2.5,
+   "PR-2026-12-03-02": 2.5,
+   "KYT-05": 2.5,
+   "KYT-06": 2.87
+  },
+  "why_2_50": "the artifact's own gate carried trials=4 (retired KYT-05R dropped from the denominator), so max(filed, bonferroni_t(4)) printed 2.50"
+ },
+ "registry_of_record": {
+  "mirror": "docs/kyt_preregistrations.json",
+  "source": "eltonaguiar/findtorontoevents_antigravity.ca docs/strategy_hub/kyt_preregistrations.json",
+  "multiple_testing": {
+   "family_trials": {
+    "z_fade": 5,
+    "kyt_breakout": 4
+   },
+   "retired_trials_counted": {
+    "KYT-05R": "z_fade"
+   }
+  },
+  "superseded_entries": [
+   {
+    "id": "KYT-05R",
+    "re_registration_of": "KYT-05",
+    "counts_as_new_trial": true,
+    "counts_in_bonferroni_denominator": true
+   }
+  ]
+ },
+ "formula": {
+  "family_bar": "max(bonferroni_t(multiple_testing.family_trials[family]), max filed gate.t_min in family)",
+  "row_bar": "max(own filed gate.t_min, bonferroni_t(family trials))",
+  "bonferroni_t": "round(NormalDist().inv_cdf(1 - 0.05/(2*n)), 2)  # ported from tools/hub_variation_lab.py",
+  "arithmetic": {
+   "k=2": 2.24,
+   "k=4": 2.5,
+   "k=5": 2.58,
+   "k=20": 3.02
+  }
+ },
+ "claim_after": {
+  "z_fade": {
+   "trials": 5,
+   "bonferroni_t": 2.58,
+   "filed_max": 2.87,
+   "published_bar": 2.87
+  },
+  "kyt_breakout": {
+   "trials": 4,
+   "bonferroni_t": 2.5,
+   "filed_max": 3.02,
+   "published_bar": 3.02
+  },
+  "rows_after": {
+   "PR-2026-12-03-01": 2.58,
+   "PR-2026-12-03-02": 2.58,
+   "KYT-05": 2.58,
+   "KYT-06": 2.87,
+   "KYT-01..04": 3.02
+  },
+  "caveat_text": "The t gate is Bonferroni-corrected within each family (kyt_breakout 3.02 at 4 filed trials - bonferroni_t(4) 2.50, and the 3.02 filed by the family's own rows dominates, z_fade 2.87 at 5 filed trials - bonferroni_t(5) 2.58, and the 2.87 filed by the family's own rows dominates), computed from docs/kyt_preregistrations.json's multiple_testing.family_trials, not across the page",
+  "2_24_as_a_bar": "absent from the forward-test block (page still carries 2.24 as ordinary strategy statistics, e.g. cluster t)"
+ },
+ "unknown_path": {
+  "how": "scratch copy of docs/kyt_preregistrations.json with multiple_testing removed",
+  "command": "python tools/refresh_forward_tables.py --page <scratch>/strategies.html --registry <scratch>/reg.json",
+  "exit_code": 1,
+  "caveat": "z_fade UNKNOWN - multiple_testing block absent from registry",
+  "rows": "all 8 rows print 'need UNKNOWN'",
+  "2_24_printed": false
+ },
+ "tests": {
+  "file": "tests/test_refresh_forward_tables_bar.py",
+  "cases": [
+   "published bar equals the formula",
+   "rows publish the enforced gate",
+   "missing multiple_testing -> UNKNOWN + exit 1",
+   "bar tracks the denominator (5 -> 2.58, 4 -> 2.50)",
+   "KYT-05R superseded and counted",
+   "committed page is a fresh render"
+  ],
+  "result": "6/6 passed",
+  "drift_proof": [
+   {
+    "edit": "z_fade bar hardcoded to 2.24",
+    "result": "2/6 passed - test_rows_publish_the_enforced_gate_not_the_stale_bar failed with '2.24 is back on the page as a bar'"
+   },
+   {
+    "edit": "denominator replaced by active-row count (drops the retired trial)",
+    "result": "1/6 passed - published bar read 2.50 for the PR rows"
+   }
+  ]
+ },
+ "ci": {
+  "step": "Forward-table Bonferroni bar is computed, not inherited",
+  "workflow": ".github/workflows/gates.yml",
+  "commit": "b00a8af50dbf7daee0f90bcc3dbe64c245929eec",
+  "run": 48002234152,
+  "job": 147259882008,
+  "step_conclusion": "success",
+  "pages_deploy": "success; live block shows need 2.58 / 2.87 and the 5-trial caveat"
+ }
+}
