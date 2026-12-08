@@ -19,6 +19,21 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # The forward registry docs/kyt_preregistrations.json is a MIRROR of the FTE
+      # repo's docs/strategy_hub/kyt_preregistrations.json. On 2026-12-07 the mirror
+      # dropped KYT-06's in_sample.t while docs/prereg_forward_audit.json kept
+      # echoing a sha both sides had recorded two minutes earlier, so the audit
+      # still said registry_in_sync: True. The mirror is now re-read against the
+      # source of record on every run (tools/registry_sync.py, content hashes with
+      # CRLF folded so a Windows checkout is not a fake difference). Drift, an
+      # unreadable source, or a lost KYT-05R re-registration fails here. Placed
+      # before the fail-closed DSR/PBO gates: while one of those is red it would
+      # starve every later step, and this one must never be the hidden one.
+      - name: Forward registry mirror equals the source of record (fail closed)
+        run: |
+          python tools/registry_sync.py --check
+          python tools/prereg_forward_audit.py --require-sync
+
       - name: Verify action plan
         run: python tools/verify_action_plan.py
 
@@ -154,6 +169,9 @@ jobs:
         run: |
           python tests/test_gate_pbo_dsr.py
           python tests/test_gate_render.py
+          # The registry sync gate: CRLF is not drift, a moved field is named, and
+          # sync refuses a source that lost the KYT-05R provenance (no network).
+          python tests/test_registry_sync.py
 
       # EQ-05 was filed as SPDR sector rotation and implemented as QQQ vs SPY. This gate
       # fails if any published surface goes back to the withdrawn claim, if the artifact's

@@ -13,18 +13,27 @@ which broke the runner outright ("no registered tests"). The rebuild is verified
 assumed: runnable counts only rows that satisfy every rule below.
 
     python tools/prereg_forward_audit.py [--registry PATH] [--out PATH]
+                                       [--fte-registry PATH] [--fte-ref REF]
+                                       [--require-sync]
+
+`registry_in_sync` is MEASURED, not inherited: the mirror is re-read and the
+source of record is re-read on every run (tools/registry_sync.py, line endings
+normalised), and `--require-sync` makes a drift a non-zero exit so CI can gate
+on it. A sha that both sides echo can only ever agree with itself.
 """
 from __future__ import annotations
 import argparse, datetime, json, os, sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import registry_sync  # noqa: E402  (the source-of-record reader, same directory)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 DOCS = os.path.join(ROOT, "docs")
 #: The live registry the runner consumes. Read a mirror carried by THIS repo so the audit
-#: does not depend on another clone's working tree (that checkout can sit on a branch that
-#: predates the file); --registry still points at the fte source when you want to diff them.
+#: does not depend on another clone's working tree. The mirror is a COPY: the source of
+#: record is the FTE repo, read fresh each run by tools/registry_sync.py.
 REG = os.path.join(DOCS, "kyt_preregistrations.json")
-REG_FTE = r"C:/Users/zerou/findtorontoevents_repo/docs/strategy_hub/kyt_preregistrations.json"
 HUB = os.path.join(DOCS, "strategies_hub.json")
 OUT = os.path.join(DOCS, "prereg_forward_audit.json")
 
@@ -35,13 +44,6 @@ IMPLEMENTED = {"z_fade", "kyt_breakout"}
 IMPLEMENTED_FILTERS = {"vix_below"}
 REQUIRED = ("id", "family", "params", "universe", "forward_start", "registered_at")
 GATE_KEYS = ("min_n", "t_min", "pf_min")  # canonical; legacy min_closed_trades/min_t/min_pf accepted and mapped
-
-
-def _sha(path):
-    if not os.path.exists(path):
-        return None
-    import hashlib
-    return hashlib.sha256(open(path, "rb").read()).hexdigest()
 
 
 def _day(x):
@@ -99,15 +101,33 @@ def audit_row(t, hub_ids):
                                     "strategy_id_in_hub": (sid in hub_ids) if sid else None}
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--registry", default=REG)
     ap.add_argument("--out", default=OUT)
-    a = ap.parse_args()
+    ap.add_argument("--fte-registry", default=os.environ.get("FTE_REGISTRY"),
+                    help="offline override: read this FTE registry copy instead of the "
+                         "published source of record (labelled local_file in the artifact)")
+    ap.add_argument("--fte-ref", default=os.environ.get("FTE_REF", registry_sync.FTE_REF),
+                    help="FTE branch/tag/commit to read (default main)")
+    ap.add_argument("--require-sync", action="store_true",
+                    help="exit non-zero when the mirror differs from the source of record "
+                         "or the KYT-05R provenance is missing (CI gate)")
+    a = ap.parse_args(argv)
 
-    reg = json.load(open(a.registry, encoding="utf-8"))
+    reg_bytes = open(a.registry, "rb").read()
+    reg = registry_sync.load_bytes(reg_bytes)
     hub = json.load(open(HUB, encoding="utf-8"))
     hub_ids = {s.get("id") for s in (hub.get("strategies") or [])}
+
+    # Read the source of record NOW. This is the direction that was inverted: the
+    # mirror is measured against FTE, never the other way round, and never against
+    # a sha recorded in an earlier artifact.
+    source, source_error = None, None
+    try:
+        source = registry_sync.read_source(a.fte_registry, ref=a.fte_ref)
+    except registry_sync.SourceUnavailable as exc:
+        source_error = str(exc)
 
     rows, blocked_rows, blocked = [], [], 0
     for t in reg.get("tests") or []:
@@ -129,13 +149,38 @@ def main():
                              "blocked_reason": t.get("blocked_reason") or "metadata-only (v1)"})
 
     runnable = len(rows) - blocked
+    if source is not None:
+        source_doc = registry_sync.load_bytes(source["bytes"])
+        fte_sha = registry_sync.content_sha(source["bytes"])
+        moved_fields = registry_sync.diff_registries(reg, source_doc)
+        source_invariants = registry_sync.reregistration_invariants(source_doc)
+    else:
+        fte_sha, moved_fields, source_invariants = None, [], None
+    invariants = registry_sync.reregistration_invariants(reg)
+    mirror_sha = registry_sync.content_sha(reg_bytes)
+
     payload = {
         "schema": "prereg-forward-audit/v2",
-        "registry": a.registry,
-        "registry_sha256": _sha(a.registry),
-        "registry_source_fte": REG_FTE,
-        "registry_fte_sha256": _sha(REG_FTE),
-        "registry_in_sync": (_sha(a.registry) == _sha(REG_FTE)) if os.path.exists(REG_FTE) else None,
+        "registry": os.path.relpath(a.registry, ROOT).replace(os.sep, "/")
+                    if os.path.abspath(a.registry).startswith(os.path.abspath(ROOT)) else a.registry,
+        "registry_sha256": mirror_sha,
+        "registry_bytes": len(registry_sync.normalize_bytes(reg_bytes)),
+        "registry_source_fte": (source["location"] if source else
+                               (a.fte_registry or registry_sync.FTE_RAW.format(
+                                   repo=registry_sync.FTE_REPO, ref=a.fte_ref,
+                                   path=registry_sync.FTE_PATH))),
+        "registry_fte_kind": (source["kind"] if source else None),
+        "registry_fte_commit": (source.get("commit") if source else None),
+        "registry_fte_read_url": (source.get("read_url") if source else None),
+        "registry_fte_ref": (source.get("ref") if source else a.fte_ref),
+        "registry_fte_sha256": fte_sha,
+        "registry_fte_bytes": (len(registry_sync.normalize_bytes(source["bytes"]))
+                               if source else None),
+        "registry_in_sync": (mirror_sha == fte_sha) if source is not None else None,
+        "registry_source_error": source_error,
+        "registry_moved_fields": moved_fields,
+        "registry_source_invariants_ok": (source_invariants["ok"] if source_invariants else None),
+        "kyt_reregistration_invariants": invariants,
         "registry_schema": reg.get("schema"),
         "registry_registered_at": reg.get("registered_at"),
         "registry_written_at": reg.get("v2_written_at") or reg.get("registered_at"),
@@ -157,12 +202,39 @@ def main():
         },
         "verdict": _verdict(len(rows), runnable, blocked, len(blocked_rows)),
     }
-    json.dump(payload, open(a.out, "w", encoding="utf-8", newline="\n"), indent=2)
+    json.dump(payload, open(a.out, "w", encoding="utf-8", newline="\n"),
+              indent=2, ensure_ascii=False)
+    if not source:
+        print("registry sync    : UNVERIFIED - %s" % source_error)
+    else:
+        print("registry sync    : %s  mirror %s (%d B) vs %s %s (%d B)%s"
+              % ("IN SYNC" if payload["registry_in_sync"] else "DRIFT",
+                 mirror_sha[:12], payload["registry_bytes"],
+                 payload["registry_fte_kind"], (fte_sha or "")[:12],
+                 payload["registry_fte_bytes"] or 0,
+                 " @ %s" % (payload["registry_fte_commit"] or "")[:12]
+                 if payload.get("registry_fte_commit") else ""))
+        for d in moved_fields:
+            print("  moved: %-44s mirror=%r fte=%r" % (d["path"], d["mirror"], d["fte"]))
+    print("KYT provenance   : %s"
+          % ("ok" if invariants["ok"] else "; ".join(invariants["failures"])))
     print(json.dumps(payload["summary"], indent=2))
     print(payload["verdict"])
     for r in rows:
         print("%-16s %-13s runnable=%-5s %s"
               % (r["test_id"], r["family"], r["runnable"], r["blocked_reason"] or ""))
+
+    if a.require_sync:
+        if not source:
+            print("FAIL: the source of record could not be read - refusing to certify sync")
+            return 2
+        if not payload["registry_in_sync"]:
+            print("FAIL: the mirror differs from the source of record; run "
+                  "tools/registry_sync.py --sync")
+            return 1
+        if not invariants["ok"]:
+            print("FAIL: KYT-05R provenance lost: %s" % "; ".join(invariants["failures"]))
+            return 1
     return 0
 
 
