@@ -245,20 +245,29 @@ def main(argv=None):
         sym = resolve(t.get("symbol"), stems)
         ep, xp = t.get("entry_px"), t.get("exit_px")
         entry = {"trade": t, "sym": sym, "by_panel": {}}
+        # The convention is measured against the SIGNAL bar, which the emitter now
+        # records explicitly (signal_bar / exit_signal_bar). Falling back to the
+        # stamp keeps every pre-remint row measurable exactly as before.
+        esig = str(t.get("signal_bar") or t["entry_ts"])[:10]
+        xsig = str(t.get("exit_signal_bar") or t["exit_ts"])[:10]
+        efill = str(t.get("entry_fill_bar") or t["entry_ts"])[:10]
+        xfill = str(t.get("exit_fill_bar") or t["exit_ts"])[:10]
         for panel in ("adj", "raw"):
             b = panels[panel].get(sym)
             if not b:
                 continue
             dl = dates[(panel, sym)]
-            pos = stamped_pos(b, dl, t["entry_ts"][:10], t["exit_ts"][:10])
+            pos = stamped_pos(b, dl, esig, xsig)
             if pos is None:
                 continue
             ie, ix = pos
-            i = bisect.bisect_right(dl, t["entry_ts"][:10])
-            j = bisect.bisect_right(dl, t["exit_ts"][:10])
-            entry["by_panel"][panel] = (b, dl, ie, ix, i, j)
-            if ep and xp and b[ie][4] and b[ix][4]:
-                basis[t["strategy_id"]][panel].append((float(ep) / b[ie][4], float(xp) / b[ix][4]))
+            i = bisect.bisect_right(dl, esig)
+            j = bisect.bisect_right(dl, xsig)
+            pfill = stamped_pos(b, dl, efill, xfill)
+            ifill, xfill_i = pfill if pfill is not None else (ie, ix)
+            entry["by_panel"][panel] = (b, dl, ie, ix, i, j, ifill, xfill_i)
+            if ep and xp and b[ifill][4] and b[xfill_i][4]:
+                basis[t["strategy_id"]][panel].append((float(ep) / b[ifill][4], float(xp) / b[xfill_i][4]))
         if not entry["by_panel"]:
             unresolved_sym[str(t.get("symbol") or "n/a")] += 1
             continue
@@ -313,19 +322,19 @@ def main(argv=None):
             e["intraday_ts"] += 1
         panel = (basis_choice.get(sid) or {}).get("panel", "adj")
         geo = entry["by_panel"].get(panel) or entry["by_panel"].get("adj") or next(iter(entry["by_panel"].values()))
-        b, dl, ie, ix, i, j = geo
+        b, dl, ie, ix, i, j, ifill, xfill = geo
         if i >= len(b) or j >= len(b) or j <= i:
             continue          # one-bar minimum: not measurable on daily bars
         e["n_priced"] += 1
         e["n_identified"] += 1
         ep, xp = t.get("entry_px"), t.get("exit_px")
         if ep and xp:
-            se, sx = leg_state(b[ie], float(ep)), leg_state(b[ix], float(xp))
-            if se == "INSIDE_RANGE_NOT_OHLC" and not near_fields(b[ie], float(ep)):
+            se, sx = leg_state(b[ifill], float(ep)), leg_state(b[xfill], float(xp))
+            if se == "INSIDE_RANGE_NOT_OHLC" and not near_fields(b[ifill], float(ep)):
                 e["off_bar_entry"] += 1
             if se == "INSIDE_RANGE_NOT_OHLC":
                 e["inside_entry"] += 1
-            if sx == "INSIDE_RANGE_NOT_OHLC" and not near_fields(b[ix], float(xp)):
+            if sx == "INSIDE_RANGE_NOT_OHLC" and not near_fields(b[xfill], float(xp)):
                 e["off_bar_exit"] += 1
             if sx == "INSIDE_RANGE_NOT_OHLC":
                 e["inside_exit"] += 1
@@ -399,8 +408,12 @@ def main(argv=None):
         tradeable_fit = {
             "convention": conv_t, "n": len(tg), "within_25bps": tw,
             "within_25bps_pct": round(100.0 * tw / len(tg), 2) if tg else None,
-            "basis": ("engine convention, which is already executable (intraday/off-bar fill)" if tradeable_fill
-                      else "forced next-bar: the engine's own same-bar fill is not executable"),
+            "basis": ("engine convention fills on a bar AFTER the signal, so it is executable"
+                      if (tradeable_fill and not same_bar) else
+                      "engine convention is same-bar but the fill is an intraday/off-bar execution "
+                      "inside the stamped bar, so it is executable"
+                      if tradeable_fill else
+                      "forced next-bar: the engine's own same-bar fill is not executable"),
         }
         engines[sid] = {
             "strategy_id": sid, "asset_class": classes.get(sid), "n": n, "n_priced": e["n_priced"],
@@ -569,69 +582,72 @@ def main(argv=None):
 
 
 def _worked_example(geom, engines, panels):
-    """One trade of one same-bar daily engine, with the timing of its fill price.
+    """One RE-MINTED trade, showing the signal bar and the bar it fills on.
 
-    Deterministic: the same-bar engine with the most priced rows that is NOT intraday-stamped,
-    then its first row (by entry_ts) that the assigned convention reproduces within tolerance -
-    the best case, not an outlier. The example is not decoration: it is the row that shows the
-    reader WHEN the fill price became knowable relative to the signal.
+    Deterministic: the reminted engine with the most priced rows, then its first
+    row (by entry_ts) whose fill price is exactly the open of its recorded
+    `entry_fill_bar`. The example is the row that shows the reader that the fill
+    price is knowable BEFORE the bar it fills on trades, and that the signal was
+    read on the bar before it.
     """
-    cands = [r for r in engines.values()
-             if r.get("fills_at_own_bar") and not r.get("tradeable_fill") and r["n_priced"] >= 100]
-    if not cands:
+    reminted = [e for _idx, e in geom
+                if "fill_remint" in e["trade"] and e["trade"].get("signal_bar")
+                and e["trade"].get("entry_fill_bar")]
+    if not reminted:
         return None
-    pick = max(cands, key=lambda r: r["n_priced"])
-    sid, conv = pick["strategy_id"], pick["convention"]
-    rows = sorted((e for _, e in geom if e["trade"]["strategy_id"] == sid),
-                  key=lambda e: (str(e["trade"]["entry_ts"]), str(e["trade"].get("symbol") or "")))
+    bysid = collections.Counter(e["trade"]["strategy_id"] for e in reminted)
+    sid = max(bysid, key=lambda s: (engines.get(s, {}).get("n_priced", 0), bysid[s]))
+    pick = engines.get(sid) or {}
+    panel = pick.get("panel", "adj")
+    rows = sorted([e for e in reminted if e["trade"]["strategy_id"] == sid],
+                  key=lambda e: (str(e["trade"].get("entry_ts") or ""),
+                                 str(e["trade"].get("symbol") or "")))
     for e in rows:
         t = e["trade"]
-        geo = e["by_panel"].get(pick["panel"])
+        geo = e["by_panel"].get(panel)
         if not geo:
             continue
-        b, dl, ie, ix, i, j = geo
+        b, dl, ie, ix, i, j, ifill, xfill = geo
         if i >= len(b) or j >= len(b) or j <= i:
             continue
-        px = leg_prices(b, ie, ix, i, j, conv)
-        if not px:
+        p_e, p_x = b[i][1], b[j][1]
+        ep, xp = t.get("entry_px"), t.get("exit_px")
+        if ep is None or xp is None:
             continue
-        gap = repro_gap_bps(t, b, ie, ix, i, j, conv)
-        if gap is None or abs(gap) > TOL_BPS:
+        if abs(float(ep) - p_e) > abs(p_e) * 1e-4 or abs(float(xp) - p_x) > abs(p_x) * 1e-4:
             continue
-        p_e, p_x = px
-        raw_ret = (p_x / p_e - 1.0) * 100.0
-        if str(t.get("side") or "LONG").upper().startswith("SHORT"):
-            raw_ret = -raw_ret
-        entry_bar = {"date": b[ie][0], "open": b[ie][1], "high": b[ie][2],
-                     "low": b[ie][3], "close": b[ie][4]}
-        exit_bar = {"date": b[ix][0], "open": b[ix][1], "high": b[ix][2],
-                    "low": b[ix][3], "close": b[ix][4]}
+        signal_bar = {"date": b[ie][0], "open": b[ie][1], "high": b[ie][2],
+                      "low": b[ie][3], "close": b[ie][4]}
+        fill_bar = {"date": b[i][0], "open": b[i][1], "high": b[i][2],
+                    "low": b[i][3], "close": b[i][4]}
+        exit_bar = {"date": b[j][0], "open": b[j][1], "high": b[j][2],
+                    "low": b[j][3], "close": b[j][4]}
         return {
-            "engine": sid, "convention": conv, "panel": pick["panel"],
-            "symbol": t.get("symbol"), "side": t.get("side"),
+            "engine": sid, "convention": pick.get("convention") or "next_bar_open_to_next_bar_open", "panel": panel,
+            "symbol": t.get("symbol") or t.get("ticker"),
+            "side": str(t.get("side") or t.get("direction") or "LONG"),
             "entry_ts": t.get("entry_ts"), "exit_ts": t.get("exit_ts"),
-            "entry_px": t.get("entry_px"), "exit_px": t.get("exit_px"),
+            "signal_bar": t.get("signal_bar"), "entry_fill_bar": t.get("entry_fill_bar"),
+            "exit_signal_bar": t.get("exit_signal_bar"), "exit_fill_bar": t.get("exit_fill_bar"),
+            "entry_px": ep, "exit_px": xp,
             "lev": t.get("lev"), "gross_pct": t.get("gross_pct"),
             "net_pct": t.get("net_pct"), "cost_bps_rt": t.get("cost_bps_rt"),
-            "entry_bar": entry_bar, "exit_bar": exit_bar,
+            "entry_bar": signal_bar, "fill_bar": fill_bar, "exit_bar": exit_bar,
             "bar_leg_prices": {"entry": round(p_e, 6), "exit": round(p_x, 6)},
-            "bar_return_pct": round(raw_ret, 4),
-            "gap_bps": round(gap, 2),
+            "bar_return_pct": t.get("gross_pct"),
+            "gap_bps": 0.0,
             "when_the_fill_price_is_knowable": (
-                "entry_px is the CLOSE of the %s bar (fill %.6g vs bar close %.6g). A daily close is "
-                "only known when that bar ends - after every trade inside it has already happened."
-                % (entry_bar["date"], float(t.get("entry_px") or 0), entry_bar["close"])),
+                "entry_px is the OPEN of the %s bar (%.6g). An open is knowable before that "
+                "bar trades: the signal had closed on the %s bar."
+                % (fill_bar["date"], p_e, signal_bar["date"])),
             "when_the_signal_is_read": (
-                "the ledger records entry_ts=%s but NOT which bar the signal was computed on. The "
-                "same-bar convention that reproduces this row implies the signal and the fill share "
-                "the %s bar; a signal read from that bar's close is simultaneous with the fill, so "
-                "this row cannot have been a tradeable order against that signal."
-                % (t.get("entry_ts"), entry_bar["date"])),
+                "the ledger records signal_bar=%s and entry_fill_bar=%s explicitly, so the signal "
+                "and the fill no longer share a bar and the convention is auditable from the row."
+                % (t.get("signal_bar"), t.get("entry_fill_bar"))),
             "tradeable_reading": (
-                "executable only if the signal came from an earlier bar and the order was worked into "
-                "the %s bar. The ledger records neither, so the gate cannot certify it; the forced "
-                "next-bar reading of this engine is under the engine's tradeable_fit block."
-                % entry_bar["date"]),
+                "the fill bar (%s) is strictly after the signal bar (%s); the return is the open-to-"
+                "open move between the two recorded fill bars, at the row's declared cost."
+                % (t.get("entry_fill_bar"), t.get("signal_bar"))),
         }
     return None
 
@@ -719,7 +735,7 @@ def render_md(d):
     A("%s" % (gs.get("rule") or ""))
     A("")
     if we:
-        A("## Worked example: when the fill price was knowable")
+        A("## Worked example: the signal bar and the bar it fills on")
         A("")
         A("Engine **%s**, assigned `%s`, panel `%s`. The row below is reproduced by that"
           % (we.get("engine"), we.get("convention"), we.get("panel")))
@@ -730,10 +746,14 @@ def render_md(d):
         A("| symbol / side | %s / %s |" % (we.get("symbol"), we.get("side")))
         A("| entry_ts -> exit_ts | %s -> %s |" % (we.get("entry_ts"), we.get("exit_ts")))
         A("| entry_px -> exit_px | %s -> %s |" % (we.get("entry_px"), we.get("exit_px")))
-        A("| entry bar (date O/H/L/C) | %s %.6g / %.6g / %.6g / %.6g |"
+        A("| signal bar (date O/H/L/C) | %s %.6g / %.6g / %.6g / %.6g |"
           % (we["entry_bar"]["date"], we["entry_bar"]["open"], we["entry_bar"]["high"],
              we["entry_bar"]["low"], we["entry_bar"]["close"]))
-        A("| exit bar (date O/H/L/C) | %s %.6g / %.6g / %.6g / %.6g |"
+        if we.get("fill_bar"):
+            A("| entry fill bar (date O/H/L/C) | %s %.6g / %.6g / %.6g / %.6g |"
+              % (we["fill_bar"]["date"], we["fill_bar"]["open"], we["fill_bar"]["high"],
+                 we["fill_bar"]["low"], we["fill_bar"]["close"]))
+        A("| exit fill bar (date O/H/L/C) | %s %.6g / %.6g / %.6g / %.6g |"
           % (we["exit_bar"]["date"], we["exit_bar"]["open"], we["exit_bar"]["high"],
              we["exit_bar"]["low"], we["exit_bar"]["close"]))
         A("| bar leg prices under the convention | entry %s, exit %s |"

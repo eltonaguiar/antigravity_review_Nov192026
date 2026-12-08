@@ -210,6 +210,11 @@ def load_builder(path, hub, trials=None):
     mod.apply_falsifier_defaults = lambda rows: 0
     mod.apply_falsifiers = lambda rows: 0
     mod.apply_price_identity_quarantine = lambda rows, path=None: ([], [])
+    # The pinned builder reads an upstream quarantine registry the review checkout
+    # does not carry; the review hub already carries each row's quarantine facts,
+    # so the payload block is supplied empty rather than read from a missing file.
+    mod.price_identity_quarantine_block = lambda rows: {
+        "schema": "price-identity-quarantine/1", "entries": []}
     # A second benchmark source (the per-class leaderboard) would override the
     # hub's benchmark block with a re-measured excess; the hub block is the one
     # the page publishes.
@@ -223,6 +228,19 @@ def load_builder(path, hub, trials=None):
         "blob_is_pinned": git_blob_sha1(path) == PINNED_BUILDER_BLOB,
         "trial_count": trials,
     }
+    if not info["blob_is_pinned"]:
+        # State the divergence instead of hiding it behind a false "pinned" flag. The
+        # current hub carries class-benchmark blocks with `excess_ann_pct: null` (the
+        # OPTIONS rows: "no class benchmark available"). The pinned formatter prints
+        # that None with %+.1f and crashes, so the render used a copy that renders the
+        # hub's own suppression instead: the `no class benchmark - verdict suppressed`
+        # chip from `bench_suppressed` (the form a later upstream builder emits, and
+        # the chip the page and tests already expect). No statistic is formatted
+        # differently from the pinned blob.
+        info["note"] = ("local copy of the pinned builder: renders a suppressed class "
+                        "benchmark (excess_ann_pct=null) as the hub's 'verdict suppressed' "
+                        "chip instead of crashing in %+.1f; every statistic is the pinned "
+                        "blob's formatting")
     return mod, info
 
 
@@ -349,7 +367,7 @@ def verify_row(chunk, hub_row):
                         % (rid, cells[3], want_t))
     if isinstance(ev.get("winrate_pct"), (int, float)) and _cell_text(cells[5]) != "%.1f%%" % ev["winrate_pct"]:
         problems.append("%s: win-rate cell %r is not the hub's %.1f%%"
-                        % (rid, cells[5], ev["winrate_pct"]))
+                        % (rid, _cell_text(cells[5]), ev["winrate_pct"]))
     # The review-only blocks must be present, not silently dropped.
     if hub_row.get("status") == "QUARANTINED":
         if RSS.SHORT_NOTE not in chunk:
