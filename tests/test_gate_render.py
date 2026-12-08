@@ -92,6 +92,30 @@ def ci_timestamp_case():
     return True, "status timestamp read from %s" % src
 
 
+def crlf_case():
+    """The thresholds identity must be line-ending independent.
+
+    A Windows checkout rewrites the thresholds to CRLF while the committed blob (and the CI
+    checkout) are LF. Hashing raw working bytes produced a stamp of 2db0f98 here and 38387eb4 on
+    the runner for the same file, so a correct status failed the gate on CI. Both sides now hash
+    the LF-normalised bytes.
+    """
+    import hashlib
+    with tempfile.TemporaryDirectory() as d:
+        thr_bytes = b'{\r\n "frozen_at": "2026-12-06T00:00:00Z",\r\n "dsr": {"threshold": 0.95}\r\n}\r\n'
+        open(os.path.join(d, "thresholds.json"), "wb").write(thr_bytes)
+        status = json.loads(json.dumps(BASE_STATUS))
+        status["thresholds_sha256"] = hashlib.sha256(thr_bytes.replace(b"\r\n", b"\n")).hexdigest()
+        status["thresholds_revision"] = "2026-12-06T00:00:00+00:00"
+        files = {"status.json": status, "strategies.json": {"rows": [{"id": "S1", "status": "ELIMINATED"}]},
+                 "dsr.json": DSR}
+        paths = write(d, **files)
+        paths["thresholds.json"] = os.path.join(d, "thresholds.json")
+        r = run(paths)
+        text = r.stdout + r.stderr
+        return r.returncode == 0 and "thresholds: sha256" in text, text
+
+
 def cases():
     clean = {"rows": [{"id": "S1", "status": "ELIMINATED"}]}
     advertised = {"rows": [{"id": "S1", "status": "GATE"}]}
@@ -180,6 +204,8 @@ def cases():
               1, ("not a declared design gate",))),
         # rule 2 in the real CI order: the status is rebuilt in place before the gate reads it
         ("rule 2 reads the committed status, not the CI-rebuilt copy", ci_timestamp_case()),
+        # the thresholds identity is line-ending independent (CRLF checkout vs LF blob/CI)
+        ("thresholds identity ignores CRLF in the working copy", crlf_case()),
     ]
 
 

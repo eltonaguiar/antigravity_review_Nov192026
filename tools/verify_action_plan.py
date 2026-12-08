@@ -338,6 +338,9 @@ def thresholds_stamp():
     if not os.path.exists(p):
         return None, None
     raw = open(p, "rb").read()
+    # Hash the LF-normalised bytes: a Windows checkout (core.autocrlf=true) rewrites the file to
+    # CRLF while the committed blob and the CI checkout are LF, so hashing the working bytes made
+    # the stamp machine-dependent (2db0f98 here vs 38387eb4 on the runner for the same file).
     vals = []
     try:
         thr = json.loads(raw.decode("utf-8"))
@@ -348,7 +351,7 @@ def thresholds_stamp():
                 pass
     except Exception:
         pass
-    return (max(vals).isoformat() if vals else None), hashlib.sha256(raw).hexdigest()
+    return (max(vals).isoformat() if vals else None), hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest()
 
 CHECKS = {k.replace("check_", ""): v for k, v in list(globals().items()) if k.startswith("check_")}
 

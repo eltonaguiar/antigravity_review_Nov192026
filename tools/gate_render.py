@@ -40,6 +40,14 @@ def load(path):
 def sha256(path):
     return hashlib.sha256(open(path, "rb").read()).hexdigest()
 
+def sha256_lf(path):
+    """Content hash independent of line endings.
+
+    The thresholds identity must mean the same thing on a CRLF checkout as on the LF blob CI
+    hashes; hashing raw bytes made the stamp machine-dependent and failed the gate on the runner.
+    """
+    return hashlib.sha256(open(path, "rb").read().replace(b"\r\n", b"\n")).hexdigest()
+
 def _ts(value):
     """Parse a declared ISO timestamp; None when absent or unparsable."""
     try:
@@ -197,7 +205,7 @@ def main():
     # Rule 2: declared revisions, not mtimes. A checkout rewrites mtimes; CI rewrites the
     # status itself, so mtimes cannot express "the thresholds are current for this board".
     th_rev = thresholds_revision(thr)
-    th_sha = sha256(a.thresholds) if os.path.exists(a.thresholds) else None
+    th_sha = sha256_lf(a.thresholds) if os.path.exists(a.thresholds) else None
     st_doc, st_src = status_doc_as_published(a.status, status)
     st_sha = st_doc.get("thresholds_sha256")
     st_asof = _ts(st_doc.get("generated_at"))
