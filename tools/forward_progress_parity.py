@@ -68,6 +68,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
 import refresh_forward_tables as RF  # noqa: E402
+import forward_horizon as FH  # noqa: E402  (the ONE horizon derivation)
 
 DOCS = os.path.join(ROOT, "docs")
 ARTIFACT = os.path.join(DOCS, "forward_progress.json")
@@ -214,7 +215,62 @@ def check_gate_provenance(artifact, want):
     return problems
 
 
-def check(artifact, registry, max_mark_age_days=DEFAULT_MAX_MARK_AGE_DAYS):
+def check_horizons(artifact, registry, gen, require_artifact=False):
+    """Problems with the FIXED horizon: the evidence kill must have a date to fire at.
+
+    `docs/FORWARD_CLAIM_RULES.md` names an evidence kill "at the fixed horizon". Until
+    2026-12-08 no test filed one, so the rule was unevaluable on every surface and the
+    only date the page could print was the pace projection -- which moves with realized
+    progress, i.e. a stalling test postpones its own deadline. Two layers are checked:
+
+      * REGISTRY (intrinsic, always fatal): every live test carries a frozen horizon
+        block that reproduces from its own filed in-sample evidence. A block that no
+        longer reproduces means the deadline moved after registration.
+      * ARTIFACT: when a row publishes a horizon it must equal the registry's, and its
+        published state must match the state at the artifact's own generated_at. A row
+        that is past its horizon below min_n must NOT still read INSUFFICIENT_N -- that
+        is the kill the filed rule requires and the runner cannot express.
+
+    `require_artifact` is the fail-closed posture once the upstream writer emits the
+    block. Until then a missing artifact block is a NAMED pending state, not a pass:
+    it is returned in notes so the evidence file says which contract is not yet adopted.
+    """
+    problems, notes = [], []
+    problems.extend(FH.check(registry))
+    reg = {t.get("id"): (t.get("horizon") or {}) for t in registry.get("tests") or []}
+    for t in artifact.get("tests") or []:
+        tid = t.get("id")
+        block = reg.get(tid)
+        if not block or not block.get("end_date"):
+            continue                      # registry layer already named it above
+        got = t.get("horizon") or {}
+        if not got.get("end_date"):
+            msg = ("%s: the artifact publishes no fixed horizon (registry files %s, %s d) - "
+                   "the evidence kill is not evaluable on the published surface"
+                   % (tid, block.get("end_date"), block.get("horizon_days")))
+            (problems if require_artifact else notes).append(
+                msg if require_artifact else "PENDING " + msg)
+            continue
+        for key in ("end_date", "horizon_days"):
+            if got.get(key) != block.get(key):
+                problems.append("%s: artifact horizon.%s=%r but the registry files %r"
+                                % (tid, key, got.get(key), block.get(key)))
+        n = t.get("n")
+        st = FH.state(block, gen or t.get("forward_start"), n)
+        if got.get("horizon_state") and got.get("horizon_state") != st:
+            problems.append("%s: artifact horizon_state=%r but at %s with n=%s the state is %s"
+                            % (tid, got.get("horizon_state"), gen, n, st))
+        verdict = str(t.get("verdict") or "")
+        if st == "EVIDENCE_KILL" and "EVIDENCE_KILL" not in verdict:
+            problems.append("%s: past its fixed horizon %s with n=%s < %s but the verdict "
+                            "reads %r - the filed rule requires an evidence kill, not a "
+                            "longer wait" % (tid, block.get("end_date"), n,
+                                             block.get("min_closed_trades"), verdict))
+    return problems, notes
+
+
+def check(artifact, registry, max_mark_age_days=DEFAULT_MAX_MARK_AGE_DAYS,
+          require_artifact_horizon=False):
     """Return (problems, notes) for one artifact dict against one registry dict."""
     problems, notes = [], []
     tests = artifact.get("tests") or []
@@ -316,9 +372,16 @@ def check(artifact, registry, max_mark_age_days=DEFAULT_MAX_MARK_AGE_DAYS):
             if exp["trials"] is not None and spec_gate.get("trials") != exp["trials"]:
                 problems.append("preregistry chain %s: spec.gate.trials=%r but the registry "
                                 "declares %r" % (tid, spec_gate.get("trials"), exp["trials"]))
+    # 7. fixed horizon: registry blocks must reproduce, and the artifact must carry the
+    # same date (or name itself as pending adoption).
+    hz_problems, hz_notes = check_horizons(artifact, registry, gen,
+                                           require_artifact=require_artifact_horizon)
+    problems.extend(hz_problems)
+    notes.extend(hz_notes)
     if not problems:
-        notes.append("%d test(s) checked: denominator, hurdle, marks and verdict state agree "
-                     "with the registry (artifact and preregistry chain)" % len(tests))
+        notes.append("%d test(s) checked: denominator, hurdle, marks, verdict state and "
+                     "fixed horizon agree with the registry (artifact and preregistry chain)"
+                     % len(tests))
     return problems, notes
 
 
@@ -415,6 +478,9 @@ def main(argv=None):
     ap.add_argument("--registry", default=REGISTRY)
     ap.add_argument("--json", default=None, help="write the evidence artifact here")
     ap.add_argument("--max-mark-age-days", type=int, default=DEFAULT_MAX_MARK_AGE_DAYS)
+    ap.add_argument("--require-upstream-horizon", action="store_true",
+                    help="fail when the artifact does not yet publish the frozen horizon "
+                         "block (flip on once the upstream writer emits it)")
     ap.add_argument("--no-page", action="store_true", help="do not re-render strategies.html on sync")
     ap.add_argument("--authority", default=None,
                     help="path to the FTE forward_progress.json for an offline lag report")
@@ -429,7 +495,8 @@ def main(argv=None):
 
     artifact = load(args.artifact)
     registry = load(args.registry)
-    problems, notes = check(artifact, registry, args.max_mark_age_days)
+    problems, notes = check(artifact, registry, args.max_mark_age_days,
+                            require_artifact_horizon=args.require_upstream_horizon)
     authority = ({"status": "SKIPPED"} if args.no_authority
                  else compare_authority(artifact, args.authority))
     doc = {"generated_at": datetime.datetime.now(datetime.timezone.utc)
