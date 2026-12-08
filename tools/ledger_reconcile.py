@@ -17,7 +17,7 @@ sha256 so a review can prove which revision it read.
 from __future__ import annotations
 
 import bisect
-import argparse, collections, csv, datetime, hashlib, json, math, os, random, statistics, sys
+import argparse, collections, csv, datetime, hashlib, json, math, os, random, re, statistics, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -49,7 +49,22 @@ SYMBOL_ALIASES = {
     "BTCUSDT": "BTC-USD", "ETHUSDT": "ETH-USD", "SOLUSDT": "SOL-USD", "BNBUSDT": "BNB-USD",
     "XRPUSDT": "XRP-USD", "LTCUSDT": "LTC-USD", "DOGEUSDT": "DOGE-USD", "ADAUSDT": "ADA-USD",
     "ETH": "ETH-USD", "BTC": "BTC-USD", "SOL": "SOL-USD",
+    # A currency pair spelled without the vendor suffix is the same pair as its =X file.
+    "EURGBP": "EURGBP_X",
 }
+
+def identity_check(export_n, undated, dupes, scored_n):
+    """Re-derive raw = canonical + undated + duplicates from the files on disk.
+
+    Returns (holds, expected). The canonical builder also stamps identity_holds at build
+    time, but that stamp describes the input as it was THEN: a canonical ledger that has
+    fallen behind docs/all_trades.json keeps the stamp and certifies a scored ledger that
+    silently omits real trades (observed 3 dated rows missing with identity_holds True).
+    """
+    if export_n is None:
+        return None, None
+    expected = export_n - int(undated or 0) - int(dupes or 0)
+    return scored_n == expected, expected
 
 def path_for(sym, panel="adj"):
     """Series path for a ledger symbol: the exact file first, then a documented alias.
@@ -69,6 +84,16 @@ def path_for(sym, panel="adj"):
     if alias:
         p = os.path.join(base, alias + ".csv")
         return p if os.path.exists(p) else None
+    # Strategy-parameter suffix: NVDA10 / TSLA20 / LLY14 / PM14 are the UNDERLYING's own
+    # series with the strategy's lookback appended (proven on the canonical ledger: entry_px
+    # equals the raw close on 120/120 sampled fills per symbol, max gap < 1e-4 %). Strip the
+    # suffix only when the base symbol has a panel file of its own, so an unknown name is
+    # still reported unmapped rather than silently matched to a guess.
+    m = re.match(r"^([A-Z][A-Z0-9.\-]{0,6}?)([0-9]{1,2})$", str(sym).upper())
+    if m and m.group(1) != str(sym).upper():
+        p = os.path.join(base, m.group(1) + ".csv")
+        if os.path.exists(p):
+            return p
     return None
 
 def series(sym):
@@ -551,6 +576,15 @@ def main(argv=None):
             beats += 1
         classes[r["asset_class"]].append(sr - bs)
 
+    # Fail closed on a stale input: re-derive the identity instead of echoing the builder.
+    if canon:
+        identity_rederived, identity_expected = identity_check(
+            len(raw_trades), counts.get("undated"), counts.get("duplicates"), len(trades))
+        identity_holds = bool(counts.get("identity_holds")) and identity_rederived
+    else:
+        identity_rederived = identity_expected = None
+        identity_holds = None
+
     report = {
         "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "inputs": {"all_trades": {"path": trades_path, "sha256": sha256(trades_path)},
@@ -560,7 +594,10 @@ def main(argv=None):
                  "undated": len(trades) - len(valid),
                  "quarantined_undated": counts.get("undated"),
                  "quarantined_duplicates": counts.get("duplicates"),
-                 "identity_holds": counts.get("identity_holds"),
+                 "identity_stamped": counts.get("identity_holds"),
+                 "identity_rederived": identity_rederived,
+                 "identity_expected_scored": identity_expected,
+                 "identity_holds": identity_holds,
                  "exit_before_entry": len(bad_order), "duplicates": duplicates},
         "overlap_and_capital": overlap,
         "price_reconciliation": {
@@ -684,8 +721,7 @@ def main(argv=None):
         "worst_identical": collections.Counter(x["strategy_id"] for x in identical).most_common(5)}
 
     gates = [
-        ("accounting identity raw = canonical + undated + dupes",
-         bool(counts.get("identity_holds")) if canon else None),
+        ("accounting identity raw = canonical + undated + dupes", identity_holds),
         ("no undated trades in the scored ledger", (len(trades) - len(valid)) == 0),
         ("no exit-before-entry rows", len(bad_order) == 0),
         ("no duplicate rows in the scored ledger", duplicates == 0),
