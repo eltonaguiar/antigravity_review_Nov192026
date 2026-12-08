@@ -15,7 +15,7 @@ This module is the single resolver. Rules, in order (first match wins):
   2. `ticker`                                                   -> source "ticker"
   3. `instrument`                                               -> source "instrument"
   4. `proxy`  (the series the engine actually traded)           -> source "proxy", role "traded_proxy"
-  5. `position` that names exactly ONE instrument (`FXA`, `LONG ES=F`)
+  5. `position` that names exactly ONE instrument (`FXA`, `LONG ES=F`, `long_tlt`)
                                                                 -> source "position", role "position_label"
   6. the ROW's price-proven instrument, from docs/engine_symbol_attribution.json
      (fills with no instrument field whose own entry/exit prices are contained by
@@ -83,14 +83,24 @@ def _clean(value):
 
 
 def _single_token_from_position(label):
-    """`FXA` -> FXA, `LONG ES=F` -> ES=F, `long_tlt_short_tip` -> None."""
+    """`FXA` -> FXA, `LONG ES=F` -> ES=F, `long_tlt` -> TLT, `long_tlt_short_tip` -> None.
+
+    An underscore after a direction prefix is a SEPARATOR, exactly like the space in
+    `LONG ES=F`: `long_tlt` names one instrument and a side, so the engine did declare
+    its instrument and rule 5 must read it. The pair rule is unchanged - two or more
+    tokens after the prefix (`long_tlt_short_tip`) name two legs and no single
+    symbol - and an underscore anywhere else keeps the old refusal.
+    """
     text = str(label).strip()
-    if "_" in text:
-        return None
     upper = text.upper()
     match = re.match(r"^(LONG|SHORT)[ _]+(.+)$", upper)
     if match:
-        upper = match.group(2).strip()
+        rest = match.group(2).strip()
+        if "_" in rest:
+            return None
+        upper = rest
+    elif "_" in text:
+        return None
     if upper in DIRECTION_WORDS or not TOKEN.match(upper):
         return None
     return upper
@@ -303,6 +313,23 @@ def trade_key(strategy_id, entry_ts, exit_ts, net_pct, entry_px=None, exit_px=No
             None if exit_px is None else round(float(exit_px), 6))
 
 
+def _fill_stamp(trade, which):
+    """The hub fill's date in the family the flat export writes.
+
+    `_trade_row()` in the generator promotes a date-only stamp into `entry_ts`, so the
+    export always keys on `_ts` while the hub row may carry `_date` or `_utc`. Building
+    the index key from `entry_ts` alone therefore matched NO export row for a
+    date-stamped ledger - measured 2026-12-08: 0 of the 1,881 export `n/a` rows matched,
+    and the date-family-aware key matched 413 of them. Same fallback as ledger_fingerprint.
+    """
+    for key in ("%s_ts" % which, "%s_date" % which, "%s_utc" % which):
+        if trade.get(key):
+            return trade[key]
+    if which == "entry":
+        return trade.get("signal_ts")
+    return None
+
+
 def hub_index(hub_doc, price_rows=None):
     """key -> (symbol, source, role); a key with two different symbols is ambiguous."""
     price_rows = price_rows or {}
@@ -317,8 +344,8 @@ def hub_index(hub_doc, price_rows=None):
             symbol, source, role, _pair, _reason = resolve(trade, row_symbol)
             if not symbol:
                 continue
-            key = trade_key(sid, trade.get("entry_ts") or trade.get("signal_ts"),
-                            trade.get("exit_ts"), trade.get("net_pct"),
+            key = trade_key(sid, _fill_stamp(trade, "entry"), _fill_stamp(trade, "exit"),
+                            trade.get("net_pct"),
                             trade.get("entry_px"), trade.get("exit_px"))
             prior = index.get(key)
             if prior and prior[0] != symbol:

@@ -27,6 +27,9 @@ import json
 import os
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from symbol_attribution import resolve as _resolve  # noqa: E402  (same-directory tool)
+
 TOL_LEVEL = 0.02      # 2%: adjusted-vs-raw drift inside a bar
 RET_TOL = 0.0025      # 25 bp: same underlying, possibly rescaled
 MIN_COVER = 0.95
@@ -158,10 +161,27 @@ def score_row(priced, panels):
 
 def classify(hub, panels):
     out = []
+    resolved_by_field = 0
     for s in hub["strategies"]:
         nosym = [t for t in (s.get("evidence") or {}).get("trades") or [] if not t.get("symbol")]
         if not nosym:
             continue
+        # Rule 6 is LAST: a fill whose own dict names the instrument under ticker /
+        # instrument / proxy / a single-token position is already resolved by the
+        # applier, so proving it from prices would double-account it. Measured
+        # 2026-12-08: 195 of the 376 fills in four TLT rows carried `long_tlt`, so the
+        # unscoped artifact claimed 376 price-proven fills when rule 6 could only ever
+        # stamp 181. Scope with the SAME resolver the applier uses, so the two cannot drift.
+        unresolved = []
+        for t in nosym:
+            symbol, source, _role, _pair, _reason = _resolve(t)
+            if symbol and source != "price_containment":
+                continue
+            unresolved.append(t)
+        if not unresolved:
+            resolved_by_field += 1
+            continue
+        nosym = unresolved
         priced = [t for t in nosym if t.get("entry_px") is not None and t.get("exit_px") is not None]
         e = {"id": s["id"], "asset_class": s.get("asset_class"), "code_path": s.get("code_path"),
              "fills": len(nosym), "priced_fills": len(priced),
@@ -200,7 +220,7 @@ def classify(hub, panels):
                          100 * MIN_COVER, best["symbol"], 100 * best["level_share"], 100 * best["return_share"]))
                      if best else "no local panel covers the fill dates")
         out.append(e)
-    return out
+    return {"rows": out, "resolved_by_field": resolved_by_field}
 
 
 def main(argv=None):
@@ -218,7 +238,9 @@ def main(argv=None):
         print("ERROR no price panels found under %s" % panel_roots, file=sys.stderr)
         return 2
     hub = json.load(open(args.hub, encoding="utf-8"))
-    rows = classify(hub, panels)
+    _classified = classify(hub, panels)
+    rows = _classified["rows"] if isinstance(_classified, dict) else _classified
+    resolved_by_field = _classified.get("resolved_by_field", 0) if isinstance(_classified, dict) else 0
     attributable = [r for r in rows if r["verdict"] == "attributable"]
     doc = {
         "schema": "engine-symbol-attribution/v1",
@@ -239,6 +261,7 @@ def main(argv=None):
             "probable_fills": sum(r["priced_fills"] for r in rows if r["verdict"] == "probable"),
             "not_attributable": sum(1 for r in rows if r["verdict"] == "not_attributable"),
             "no_prices": sum(1 for r in rows if r["verdict"] == "no_prices"),
+            "resolved_by_field_rows": resolved_by_field,
             "unpriced_fills": sum(r["fills"] - r["priced_fills"] for r in rows),
         },
         "rows": rows,

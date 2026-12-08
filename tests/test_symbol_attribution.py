@@ -40,6 +40,20 @@ def test_single_token_position_is_a_symbol_and_a_direction_word_is_not():
         assert symbol is None and reason == "pair_or_direction_label", label
 
 
+def test_underscore_direction_label_names_one_instrument():
+    # 370 fills published 2026-12-08 under `long_tlt` / `short_tlt` / `short_vxx` were
+    # counted as pair/direction labels although the engine named exactly one instrument.
+    # An underscore after a direction prefix separates a side from ONE ticker, exactly
+    # like the space in `LONG ES=F`; two tokens after the prefix still name two legs.
+    assert attribution.resolve({"position": "long_tlt"})[:3] == ("TLT", "position", "position_label")
+    assert attribution.resolve({"position": "short_vxx"})[:2] == ("VXX", "position")
+    assert attribution.resolve({"position": "SHORT_TLT"})[:2] == ("TLT", "position")
+    symbol, _source, _role, pair, reason = attribution.resolve({"position": "long_tlt_short_tip"})
+    assert symbol is None and pair == ["TLT", "TIP"] and reason == "pair_or_direction_label"
+    # an underscore with no direction prefix is not a symbol name
+    assert attribution.resolve({"position": "tlt_short"})[0] is None
+
+
 def test_pair_label_keeps_symbol_unset_and_names_both_legs():
     symbol, _source, _role, pair, reason = attribution.resolve({"position": "long_tlt_short_tip"})
     assert symbol is None
@@ -62,6 +76,25 @@ def test_trade_key_matches_across_hub_and_export():
                                  hub["entry_px"], hub["exit_px"]) == \
         attribution.trade_key("BOND_IEF_MR", export["entry_ts"], export["exit_ts"],
                               export["net_pct"], export["entry_px"], export["exit_px"])
+
+
+def test_hub_index_resolves_a_date_stamped_fill_for_its_export_row():
+    # The generator's _trade_row() promotes entry_date into entry_ts, so the export keys
+    # on _ts while the hub row carries _date. A _ts-only index key matched 0 of 1,881
+    # export n/a rows; the date-family key matched 413 (measured 2026-12-08).
+    hub = {"strategies": [{"id": "BOND_YIELD_TREND", "evidence": {"trades": [
+        {"entry_date": "2020-03-13", "exit_date": "2020-03-20", "entry_px": 125.2035,
+         "exit_px": 129.6687, "net_pct": 3.565312998478915, "position": "long_tlt"}]}}]}
+    index, ambiguous = attribution.hub_index(hub)
+    assert ambiguous == 0
+    key = attribution.trade_key("BOND_YIELD_TREND", "2020-03-13", "2020-03-20",
+                                3.565312998478915, 125.2035, 129.6687)
+    assert index[key][0] == "TLT"
+    export = [{"strategy_id": "BOND_YIELD_TREND", "entry_ts": "2020-03-13",
+               "exit_ts": "2020-03-20", "net_pct": 3.5653, "entry_px": 125.2035,
+               "exit_px": 129.6687, "symbol": "n/a"}]
+    assert attribution.apply_to_export(export, index) == 1
+    assert export[0]["symbol"] == "TLT" and export[0]["symbol_source"] == "position"
 
 
 def _write(tmp_path, name, rows):

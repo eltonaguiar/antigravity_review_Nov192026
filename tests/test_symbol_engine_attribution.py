@@ -87,3 +87,16 @@ def test_missing_artifact_degrades_to_no_attribution(monkeypatch, tmp_path):
     monkeypatch.setattr(attr, "ENGINE_ATTR", str(tmp_path / "absent.json"))
     kept, meta = attr.load_price_attributions({"strategies": []})
     assert kept == {} and meta["reason"] == "missing"
+
+
+def test_price_rule_does_not_take_credit_for_a_field_resolved_row():
+    # 195 of 376 fills in four TLT rows carried `long_tlt`, so the unscoped artifact
+    # claimed 376 price-proven fills while rule 6 could stamp only 181. Scope with the
+    # resolver itself, so the measurement and the applier cannot drift.
+    trades = [{"entry_date": "2020-03-13", "exit_date": "2020-03-20",
+               "entry_px": 125.2035, "exit_px": 129.6687, "net_pct": 3.56,
+               "position": "long_tlt"} for _ in range(9)]
+    hub = {"strategies": [{"id": "BOND_YIELD_TREND", "evidence": {"trades": trades}}]}
+    result = eng.classify(hub, {})
+    assert result["resolved_by_field"] == 1
+    assert result["rows"] == []
