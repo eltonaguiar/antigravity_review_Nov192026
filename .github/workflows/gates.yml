@@ -193,6 +193,19 @@ jobs:
           python tools/stamp_stale_copies.py --check
           python tests/test_stamp_stale_copies.py
 
+      # The forward-test tables print a Bonferroni hurdle per family. That number is
+      # COMPUTED from docs/kyt_preregistrations.json's multiple_testing.family_trials on
+      # every render; it is never copied from the artifact's gate.t_min. The page
+      # published z_fade as 2.24 (the hurdle for TWO filed trials) while the registry had
+      # five (2.58) and KYT-06 had filed 2.87, so --check has to fail on a stale page and
+      # the test has to fail when the bar drifts from the formula. A registry that loses
+      # multiple_testing renders UNKNOWN and exits non-zero -- it may not fall back to the
+      # last bar it could compute.
+      - name: Forward-table Bonferroni bar is computed, not inherited
+        run: |
+          python tools/refresh_forward_tables.py --check
+          python tests/test_refresh_forward_tables_bar.py
+
       # The measured dispersion is what every disclosed V/SD cites.  Reports drift rather
       # than blocking, because docs/all_trades_canonical.json is a derived (gitignored)
       # artifact that a CI checkout does not carry; the tracked-ledger measurement is

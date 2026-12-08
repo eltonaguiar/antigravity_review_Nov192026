@@ -11,18 +11,35 @@ two tables from THIS repo's docs/forward_progress.json, in upstream's own markup
 
 What it owns (nothing else on the page):
   * the "Pre-registered forward tests" block: heading, provenance sentence, table and
-    the caveat list under it (one caveat -- the within-family Bonferroni hurdles -- is
-    recomputed from the tests' own gate.t_min rather than copied, so the list cannot
-    outlive a gate change; today it reproduces the artifact's wording exactly: z_fade's
-    declared hurdle is 2.87, while its unfiltered tests are gated at 2.50);
+    the caveat list under it;
   * the "Realized vs expected" table rows (the heading and its prose are left alone).
 
-It does not touch rows, statuses, rules or any other table on the page, and it
-refuses to write a row for a test whose id is in the registry's superseded_entries.
+Where the t hurdle comes from. It is COMPUTED on every render from
+docs/kyt_preregistrations.json -- the mirror of the forward source of record -- and
+never inherited from docs/forward_progress.json:
+
+    bar(family) = max(bonferroni_t(multiple_testing.family_trials[family]),
+                      max filed gate.t_min of that family's registry rows)
+
+That is the formula tools/hub_prereg_forward.py already uses. The caveat prints the
+family bar; each row prints the gate the runner enforces for that row,
+max(own filed t_min, bonferroni_t(family trials)).
+
+The published bar used to be a fallback. Measured 2026-12-08: the page stated
+z_fade's bar as 2.24 -- exactly bonferroni_t(2), the hurdle for TWO filed trials --
+while the registry had five z_fade trials (bonferroni_t(5) = 2.58) and KYT-06 had
+filed 2.87. Understating the bar flatters every z_fade row: a forward t = 2.30
+reads as a pass against 2.24 and a fail against 2.58.
+
+So a hurdle this tool cannot compute is never replaced by the last one it could.
+If `multiple_testing` or `multiple_testing.family_trials[family]` is absent, the
+caveat reads `z_fade UNKNOWN -- multiple_testing block absent from registry` and
+the rows read `need UNKNOWN`; the page is written honestly and the run exits 1 so
+the gate sees it. A number the code cannot derive is not published.
 
     python tools/refresh_forward_tables.py            # rewrite docs/strategies.html
     python tools/refresh_forward_tables.py --check    # exit 1 if the page is stale
-    python tools/refresh_forward_tables.py --page PATH --write/--check
+    python tools/refresh_forward_tables.py --page PATH --registry PATH --check
 """
 from __future__ import annotations
 
@@ -32,6 +49,7 @@ import json
 import os
 import re
 import sys
+from statistics import NormalDist
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = os.path.join(ROOT, "docs")
@@ -44,6 +62,7 @@ TABLE_A_HEAD = ("<table class='lbtab'><tr><th>test</th><th>start</th>"
                 "<th>closed forward trades</th><th>open now</th><th>mean %</th><th>t</th>"
                 "<th>PF</th><th>verdict</th></tr>")
 TABLE_B_MARK = "<th>closed / gate</th>"
+UNKNOWN = "UNKNOWN"
 
 
 def load(path):
@@ -51,19 +70,151 @@ def load(path):
         return json.load(fh)
 
 
-def superseded_ids():
+def load_registry(path=KPR):
+    """The registry mirror, or {} when it cannot be read.
+
+    An unreadable registry must degrade to UNKNOWN, not to an exception a caller
+    could swallow into a stale page.
+    """
     try:
-        doc = load(KPR)
+        return load(path)
     except (OSError, ValueError):
-        return set()
-    return {e.get("id") for e in (doc.get("superseded_entries") or []) if e.get("id")}
+        return {}
+
+
+def bonferroni_t(trials, alpha=0.05):
+    """Two-sided Bonferroni hurdle for a family of `trials` tests.
+
+    Ported verbatim from tools/hub_variation_lab.py (same normal quantile, same
+    two-decimal rounding) so this page cannot disagree with the runner about the
+    number: k=2 -> 2.24, k=4 -> 2.50, k=5 -> 2.58, k=20 -> 3.02.
+    """
+    return round(NormalDist().inv_cdf(1 - alpha / (2.0 * max(1, int(trials)))), 2)
+
+
+def filed_t_min(gate):
+    """A filed gate's own hurdle, accepting both dialects (t_min canonical, min_t legacy).
+
+    Returns None when the row filed no hurdle at all -- never 0.0, which would read
+    as "free to pass".
+    """
+    g = gate or {}
+    for key in ("t_min", "min_t"):
+        if g.get(key) is not None:
+            try:
+                return float(g[key])
+            except (TypeError, ValueError):
+                continue
+    return None
+
+
+def superseded_ids(registry=None):
+    reg = load_registry() if registry is None else registry
+    return {e.get("id") for e in (reg.get("superseded_entries") or []) if e.get("id")}
+
+
+def family_trials(registry):
+    """multiple_testing.family_trials, which already counts retired trials.
+
+    Empty when the block is absent: an empty mapping is what makes the bar
+    UNKNOWN, so this function must not invent a denominator from the rows it can
+    see.
+    """
+    mt = registry.get("multiple_testing") or {}
+    trials = mt.get("family_trials") or {}
+    return trials if isinstance(trials, dict) else {}
+
+
+def family_bars(registry):
+    """Per-family published hurdle: max(bonferroni_t(trials), max filed t_min).
+
+    `status` is OK only when the denominator came from the registry. When
+    multiple_testing (or this family's entry in it) is absent the family is
+    UNKNOWN with a reason a reader can act on, and `bar` stays None.
+    """
+    trials = family_trials(registry)
+    has_mt = bool(registry.get("multiple_testing"))
+    out = {}
+    for t in registry.get("tests") or []:
+        fam = t.get("family")
+        if not fam:
+            continue
+        rec = out.setdefault(fam, {"trials": None, "bonferroni": None,
+                                   "filed": None, "bar": None,
+                                   "status": UNKNOWN, "reason": None})
+        tm = filed_t_min(t.get("gate"))
+        if tm is not None:
+            rec["filed"] = tm if rec["filed"] is None else max(rec["filed"], tm)
+    for fam, rec in out.items():
+        n = trials.get(fam)
+        if not isinstance(n, int) or n <= 0:
+            rec["reason"] = ("multiple_testing block absent from registry" if not has_mt
+                             else "multiple_testing.family_trials.%s absent from registry" % fam)
+            continue
+        rec["trials"] = int(n)
+        rec["bonferroni"] = bonferroni_t(n)
+        floors = [v for v in (rec["bonferroni"], rec["filed"]) if v is not None]
+        if not floors:
+            rec["reason"] = "no bonferroni denominator and no filed t_min"
+            continue
+        rec["bar"] = round(max(floors), 2)
+        rec["status"] = "OK"
+    return out
+
+
+def test_bar(test, bars):
+    """(hurdle, why-not) for one row: the gate the runner enforces on that test.
+
+    max(own filed t_min, bonferroni_t(family trials)). The family maximum is
+    deliberately NOT applied here: KYT-06's filed 2.87 raises the family's
+    published bar, not the gate on a test that filed 2.24.
+    """
+    fam = test.get("family")
+    rec = bars.get(fam)
+    if rec is None:
+        return None, "family %s is not in the registry" % fam
+    if rec["status"] != "OK":
+        return None, rec["reason"]
+    filed = filed_t_min(test.get("gate"))
+    floors = [v for v in (filed, rec["bonferroni"]) if v is not None]
+    return (round(max(floors), 2) if floors else None), None
+
+
+def family_bar_text(fam, rec):
+    """One family's published bar for the caveat, with its denominator stated."""
+    if rec["status"] != "OK":
+        return "%s %s - %s" % (fam, UNKNOWN, rec["reason"])
+    if rec["filed"] is not None and rec["filed"] > rec["bonferroni"]:
+        return ("%s %.2f at %d filed trials - bonferroni_t(%d) %.2f, and the %.2f filed by the "
+                "family's own rows dominates"
+                % (fam, rec["bar"], rec["trials"], rec["trials"], rec["bonferroni"], rec["filed"]))
+    return ("%s %.2f at %d filed trials - bonferroni_t(%d) %.2f"
+            % (fam, rec["bar"], rec["trials"], rec["trials"], rec["bonferroni"]))
+
+
+def policy_warnings(registry):
+    """Registry policy fields this page depends on, named when they are missing.
+
+    `multiple_testing` is what makes the bar computable; a superseded trial that
+    still counts in a denominator must say so (`counts_in_bonferroni_denominator`),
+    or a reader cannot tell a retirement from a deletion.
+    """
+    out = []
+    if not registry.get("multiple_testing"):
+        out.append("registry has no multiple_testing block: every family's bar is UNKNOWN")
+    for e in registry.get("superseded_entries") or []:
+        if (e.get("counts_as_new_trial") is True
+                and e.get("counts_in_bonferroni_denominator") is not True):
+            out.append("%s carries counts_as_new_trial but counts_in_bonferroni_denominator is %r"
+                       % (e.get("id"), e.get("counts_in_bonferroni_denominator")))
+    return out
 
 
 def _realized(t):
     return t.get("realized") or {}
 
 
-def table_a_rows(tests):
+def table_a_rows(tests, bars):
     out = []
     for t in tests:
         g = t.get("gate") or {}
@@ -88,11 +239,13 @@ def table_a_rows(tests):
         n = r.get("n")
         if n is None:
             n = t.get("n") or 0
+        hurdle, _why = test_bar(t, bars)
+        need_t = ("%.2f" % hurdle) if hurdle is not None else UNKNOWN
         out.append(
             "<tr><td>%s<br><span class='meta'>%s lb %s / th %s</span></td>"
             "<td>%s</td><td class='num'>%d / %s</td><td>%s</td>"
             "<td class='num'>%s</td>"
-            "<td class='num'>%s<br><span class='meta'>need %.2f</span></td>"
+            "<td class='num'>%s<br><span class='meta'>need %s</span></td>"
             "<td class='num'>%s<br><span class='meta'>need %.2f</span></td>"
             "<td class='%s'>%s</td></tr>"
             % (html.escape(str(t.get("id"))), html.escape(str(t.get("family"))),
@@ -100,9 +253,9 @@ def table_a_rows(tests):
                html.escape(str(t.get("forward_start"))), n, g.get("min_n"), opentxt,
                ("%+.3f%%" % mean) if mean is not None else "&mdash;",
                tstat if tstat is not None else "&mdash;",
-               g.get("t_min") or 0.0,
+               need_t,
                ("%.2f" % pf) if pf is not None else "&mdash;",
-               g.get("pf_min") or 0.0, tone, html.escape(verdict)))
+               float(g.get("pf_min") or 0.0), tone, html.escape(verdict)))
     return "".join(out)
 
 
@@ -131,26 +284,29 @@ def table_b_rows(tests):
     return "".join(out)
 
 
-def caveats_html(fp, tests):
-    """The artifact's caveats, with the family hurdles recomputed from the tests."""
-    fam = {}
-    for t in tests:
-        f = t.get("family")
-        tm = (t.get("gate") or {}).get("t_min")
-        if f and tm is not None:
-            fam[f] = max(fam.get(f, 0.0), float(tm))
-    hurdles = ", ".join("%s %.2f" % (f, v) for f, v in sorted(fam.items()))
+def caveats_html(fp, tests, bars):
+    """The artifact's caveats, with the family hurdles COMPUTED from the registry.
+
+    The hurdle sentence is rebuilt rather than copied: a copied one outlives a gate
+    change, and a computed-wrong one is worse than none, so an incomputable family
+    prints UNKNOWN and names the missing field.
+    """
+    fams = sorted({t.get("family") for t in tests if t.get("family")})
+    hurdles = ", ".join(
+        family_bar_text(f, bars[f]) if f in bars else "%s %s - family not in registry" % (f, UNKNOWN)
+        for f in fams)
     out = []
     for c in fp.get("caveats") or []:
         if "Bonferroni-corrected within each family" in c:
-            c = ("The t gate is Bonferroni-corrected within each family (%s), not across the "
-                 "page: a FOREX z-fade test and a crypto breakout test are not competing "
+            c = ("The t gate is Bonferroni-corrected within each family (%s), computed from "
+                 "docs/kyt_preregistrations.json's multiple_testing.family_trials, not across "
+                 "the page: a FOREX z-fade test and a crypto breakout test are not competing "
                  "variants of one idea." % hurdles)
         out.append("<li>%s</li>" % html.escape(c))
     return "<ul class='meta'>%s</ul>" % "".join(out)
 
 
-def block_a(fp, tests):
+def block_a(fp, tests, bars):
     gen = str(fp.get("generated_at") or "unknown")[:19]
     return (
         BLOCK_START + " &mdash; the clock started before the result</h3>"
@@ -164,12 +320,12 @@ def block_a(fp, tests):
         "<code>docs/forward_progress.json</code> (rows measured by "
         "<code>tools/hub_prereg_forward.py</code>), re-rendered into this page by "
         "<code>tools/refresh_forward_tables.py</code>.</div>"
-        + TABLE_A_HEAD + table_a_rows(tests) + "</table>"
-        + caveats_html(fp, tests)
+        + TABLE_A_HEAD + table_a_rows(tests, bars) + "</table>"
+        + caveats_html(fp, tests, bars)
     )
 
 
-def refresh(page_html, fp, tests):
+def refresh(page_html, fp, tests, bars):
     """Return the page with both forward tables re-rendered. Raises if a block is missing."""
     start = page_html.find(BLOCK_START)
     if start < 0:
@@ -184,7 +340,7 @@ def refresh(page_html, fp, tests):
     tail_ul = re.match(r"\s*<ul class=['\"]meta['\"]>.*?</ul>", page_html[after:], re.S)
     if tail_ul:
         after += tail_ul.end()          # the caveat list is part of the block this tool owns
-    page_html = page_html[:start] + block_a(fp, tests) + page_html[after:]
+    page_html = page_html[:start] + block_a(fp, tests, bars) + page_html[after:]
 
     mark = page_html.find(TABLE_B_MARK)
     if mark < 0:
@@ -202,39 +358,63 @@ def refresh(page_html, fp, tests):
     return page_html
 
 
+def unknown_families(tests, bars):
+    """Families whose published bar could not be computed, with the reason."""
+    out = []
+    for fam in sorted({t.get("family") for t in tests if t.get("family")}):
+        rec = bars.get(fam)
+        if rec is None:
+            out.append((fam, "family not in registry"))
+        elif rec["status"] != "OK":
+            out.append((fam, rec["reason"]))
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Re-render the hub page's forward-test tables.")
     ap.add_argument("--page", default=PAGE)
+    ap.add_argument("--registry", default=KPR, help="registry mirror the bar is computed from")
     ap.add_argument("--check", action="store_true", help="exit 1 if the page differs from a fresh render")
     a = ap.parse_args(argv)
 
     fp = load(FP)
-    skip = superseded_ids()
+    registry = load_registry(a.registry)
+    skip = superseded_ids(registry)
     tests = [t for t in (fp.get("tests") or []) if t.get("id") not in skip]
     if not tests:
         raise SystemExit("docs/forward_progress.json carries no live forward tests")
+    bars = family_bars(registry)
     with open(a.page, encoding="utf-8") as fh:
         page = fh.read()
-    fresh = refresh(page, fp, tests)
+    fresh = refresh(page, fp, tests, bars)
     leftover = [sid for sid in sorted(skip) if sid in fresh]
+    unknown = unknown_families(tests, bars)
 
+    rc = 0
     if a.check:
         if fresh != page:
             print("STALE: %s does not match a fresh render from docs/forward_progress.json" % a.page,
                   file=sys.stderr)
-            return 1
-        print("OK: %s renders %d forward tests (%s)" % (
-            os.path.basename(a.page), len(tests), ", ".join(t["id"] for t in tests)))
+            rc = 1
+        else:
+            print("OK: %s renders %d forward tests (%s)" % (
+                os.path.basename(a.page), len(tests), ", ".join(t["id"] for t in tests)))
     else:
         with open(a.page, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(fresh)
         print("wrote %s: %d forward tests (%s)" % (
             a.page, len(tests), ", ".join(t["id"] for t in tests)))
+    for fam, why in unknown:
+        print("UNKNOWN: %s bar not published -- %s" % (fam, why), file=sys.stderr)
+        rc = 1
+    for w in policy_warnings(registry):
+        print("POLICY: %s" % w, file=sys.stderr)
+        rc = 1
     if leftover:
         print("WARNING: superseded id(s) still printed on the page: " + ", ".join(leftover),
               file=sys.stderr)
-        return 1
-    return 0
+        rc = 1
+    return rc
 
 
 if __name__ == "__main__":
