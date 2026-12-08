@@ -50,9 +50,18 @@ variance the hurdle was built with, V_row = (sr0_row / bracket(N))^2:
         ledger rows, N=296), so the two medians are not required to agree and
         neither is "the" dispersion -- quote the entry, its row count and its N.
 
+The artifact goes stale on its own: the tracked ledger gains trades continuously
+(the 2026-12-08 regression reproduced in ~1 hour), so a human has to remember to
+re-write it and a CI checkout cannot measure the gitignored canonical ledger at
+all.  --couple is the CI-viable control: it asks git, not the data, whether the
+commit that moved docs/all_trades.json also re-wrote this artifact.
+
 Usage:
   python tools/measure_dsr_dispersion.py            # write the artifact
   python tools/measure_dsr_dispersion.py --check    # exit 1 if drift, 2 if input missing
+  python tools/measure_dsr_dispersion.py --couple --base origin/main
+                                                    # exit 1 if the diff moved the tracked
+                                                    # ledger without regenerating this file
 """
 from __future__ import annotations
 
@@ -62,13 +71,16 @@ import hashlib
 import json
 import os
 import math
+import shutil
 import statistics
+import subprocess
 import sys
 from datetime import datetime, timezone
 from statistics import NormalDist
 
 MIN_TRADES = 30
 OUT_PATH = "docs/dsr_dispersion_measurement.json"
+LEDGER = "docs/all_trades.json"
 CONSTRUCTION = "cross-sectional"
 CLUSTER_PATH = "docs/dsr_cluster_neff.json"
 G = 0.5772156649015329   # Euler-Mascheroni, the E[max] weight
@@ -355,14 +367,156 @@ def canonical(obj):
     return o
 
 
+def git_exe():
+    """The git binary. CI resolves it from PATH; a Windows checkout may need the
+    Program Files path when only MSYS' blocked shim is on PATH."""
+    return os.environ.get("GIT_EXECUTABLE") or shutil.which("git") or r"C:\Program Files\Git\cmd\git.exe"
+
+
+def _git(args, root):
+    proc = subprocess.run([git_exe()] + args, cwd=root, capture_output=True, text=True)
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+def changed_paths(base, root):
+    """(paths changed, comparison commit, how) for --couple.
+
+    Merge-base semantics first. The tracked ledger gains trades hourly, so on a
+    pull_request checkout a plain two-dot diff against a moving base branch would
+    attribute main's ledger commits to every open PR. Against the merge base the
+    diff is the work THIS branch did.
+
+    This repository's main, however, is a sequence of snapshot commits with no
+    common ancestor (a force-pushed mirror), so merge-base legitimately fails
+    there; the fallback is a tree diff of base vs HEAD, which is still a true
+    answer to "did this publish change the ledger". It cannot manufacture a
+    false positive from a base-side ledger move, because the drift test below
+    compares the HEAD ledger against what HEAD's measurement records: a branch
+    that did not touch either artifact still passes even when main moved both.
+    """
+    rc, out, err = _git(["rev-parse", "--verify", base + "^{commit}"], root)
+    if rc != 0 or not out.strip():
+        raise SystemExit("cannot resolve base %r (%s)"
+                         % (base, err.strip()[:200] or "git rev-parse failed"))
+    base_sha = out.strip()
+    rc, out, err = _git(["merge-base", base_sha, "HEAD"], root)
+    if rc == 0 and out.strip():
+        compare, how = out.strip().splitlines()[0], "merge base"
+    else:
+        compare, how = base_sha, "tree diff (no merge base: snapshot history)"
+    rc, out, err = _git(["diff", "--name-only", compare, "HEAD"], root)
+    if rc != 0:
+        raise SystemExit("git diff %s..HEAD failed (%s)" % (compare[:12], err.strip()[:200]))
+    return {line.strip() for line in out.splitlines() if line.strip()}, compare, how
+
+
+def _sd(value):
+    """Shortest round-trip form (repr), so a failure quotes exactly the value the
+    artifact carries (0.1734994090294762), not 17-significant-digit noise."""
+    try:
+        return repr(float(value))
+    except (TypeError, ValueError):
+        return repr(value)
+
+
+def couple(base, root):
+    """Fail the commit that moves the tracked ledger without re-measuring it.
+
+    CI cannot *measure* the canonical ledger (gitignored, absent from a checkout),
+    but it can see whether the tracked flat ledger moved in this commit. That is
+    the whole question: does the disclosure publish the dispersion of the rows
+    this commit ships? A stale measurement is not detected by check_dsr_pins.py -
+    that check only proves the pin still cites the measurement on disk, i.e. that
+    the disclosure is self-consistent, not that the measurement matches the
+    ledger.
+
+    Returns 0 = coupled, 1 = drift (named, with both sd values), 2 = cannot evaluate.
+    A measurement-only change is allowed (a tool fix needs no ledger delta), and a
+    commit that touches neither artifact is untouched.
+    """
+    try:
+        changed, compare, how = changed_paths(base, root)
+    except SystemExit as exc:
+        print("measure_dsr_dispersion: COULD NOT EVALUATE - %s" % exc)
+        return 2
+
+    ledger_changed = LEDGER in changed
+    measurement_changed = OUT_PATH in changed
+    print("dispersion coupling: HEAD vs %s (%s %s)" % (base, how, compare[:12]))
+    print("  %-38s %s" % (LEDGER, "CHANGED" if ledger_changed else "unchanged"))
+    print("  %-38s %s" % (OUT_PATH, "CHANGED" if measurement_changed else "unchanged"))
+    if not ledger_changed:
+        print("  OK - the tracked ledger did not move, so no new dispersion was published"
+              "%s" % (" (measurement-only regeneration is allowed)" if measurement_changed else ""))
+        return 0
+
+    ledger_path = os.path.join(root, LEDGER)
+    if not os.path.exists(ledger_path):
+        print("  COULD NOT EVALUATE - %s changed but is not in this checkout" % LEDGER)
+        return 2
+    try:
+        now = measure(ledger_path, False, "tracked_flat_ledger")
+    except SystemExit as exc:
+        print("  COULD NOT EVALUATE - %s" % exc)
+        return 2
+
+    meas_path = os.path.join(root, OUT_PATH)
+    if not os.path.exists(meas_path):
+        print("  FAIL - %s changed and %s is missing, so the new dispersion is unpublished:" % (LEDGER, OUT_PATH))
+        print("    published tracked_flat_ledger sd: absent")
+        print("    the ledger now implies           : %s (%d trades, input %s)"
+              % (_sd(now["sd"]), now["inputs"]["trades"], now["inputs"]["sha256"][:12]))
+        print("  regenerate the measurement in the SAME commit: python tools/measure_dsr_dispersion.py")
+        return 1
+    with open(meas_path, encoding="utf-8") as fh:
+        recorded = ((json.load(fh).get("measurements") or {}).get("tracked_flat_ledger") or {})
+    rec_sd = recorded.get("sd")
+    rec_sha = (recorded.get("inputs") or {}).get("sha256")
+    rec_trades = (recorded.get("inputs") or {}).get("trades")
+
+    if rec_sha == now["inputs"]["sha256"]:
+        try:
+            same_sd = abs(float(rec_sd) - float(now["sd"])) <= 1e-12 * max(abs(float(now["sd"])), 1e-12)
+        except (TypeError, ValueError):
+            same_sd = False
+    else:
+        same_sd = False
+
+    if rec_sha is not None and same_sd:
+        print("  OK - %s already describes the new ledger (sd %s, %s trades)"
+              % (OUT_PATH, _sd(now["sd"]), now["inputs"]["trades"]))
+        return 0
+
+    print("  FAIL - %s changed but %s does not describe the new ledger:" % (LEDGER, OUT_PATH))
+    print("    published tracked_flat_ledger sd: %s (%s trades, input %s)"
+          % (_sd(rec_sd), rec_trades, str(rec_sha)[:12] if rec_sha else "absent"))
+    print("    the ledger now implies           : %s (%d trades, input %s)"
+          % (_sd(now["sd"]), now["inputs"]["trades"], now["inputs"]["sha256"][:12]))
+    print("  regenerate the measurement in the SAME commit: python tools/measure_dsr_dispersion.py")
+    print("  (do not hand-edit sd: the ledger, not the printed number, is the source)")
+    return 1
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--repo", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--couple", action="store_true",
+                    help="fail when this diff moves the tracked ledger without re-writing the "
+                         "measurement (needs --base)")
+    ap.add_argument("--base", default=None,
+                    help="git ref the diff is taken against for --couple: the PR base SHA, the "
+                         "pre-push SHA, or a branch (e.g. origin/main); merge-base when one "
+                         "exists, tree diff otherwise")
     args = ap.parse_args(argv)
     global REPO
     REPO = os.path.abspath(args.repo)
+    if args.couple:
+        if not args.base:
+            print("measure_dsr_dispersion: --couple needs --base REF (e.g. --base origin/main)")
+            return 2
+        return couple(args.base, REPO)
     if not os.path.exists(os.path.join(REPO, "docs/all_trades.json")):
         print("measure_dsr_dispersion: missing docs/all_trades.json (the tracked ledger) - "
               "cannot measure any dispersion")

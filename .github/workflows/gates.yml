@@ -289,6 +289,46 @@ jobs:
           python tools/check_hub_freshness.py --base origin/main
           python tests/test_hub_freshness.py
 
+      # A CI checkout cannot MEASURE the canonical ledger (gitignored, absent), so the
+      # --check below can only warn - and it warns on essentially every run, because the
+      # tracked ledger gains trades hourly (the 2026-12-08 regression reproduced in ~1
+      # hour). A permanently-yellow warning is unread. What CI CAN see is whether the
+      # commit moved docs/all_trades.json at all, so freshness is enforced as a coupling:
+      # a ledger change that does not also re-write docs/dsr_dispersion_measurement.json
+      # publishes yesterday's dispersion for today's rows and fails here, naming both sd
+      # values. A commit that touches neither path is never blocked, and a regenerated
+      # measurement without a ledger delta (a tool fix) is allowed.
+      - name: A ledger change regenerates the dispersion measurement (coupling)
+        if: always()
+        env:
+          # pull_request: the base SHA the PR is diffed against; push: the pre-push tip.
+          COUPLE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          BASE="$COUPLE_BASE"
+          case "$BASE" in
+            0000000000000000000000000000000000000000) BASE="" ;;
+          esac
+          # A force-pushed snapshot may leave the pre-push SHA unreachable; ask for
+          # that one object before giving up on the diff.
+          if [ -n "$BASE" ] && ! git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null; then
+            git fetch --quiet --no-tags origin "$BASE" 2>/dev/null || true
+          fi
+          if [ -z "$BASE" ] || ! git rev-parse --verify --quiet "$BASE^{commit}" >/dev/null; then
+            BASE="$(git rev-parse HEAD^ 2>/dev/null || true)"
+          fi
+          if [ -z "$BASE" ]; then
+            # No comparison point exists (a publish that re-rooted main). Unknown, not
+            # drift: warn instead of minting a red no fix can clear. The --check step
+            # below still reports the tracked-ledger staleness in this publish.
+            echo "::warning::dispersion coupling not evaluated: no resolvable base commit for this publish"
+            exit 0
+          fi
+          python tools/measure_dsr_dispersion.py --couple --base "$BASE"
+
+      - name: Dispersion coupling acceptance tests
+        if: always()
+        run: python tests/test_dsr_coupling.py
+
       # The measured dispersion is what every disclosed V/SD cites.  Reports drift rather
       # than blocking, because docs/all_trades_canonical.json is a derived (gitignored)
       # artifact that a CI checkout does not carry; the tracked-ledger measurement is
