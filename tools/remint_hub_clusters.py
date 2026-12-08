@@ -37,12 +37,15 @@ row whose current cell does not match those rules is refused rather than
 rewritten. `tools/mirror_upstream_ledger.py --renders` calls this tool after it
 copies upstream's render, so a future mirror cannot reintroduce the stale t.
 
-A row whose page says `n=0` while its own ledger carries trades is NOT skipped:
-the page publishes "no closed trades" over a ledger that has them, so this tool
-fails (`--check`) and refuses to rewrite the row instead of attaching a t to a
-count that denies it. Whole rows are upstream's renderer, not this one; the four
-that were stale (BD-02/BD-04/BD-08/BD-10) were re-rendered from the hub and are
-recorded in `docs/review_2026-12-07/whole_row_rerender.json`.
+A row whose page n disagrees with its own ledger is NOT skipped: `n=0` over a
+ledger with trades publishes "no closed trades" beside them, and an n one trade
+behind publishes a mean/PF/win-rate for a ledger that no longer exists. Both fail
+(`--check`) and both refuse the rewrite instead of attaching a t to a count that
+denies it. Whole rows are upstream's renderer, not this one: the four rows that
+said `n=0` (BD-02/BD-04/BD-08/BD-10, `docs/review_2026-12-07/whole_row_rerender.json`)
+and the two that lagged by one trade (ET-05/ET-12,
+`docs/review_2026-12-07/review_row_rerender.json`) were re-rendered whole from the
+hub by `tools/render_review_rows.py`.
 
 The flat summary export (`docs/strategies.json`) carries the same `t` and
 `t_source` per row; it is re-minted with the hub.
@@ -106,21 +109,31 @@ PAGE_KEYS = ("t", "t_iid", "t_source", "n_clusters", "design_effect",
 
 ROW_RE = re.compile(r"<tr class='row'[\s\S]*?</tr>")
 
-#: A rendered row that says n=0 while its own ledger carries trades is not a row
-#: this tool may quietly enrich: the page states "no closed trades" beside a ledger
-#: that has them, so any t attached to it would publish evidence on a row whose own
-#: count denies it. Rebuilding the WHOLE row (n, mean, PF, provenance, status cell,
-#: data-* attributes) is upstream's renderer, not this tool - so the condition is a
-#: hard failure here (`audit_page`) and a refusal to rewrite (`rewrite_page`),
-#: reported in the artifact as `page_rows_predating_ledger`. The four bond rows
-#: this once exempted (BD-02/BD-04/BD-08/BD-10) were re-rendered whole from the hub
-#: in docs/review_2026-12-07/whole_row_rerender.json, which is why there is no
-#: allowlist left: an allowlist is how the contradiction survived.
+#: A rendered row whose own count disagrees with its ledger is not a row this tool
+#: may quietly enrich: the t column describes a ledger the row's `data-n` denies.
+#: Two shapes, one rule:
+#:   * `n=0` over a ledger with trades - the page says "no closed trades" beside
+#:     trades it does not have. The four bond rows (BD-02/04/08/10) shipped this and
+#:     were re-rendered whole (docs/review_2026-12-07/whole_row_rerender.json).
+#:   * `n` one-or-more trades behind - ET-05 406->407, ET-12 1105->1106 shipped
+#:     this and were re-rendered whole (docs/review_2026-12-07/review_row_rerender.json).
+#: Both are hard failures here (`audit_page`) and a refusal to rewrite
+#: (`rewrite_page`); the artifact reports the ids as `page_rows_predating_ledger` /
+#: `page_n_drift`. There is deliberately no allowlist and no "stale count" carve-out:
+#: a lagging n is the same defect as a zero n, one trade smaller, and excusing it is
+#: how it survived a re-mint that had already restored 237 rows' cluster statistics.
+#: Whole rows are re-rendered by `tools/render_review_rows.py`, not by this tool.
 
 
 def _row_predates_ledger(detail, ev):
     """The rendered row still says n=0 while its ledger now has trades."""
     return (detail.get("n") or 0) == 0 and (ev.get("n") or 0) > 0
+
+
+def _row_n_disagrees(detail, ev):
+    """The rendered n is not the ledger's n (a zero, or a lagging count)."""
+    return ((detail.get("n") or 0) != (ev.get("n") or 0)
+            and not _row_predates_ledger(detail, ev))
 DETAIL_RE = re.compile(r" data-detail='([\s\S]*?)' data-q='")
 DATAT_RE = re.compile(r" data-t='([^']*)'")
 NUMTD_RE = re.compile(r"<td class='num'>(.*?)</td>", re.S)
@@ -465,6 +478,15 @@ def audit_page(text, hub_by_id):
                             "re-rendered whole from the hub"
                             % (rid, detail.get("n"), ev.get("n") or 0))
             continue
+        if _row_n_disagrees(detail, ev):
+            # Same defect as n=0, one trade smaller: the row describes another
+            # ledger, so every significance field below it is uncheckable.
+            problems.append("page %s: rendered n=%r but its own ledger carries %d "
+                            "trades - the page row lags its ledger and must be "
+                            "re-rendered whole from the hub (%s)"
+                            % (rid, detail.get("n"), ev.get("n") or 0,
+                               "tools/render_review_rows.py"))
+            continue
         rows += 1
         for k in PAGE_KEYS:
             if detail.get(k) != ev.get(k):
@@ -517,10 +539,12 @@ def page_rows_predating_ledger(text, hub_by_id):
 def page_n_drift(text, hub_by_id):
     """Rendered rows whose n is stale (not zero) against their own ledger.
 
-    A page row can lag its ledger by a trade without contradicting it - the copy
-    carries the previous render while the hub advanced. That is staleness, not
-    the n=0 contradiction above, so it is reported (and carried in the artifact)
-    rather than failed; the four rows that said n=0 were the contradiction.
+    A page row can lag its ledger by a trade: the copy carries the previous render
+    while the hub advanced. That is the SAME defect as n=0 over a ledger, one
+    trade smaller - the row's significance block describes a ledger its own count
+    denies - so `audit_page` fails it and `rewrite_page` refuses it. This function
+    exists to report the ids in the artifact (`page_n_drift`); a clean page has
+    none, and `--check` says so by printing nothing here.
     """
     out = []
     for _s, _e, chunk in _page_rows(text):
@@ -560,6 +584,13 @@ def rewrite_page(text, hub_by_id):
             problems.append("page %s: rendered n=0 but its own ledger carries %d "
                             "trades - refusing to attach a t to a row whose own "
                             "count says there are none" % (rid, ev.get("n") or 0))
+            continue
+        if _row_n_disagrees(detail, ev):
+            problems.append("page %s: rendered n=%r but its own ledger carries %d "
+                            "trades - refusing to re-mint a t on a row that "
+                            "describes another ledger (re-render it whole with "
+                            "tools/render_review_rows.py)"
+                            % (rid, detail.get("n"), ev.get("n") or 0))
             continue
         tag = TAG_RE.match(chunk).group(0)
         body = chunk[len(tag):]
@@ -824,7 +855,7 @@ def main(argv=None):
         print("page rows that say n=0 over a ledger with trades (whole row must be "
               "re-rendered): %s" % ", ".join(stale_page_rows))
     if n_drift:
-        print("page n drift (stale count, not a contradiction): %s"
+        print("page n drift (whole row must be re-rendered): %s"
               % ", ".join("%s %s->%s" % (d["id"], d["page_n"], d["hub_n"])
                           for d in n_drift))
     print("invariant: %d violation(s)" % len(violations))
@@ -837,7 +868,7 @@ def main(argv=None):
         print("  ", p)
 
     if a.check:
-        bad = bool(violations or s_drift or p_problems
+        bad = bool(violations or s_drift or p_problems or n_drift
                    or any(r["delta"] for r in records)
                    or holdout_drift(records))
         if bad:

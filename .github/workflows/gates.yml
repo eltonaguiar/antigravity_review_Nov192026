@@ -116,6 +116,16 @@ jobs:
           python tests/test_cluster_remint.py
           python tests/test_reconcile_cluster_guard.py
 
+      # `docs/drilldown_v4.html` is a SECOND render of the same rows, copied by the
+      # mirror and never re-checked: its BD-02 card still said BLOCKED_ON_DATA
+      # (side BOTH, yfinance, the pre-restore rule) while the hub row was
+      # ELIMINATED with 105 trades. Every card must carry the hub's status / side /
+      # data source / rule for its id - no builder needed, so it runs here.
+      - name: Drilldown cards restate the hub of record
+        run: |
+          python tools/render_review_rows.py --check-drilldown
+          python tests/test_render_review_rows.py
+
       # Three pages under docs/ are copies of other artifacts (the pick-audit
       # snapshot, upstream's render tree, the archive render), so the remint
       # cannot reach their embedded declared/recomputed blocks. Each one must

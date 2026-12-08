@@ -34,6 +34,10 @@ Cases
                          trades is FLAGGED and REFUSED, never skipped: after the
                          bond-ledger restore BD-02/04/08/10 published n=0 beside
                          105-143 trades, and an allowlist kept the gap open
+  K n lagging ledger -- a page row one trade behind its ledger (ET-05 406->407,
+                         ET-12 1105->1106) is the SAME defect one trade smaller:
+                         flagged, refused, and reported as page_n_drift with no
+                         "stale count" carve-out
 
 Runs standalone (python tests/test_cluster_remint.py) and under pytest.
 """
@@ -291,6 +295,59 @@ def test_page_row_at_n_zero_for_a_ledged_row_is_refused():
                  n_clusters=105, design_effect=1.0)
     fixed_problems, fixed_rows = R.audit_page(page_for(fixed, "105"), hub_by_id)
     assert fixed_rows == 1 and not fixed_problems, fixed_problems
+
+
+def test_page_row_lagging_its_ledger_by_a_trade_is_refused():
+    """K: a lagging n is the n=0 defect one trade smaller, and it must fail."""
+    import json
+    import html
+
+    hub_by_id = {"ET-05": {
+        "status": "QUARANTINED",
+        "evidence": {
+            "trades": [_trade("2024-01-0%d" % d, 0.1) for d in (1, 2, 3)],
+            "n": 407, "t": 2.95, "t_iid": 2.95,
+            "t_source": "entry-date clustered (entry_ts)",
+            "n_clusters": 400, "design_effect": 1.02}}}
+
+    def page_for(n):
+        detail = {"id": "ET-05", "n": n, "t": 2.95, "pf": 1.43,
+                  "t_iid": 2.95, "t_source": "entry-date clustered (entry_ts)",
+                  "n_clusters": 400, "design_effect": 1.02, "rule": "r"}
+        return ("<tr class='row' data-n='%s' data-t='2.95' data-detail='%s' data-q='x'>"
+                "<td>ETF</td><td class='st s-QUARANTINED'>QUARANTINED</td>"
+                "<td class='prov p-led'>LEDGER</td>"
+                "<td class='num'>%s</td><td class='num'>+0.493</td>"
+                "<td class='num'>+0.413</td><td class='num'>%s</td>"
+                "<td class='num'>1.43</td><td class='num'>58.2%%</td></tr>"
+                % (n, html.escape(json.dumps(detail), quote=True), n,
+                   R.render_t_cell(n, 2.95)))
+
+    page = page_for(406)
+    problems, rows = R.audit_page(page, hub_by_id)
+    assert rows == 0, "a lagging row must not count as a checked row: %r" % rows
+    assert any("ET-05" in p and "lags its ledger" in p for p in problems), problems
+
+    drift = R.page_n_drift(page, hub_by_id)
+    assert drift == [{"id": "ET-05", "page_n": 406, "hub_n": 407}], drift
+
+    out, changes, rproblems = R.rewrite_page(page, hub_by_id)
+    assert out == page and not changes, "the row must not be rewritten: %r" % changes
+    assert any("refusing to re-mint" in p for p in rproblems), rproblems
+
+    # The same row at the ledger's own count is accepted: the fix is a render.
+    fixed_problems, fixed_rows = R.audit_page(page_for(407), hub_by_id)
+    assert fixed_rows == 1 and not fixed_problems, fixed_problems
+    assert R.page_n_drift(page_for(407), hub_by_id) == []
+
+
+def test_published_page_has_no_n_drift():
+    """K: the shipped page carries its ledger's n on every ledged row."""
+    text = open(R.PAGE, encoding="utf-8", errors="replace").read()
+    hub = R.json.load(open(R.HUB, encoding="utf-8"))
+    hub_by_id = {r["id"]: r for r in hub["strategies"]}
+    drift = R.page_n_drift(text, hub_by_id)
+    assert drift == [], "page rows lag their ledger: %r" % drift[:5]
 
 
 def test_published_files_carry_the_mint():

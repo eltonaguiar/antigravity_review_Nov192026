@@ -283,8 +283,13 @@ def main(argv=None):
     ap.add_argument("--upstream-commit", default=None)
     ap.add_argument("--check", action="store_true", help="verify four-way agreement only; write nothing")
     ap.add_argument("--renders", action="store_true",
-                    help="also refresh strategies.html/drilldown_v4.html from fte main's render and "
-                         "re-apply this repo's quarantine/gate stamps")
+                    help="also refresh strategies.html from fte main's render, re-render every row "
+                         "whose n lags this hub whole, regenerate drilldown_v4.html from this hub, "
+                         "and re-apply this repo's quarantine/gate stamps "
+                         "(requires --builder; REVIEW_HUB_BUILDER also accepted)")
+    ap.add_argument("--builder", default=None,
+                    help="path to the fte checkout's tools/strategy_hub.py used as the row/drilldown "
+                         "formatter; required by --renders")
     ap.add_argument("--report", default=REPORT)
     a = ap.parse_args(argv)
 
@@ -487,9 +492,20 @@ def main(argv=None):
     if a.renders:
         import shutil
         import subprocess
-        for f in ("strategies.html", "drilldown_v4.html"):
-            shutil.copy2(os.path.join(a.upstream, "docs", "strategy_hub", f),
-                         os.path.join(DOCS, f))
+        # The drilldown is NOT copied from upstream: it is a presentation-only
+        # render of THIS hub's rows, and upstream's card can describe a status and
+        # a ledger this hub replaced (BD-02 shipped BLOCKED_ON_DATA / side BOTH
+        # over an ELIMINATED row with 105 trades). It is regenerated from the hub
+        # below instead, and `render_review_rows.py --check-drilldown` gates it.
+        builder = a.builder or os.environ.get("REVIEW_HUB_BUILDER")
+        if not builder:
+            raise SystemExit(
+                "mirror refused: --renders needs --builder <path to fte "
+                "tools/strategy_hub.py>. The copied page is upstream's render, so any "
+                "row whose n lags this hub must be re-rendered whole, and the "
+                "drilldown must be regenerated from this hub - both need the builder.")
+        shutil.copy2(os.path.join(a.upstream, "docs", "strategy_hub", "strategies.html"),
+                     os.path.join(DOCS, "strategies.html"))
         # The render is a pure function of the hub. The two stamps this repo owns
         # (review status demotions, price-identity quarantine) are re-applied by
         # its own tools, in that order, so the page cannot import upstream's
@@ -512,6 +528,19 @@ def main(argv=None):
                        cwd=ROOT, check=False)
         subprocess.run([sys.executable, "tools/reconcile_strategies_status.py"],
                        cwd=ROOT, check=False)
+        # The copied row is upstream's render OF UPSTREAM'S LEDGER. Every row whose
+        # n disagrees with this hub is re-rendered whole from the hub (the builder's
+        # formatting, the hub's quarantine/benchmark vintage), and the drilldown is
+        # regenerated from the same rows. Both refuse rather than ship a row that
+        # describes another ledger.
+        for cmd in (["tools/render_review_rows.py", "--builder", builder,
+                     "--auto", "--apply"],
+                    ["tools/render_review_rows.py", "--builder", builder,
+                     "--drilldown", "--apply"]):
+            rc = subprocess.run([sys.executable] + cmd, cwd=ROOT, check=False).returncode
+            if rc:
+                raise SystemExit("mirror refused: %s failed after copying the render"
+                                 % " ".join(cmd))
         # The copied render carries upstream's t column, and upstream's t is not
         # this hub's t: this hub restates cost, quarantines rows and carries the
         # review DSR vintage. Re-mint the cluster/t fields from the hub of record
@@ -521,6 +550,7 @@ def main(argv=None):
                        cwd=ROOT, check=False)
         for cmd in (["tools/render_status_gate.py", "--check"],
                     ["tools/reconcile_strategies_status.py", "--check"],
+                    ["tools/render_review_rows.py", "--check-drilldown"],
                     ["tools/remint_hub_clusters.py", "--check"]):
             rc = subprocess.run([sys.executable] + cmd, cwd=ROOT, check=False).returncode
             if rc:
