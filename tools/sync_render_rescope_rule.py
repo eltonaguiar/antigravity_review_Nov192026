@@ -27,12 +27,26 @@ This tool closes that hole and nothing else. For every hub row that carries a
 Everything else is refused rather than rewritten, in the style of
 ``tools/remint_hub_clusters.py``:
 
-* a row whose current rule text is neither the hub's re-scoped text nor the
-  quoted ``re_scope.former_rule`` has diverged in some other way -- the tool
-  reports it and leaves the bytes alone;
+* a row whose current rule text is neither the hub's re-scoped text, the quoted
+  ``re_scope.former_rule``, nor the builder's own visible-cell cut of the
+  re-scoped text is a third rule text -- the tool reports it and leaves the
+  bytes alone;
 * a row or card that cannot be found exactly once is an error, not a skip;
 * every byte outside the touched spans is proven unchanged by re-applying the
   inverse replacements and requiring the original row back byte for byte.
+
+The builder's cut is a REPAIRABLE form, not a third text. ``docs/strategies.html``
+is rendered upstream (``tools/strategy_hub.py``: ``html.escape(s["rule"][:170])``),
+so every visible rule cell there is at most 170 characters -- 40 of the 296
+shipped rows carry exactly that cut. Measured 2026-12-08: a84cb76 re-mirrored the
+page from the builder and cut EQ-05's re-scoped rule to 170 characters, ending
+mid-word at "This row does not t". The withdrawn wording was gone and the payload
+still carried the full rule, so the page published no competing claim -- but a
+reader saw half a sentence, and this tool refused the cut, so the repair had to be
+a hand edit (9ceb8dd) instead of a re-render. The cut is now the one divergence
+this tool can prove it knows how to fix: ``--check`` still reports it as drift
+(fail closed) and ``apply`` restores the full rule, proving the rest of the row is
+untouched. A cut at any OTHER width is still refused.
 
     python tools/sync_render_rescope_rule.py --check   # exit 1 on any drift
     python tools/sync_render_rescope_rule.py           # apply, then re-check
@@ -65,6 +79,18 @@ RULE_SPAN = "<span class='rule'>%s</span>"
 RULE_META = "<div class='meta'>rule: %s</div>"
 DETAIL_RULE = "&quot;rule&quot;: &quot;%s&quot;"
 Q_ATTR = "data-q='%s'"
+
+#: docs/strategies.html's builder renders the visible rule cell as
+#: ``html.escape(row["rule"][:170])`` (upstream tools/strategy_hub.py). 40 of the
+#: 296 shipped rows carry exactly this cut. It is a rendering width, not a claim,
+#: so a cell holding it is repairable rather than a third rule text -- but the
+#: fixed point is the FULL rule, so ``apply`` restores it.
+VISIBLE_RULE_LIMIT = 170
+
+
+def visible_cell(rule):
+    """The builder's visible-cell text for ``rule``: what a fresh mirror would show."""
+    return str(rule or "")[:VISIBLE_RULE_LIMIT]
 
 #: The generator's search-index field order (tools/strategy_hub.py): class, agent,
 #: name, rule, id, data source, code path, falsifier -- lowercased and HTML-escaped
@@ -173,6 +199,10 @@ def rewrite_row(row, rid, spec):
     if str(detail.get("id")) != rid:
         raise Refused("row identified as %s carries detail id %r" % (rid, detail.get("id")))
     allowed = (spec["former_rule"], spec["rule"])
+    # The builder's visible-cell cut of the re-scoped rule is REPAIRABLE (a cut of the
+    # NEW text, so no withdrawn claim survives), never acceptable: --check reports it
+    # and apply restores the full rule. Any other width stays a refused third text.
+    allowed_span = allowed + (visible_cell(spec["rule"]),)
 
     sm = re.search(r"<span class='rule'>([\s\S]*?)</span>", row)
     if not sm:
@@ -184,11 +214,15 @@ def rewrite_row(row, rid, spec):
     if current not in allowed:
         raise Refused("row %s publishes a detail rule that is neither the re-scoped text nor the "
                       "quoted former_rule: %r" % (rid, current[:120]))
-    if span not in allowed:
-        raise Refused("row %s publishes a visible rule that is neither the re-scoped text nor the "
-                      "quoted former_rule: %r" % (rid, span[:120]))
+    if span not in allowed_span:
+        raise Refused("row %s publishes a visible rule that is neither the re-scoped text, the "
+                      "quoted former_rule, nor the builder's %d-character cut of the re-scoped "
+                      "text: %r" % (rid, VISIBLE_RULE_LIMIT, span[:120]))
 
     swaps = []
+    # The visible cell is held to the FULL re-scoped rule: a builder cut is restored,
+    # never kept, so the fixed point is the hub's text and a re-mirror cannot leave a
+    # half sentence in place.
     span_expected = RULE_SPAN % esc(spec["rule"])
     if (RULE_SPAN % span_literal) != span_expected:
         swaps.append((RULE_SPAN % span_literal, span_expected))
