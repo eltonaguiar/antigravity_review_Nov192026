@@ -274,8 +274,10 @@ def main(argv=None):
             no_price_symbols[str(t.get("symbol") or "n/a")] += 1
             continue
         dates = [z[0] for z in b]
-        i = bisect.bisect_right(dates, t["entry_ts"][:10])
-        j = bisect.bisect_right(dates, t["exit_ts"][:10])
+        esig = str(t.get("signal_bar") or t["entry_ts"])[:10]
+        xsig = str(t.get("exit_signal_bar") or t["exit_ts"])[:10]
+        i = bisect.bisect_right(dates, esig)
+        j = bisect.bisect_right(dates, xsig)
         if i >= len(dates) or j >= len(dates) or j <= i:
             excluded["no_bar_after_entry_or_exit"] += 1
             continue
@@ -285,15 +287,17 @@ def main(argv=None):
             v = (bb / a - 1) * 100
             return -v if short else v
         net = float(t["net_pct"])
-        ie = bisect.bisect_left(dates, t["entry_ts"][:10])
-        ix = bisect.bisect_left(dates, t["exit_ts"][:10])
-        # The stamped day must EXIST in the cache. Clamping a pre-cache stamp to bar 0 (or an
+        ie = bisect.bisect_left(dates, esig)
+        ix = bisect.bisect_left(dates, xsig)
+        # The signal day must EXIST in the cache. Clamping a pre-cache stamp to bar 0 (or an
         # after-cache stamp to the last bar) compares the fill with an unrelated day and
         # manufactures a bogus gap: 10,754 ledger rows predate their symbol's cached history.
         if (ie >= len(dates) or ix >= len(dates)
-                or dates[ie] != t["entry_ts"][:10] or dates[ix] != t["exit_ts"][:10]):
+                or dates[ie] != esig or dates[ix] != xsig):
             excluded["no_bar_on_stamped_day"] += 1
             continue
+        # The fill leg is the first bar strictly after each signal bar.
+        ifill, xfill = i, j
         conv_gaps["tradeable_next_open"].append((signed(b[i][1], b[j][1]) - net) * 100)
         conv_gaps["next_open_close"].append((signed(b[i][4], b[j][4]) - net) * 100)
         conv_gaps["same_bar_close"].append((signed(b[ie][4], b[ix][4]) - net) * 100)
@@ -307,8 +311,8 @@ def main(argv=None):
         # It is a LOWER BOUND on achievability, not proof of impossibility: it pins the
         # entry at the entry bar's OPEN, while stamped fills sit anywhere inside that
         # bar (see fill_containment for the assumption-free test).
-        win = b[ie:ix + 1]
-        o = b[ie][1]
+        win = b[ifill:xfill + 1]
+        o = b[ifill][1]
         hi = max(z[2] for z in win)
         lo = min(z[3] for z in win)
         lev = float(t["lev"]) if t.get("lev") is not None else 1.0
@@ -596,7 +600,12 @@ def main(argv=None):
             pe_default_excluded += 1 if on_default else 0
             continue
         dates = dates_p(t["symbol"], panel)
-        ed, xd = t["entry_ts"][:10], t["exit_ts"][:10]
+        # Measure against the SIGNAL bar the emitter records (signal_bar /
+        # exit_signal_bar), falling back to the stamp for pre-remint rows. The
+        # fill bar is the first bar strictly after the signal bar, which is what
+        # next_bar_open reads.
+        ed = str(t.get("signal_bar") or t["entry_ts"])[:10]
+        xd = str(t.get("exit_signal_bar") or t["exit_ts"])[:10]
         pos = _stamp_pos(b, dates, ed, xd)
         if pos is None:
             pe_excluded["no_bar_on_stamped_day"] += 1

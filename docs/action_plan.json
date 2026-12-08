@@ -69,12 +69,12 @@
    "id": "T4T",
    "priority": "P1",
    "effort_days": 0.5,
-   "title": "Tradeable fill reconciliation (the executable reading) - currently FAILING",
+   "title": "Tradeable fill reconciliation (the executable reading) - PASSES after the emitter fill correction (t_76c97356)",
    "source": [
     "T4 review 2026-12-08",
     "issue #1551"
    ],
-   "why": "Scoring each engine at a convention it could actually have traded (next-bar, or same-bar only on an intraday/off-bar execution) gives 29.5% of 67,317 priced rows within 25 bps, and the legacy global tradeable_next_open sweep gives 19.1% of 920. T4's 89.5% is a different question. This check keeps the executable number visible and red until the emitter stops stamping fills at the signal bar's close.",
+   "why": "The executable reading was 29.5% of 67,317 priced rows (legacy tradeable_next_open sweep 19.1% of 920) because 154 engines stamped net_pct from the same daily bar their signal was read from. The emitter fix (kanban t_76c97356) re-priced 63,209 fills on those engines at the open of the bar after the signal bar, records signal_bar/entry_fill_bar/exit_signal_bar/exit_fill_bar on every trade, and re-mints every published statistic from the new ledger. The reading is now 95.29% of 67,317 and PASSES; 0 engines remain on a NON_TRADEABLE_FILL. Thresholds are unchanged (25 bps / 80% / n>=400) and the global sweep is still published.",
    "acceptance": "docs/ledger_reconciliation.json price_reconciliation.tradeable_fill_reconciliation reaches >=80% within 25 bps on >=400 rows, with the global convention sweep still published beside it; the fix is made at the emitter (fill on the bar after the signal), not in the measurement.",
    "verify": "python tools/verify_action_plan.py --task T4T"
   },

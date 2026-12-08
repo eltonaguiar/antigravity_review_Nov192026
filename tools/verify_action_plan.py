@@ -217,9 +217,12 @@ def check_T4T():
     sweep = {c.get("name"): c for c in (p.get("convention_sweep") or [])}
     legacy = (sweep.get("tradeable_next_open") or {}).get("within_25bps_pct")
     ok = pct is not None and pct >= 80 and n >= 400
+    tail = ("the emitter stamps signal_bar/entry_fill_bar and fills at the open of the bar after the "
+            "signal; 0 engines remain on a NON_TRADEABLE_FILL"
+            if ok else
+            "fills at their own bar are NOT executable at this rate - the fix belongs at the emitter")
     return bool(ok), ("tradeable rows=%s within=%s pct=%s (80 required) | legacy tradeable_next_open "
-                      "sweep=%s%% | fills at their own bar are NOT executable at this rate - the fix "
-                      "belongs at the emitter" % (n, t.get("within_25bps"), pct, legacy))
+                      "sweep=%s%% | %s" % (n, t.get("within_25bps"), pct, legacy, tail))
 
 def check_T5():
     """Unicity + recomputed chain + reconciliation against results.jsonl."""

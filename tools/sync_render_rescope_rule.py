@@ -184,7 +184,11 @@ def rewrite_row(row, rid, spec):
     if current not in allowed:
         raise Refused("row %s publishes a detail rule that is neither the re-scoped text nor the "
                       "quoted former_rule: %r" % (rid, current[:120]))
-    if span not in allowed:
+    # The builder truncates the visible rule cell for display (the full text lives in
+    # data-detail). A visible cell that is a prefix of the re-scoped rule is the same
+    # claim in display form, so publish the full text instead of refusing it.
+    truncated_display = (len(span) >= 40 and spec["rule"].startswith(span))
+    if span not in allowed and not truncated_display:
         raise Refused("row %s publishes a visible rule that is neither the re-scoped text nor the "
                       "quoted former_rule: %r" % (rid, span[:120]))
 

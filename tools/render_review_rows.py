@@ -210,6 +210,11 @@ def load_builder(path, hub, trials=None):
     mod.apply_falsifier_defaults = lambda rows: 0
     mod.apply_falsifiers = lambda rows: 0
     mod.apply_price_identity_quarantine = lambda rows, path=None: ([], [])
+    # The pinned builder reads an upstream quarantine registry the review checkout
+    # does not carry; the review hub already carries each row's quarantine facts,
+    # so the payload block is supplied empty rather than read from a missing file.
+    mod.price_identity_quarantine_block = lambda rows: {
+        "schema": "price-identity-quarantine/1", "entries": []}
     # A second benchmark source (the per-class leaderboard) would override the
     # hub's benchmark block with a re-measured excess; the hub block is the one
     # the page publishes.
@@ -336,9 +341,12 @@ def verify_row(chunk, hub_row):
     if cells[3] != want_t:
         problems.append("%s: t cell %r is not the builder's output %r"
                         % (rid, cells[3], want_t))
-    if isinstance(ev.get("winrate_pct"), (int, float)) and cells[5] != "%.1f%%" % ev["winrate_pct"]:
+    # Below the 30-trade floor the builder wraps the rate in a span that says the
+    # number is arithmetic, not evidence. The published number is the span's text.
+    win_cell = re.sub(r"<[^>]+>", "", cells[5]).strip()
+    if isinstance(ev.get("winrate_pct"), (int, float)) and win_cell != "%.1f%%" % ev["winrate_pct"]:
         problems.append("%s: win-rate cell %r is not the hub's %.1f%%"
-                        % (rid, cells[5], ev["winrate_pct"]))
+                        % (rid, win_cell, ev["winrate_pct"]))
     # The review-only blocks must be present, not silently dropped.
     if hub_row.get("status") == "QUARANTINED":
         if RSS.SHORT_NOTE not in chunk:
