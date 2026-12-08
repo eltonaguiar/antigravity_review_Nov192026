@@ -785,6 +785,21 @@ def main(argv=None):
         attribution = {"ran": True, "tool": "tools/symbol_attribution.py",
                        "artifact": "docs/symbol_attribution.json"}
 
+    # The merge rewrites docs/all_trades.json from upstream but not the CSV twin, so
+    # the two flat ledgers drift apart (measured 2026-12-08: 106,785 JSON rows vs
+    # 106,781 CSV rows, 53 fills carrying the pre-restatement net_pct). Nothing in
+    # pages.yml compared them, so the drift shipped. Re-mint the CSV from the JSON
+    # here, and keep tools/flat_ledger_parity.py --check as the CI gate.
+    parity = {"ran": False}
+    parity_tool = os.path.join(HERE, "flat_ledger_parity.py")
+    if os.path.exists(parity_tool):
+        import subprocess
+        rc = subprocess.run([sys.executable, parity_tool, "--write"], cwd=ROOT,
+                            check=False).returncode
+        if rc:
+            raise SystemExit("mirror refused: tools/flat_ledger_parity.py --write failed")
+        parity = {"ran": True, "tool": "tools/flat_ledger_parity.py --write"}
+
     renders = {"refreshed": False}
     if a.renders:
         import shutil
@@ -905,6 +920,7 @@ def main(argv=None):
         "export_symbols_resolved_from_hub": {"this_hub": export_symbols,
                                              "upstream_hub": up_export_symbols},
         "renders": renders, "dsr_remint": remint, "symbol_attribution": attribution,
+        "flat_ledger_parity": parity,
         "verification": {"four_way": problems or "exact agreement",
                          "status_counts": dict(sorted(counts.items()))},
         "not_mirrored": ["docs/all_trades.csv (already the 106,781 upstream export; it is the "

@@ -58,6 +58,16 @@ jobs:
           set -euo pipefail
           python3 tools/publish_gate.py
 
+      # Flat-ledger parity: docs/all_trades.json is the restated ledger (per-row
+      # declared cost) and docs/all_trades.csv is its public twin. The mirror used to
+      # refresh the JSON without re-minting the CSV, so 4,374 fills published a better
+      # return in the CSV than the hub could reproduce, and a later drift (75
+      # disagreements, 106,785 vs 106,781 rows) shipped because nothing compared them.
+      - name: Flat ledger parity
+        run: |
+          set -euo pipefail
+          python3 tools/flat_ledger_parity.py --check
+
       # Promotion gate: no page may publish a CANDIDATE/FORWARD/PROVEN claim that
       # has not passed BOTH PBO<=0.05 and DSR>=0.95. This is a hard stop, not a
       # banner: the separate gates.yml workflow does not gate this deploy, so the

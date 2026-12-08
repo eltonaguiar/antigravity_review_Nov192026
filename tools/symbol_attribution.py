@@ -17,6 +17,15 @@ This module is the single resolver. Rules, in order (first match wins):
   4. `proxy`  (the series the engine actually traded)           -> source "proxy", role "traded_proxy"
   5. `position` that names exactly ONE instrument (`FXA`, `LONG ES=F`)
                                                                 -> source "position", role "position_label"
+  6. the ROW's price-proven instrument, from docs/engine_symbol_attribution.json
+     (fills with no instrument field whose own entry/exit prices are contained by
+     exactly one local panel at >=95%)                     -> source "price_containment",
+                                                              role "engine_traded"
+
+Rule 6 is row-level, not trade-level, and it is guarded by the ledger fingerprint the
+attribution artifact records: a row whose ledger changed since the proof was computed
+is skipped, so a stale artifact can never stamp a new ledger. Rule 6 is last on
+purpose - a field the engine wrote itself always beats an inference from prices.
 
 Anything else is NOT invented: a pair/direction label (`long_tlt_short_tip`, `short`)
 keeps `symbol` unset, records `symbol_pair_hint` (the instruments the label names, for
@@ -57,6 +66,9 @@ HUB = os.path.join(DOCS, "strategies_hub.json")
 TRADES_JSON = os.path.join(DOCS, "all_trades.json")
 TRADES_CSV = os.path.join(DOCS, "all_trades.csv")
 OUT = os.path.join(DOCS, "symbol_attribution.json")
+# Written by tools/symbol_engine_attribution.py: rows whose fills carry NO instrument
+# field at all, attributed because the fills' own prices prove the instrument.
+ENGINE_ATTR = os.path.join(DOCS, "engine_symbol_attribution.json")
 
 PLACEHOLDERS = {"", "n/a", "na", "none", "null", "nan", "-"}
 DIRECTION_WORDS = {"LONG", "SHORT", "BUY", "SELL", "FLAT", "HOLD", "NONE", "CASH", "L", "S"}
@@ -99,7 +111,62 @@ def _pair_instruments_from_position(label):
     return seen
 
 
-def resolve(trade):
+def ledger_fingerprint(trades):
+    """Same digest as tools/symbol_engine_attribution.py - the artifact's guard.
+
+    Covers the economic identity of every fill and NOT `symbol`, so it is unchanged
+    by the stamping this module performs (a second run must still validate).
+    """
+    items = []
+    for t in trades or []:
+        if not isinstance(t, dict):
+            continue
+        items.append("|".join([
+            str(_date_key(t, "entry")), str(_date_key(t, "exit")),
+            "" if t.get("entry_px") is None else "%.6f" % float(t["entry_px"]),
+            "" if t.get("exit_px") is None else "%.6f" % float(t["exit_px"]),
+            "" if t.get("net_pct") is None else "%.4f" % float(t["net_pct"]),
+        ]))
+    items.sort()
+    return hashlib.sha256("\n".join(items).encode("utf-8")).hexdigest()
+
+
+def _date_key(trade, which):
+    for key in ("%s_ts" % which, "%s_date" % which, "%s_utc" % which):
+        if trade.get(key):
+            return str(trade[key])[:10]
+    return None
+
+
+def load_price_attributions(hub_doc):
+    """{row_id: symbol} for rows whose ledger still matches the proven fingerprint."""
+    if not os.path.exists(ENGINE_ATTR):
+        return {}, {"artifact": None, "reason": "missing"}
+    try:
+        doc = json.load(open(ENGINE_ATTR, encoding="utf-8"))
+    except (ValueError, OSError) as exc:
+        return {}, {"artifact": ENGINE_ATTR, "reason": "unreadable: %s" % exc}
+    attributions = doc.get("attributions") or {}
+    by_id = {row.get("id"): row for row in hub_doc.get("strategies") or []}
+    kept, stale, missing = {}, [], []
+    for row_id, info in attributions.items():
+        row = by_id.get(row_id)
+        if row is None:
+            missing.append(row_id)
+            continue
+        current = ledger_fingerprint((row.get("evidence") or {}).get("trades") or [])
+        if info.get("ledger_sha256") == current:
+            kept[row_id] = info.get("symbol")
+        else:
+            stale.append(row_id)
+    meta = {"artifact": "docs/engine_symbol_attribution.json",
+            "rows_in_artifact": len(attributions), "applied": len(kept),
+            "stale_skipped": stale, "row_absent": missing,
+            "generated_at": doc.get("generated_at")}
+    return kept, meta
+
+
+def resolve(trade, row_symbol=None):
     """Return (symbol, source, role, pair_hint, reason) for one trade dict."""
     symbol = _clean(trade.get("symbol"))
     if symbol:
@@ -120,7 +187,24 @@ def resolve(trade):
         if len(pair) >= 2:
             return None, None, None, pair, "pair_or_direction_label"
         return None, None, None, None, "pair_or_direction_label"
+    if row_symbol:
+        return row_symbol.upper(), "price_containment", "engine_traded", None, None
     return None, None, None, None, "no_instrument_field"
+
+
+def _ascii_style(path):
+    """Preserve the file's existing unicode convention.
+
+    The hub and the flat export are ASCII-escaped (`\u2014`) on main; dumping them
+    with ensure_ascii=False rewrites ~2,400 prose lines as raw UTF-8 for a 1,196-fill
+    edit and turns a reviewable diff into noise. Mirror whatever the file already does.
+    """
+    try:
+        with open(path, "rb") as fh:
+            raw = fh.read()
+    except OSError:
+        return True
+    return not any(byte > 127 for byte in raw)
 
 
 def _sha256(path):
@@ -131,8 +215,9 @@ def _sha256(path):
     return digest.hexdigest()
 
 
-def scan_hub(hub_doc):
+def scan_hub(hub_doc, price_rows=None):
     """Per-row accounting over the hub's own embedded ledgers."""
+    price_rows = price_rows or {}
     stats = {
         "fills": 0,
         "already_named": 0,
@@ -147,12 +232,13 @@ def scan_hub(hub_doc):
         trades = (row.get("evidence") or {}).get("trades") or []
         per_row = {"fills": 0, "named": 0, "promoted": 0, "reasons": collections.Counter(),
                    "sources": collections.Counter(), "rows_with_prices": 0, "pair_hints": []}
+        row_symbol = price_rows.get(sid)
         for trade in trades:
             if not isinstance(trade, dict):
                 continue
             stats["fills"] += 1
             per_row["fills"] += 1
-            symbol, source, role, pair, reason = resolve(trade)
+            symbol, source, role, pair, reason = resolve(trade, row_symbol)
             if symbol and source == "symbol":
                 stats["already_named"] += 1
                 per_row["named"] += 1
@@ -181,13 +267,15 @@ def scan_hub(hub_doc):
     return stats
 
 
-def apply_to_hub(hub_doc):
+def apply_to_hub(hub_doc, price_rows=None):
+    price_rows = price_rows or {}
     touched = 0
     for row in hub_doc.get("strategies") or []:
+        row_symbol = price_rows.get(row.get("id"))
         for trade in (row.get("evidence") or {}).get("trades") or []:
             if not isinstance(trade, dict):
                 continue
-            symbol, source, role, pair, _reason = resolve(trade)
+            symbol, source, role, pair, _reason = resolve(trade, row_symbol)
             if symbol and source != "symbol":
                 trade["symbol"] = symbol
                 trade["symbol_source"] = source
@@ -215,16 +303,18 @@ def trade_key(strategy_id, entry_ts, exit_ts, net_pct, entry_px=None, exit_px=No
             None if exit_px is None else round(float(exit_px), 6))
 
 
-def hub_index(hub_doc):
+def hub_index(hub_doc, price_rows=None):
     """key -> (symbol, source, role); a key with two different symbols is ambiguous."""
+    price_rows = price_rows or {}
     index = {}
     ambiguous = set()
     for row in hub_doc.get("strategies") or []:
         sid = row.get("id")
+        row_symbol = price_rows.get(sid)
         for trade in (row.get("evidence") or {}).get("trades") or []:
             if not isinstance(trade, dict):
                 continue
-            symbol, source, role, _pair, _reason = resolve(trade)
+            symbol, source, role, _pair, _reason = resolve(trade, row_symbol)
             if not symbol:
                 continue
             key = trade_key(sid, trade.get("entry_ts") or trade.get("signal_ts"),
@@ -313,10 +403,11 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     hub_doc = json.load(open(HUB, encoding="utf-8"))
-    stats = scan_hub(hub_doc)
+    price_rows, price_meta = load_price_attributions(hub_doc)
+    stats = scan_hub(hub_doc, price_rows)
 
     export_rows = json.load(open(TRADES_JSON, encoding="utf-8"))
-    index, ambiguous = hub_index(hub_doc)
+    index, ambiguous = hub_index(hub_doc, price_rows)
     export_na = 0
     export_recoverable = 0
     export_unmatched = collections.Counter()
@@ -335,9 +426,11 @@ def main(argv=None):
     payload = {
         "schema": "symbol-attribution/v1",
         "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-        "rule": ("symbol -> ticker -> instrument -> proxy -> single-token position; nothing is "
-                 "invented. A pair/direction label keeps symbol unset and records "
-                 "symbol_pair_hint for the engines that must stamp legs[]."),
+        "rule": ("symbol -> ticker -> instrument -> proxy -> single-token position -> "
+                 "row price-containment proof; nothing is invented. A pair/direction label "
+                 "keeps symbol unset and records symbol_pair_hint for the engines that must "
+                 "stamp legs[]. Row-level price evidence is guarded by the ledger fingerprint "
+                 "recorded in docs/engine_symbol_attribution.json."),
         "inputs": {
             "hub": {"path": "docs/strategies_hub.json", "sha256": _sha256(HUB)},
             "export": {"path": "docs/all_trades.json", "sha256": _sha256(TRADES_JSON)},
@@ -347,9 +440,12 @@ def main(argv=None):
             "hub_ambiguous_keys": ambiguous,
         },
         "hub": stats,
+        "price_proven_attribution": price_meta,
     }
 
     if not args.apply:
+        print("price-proven rows applied=%s stale=%s artifact=%s"
+              % (price_meta.get("applied"), price_meta.get("stale_skipped"), price_meta.get("artifact")))
         print("hub fills=%d named=%d promoted=%s residual=%s pair_hint=%d"
               % (stats["fills"], stats["already_named"], stats["promoted_by"],
                  stats["reasons"], stats["pair_hint_fills"]))
@@ -362,15 +458,17 @@ def main(argv=None):
         print("CHECK OK")
         return 0
 
-    hub_touched = apply_to_hub(hub_doc)
-    # Byte-stable rewrite: the hub is indent=1 with a trailing newline and raw UTF-8,
-    # so a re-dump that changes either rewrites 40 MB of diff for a 2,714-field edit.
+    hub_touched = apply_to_hub(hub_doc, price_rows)
+    # Byte-stable rewrite: indent=1 with a trailing newline, and the unicode style the
+    # file already uses, so a 1,196-fill edit stays a 1,196-fill diff.
+    hub_ascii = _ascii_style(HUB)
     with open(HUB, "w", encoding="utf-8") as handle:
-        json.dump(hub_doc, handle, indent=1, ensure_ascii=False)
+        json.dump(hub_doc, handle, indent=1, ensure_ascii=hub_ascii)
         handle.write("\n")
     export_touched = apply_to_export(export_rows, index)
+    export_ascii = _ascii_style(TRADES_JSON)
     with open(TRADES_JSON, "w", encoding="utf-8") as handle:
-        json.dump(export_rows, handle, indent=2)
+        json.dump(export_rows, handle, indent=2, ensure_ascii=export_ascii)
     csv_touched = rewrite_csv(export_rows)
     payload["applied"] = {"hub_trades": hub_touched, "export_rows": export_touched,
                           "csv_rows": csv_touched}
