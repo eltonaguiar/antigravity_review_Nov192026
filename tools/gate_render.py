@@ -56,6 +56,29 @@ def thresholds_revision(thr):
     vals = [t for t in (_ts(thr.get("thresholds_updated_at")), _ts(thr.get("frozen_at"))) if t]
     return max(vals) if vals else None
 
+def status_doc_as_published(path, status):
+    """The status document as COMMITTED, and where it came from.
+
+    Same rule as status_as_published: read the committed blob, because CI rewrites the
+    working copy at step 1. Returns (doc, source).
+    """
+    try:
+        rel = os.path.relpath(os.path.abspath(path), ROOT).replace(os.sep, "/")
+    except ValueError:
+        rel = None
+    if rel and not rel.startswith("../") and rel != "..":
+        try:
+            import subprocess
+            r = subprocess.run(["git", "-C", ROOT, "show", "HEAD:" + rel],
+                               capture_output=True, text=True, timeout=60)
+            if r.returncode == 0 and r.stdout.strip():
+                doc = json.loads(r.stdout)
+                if isinstance(doc, dict):
+                    return doc, "HEAD:" + rel
+        except Exception:
+            pass
+    return (status if isinstance(status, dict) else {}), "working copy"
+
 def status_as_published(path, status):
     """Declared timestamp of the status as COMMITTED, and where it came from.
 
@@ -174,14 +197,31 @@ def main():
     # Rule 2: declared revisions, not mtimes. A checkout rewrites mtimes; CI rewrites the
     # status itself, so mtimes cannot express "the thresholds are current for this board".
     th_rev = thresholds_revision(thr)
-    st_asof, st_src = status_as_published(a.status, status)
-    if th_rev is None or st_asof is None:
-        reasons.append("thresholds or status carry no declared timestamp: their ages cannot be compared")
+    th_sha = sha256(a.thresholds) if os.path.exists(a.thresholds) else None
+    st_doc, st_src = status_doc_as_published(a.status, status)
+    st_sha = st_doc.get("thresholds_sha256")
+    st_asof = _ts(st_doc.get("generated_at"))
+    # Like-for-like first: the status stamps the sha256 + revision of the thresholds it was
+    # judged against. Comparing those to the CURRENT thresholds answers "are these thresholds
+    # current for this board?" without ever comparing build time to policy time — the wall-clock
+    # form fired on every run because generated_at advances with every regeneration.
+    if th_sha and st_sha:
+        print("thresholds: sha256 %s… revision %s; status judged against sha256 %s… revision %s (%s)"
+              % (th_sha[:12], th_rev.isoformat() if th_rev else "?", st_sha[:12],
+                 st_doc.get("thresholds_revision") or "?", st_src))
+        if st_sha != th_sha:
+            reasons.append("status was generated against thresholds sha256 %s… (revision %s); the board "
+                           "now declares %s… (revision %s) — regenerate docs/action_status.json"
+                           % (st_sha[:12], st_doc.get("thresholds_revision") or "?",
+                              th_sha[:12], th_rev.isoformat() if th_rev else "?"))
+    elif th_rev is None or st_asof is None:
+        reasons.append("thresholds or status carry no declared revision: currentness cannot be established")
     else:
-        print("thresholds: revised %s; status as published %s (%s)"
+        print("thresholds: revised %s; status as published %s (%s, legacy: no thresholds stamp)"
               % (th_rev.isoformat(), st_asof.isoformat(), st_src))
         if th_rev < st_asof:
-            reasons.append("thresholds are older than the status they judge (thresholds %s, status %s)"
+            reasons.append("status predates the thresholds stamp and carries no thresholds sha256 "
+                           "(thresholds %s, status %s) — regenerate docs/action_status.json"
                            % (th_rev.isoformat(), st_asof.isoformat()))
 
     breakdown = []

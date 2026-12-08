@@ -325,13 +325,76 @@ def check_T13():
 def check_T14():
     return os.path.exists(os.path.join(ROOT, "tools", "execution_sim.py")), "tools/execution_sim.py present=%s" % os.path.exists(os.path.join(ROOT, "tools", "execution_sim.py"))
 
+def thresholds_stamp():
+    """Revision + sha256 of the thresholds this status was judged against.
+
+    gate_render.py compares these to the CURRENT docs/gate_thresholds.json. A wall-clock
+    comparison cannot hold: generated_at is build time, so a regenerated status is always
+    newer than any policy revision and the gate fired on every run without saying anything
+    about the board. Like-for-like (sha256 + declared revision) is the durable comparison.
+    """
+    import hashlib
+    p = os.path.join(DOCS, "gate_thresholds.json")
+    if not os.path.exists(p):
+        return None, None
+    raw = open(p, "rb").read()
+    vals = []
+    try:
+        thr = json.loads(raw.decode("utf-8"))
+        for k in ("thresholds_updated_at", "frozen_at"):
+            try:
+                vals.append(datetime.datetime.fromisoformat(str(thr.get(k)).replace("Z", "+00:00")))
+            except Exception:
+                pass
+    except Exception:
+        pass
+    return (max(vals).isoformat() if vals else None), hashlib.sha256(raw).hexdigest()
+
 CHECKS = {k.replace("check_", ""): v for k, v in list(globals().items()) if k.startswith("check_")}
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--strict", action="store_true")
     ap.add_argument("--json", default="docs/action_status.json")
+    ap.add_argument("--stamp-existing", action="store_true",
+                    help="mint the thresholds stamp onto the EXISTING status without re-running the "
+                         "checks; refuses when that status was computed before the current thresholds "
+                         "revision (then the checks must be re-run, not re-stamped)")
     args = ap.parse_args()
+    if args.stamp_existing:
+        path = os.path.join(ROOT, args.json)
+        prev = jload(path)
+        if not prev:
+            print("REFUSED: %s missing; run the checks instead of stamping" % args.json)
+            return 2
+        th_rev, th_sha = thresholds_stamp()
+        if not th_sha:
+            print("REFUSED: docs/gate_thresholds.json missing; nothing to stamp")
+            return 2
+        try:
+            import datetime as _dt
+            asof = _dt.datetime.fromisoformat(str(prev.get("generated_at")).replace("Z", "+00:00"))
+        except Exception:
+            asof = None
+        rev_ts = None
+        try:
+            import datetime as _dt
+            rev_ts = _dt.datetime.fromisoformat(str(th_rev).replace("Z", "+00:00")) if th_rev else None
+        except Exception:
+            rev_ts = None
+        if asof is None or rev_ts is None or asof < rev_ts:
+            print("REFUSED: status generated_at %s predates thresholds revision %s - re-run the checks"
+                  % (prev.get("generated_at"), th_rev))
+            return 2
+        prev["thresholds_revision"] = th_rev
+        prev["thresholds_sha256"] = th_sha
+        prev["thresholds_stamped_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+        prev["thresholds_stamp_note"] = ("stamped without re-running the checks: the status was generated "
+                                         "after the current thresholds revision, so it was judged against them")
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            json.dump(prev, fh, indent=1)
+        print("stamped %s: thresholds revision %s sha256 %s..." % (args.json, th_rev, th_sha[:12]))
+        return 0
     plan = json.load(open(os.path.join(DOCS, "action_plan.json"), encoding="utf-8"))
     out = []
     print("%-4s %-7s %-6s %s" % ("ID", "PRI", "STATE", "EVIDENCE"))
@@ -348,7 +411,9 @@ def main():
     print("-" * 78)
     print("PASS %d | FAIL %d | MANUAL %d" % (passes, fails, manual))
     if args.json:
+        th_rev, th_sha = thresholds_stamp()
         json.dump({"generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+                   "thresholds_revision": th_rev, "thresholds_sha256": th_sha,
                    "summary": {"pass": passes, "fail": fails, "manual": manual}, "checks": out},
                   open(os.path.join(ROOT, args.json), "w", encoding="utf-8"), indent=1)
         print("wrote", args.json)

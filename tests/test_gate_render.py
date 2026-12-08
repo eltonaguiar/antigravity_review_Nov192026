@@ -42,7 +42,7 @@ def run(paths, explicit_artifact=False):
 
 
 def case(status, strategies, price_identity=None, want_rc=0, want_text=(), explicit_artifact=False,
-         thresholds=None):
+         thresholds=None, status_mutator=None):
     """Run one fixture; pass when the exit code matches and every want_text appears."""
     with tempfile.TemporaryDirectory() as d:
         files = {"status.json": status, "thresholds.json": thresholds or THR,
@@ -50,10 +50,24 @@ def case(status, strategies, price_identity=None, want_rc=0, want_text=(), expli
         if price_identity is not None:
             files["price_identity_gate.json"] = price_identity
         paths = write(d, **files)
+        if status_mutator is not None:
+            status_mutator(paths)
         r = run(paths, explicit_artifact=explicit_artifact)
         text = r.stdout + r.stderr
         ok = r.returncode == want_rc and all(s in text for s in want_text)
         return ok, text
+
+
+def stamp_with(paths_thr=None):
+    """Return a mutator that stamps the fixture's status with the fixture thresholds' sha256."""
+    import hashlib
+    def mutate(paths):
+        raw = open(paths["thresholds.json"], "rb").read()
+        st = json.load(open(paths["status.json"], encoding="utf-8"))
+        st["thresholds_sha256"] = hashlib.sha256(raw).hexdigest()
+        st["thresholds_revision"] = "2026-12-06T12:00:00+00:00"
+        json.dump(st, open(paths["status.json"], "w", encoding="utf-8"))
+    return mutate
 
 
 def rating(status, **extra):
@@ -114,9 +128,26 @@ def cases():
         ("advertised row with no artifact exits 1",
          case(BASE_STATUS, repo_row, None, 1, ("artifact missing",))),
         # rule 2: declared revisions, not mtimes. A freeze that predates the status it judges blocks.
-        ("thresholds frozen before the status they judge exits 1",
-         case(BASE_STATUS, clean, None, 1, ("older than the status they judge",),
+        ("legacy status without a stamp, thresholds frozen before it, exits 1",
+         case(BASE_STATUS, clean, None, 1, ("predates the thresholds stamp",),
               thresholds={"frozen_at": "2026-12-05T00:00:00Z", "dsr": {"threshold": 0.95}})),
+        # rule 2, like-for-like: a status generated AFTER the thresholds revision but stamped with
+        # their sha256 is current, and that is the case that fired on every CI run before the stamp.
+        ("stamped status matching the current thresholds exits 0",
+         case(dict(BASE_STATUS, generated_at="2026-12-07T00:00:00Z"), clean, None, 0,
+              ("thresholds: sha256",),
+              thresholds={"frozen_at": "2026-12-06T00:00:00Z",
+                          "thresholds_updated_at": "2026-12-06T12:00:00Z",
+                          "dsr": {"threshold": 0.95}},
+              status_mutator=stamp_with())),
+        # ... and a status stamped with a DIFFERENT thresholds revision is stale, whatever its clock says
+        ("stamped status with a different thresholds sha exits 1",
+         case(dict(BASE_STATUS, generated_at="2026-12-07T00:00:00Z",
+                   thresholds_sha256="0" * 64, thresholds_revision="2026-12-06T12:00:00Z"), clean, None, 1,
+              ("regenerate docs/action_status.json",),
+              thresholds={"frozen_at": "2026-12-06T00:00:00Z",
+                          "thresholds_updated_at": "2026-12-06T12:00:00Z",
+                          "dsr": {"threshold": 0.95}})),
         # rule 2: a threshold file revised after the status passes (equal timestamps pass too)
         ("thresholds revised after the status exits 0",
          case(BASE_STATUS, clean, None, 0, (),
