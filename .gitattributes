@@ -4,3 +4,11 @@
 # staged artifact as invalid while CI (Linux, no conversion) saw it as valid.
 docs/pbo_cscv.json -text
 docs/pbo_cscv_matrix.csv -text
+
+# 2026-12-08: docs/trial_registry_summary.json records inputs.results_sha256 for this file,
+# and the bytes did not survive the round trip. tools/build_trial_registry.py hashes the
+# WORKING copy (CRLF on a Windows host) and records f934f2c700c7..., while the committed
+# blob is LF and hashes 7211dfdb... . A Linux clone (CI, no conversion) therefore computes
+# a different digest than the summary cites and concludes the snapshot changed when it has
+# not. Same failure mode this file already guards for docs/pbo_cscv*.json.
+data/edge_rounds/results.jsonl -text
