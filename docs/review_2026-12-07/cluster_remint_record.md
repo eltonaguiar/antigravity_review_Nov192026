@@ -135,17 +135,21 @@ is byte-identical; every other row is byte-identical.
   `OPTIONS_VXX_CONTANGO_TREND`, `BOND_AGGREGATE_CREDIT_MOMENTUM`); that is a
   review decision, not a data repair. Rows whose published kill-switch text
   blamed the missing clustered t carry `falsifier_state_stale` instead.
-* `docs/audit.html` embeds an older `declared`/`recomputed` audit snapshot with
-  the same numbers. It has no generator in this repo (external `h119` audit), so
-  it is untouched and flagged - see card `t_8edd4313` follow-up.
-* `docs/code/docs/strategy_hub/strategies.html` is a verbatim copy of upstream's
-  render tree; it follows upstream's next regen, not this hub.
+* The three copies that still quote this snapshot - `docs/audit.html`,
+  `docs/code/docs/strategy_hub/strategies.html` and `docs/archive/strategies.html`
+  - carry an explicit staleness stamp emitted by `tools/stamp_stale_copies.py`
+  (follow-up card `t_277ff04e`, record [`split_t_floor_record.md`](split_t_floor_record.md)).
+  The audit's builder is upstream's `tools/hub_pick_audit.py` and the other two
+  are copies by definition, so they are stamped rather than hand-edited, and
+  `tools/stamp_stale_copies.py --check` is a CI gate.
 
 ## Verification
 
 ```
 python tools/remint_hub_clusters.py --check      # hub + summary + page restate the ledgers
-python tests/test_cluster_remint.py              # 9 acceptance cases
+python tests/test_cluster_remint.py              # 12 acceptance cases
+python tools/stamp_stale_copies.py --check       # pre-remint copies carry a stamp
+python tests/test_stamp_stale_copies.py
 python tools/publish_gate.py                     # PUBLICATION GATE PASSED
 python tools/cost_basis_restatement.py --check   # every statistic on its declared basis
 python tools/remint_hub_dsr.py --check           # every published DSR reproduces

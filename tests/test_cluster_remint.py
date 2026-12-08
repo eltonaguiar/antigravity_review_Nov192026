@@ -23,6 +23,13 @@ Cases
                          published page, and a re-render moves only t bytes
   F published files   -- the hub, the summary export and the page each carry the
                          row's own minted cluster statistics
+  G split floor       -- the fixed IS/OOS split withholds its trade-level t on a
+                         half below 30 trades and says why (T-ETF-01 published
+                         oos.t=-17.89 on n=2 in the same payload)
+  H split date family -- the split reads entry_date/entry_utc, not entry_ts alone,
+                         so a date-stamped ledger is not dumped into one half
+  I split render      -- the visible IS/OOS cell prints "t withheld: n<30" and
+                         the re-render touches only that row's split bytes
 
 Runs standalone (python tests/test_cluster_remint.py) and under pytest.
 """
@@ -157,6 +164,81 @@ def test_page_rewrite_moves_only_t_bytes():
     # R-2 stays under the 30-trade floor: the cell does not move, the payload does
     assert "&ndash; (n&lt;30)" in out and "data-t='1.49'" in out
     assert R.rewrite_page(out, hub_by_id)[1] == [], "a second render must be a no-op"
+
+
+def _split_trade(day, net, key="entry_ts"):
+    return {key: day, "exit_ts": day, "net_pct": net}
+
+
+def test_split_withholds_t_below_thirty_trades():
+    """G: the fixed IS/OOS split is the same arithmetic the t_iid floor stops."""
+    trades = [_split_trade("2026-12-03", -0.3211), _split_trade("2026-12-03", -0.2871)]
+    split = CM.split_block(trades, row_id="T-ETF-01")
+    assert split["oos"]["n"] == 2, split
+    assert split["oos"]["t"] is None, split
+    assert "n=2" in split["oos"]["t_suppressed"], split
+    # no in-sample half: the cell already prints no t, and the payload says why
+    cell = R.render_split_cell(split)
+    assert "no earlier history" in cell and "t withheld" not in cell, cell
+    mixed = [_split_trade("2018-06-0%d" % d, 1.0) for d in (1, 2)] + \
+            [_split_trade("2026-12-03", -0.3211), _split_trade("2026-12-03", -0.2871)]
+    mixed_split = CM.split_block(mixed, row_id="MIXED")
+    cell = R.render_split_cell(mixed_split)
+    assert cell.count("t withheld") == 2 and "n2&lt;30" in cell, cell
+    # a half at the floor keeps its t
+    trades = [_split_trade("2026-11-%02d" % (d + 1), (d % 7) - 2.0) for d in range(30)]
+    split = CM.split_block(trades, row_id="BIG")
+    assert split["oos"]["n"] == 30 and split["oos"]["t"] is not None, split
+
+
+def test_split_reads_the_entry_date_family():
+    """H: entry_date/entry_utc ledgers must not land entirely in one half."""
+    trades = [_split_trade("2018-06-0%d" % d, 1.0 + d / 10.0, key="entry_date")
+              for d in (1, 2)] + \
+             [_split_trade("2020-06-0%d" % d, 2.0 + d / 10.0, key="entry_utc")
+              for d in (1, 2)]
+    split = CM.split_block(trades, row_id="DATE-KEYED")
+    assert split["is"]["n"] == 2 and split["is"]["mean"] == 1.15, split
+    assert split["is"]["t"] is None, split
+    assert split["oos"]["n"] == 2 and split["oos"]["mean"] == 2.15, split
+    assert split["oos"]["t"] is None, split
+    assert "t_suppressed" in split["is"] and "t_suppressed" in split["oos"], split
+
+
+def test_split_cell_and_page_rewrite_move_only_split_bytes():
+    """I: the cell states the withhold, and the re-render is byte-confined."""
+    import json
+    import html
+    old_split = {"is": {"n": 0, "mean": None, "t": None},
+                 "oos": {"n": 2, "mean": -0.304, "t": -17.89}}
+    detail = {"id": "T-ETF-01", "n": 2, "t": None, "pf": 0.0,
+              "t_source": "undefined (single entry-date cluster)",
+              "n_clusters": 1, "design_effect": 2.0, "split": old_split}
+    span = R.render_split_span(old_split)
+    assert span and "no earlier history" in span
+    page = ("<table><tr class='row' data-n='2' data-t='' data-detail='%s' data-q='x'>"
+            "<td>ETF</td><td class='st s-OBSERVE'>OBSERVE<br>%s</td>"
+            "<td class='num'>2</td><td class='num'>-0.104</td>"
+            "<td class='num'>-0.304</td><td class='num'>%s</td>"
+            "<td class='num'>0.00</td></tr></table>"
+            % (html.escape(json.dumps(detail), quote=True), span,
+               R.render_t_cell(2, None)))
+    hub_by_id = {"T-ETF-01": {"evidence": {
+        "trades": [_split_trade("2026-12-03", -0.3211),
+                   _split_trade("2026-12-03", -0.2871)],
+        "n": 2, "t": None, "t_iid": None,
+        "t_iid_suppressed": "n=2 < 30: a trade-level t is not published on a sample this small",
+        "t_source": "undefined (single entry-date cluster)",
+        "n_clusters": 1, "design_effect": 2.0}}}
+    out, changes, problems = R.rewrite_page(page, hub_by_id)
+    assert not problems, problems
+    assert len(changes) == 1 and "split" in changes[0], changes
+    assert "-17.89" not in out, out
+    assert "t_suppressed" in out and "withheld on a half" in out, out
+    # the row still carries one span, and a second render is a no-op
+    assert out.count("<span class='rule' title='no trade entered") == 1, out
+    assert R.rewrite_page(out, hub_by_id)[1] == [], "second render must be a no-op"
+    assert R.audit_page(out, hub_by_id)[0] == [], R.audit_page(out, hub_by_id)[0]
 
 
 def test_published_files_carry_the_mint():
