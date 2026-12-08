@@ -225,8 +225,10 @@ BANNER_PAPER = (
 BANNER_PROMO = (
     '<div style="border:1px solid #f85149;border-radius:8px;padding:10px 14px;margin:10px 0;background:#2d1214;color:#e6edf3;font:13px/1.45 -apple-system,Segoe UI,Roboto,Arial,sans-serif">'
     '<b style="color:#f85149">Promotion gate (hard).</b> No row may carry CANDIDATE, FORWARD or PROVEN without BOTH '
-    "PBO&nbsp;&le;&nbsp;0.05 (validated CSCV artifact) and DSR&nbsp;&ge;&nbsp;0.95 at N=110 and N=296. PBO is "
-    "unavailable estate-wide, so on 2026-12-07 all 27 CANDIDATE rows were demoted to OBSERVE; the current count is 0. "
+    "PBO&nbsp;&le;&nbsp;0.05 (validated CSCV artifact) and DSR&nbsp;&ge;&nbsp;0.95 at N=110 and N=296. A validated "
+    "CSCV artifact now exists (docs/pbo_cscv.json: 219 configs, 70 splits, board PBO 0.0, matrix bytes pinned), but "
+    "the one row that cleared both tests (FU_MULTI_TREND) fails price identity at 92.5% and is QUARANTINED, so on "
+    "2026-12-07 the advertised count is still 0 CANDIDATE with 5 QUARANTINED. "
     'Policy: <code>tools/pbo_dsr_policy.py</code>; verdict with input hashes: '
     '<a href="status_gate_report.json">status_gate_report.json</a>; contract: <a href="DSR_PBO_CONTRACT.md">DSR_PBO_CONTRACT.md</a>.</div>'
 )
