@@ -69,12 +69,31 @@ def measure(args, as_of, since, token, repo):
                  "last_schedule": None},
         "sender": {"workflow": rp.FTE_SENDER_WORKFLOW, "runs_in_window": None,
                    "failed_runs": [], "last_run": None},
+        "contract": None,
         "state": "provenance_unavailable",
         "reasons": [],
         "action": "none",
         "issue": None,
         "unavailable_reason": None,
     }
+
+    # This run's own contract verdict, when the receiver asserted one. It is the
+    # only evidence a failing dispatch can produce about itself: the run is still
+    # in flight, so the runs API reports conclusion=null for it.
+    if args.contract_json and os.path.exists(args.contract_json):
+        try:
+            with open(args.contract_json, encoding="utf-8") as handle:
+                verdict = json.load(handle)
+            state["contract"] = {
+                "path": args.contract_json,
+                "ok": verdict.get("ok"),
+                "event_name": verdict.get("event_name"),
+                "source_commit": verdict.get("source_commit"),
+                "failures": verdict.get("failures") or [],
+            }
+        except (OSError, ValueError) as exc:
+            state["contract"] = {"path": args.contract_json, "ok": False,
+                                 "failures": ["cannot read this run's contract verdict: %s" % exc]}
 
     try:
         if args.runs_json:
@@ -136,29 +155,42 @@ def measure(args, as_of, since, token, repo):
                  if (rp.parse_iso(c.get("committed_at")) or as_of) <= grace_cutoff]
     state["fte"]["changes_outside_grace"] = len(countable)
 
-    # Only the NEWEST evidence on each side may make the state `dispatch_failed`.
-    # A failure followed by a success is history: it stays in the artifact, but
-    # paging on it would keep the issue open for the whole window after the fast
-    # path recovered, and a page that cannot clear itself is a page people mute.
-    successful_dispatch = [r for r in dispatch_runs if r.get("conclusion") == "success"]
-    newest_dispatch = dispatch_runs[0] if dispatch_runs else None
+    # Only COMPLETED runs may judge the path, and only the newest one on each
+    # side. Two failure modes this avoids:
+    #   * a run still in flight (always the case for the run this step lives in)
+    #     has conclusion=null and must not be mistaken for success;
+    #   * a failure followed by a success is history - paging on it would keep
+    #     the issue open for the whole window after the path recovered, and a
+    #     page that cannot clear itself is a page people mute.
+    completed = [r for r in dispatch_runs
+                 if r.get("conclusion") in ("success", "failure", "cancelled", "timed_out")]
+    successful_dispatch = [r for r in completed if r.get("conclusion") == "success"]
+    newest_completed = completed[0] if completed else None
     newest_sender = sender_runs[0] if sender_runs else None
     newest_sender_failed = bool(newest_sender and newest_sender.get("conclusion") == "failure")
 
-    dispatch_failure_is_current = bool(newest_dispatch
-                                       and newest_dispatch.get("conclusion") == "failure")
-    sender_failure_is_current = bool(
-        newest_sender_failed
-        and not any((r.get("created_at") or "") > (newest_sender.get("created_at") or "")
-                    for r in successful_dispatch))
+    newest_change = countable[0] if countable else None
+    dispatch_answered_change = bool(
+        newest_change and any((r.get("created_at") or "") > (newest_change.get("committed_at") or "")
+                              for r in successful_dispatch))
 
-    if dispatch_failure_is_current:
+    if state["contract"] and state["contract"].get("ok") is False:
+        # This run measured the contract itself and it failed: the payload field
+        # was renamed, so the dispatch arrived but could not be trusted. The
+        # failure is knowable NOW, which is why it pages NOW and not an hour later.
+        state["state"] = "dispatch_failed"
+        state["reasons"].extend(
+            "dispatch contract broken: %s" % failure
+            for failure in (state["contract"].get("failures") or ["payload field missing"]))
+    elif newest_completed and newest_completed.get("conclusion") == "failure":
         state["state"] = "dispatch_failed"
         state["reasons"].append(
-            "the newest dispatch-sourced sync run FAILED (run #%s at %s); the "
+            "the newest completed dispatch-sourced sync run FAILED (run #%s at %s); the "
             "failure is the current state of the fast path, not history"
-            % (newest_dispatch.get("id"), newest_dispatch.get("created_at")))
-    elif sender_failure_is_current:
+            % (newest_completed.get("id"), newest_completed.get("created_at")))
+    elif newest_sender_failed and not any(
+            (r.get("created_at") or "") > (newest_sender.get("created_at") or "")
+            for r in successful_dispatch):
         state["state"] = "dispatch_failed"
         state["reasons"].append(
             "the newest sender run of `%s` FAILED (run #%s at %s) and no dispatch-sourced "
@@ -166,14 +198,14 @@ def measure(args, as_of, since, token, repo):
             "itself any other way"
             % (rp.FTE_SENDER_WORKFLOW, newest_sender.get("id"),
                newest_sender.get("created_at")))
-    elif countable and not successful_dispatch:
+    elif newest_change and not dispatch_answered_change:
         state["state"] = "dispatch_absent"
         state["reasons"].append(
-            "the FTE registry changed %d time(s) in the last %gh (newest `%s` at %s) "
-            "and no dispatch-sourced sync run succeeded in that window"
+            "the FTE registry changed %d time(s) in the last %gh (newest `%s` at %s) and no "
+            "dispatch-sourced sync succeeded after that change"
             % (len(countable), args.window_hours,
-               (countable[0].get("sha") or "?")[:12],
-               countable[0].get("committed_at")))
+               (newest_change.get("sha") or "?")[:12],
+               newest_change.get("committed_at")))
     elif successful_dispatch:
         state["state"] = "dispatch_live"
         if failed_dispatch or failed_sender:
@@ -229,6 +261,9 @@ def issue_body(state, run_url):
              % (((state["fte"]["last_change"] or {}).get("sha") or "?")[:12],
                 (state["fte"]["last_change"] or {}).get("committed_at") or "n/a"),
              "| sender runs in window | %s |" % state["sender"]["runs_in_window"],
+             "| this run's dispatch contract | %s |"
+             % ("not asserted (not a dispatch run)" if not state.get("contract")
+                else ("**BROKEN**" if state["contract"].get("ok") is False else "ok")),
              ]
     if run_url:
         lines.append("| reported by run | %s |" % run_url)
@@ -353,6 +388,8 @@ def main(argv=None):
     parser.add_argument("--runs-json", default=None)
     parser.add_argument("--fte-json", default=None)
     parser.add_argument("--sender-runs-json", default=None)
+    parser.add_argument("--contract-json", default=None,
+                        help="this run's tools/registry_dispatch_contract.py verdict, when it ran")
     args = parser.parse_args(argv)
 
     as_of = rp.parse_iso(args.as_of) if args.as_of else rp.utcnow()
@@ -396,6 +433,9 @@ def main(argv=None):
              "| dispatch-sourced syncs | %s (%s successful) |"
              % (state["sync"]["dispatch_sourced"], state["sync"]["successful_dispatch_sourced"]),
              "| FTE registry changes | %s |" % state["fte"]["changes_in_window"],
+             "| dispatch contract | %s |"
+             % ("not asserted" if not state.get("contract")
+                else ("**BROKEN**" if state["contract"].get("ok") is False else "ok")),
              "| page | %s |" % state["action"]]
     for reason in state["reasons"]:
         lines.append("- %s" % reason)

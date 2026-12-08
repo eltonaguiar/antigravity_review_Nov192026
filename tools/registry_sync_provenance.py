@@ -152,6 +152,13 @@ def markdown(artifact):
         newest = last.get("other") or {}
         lines.append("| other triggers | %s | `%s` |"
                      % (counts["other"], newest.get("event")))
+    failed = artifact.get("failed") or {}
+    # A rolling count that hides failures reads as "the fast path ran N times",
+    # which is exactly the confusion this block exists to end.
+    if any(failed.get(key) for key in ("dispatch_sourced", "schedule_sourced", "manual_sourced")):
+        lines.append("| failed runs (dispatch / schedule / manual) | %s / %s / %s | %s |"
+                     % (failed.get("dispatch_sourced"), failed.get("schedule_sourced"),
+                        failed.get("manual_sourced"), "**a failed dispatch is a page**"))
     lines.append("")
     current = artifact["current_run"]
     lines.append("- this run: `%s` -> **%s-sourced**"

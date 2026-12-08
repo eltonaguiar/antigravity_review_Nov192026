@@ -241,6 +241,46 @@ def test_watchdog_does_not_keep_paging_after_a_dispatch_succeeds():
         assert "history" in " ".join(state["reasons"])
 
 
+def test_watchdog_pages_on_this_runs_own_broken_contract():
+    """A dispatch run cannot see its own failure in the runs API - it is in flight.
+
+    The receiver's contract assertion writes its verdict before failing, and the
+    watchdog reads it, so the deliberate broken dispatch pages in the SAME
+    reporting cycle instead of an hour later.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        runs = _runs((1, "repository_dispatch", "success", "2026-12-08T06:39:17Z"),
+                     (8, "repository_dispatch", "in_progress", "2026-12-08T12:50:00Z"))
+        commits = [_commit("a" * 40, "2026-12-08T06:39:06Z")]
+        contract = os.path.join(tmp, "contract.json")
+        with open(contract, "w", encoding="utf-8") as handle:
+            json.dump({"ok": False, "event_name": "repository_dispatch",
+                       "failures": ["event=repository_dispatch but "
+                                    "client_payload.source_commit is missing or empty"]}, handle)
+        out = os.path.join(tmp, "wd.json")
+        result = _watchdog(tmp, runs, commits,
+                           extra=["--json", out, "--contract-json", contract])
+        assert result.returncode == 1, result.stdout
+        state = json.load(open(out, encoding="utf-8"))
+        assert state["state"] == "dispatch_failed", state["state"]
+        assert state["contract"]["ok"] is False
+        assert any("contract broken" in reason for reason in state["reasons"]), state["reasons"]
+
+
+def test_watchdog_calls_a_change_the_last_dispatch_did_not_answer_absent():
+    """A dispatch that answered yesterday's change does not cover today's."""
+    with tempfile.TemporaryDirectory() as tmp:
+        runs = _runs((1, "repository_dispatch", "success", "2026-12-08T07:00:00Z"),
+                     (3, "schedule", "success", "2026-12-08T12:43:27Z"))
+        commits = [_commit("e" * 40, "2026-12-08T10:30:00Z")]
+        out = os.path.join(tmp, "wd.json")
+        result = _watchdog(tmp, runs, commits, extra=["--json", out])
+        assert result.returncode == 1, result.stdout
+        state = json.load(open(out, encoding="utf-8"))
+        assert state["state"] == "dispatch_absent", state["state"]
+        assert "after that change" in " ".join(state["reasons"])
+
+
 def test_watchdog_replays_the_pre_fast_path_world():
     """At 06:00Z on 2026-12-08 the registry had moved and no dispatch existed yet.
 
@@ -278,6 +318,8 @@ def test_the_sync_job_publishes_provenance_and_runs_the_watchdog():
         "the run summary still cannot say which path repaired the mirror"
     assert "tools/registry_fastpath_watchdog.py" in workflow, \
         "the sync job does not alert on an absent dispatch"
+    assert "--contract-json" in workflow, \
+        "the failing dispatch run cannot see its own failure without this"
     assert "actions: read" in workflow, \
         "the runs API needs actions: read once permissions are narrowed"
     assert "issues: write" in workflow, "the page cannot be opened without issues: write"
