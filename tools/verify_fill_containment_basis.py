@@ -34,7 +34,8 @@ OLD_MEASURED = 36424
 # withdrawn_claims[1]) and compare like-for-like.
 OLD_BASIS = {"stamped_fills": 78585, "excluded": 42161}
 RATIO_FLOOR = 0.50            # the pre-fix formula excluded a MAJORITY of fills
-RATIO_DROP_MAX = 0.10         # ... and must not fall far below the recorded share
+RATIO_BAND = 0.10             # ... and must sit within 10 pp of the recorded share, BOTH ways:
+                              # a floor alone would pass a formula that over-flagged everything
 FIT = 0.02
 TOL = 0.005
 
@@ -56,11 +57,11 @@ def c_basis_check(stamped, excluded, recorded=None):
                 % (stamped, excluded, rec["excluded"]))
     hist = rec["excluded"] / rec["stamped_fills"]
     share = excluded / stamped
-    ok = share >= RATIO_FLOOR and share >= hist - RATIO_DROP_MAX
+    ok = RATIO_FLOOR <= share <= hist + RATIO_BAND
     return ("PASS" if ok else "FAIL",
             "ratio form: ledger vintage differs (%d stamped fills vs %d recorded) - "
-            "recomputed share=%.4f recorded share=%.4f (> = %.2f and >= recorded-%.2f required)"
-            % (stamped, rec["stamped_fills"], share, hist, RATIO_FLOOR, RATIO_DROP_MAX))
+            "recomputed share=%.4f recorded share=%.4f (must be in [%.2f, %.4f])"
+            % (stamped, rec["stamped_fills"], share, hist, RATIO_FLOOR, hist + RATIO_BAND))
 
 
 def load_trades():

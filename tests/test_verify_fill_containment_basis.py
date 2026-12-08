@@ -72,3 +72,18 @@ def test_panel_dir_falls_back_to_home_when_env_unset(tmp_path, monkeypatch):
         assert got in (home_cand, os.path.join(os.path.dirname(L.ROOT), "diag", "edge", "data"))
     else:
         assert got.endswith(os.path.join("diag", "edge", "data"))
+
+
+def test_overflagging_formula_fails_the_band():
+    # a "pre-fix" formula that flagged 95% of fills is a different defect, not the withdrawn one
+    status, _ = V.c_basis_check(84179, 80000)
+    assert status == "FAIL"
+
+
+def test_band_is_symmetric_around_the_recorded_share():
+    hist = V.OLD_BASIS["excluded"] / V.OLD_BASIS["stamped_fills"]
+    # just inside the band on the high side passes, just outside fails
+    hi_ok = int((hist + V.RATIO_BAND - 0.001) * 84179)
+    hi_bad = int((hist + V.RATIO_BAND + 0.001) * 84179)
+    assert V.c_basis_check(84179, hi_ok)[0] == "PASS"
+    assert V.c_basis_check(84179, hi_bad)[0] == "FAIL"
