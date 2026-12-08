@@ -48,6 +48,9 @@ What is checked here (intrinsic -- no network, no authority needed):
 `--sync` repairs the mirror from the source of record. It refuses to adopt an
 authority artifact that fails checks 1-3 against the authority's own registry, so
 a stale or self-inconsistent upstream copy cannot be copied over a good one.
+`--require-upstream-horizon` makes the same refusal apply to check 7: once the
+upstream writer publishes the frozen horizon block, a mirror that drops it back to
+"pending adoption" must fail here rather than publish an unevaluable evidence kill.
 
     python tools/forward_progress_parity.py --check
     python tools/forward_progress_parity.py --sync            # copy + re-render page
@@ -434,7 +437,8 @@ def sync(args):
     # upstream artifact with a weak hurdle is exactly what this tool exists to catch.
     reg_raw, reg_url = fetch(FTE_REGISTRY)
     upstream_registry = json.loads(reg_raw.decode("utf-8-sig"))
-    problems, _notes = check(authority, upstream_registry, args.max_mark_age_days)
+    problems, _notes = check(authority, upstream_registry, args.max_mark_age_days,
+                             require_artifact_horizon=args.require_upstream_horizon)
     blocking = [p for p in problems if "missing from the artifact" not in p]
     if blocking:
         raise SystemExit("refusing to sync: the authority artifact fails its own checks:\n  "

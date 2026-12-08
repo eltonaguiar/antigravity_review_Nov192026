@@ -55,8 +55,11 @@ jobs:
       - name: Adopt the source of record and re-render the forward tables
         run: |
           set -euo pipefail
-          python tools/forward_progress_parity.py --sync
-          python tools/forward_progress_parity.py --check --no-authority --json diag/forward_progress_parity.json
+          # --require-upstream-horizon: the writer publishes each test's frozen
+          # horizon, so an upstream copy that dropped the block must be refused at
+          # adoption rather than mirrored and gated red hours later.
+          python tools/forward_progress_parity.py --sync --require-upstream-horizon
+          python tools/forward_progress_parity.py --check --no-authority --require-upstream-horizon --json diag/forward_progress_parity.json
           python tools/refresh_forward_tables.py --check
           python tests/test_forward_progress_parity.py
 

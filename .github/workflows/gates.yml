@@ -266,12 +266,15 @@ jobs:
       # (itself gated against the source of record above) declares five z_fade
       # trials and the runner enforces 2.58 - a forward t of 2.52-2.57 read as a
       # PASS here and as FORWARD_FAILED there. The same check also refuses an
-      # open leg with no mark, a mark older than the artifact's own clock, and a
-      # row still claiming INSUFFICIENT_N after its n gate was met.
+      # open leg with no mark, a mark older than the artifact's own clock, a row
+      # still claiming INSUFFICIENT_N after its n gate was met, and a row that
+      # publishes no frozen horizon: the upstream writer adopted the horizon
+      # contract on 2026-12-08, so a mirror that drops it back to "pending
+      # adoption" leaves the evidence kill without a date to fire at.
       - name: Forward-progress artifact agrees with the registry and its own marks
         if: always()
         run: |
-          python tools/forward_progress_parity.py --check --json diag/forward_progress_parity.json
+          python tools/forward_progress_parity.py --check --require-upstream-horizon --json diag/forward_progress_parity.json
           python tests/test_forward_progress_parity.py
           # The evidence kill needs a date to fire at: every forward test must file a
           # horizon that reproduces from its own in-sample evidence, and the page must
