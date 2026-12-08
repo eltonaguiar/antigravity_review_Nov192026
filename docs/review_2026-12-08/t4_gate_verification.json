@@ -1,0 +1,45 @@
+{
+ "schema": "t4-gate-verification/v1",
+ "generated_utc": "2026-12-08T02:24:15Z",
+ "purpose": "Fresh verification of the P0 T4 render-gate failure (hardening-gates CI, 100+ red runs) using the live reconcile tool, to separate a genuine data defect from a measurement artifact.",
+ "gate_context": {
+  "step": "Render-time gate (fail closed) \u2014 tools/gate_render.py --stamp",
+  "blocking_reasons": [
+   "P0 T1 (closed_tests=0)",
+   "P0 T4 (price identity within 25bps < 80% threshold)"
+  ],
+  "threshold_requirement": "price reconciliation >= 80% of matched sampled fills within 25 bps"
+ },
+ "fresh_measurement": {
+  "tool": "tools/ledger_reconcile.py (run 2026-12-08 ~02:30Z, rc=0)",
+  "price_reconciliation": {
+   "sampled": 600,
+   "matched": 352,
+   "within_25bps": 62,
+   "within_pct": 17.6,
+   "convention": "next-open entry, next-open exit (tradeable); same-bar close rejected"
+  },
+  "convention_sweep": {
+   "tradeable_next_open": 17.6,
+   "next_open_close": 17.3,
+   "same_bar_close": 36.4,
+   "same_bar_open": 53.7
+  },
+  "fill_containment_inside_pct": 98.5,
+  "implied_cost_bps_median": 18.9
+ },
+ "verdict": {
+  "is_measurement_bug": false,
+  "is_genuine_data_defect": true,
+  "evidence": [
+   "Best alternative fill convention (same_bar_open) reaches only 53.7% \u2014 still below the 80% gate; no documented convention clears it.",
+   "98.5% of fills ARE contained inside their bar envelope (fill_containment), so prices exist on bars; the failure is that stamped entry/exit prices deviate >25bps from bar open/close (intraday fills vs next-open convention).",
+   "Median implied round-trip cost 18.9 bps (heavy tails: p10 -159.7 / p90 272.4 bps) signals intraday execution prices rather than bar-level fills."
+  ],
+  "not_a_fix": "Loosening the 25bps/80% threshold or changing the convention would weaken the gate and is explicitly out of scope (memo t_d459c573, option C rejected)."
+ },
+ "recommended_next_step": "T4 root-cause work: per-engine fill-convention identification for the intraday-stamped engines (the 8,566-row unresolved attribution is the same family), so the ledger's price basis becomes reproducible under a single documented convention \u2014 then re-measure. This is the memo's option A.",
+ "sources": {
+  "ledger_reconciliation.json": "29492d042cbede86"
+ }
+}

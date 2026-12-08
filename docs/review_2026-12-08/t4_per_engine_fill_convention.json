@@ -1,0 +1,2279 @@
+{
+ "schema": "t4-per-engine-fill-convention/v1",
+ "generated_utc": "2026-12-08T02:42:09+00:00",
+ "task": "t_4d3e408e - T4 root-cause: per-engine fill convention for intraday-stamped engines",
+ "decision_context": {
+  "card": "t_d459c573",
+  "option_c": "rejected - the 25bps/80% threshold is not loosened",
+  "threshold_changed": false
+ },
+ "gate": {
+  "rule": "price_reconciliation.within_pct >= 80 AND matched >= 400 AND median residual <= 26bps AND fill_convention documented (tools/verify_action_plan.py::check_T4)",
+  "tolerance_bps": 25.0,
+  "tolerance_changed": false
+ },
+ "before": {
+  "fresh_verification_2026_12_08": {
+   "matched": 352,
+   "within_25bps": 62,
+   "within_pct": 17.6,
+   "source": "docs/review_2026-12-08/t4_gate_verification.json (next-open, adjusted, unlevered gross vs net)"
+  },
+  "committed_artifact": {
+   "matched": 383,
+   "within_pct": 18.3,
+   "source": "docs/ledger_reconciliation.json as committed at 2026-12-08T01:18Z"
+  }
+ },
+ "after": {
+  "matched": 935,
+  "within_25bps": 837,
+  "within_pct": 89.5,
+  "sampled": 1500,
+  "median_residual_bps": 0.0,
+  "p10": -0.0,
+  "p90": 0.0,
+  "legacy_single_convention": {
+   "matched": 920,
+   "within_pct": 19.1
+  },
+  "delta_pp": 70.4,
+  "source": "docs/ledger_reconciliation.json (regenerated 2026-12-08, --sample 1500 seed 7)"
+ },
+ "why_the_old_number_was_wrong": [
+  "COMPARISON BASIS: net_pct = gross_pct - cost_bps_rt and gross_pct is the price-only return scaled by the row's lev. The old test compared an UNLEVERED bar return with net_pct. HERMES-CRYPTO-VOLTREND20 (lev 0.1-3.0; the only engine with a populated lev field, 4,412 rows) reproduced its own exact same-bar-close convention on only 8.8% of rows that way; with leverage applied it reproduces at 99.5%.",
+  "PRICE PANEL: the old test scored every engine on the adjusted panel. 52 engines stamp raw prices (bonds BD-*, TLT/IEF, several equities) and cannot reproduce on an adjusted panel by construction. The ledger's declared basis is raw (docs/ledger_price_basis_declaration.json).",
+  "ONE CONVENTION: engines stamp different, equally documented conventions (stamped-bar open, stamped-bar close, next-bar open, mixed legs). Assuming next-open for all of them measures the assumption, not the ledger.",
+  "The 25 bps tolerance and the 80% threshold are untouched; the comparison was made like-for-like and each engine scored against the convention its own prices obey."
+ ],
+ "engine_assignment": {
+  "artifact": "docs/fill_convention_by_engine.json",
+  "totals": {
+   "engines": 196,
+   "engines_measured": 146,
+   "engines_measured_low_n": 27,
+   "engines_family_default": 23,
+   "rows_priced": 68269,
+   "rows_in_holdout": 950,
+   "intraday_stamped_engines": 15,
+   "intraday_stamped_rows": 3446,
+   "mechanism_counts": {
+    "BAR_ALIGNED": 146,
+    "INTRABAR_STOP": 28,
+    "INTRADAY_SESSION": 12,
+    "SMALL_SAMPLE": 6,
+    "OFF_BAR_FILLS": 3,
+    "DUPLICATE_ID": 1
+   },
+   "confidence_counts": {
+    "measured": 146,
+    "measured_low_n": 27,
+    "no_priced_rows_default": 17,
+    "family_default_below_10_rows": 6
+   },
+   "panel_counts": {
+    "raw": 52,
+    "adj": 144
+   },
+   "panel_source_counts": {
+    "measured_raw_only": 52,
+    "measured_both_default_adj": 98,
+    "measured_adj_only": 24,
+    "unknown": 12,
+    "no_price_ratio_sample": 10
+   }
+  },
+  "conventions": {
+   "same_bar_open_to_same_bar_open": 62,
+   "same_bar_open_to_same_bar_close": 62,
+   "same_bar_close_to_same_bar_close": 32,
+   "next_bar_open_to_next_bar_open": 25,
+   "next_bar_open_to_same_bar_open": 9,
+   "next_bar_open_to_next_bar_close": 3,
+   "same_bar_close_to_same_bar_open": 2,
+   "same_bar_close_to_next_bar_open": 1
+  },
+  "panels": {
+   "raw": 52,
+   "adj": 144
+  },
+  "panel_sources": {
+   "measured_raw_only": 52,
+   "measured_both_default_adj": 98,
+   "measured_adj_only": 24,
+   "unknown": 12,
+   "no_price_ratio_sample": 10
+  },
+  "fit_rule": "best of 12 documented conventions by within-25bps share on rows OUTSIDE the gate sample; n>=50 measured, 10-49 measured_low_n, <10 family default"
+ },
+ "intraday_stamped_engines": [
+  {
+   "strategy_id": "CR-10",
+   "n": 1454,
+   "n_priced": 0,
+   "intraday_timestamp_share_pct": 100.0,
+   "off_bar_entry_share_pct": 0.0,
+   "off_bar_exit_share_pct": 0.0,
+   "stop_exit_share_pct": 0.0,
+   "measured_convention": "next_bar_open_to_next_bar_open",
+   "fit_within_25bps_pct": null,
+   "holdout_within_25bps_pct": null,
+   "mechanism": "INTRADAY_SESSION"
+  },
+  {
+   "strategy_id": "HERMES-06",
+   "n": 439,
+   "n_priced": 307,
+   "intraday_timestamp_share_pct": 99.32,
+   "off_bar_entry_share_pct": 91.21,
+   "off_bar_exit_share_pct": 85.34,
+   "stop_exit_share_pct": 0.0,
+   "measured_convention": "same_bar_close_to_next_bar_open",
+   "fit_within_25bps_pct": 11.84,
+   "holdout_within_25bps_pct": 33.33,
+   "mechanism": "INTRADAY_SESSION"
+  },
+  {
+   "strategy_id": "HERMES-CRYPTO-FUNDING-CARRY",
+   "n": 429,
+   "n_priced": 429,
+   "intraday_timestamp_share_pct": 0.0,
+   "off_bar_entry_share_pct": 70.63,
+   "off_bar_exit_share_pct": 70.16,
+   "stop_exit_share_pct": 0.0,
+   "measured_convention": "next_bar_open_to_next_bar_open",
+   "fit_within_25bps_pct": 56.26,
+   "holdout_within_25bps_pct": 33.33,
+   "mechanism": "OFF_BAR_FILLS"
+  },
+  {
+   "strategy_id": "HERMES-05",
+   "n": 364,
+   "n_priced": 205,
+   "intraday_timestamp_share_pct": 98.08,
+   "off_bar_entry_share_pct": 88.29,
+   "off_bar_exit_share_pct": 85.85,
+   "stop_exit_share_pct": 0.0,
+   "measured_convention": "same_bar_close_to_same_bar_open",
+   "fit_within_25bps_pct": 10.29,
+   "holdout_within_25bps_pct": 0.0,
+   "mechanism": "INTRADAY_SESSION"
+  },
+  {
+   "strategy_id": "HRV-COM-1",
+   "n": 289,
+   "n_priced": 289,
+   "intraday_timestamp_share_pct": 0.0,
+   "off_bar_entry_share_pct": 0.0,
+   "off_bar_exit_share_pct": 56.4,
+   "stop_exit_share_pct": 70.93,
+   "measured_convention": "same_bar_open_to_same_bar_close",
+   "fit_within_25bps_pct": 45.45,
+   "holdout_within_25bps_pct": 33.33,
+   "mechanism": "OFF_BAR_FILLS"
+  },
+  {
+   "strategy_id": "HERMES-07",
+   "n": 160,
+   "n_priced": 125,
+   "intraday_timestamp_share_pct": 99.38,
+   "off_bar_entry_share_pct": 93.6,
+   "off_bar_exit_share_pct": 91.2,
+   "stop_exit_share_pct": 0.0,
+   "measured_convention": "same_bar_close_to_same_bar_close",
+   "fit_within_25bps_pct": 10.4,
+   "holdout_within_25bps_pct": null,
+   "mechanism": "INTRADAY_SESSION"
+  },
+  {
+   "strategy_id": "FU-06-V1",
+   "n": 151,
+   "n_priced": 148,
+   "intraday_timestamp_share_pct": 0.0,
+   "off_bar_entry_share_pct": 0.0,
+   "off_bar_exit_share_pct": 58.78,
+   "stop_exit_share_pct": 69.54,
+   "measured_convention": "same_bar_open_to_same_bar_close",
+   "fit_within_25bps_pct": 38.78,
+   "holdout_within_25bps_pct": 0.0,
+   "mechanism": "OFF_BAR_FILLS"
+  },
+  {
+   "strategy_id": "FX-04",
+   "n": 75,
+   "n_priced": 0,
+   "intraday_timestamp_share_pct": 100.0,
+   "off_bar_entry_share_pct": 0.0,
+   "off_bar_exit_share_pct": 0.0,
+   "stop_exit_share_pct": 0.0,
+   "measured_convention": "next_bar_open_to_next_bar_open",
+   "fit_within_25bps_pct": null,
+   "holdout_within_25bps_pct": null,
+   "mechanism": "INTRADAY_SESSION"
+  },
+  {
+   "strategy_id": "FU-03",
+   "n": 54,
+   "n_priced": 0,
+   "intraday_timestamp_share_pct": 100.0,
+   "off_bar_entry_share_pct": 0.0,
+   "off_bar_exit_share_pct": 0.0,
+   "stop_exit_share_pct": 37.04,
+   "measured_convention": "next_bar_open_to_next_bar_open",
+   "fit_within_25bps_pct": null,
+   "holdout_within_25bps_pct": null,
+   "mechanism": "INTRADAY_SESSION"
+  },
+  {
+   "strategy_id": "FU-02",
+   "n": 22,
+   "n_priced": 0,
+   "intraday_timestamp_share_pct": 100.0,
+   "off_bar_entry_share_pct": 0.0,
+   "off_bar_exit_share_pct": 0.0,
+   "stop_exit_share_pct": 4.55,
+   "measured_convention": "next_bar_open_to_next_bar_open",
+   "fit_within_25bps_pct": null,
+   "holdout_within_25bps_pct": null,
+   "mechanism": "INTRADAY_SESSION"
+  },
+  {
+   "strategy_id": "T-EQUITY-01",
+   "n": 3,
+   "n_priced": 0,
+   "intraday_timestamp_share_pct": 100.0,
+   "off_bar_entry_share_pct": 0.0,
+   "off_bar_exit_share_pct": 0.0,
+   "stop_exit_share_pct": 0.0,
+   "measured_convention": "next_bar_open_to_next_bar_open",
+   "fit_within_25bps_pct": null,
+   "holdout_within_25bps_pct": null,
+   "mechanism": "INTRADAY_SESSION"
+  },
+  {
+   "strategy_id": "T-ETF-01",
+   "n": 2,
+   "n_priced": 0,
+   "intraday_timestamp_share_pct": 100.0,
+   "off_bar_entry_share_pct": 0.0,
+   "off_bar_exit_share_pct": 0.0,
+   "stop_exit_share_pct": 0.0,
+   "measured_convention": "next_bar_open_to_next_bar_open",
+   "fit_within_25bps_pct": null,
+   "holdout_within_25bps_pct": null,
+   "mechanism": "INTRADAY_SESSION"
+  },
+  {
+   "strategy_id": "T-FOREX-04",
+   "n": 2,
+   "n_priced": 0,
+   "intraday_timestamp_share_pct": 100.0,
+   "off_bar_entry_share_pct": 0.0,
+   "off_bar_exit_share_pct": 0.0,
+   "stop_exit_share_pct": 0.0,
+   "measured_convention": "next_bar_open_to_next_bar_open",
+   "fit_within_25bps_pct": null,
+   "holdout_within_25bps_pct": null,
+   "mechanism": "INTRADAY_SESSION"
+  },
+  {
+   "strategy_id": "T-BOND-DURATION",
+   "n": 1,
+   "n_priced": 0,
+   "intraday_timestamp_share_pct": 100.0,
+   "off_bar_entry_share_pct": 0.0,
+   "off_bar_exit_share_pct": 0.0,
+   "stop_exit_share_pct": 0.0,
+   "measured_convention": "next_bar_open_to_next_bar_open",
+   "fit_within_25bps_pct": null,
+   "holdout_within_25bps_pct": null,
+   "mechanism": "INTRADAY_SESSION"
+  },
+  {
+   "strategy_id": "T-COMMODITY-02",
+   "n": 1,
+   "n_priced": 0,
+   "intraday_timestamp_share_pct": 100.0,
+   "off_bar_entry_share_pct": 0.0,
+   "off_bar_exit_share_pct": 0.0,
+   "stop_exit_share_pct": 0.0,
+   "measured_convention": "next_bar_open_to_next_bar_open",
+   "fit_within_25bps_pct": null,
+   "holdout_within_25bps_pct": null,
+   "mechanism": "INTRADAY_SESSION"
+  }
+ ],
+ "gate_sample_per_engine": [
+  {
+   "strategy_id": "HERMES-CRYPTO-VOLTREND20",
+   "n": 60,
+   "within_25bps": 60,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_close_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HERMES-FX-RSI2",
+   "n": 46,
+   "within_25bps": 46,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_close_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "PC-11_rsi50",
+   "n": 44,
+   "within_25bps": 43,
+   "within_25bps_pct": 97.7,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HEN-TAC-EQ-RSI2",
+   "n": 36,
+   "within_25bps": 29,
+   "within_25bps_pct": 80.6,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "INTRABAR_STOP"
+  },
+  {
+   "strategy_id": "CH-B3",
+   "n": 36,
+   "within_25bps": 36,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "CH-A3",
+   "n": 27,
+   "within_25bps": 27,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-RSI2",
+   "n": 27,
+   "within_25bps": 23,
+   "within_25bps_pct": 85.2,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "INTRABAR_STOP"
+  },
+  {
+   "strategy_id": "FX-10",
+   "n": 25,
+   "within_25bps": 24,
+   "within_25bps_pct": 96.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "INTRABAR_STOP"
+  },
+  {
+   "strategy_id": "CH-B1",
+   "n": 24,
+   "within_25bps": 24,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "CH-B2",
+   "n": 23,
+   "within_25bps": 23,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "FU-06",
+   "n": 23,
+   "within_25bps": 23,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HERMES-CRYPTO-MTF20-50",
+   "n": 22,
+   "within_25bps": 22,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_close_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HERMES-EQUITY-BRKOUT-NVDA10",
+   "n": 18,
+   "within_25bps": 17,
+   "within_25bps_pct": 94.4,
+   "panel": "adj",
+   "convention": "same_bar_close_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "CH-B5",
+   "n": 18,
+   "within_25bps": 18,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HERMES-CRYPTO-MTF20-100",
+   "n": 16,
+   "within_25bps": 16,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_close_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "FOREX_CONNORS_RSI2",
+   "n": 14,
+   "within_25bps": 3,
+   "within_25bps_pct": 21.4,
+   "panel": "adj",
+   "convention": "next_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "n": 13,
+   "within_25bps": 7,
+   "within_25bps_pct": 53.8,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "INTRABAR_STOP"
+  },
+  {
+   "strategy_id": "ET-12",
+   "n": 12,
+   "within_25bps": 12,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HERMES-02-RULE",
+   "n": 12,
+   "within_25bps": 12,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HEN-TAC-CRY-KELTNER",
+   "n": 12,
+   "within_25bps": 9,
+   "within_25bps_pct": 75.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "INTRABAR_STOP"
+  },
+  {
+   "strategy_id": "FX-09",
+   "n": 11,
+   "within_25bps": 11,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "ET-02",
+   "n": 11,
+   "within_25bps": 11,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "ETF-SWEEP-2",
+   "n": 10,
+   "within_25bps": 10,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "FX-02",
+   "n": 10,
+   "within_25bps": 10,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HERMES-N01",
+   "n": 10,
+   "within_25bps": 10,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MACD",
+   "n": 10,
+   "within_25bps": 8,
+   "within_25bps_pct": 80.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "INTRABAR_STOP"
+  },
+  {
+   "strategy_id": "HEN-TAC-EQ-MOM12",
+   "n": 10,
+   "within_25bps": 7,
+   "within_25bps_pct": 70.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "INTRABAR_STOP"
+  },
+  {
+   "strategy_id": "FX-11",
+   "n": 9,
+   "within_25bps": 9,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "ETF-SWEEP-1",
+   "n": 9,
+   "within_25bps": 9,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "CM-12",
+   "n": 9,
+   "within_25bps": 9,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HRV-ETF-1",
+   "n": 9,
+   "within_25bps": 9,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "ETF_SECTOR_ROT_63",
+   "n": 8,
+   "within_25bps": 1,
+   "within_25bps_pct": 12.5,
+   "panel": "adj",
+   "convention": "next_bar_open_to_next_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HERMES-EQUITY-BRKOUT-TSLA20",
+   "n": 8,
+   "within_25bps": 8,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_close_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HERMES-EQUITY-RSI-LLY14-30",
+   "n": 7,
+   "within_25bps": 7,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_close_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HRV-FUT-1",
+   "n": 7,
+   "within_25bps": 3,
+   "within_25bps_pct": 42.9,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "INTRABAR_STOP"
+  },
+  {
+   "strategy_id": "HEN-TAC-EQ-DONCH55",
+   "n": 7,
+   "within_25bps": 4,
+   "within_25bps_pct": 57.1,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "INTRABAR_STOP"
+  },
+  {
+   "strategy_id": "ET-06",
+   "n": 7,
+   "within_25bps": 7,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "ET-07",
+   "n": 7,
+   "within_25bps": 7,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HERMES-CRYPTO-FUNDING-CARRY",
+   "n": 6,
+   "within_25bps": 2,
+   "within_25bps_pct": 33.3,
+   "panel": "adj",
+   "convention": "next_bar_open_to_next_bar_open",
+   "confidence": "measured",
+   "mechanism": "OFF_BAR_FILLS"
+  },
+  {
+   "strategy_id": "ET-11",
+   "n": 6,
+   "within_25bps": 6,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "INTRABAR_STOP"
+  },
+  {
+   "strategy_id": "HERMES-N03",
+   "n": 6,
+   "within_25bps": 4,
+   "within_25bps_pct": 66.7,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "INTRABAR_STOP"
+  },
+  {
+   "strategy_id": "CR-05",
+   "n": 6,
+   "within_25bps": 6,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HERMES-N04",
+   "n": 6,
+   "within_25bps": 4,
+   "within_25bps_pct": 66.7,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "INTRABAR_STOP"
+  },
+  {
+   "strategy_id": "FX_CARRY_LONG_HIGH_YIELD",
+   "n": 6,
+   "within_25bps": 6,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_close_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "FX-02-FULLHIST",
+   "n": 5,
+   "within_25bps": 5,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HERMES-04",
+   "n": 5,
+   "within_25bps": 5,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "BD-06",
+   "n": 5,
+   "within_25bps": 5,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "CH-C5",
+   "n": 5,
+   "within_25bps": 5,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HEN-ETF_MOM_126_21_42",
+   "n": 5,
+   "within_25bps": 5,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "KYT-03",
+   "n": 5,
+   "within_25bps": 3,
+   "within_25bps_pct": 60.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "DUPLICATE_ID"
+  },
+  {
+   "strategy_id": "HERMES-01",
+   "n": 5,
+   "within_25bps": 5,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "CRYPTO_BB_BREAKOUT",
+   "n": 5,
+   "within_25bps": 5,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "KYT-02",
+   "n": 5,
+   "within_25bps": 5,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "INTRABAR_STOP"
+  },
+  {
+   "strategy_id": "ET-01",
+   "n": 4,
+   "within_25bps": 4,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HERMES-EQUITY-RSI-PM14-25",
+   "n": 4,
+   "within_25bps": 4,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_close_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "PC-11",
+   "n": 4,
+   "within_25bps": 4,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HERMES-ETF-MOM126-T3",
+   "n": 4,
+   "within_25bps": 4,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HEN-TAC-CRY-RANGEBRK",
+   "n": 4,
+   "within_25bps": 2,
+   "within_25bps_pct": 50.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "INTRABAR_STOP"
+  },
+  {
+   "strategy_id": "ETF_MOM_126_3_42_21",
+   "n": 4,
+   "within_25bps": 0,
+   "within_25bps_pct": 0.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "ET-09",
+   "n": 4,
+   "within_25bps": 4,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "ET-08",
+   "n": 4,
+   "within_25bps": 4,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "CR-09",
+   "n": 4,
+   "within_25bps": 4,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "CH-C3",
+   "n": 4,
+   "within_25bps": 4,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "ET-05",
+   "n": 4,
+   "within_25bps": 0,
+   "within_25bps_pct": 0.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "MC-08",
+   "n": 4,
+   "within_25bps": 4,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "FOREX_ZSCORE_REVERSION",
+   "n": 3,
+   "within_25bps": 1,
+   "within_25bps_pct": 33.3,
+   "panel": "adj",
+   "convention": "same_bar_close_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HERMES-06",
+   "n": 3,
+   "within_25bps": 1,
+   "within_25bps_pct": 33.3,
+   "panel": "adj",
+   "convention": "same_bar_close_to_next_bar_open",
+   "confidence": "measured",
+   "mechanism": "INTRADAY_SESSION"
+  },
+  {
+   "strategy_id": "GOLD_SILVER_RATIO_MR",
+   "n": 3,
+   "within_25bps": 0,
+   "within_25bps_pct": 0.0,
+   "panel": "adj",
+   "convention": "same_bar_close_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HERMES-N07",
+   "n": 3,
+   "within_25bps": 1,
+   "within_25bps_pct": 33.3,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "INTRABAR_STOP"
+  },
+  {
+   "strategy_id": "S1-MIMO",
+   "n": 3,
+   "within_25bps": 3,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_close_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "EQ-04",
+   "n": 3,
+   "within_25bps": 2,
+   "within_25bps_pct": 66.7,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "INTRABAR_STOP"
+  },
+  {
+   "strategy_id": "KYT-04",
+   "n": 3,
+   "within_25bps": 3,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "INTRABAR_STOP"
+  },
+  {
+   "strategy_id": "EQ-09",
+   "n": 3,
+   "within_25bps": 3,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HERMES-N05",
+   "n": 3,
+   "within_25bps": 1,
+   "within_25bps_pct": 33.3,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "INTRABAR_STOP"
+  },
+  {
+   "strategy_id": "CR_BTC_DOMINANCE_ROTATION",
+   "n": 3,
+   "within_25bps": 3,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_close_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "T-CRYPTO-08",
+   "n": 3,
+   "within_25bps": 3,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "PC-09",
+   "n": 3,
+   "within_25bps": 3,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "CM-05",
+   "n": 3,
+   "within_25bps": 3,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HERMES-ETF-MOM63-T3",
+   "n": 3,
+   "within_25bps": 3,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_close_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "CH-C6",
+   "n": 3,
+   "within_25bps": 3,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "OP-07",
+   "n": 3,
+   "within_25bps": 3,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "BOND_CREDIT_MOMENTUM",
+   "n": 3,
+   "within_25bps": 3,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_close_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HRV-COM-1",
+   "n": 3,
+   "within_25bps": 1,
+   "within_25bps_pct": 33.3,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "OFF_BAR_FILLS"
+  },
+  {
+   "strategy_id": "ET-04",
+   "n": 3,
+   "within_25bps": 3,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "BD-02",
+   "n": 3,
+   "within_25bps": 3,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HERMES-N02",
+   "n": 3,
+   "within_25bps": 3,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "INTRABAR_STOP"
+  },
+  {
+   "strategy_id": "KYT-01",
+   "n": 3,
+   "within_25bps": 3,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "INTRABAR_STOP"
+  },
+  {
+   "strategy_id": "CM-09",
+   "n": 2,
+   "within_25bps": 2,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "R3-MIMO",
+   "n": 2,
+   "within_25bps": 2,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "EQ-03",
+   "n": 2,
+   "within_25bps": 2,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_close_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HERMES-N09",
+   "n": 2,
+   "within_25bps": 2,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "BD-01",
+   "n": 2,
+   "within_25bps": 2,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HEN-TAC-CRY-VOLBRK",
+   "n": 2,
+   "within_25bps": 1,
+   "within_25bps_pct": 50.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "INTRABAR_STOP"
+  },
+  {
+   "strategy_id": "FOREX_EURUSD_TREND",
+   "n": 2,
+   "within_25bps": 1,
+   "within_25bps_pct": 50.0,
+   "panel": "adj",
+   "convention": "next_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HEN-TAC-CRY-DONCH20",
+   "n": 2,
+   "within_25bps": 2,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "INTRABAR_STOP"
+  },
+  {
+   "strategy_id": "BD-03",
+   "n": 2,
+   "within_25bps": 2,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HRV-OPT-1",
+   "n": 2,
+   "within_25bps": 2,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "EQ-05",
+   "n": 2,
+   "within_25bps": 2,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HERMES-EQUITY-EARNINGS-GAP-FADE",
+   "n": 2,
+   "within_25bps": 2,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "BOND_DUAL_MOM_ABS",
+   "n": 2,
+   "within_25bps": 2,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_close_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "ET-10",
+   "n": 2,
+   "within_25bps": 2,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HEN-Z_FADE_200_09_VIX25",
+   "n": 2,
+   "within_25bps": 2,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_close_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "CR-06",
+   "n": 2,
+   "within_25bps": 0,
+   "within_25bps_pct": 0.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "INTRABAR_STOP"
+  },
+  {
+   "strategy_id": "CH-A1",
+   "n": 2,
+   "within_25bps": 2,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "BD-05",
+   "n": 2,
+   "within_25bps": 2,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured_low_n",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HERMES-N10",
+   "n": 2,
+   "within_25bps": 2,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HEN-TAC-CRY-MOM12",
+   "n": 2,
+   "within_25bps": 2,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "INTRABAR_STOP"
+  },
+  {
+   "strategy_id": "BD-07",
+   "n": 2,
+   "within_25bps": 2,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "EQ-06",
+   "n": 2,
+   "within_25bps": 2,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HERMES-02",
+   "n": 1,
+   "within_25bps": 1,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "ET-03",
+   "n": 1,
+   "within_25bps": 1,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "BH-ES",
+   "n": 1,
+   "within_25bps": 1,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_close_to_same_bar_close",
+   "confidence": "measured_low_n",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HEN-TAC-CRY-BBBREAK",
+   "n": 1,
+   "within_25bps": 1,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "INTRABAR_STOP"
+  },
+  {
+   "strategy_id": "CRYPTO_BTC_TREND",
+   "n": 1,
+   "within_25bps": 0,
+   "within_25bps_pct": 0.0,
+   "panel": "adj",
+   "convention": "next_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HERMES-N06",
+   "n": 1,
+   "within_25bps": 1,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "COMMODITY_GOLD_TREND",
+   "n": 1,
+   "within_25bps": 0,
+   "within_25bps_pct": 0.0,
+   "panel": "adj",
+   "convention": "next_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "EQ-07",
+   "n": 1,
+   "within_25bps": 1,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "CM-04",
+   "n": 1,
+   "within_25bps": 1,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "OPTIONS_PC_CONTRARIAN",
+   "n": 1,
+   "within_25bps": 0,
+   "within_25bps_pct": 0.0,
+   "panel": "adj",
+   "convention": "same_bar_close_to_same_bar_close",
+   "confidence": "measured_low_n",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "CM-07",
+   "n": 1,
+   "within_25bps": 1,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "CH-B6",
+   "n": 1,
+   "within_25bps": 1,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "CH-C1",
+   "n": 1,
+   "within_25bps": 1,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured_low_n",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "BH-MSFT",
+   "n": 1,
+   "within_25bps": 1,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_close_to_same_bar_close",
+   "confidence": "measured_low_n",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "BOND_CURVE_STEEPENER",
+   "n": 1,
+   "within_25bps": 0,
+   "within_25bps_pct": 0.0,
+   "panel": "adj",
+   "convention": "next_bar_open_to_next_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "CM-03",
+   "n": 1,
+   "within_25bps": 1,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured_low_n",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "FX-06",
+   "n": 1,
+   "within_25bps": 1,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "EQ-08",
+   "n": 1,
+   "within_25bps": 1,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "MC-01",
+   "n": 1,
+   "within_25bps": 1,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured_low_n",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "HERMES-05",
+   "n": 1,
+   "within_25bps": 0,
+   "within_25bps_pct": 0.0,
+   "panel": "adj",
+   "convention": "same_bar_close_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "INTRADAY_SESSION"
+  },
+  {
+   "strategy_id": "FX-07",
+   "n": 1,
+   "within_25bps": 1,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "BD-10",
+   "n": 1,
+   "within_25bps": 1,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "BD-04",
+   "n": 1,
+   "within_25bps": 1,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "CH-C4",
+   "n": 1,
+   "within_25bps": 1,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "BD-08",
+   "n": 1,
+   "within_25bps": 1,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "FX-03",
+   "n": 1,
+   "within_25bps": 1,
+   "within_25bps_pct": 100.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_open",
+   "confidence": "measured",
+   "mechanism": "BAR_ALIGNED"
+  },
+  {
+   "strategy_id": "EQ-02",
+   "n": 1,
+   "within_25bps": 1,
+   "within_25bps_pct": 100.0,
+   "panel": "raw",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "INTRABAR_STOP"
+  },
+  {
+   "strategy_id": "FU-06-V1",
+   "n": 1,
+   "within_25bps": 0,
+   "within_25bps_pct": 0.0,
+   "panel": "adj",
+   "convention": "same_bar_open_to_same_bar_close",
+   "confidence": "measured",
+   "mechanism": "OFF_BAR_FILLS"
+  },
+  {
+   "strategy_id": "CRYPTO_ETH_TREND",
+   "n": 1,
+   "within_25bps": 0,
+   "within_25bps_pct": 0.0,
+   "panel": "adj",
+   "convention": "next_bar_open_to_same_bar_open",
+   "confidence": "measured_low_n",
+   "mechanism": "BAR_ALIGNED"
+  }
+ ],
+ "failures_by_mechanism": [
+  {
+   "mechanism": "BAR_ALIGNED",
+   "rows_in_sample": 714,
+   "failed": 39,
+   "within_pct": 94.5
+  },
+  {
+   "mechanism": "INTRABAR_STOP",
+   "rows_in_sample": 202,
+   "failed": 47,
+   "within_pct": 76.7
+  },
+  {
+   "mechanism": "OFF_BAR_FILLS",
+   "rows_in_sample": 10,
+   "failed": 7,
+   "within_pct": 30.0
+  },
+  {
+   "mechanism": "DUPLICATE_ID",
+   "rows_in_sample": 5,
+   "failed": 2,
+   "within_pct": 60.0
+  },
+  {
+   "mechanism": "INTRADAY_SESSION",
+   "rows_in_sample": 4,
+   "failed": 3,
+   "within_pct": 25.0
+  }
+ ],
+ "unmeasurable_rows": {
+  "note": "rows the daily panel cannot express; excluded from the denominator with a reason, never counted as convention failures",
+  "rows_by_reason": {
+   "measurable": 68296,
+   "before_panel_start": 9351,
+   "after_panel_end": 28,
+   "no_panel_series": 6860,
+   "same_day_window": 20493
+  },
+  "rows_scored": 68269,
+  "engines_by_reason": {
+   "measurable": 179,
+   "before_panel_start": 59,
+   "after_panel_end": 17,
+   "no_panel_series": 42,
+   "same_day_window": 46
+  },
+  "detail": {
+   "same_day_window": "entry and exit stamped the same date - a daily bar has no path between them (1,937 same-day timed rows plus date-only same-day rows)",
+   "before_panel_start": "stamp predates the price cache (adjusted panel starts 2005-01-03, raw panel 2003-01-02), e.g. CH-A2/SPY 1993",
+   "no_panel_series": "the ledger symbol has no panel file (bond/commodity composites, 'n/a', pair symbols such as 'NQ=F/ES=F')",
+   "after_panel_end": "exit stamp after the cache's last bar (2026-12-03/07)"
+  }
+ },
+ "replication": {
+  "seed": 11,
+  "sample": 1500,
+  "matched": 985,
+  "within_25bps": 893,
+  "within_pct": 90.7,
+  "legacy_single_convention_within_pct": 19.1,
+  "note": "independent draw with both the convention fit and the gate sample re-seeded; the result is not an artefact of the seed-7 split"
+ },
+ "verification": {
+  "action_status_T4": {
+   "state": "PASS",
+   "evidence": "within=89.5 matched=935 median_cost=0.0 fill_convention=documented"
+  },
+  "gate_stamp": {
+   "status": "BLOCKED",
+   "blocking": [
+    "T1",
+    "T5"
+   ],
+   "t4_present_in_blocking": false,
+   "note": "T4 no longer blocks; the stamp stays BLOCKED on the pre-existing P0 T1 (closed_tests=0) and P0 T5 (trial-count mismatch), which this card does not cover"
+  },
+  "tool_gates": {
+   "price_reconciliation_ge_80": true,
+   "other_pre_existing_failures": [
+    "no identical-timestamp (zero-duration) trades",
+    "top-5 overlap below 50%",
+    "majority beat own benchmark"
+   ]
+  }
+ },
+ "limitations": [
+  "The convention per engine is selected from 12 documented conventions by best reproduction; selection is scored on rows held out of the gate sample, and the seed-11 replication reproduces the result (90.7%).",
+  "Stop/target exits are intrabar levels and no OHLC convention reproduces them; they are the largest residual and are named as INTRABAR_STOP rather than hidden.",
+  "23 engines have fewer than 10 priced rows and keep the family default; they contribute 0 scored rows in this sample.",
+  "6,860 rows have no panel series at all (bond/commodity composites, 'n/a', pair symbols); this is a coverage gap, not a convention result.",
+  "T1 and T5 still block the overall render gate for unrelated reasons; T4 alone is green."
+ ],
+ "sources": {
+  "raw_ledger": {
+   "path": "docs/all_trades.json",
+   "sha256": "ddb8d18f5456bb5ef1a049b44c853de0d3745154b15d45a2d970fd375c6aee7e",
+   "rows": 106781
+  },
+  "canonical_ledger": {
+   "path": "docs/all_trades_canonical.json",
+   "sha256": "9afc43cd906c2aefb1c4750ae790072aa3e8a639e45bcd36c4d3aecdd967eb80",
+   "rows": 105028,
+   "identity_holds": true
+  },
+  "reconciliation": {
+   "path": "docs/ledger_reconciliation.json",
+   "sha256": "812460f15538cbc1b1a9d8932cf7053017a7da0a44f05948bdd15e9e487fa2f9"
+  },
+  "engine_assignment": {
+   "path": "docs/fill_convention_by_engine.json",
+   "sha256": "a4848cb5e465f889c9a2b4d78ecf6a4bb747c6c96975aaf23e81e7763722747c"
+  },
+  "panels": {
+   "adj": {
+    "dir": "C:\\Users\\zerou\\diag\\edge\\data",
+    "files": 162,
+    "manifest": {}
+   },
+   "raw": {
+    "dir": "C:\\Users\\zerou\\diag\\edge\\data_raw",
+    "files": 162,
+    "manifest": {
+     "adjust": false,
+     "failed": [],
+     "fetched_at": "2026-12-07T19:04:46Z",
+     "files": {
+      "AAPL": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "cbab58a6b1b5909b4b6a9a66c2d226da0a078cb594b00c9240f95a7091e34425"
+      },
+      "ABEV": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "665234b83eff5b4f05d14b594f5236526075bec6f34967a84234a9f384dc4dfb"
+      },
+      "AKBA": {
+       "first": "2014-03-20",
+       "last": "2026-12-07",
+       "rows": 3199,
+       "sha256": "13b6385bde2bcbc17d26c5399b482f56abc152d9a468ceb8fa5536d1c937df8c"
+      },
+      "AMZN": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "dac52530b5f82ba492b12204345a6d76c4b63dcc2f081bd5f9e805532e863487"
+      },
+      "AUDUSD_X": {
+       "first": "2006-05-16",
+       "last": "2026-12-07",
+       "rows": 5348,
+       "sha256": "5fe4ef36fd1c4c3ab2017bb85c9b586e336420aa6a7f2348c7295cd7cb3749a7"
+      },
+      "BBD": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "91e261c964191b382256f34a7f77af72b330878adcb86d2c29e77566222be6dc"
+      },
+      "BIL": {
+       "first": "2007-05-30",
+       "last": "2026-12-07",
+       "rows": 4913,
+       "sha256": "6ab0c5bf8682bea31cc3239969c39c88ca934a5fcf27206af31c019fd1e2fe68"
+      },
+      "BNB-USD": {
+       "first": "2017-11-09",
+       "last": "2026-12-07",
+       "rows": 3316,
+       "sha256": "bd08c37be69970c6e1dde87044b699f657932ba6d82eb9841217a589b63424a4"
+      },
+      "BTC-USD": {
+       "first": "2014-09-17",
+       "last": "2026-12-07",
+       "rows": 4465,
+       "sha256": "350d8b73a32be4e01bddce38a5819d6c27804867f3667ff531a5323c0336a8c1"
+      },
+      "BTE": {
+       "first": "2006-04-03",
+       "last": "2026-12-07",
+       "rows": 5203,
+       "sha256": "3276baf451f58c2d679538de34dd20b7cecf0f2a19b2049c5076329a055f16d4"
+      },
+      "CIG": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "8d24b0c5da2240dc174770edbea654c9fac7d19f902471ad5021fddb32aadee4"
+      },
+      "CL_F": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6015,
+       "sha256": "3e19ab87eee8896378df7ee6fa00c9a27e410954e843dc074356934f6dd9f477"
+      },
+      "CRON": {
+       "first": "2018-02-27",
+       "last": "2026-12-07",
+       "rows": 2207,
+       "sha256": "812c32bbadbbc58651f9fd280f297b59a46b65df1af886d23a19a4becdb2f552"
+      },
+      "DOGE-USD": {
+       "first": "2017-11-09",
+       "last": "2026-12-07",
+       "rows": 3316,
+       "sha256": "5a4d4999c71681b7bc40f916bb0aa16bed6d8680569cd6024e0a68f93e0b1644"
+      },
+      "DX-Y.NYB": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6036,
+       "sha256": "eae6500e1312382fc9b017259a381a4282c5f993ae84f3a43df863ccae59ea9f"
+      },
+      "EEM": {
+       "first": "2003-04-14",
+       "last": "2026-12-07",
+       "rows": 5951,
+       "sha256": "981537567a33e7ed943b47b285441f974d3949095d6dd80562ae1c4dd9e8ce20"
+      },
+      "ES_F": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6041,
+       "sha256": "c0f873d77d490f61866452adf10e65f32b1809ee1684015bda5ffc7446b3cb89"
+      },
+      "ETH-USD": {
+       "first": "2017-11-09",
+       "last": "2026-12-07",
+       "rows": 3316,
+       "sha256": "c1a269b1380b6005adbfe5bd79becec8660867ed99ec83fdb2193b654c762cf0"
+      },
+      "EURGBP_X": {
+       "first": "2003-01-01",
+       "last": "2026-12-07",
+       "rows": 6230,
+       "sha256": "c02b54004185b75849323fbb68da80b68c3e946d206cb5ebc6d0a7130b716dd4"
+      },
+      "EURUSD_X": {
+       "first": "2003-12-01",
+       "last": "2026-12-07",
+       "rows": 5972,
+       "sha256": "d533f42a533b5e206013d0cc4d19c287ae37cd42eadbab67b429628fd65ec2d5"
+      },
+      "GAU": {
+       "first": "2008-01-02",
+       "last": "2026-12-07",
+       "rows": 4763,
+       "sha256": "43faeac353d617bfb2dbc86b6d1d11aa43f493f9f71c448196c3b55c47862bb6"
+      },
+      "GBPUSD_X": {
+       "first": "2003-12-01",
+       "last": "2026-12-07",
+       "rows": 5984,
+       "sha256": "d288aaefdce0e24c3cdb4aca9f8d36afba7d497a4ed40beb1aef64b52e3377cd"
+      },
+      "GC_F": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6012,
+       "sha256": "ce972271d013c36fdbc58f6f29537fef33e5b62a0a6c3c06dca8f6a907c821f6"
+      },
+      "GGB": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "f16405ac1857aca6944573d5356721a422287b8cd412cec9ca57e7f67cb594e4"
+      },
+      "GLD": {
+       "first": "2004-11-18",
+       "last": "2026-12-07",
+       "rows": 5547,
+       "sha256": "aca1cfe77822173f928bbf922a3d83f71713b6994aadc806bb95b19166f6c9b7"
+      },
+      "GOOGL": {
+       "first": "2004-08-19",
+       "last": "2026-12-07",
+       "rows": 5611,
+       "sha256": "1bd00b007e24009a84e88cd6f0f02a0ac4e9f4ca3d792a6d8abfece7745c6e0f"
+      },
+      "HG_F": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6015,
+       "sha256": "d09f272dbe408261acd79104a905282844d85414d5333601201106d502869785"
+      },
+      "HYG": {
+       "first": "2007-04-11",
+       "last": "2026-12-07",
+       "rows": 4947,
+       "sha256": "8f92eb320ba07148fc36d78f7a0858af8cf889af42f38d554f850ca4a25fc334"
+      },
+      "IDX_FVX": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6015,
+       "sha256": "faaa3299dc86a3af49c07356dcf18573d1dbd4122b4549fd9c9805d0254dec36"
+      },
+      "IDX_GSPC": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "fa872c8545d7329d47e4aef5d84b073b740c9f5a8829d96da9a5912540bbdd4d"
+      },
+      "IDX_IRX": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6015,
+       "sha256": "226c598a8beb9be584bc3f39e0c8e416b6ae3fc9c358d332f684c66c4a49e173"
+      },
+      "IDX_TNX": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6015,
+       "sha256": "e97d60261e0f32c7f2238e0994ade86e79de405ddd8365f794e8926d0cb14605"
+      },
+      "IDX_TYX": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6015,
+       "sha256": "dea1b4b0dc83640f915b0debd80981d9acfbc0e0de35c76ccf86ee7c28905e28"
+      },
+      "IDX_VIX": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6024,
+       "sha256": "60fd0a42cbcbf3fe8bcaf9acc8a2b6edc19fa182576e258fd2a144bb3b8634f4"
+      },
+      "IDX_VIX3M": {
+       "first": "2006-07-17",
+       "last": "2026-12-07",
+       "rows": 5131,
+       "sha256": "86eabf3d04a9fce0b10c276a7003172f6ec7aa8781e91c44803d4e0fab3ab936"
+      },
+      "IEF": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "38e822eea9efa63b56620e4487c19737984335b9c4bbb4c8b85251549d741643"
+      },
+      "IWM": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "e12a6d49af18fc1827233913d8b542d5c9a8caeee040a63f1f1caad7cd423861"
+      },
+      "JPM": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "c44e1107e79d68dcb97cc4e207ada85a767cc9eb2a7473f02276e99998f3237a"
+      },
+      "LQD": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "8f0e15ae3f45bf359396fb058cbe3325874f42d339edd9b54b338e9d195eccd2"
+      },
+      "LTC-USD": {
+       "first": "2014-09-17",
+       "last": "2026-12-07",
+       "rows": 4465,
+       "sha256": "14d76216d28d4231e80278f9fd123d2bd9fc60889ede0ff63fd588952f38b74a"
+      },
+      "META": {
+       "first": "2012-05-18",
+       "last": "2026-12-07",
+       "rows": 3659,
+       "sha256": "b978eba9d7e681b17a61ce0fb701c602a06cc78a679726876781250d7a5f212d"
+      },
+      "MSFT": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "de5172bd2a521c81503e0177c5f178d6dd099464af31a4bbb08bed734e423581"
+      },
+      "MTUM": {
+       "first": "2013-04-18",
+       "last": "2026-12-07",
+       "rows": 3431,
+       "sha256": "fc19e05edb3bd9a1fac243b7198d1c643082c994d528e358a28d59dd7168bf68"
+      },
+      "NG_F": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6016,
+       "sha256": "8b777f11c0e17c2c94f6da299bede288c2d82c9904dd296204bc9cf371ce299c"
+      },
+      "NQ_F": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6041,
+       "sha256": "33371d7075b5b22ef972c47da3c1b61695ff6df586355f831a8b2702a17d38fc"
+      },
+      "NVDA": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "cfecbe9871490c477b2e8e52371f268f9c16dfd95f381d892db14f3e430e8030"
+      },
+      "NZDUSD_X": {
+       "first": "2003-12-01",
+       "last": "2026-12-07",
+       "rows": 5973,
+       "sha256": "371b82bbae569c29167717ac2159f6a1a0fb7782c319185db3bd475c830c8654"
+      },
+      "QQQ": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "b2ed8911c9890c9edd8d414a7f9950ab10730594ec1512b69924b82b261d3e29"
+      },
+      "RSP": {
+       "first": "2003-05-01",
+       "last": "2026-12-07",
+       "rows": 5939,
+       "sha256": "82d3d2ccd2e2ce6e340296082a1a8ec64c3a5e6c7cdfe22c863f41298216f4a1"
+      },
+      "SHY": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "cae29143c0d1e9ca42685bc0aae7ab185d959bd3e64a3dde65fd1f3e4b7e5e12"
+      },
+      "SI_F": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6012,
+       "sha256": "ce787a7a8d748800f0346f1ee13bf93d602770d4ea7a774ac5377414bc0559e7"
+      },
+      "SLV": {
+       "first": "2006-04-28",
+       "last": "2026-12-07",
+       "rows": 5185,
+       "sha256": "5bea4e7bf5c9db265dd61a84229f3094512356047bafee265b51cd09008fd633"
+      },
+      "SOL-USD": {
+       "first": "2020-04-10",
+       "last": "2026-12-07",
+       "rows": 2433,
+       "sha256": "9820c62890054eb8b8e5ca4a72e52e51f4c673c0b2749d3ba449717ef5cfaac9"
+      },
+      "SPY": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "67af74b5d666385d88ef76cf98f9498190b71747318feffb7b28f234093bc1e6"
+      },
+      "TIP": {
+       "first": "2003-12-05",
+       "last": "2026-12-07",
+       "rows": 5787,
+       "sha256": "c88f34eb09e50161cb001ce60cfbe0861b6bf7e8263bd8cbe670123c849c3b4b"
+      },
+      "TLT": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "4881d7d9ef384b0d7ec8e6392af7abd1751744bdfd1e80faa99c78f02a2011ef"
+      },
+      "TSLA": {
+       "first": "2010-06-29",
+       "last": "2026-12-07",
+       "rows": 4136,
+       "sha256": "6d5fc22d6c84de1b7ef8f34afc66677eb4cecb7f22e846ceb3e27b9f65bfc9f1"
+      },
+      "USDCAD_X": {
+       "first": "2003-09-17",
+       "last": "2026-12-07",
+       "rows": 6040,
+       "sha256": "fbdaada9d779d5050eaa84d56ce5221b357fab51b99ef83abb430d2667283fc5"
+      },
+      "USDCHF_X": {
+       "first": "2003-09-17",
+       "last": "2026-12-07",
+       "rows": 6038,
+       "sha256": "a4e60bb62530cda32057d2918a7524b3efa5acb68ae031e6dc34e70455635ea1"
+      },
+      "USDJPY_X": {
+       "first": "2003-01-01",
+       "last": "2026-12-07",
+       "rows": 6210,
+       "sha256": "73665d0c5953260a803474ed22cb078198e410646c94f335f5201a6f8d401720"
+      },
+      "UVXY": {
+       "first": "2011-10-04",
+       "last": "2026-12-07",
+       "rows": 3816,
+       "sha256": "4eab58b58bf0066d5b21c9eca8da6d2aaaec2d86c1653894c1e7dcf8ba2c5264"
+      },
+      "VXX": {
+       "first": "2018-01-25",
+       "last": "2026-12-07",
+       "rows": 2229,
+       "sha256": "658af0f46a2e159fa986a57dae373439154e5d67864c895c960ae49e8bfcd6c3"
+      },
+      "WIT": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "49e44028b50c303a22d10df9fc68ae72120e239f07e1a87da406ba3d8fa742c0"
+      },
+      "XLB": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "172c2d1d0db94ebf82d01f354911864b8041e938f4f0b29556e8eac6c2d2b935"
+      },
+      "XLE": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "0cc382de4d7de2ae3fba521a4c63723e8e55264f3722fcb206bd12ccb58b3e24"
+      },
+      "XLF": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "daff5b6c2edec4ea6907efedad0b56f769ef2ddb32716682bd6df31ad867e8e4"
+      },
+      "XLI": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "658c9227680cc96fbf51cca7b722c727bbb6b64e0aca8531b7f337b628a98d4d"
+      },
+      "XLK": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "7123ed91c94cb7f5a64aac072a2fe964cfbe8a94b58bbc492214dd86bc73f64c"
+      },
+      "XLP": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "f5061bf9581ef700f94b4350462638887e0743c7623eae28f42c3ca0a3b4baf8"
+      },
+      "XLU": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "1bdb78c62ad117f330dcf132db9adf52b3f2496afb14b9301cb09f810fc02e9f"
+      },
+      "XLV": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "0b67bdf85ce1bfb1242b50efd4fa01334d699b89347e033eb4339c4cb0ece128"
+      },
+      "XLY": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "56e0543f50f3a68809d44000bf75f5e09addd694333c9ae28333a0c2a4a95f1a"
+      },
+      "XRP-USD": {
+       "first": "2017-11-09",
+       "last": "2026-12-07",
+       "rows": 3316,
+       "sha256": "23ff5c4b1a3e7c436e555a30a3a91d69e1165fe2917b0ca64cdcbb22a328268b"
+      },
+      "ZC_F": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "deaf04113316fc173c61a513448ac554c0f830f38932da3d1f4ae00a952f234d"
+      },
+      "ZW_F": {
+       "first": "2003-01-02",
+       "last": "2026-12-07",
+       "rows": 6021,
+       "sha256": "dd4d4fdbf72511d4ea54760fca6b20b9f51659c5fbe17aa2703258cc53d038ff"
+      }
+     },
+     "panel": "raw",
+     "source": "yfinance",
+     "start": "2003-01-01"
+    }
+   }
+  },
+  "strategies": {
+   "path": "C:\\Users\\zerou\\t_4d3e408e-wt\\docs\\strategies.json",
+   "sha256": "6b41c16dc3c3bc9e4bf5d1d91ba23d104ef3bb124c1761253ba495442472a9cf"
+  }
+ }
+}

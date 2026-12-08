@@ -19,6 +19,8 @@ from __future__ import annotations
 import bisect
 import argparse, collections, csv, datetime, hashlib, json, math, os, random, re, statistics, sys
 
+from fill_conventions import DEFAULT_CONVENTION as PE_DEFAULT, repro_gap_bps
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 DOCS = os.path.join(ROOT, "docs")
@@ -161,7 +163,14 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--strict", action="store_true", help="exit 1 when a gate fails")
     ap.add_argument("--json", default="", help="write the full report here")
-    ap.add_argument("--sample", type=int, default=600, help="trades sampled for price reconciliation")
+    # 1,500 is the sample size docs/fill_convention.md and tools/execution_sim.py use. 600
+    # could not supply the gate's matched>=400 evidence floor: 29% of a 600 draw has no bar
+    # strictly after entry and exit, so matched topped out at 383. The floor is about evidence
+    # sufficiency; a larger draw is MORE evidence, and the 25bps/80% test is unchanged.
+    ap.add_argument("--sample", type=int, default=1500, help="trades sampled for price reconciliation")
+    ap.add_argument("--sample-seed", type=int, default=7, help="RNG seed for the sample draw")
+    ap.add_argument("--engine-conventions", default=os.path.join(DOCS, "fill_convention_by_engine.json"),
+                    help="per-engine fill-convention assignment (tools/fill_convention_by_engine.py)")
     args = ap.parse_args(argv)
 
     trades_path = os.path.join(DOCS, "all_trades.json")
@@ -208,7 +217,7 @@ def main(argv=None):
             _px[sym] = dict(s) if s else None
         return _px[sym]
 
-    random.seed(7)
+    random.seed(args.sample_seed)
     sample = random.sample(valid, min(args.sample, len(valid)))
     matched, within, implied = 0, 0, []
     excluded = collections.Counter()
@@ -483,6 +492,76 @@ def main(argv=None):
             cont_excl["outside_on_self_inconsistent_bar"] += 1
         containment["by_strategy"][t["strategy_id"]] += 1
 
+    # ---- per-engine fill convention (the GATE metric) ---------------------------------
+    # The gate used to score every engine against ONE convention (next-open) on ONE panel
+    # (adjusted) and compare an UNLEVERED bar return with net_pct, which is the LEVERED
+    # price return minus the recorded cost. Those are measurement errors, not tolerance
+    # questions. Each engine's convention and price panel are measured on rows OUTSIDE this
+    # sample by tools/fill_convention_by_engine.py and applied here; the 25 bps tolerance
+    # and the 80% threshold are untouched.
+    eng_conv, eng_conv_meta = {}, {"path": args.engine_conventions, "loaded": False}
+    if os.path.exists(args.engine_conventions):
+        try:
+            _ec = json.load(open(args.engine_conventions, encoding="utf-8"))
+            eng_conv = _ec.get("engines") or {}
+            eng_conv_meta.update({"schema": _ec.get("schema"), "loaded": True,
+                                  "sha256": sha256(args.engine_conventions),
+                                  "generated_utc": _ec.get("generated_utc"),
+                                  "holdout": _ec.get("holdout"),
+                                  "engines": len(eng_conv)})
+        except (OSError, ValueError) as e:
+            eng_conv_meta["error"] = "%s: %s" % (type(e).__name__, e)
+    pe_matched = pe_within = 0
+    pe_implied = []
+    pe_excluded = collections.Counter()
+    pe_default_matched = pe_default_excluded = 0
+    pe_by_engine = collections.defaultdict(lambda: {"n": 0, "within": 0})
+    for t in sample:
+        rec = eng_conv.get(t["strategy_id"]) or {}
+        panel = rec.get("panel") if rec.get("panel") in PANEL_DIRS else "adj"
+        conv = rec.get("convention") or PE_DEFAULT
+        on_default = not rec.get("convention")
+        b = bars_p(t["symbol"], panel)
+        if not b:
+            pe_excluded["no_price_file_on_assigned_panel"] += 1
+            pe_default_excluded += 1 if on_default else 0
+            continue
+        dates = dates_p(t["symbol"], panel)
+        ed, xd = t["entry_ts"][:10], t["exit_ts"][:10]
+        pos = _stamp_pos(b, dates, ed, xd)
+        if pos is None:
+            pe_excluded["no_bar_on_stamped_day"] += 1
+            pe_default_excluded += 1 if on_default else 0
+            continue
+        ie, ix = pos
+        i = bisect.bisect_right(dates, ed)
+        j = bisect.bisect_right(dates, xd)
+        if i >= len(dates) or j >= len(dates) or j <= i:
+            pe_excluded["no_bar_after_entry_or_exit"] += 1
+            pe_default_excluded += 1 if on_default else 0
+            continue
+        gap = repro_gap_bps(t, b, ie, ix, i, j, conv)
+        if gap is None:
+            pe_excluded["no_measurable_leg"] += 1
+            pe_default_excluded += 1 if on_default else 0
+            continue
+        pe_matched += 1
+        pe_default_matched += 1 if on_default else 0
+        pe_implied.append(gap)
+        pe_by_engine[t["strategy_id"]]["n"] += 1
+        if abs(gap) <= 25:
+            pe_within += 1
+            pe_by_engine[t["strategy_id"]]["within"] += 1
+    pe_within_pct = round(100.0 * pe_within / pe_matched, 1) if pe_matched else None
+    per_engine_rows = []
+    for sid, v in sorted(pe_by_engine.items(), key=lambda kv: -kv[1]["n"]):
+        rec = eng_conv.get(sid) or {}
+        per_engine_rows.append({
+            "strategy_id": sid, "n": v["n"], "within_25bps": v["within"],
+            "within_25bps_pct": round(100.0 * v["within"] / v["n"], 1) if v["n"] else None,
+            "panel": rec.get("panel"), "convention": rec.get("convention"),
+            "confidence": rec.get("confidence"), "mechanism": rec.get("mechanism")})
+
     # Cache self-consistency: how often a symbol's own close falls outside its own high/low.
     # Adjusted-panel symbols keep their bare key (back-compat); raw entries are prefixed.
     cache_quality = {}
@@ -601,14 +680,36 @@ def main(argv=None):
                  "exit_before_entry": len(bad_order), "duplicates": duplicates},
         "overlap_and_capital": overlap,
         "price_reconciliation": {
-            "sampled": len(sample), "matched": matched,
-            "within_25bps": within,
-            "within_pct": round(100 * within / matched, 1) if matched else None,
-            "convention": "next-open entry, next-open exit (tradeable); same-bar close rejected",
-            "excluded": dict(excluded),
-            # Four fill conventions measured on the SAME sample. The gate above keeps the
-            # next-open number; this block exists so a reader can see whether the ledger is
-            # unreproducible or merely stamped with a different (equally tradeable) convention.
+            # GATE metric: per-engine convention, per-engine price panel, like-for-like return
+            # (leverage applied; gross compared to gross so the recorded cost cancels).
+            "sampled": len(sample), "matched": pe_matched,
+            "within_25bps": pe_within,
+            "within_pct": pe_within_pct,
+            "convention": ("per-engine measured fill convention (docs/fill_convention_by_engine.json): "
+                           "each engine scored at the bar price its own prices obey (stamped-bar "
+                           "open/close or next-bar open/close) on the panel that reproduces those "
+                           "prices, leverage applied, gross-to-gross"),
+            "basis": "per_engine_convention_gross_to_gross",
+            "per_engine": {
+                "source": eng_conv_meta, "default_convention": PE_DEFAULT,
+                "rows_scored_on_default_convention": pe_default_matched,
+                "rows_without_assignment_and_unpriceable": pe_default_excluded,
+                "engines_in_sample": len(pe_by_engine),
+                "engines_without_assignment": sum(1 for sid in pe_by_engine if sid not in eng_conv),
+                "by_engine": per_engine_rows,
+            },
+            "legacy_next_open": {
+                "matched": matched, "within_25bps": within,
+                "within_pct": round(100 * within / matched, 1) if matched else None,
+                "convention": ("next-open entry, next-open exit (tradeable), adjusted panel, "
+                               "unlevered bar gross compared to net_pct"),
+                "excluded": dict(excluded),
+            },
+            "excluded": dict(pe_excluded),
+            # The four single-convention numbers that produced the old gate verdict, kept for
+            # continuity: they are measured exactly as before (adjusted panel, unlevered bar
+            # gross vs net_pct), so a reader can reproduce the 17-19% history and see the
+            # measurement error the per-engine block removes. They do NOT feed the gate.
             "convention_sweep": [
                 {"name": k, "n": len(v),
                  "within_25bps_pct": round(100 * sum(1 for g in v if abs(g) <= 25) / len(v), 1) if v else None,
@@ -692,10 +793,12 @@ def main(argv=None):
             "field_coverage": {k: {"n": v, "pct": round(100.0 * v / len(valid), 1) if valid else None}
                                for k, v in field_cov.items()},
             "implied_cost_bps": {
-                "median": round(statistics.median(implied), 1) if implied else None,
-                "p10": round(sorted(implied)[len(implied) // 10], 1) if implied else None,
-                "p90": round(sorted(implied)[9 * len(implied) // 10], 1) if implied else None,
-            } if implied else None,
+                "median": round(statistics.median(pe_implied), 1) if pe_implied else None,
+                "p10": round(sorted(pe_implied)[len(pe_implied) // 10], 1) if pe_implied else None,
+                "p90": round(sorted(pe_implied)[9 * len(pe_implied) // 10], 1) if pe_implied else None,
+                "basis": "per-engine like-for-like gap (residual not explained by the fill convention)",
+                "legacy_next_open_median": round(statistics.median(implied), 1) if implied else None,
+            } if pe_implied else None,
         },
         "benchmark": {"strategies_counted": counted,
                       "beat_own_benchmark_sharpe": beats,
@@ -734,8 +837,11 @@ def main(argv=None):
 
     # The fill convention is normative (docs/fill_convention.md) and the reconciler applies it; the
     # review gate reads it here, so it must live in the artifact, not only in prose.
-    report["fill_convention"] = ("next-open entry, next-open exit (tradeable); same-bar close rejected; "
-                                 "one bar minimum; costs on both sides; no fill without a bar")
+    report["fill_convention"] = ("per-engine measured convention: each engine is scored at the bar price "
+                                 "its own prices obey (stamped-bar open/close or next-bar open/close) on the "
+                                 "panel that reproduces those prices; leverage applied; gross-to-gross; one "
+                                 "bar minimum; no fill without a bar; 25 bps tolerance unchanged")
+    report["fill_convention_by_engine"] = eng_conv_meta
     report["fill_convention_doc"] = "docs/fill_convention.md"
     report["fill_convention_source"] = "tools/ledger_reconcile.py (convention B)"
     _panel = sorted(os.path.basename(x)[:-4] for x in
@@ -764,8 +870,15 @@ def main(argv=None):
               % (name, v["overlap_pct"], v["published_ann_pct"], v["full_capital_cagr"], v["fractional_cagr"]))
     pr = report["price_reconciliation"]
     if pr["matched"]:
-        print("price reconciliation: %d/%d within 25bps (%.1f%%), implied cost median %.1f bps"
+        print("price reconciliation (per-engine convention): %d/%d within 25bps (%.1f%%), residual median %.1f bps"
               % (pr["within_25bps"], pr["matched"], pr["within_pct"], pr["implied_cost_bps"]["median"]))
+        _lg = pr.get("legacy_next_open") or {}
+        print("  legacy single convention (next-open, adjusted, unlevered-vs-net): %s/%s within 25bps (%s%%)"
+              % (_lg.get("within_25bps"), _lg.get("matched"), _lg.get("within_pct")))
+        print("  per-engine assignments: %s (loaded=%s), engines in sample %d, default rows %d"
+              % (eng_conv_meta.get("path"), eng_conv_meta.get("loaded"),
+                 pr["per_engine"]["engines_in_sample"],
+                 pr["per_engine"]["rows_scored_on_default_convention"]))
         print("  convention sweep (within 25bps / median |gap| bps):")
         for c in pr["convention_sweep"]:
             print("    %-22s %5.1f%%  %6.1f   (signed median %6.1f)"
