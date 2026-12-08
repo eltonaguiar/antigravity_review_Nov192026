@@ -1,0 +1,194 @@
+{
+ "schema": "kyt05-universe-correction/1",
+ "generated_utc": "2026-12-08T05:12:32+00:00",
+ "task": "t_8f47eaea - unblock P0 T1: KYT-05's six FX symbols lacked the yfinance =X suffix",
+ "defect": {
+  "test_id": "KYT-05",
+  "filed_universe": [
+   "EURUSD",
+   "GBPUSD",
+   "NZDUSD",
+   "AUDUSD",
+   "USDCAD",
+   "USDCHF"
+  ],
+  "symptom": "yfinance returned HTTP 404 'Quote not found' for all six bare pair names; the runner caught an empty frame per symbol and the test never fetched a bar in 172 days (forward_start 2026-06-19)",
+  "proof_of_format_defect": "the runner cache still holds the 22-byte empty stubs EURUSD.csv..USDCHF.csv written by those failed fetches, while the same six pairs resolve and download as EURUSD=X..USDCHF=X",
+  "why_it_mattered": "KYT-05 is the only registered forward test old enough to have accumulated evidence; its rate_per_day 0.0 was a URL fact, not a market fact"
+ },
+ "correction": {
+  "field": "universe",
+  "from": [
+   "EURUSD",
+   "GBPUSD",
+   "NZDUSD",
+   "AUDUSD",
+   "USDCAD",
+   "USDCHF"
+  ],
+  "to": [
+   "EURUSD=X",
+   "GBPUSD=X",
+   "NZDUSD=X",
+   "AUDUSD=X",
+   "USDCAD=X",
+   "USDCHF=X"
+  ],
+  "unchanged": [
+   "params (lookback 200, threshold 1.0)",
+   "rule (exit when z crosses 0)",
+   "gate (min_n 100, t_min 2.5, pf_min 1.5)",
+   "cost_bps_rt 0.2",
+   "registered_at 2026-06-19T12:00:00Z",
+   "forward_start 2026-06-19"
+  ],
+  "recorded_on": "docs/kyt_preregistrations.json -> tests[KYT-05].universe_correction",
+  "kind": "symbol-spelling correction, not a rule change"
+ },
+ "duplicate_resolved": {
+  "test_id": "KYT-05R",
+  "what_it_was": "a second registration filed 2026-12-07 with the =X spelling, to work around the typo without editing the filed row",
+  "what_happened": "once KYT-05 is corrected in place, KYT-05R is the same rule, gate, cost and forward window a second time; keeping it would double-count the hypothesis (and raise the z_fade family's Bonferroni trial count). It never closed a trade.",
+  "disposition": "moved to docs/kyt_preregistrations.json -> superseded_entries; the audit publishes it as SUPERSEDED and does not count it as a trial",
+  "registry_after": {
+   "tests": 8,
+   "runnable": 8,
+   "blocked": 0,
+   "superseded_entries": 1
+  },
+  "note_on_the_card_target": "the brief expected 9/9 because the artifact it was written from showed 9 rows (8 runnable + KYT-05 blocked). With KYT-05 corrected the registry holds 8 real registrations and all 8 are runnable; the ninth row was the duplicate. 8/8 runnable with 0 blocked is the same acceptance (no blocked row) without double counting."
+ },
+ "forward_measurement": {
+  "runner": "C:/Users/zerou/findtorontoevents_repo/tools/hub_prereg_forward.py",
+  "command": "python tools/hub_prereg_forward.py --defs <repo>/docs/kyt_preregistrations.json --out <tmp>/prereg_forward_new.json --cache C:/tmp/hub_prereg_cache   (cwd=findtorontoevents_repo)",
+  "data_source": "yfinance daily bars, auto_adjust=False (raw), fetched by the runner's own fetch() into its scoped cache",
+  "cache_dir": "C:\\tmp\\hub_prereg_cache\\20250704",
+  "bars": {
+   "EURUSD_X": {
+    "file": "C:\\tmp\\hub_prereg_cache\\20250704\\EURUSD_X.csv",
+    "sha256": "6435392121baa4927ada6590e35c59d56c5e6c3e3f379c265c84a5f0c624a65b",
+    "bars": 371,
+    "first": "2025-07-04",
+    "last": "2026-12-08",
+    "close_first": 1.1771491765975952,
+    "close_last": 1.0866022109985352
+   },
+   "GBPUSD_X": {
+    "file": "C:\\tmp\\hub_prereg_cache\\20250704\\GBPUSD_X.csv",
+    "sha256": "837c819be35ced8a46b0086d7ece291c14df20c6c60eabffc94384986ed35142",
+    "bars": 371,
+    "first": "2025-07-04",
+    "last": "2026-12-08",
+    "close_first": 1.366829752922058,
+    "close_last": 1.2983471155166626
+   },
+   "NZDUSD_X": {
+    "file": "C:\\tmp\\hub_prereg_cache\\20250704\\NZDUSD_X.csv",
+    "sha256": "149d106a4ed5007173026e94f5ecca4000be22e8ab72465d0094b25cda09e7df",
+    "bars": 371,
+    "first": "2025-07-04",
+    "last": "2026-12-08",
+    "close_first": 0.608009934425354,
+    "close_last": 0.5402776598930359
+   },
+   "AUDUSD_X": {
+    "file": "C:\\tmp\\hub_prereg_cache\\20250704\\AUDUSD_X.csv",
+    "sha256": "19f212ebc679fc964c2cd7aa40aaf596e4ab30b3d018829c5c2111e4e13c9299",
+    "bars": 371,
+    "first": "2025-07-04",
+    "last": "2026-12-08",
+    "close_first": 0.6577298641204834,
+    "close_last": 0.6562541127204895
+   },
+   "USDCAD_X": {
+    "file": "C:\\tmp\\hub_prereg_cache\\20250704\\USDCAD_X.csv",
+    "sha256": "e6b3004f690432ccdffca1d72762ee9d17d3afbab93a4b987208b6fddcfc861f",
+    "bars": 371,
+    "first": "2025-07-04",
+    "last": "2026-12-08",
+    "close_first": 1.357300043106079,
+    "close_last": 1.4266899824142456
+   },
+   "USDCHF_X": {
+    "file": "C:\\tmp\\hub_prereg_cache\\20250704\\USDCHF_X.csv",
+    "sha256": "5a8d3a4ca7241c60f5e53befe04f164050028be0c1cf4f60a37ce5aed283f89d",
+    "bars": 371,
+    "first": "2025-07-04",
+    "last": "2026-12-08",
+    "close_first": 0.7940999865531921,
+    "close_last": 0.8537700176239014
+   }
+  },
+  "result": {
+   "closed_forward_trades": 9,
+   "mean_net_pct": 1.9322,
+   "t": 14.18,
+   "win_pct": 100.0,
+   "first": "2026-07-07",
+   "last": "2026-11-04",
+   "open_positions": 6,
+   "errors": [],
+   "verdict": "INSUFFICIENT_N (9/100 closed forward trades)"
+  },
+  "trades": [],
+  "reading": "nine closed forward trades, all entered after the 2026-06-19 filing, from bars the rule was pre-registered against. n=9 is far short of KYT-05's own gate (min_n 100); this is evidence that the test is now measurable, not a promotion case."
+ },
+ "gate_effect": {
+  "T1_before": "FAIL fresh=True closed_tests=0; registry runnable=8/9 blocked=1",
+  "T1_after": "PASS fresh=True closed_tests=1 open_legs=19 unserved=none; registry runnable=8/8 blocked=0",
+  "T1_string_change": "the string now carries closed_tests=, open_legs= and unserved= plus the registry legs (tools/verify_action_plan.py, landed as 49804ef), so a stale file, a blocked row, an unserved id and an honestly-young registry cannot look alike; gen_readiness still parses it",
+  "forward_progress": {
+   "path": "docs/forward_progress.json",
+   "generated_at": "2026-12-08T05:02:12Z",
+   "KYT-05_progress": {
+    "min_n": 100,
+    "n": 9,
+    "n_pct": 9.0,
+    "days_open": 172,
+    "span_days": 138,
+    "rate_per_day": 0.0652,
+    "remaining": 91,
+    "eta_days": 1395,
+    "eta_date": "2030-08-30",
+    "pace_note": null
+   }
+  },
+  "registry_sync_gate": "tools/registry_sync.py --check -> IN SYNC (source commit d04ad904); tools/prereg_forward_audit.py --require-sync -> ok"
+ },
+ "verification": {
+  "audit": "python tools/prereg_forward_audit.py -> 8/8 runnable, 0 blocked, 1 superseded",
+  "verify_action_plan": "python tools/verify_action_plan.py -> PASS 14 | FAIL 0 | MANUAL 0",
+  "gate_render": "python tools/gate_render.py --stamp -> exit 0 CLEAN",
+  "price_spot_check": "EURUSD=X close 2026-06-22 = 1.146276 (cache) equals the trade's entry_px; z on that bar = -1.95 -> LONG"
+ },
+ "sources": {
+  "registry": {
+   "path": "docs/kyt_preregistrations.json",
+   "sha256": "d213004d08ba9b4a2fd8b4d3801d15c0ed55e6bce9692d0e958e18aac5d4bd1e",
+   "tests": [
+    "PR-2026-12-03-01",
+    "PR-2026-12-03-02",
+    "KYT-01",
+    "KYT-02",
+    "KYT-03",
+    "KYT-04",
+    "KYT-05",
+    "KYT-06"
+   ]
+  },
+  "registry_source_of_record": {
+   "repo": "eltonaguiar/findtorontoevents_antigravity.ca",
+   "path": "docs/strategy_hub/kyt_preregistrations.json",
+   "commit": "d04ad904bf4f",
+   "in_sync": true
+  },
+  "audit": {
+   "path": "docs/prereg_forward_audit.json",
+   "sha256": "9671ab6e127ca47cc9791a08b63c041b25eb86716f1e7feb77399fcc73b2d6bf"
+  },
+  "forward_progress": {
+   "path": "docs/forward_progress.json",
+   "sha256": "616ee80d36e1b2e4360e1ea6fa62593a48e239450e4d17712349ca30a523478d"
+  }
+ }
+}

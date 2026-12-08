@@ -140,6 +140,19 @@ def main(argv=None):
         if not ok:
             blocked += 1
 
+    # Superseded registrations: kept visible, never counted as trials. A duplicate filed to
+    # work around a defect in another row must not inflate the trial denominator once the
+    # defect is fixed, and deleting it from the record is not an option either.
+    superseded = []
+    for t in reg.get("superseded_entries") or []:
+        superseded.append({"test_id": t.get("id"), "strategy_id": t.get("strategy_id"),
+                           "family": t.get("family"), "asset_class": t.get("asset_class"),
+                           "forward_start": t.get("forward_start"),
+                           "runnable": False,
+                           "superseded_utc": t.get("superseded_utc"),
+                           "superseded_reason": t.get("superseded_reason")
+                           or "superseded by a correction to another registration"})
+
     # v1 rows: preserved for the record, blocked by definition.
     for t in reg.get("superseded_metadata_only_v1") or []:
         blocked_rows.append({"test_id": t.get("test_id"), "strategy_id": t.get("strategy_id"),
@@ -190,6 +203,7 @@ def main(argv=None):
         "runner_contract": {"registry_key": "tests", "required": list(REQUIRED),
                             "gate_keys": list(GATE_KEYS), "implemented_families": sorted(IMPLEMENTED)},
         "rows": rows,
+        "superseded_entries": superseded,
         "superseded_metadata_only_v1": blocked_rows,
         "summary": {
             "tests": len(rows),
@@ -199,6 +213,7 @@ def main(argv=None):
             "rows_missing_params": sum(1 for r in rows if "params" in r["missing_required"]),
             "rows_with_unknown_strategy_id": sum(1 for r in rows if r["strategy_id_in_hub"] is False),
             "superseded_metadata_only": len(blocked_rows),
+            "superseded_entries": len(superseded),
         },
         "verdict": _verdict(len(rows), runnable, blocked, len(blocked_rows)),
     }
@@ -223,6 +238,9 @@ def main(argv=None):
     for r in rows:
         print("%-16s %-13s runnable=%-5s %s"
               % (r["test_id"], r["family"], r["runnable"], r["blocked_reason"] or ""))
+    for r in superseded:
+        print("%-16s %-13s SUPERSEDED  %s"
+              % (r["test_id"], r["family"], (r["superseded_reason"] or "")[:90]))
 
     if a.require_sync:
         if not source:

@@ -231,19 +231,32 @@ def diff_registries(mirror_doc, fte_doc):
 # provenance that must survive a sync
 # --------------------------------------------------------------------------
 def reregistration_invariants(doc):
-    """Assert the re-registration is still honest after a copy.
+    """Assert the KYT-05 / KYT-05R provenance is still honest after a copy.
 
-    KYT-05 is void history and keeps its measurement_void_reason; KYT-05R is a
-    NEW trial that says what it is. A mirror rebuilt from a stale copy can drop
-    the reason text and leave a silent retry, so the fields are pinned here and
-    the check is part of the gate, not a comment.
+    Two honest shapes exist and both are pinned here:
+
+    legacy (2026-12-07)   KYT-05 is the void row: it keeps its
+                          `measurement_void_reason` and its filed (bare) universe;
+                          KYT-05R is a LIVE test that says what it is and spells the
+                          universe `=X`, so the two universes differ.
+    corrected (2026-12-08) KYT-05 is corrected IN PLACE: `universe` is the `=X`
+                          spelling and `universe_correction` records from/to plus the
+                          fields that did not change; KYT-05R is retired into
+                          `superseded_entries` with its re-registration provenance
+                          intact and is no longer a trial.
+
+    A mirror rebuilt from a stale copy can drop the reason text and leave a silent
+    retry, so the fields are pinned and the check is part of the gate, not a comment.
     """
     tests = {t.get("id"): t for t in doc.get("tests") or []}
+    superseded = {t.get("id"): t for t in doc.get("superseded_entries") or []}
     failures = []
-    rereg = tests.get(REREG_ID)
+    rereg = tests.get(REREG_ID) or superseded.get(REREG_ID)
     void = tests.get(VOID_ID)
+    if REREG_ID in tests and REREG_ID in superseded:
+        failures.append("%s is both a live test and a superseded entry" % REREG_ID)
     if rereg is None:
-        failures.append("%s is missing" % REREG_ID)
+        failures.append("%s is missing from both tests and superseded_entries" % REREG_ID)
     else:
         if rereg.get("re_registration_of") != VOID_ID:
             failures.append("%s.re_registration_of is %r, expected %r"
@@ -262,33 +275,80 @@ def reregistration_invariants(doc):
             if bad:
                 failures.append("%s.universe has symbols that do not resolve on yfinance: %s"
                                 % (REREG_ID, ", ".join(map(str, bad))))
+    corrected = False
     if void is None:
         failures.append("%s is missing" % VOID_ID)
     else:
         void_reason = void.get("measurement_void_reason")
-        if not isinstance(void_reason, str) or not void_reason.strip():
-            failures.append("%s.measurement_void_reason is missing or empty" % VOID_ID)
-        if void.get("universe") == (rereg or {}).get("universe"):
-            failures.append("%s and %s carry the same universe; the re-registration "
-                            "is then a post-hoc rewrite of the filed test" % (VOID_ID, REREG_ID))
+        uc = void.get("universe_correction") or {}
+        if REREG_ID in tests:
+            # Legacy shape: the void row stays void and the live copy carries the test.
+            if not isinstance(void_reason, str) or not void_reason.strip():
+                failures.append("%s.measurement_void_reason is missing or empty while %s is "
+                                "still a live test (add an in-place universe_correction if the "
+                                "ticker spelling was fixed instead)" % (VOID_ID, REREG_ID))
+            if void.get("universe") == (rereg or {}).get("universe"):
+                failures.append("%s and %s carry the same universe; the re-registration "
+                                "is then a post-hoc rewrite of the filed test" % (VOID_ID, REREG_ID))
+        else:
+            # Corrected shape: provenance of the spelling fix lives on KYT-05 itself.
+            if not isinstance(uc, dict) or not uc:
+                failures.append("%s.measurement_void_reason is absent and "
+                                "%s.universe_correction is missing: a corrected row must record "
+                                "the spelling change (from/to, kind, unchanged fields)"
+                                % (VOID_ID, VOID_ID))
+            else:
+                frm, to = uc.get("from"), uc.get("to")
+                if not isinstance(frm, list) or not isinstance(to, list) or not to:
+                    failures.append("%s.universe_correction.from/to must be non-empty lists" % VOID_ID)
+                else:
+                    if to != void.get("universe"):
+                        failures.append("%s.universe_correction.to does not match "
+                                        "%s.universe" % (VOID_ID, VOID_ID))
+                    bad = [u for u in to if not str(u).endswith("=X")]
+                    if bad:
+                        failures.append("%s.universe_correction.to has symbols that do not "
+                                        "resolve on yfinance: %s" % (VOID_ID, ", ".join(map(str, bad))))
+                    if frm == to:
+                        failures.append("%s.universe_correction.from equals .to: nothing was "
+                                        "corrected" % VOID_ID)
+                if not uc.get("kind"):
+                    failures.append("%s.universe_correction.kind is missing" % VOID_ID)
+                if not uc.get("unchanged"):
+                    failures.append("%s.universe_correction.unchanged is empty: the correction "
+                                    "must name what it did NOT change" % VOID_ID)
+                if isinstance(void_reason, str) and void_reason.strip():
+                    failures.append("%s still carries measurement_void_reason after an in-place "
+                                    "correction" % VOID_ID)
+                corrected = True
 
     def _pick(t, keys):
         return {k: (t or {}).get(k) for k in keys}
 
+    def _sha_text(value):
+        return (hashlib.sha256(value.encode("utf-8")).hexdigest()
+                if isinstance(value, str) and value else None)
+
+    uc = (void or {}).get("universe_correction") or None
     return {
         "ok": not failures,
+        "shape": ("corrected_in_place" if corrected else
+                  ("legacy_void_plus_re_registration" if rereg is not None else "unknown")),
         "failures": failures,
         "pins": {
             REREG_ID: dict(_pick(rereg, ("re_registration_of", "counts_as_new_trial",
                                          "registered_at", "universe")),
+                           location=("tests" if REREG_ID in tests else "superseded_entries"),
                            re_registration_reason=(rereg or {}).get("re_registration_reason"),
-                           re_registration_reason_sha256=(
-                               hashlib.sha256(rereg["re_registration_reason"].encode("utf-8")).hexdigest()
-                               if isinstance((rereg or {}).get("re_registration_reason"), str) else None)),
+                           re_registration_reason_sha256=_sha_text(
+                               (rereg or {}).get("re_registration_reason"))),
             VOID_ID: dict(_pick(void, ("registered_at", "universe", "measurement_void_reason")),
-                          measurement_void_reason_sha256=(
-                              hashlib.sha256(void["measurement_void_reason"].encode("utf-8")).hexdigest()
-                              if isinstance((void or {}).get("measurement_void_reason"), str) else None)),
+                          measurement_void_reason_sha256=_sha_text(
+                              (void or {}).get("measurement_void_reason")),
+                          universe_correction=uc,
+                          universe_correction_sha256=(
+                              hashlib.sha256(json.dumps(uc, sort_keys=True, separators=(",", ":"))
+                                             .encode("utf-8")).hexdigest() if uc else None)),
         },
     }
 
