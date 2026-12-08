@@ -62,6 +62,7 @@ TRADES = os.path.join(REPO, "docs", "all_trades_canonical.json")
 OUT = os.path.join(REPO, "docs", "dsr_sensitivity.json")
 sys.path.insert(0, HERE)
 import dsr_disclosure as rule_dsr  # noqa: E402  (the disclosure rule of record)
+import dsr_v2 as canon  # noqa: E402  (the single DSR implementation, dsr-v2.0.0)
 
 _ap = argparse.ArgumentParser(description="Rebuild docs/dsr_sensitivity.json")
 _ap.add_argument("--hub", default=HUB, help="hub JSON carrying evidence.trades per row")
@@ -87,46 +88,36 @@ DSR_THRESHOLD = 0.95
 GATE_TRIAL_COUNTS = (110, 296)
 N_VALUES = [46, 100, 110, 296, 522, 702, 1009, 48577]  # 110 = distinct evidence payloads (E7)
 
-# ---------------- normal CDF (erf) and inverse CDF (Acklam) ----------------
-def phi(x):
-    """Standard normal CDF via math.erf."""
-    return 0.5 * (1.0 + math.erf(x / math.sqrt(2.0)))
-
-def phinv(p):
-    """Standard normal inverse CDF (Acklam's approximation, ~1e-9)."""
-    a = [-39.69683028665376, 220.9460984245205, -275.9285104469687,
-         138.3577518672690, -30.66479806614716, 2.506628277459239]
-    b = [-54.47609879822406, 161.5858368580409, -155.6989798598866,
-         66.80131188771972, -13.28068155288572]
-    c = [-0.007784894002430293, -0.3223964580411365, -2.400758277161838,
-         -2.549732539343734, 4.374664141464968, 2.938163982698783]
-    d = [0.007784695709041462, 0.3224671290700398, 2.445134137142996,
-         3.754408661907416]
-    plow = 0.02425
-    phigh = 1.0 - plow
-    if p < plow:
-        q = math.sqrt(-2.0 * math.log(p))
-        num = (((((c[0]*q + c[1])*q + c[2])*q + c[3])*q + c[4])*q + c[5])
-        den = ((((d[0]*q + d[1])*q + d[2])*q + d[3])*q + 1.0)
-        return num / den
-    if p <= phigh:
-        q = p - 0.5
-        r = q * q
-        num = (((((a[0]*r + a[1])*r + a[2])*r + a[3])*r + a[4])*r + a[5]) * q
-        den = (((((b[0]*r + b[1])*r + b[2])*r + b[3])*r + b[4])*r + 1.0)
-        return num / den
-    q = math.sqrt(-2.0 * math.log(1.0 - p))
-    num = (((((c[0]*q + c[1])*q + c[2])*q + c[3])*q + c[4])*q + c[5])
-    den = ((((d[0]*q + d[1])*q + d[2])*q + d[3])*q + 1.0)
-    return -(num / den)
-
+# ---------------- canonical primitives (tools/dsr_v2.py) ----------------
+# This file used to carry its own copy of phi/phinv/bracket/row_stats. The
+# copies agreed to 1e-9, which was enough for the two surfaces to disagree
+# about a verdict on the same row. They now delegate, so there is one body.
+phi = canon.norm_cdf
+phinv = canon.norm_ppf
+bracket = canon.bracket
+DSR_IMPL = canon.IMPL_VERSION
 Z_95 = phinv(0.95)
 
-# ---------------- the expected-maximum bracket, unit dispersion ----------------
-def bracket(n_trials):
-    """Bailey/Lopez de Prado expected maximum of n_trials null Sharpes, unit SD."""
-    return ((1.0 - G) * phinv(1.0 - 1.0 / n_trials)
-            + G * phinv(1.0 - 1.0 / (n_trials * E)))
+
+def row_stats(vals, ddof):
+    """Per-trade Sharpe and shape moments, from the canonical implementation.
+
+    ddof=0 is the hub convention; ddof=1 is the published cross-sectional
+    sensitivity table's convention. Both are stated in the artifact.
+    """
+    return canon.row_stats(vals, ddof=ddof)
+
+
+def dsr_row_basis(st, n_trials):
+    """The hub's published convention: sr0 = bracket(N)/sqrt(n), population moments."""
+    sr0 = bracket(n_trials) * math.sqrt(1.0 / st["n"])
+    return phi((st["sr"] - sr0) * math.sqrt(st["n"] - 1) / st["denom"])
+
+
+def dsr_cross_sectional(st, sd_cs_value, n_trials):
+    """The published sensitivity convention: sr0 = SD_cs * bracket(N)."""
+    return phi((st["sr"] - sd_cs_value * bracket(n_trials))
+               * math.sqrt(st["n"] - 1) / st["denom"])
 
 
 # ---------------- load the hub: the surface of record for a row's own ledger ----------------
@@ -140,42 +131,6 @@ for _r in (_HUB_DOC.get("strategies") or []):
              if isinstance(t, dict) and t.get("net_pct") is not None]
     if _vals:
         _hub_series[str(_r.get("id"))] = (_vals, _ev)
-
-
-def row_stats(vals, ddof):
-    """Per-trade Sharpe and shape moments for one row's series.
-
-    ddof=0 is the hub's convention (alpha_engine/audit3_tribunal.deflated_sharpe uses pstdev
-    and population skew/kurt); ddof=1 is the convention the published cross-sectional table
-    has always used.  They differ by sqrt(n/(n-1)) in the Sharpe, which is why both tables
-    state their convention in the artifact instead of sharing one silently.
-    """
-    n = len(vals)
-    if n < 2:
-        return None
-    sd = statistics.pstdev(vals) if ddof == 0 else statistics.stdev(vals)
-    if sd <= 1e-12:
-        return None
-    mu = statistics.mean(vals)
-    sr = mu / sd
-    z = [(v - mu) / sd for v in vals]
-    skew = sum(x ** 3 for x in z) / n
-    kurt = sum(x ** 4 for x in z) / n
-    denom = math.sqrt(max(1e-12, 1.0 - skew * sr + (kurt - 1.0) / 4.0 * sr * sr))
-    return {"n": n, "mean": mu, "sd": sd, "sr": sr, "skew": skew, "kurt": kurt,
-            "denom": denom}
-
-
-def dsr_row_basis(st, n_trials):
-    """The hub's published convention: sr0 = bracket(N)/sqrt(n), population moments."""
-    sr0 = bracket(n_trials) * math.sqrt(1.0 / st["n"])
-    return phi((st["sr"] - sr0) * math.sqrt(st["n"] - 1) / st["denom"])
-
-
-def dsr_cross_sectional(st, sd_cs_value, n_trials):
-    """The published sensitivity convention: sr0 = SD_cs * bracket(N)."""
-    return phi((st["sr"] - sd_cs_value * bracket(n_trials))
-               * math.sqrt(st["n"] - 1) / st["denom"])
 
 
 # ---------------- cross-sectional table (the sensitivity surface) ----------------
@@ -282,6 +237,9 @@ for sid, (vals, ev) in _hub_series.items():
     entry = {
         "strategy_id": sid,
         "n": st["n"],
+        "v": 1.0 / st["n"],
+        "sd": math.sqrt(1.0 / st["n"]),
+        "dsr_impl": DSR_IMPL,
         "sr": st["sr"],
         "skew": st["skew"],
         "kurt": st["kurt"],
@@ -359,6 +317,7 @@ RECONCILIATION = {
 GATE_BASIS = {
     "construction": "row-variance",
     "field": "rows_row_basis",
+    "dsr_impl": DSR_IMPL,
     "trial_counts": list(GATE_TRIAL_COUNTS),
     "why": ("A promotion gate that judges a hub row must deflate at the dispersion the hub itself "
             "publishes for that row (evidence.dsr / evidence.dsr_sr0); otherwise the gate and the "
@@ -396,6 +355,7 @@ power = {
 report = {
     "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "tool": "tools/build_dsr_sensitivity.py",
+    "dsr_impl": DSR_IMPL,
     "bases": ["cross-sectional (sensitivity)",
               "row-variance (gate basis of record, mirrors the hub's evidence.dsr)"],
     "inputs": {

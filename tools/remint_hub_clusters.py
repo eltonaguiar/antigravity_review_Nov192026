@@ -98,6 +98,23 @@ PAGE_KEYS = ("t", "t_iid", "t_source", "n_clusters", "design_effect",
              "falsifier_state_stale")
 
 ROW_RE = re.compile(r"<tr class='row'[\s\S]*?</tr>")
+
+#: Rows whose rendered ROW predates the ledger it now points at. After the bond
+#: ledger restore, BD-02/BD-04/BD-08/BD-10 carry 105-143 trades in the hub while
+#: the copied page still renders n=0 / "no closed trades". Rebuilding a whole row
+#: (n, mean, PF, provenance, status cell, data-* attributes) is upstream's
+#: renderer, not this tool: this tool re-renders the t family only, and cannot
+#: honestly attach a t to a row whose page says n=0. Such a row publishes NO t,
+#: so nothing here is contradicted - it is stale, not wrong. They are skipped
+#: only while `page n == 0 and hub n > 0`, reported in the artifact, and are a
+#: separate card (whole-row re-render).
+STALE_ROW_PAGE_VS_LEDGER = ("BD-02", "BD-04", "BD-08", "BD-10")
+
+
+def _row_predates_ledger(detail, ev):
+    """The rendered row still says n=0 while its ledger now has trades."""
+    return (str(detail.get("id")) in STALE_ROW_PAGE_VS_LEDGER
+            and (detail.get("n") or 0) == 0 and (ev.get("n") or 0) > 0)
 DETAIL_RE = re.compile(r" data-detail='([\s\S]*?)' data-q='")
 DATAT_RE = re.compile(r" data-t='([^']*)'")
 NUMTD_RE = re.compile(r"<td class='num'>(.*?)</td>", re.S)
@@ -433,6 +450,8 @@ def audit_page(text, hub_by_id):
         ev = (hub_by_id.get(rid) or {}).get("evidence") or {}
         if not ev.get("trades"):
             continue
+        if _row_predates_ledger(detail, ev):
+            continue                    # whole page row is stale; separate card
         rows += 1
         for k in PAGE_KEYS:
             if detail.get(k) != ev.get(k):
@@ -468,6 +487,20 @@ def audit_page(text, hub_by_id):
     return problems, rows
 
 
+def page_rows_predating_ledger(text, hub_by_id):
+    """Rendered rows the t remint must not touch because the whole row is stale."""
+    out = []
+    for _s, _e, chunk in _page_rows(text):
+        m = DETAIL_RE.search(chunk)
+        if not m:
+            continue
+        detail = json.loads(html.unescape(m.group(1)))
+        ev = (hub_by_id.get(detail.get("id")) or {}).get("evidence") or {}
+        if ev.get("trades") and _row_predates_ledger(detail, ev):
+            out.append(detail.get("id"))
+    return sorted(out)
+
+
 def rewrite_page(text, hub_by_id):
     """Re-render the t family and the fixed IS/OOS split from the hub.
 
@@ -487,6 +520,8 @@ def rewrite_page(text, hub_by_id):
         ev = (hub_by_id.get(rid) or {}).get("evidence") or {}
         if not ev.get("trades"):
             continue                    # no ledger: not this tool's row
+        if _row_predates_ledger(detail, ev):
+            continue                    # whole page row is stale; separate card
         tag = TAG_RE.match(chunk).group(0)
         body = chunk[len(tag):]
         cells = list(NUMTD_RE.finditer(body))
@@ -726,6 +761,7 @@ def main(argv=None):
     s_drift = summary_drift(summary, hub_by_id, only=only)
     p_problems, p_rows = audit_page(page_text, hub_by_id)
     stale = [r["id"] for r in records if _falsifier_text_went_stale(r)]
+    stale_page_rows = page_rows_predating_ledger(page_text, hub_by_id)
     split_withheld = []
     for rid, row, ev in rows_with_ledger(hub):
         if only and rid not in only:
@@ -744,6 +780,9 @@ def main(argv=None):
           % (p_rows, len(p_problems)))
     print("page split: %d row(s) publish an IS/OOS half below the %d-trade floor "
           "with its t withheld" % (len(split_withheld), CM.T_IID_MIN_N))
+    if stale_page_rows:
+        print("page rows predating their ledger (whole row stale, not touched): %s"
+              % ", ".join(stale_page_rows))
     print("invariant: %d violation(s)" % len(violations))
     for v in violations:
         print("  FAIL", v)
@@ -848,6 +887,7 @@ def main(argv=None):
         "page_split_rows_re_rendered": sum(1 for c in page_changes if "split" in c),
         "split_rows_t_withheld": split_withheld,
         "split_t_floor_n": CM.T_IID_MIN_N,
+        "page_rows_predating_ledger": stale_page_rows,
         "before": before, "after": after,
         "applied": True,
         "post_write": {"rows_with_ledger": len(records2),
