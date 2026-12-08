@@ -29,6 +29,19 @@ except Exception:
 _CAND_N = int(_REPO_COUNTS.get("CANDIDATE") or 0)
 _QUAR_N = int(_REPO_COUNTS.get("QUARANTINED") or 0)
 
+# The board's own derivation disagrees with the advertised label. Read both, never type either.
+try:
+    _DERIV = json.loads((ROOT / "docs" / "status_derivation.json").read_text(encoding="utf-8"))
+except Exception:
+    _DERIV = {}
+_DERIV_SUM = _DERIV.get("summary") or {}
+_ADV_LIVE = int(_DERIV_SUM.get("advertised_live") or 0)
+_DERIVED_LIVE = int(_DERIV_SUM.get("surviving_derivation") or 0)
+try:
+    _GATE_REPORT = json.loads((ROOT / "docs" / "status_gate_report.json").read_text(encoding="utf-8"))
+except Exception:
+    _GATE_REPORT = {}
+
 
 def _ledger():
     """The ledger reconciliation artifact, or {} when it cannot be read."""
@@ -205,7 +218,7 @@ def action_status_clause():
     ) or "none"
     if fails:
         who = f" &mdash; {parts} &mdash;"
-        tail = "the render-time gate is fail-closed on those same failing P0s"
+        tail = "the render-time gate is fail-closed on the same artifact"
     else:
         who = ""
         tail = ("no check in the artifact is failing, and the render-time gate is fail-closed on the "
@@ -318,6 +331,108 @@ def paper_book_clause():
     )
 
 
+def hub_board_clause(d):
+    """The board's status counts, read from the hub at build time."""
+    try:
+        hub = json.loads((ROOT / "docs" / "strategies_hub.json").read_text(encoding="utf-8"))
+    except Exception:
+        return "The hub artifact could not be read at build time, so no board count is quoted."
+    sc = hub.get("status_counts") or {}
+    gen = str(hub.get("generated_at") or "unknown").replace("+00:00", "Z")
+    n = hub.get("count") or len(hub.get("strategies") or [])
+    verr = len(hub.get("validation_errors") or [])
+    return (
+        f"On the backtest side the hub (generated {esc(gen)}, {n} rows, {verr} validation errors) holds "
+        f"<b>{esc(sc.get('CANDIDATE'))} CANDIDATE / {esc(sc.get('QUARANTINED'))} QUARANTINED</b> / "
+        f"{esc(sc.get('ACCUMULATING'))} ACCUMULATING / {esc(sc.get('OBSERVE'))} OBSERVE / "
+        f"{esc(sc.get('ELIMINATED'))} ELIMINATED / {esc(sc.get('BLOCKED_ON_DATA'))} BLOCKED_ON_DATA / "
+        f"{esc(sc.get('RETIRED'))} RETIRED / {esc(sc.get('GATE'))} GATE &mdash; a label that moved when the "
+        "board was re-judged on the adopted denominator, not new evidence."
+    )
+
+
+def served_gap_clause():
+    """The served :8099 copy's own counts, from the same probe the page already runs."""
+    f = _served_hub_facts()
+    gen = str(f.get("generated_at") or "unknown").replace("+00:00", "Z")
+    sc = f.get("status_counts") or {}
+    if f.get("source") == "live :8099" and sc.get("CANDIDATE") is not None:
+        return (
+            f"The served :8099 copy (generated {esc(gen)}) reads {esc(sc.get('CANDIDATE'))} CANDIDATE / "
+            f"{esc(sc.get('QUARANTINED'))} QUARANTINED over the same {esc(f.get('count'))} ids, so the gap is "
+            "judgment time over one board."
+        )
+    return ("the served :8099 copy could not be probed at build time, so it is not quoted as a live read.")
+
+
+def benchmark_clause():
+    """Benchmark reality check, derived from the ledger artifact."""
+    b = (_LEDGER.get("benchmark") or {})
+    if not b:
+        return "The benchmark comparison could not be read this build, so no beat-rate is quoted."
+    med = b.get("median_excess_sharpe_by_class") or {}
+    neg = [k for k, v in med.items() if isinstance(v, (int, float)) and v < 0]
+    pos = [k for k, v in med.items() if isinstance(v, (int, float)) and v >= 0]
+    show = ["EQUITY", "BOND", "ETF", "FUTURES"]
+    detail = ", ".join(f"{k} &minus;{abs(med[k]):.2f}" for k in show if k in med)
+    return (
+        f"Benchmark reality check: of {esc(b.get('strategies_counted'))} rows with a named benchmark, "
+        f"<b>{esc(b.get('beat_own_benchmark_sharpe'))} ({esc(b.get('beat_pct'))}%)</b> beat their own "
+        f"benchmark Sharpe and median excess Sharpe is negative in {len(neg)} of {len(med)} classes "
+        f"({detail}; only {', '.join(pos) or 'none'} at or above zero)."
+    )
+
+
+def promotion_disagreement_clause():
+    """Advertised CANDIDATE labels vs the estate's own derivation, both read at build time.
+
+    The two surfaces disagreed on 2026-12-08T05:13Z (18 advertised, 1 derived, on two
+    different DSR bases); commit aae02a3 put the gate and its consumer on one basis at
+    06:40Z, so the number is now a sample-floor question and is derived, never typed.
+    """
+    if not _DERIV_SUM:
+        return "The status derivation artifact could not be read this build, so no label check is quoted."
+    gen = str(_DERIV.get("generated_at") or "unknown").replace("+00:00", "Z")
+    adv = int(_DERIV_SUM.get("advertised_live") or _ADV_LIVE)
+    kept = int(_DERIV_SUM.get("surviving_derivation") or 0)
+    demoted = int(_DERIV_SUM.get("demoted") or (adv - kept))
+    below = _DERIV_SUM.get("gate_pass_but_below_sample_floor") or []
+    rows = {r.get("id"): r for r in (_DERIV.get("rows") or [])}
+    ns, thin = [], 0
+    for rid in below:
+        m = re.search(r"\((\d+) non-overlapping", str((rows.get(rid) or {}).get("reason") or ""))
+        if m:
+            ns.append(int(m.group(1)))
+        else:
+            thin += 1
+    rng = f"{min(ns)}&ndash;{max(ns)}" if ns else "unknown"
+    thin_txt = (f"; {thin} of them have no non-overlapping trades at all" if thin else "")
+    chk = _GATE_REPORT.get("claims_checked")
+    pas = _GATE_REPORT.get("claims_passing")
+    gr_gen = str(_GATE_REPORT.get("generated_at") or "unknown").replace("+00:00", "Z")
+    return (
+        f"The board advertises <b>{esc(adv)} CANDIDATE</b> labels and its own derivation keeps "
+        f"<b>{esc(kept)}</b>: docs/status_derivation.json ({esc(gen)}) now agrees with "
+        f"docs/status_gate_report.json ({esc(gr_gen)}, {esc(pas)} of {esc(chk)} claims) that the PBO/DSR "
+        f"promotion gate passes at N=[110, 296] for all {esc(adv)}, and holds <b>{esc(demoted)}</b> at "
+        f"ACCUMULATING only because they miss the 200-trade non-overlap floor (n {rng}{thin_txt}). "
+        "That is a sample-size demotion, not a deflation pass or a refutation, and none of the "
+        f"{esc(adv)} carries a forward row, a size or a pre-registration hash, so the label moves no pick."
+    )
+
+
+def panel_clause(d):
+    """Panel reachability as recorded in state.json this round, never a typed timestamp."""
+    p = (d.get("panels") or {})
+    when = p.get("checked_utc") or "not stated"
+    ports = ", ".join(str(x) for x in (p.get("ports") or [])) or "9222/9223/9333"
+    if p.get("result") == "refused":
+        return (f"Panels (copilot/kilo/zoo, CDP {esc(ports)}) refused every connection at {esc(when)}, "
+                "so no panel-side pick could be read this round.")
+    return (f"Panel reachability was recorded as {esc(p.get('result') or 'unchecked')} at {esc(when)} "
+            f"(CDP {esc(ports)}).")
+
+
 CSS_EXTRA = """
 /* ELI5 box */
 .eli5{background:rgba(185,140,255,.10);border:1px solid rgba(185,140,255,.35);border-radius:10px;padding:12px 16px;margin:16px 0;font-size:.95rem;line-height:1.5}
@@ -346,7 +461,7 @@ ELI5 = (
        "not proof an order could have filled there; the executable reading is "
        + (str(_TRADEABLE_PCT) + "% of " + str(_TRADEABLE_ROWS) + " priced rows" if _TRADEABLE_PCT is not None
           else "unmeasured this build")
-       if _FILL_PCT is not None and _FILL_MATCHED else "its fills could not be reconciled this build") + ". A deflation gate has been applied (" + str(_CAND_N) + " CANDIDATE remain on the declared row-variance basis, and " + str(_QUAR_N) + " rows are quarantined on price identity), but none of "
+       if _FILL_PCT is not None and _FILL_MATCHED else "its fills could not be reconciled this build") + ". A deflation gate has been applied (" + str(_CAND_N) + " CANDIDATE remain on the declared row-variance basis (the board's own derivation holds " + str(_ADV_LIVE - _DERIVED_LIVE) + " of them below the 200-trade floor), and " + str(_QUAR_N) + " rows are quarantined on price identity), but none of "
     "the survivors has a forward record, so every class still reads \"NO EDGE\" or \"VEHICLE ONLY\" — the only things we'd actually hold are "
     "boring "
     'index funds and T-bills. The "Live picks" table at the bottom shows paper-trading experiments the '
@@ -457,7 +572,7 @@ ul{{max-width:90ch}} code{{font-family:var(--mono);font-size:12px;color:#d7e0e8}
 
 <div class="badges">
 <span class="badge"><b>Agents:</b> {esc(s.get('agents'))}</span>
-<span class="badge"><b>Backtest candidates:</b> {esc(s.get('backtest_candidates'))}</span>
+<span class="badge"><b>Backtest candidates:</b> {esc(s.get('backtest_candidates'))} verified of {esc(_ADV_LIVE)} advertised</span>
 <span class="badge"><b>Forward validated (paper-monitored only):</b> {esc(s.get('forward_validated'))}</span>
 <span class="badge"><b>Live capital:</b> ${esc(s.get('live_capital'))}</span>
 <span class="badge"><b>Live picks:</b> {esc(s.get('live_picks'))}</span>
@@ -484,7 +599,7 @@ ul{{max-width:90ch}} code{{font-family:var(--mono);font-size:12px;color:#d7e0e8}
 </ul>
 
 <h2>Current answer</h2>
-<p><b>No agent has a strategy that is winning in a true forward test.</b> {forward_state_clause()} {paper_book_clause()} The book has no pre-registration hash, size or registered forward row, so it is paper monitoring of unvalidated picks &mdash; live_picks stays 0. {action_status_clause()} {ledger_clause()} The hub cost divergence is closed by measurement: commit a0272f4 re-mints the fte export at its declared cost and DSR at N=296 agrees to 1e-6 on all 9 ids. The trial denominator was decided at 04:18:06Z (docs/dsr_denominator_decision.json, kanban t_164b6195): N=110 distinct (family, params_hash) evidence payloads replace the 790 registry rows, which are 7.18x re-registrations of the same evidence, and the gate keeps the dual N=110 and N=296 requirement so the smaller count cannot promote a row alone. The correction committed with that record (docs/review_2026-12-08/dedupe_n_decision.md) publishes the basis this page had been missing: the gate judges rows_row_basis at V=0.0047170, SD=0.0686803, N=110, construction=row-variance, and the cross-sectional sensitivity table is not the gate basis. On the backtest side the hub (generated 00:26:58Z, 296 rows, 0 validation errors) holds <b>__CAND_N__ CANDIDATE / __QUAR_N__ QUARANTINED</b> / 56 ACCUMULATING / 80 OBSERVE / 91 ELIMINATED / 35 BLOCKED_ON_DATA / 7 RETIRED / 4 GATE &mdash; a label that moved when the board was re-judged on the adopted denominator, not new evidence; the served :8099 copy (00:01:02Z) reads 21 CANDIDATE / 4 QUARANTINED, and the gap is judgment time over the same 296 ids. PBO is no longer the missing ingredient: a validated CSCV artifact exists (219 configs, 70 splits, board PBO 0.0) and the status gate now checks the CANDIDATE claims against it, but FU_MULTI_TREND &mdash; the row the DSR files still name &mdash; is QUARANTINED at 92.5% price identity against a 95% bar, and five rows sit under that quarantine. The DSR pass set still differs between the gate report and the sensitivity surface, so this page adopts neither as validated. Benchmark reality check: of 193 rows with a named benchmark, 52 (26.9%) beat their own benchmark Sharpe and median excess Sharpe is negative in 9 of 10 classes (EQUITY &minus;0.23, BOND &minus;0.18, ETF &minus;0.18, FUTURES &minus;0.61; only CRYPTO is positive at +0.08). H-201/H-234 cross-sectional momentum stays refuted (PIT CI-LB &minus;6.065, DSR .1585) and H-266 is retracted twice. Panels (copilot/kilo/zoo, CDP 9222/9223/9333) were refused again at 04:32Z, so no panel-side pick could be read this round. {hub_clause} money_ready is false. The CANDIDATE and QUARANTINED counts in that sentence are read from docs/strategies_hub.json at build time, not remembered; a CANDIDATE label is a gate output and no CANDIDATE row carries a forward row, a size or a pre-registration hash.</p>
+<p><b>No agent has a strategy that is winning in a true forward test.</b> {forward_state_clause()} {paper_book_clause()} The book has no pre-registration hash, size or registered forward row, so it is paper monitoring of unvalidated picks &mdash; live_picks stays 0. {action_status_clause()} {ledger_clause()} The hub cost divergence is closed by measurement: commit a0272f4 re-mints the fte export at its declared cost and DSR at N=296 agrees to 1e-6 on all 9 ids. The trial denominator was decided at 04:18:06Z (docs/dsr_denominator_decision.json, kanban t_164b6195): N=110 distinct (family, params_hash) evidence payloads replace the 790 registry rows, which are 7.18x re-registrations of the same evidence, and the gate keeps the dual N=110 and N=296 requirement so the smaller count cannot promote a row alone. The correction committed with that record (docs/review_2026-12-08/dedupe_n_decision.md) publishes the basis this page had been missing: the gate judges rows_row_basis at V=0.0047170, SD=0.0686803, N=110, construction=row-variance, and the cross-sectional sensitivity table is not the gate basis. {hub_board_clause(d)} {served_gap_clause()} {promotion_disagreement_clause()} PBO is no longer the missing ingredient: a validated CSCV artifact exists (219 configs, 70 splits, board PBO 0.0) and the status gate now checks the CANDIDATE claims against it, but FU_MULTI_TREND &mdash; the row the DSR files still name &mdash; is QUARANTINED at 92.5% price identity against a 95% bar, and five rows sit under that quarantine. {benchmark_clause()} H-201/H-234 cross-sectional momentum stays refuted (PIT CI-LB &minus;6.065, DSR .1585) and H-266 is retracted twice. {panel_clause(d)} {hub_clause} money_ready is false. The CANDIDATE and QUARANTINED counts in that sentence are read from docs/strategies_hub.json at build time, not remembered; a CANDIDATE label is a gate output and no CANDIDATE row carries a forward row, a size or a pre-registration hash.</p>
 
 <p><a href="agents.html">Agent dossiers →</a> · <a href="prompts.html">Prompts and review pack →</a> · <a href="https://github.com/eltonaguiar/antigravity_review_Nov192026">Repository →</a></p>
 <footer>Generated from <code>docs/state.json</code> by <code>tools/build_state.py</code>. The freshness line above is read from the source artifact at build time, not asserted as a cadence; rebuild with <code>python tools/build_state.py</code>.</footer>
