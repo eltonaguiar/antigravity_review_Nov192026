@@ -1,0 +1,149 @@
+{
+ "schema": "registry-sync-job-wired/v1",
+ "generated_utc": "2026-12-08T06:23:01Z",
+ "card": "t_08895c92",
+ "verdict": "the repair now exists and is proven in production: a repository_dispatch/6-hourly job runs registry_sync.py --sync, gates the repaired mirror before committing, commits only docs/kyt_preregistrations.json when it changed, and gates the pushed tree again in the same job. The gate, its exit codes and its fail-closed policy are unchanged and it is still the verifier.",
+ "landed": {
+  "main_commit": "50453ab62772aabb1108d90e0d08e78f37a47ee2",
+  "main_commit_short": "50453ab",
+  "main_gates_run": 48000048904,
+  "main_gates_run_url": "https://github.com/eltonaguiar/antigravity_review_Nov192026/actions/runs/48000048904",
+  "merge_commit": "3da83756a12b5b8dd7104fc1a54445e0315bc8e8",
+  "merge_commit_short": "3da8375",
+  "merge_gates_run": 48001368445,
+  "merge_gates_run_url": "https://github.com/eltonaguiar/antigravity_review_Nov192026/actions/runs/48001368445",
+  "pull_request": 34,
+  "files": [
+   ".github/workflows/registry-sync.yml (new)",
+   ".github/workflows/gates.yml (runs tests/test_registry_sync_workflow.py in the gate acceptance step)",
+   "tools/registry_sync.py (--sync refuses a provenance-broken source even when the mirror already matches)",
+   "tests/test_registry_sync.py (C2: that refusal, exit 2, mirror unchanged)",
+   "tests/test_registry_sync_workflow.py (new: pins the job's wiring offline)",
+   "docs/review_2026-12-08/mirror_drifts_because_nothing_syncs_it.json (the diagnosis this card came from)"
+  ]
+ },
+ "the_job": {
+  "workflow": ".github/workflows/registry-sync.yml",
+  "workflow_id": 445109328,
+  "triggers": {
+   "repository_dispatch": [
+    "fte-registry-changed"
+   ],
+   "schedule": "41 */6 * * *  (safety net for a lost dispatch; off refresh-sources' :17)",
+   "workflow_dispatch": {
+    "input": "reason"
+   }
+  },
+  "never_triggers_on": [
+   "push",
+   "pull_request"
+  ],
+  "permissions": "contents: write (needed to push the repair commit; same grant refresh-sources already uses)",
+  "concurrency": {
+   "group": "registry-sync",
+   "cancel_in_progress": false
+  },
+  "steps": [
+   "checkout the branch this run writes to (fetch-depth 0, for the push-race rebase)",
+   "registry_sync.py --sync --json diag/registry_sync_sync.json",
+   "registry_sync_gate.py --json diag/registry_sync_gate.json  (BEFORE the commit: a mirror the gate would call DRIFT is never pushed)",
+   "commit docs/kyt_preregistrations.json by pathspec, only when `git diff --quiet HEAD -- <path>` says it moved",
+   "git push origin HEAD:<branch>, retried up to 3x with a re-sync + re-gate after a rebase if another writer landed first",
+   "registry_sync_gate.py again on the pushed tree (the run's final verdict)",
+   "upload diag/registry_sync_sync.json + diag/registry_sync_gate.json as registry-sync-evidence"
+  ],
+  "refusals": [
+   "registry_sync.py --sync exits 2 when the source is unreadable or fails the KYT-05/KYT-05R re-registration invariants; the job fails and nothing is committed",
+   "the gate runs twice in the same job, so a sync that produced a bad mirror fails before any commit",
+   "no --fte-ref / --fte-registry / FTE_REF pinning: the mirror is measured against the current source of record, never a fixed commit"
+  ],
+  "no_human_approval": "no environment:/reviewer gate. A pending approval would keep the mirror stale while the review is queued - the same defect with a quieter colour. The gate behind the sync is what makes an automated advance safe to trust."
+ },
+ "acceptance": {
+  "green_gates_run_where_the_sync_advanced_the_mirror": {
+   "sync_run": 48000379888,
+   "sync_run_url": "https://github.com/eltonaguiar/antigravity_review_Nov192026/actions/runs/48000379888",
+   "sync_run_conclusion": "success",
+   "branch": "kanban/t_08895c92-sync-proof",
+   "mirror_before": {
+    "sha256": "1c601e0a42ef1b1cb6731adc0458d26412cfa9e4a029a3bb77e693192ce419aa",
+    "bytes": 16717,
+    "tests": 9
+   },
+   "mirror_after": {
+    "sha256": "95700bf6967badbdf8293b2dc20237a652e20f5bb4087dcaaf6ad73cbee5f825",
+    "bytes": 22225,
+    "tests": 8
+   },
+   "source_of_record_commit": "1da3cebba60b (eltonaguiar/findtorontoevents_antigravity.ca@main)",
+   "log_excerpts": [
+    "sync run: [`48000379888`](https://github.com/eltonaguiar/antigravity_review_Nov192026/actions/runs/48000379888)",
+    "VERDICT          : DRIFT",
+    "synced           : wrote 22225 B, sha256 95700bf6967badbdf8293b2dc20237a652e20f5bb4087dcaaf6ad73cbee5f825",
+    "VERDICT: IN SYNC - the mirror matches the source of record that was read   (gate, BEFORE the commit)",
+    "pushed the sync commit on attempt 1",
+    "VERDICT: IN SYNC - the mirror matches the source of record that was read   (gate, after the push)"
+   ],
+   "commit_written_by_the_job": {
+    "sha": "cf04b77fd5454d94c794f6744bc89b7e68f37891",
+    "short": "cf04b77",
+    "author": "github-actions[bot]",
+    "message": "chore(registry): mirror the FTE registry (sync run 48000379888)"
+   },
+   "green_gates_run": {
+    "run": 48000565066,
+    "run_url": "https://github.com/eltonaguiar/antigravity_review_Nov192026/actions/runs/48000565066",
+    "event": "pull_request (PR #34, head c2c39b3d2921ff06b4e8411f819f594f6550a797, whose history contains cf04b77)",
+    "conclusion": "success"
+   }
+  },
+  "went_green_without_an_intervening_red_gates_run": {
+   "drift_commit": "293b3ca1ff15cf4090f8ffacda741dbfb3a16d57",
+   "what_it_did": "restored docs/kyt_preregistrations.json to its pre-advance bytes (16,717 B, sha 1c601e0a...), the exact drift the card describes",
+   "github_actions_runs_on_that_commit": 0,
+   "why": "gates.yml triggers on push to main and on pull_request only; a branch push creates no gates run",
+   "only_check_on_that_commit": "the 'sync' check from run 48000379888 (the repair itself, SUCCESS)",
+   "first_gates_run_for_the_branch": 48000565066,
+   "first_gates_run_conclusion": "success (the mirror had already been advanced by cf04b77)"
+  },
+  "noop_run_commits_nothing": {
+   "sync_run": 48000233570,
+   "sync_run_url": "https://github.com/eltonaguiar/antigravity_review_Nov192026/actions/runs/48000233570",
+   "conclusion": "success",
+   "log_excerpts": [
+    "nothing to do: mirror already equals the source of record",
+    "VERDICT: IN SYNC - the mirror matches the source of record that was read",
+    "mirror already equals the source of record: nothing to commit (no-op run)",
+    "changed=false"
+   ],
+   "main_head_before": "50453ab",
+   "main_head_after": "50453ab (unchanged: no commit was created)"
+  },
+  "provenance_refusal_still_fires": {
+   "command": "python tools/registry_sync.py --sync --registry <mirror copy> --fte-registry <copy of the source with KYT-05R deleted from superseded_entries>",
+   "exit_code": 2,
+   "stdout": [
+    "ERROR: refusing to sync: source of record fails the re-registration invariants: KYT-05R is missing from both tests and superseded_entries",
+    "VERDICT: SOURCE REJECTED - refusing to accept a source that lost its KYT-05/KYT-05R provenance; the mirror was not written"
+   ],
+   "mirror_bytes_unchanged": true,
+   "pinned_by": [
+    "tests/test_registry_sync.py::test_sync_writes_source_bytes_and_refuses_lost_provenance",
+    "tests/test_registry_sync.py::test_sync_refuses_a_provenance_broken_source_even_when_the_mirror_matches"
+   ]
+  }
+ },
+ "gate_untouched": {
+  "registry_sync_gate.py": "not modified",
+  "policy": "0=in sync, 1=drift (fail closed, no retry), 2=source unavailable after 20s/60s retries (registry_in_sync=null), 3=gate error",
+  "gates_yml_registry_step": "unchanged (the only edit to gates.yml adds tests/test_registry_sync_workflow.py to the existing acceptance-test step)",
+  "no_self_healing": "the sync never runs inside gates.yml; a green gates run still means an independent re-read of the source of record agreed with main"
+ },
+ "observation": {
+  "fte_commit_churn_is_constant": "between two local reads ~20 minutes apart the FTE commit id moved 1aef022 -> 828eb97 -> 1da3ceb -> 7cdc357 with an identical registry sha256 (95700bf6...); pinning the mirror to a commit would freeze provenance the content does not need, and the scheduled net alone would always be chasing a moving id, which is why the dispatch is the fast path"
+ },
+ "limits": [
+  "the repository_dispatch sender lives in the FTE repo and is not part of this change; until it is added the 6-hourly schedule is the only automatic path, so an FTE change can still land stale for up to 6 h",
+  "a review-repo commit pushed while the mirror is stale will still be red - the sync cannot prevent a red run caused by another writer landing between the FTE change and the repair"
+ ]
+}
