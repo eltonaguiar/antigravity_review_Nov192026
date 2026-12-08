@@ -32,21 +32,26 @@ OUTPUT = os.path.join(ROOT, "docs", "evidence_dedupe__e7b2.json")
 ZERO = "0" * 64
 NONCE = "e7b2"
 
-DSR_GATE_DECISION = (
-    "A DSR gate should use n_distinct_family_params (110), the smaller of the two "
+DSR_GATE_DECISION_TEMPLATE = (
+    "A DSR gate should use n_distinct_family_params (%(n_fp)d), the smaller of the two "
     "counts, as its trial denominator: it keys on the evidence payload itself "
     "(family + params_hash), so rows that re-register an already-seen payload under "
     "a different round_id or variant label are recognised as repetitions of the same "
     "evidence rather than as independent trials. The round-qualified key "
-    "(family + params_hash + round_id) yields 536, identical to n_rows, because each "
-    "payload recurs in several rounds but never twice within the same round; it is "
-    "row-id multiplicity in disguise and would inflate the Bonferroni/DSR "
+    "(family + params_hash + round_id) yields %(n_fpr)d, identical to n_rows (%(n_rows)d), "
+    "because each payload recurs in several rounds but never twice within the same round; "
+    "it is row-id multiplicity in disguise and would inflate the Bonferroni/DSR "
     "denominator, over-penalising every candidate. The chain check passed - every "
     "prev_hash linkage and every recomputed SHA-256 over the canonical body with "
     "prev_hash folded in matched - so the input was intact when these counts were "
     "taken. Quote the key (two fields vs three) and the registry snapshot beside any "
     "of these numbers, since an append or a different signature changes them."
 )
+
+
+def decision_text(n_fp, n_fpr, n_rows):
+    """Derive the prose from the counts so the artifact cannot contradict itself."""
+    return DSR_GATE_DECISION_TEMPLATE % {"n_fp": n_fp, "n_fpr": n_fpr, "n_rows": n_rows}
 
 
 def canonical(body):
@@ -108,7 +113,7 @@ def analyse(rows):
         "chain_problem": problem,
         "last_hash": last_hash,
         "dsr_gate_count": "n_distinct_family_params",
-        "dsr_gate_decision": DSR_GATE_DECISION,
+        "dsr_gate_decision": decision_text(n_fp, n_fpr, n_rows),
     }
 
 def main():

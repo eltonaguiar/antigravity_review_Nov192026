@@ -1,0 +1,131 @@
+{
+ "schema": "dsr-trial-denominator-decision/v1",
+ "decided_at": "2026-12-08T04:18:06+00:00",
+ "decided_by": "default (kanban t_164b6195)",
+ "decision": "adopt_n110_evidence_based",
+ "statement": "The DSR trial denominator is the evidence-based count: distinct (family, params_hash) payloads = 110. Registry rows (790) are re-registrations of the same payload across rounds and are not counted. The promotion gate keeps its dual requirement: DSR >= 0.95 at N=110 AND at N=296 (published hub rows), so the smaller denominator can never be used alone to promote a row.",
+ "denominator": {
+  "value": 110,
+  "key": "(family, params_hash)",
+  "artifact": "docs/evidence_dedupe__e7b2.json",
+  "n_rows": 790,
+  "n_distinct_family_params_round": 790,
+  "collapse_ratio": 0.139241,
+  "multiplicity_factor": 7.181818,
+  "chain_valid": true,
+  "registry_last_hash": "15b3cdba94cd06e70ac3087b9bdca9ec8a810bfe6c8a5a9b1222e6e3fa530615",
+  "registry_summary": {
+   "rows": 790,
+   "family_rounds": 287,
+   "families": 34,
+   "rounds": 48
+  },
+  "why_this_key": "families name the instrument (EQ-DONCH-QQQ, FX-MA-EURUSD, ...) and the variant string is the parameter grid, so (family, params_hash) is a hypothesis identity; the verdict is deliberately not in the key, so KILL/withdrawn rows still count once as tested hypotheses (docs/gate_thresholds.json dsr.disqualified_trials_count_toward_N)."
+ },
+ "rejected_denominators": [
+  {
+   "value": 790,
+   "source": "docs/trial_registry.jsonl row count",
+   "why": "row-id multiplicity: 7.181818 registry rows per distinct evidence payload (86.08% duplicates); the round-qualified key equals the row count by construction"
+  },
+  {
+   "value": 536,
+   "source": "previous docs/evidence_dedupe__e7b2.json snapshot",
+   "why": "stale snapshot of the same 110 payloads taken when the registry had 536 rows; kept the gate resolver in its 'snapshot is stale' fallback branch"
+  },
+  {
+   "value": 522,
+   "source": "docs/gate_thresholds.json dsr.note (frozen prose)",
+   "why": "predates the dedupe artifact; contradicts both the 536-row and 790-row registry snapshots and is not reproducible from current inputs"
+  }
+ ],
+ "dual_requirement": {
+  "trial_counts": [
+   110,
+   296
+  ],
+  "source": "docs/gate_thresholds.json promotion_gate.dsr + tools/pbo_dsr_policy.DSR_TRIAL_COUNTS",
+  "why": "110 is the evidence-based count, 296 the published hub row count; requiring both stops a convention being chosen after seeing the result. For the row-variance basis the N=296 test is the stricter of the two."
+ },
+ "v_convention": {
+  "gate_basis": "row-variance",
+  "v_definition": "V_row = 1/(n-1) for each row (the null variance of one per-trade Sharpe estimator with true SR=0)",
+  "gate_basis_source": "docs/dsr_sensitivity.json:gate_basis.field = rows_row_basis",
+  "implementation": "dsr-v2.0.0 (docs/dsr_sensitivity.json:gate_basis.dsr_impl)",
+  "sensitivity_surface": {
+   "construction": "cross-sectional",
+   "sd": 0.16511323750423584,
+   "v": 0.027262,
+   "source": "docs/dsr_sensitivity.json:rows",
+   "use": "sensitivity only, never a gate verdict or a survivor count"
+  },
+  "rule": "a survivor count is published with V, SD, N and construction, or not at all (docs/DSR_PBO_CONTRACT.md; tools/dsr_disclosure.require_basis)"
+ },
+ "measured": [
+  {
+   "population": "97 gated leaderboard rows (CANDIDATE/ACCUMULATING/OBSERVE/GATE), per-row V=1/(n-1)",
+   "source": "tools/gate_dsr_pbo.py, hub sha256 203a27714fe2cf1143438ce41da0eb300a1de647bbd86d1d12025068ad8bda86",
+   "survivors": {
+    "110": 8,
+    "296": 3,
+    "790": 3
+   },
+   "note": "these are the numbers a denominator choice actually moves"
+  },
+  {
+   "population": "224 hub rows with published evidence.dsr, gate basis rows_row_basis",
+   "source": "docs/dsr_sensitivity.json:survivors_row_basis",
+   "survivors": {
+    "110": 35,
+    "296": 31
+   }
+  },
+  {
+   "population": "195 canonical-ledger strategy rows, cross-sectional SD",
+   "source": "docs/dsr_sensitivity.json:survivors (sensitivity surface)",
+   "survivors": {
+    "110": 1,
+    "296": 1,
+    "522": 0
+   },
+   "frozen_record_296": 0
+  }
+ ],
+ "premise_corrections": [
+  "The card says 'N=110 gives 1 survivor'. That 1 is the cross-sectional sensitivity surface over the 195 canonical-ledger rows; on the gate basis the same N=110 gives 8 survivors over the 97 gated leaderboard rows.",
+  "The card says 'N=790 gives 8'. Measured on the current hub, N=790 gives 3 survivors under the same construction; 8 is N=110. The 110->790 swing is 8->3 (5 rows), and the binding count for promotion is N=296 (3 survivors).",
+  "The large disagreement in the estate (1 vs 8 vs 35) is the V convention and the population, not the denominator: docs/review_2026-12-07/DSR_BASIS_RECONCILIATION.md measured a 10-68x DSR move from switching V against a 0.7% move from N=233 to N=296."
+ ],
+ "implementation": {
+  "files_regenerated": [
+   "docs/evidence_dedupe__e7b2.json",
+   "docs/dsr_pbo_gate_report.json",
+   "docs/status_gate_report.json",
+   "docs/audit_hardening_survivor_counts.json"
+  ],
+  "resolver": "tools/gate_dsr_pbo.resolve_trials now resolves N from the regenerated artifact: n_source = 'docs/evidence_dedupe__e7b2.json:n_distinct_family_params (evidence-based, rows match registry)'",
+  "dedupe_text_fix": "tools/evidence_dedupe__e7b2.py no longer hardcodes '536, identical to n_rows'; the decision text is templated from the counts it just measured",
+  "gate_result": {
+   "claims_checked": 18,
+   "claims_passing": 18,
+   "violations": 0,
+   "pbo": 0.0,
+   "pbo_splits": 70,
+   "pbo_configs": 219
+  }
+ },
+ "reproduce": [
+  "python tools/evidence_dedupe__e7b2.py",
+  "python tools/gate_dsr_pbo.py                 # no --trials: N must come from the evidence artifact",
+  "python tools/gate_dsr_pbo.py --trials 296",
+  "python tools/gate_dsr_pbo.py --trials 790",
+  "python tools/gate_pbo_dsr.py --allow-fail",
+  "python tools/derive_survivor_counts.py --check",
+  "python tools/check_dsr_disclosure.py --strict"
+ ],
+ "does_not_change": [
+  "docs/gate_thresholds.json dsr block (frozen 2026-12-07T04:58:48Z; verified byte-identical)",
+  "the DSR hurdle 0.95 or the PBO hurdle 0.05",
+  "any row status: promotion still needs a validated PBO and both DSR counts"
+ ]
+}
