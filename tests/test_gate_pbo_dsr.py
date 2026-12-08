@@ -78,6 +78,22 @@ def dsr_doc(s1=(0.99, 0.98), s2=(0.10, 0.05)):
     ]}
 
 
+def basis_doc(s1_row=(0.99, 0.98), s1_cross=(0.99, 0.98)):
+    """A dsr doc that publishes BOTH tables and declares which one gates.
+
+    docs/dsr_sensitivity.json carries a cross-sectional sensitivity table (`rows`) beside the
+    row-variance table that mirrors the hub's evidence.dsr (`rows_row_basis`), and
+    gate_basis.field names the one the promotion gate must read.
+    """
+    return {
+        "gate_basis": {"construction": "row-variance", "field": "rows_row_basis",
+                       "trial_counts": [110, 296]},
+        "rows": [{"strategy_id": S1, "dsr_at_each_N": {"110": s1_cross[0], "296": s1_cross[1]}}],
+        "rows_row_basis": [{"strategy_id": S1,
+                            "dsr_at_each_N": {"110": s1_row[0], "296": s1_row[1]}}],
+    }
+
+
 def strategise(d, rows, hub_rows=None):
     write(os.path.join(d, "docs", "strategies.json"),
           {"protocol": "strategy-summary/v1", "rows": rows,
@@ -191,6 +207,50 @@ def cases():
         rep = json.load(open(os.path.join(d, "docs", "status_gate_report.json")))
         return ok and rep["result"] == "PASS" and set(rep["repaired_ids"]) == {S1, S2}
     out.append(case("--repair demotes to OBSERVE and re-verifies PASS", repair_demotes))
+
+    # --- basis selection: the gate must read the artifact's DECLARED gate table --------------
+    # docs/dsr_sensitivity.json publishes two DSR bases (cross-sectional sensitivity, and the
+    # row-variance table that mirrors the hub's evidence.dsr). Judging a hub row at a dispersion
+    # the hub does not publish is how the review gate rejected 60 of 61 hub CANDIDATEs on
+    # 2026-12-07, so the selection itself is pinned here.
+
+    def declared_basis_is_used(d):
+        write(os.path.join(d, "docs", "dsr_sensitivity.json"),
+              basis_doc(s1_row=(0.99, 0.98), s1_cross=(0.10, 0.10)))
+        strategise(d, [{"id": S1, "status": "CANDIDATE"}])
+        pbo_artifact(d, GOOD_S1, GOOD_S2)
+        r = run(d)
+        return r.returncode == 0
+    out.append(case("gate reads gate_basis.field, not the cross-sectional table", declared_basis_is_used))
+
+    def declared_basis_can_fail(d):
+        write(os.path.join(d, "docs", "dsr_sensitivity.json"),
+              basis_doc(s1_row=(0.99, 0.94), s1_cross=(0.99, 0.99)))
+        strategise(d, [{"id": S1, "status": "CANDIDATE"}])
+        pbo_artifact(d, GOOD_S1, GOOD_S2)
+        r = run(d)
+        return r.returncode == 1
+    out.append(case("a failing gate table is not rescued by a passing sensitivity table", declared_basis_can_fail))
+
+    def declared_basis_missing_fails_closed(d):
+        doc = basis_doc()
+        doc.pop("rows_row_basis")          # declared, but absent
+        write(os.path.join(d, "docs", "dsr_sensitivity.json"), doc)
+        strategise(d, [{"id": S1, "status": "CANDIDATE"}])
+        pbo_artifact(d, GOOD_S1, GOOD_S2)
+        r = run(d)
+        return r.returncode == 1
+    out.append(case("declared gate basis missing -> BLOCKED, no silent fallback",
+                    declared_basis_missing_fails_closed))
+
+    def legacy_doc_still_read(d):
+        write(os.path.join(d, "docs", "dsr_sensitivity.json"),
+              {"rows": [{"strategy_id": S1, "dsr_at_each_N": {"110": 0.99, "296": 0.98}}]})
+        strategise(d, [{"id": S1, "status": "CANDIDATE"}])
+        pbo_artifact(d, GOOD_S1, GOOD_S2)
+        r = run(d)
+        return r.returncode == 0
+    out.append(case("a docs with no gate_basis declared still reads its rows[] (legacy)", legacy_doc_still_read))
 
     return out
 

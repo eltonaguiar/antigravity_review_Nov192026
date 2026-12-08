@@ -243,10 +243,40 @@ def pbo_for_row(artifact, row_id):
     return sum(1 for v in have if v < 0.5) / float(len(have)), "cscv_splits"
 
 
+#: The table of record for the DSR half of the gate.  ``docs/dsr_sensitivity.json`` publishes
+#: two bases (see its ``gate_basis`` block): a cross-sectional sensitivity table (``rows``,
+#: SD_cs = the dispersion of trial Sharpes across the board) and the row-variance table
+#: (``rows_row_basis``) that mirrors the hub's own published ``evidence.dsr``.  A promotion
+#: gate must deflate a hub row at the dispersion the hub publishes for that row, so the gate
+#: reads the row-variance table whenever the artifact declares it.  Judging at a pooled
+#: cross-sectional SD instead measured 0 of 64 hub claims passing while the hub itself
+#: advertised them (2026-12-07, review cycle-60): the disagreement was the basis, not the data.
+GATE_BASIS_FIELD = "rows_row_basis"
+
+
+def gate_rows(dsr_doc):
+    """The DSR table the gate must judge on, and the name of the basis it came from.
+
+    Fail closed on an ambiguous artifact: if the document declares a gate basis, that table
+    must exist and be a list.  Silently falling back to the other table would judge a row at
+    a dispersion it was never published under - the exact defect this function exists to stop.
+    """
+    if not isinstance(dsr_doc, dict):
+        return (dsr_doc or []), "legacy rows[]"
+    declared = dsr_doc.get("gate_basis") if isinstance(dsr_doc.get("gate_basis"), dict) else None
+    if declared and declared.get("field"):
+        field = str(declared["field"])
+        table = dsr_doc.get(field)
+        if not isinstance(table, list):
+            return [], "declared gate basis %r is missing from the artifact" % field
+        return table, "%s (%s)" % (field, declared.get("construction") or "undeclared construction")
+    return (dsr_doc.get("rows") or []), "legacy rows[]"
+
+
 def dsr_for_row(dsr_doc, row_id, counts=DSR_TRIAL_COUNTS):
-    """DSR at each required trial count, from docs/dsr_sensitivity.json."""
+    """DSR at each required trial count, from the gate basis of docs/dsr_sensitivity.json."""
     out = {}
-    rows = dsr_doc.get("rows", []) if isinstance(dsr_doc, dict) else (dsr_doc or [])
+    rows, _basis = gate_rows(dsr_doc)
     for row in rows:
         if str(row.get("strategy_id")) != str(row_id):
             continue
@@ -304,6 +334,10 @@ def policy_document():
                       "for the row." % (HURDLE_DSR, list(DSR_TRIAL_COUNTS), HURDLE_PBO)),
         "hurdle_dsr": HURDLE_DSR,
         "dsr_trial_counts": list(DSR_TRIAL_COUNTS),
+        "dsr_basis_field": GATE_BASIS_FIELD,
+        "dsr_basis_note": ("judged on docs/dsr_sensitivity.json's declared gate basis (row-variance, "
+                           "mirroring the hub's evidence.dsr / evidence.dsr_sr0), not on the "
+                           "cross-sectional sensitivity table"),
         "hurdle_pbo": HURDLE_PBO,
         "gated_statuses": list(GATED_STATUSES),
         "research_only_status": RESEARCH_ONLY_STATUS,

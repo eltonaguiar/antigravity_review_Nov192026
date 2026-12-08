@@ -24,7 +24,8 @@ def load(name):
 
 def main():
     strat = (load("strategies.json") or {}).get("rows") or []
-    dsr = (load("dsr_sensitivity.json") or {}).get("rows") or []
+    dsr_doc = load("dsr_sensitivity.json") or {}
+    dsr = dsr_doc.get("rows") or []
     nov = (load("nonoverlap.json") or {}).get("rows") or []
     uni = load("universe_reconciliation.json") or {}
 
@@ -57,7 +58,9 @@ def main():
         # how 74 rows were labelled CANDIDATE with zero survivors. PBO is not
         # 1-DSR; without a retained CSCV matrix the gate is unanswered, and an
         # unanswered gate is a failed gate (docs/DSR_PBO_CONTRACT.md).
-        gate = policy.evaluate_row(sid, "CANDIDATE", {"rows": dsr}, pbo_art, pbo_errors)
+        # The whole document, not a {"rows": ...} wrapper: the wrapper drops gate_basis and the
+        # policy would silently fall back to the cross-sectional table.
+        gate = policy.evaluate_row(sid, "CANDIDATE", dsr_doc, pbo_art, pbo_errors)
         gate_ok = gate["pass"] and (n_over or 0) >= 200
         if not vals:
             label, why = ("BLOCKED_ON_DATA" if n_tot == 0 else "ACCUMULATING"), \

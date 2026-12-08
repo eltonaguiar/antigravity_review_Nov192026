@@ -101,9 +101,10 @@ def blocking_tasks(status):
             if str(c.get("priority", "")).upper() == "P0" and str(c.get("state", "")).upper() == "FAIL"]
 
 def survivors(dsr, min_n=296):
-    """Strategies that clear DSR at one of the published trial counts."""
+    """Strategies that clear DSR at one of the published trial counts, on the gate basis."""
     out = set()
-    for r in dsr.get("rows", []):
+    rows, _basis = policy.gate_rows(dsr)
+    for r in rows:
         table = r.get("dsr_at_each_N") or {}
         for N, v in table.items():
             if int(N) >= min_n and v is not None and v >= 0.95:

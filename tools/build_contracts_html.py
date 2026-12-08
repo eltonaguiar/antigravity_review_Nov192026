@@ -107,13 +107,17 @@ pre{{background:#1f242c;padding:10px;border-radius:6px;overflow:auto}}li{{margin
 <div class="sub">binding definitions; if a page or artifact disagrees with this one, the page is wrong · PAPER ONLY, no capital authorised</div></header>
 <main>
 <div class="warn"><b>1 &minus; DSR is not PBO.</b> DSR is a selection-bias correction under a null. PBO is the probability that
-the in-sample winner ranks below median out of sample, and it needs the complete trial-return matrix. PBO is
-<b>UNAVAILABLE</b> on this site, so every row is capped at research-only.</div>
+the in-sample winner ranks below median out of sample, and it needs the complete trial-return matrix. A CSCV artifact now
+measures it for the 219 configurations with &ge; 12 dated trades in the window (<code>docs/pbo_cscv.json</code>, 70 splits,
+board-wide PBO 0.000); a row the matrix does not cover has an UNANSWERED PBO, which is a failed gate, so no row is
+promoted on a DSR-derived number alone.</div>
 <h2>Survivor count by trial count</h2>
 {grid}
 {basis_html}
-<p class="sub">Zero survivors from N=296 upward, spanning the enumerated (522) and reported (48,577) counts. The
-conclusion does not hold below N=296, so any claim of "zero survivors" must state its N.</p>
+<p class="sub">On this cross-sectional basis one row is left at N=296 and zero from N=522 upward, which spans the
+enumerated (522) and reported (48,577) counts. The conclusion does not hold below N=296, so any claim of
+"zero survivors" must state its N and its basis; the promotion gate uses the row-variance table in
+<code>docs/dsr_sensitivity.json</code> (<code>gate_basis</code>), which leaves 31 of 224 rows at N=296.</p>
 <section>{md_to_html(d1)}</section>
 <section>{md_to_html(d2)}</section>
 </main></body></html>

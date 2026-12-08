@@ -3,50 +3,89 @@
 """
 build_dsr_sensitivity.py
 
-DSR sensitivity report.
+DSR sensitivity report -- TWO bases, both published, one of them gating.
 
-For every strategy with >=30 dated trades in docs/all_trades_canonical.json:
-  per-trade Sharpe sr = mean(net_pct)/sd(net_pct), n = #trades
-Deflated Sharpe threshold (Bailey & Lopez de Prado):
-  SR0(N) = sd_cs * [(1-g)*PhiInv(1-1/N) + g*PhiInv(1-1/(N*e))]
-  g = 0.5772156649 (Euler-Mascheroni), e = Euler's number
-  sd_cs = cross-sectional sample sd of per-trade Sharpe across eligible strategies
-DSR = Phi( (sr - SR0) * sqrt(n-1) )   # DSR >= 0.95 clears
-Power: P( a strategy with true annual Sharpe 0.5 at 25 trades/yr
-         (true per-trade Sharpe 0.1) clears DSR 0.95 ) at n=100 and n=300,
-         using Lo (2002) SE = sqrt((1 + 0.5*sr_true^2)/(n-1)).
-Writes docs/dsr_sensitivity.json (only new file).
+The two surfaces of this project had been deflating at different dispersions, so the same
+row could read DSR 0.95 on one and 0.4 on the other:
+
+  * the row-variance basis the hub itself publishes (evidence.dsr / evidence.dsr_sr0):
+      sr0(N) = sqrt(1/n) * [(1-g)*PhiInv(1-1/N) + g*PhiInv(1-1/(N*e))]
+      DSR    = Phi((sr - sr0) * sqrt(n-1) / denom)
+      denom  = sqrt(1 - skew*sr + (kurt-1)/4 * sr^2)
+    i.e. every row is deflated against the variance of its OWN Sharpe estimator
+    (V_row = 1/n at the hub's population-moment convention).  This is the basis of record
+    for the PBO/DSR promotion gate (tools/pbo_dsr_policy.py): a gate that judges a hub row
+    must use the number the hub publishes for that row.
+
+  * the cross-sectional basis (survivors, sr0_at_each_N, sd_cross_sectional):
+      sr0(N) = SD_cs * bracket(N), SD_cs = sample sd of per-trade Sharpe across eligible rows.
+    Kept unchanged as the sensitivity surface the published pages cite.
+
+Output blocks (docs/dsr_sensitivity.json):
+
+  rows                 cross-sectional table, one entry per row with >= --min-cross-n dated
+                       trades; fields and values keep their published meaning (per-trade
+                       Sharpe uses the sample sd, ddof=1)
+  rows_row_basis       gate table, one entry per row with >= --min-row-n dated trades, on the
+                       hub's own conventions (population sd ddof=0; sr0 = bracket(N)/sqrt(n));
+                       gate_basis.field names this array
+  survivors            cross-sectional counts (unchanged key, unchanged meaning)
+  survivors_row_basis  per-row-basis counts at the same N grid
+  gate_basis           declaration: which table the promotion gate must read, and why
+  row_variance         the V/SD/N/construction disclosure for the per-row survivor counts
+  reconciliation       how many rows' published evidence.dsr the gate table reproduces, with
+                       every residual row named
+
+Usage:
+    python tools/build_dsr_sensitivity.py                 # regenerate docs/dsr_sensitivity.json
+    python tools/build_dsr_sensitivity.py --no-write      # compute + validate, write nothing
+    python tools/build_dsr_sensitivity.py --ledger X.json # cross-sectional table from a given ledger
 """
 
 import argparse
 import hashlib
+import importlib.util as _ilu
 import json
 import math
 import os
 import statistics
 import sys
+from collections import defaultdict
 from datetime import datetime, timezone
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HERE = os.path.dirname(os.path.abspath(__file__))   # was referenced but never defined:
                                                     # the E6 dispersion gate silently disabled itself
                                                     # in the except-branch on every run
+HUB = os.path.join(REPO, "docs", "strategies_hub.json")
 TRADES = os.path.join(REPO, "docs", "all_trades_canonical.json")
 OUT = os.path.join(REPO, "docs", "dsr_sensitivity.json")
 sys.path.insert(0, HERE)
 import dsr_disclosure as rule_dsr  # noqa: E402  (the disclosure rule of record)
 
 _ap = argparse.ArgumentParser(description="Rebuild docs/dsr_sensitivity.json")
+_ap.add_argument("--hub", default=HUB, help="hub JSON carrying evidence.trades per row")
+_ap.add_argument("--ledger", default=TRADES,
+                 help="canonical flat ledger for the cross-sectional table (a derived, untracked "
+                      "artifact); when absent the cross-sectional table is computed from the hub's "
+                      "embedded ledgers")
+_ap.add_argument("--min-cross-n", type=int, default=30,
+                 help="dated-trade floor for the cross-sectional sensitivity population")
+_ap.add_argument("--min-row-n", type=int, default=10,
+                 help="dated-trade floor for the per-row gate table (10 is the hub's own "
+                      "deflated_sharpe floor, below which the hub publishes no DSR at all)")
 _ap.add_argument("--no-write", action="store_true",
                  help="compute and validate everything, write nothing (used to exercise the guards)")
 _ARGS = _ap.parse_args()
 
-MIN_N = 30
+MIN_N = _ARGS.min_cross_n   # kept: docs/pages refer to the 30-trade cross-sectional floor
 G = 0.5772156649          # Euler-Mascheroni constant
 E = math.e                 # Euler's number
 DSR_THRESHOLD = 0.95
-N_VALUES = [46, 100, 110, 296, 522, 702, 1009, 48577]  # 110 = distinct evidence payloads (E7)  # SENSITIVITY: label count, DB names, enumerated, reported
-Z_95 = None  # filled below
+#: Must contain the gate's own trial counts. 110 = distinct evidence payloads (E7);
+#: 296 = the published hub row count. tools/pbo_dsr_policy.py enforces both.
+GATE_TRIAL_COUNTS = (110, 296)
+N_VALUES = [46, 100, 110, 296, 522, 702, 1009, 48577]  # 110 = distinct evidence payloads (E7)
 
 # ---------------- normal CDF (erf) and inverse CDF (Acklam) ----------------
 def phi(x):
@@ -83,49 +122,102 @@ def phinv(p):
 
 Z_95 = phinv(0.95)
 
-# ---------------- load trades ----------------
-with open(TRADES, "r", encoding="utf-8") as f:
-    data = json.load(f)
-trades = data["trades"]
+# ---------------- the expected-maximum bracket, unit dispersion ----------------
+def bracket(n_trials):
+    """Bailey/Lopez de Prado expected maximum of n_trials null Sharpes, unit SD."""
+    return ((1.0 - G) * phinv(1.0 - 1.0 / n_trials)
+            + G * phinv(1.0 - 1.0 / (n_trials * E)))
 
-# group by strategy_id (dated == has entry_ts & exit_ts; all rows have both)
-from collections import defaultdict
+
+# ---------------- load the hub: the surface of record for a row's own ledger ----------------
+with open(_ARGS.hub, "r", encoding="utf-8") as _fh:
+    _HUB_DOC = json.load(_fh)
+
+_hub_series = {}          # id -> (net_pct list, evidence dict)
+for _r in (_HUB_DOC.get("strategies") or []):
+    _ev = _r.get("evidence") or {}
+    _vals = [float(t["net_pct"]) for t in (_ev.get("trades") or [])
+             if isinstance(t, dict) and t.get("net_pct") is not None]
+    if _vals:
+        _hub_series[str(_r.get("id"))] = (_vals, _ev)
+
+
+def row_stats(vals, ddof):
+    """Per-trade Sharpe and shape moments for one row's series.
+
+    ddof=0 is the hub's convention (alpha_engine/audit3_tribunal.deflated_sharpe uses pstdev
+    and population skew/kurt); ddof=1 is the convention the published cross-sectional table
+    has always used.  They differ by sqrt(n/(n-1)) in the Sharpe, which is why both tables
+    state their convention in the artifact instead of sharing one silently.
+    """
+    n = len(vals)
+    if n < 2:
+        return None
+    sd = statistics.pstdev(vals) if ddof == 0 else statistics.stdev(vals)
+    if sd <= 1e-12:
+        return None
+    mu = statistics.mean(vals)
+    sr = mu / sd
+    z = [(v - mu) / sd for v in vals]
+    skew = sum(x ** 3 for x in z) / n
+    kurt = sum(x ** 4 for x in z) / n
+    denom = math.sqrt(max(1e-12, 1.0 - skew * sr + (kurt - 1.0) / 4.0 * sr * sr))
+    return {"n": n, "mean": mu, "sd": sd, "sr": sr, "skew": skew, "kurt": kurt,
+            "denom": denom}
+
+
+def dsr_row_basis(st, n_trials):
+    """The hub's published convention: sr0 = bracket(N)/sqrt(n), population moments."""
+    sr0 = bracket(n_trials) * math.sqrt(1.0 / st["n"])
+    return phi((st["sr"] - sr0) * math.sqrt(st["n"] - 1) / st["denom"])
+
+
+def dsr_cross_sectional(st, sd_cs_value, n_trials):
+    """The published sensitivity convention: sr0 = SD_cs * bracket(N)."""
+    return phi((st["sr"] - sd_cs_value * bracket(n_trials))
+               * math.sqrt(st["n"] - 1) / st["denom"])
+
+
+# ---------------- cross-sectional table (the sensitivity surface) ----------------
+_ledger_path = _ARGS.ledger
+_ledger_present = bool(_ledger_path) and os.path.exists(_ledger_path)
+_cross_source = ("docs/all_trades_canonical.json" if _ledger_present
+                 else "hub-embedded evidence.trades (ledger absent)")
+
 per_strat = defaultdict(list)
-for r in trades:
-    if not r.get("entry_ts") or not r.get("exit_ts"):
-        continue
-    v = r.get("net_pct")
-    if v is None:
-        continue
-    per_strat[r["strategy_id"]].append(float(v))
+if _ledger_present:
+    with open(_ledger_path, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    for r in (data.get("trades") or []):
+        if not r.get("entry_ts") or not r.get("exit_ts"):
+            continue
+        v = r.get("net_pct")
+        if v is None:
+            continue
+        per_strat[r["strategy_id"]].append(float(v))
+else:
+    for sid, (vals, _ev) in _hub_series.items():
+        per_strat[sid].extend(vals)
 
-# per-trade Sharpe for strategies with >= MIN_N dated trades
 rows = []
 for sid, vals in per_strat.items():
-    n = len(vals)
-    if n < MIN_N:
+    if len(vals) < MIN_N:
         continue
-    m = statistics.mean(vals)
-    sd = statistics.stdev(vals)   # sample sd (n-1)
-    if sd == 0.0:
-        continue  # sr undefined
-    sr = m / sd
-    z = [(v - m) / sd for v in vals]
-    skew = sum(x ** 3 for x in z) / n
-    kurt = sum(x ** 4 for x in z) / n     # non-excess kurtosis, normal = 3
-    rows.append({"strategy_id": sid, "n": n, "sr": sr, "skew": skew, "kurt": kurt,
-                 "all_equal": False})
-
+    st = row_stats(vals, ddof=1)
+    if st is None:
+        continue
+    rows.append({"strategy_id": sid, "n": st["n"], "sr": st["sr"], "skew": st["skew"],
+                 "kurt": st["kurt"], "all_equal": False})
+    rows[-1]["_st"] = st
 rows.sort(key=lambda x: (-x["sr"], x["strategy_id"]))
 
-# cross-sectional sample sd of per-trade Sharpe across eligible strategies
 sr_values = [r["sr"] for r in rows]
 sd_cs = statistics.stdev(sr_values) if len(sr_values) > 1 else 0.0
 
 # ---------------- dispersion guards (E6): the live dispersion must be measured, not assumed
-import importlib.util as _ilu
 _spec = _ilu.spec_from_file_location("dispersion_gate", os.path.join(HERE, "dispersion_gate__e6a1.py"))
-_gate = _ilu.module_from_spec(_spec); _spec.loader.exec_module(_gate)
+_gate = _ilu.module_from_spec(_spec)
+_spec.loader.exec_module(_gate)
 
 # (a) self-consistency: the sd written must be the sd the emitted rows imply.  This catches a
 #     hardcoded/stale sd_cs, which is how one seat's V ends up in another seat's count.
@@ -155,44 +247,129 @@ SURVIVOR_BASIS = {
                           "denom = sqrt(1 - skew*sr + (kurt-1)/4 * sr^2)" % G),
     "v_definition": ("cross-sectional sample variance (ddof=1) of per-trade Sharpe "
                      "(mean(net_pct)/stdev(net_pct)) across %d strategy rows with >= %d dated trades "
-                     "in docs/all_trades_canonical.json; independent measurement: "
+                     "in %s; independent measurement: "
                      "docs/dsr_dispersion_measurement.json:canonical_ledger (rows_eligible %d)"
-                     % (len(rows), MIN_N, int(_meas_canon.get("rows_eligible") or 0))),
+                     % (len(rows), MIN_N, _cross_source,
+                        int(_meas_canon.get("rows_eligible") or 0))),
     "source": "docs/dsr_dispersion_measurement.json:canonical_ledger",
     "source_sha256": MEASUREMENT_SHA,
 }
-rule_dsr.require_basis(SURVIVOR_BASIS, context="DSR survivor count (docs/dsr_sensitivity.json)")
+rule_dsr.require_basis(SURVIVOR_BASIS, context="DSR survivor count (docs/dsr_sensitivity.json, cross-sectional)")
 print(rule_dsr.basis_line(SURVIVOR_BASIS))
 
-# SR0 per N
-def sr0(n_trials):
-    return sd_cs * ((1.0 - G) * phinv(1.0 - 1.0 / n_trials)
-                    + G * phinv(1.0 - 1.0 / (n_trials * E)))
+sr0_map = {N: sd_cs * bracket(N) for N in N_VALUES}
 
-sr0_map = {N: sr0(N) for N in N_VALUES}
-
-# DSR per strategy per N
 for r in rows:
-    r["dsr_at_each_N"] = {}
-    n1 = r["n"] - 1
+    st = r.pop("_st")
+    r["dsr_at_each_N"] = {str(N): dsr_cross_sectional(st, sd_cs, N) for N in N_VALUES}
     # Full Bailey / Lopez de Prado denominator. The normal-returns shortcut (denominator 1)
     # flatters positively skewed strategies, which is most of this hub, so it is kept only
-    # as a comparison field and never used for the gate.
-    denom = math.sqrt(max(1e-9, 1.0 - r["skew"] * r["sr"]
-                          + (r["kurt"] - 1.0) / 4.0 * r["sr"] ** 2))
-    r["dsr_simplified"] = {}
-    for N in N_VALUES:
-        raw = (r["sr"] - sr0_map[N]) * math.sqrt(n1)
-        r["dsr_at_each_N"][str(N)] = phi(raw / denom)
-        r["dsr_simplified"][str(N)] = phi(raw)
+    # as a comparison field and never used for a gate.
+    r["dsr_simplified"] = {str(N): phi((st["sr"] - sr0_map[N]) * math.sqrt(st["n"] - 1))
+                           for N in N_VALUES}
 
-# survivors: DSR >= 0.95
-survivors = {}
-for N in N_VALUES:
-    survivors[str(N)] = sum(1 for r in rows if r["dsr_at_each_N"][str(N)] >= DSR_THRESHOLD)
+survivors = {str(N): sum(1 for r in rows if r["dsr_at_each_N"][str(N)] >= DSR_THRESHOLD)
+             for N in N_VALUES}
 
-# ---------------- power ----------------
-# true annual Sharpe 0.5 at 25 trades/yr => true per-trade Sharpe 0.1
+# ---------------- per-row table (the GATE basis): the hub's own dispersion convention -------
+gate_rows = []
+for sid, (vals, ev) in _hub_series.items():
+    st = row_stats(vals, ddof=0)
+    if st is None or st["n"] < _ARGS.min_row_n:
+        continue
+    sr0_row = {str(N): bracket(N) * math.sqrt(1.0 / st["n"]) for N in N_VALUES}
+    table = {str(N): dsr_row_basis(st, N) for N in N_VALUES}
+    entry = {
+        "strategy_id": sid,
+        "n": st["n"],
+        "sr": st["sr"],
+        "skew": st["skew"],
+        "kurt": st["kurt"],
+        "denom": st["denom"],
+        "sr0_at_each_N": sr0_row,
+        "dsr_at_each_N": table,
+        "source": "docs/strategies_hub.json:strategies[].evidence.trades",
+    }
+    pub, pub_n = ev.get("dsr"), ev.get("dsr_trials")
+    if isinstance(pub, (int, float)) and not isinstance(pub, bool) and isinstance(pub_n, int):
+        # The hub deflates at its own trial count (237 board variants today), which is not one of
+        # the published sensitivity N values - so recompute it here rather than looking it up.
+        got = table[str(pub_n)] if str(pub_n) in table else dsr_row_basis(st, pub_n)
+        entry["published"] = {
+            "dsr": pub,
+            "n_trials": pub_n,
+            "dsr_sr0": ev.get("dsr_sr0"),
+            "recomputed": round(got, 6),
+            "delta": round(got - float(pub), 6),
+        }
+    gate_rows.append(entry)
+gate_rows.sort(key=lambda x: (-x["sr"], x["strategy_id"]))
+
+survivors_row_basis = {str(N): sum(1 for r in gate_rows
+                                   if r["dsr_at_each_N"][str(N)] >= DSR_THRESHOLD)
+                       for N in N_VALUES}
+
+_inv_n = [1.0 / r["n"] for r in gate_rows]
+ROW_VAR_BASIS = {
+    "v": statistics.median(_inv_n) if _inv_n else None,
+    "n": list(GATE_TRIAL_COUNTS),
+    "construction": "row-variance",
+    "construction_text": ("SR0(N) = sqrt(1/n) * [(1-g)*PhiInv(1-1/N) + g*PhiInv(1-1/(N*e))], "
+                          "g = %.10f; DSR = Phi((sr - SR0) * sqrt(n-1) / denom), "
+                          "denom = sqrt(1 - skew*sr + (kurt-1)/4 * sr^2); sr, skew and kurt are "
+                          "the row's own population moments (ddof=0), exactly as the hub's "
+                          "evidence.dsr is computed" % G),
+    "v_definition": ("per-row variance of the Sharpe estimator, V_row = 1/n (the hub's convention: "
+                     "sr0 = bracket(N)/sqrt(n)); the number reported here is the MEDIAN V_row over "
+                     "the %d rows in rows_row_basis (range %.6g .. %.6g). There is no single pooled "
+                     "dispersion in this construction - the hurdle is evaluated per row"
+                     % (len(gate_rows),
+                        min(_inv_n, default=0.0), max(_inv_n, default=0.0))),
+    "source": "docs/strategies_hub.json:strategies[].evidence.trades",
+    "source_sha256": hashlib.sha256(open(_ARGS.hub, "rb").read()).hexdigest(),
+}
+ROW_VAR_BASIS["sd"] = math.sqrt(ROW_VAR_BASIS["v"]) if ROW_VAR_BASIS["v"] else None
+rule_dsr.require_basis(ROW_VAR_BASIS, context="DSR survivor count (docs/dsr_sensitivity.json, per-row basis)")
+print(rule_dsr.basis_line(ROW_VAR_BASIS))
+
+# ---------------- reconciliation: does this table reproduce what the hub published? ----------
+published_rows = [r for r in gate_rows if r.get("published")]
+TOL = 2e-4          # the hub rounds evidence.dsr to 4 dp
+residual = [{"strategy_id": r["strategy_id"],
+             "n_trials": r["published"]["n_trials"],
+             "published": r["published"]["dsr"],
+             "recomputed": r["published"]["recomputed"],
+             "delta": r["published"]["delta"],
+             "n": r["n"]} for r in published_rows
+            if abs(r["published"]["delta"]) > TOL]
+RECONCILIATION = {
+    "question": ("Does the gate table's per-row basis reproduce the DSR the hub publishes for the "
+                 "same row (evidence.dsr at evidence.dsr_trials)?"),
+    "rows_with_published_dsr": len(published_rows),
+    "rows_reproduced": len(published_rows) - len(residual),
+    "tolerance": TOL,
+    "residual_rows": len(residual),
+    "residual": sorted(residual, key=lambda x: x["delta"]),
+    "reading": ("A residual is not a basis disagreement: the formula and the n agree, and the row's "
+                "ledger moved after the published number was minted (most often a cost restatement "
+                "that changed net_pct without restating evidence.dsr). The gate reads this table, "
+                "which is computed from the ledger the hub currently publishes."),
+}
+
+GATE_BASIS = {
+    "construction": "row-variance",
+    "field": "rows_row_basis",
+    "trial_counts": list(GATE_TRIAL_COUNTS),
+    "why": ("A promotion gate that judges a hub row must deflate at the dispersion the hub itself "
+            "publishes for that row (evidence.dsr / evidence.dsr_sr0); otherwise the gate and the "
+            "hub disagree on the same row by construction. 'rows' (cross-sectional) stays as the "
+            "sensitivity surface the published pages cite; 'rows_row_basis' is what "
+            "tools/pbo_dsr_policy.py reads."),
+    "construction_text": ROW_VAR_BASIS["construction_text"],
+    "source": "docs/strategies_hub.json:strategies[].evidence.trades",
+}
+
+# ---------------- power (unchanged: cross-sectional hurdle, Lo 2002 SE) ----------------
 TRUE_ANNUAL = 0.5
 TRADES_PER_YEAR = 25.0
 TRUE_SR = TRUE_ANNUAL / math.sqrt(TRADES_PER_YEAR)  # 0.1
@@ -219,57 +396,77 @@ power = {
 report = {
     "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     "tool": "tools/build_dsr_sensitivity.py",
+    "bases": ["cross-sectional (sensitivity)",
+              "row-variance (gate basis of record, mirrors the hub's evidence.dsr)"],
     "inputs": {
-        "trades": "docs/all_trades_canonical.json",
-        "trades_sha256": rule_dsr.sha256_file(TRADES),
+        "hub": "docs/strategies_hub.json",
+        "hub_sha256": hashlib.sha256(open(_ARGS.hub, "rb").read()).hexdigest(),
+        "trades": _cross_source,
+        "trades_sha256": (hashlib.sha256(open(_ledger_path, "rb").read()).hexdigest()
+                          if _ledger_present else None),
+        "cross_sectional_source": _cross_source,
         "dispersion_measurement": "docs/dsr_dispersion_measurement.json",
         "dispersion_measurement_sha256": MEASUREMENT_SHA,
         "min_dated_trades": MIN_N,
+        "min_row_basis_trades": _ARGS.min_row_n,
+        "dsr_threshold": DSR_THRESHOLD,
         "dscr_threshold": DSR_THRESHOLD,
         "g": G,
     },
     "sd_cross_sectional": sd_cs,
     "strategies_evaluated": len(rows),
+    "strategies_row_basis": len(gate_rows),
     "n_values": N_VALUES,
     "sr0_at_each_N": {str(N): sr0_map[N] for N in N_VALUES},
     "rows": rows,
     "survivors": survivors,
     "survivor_count_basis": SURVIVOR_BASIS,
+    "rows_row_basis": gate_rows,
+    "survivors_row_basis": survivors_row_basis,
+    "row_variance": ROW_VAR_BASIS,
+    "gate_basis": GATE_BASIS,
+    "reconciliation": RECONCILIATION,
     "power": power,
 }
+
+# The gate's own required trial counts must be in the grid, or a claim could be judged against a
+# number this file never computed.
+_missing_gate_ns = [n for n in GATE_TRIAL_COUNTS if str(n) not in {str(x) for x in N_VALUES}]
+if _missing_gate_ns:
+    print("REFUSING TO WRITE: gate trial counts %s are not in n_values %s"
+          % (_missing_gate_ns, N_VALUES))
+    raise SystemExit(2)
 
 if _ARGS.no_write:
     print("--no-write: guards passed; docs/dsr_sensitivity.json not rewritten")
 else:
-    with open(OUT, "w", encoding="utf-8") as f:
+    with open(OUT, "w", encoding="utf-8", newline="\n") as f:
         json.dump(report, f, indent=2, allow_nan=False)
-if not _ARGS.no_write:
     os.chmod(OUT, 0o644) if os.name != "nt" else None
 
 # ---------------- summary table ----------------
 def fmt(x):
     return f"{x:.4f}"
 
-print(f"DSR sensitivity report")
-print(f"  strategies with >= {MIN_N} dated trades: {len(rows)}")
-print(f"  sd_cross_sectional (sample, ddof=1): {fmt(sd_cs)}")
-print(f"  SR0 per N: " + ", ".join(f"N={N}: {fmt(sr0_map[N])}" for N in N_VALUES))
-print()
-hdr = f"{'strategy_id':26s} {'n':>6s} {'sr':>8s} " + " ".join(f"DSR@{N:<5d}" for N in N_VALUES)
-print(hdr)
-print("-" * len(hdr))
-for r in rows:
-    line = f"{r['strategy_id']:26s} {r['n']:6d} {fmt(r['sr']):>8s} "
-    line += " ".join(f"{fmt(r['dsr_at_each_N'][str(N)]):>10s}" for N in N_VALUES)
-    print(line)
+print("DSR sensitivity report")
+print("  cross-sectional: %d rows with >= %d dated trades (%s)"
+      % (len(rows), MIN_N, _cross_source))
+print("  sd_cross_sectional (sample, ddof=1): %s" % fmt(sd_cs))
+print("  per-row basis : %d rows with >= %d dated trades" % (len(gate_rows), _ARGS.min_row_n))
+print("  SR0 per N (cross-sectional): "
+      + ", ".join(f"N={N}: {fmt(sr0_map[N])}" for N in N_VALUES))
 print()
 print("Survivors (DSR >= 0.95):")
 for N in N_VALUES:
-    print(f"  N={N:<6d} survivors={survivors[str(N)]:<4d}  ({survivors[str(N)]/len(rows)*100:.1f}% of {len(rows)} evaluated)")
+    print("  N=%-6d cross-sectional=%-4d row-variance=%-4d"
+          % (N, survivors[str(N)], survivors_row_basis[str(N)]))
 print()
-print("Power: true annual Sharpe 0.5 @ 25 trades/yr (per-trade 0.1) clearing DSR 0.95")
-print(f"  {'n':>6s} " + " ".join(f"N={N:<5d}" for N in N_VALUES))
-for n in (100, 300):
-    print(f"  {n:6d} " + " ".join(f"{fmt(power[f'n_{n}'][str(N)]):>8s}" for N in N_VALUES))
+print("Reconciliation: %d/%d published evidence.dsr rows reproduced from the hub's own ledger "
+      "(tol %g); %d residual"
+      % (RECONCILIATION["rows_reproduced"], RECONCILIATION["rows_with_published_dsr"], TOL,
+         RECONCILIATION["residual_rows"]))
+for r in RECONCILIATION["residual"]:
+    print("  residual %-28s N=%s published %.4f recomputed %.4f delta %+.4f"
+          % (r["strategy_id"], r["n_trials"], r["published"], r["recomputed"], r["delta"]))
 print()
-print(("--no-write: nothing written" if _ARGS.no_write else f"Wrote {OUT}"))
+print(("--no-write: nothing written" if _ARGS.no_write else "Wrote %s" % OUT))

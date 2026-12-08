@@ -60,7 +60,12 @@ jobs:
         run: python tools/check_dsr_disclosure.py --strict
 
       - name: DSR disclosure gate acceptance tests
-        run: python tests/test_dsr_disclosure.py
+        run: |
+          python tests/test_dsr_disclosure.py
+          # The gate reads the DSR basis docs/dsr_sensitivity.json DECLARES. These two suites pin
+          # that selection in both directions (a tampered gate table must fail; a tampered
+          # sensitivity table must not change the verdict) and the table's own arithmetic.
+          python tests/test_dsr_basis.py
 
       # Two sibling artifacts describe the same 296 rows: the hub applies the price-identity
       # quarantine, the export recomputes status from its own ledger and cannot see it. On
