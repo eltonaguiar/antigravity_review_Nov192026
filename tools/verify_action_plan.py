@@ -83,6 +83,21 @@ def _day(value):
         return None
 
 
+def _as_int(value):
+    """Integer from an artifact field, 0 when it is not one.
+
+    A registry audit that carries runnable="n/a" must make the gate report FAIL, not
+    raise ValueError inside the check: a traceback kills the whole 14-row report instead
+    of scoring the one row whose input is malformed. Found by a local-model review of
+    this function; the rest of the reviewers' crash claims did not survive checking
+    (jload swallows its own errors and the timestamp parse is already guarded).
+    """
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
 def _t1_opened_at(tests):
     """Earliest date the forward book held a position that could still close.
 
@@ -141,7 +156,7 @@ def check_T1():
     if fresh and closed > 0:
         return True, (f"fresh={fresh} closed_tests={closed} open_legs={open_legs} "
                       f"unserved={','.join(unserved) or 'none'}{reg}")
-    runnable = int(summ.get("runnable") or 0) if summ else 0
+    runnable = _as_int(summ.get("runnable")) if summ else 0
     opened = _t1_opened_at(tests)
     if fresh and closed == 0 and runnable > 0 and opened is not None:
         today = datetime.datetime.now(datetime.timezone.utc).date()
