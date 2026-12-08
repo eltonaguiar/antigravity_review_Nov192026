@@ -197,6 +197,25 @@ def forward_state_clause():
         )
     except Exception:
         out += " No five-candidate registration artifact could be read this build."
+    try:
+        hz = [t.get("horizon") or {} for t in tests]
+        hz = [h for h in hz if h.get("end_date")]
+        if hz:
+            decl = max(str(h.get("declared_at") or "") for h in hz)
+            ends = sorted(str(h["end_date"]) for h in hz)
+            prov_h = ((fp.get("gate_provenance") or {}).get("horizons") or {})
+            states = sorted({str((prov_h.get(t.get("id")) or {}).get("state")) for t in tests
+                             if (prov_h.get(t.get("id")) or {}).get("state")})
+            state_txt = f" and state {', '.join(states)}" if states else ""
+            out += (
+                f" The forward horizon is now frozen and published: each test carries a horizon block "
+                f"declared {decl} with end dates {ends[0]}..{ends[-1]}{state_txt}, "
+                "and the decision rule is an evidence kill at that end date if closed trades are still "
+                "below min_closed_trades (no extension, because extending after seeing the result is "
+                "equivalent to adding trials)."
+            )
+    except Exception:
+        out += " No frozen forward horizon could be read this build."
     return out
 
 
