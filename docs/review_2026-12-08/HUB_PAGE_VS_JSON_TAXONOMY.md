@@ -68,6 +68,17 @@ verdict: PASS
 hub. A status the hub carries and the page cannot render (`in_repo_not_on_page`) is a failure, and
 the audit's regression test proves it fails when one is removed from `STATUS_META`.
 
+### The other half of the check: what happens when the hub moves and the render does not
+
+Running the same audit against the *demoted* hub vintage (56 `INSUFFICIENT_EVIDENCE`, 0 `CANDIDATE` -
+the uncommitted state the original audit read) reconciles the page perfectly:
+`INSUFFICIENT_EVIDENCE 56` appears in the legend and the banner, `CANDIDATE 0`, taxonomy missing on
+page = `[]`. The only two failures are `status_derived.html` and `status_derivation.json` still
+saying 18 advertises live, because those artifacts had not been rebuilt for that hub. That is the
+gate working as intended: the derived tab is a claim *about* the hub, and a claim that was not
+recomputed is stale rather than close enough. The failure message names the fix
+(`tools/derive_status.py` then `tools/build_status_html.py`).
+
 **Note on the two hub vintages.** The audit that raised the card read an uncommitted working tree in
 which a demotion task had just moved 56 rows to `INSUFFICIENT_EVIDENCE` (0 CANDIDATE). That change
 was never committed; the published hub was rebuilt at `2026-12-08T00:26:58Z` with 18 CANDIDATE and

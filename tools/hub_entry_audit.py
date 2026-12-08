@@ -263,7 +263,8 @@ def main(argv=None):
         if adv is None:
             failures.append("derived-status page has no 'advertised live' KPI")
         elif not re.fullmatch(r"\d+", adv) or int(adv) != live_in_hub:
-            failures.append("derived-status page advertises %r live rows, hub has %d in %s"
+            failures.append("derived-status page advertises %r live rows, hub has %d in %s - re-run "
+                            "tools/derive_status.py then tools/build_status_html.py"
                             % (adv, live_in_hub, "/".join(LIVE_STATUSES)))
         if re.search(r"None survives the derivation", dpage) and kpis.get("survive derivation") not in (None, "0"):
             failures.append("derived-status page says 'None survives' while its own KPI says %r survive"
@@ -278,7 +279,8 @@ def main(argv=None):
         derived["status_derivation_advertised_live"] = summ.get("advertised_live")
         derived["status_derivation_generated_at"] = derivation.get("generated_at")
         if summ.get("advertised_live") != live_in_hub:
-            failures.append("status_derivation.json advertises %r live rows, hub has %d"
+            failures.append("status_derivation.json advertises %r live rows, hub has %d - re-run "
+                            "tools/derive_status.py (it reads the hub's own statuses)"
                             % (summ.get("advertised_live"), live_in_hub))
 
     payload = {
