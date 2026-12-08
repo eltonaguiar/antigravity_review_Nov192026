@@ -52,6 +52,9 @@ import re
 import sys
 from statistics import NormalDist
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import forward_horizon as FH  # noqa: E402  (the ONE horizon derivation)
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = os.path.join(ROOT, "docs")
 PAGE = os.path.join(DOCS, "strategies.html")
@@ -61,7 +64,7 @@ KPR = os.path.join(DOCS, "kyt_preregistrations.json")
 BLOCK_START = "<h3 style='margin:18px 0 4px'>Pre-registered forward tests"
 TABLE_A_HEAD = ("<table class='lbtab'><tr><th>test</th><th>start</th>"
                 "<th>closed forward trades</th><th>open now</th><th>mean %</th><th>t</th>"
-                "<th>PF</th><th>verdict</th></tr>")
+                "<th>PF</th><th>fixed horizon</th><th>verdict</th></tr>")
 TABLE_B_MARK = "<th>closed / gate</th>"
 UNKNOWN = "UNKNOWN"
 
@@ -290,6 +293,28 @@ def open_book_warnings(tests):
     return out
 
 
+def horizon_cell(t):
+    """The FROZEN horizon for one row, from its registry mirror block.
+
+    The page used to carry only `progress.eta_date`, which is extrapolated from
+    REALIZED pace: a stalling test pushes its own deadline out every time it stalls.
+    The filed horizon below cannot move, so it is the date at which the claim must be
+    withdrawn if the sample minimum is still unmet (an evidence kill).
+    """
+    hz = t.get("_horizon")
+    if not hz or not hz.get("end_date"):
+        return ("<span class='lag'>UNKNOWN</span><br><span class='meta'>no filed horizon "
+                "block in docs/kyt_preregistrations.json</span>")
+    n = _realized(t).get("n")
+    if n is None:
+        n = t.get("n") or 0
+    st = FH.state(hz, t.get("_now") or "2100-01-01", n)
+    tone = {"EVIDENCE_KILL": "lag", "N_MET": "beat"}.get(st, "")
+    return ("%s<br><span class='meta'>%s d, %s &middot; <span class='%s'>%s</span></span>"
+            % (html.escape(str(hz.get("end_date"))), hz.get("horizon_days"),
+               html.escape(str(hz.get("method"))), tone, html.escape(st)))
+
+
 def table_a_rows(tests, bars):
     out = []
     for t in tests:
@@ -320,6 +345,7 @@ def table_a_rows(tests, bars):
             "<td class='num'>%s</td>"
             "<td class='num'>%s<br><span class='meta'>need %s</span></td>"
             "<td class='num'>%s<br><span class='meta'>need %.2f</span></td>"
+            "<td>%s</td>"
             "<td class='%s'>%s</td></tr>"
             % (html.escape(str(t.get("id"))), html.escape(str(t.get("family"))),
                p.get("lookback"), p.get("threshold"),
@@ -328,7 +354,8 @@ def table_a_rows(tests, bars):
                tstat if tstat is not None else "&mdash;",
                need_t,
                ("%.2f" % pf) if pf is not None else "&mdash;",
-               float(g.get("pf_min") or 0.0), tone, html.escape(verdict)))
+               float(g.get("pf_min") or 0.0), horizon_cell(t), tone,
+               html.escape(verdict)))
     return "".join(out)
 
 
@@ -376,6 +403,15 @@ def caveats_html(fp, tests, bars):
                  "the page: a FOREX z-fade test and a crypto breakout test are not competing "
                  "variants of one idea." % hurdles)
         out.append("<li>%s</li>" % html.escape(c))
+    out.append("<li><b>Fixed horizon.</b> Each row's <code>fixed horizon</code> is filed in "
+               "<code>docs/kyt_preregistrations.json</code> and frozen: it is derived once from "
+               "the row's own in-sample trade rate (closed trades needed / trades per day), "
+               "never from forward results, so it cannot slide. At that date an unmet sample "
+               "minimum is an <b>evidence kill</b> &mdash; remain research-only, no extension "
+               "(an extension after seeing the result is equivalent to adding trials). The "
+               "pace projection elsewhere on this page is the opposite: it moves with realized "
+               "progress. A rule needing more than 1825 days at its own filing rate is judged "
+               "at the cap.</li>")
     out.append("<li>Open legs are marked to market at each leg's own <code>mark_date</code> and "
                "contribute <b>nothing</b> to the closed-trade counts. The gate has <b>no max-age "
                "clause</b>, so a rule with no time exit can carry a losing leg indefinitely and the "
@@ -411,8 +447,20 @@ def block_a(fp, tests, bars):
     return block
 
 
-def refresh(page_html, fp, tests, bars):
-    """Return the page with both forward tables re-rendered. Raises if a block is missing."""
+def refresh(page_html, fp, tests, bars, registry=None):
+    """Return the page with both forward tables re-rendered. Raises if a block is missing.
+
+    The FROZEN horizon is read from the registry mirror here (not from the artifact),
+    because the artifact is a copy of upstream's and may not carry it yet; the page must
+    show the filed deadline either way. `registry=None` loads this repo's mirror, so a
+    caller that re-renders for comparison gets the identical bytes.
+    """
+    if registry is None:
+        registry = load_registry()
+    reg_tests = {t.get("id"): t for t in registry.get("tests") or []}
+    for t in tests:
+        t["_horizon"] = (reg_tests.get(t.get("id")) or {}).get("horizon")
+        t["_now"] = str(fp.get("generated_at") or "")[:10] or None
     start = page_html.find(BLOCK_START)
     if start < 0:
         raise SystemExit("forward block not found: %r" % BLOCK_START[:40])
@@ -470,9 +518,17 @@ def main(argv=None):
     if not tests:
         raise SystemExit("docs/forward_progress.json carries no live forward tests")
     bars = family_bars(registry)
+    reg_tests = {t.get("id"): t for t in registry.get("tests") or []}
+    missing_horizon = []
+    for t in tests:
+        rt = reg_tests.get(t.get("id")) or {}
+        t["_horizon"] = rt.get("horizon")
+        t["_now"] = str(fp.get("generated_at") or "")[:10] or None
+        if not (t["_horizon"] or {}).get("end_date"):
+            missing_horizon.append(t.get("id"))
     with open(a.page, encoding="utf-8") as fh:
         page = fh.read()
-    fresh = refresh(page, fp, tests, bars)
+    fresh = refresh(page, fp, tests, bars, registry=registry)
     leftover = [sid for sid in sorted(skip) if sid in fresh]
     unknown = unknown_families(tests, bars)
 
@@ -502,6 +558,11 @@ def main(argv=None):
     if leftover:
         print("WARNING: superseded id(s) still printed on the page: " + ", ".join(leftover),
               file=sys.stderr)
+        rc = 1
+    if missing_horizon:
+        print("HORIZON: no filed horizon block for %s - the evidence kill has no date to "
+              "fire at (run tools/forward_horizon.py --stamp upstream and mirror it)"
+              % ", ".join(missing_horizon), file=sys.stderr)
         rc = 1
     return rc
 
