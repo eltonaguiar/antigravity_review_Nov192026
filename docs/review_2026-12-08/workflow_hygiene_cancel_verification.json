@@ -1,0 +1,87 @@
+{
+ "schema": "workflow-hygiene-cancel-verification/v1",
+ "generated_utc": "2026-12-08T06:45:00Z",
+ "repo": "eltonaguiar/antigravity_review_Nov192026",
+ "card": "t_6d8cd6c1",
+ "question": "does the workflow-hygiene.yml cancel-in-progress fix hold for the 06:17 UTC scheduled run?",
+ "finding": "the fix was NOT on origin/main. The only copy was an uncommitted working-tree edit in the local clone (branch kanban/t_857bb5cc-duplicate-guards). origin/main read cancel-in-progress: true, and `git log --all -S 'cancel-in-progress: false' -- .github/workflows/workflow-hygiene.yml` returned nothing. There was nothing on main to hold.",
+ "why_true_was_wrong": {
+  "group": "workflow-hygiene-${{ github.ref }}",
+  "schedule_ref": "refs/heads/main",
+  "push_ref": "refs/heads/main",
+  "pr_ref": "refs/pull/N/merge",
+  "in_file_comment_claimed": "keying on the ref means a push and a PR run of this workflow cannot cancel each other",
+  "actual": "true across refs, false for schedule vs push - both resolve to refs/heads/main, so a push to a gate path cancelled the in-flight cron run"
+ },
+ "landed": {
+  "pr": 33,
+  "merged_utc": "2026-12-08T05:28:45Z",
+  "squash_sha": "b2892e0c519d774b3bad973f9e0e31f176e35b27",
+  "checks": {
+   "gates": "SUCCESS",
+   "hygiene": "SUCCESS"
+  },
+  "diff": "1 file, +4/-1: true -> false plus a comment naming the reason",
+  "branch": "fix/workflow-hygiene-cancel-in-progress"
+ },
+ "verification": {
+  "post_merge_push_run": {
+   "run": 4,
+   "id": 47994570842,
+   "event": "push",
+   "head": "b2892e0c",
+   "conclusion": "success",
+   "duration": "2m21s",
+   "note": "push events run with --strict-baseline, so the gate is green on the new main as well"
+  },
+  "scheduled_run": {
+   "run": 5,
+   "id": 48002471713,
+   "event": "schedule",
+   "created_utc": "2026-12-08T06:28:09Z",
+   "cron": "17 6 * * *",
+   "start_delay_seconds": 669,
+   "head": "b00a8af50dbf7daee0f90bcc3dbe64c245929eec",
+   "conclusion": "success",
+   "duration_s": 55,
+   "cancelled": false,
+   "note": "main had moved since the fix (06:25:42Z, fix(pages)); the workflow file at b00a8af still read false"
+  },
+  "cancellation_experiment": {
+   "why": "a scheduled run only faces a cancel if another run enters the group while it is in flight; concurrency membership is (workflow, group string) and event type is not part of it, so two dispatches on main are a faithful stand-in for a push",
+   "runs": [
+    {
+     "run": 6,
+     "id": 48003855092,
+     "event": "workflow_dispatch",
+     "created_utc": "2026-12-08T06:38:12Z",
+     "observed_state_while_second_run_waited": "in_progress",
+     "conclusion": "success",
+     "duration_s": 90
+    },
+    {
+     "run": 7,
+     "id": 48003892745,
+     "event": "workflow_dispatch",
+     "created_utc": "2026-12-08T06:38:29Z",
+     "gap_after_run_6_s": 17,
+     "observed_state_while_run_6_ran": "pending",
+     "conclusion": "success",
+     "duration_s": 121
+    }
+   ],
+   "result": "the second run queued instead of cancelling the first; both completed success; zero cancellations",
+   "counterfactual": "under cancel-in-progress: true the second run would have killed run 6, which is exactly the etf-agent run-138 shape"
+  }
+ },
+ "residual_hazards": [
+  "One pending run per group: a third arrival while one run is in progress and another is pending cancels the PENDING one. With 55-121 s runs this needs two arrivals inside ~2 min.",
+  "The push trigger is path-filtered to the gate's own five paths, so ordinary docs/data pushes never enter the group (observed: main moved at 06:25:42Z and 06:40:49Z with no workflow-hygiene run created).",
+  "GitHub scheduled runs start late: the 06:17Z cron started 06:28:09Z (+11m09s). Scheduler lag, not a concurrency property."
+ ],
+ "method_note": "verify a workflow fix against origin/main content, not a local clone: `git diff` showing the change while `git log --all -S <change>` finds no commit means it was never landed",
+ "reproduction": {
+  "main_state": "gh api repos/eltonaguiar/antigravity_review_Nov192026/contents/.github/workflows/workflow-hygiene.yml?ref=main",
+  "runs": "gh run list --repo eltonaguiar/antigravity_review_Nov192026 --workflow workflow-hygiene.yml --limit 8 --json number,event,status,conclusion,createdAt,updatedAt,headSha"
+ }
+}
