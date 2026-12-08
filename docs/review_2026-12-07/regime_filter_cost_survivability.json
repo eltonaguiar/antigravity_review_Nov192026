@@ -1,0 +1,685 @@
+{
+ "schema": "regime_filter_cost_survivability/v1",
+ "task": "t_c342bca3",
+ "generated_utc": "2026-12-08T00:20:09Z",
+ "answer": "Transaction costs do not erase the filter's OOS edge over the unfiltered 3-asset portfolio: actual turnover averages 11.3%/month (not 80%), 10 bps/side costs 0.15%/yr, and breakeven is ~364 bps/side. The edge is therefore not cost-fragile, but it is regime-conditional (in-sample it lagged) and still trails SPY buy & hold, so no tradable alpha is established \u2014 for the prior regime reason, not for costs.",
+ "data": {
+  "panel": "C:\\Users\\zerou\\diag\\edge\\data",
+  "symbols": [
+   "SPY",
+   "TLT",
+   "IEF",
+   "GLD"
+  ],
+  "date_range": [
+   "2005-01-03",
+   "2026-12-03"
+  ],
+  "basis": "back-adjusted close from the local panel; the series reproduces SPY's ~10.7%/yr total-return CAGR over 2005-2026, so dividends/coupons are capitalised, consistent with the filed 'adjusted closes'",
+  "daily_bars": 5515,
+  "complete_months": 262,
+  "partial_month_dropped": "2026-12-31"
+ },
+ "method": {
+  "reconstruction": "monthly close-to-close; inverse-vol weights from trailing 12 monthly returns; 40% cap with iterative renormalisation; no leverage; 70/30 chronological split (IS 2005-02..2020-04, OOS 2020-05..2026-11); Sharpe rf=4%/yr",
+  "regime_filter": "drop TLT when TLT close < 200d SMA OR TLT 12m return < 0 at the prior month-end; the dropped TLT weight is redistributed equally across the remaining assets (the filed method's convention)",
+  "transaction_costs": "per-side cost charged on actual month-end traded notional sum_i |w_target,i - w_drift,i|, where w_drift is the within-month drifted weight; net monthly return = gross - traded_notional * bps/1e4. Sells and later buys are each charged, so a round trip costs 2x the per-side bps.",
+  "cost_grid_bps": [
+   0,
+   1,
+   2,
+   5,
+   10,
+   15,
+   25,
+   40,
+   50,
+   75,
+   100,
+   150,
+   250,
+   400
+  ],
+  "reproduction_note": "the in-scope portfolio (filtered 3-asset) is reproduced to the filed fingerprint: stub-inclusive OOS Sharpe 0.736 vs filed 0.74 (CAGR 12.7 vs 13.1). The 4-asset rows are not reproduced exactly (filed 0.40 / -0.02; this rebuild 0.27 / 0.01) and are shown only for context. Primary analysis drops the 3-day December 2026 stub."
+ },
+ "reproduction": {
+  "filed": {
+   "filt_3_oos_sharpe": 0.74,
+   "filt_3_oos_cagr_pct": 13.1,
+   "flat_3_oos_sharpe": 0.29,
+   "filt_4_oos_sharpe": 0.4,
+   "flat_4_oos_sharpe": -0.02,
+   "spy_bh_oos_sharpe": 0.8,
+   "oos_months": 80
+  },
+  "this_run_stub_inclusive": {
+   "filt_3_oos": {
+    "n": 80,
+    "start": "2020-05-31",
+    "end": "2026-12-31",
+    "cagr_pct": 12.69,
+    "sharpe": 0.736,
+    "vol_pct": 11.81,
+    "max_dd_pct": -17.03
+   },
+   "flat_3_oos": {
+    "n": 80,
+    "start": "2020-05-31",
+    "end": "2026-12-31",
+    "cagr_pct": 6.99,
+    "sharpe": 0.304,
+    "vol_pct": 11.16,
+    "max_dd_pct": -22.96
+   },
+   "spy_bh_oos": {
+    "n": 80,
+    "start": "2020-05-31",
+    "end": "2026-12-31",
+    "cagr_pct": 16.59,
+    "sharpe": 0.831,
+    "vol_pct": 15.14,
+    "max_dd_pct": -23.93
+   }
+  },
+  "this_run_complete_months": {
+   "filt_3_oos": {
+    "n": 79,
+    "start": "2020-05-31",
+    "end": "2026-11-30",
+    "cagr_pct": 12.56,
+    "sharpe": 0.722,
+    "vol_pct": 11.88,
+    "max_dd_pct": -17.03
+   },
+   "flat_3_oos": {
+    "n": 79,
+    "start": "2020-05-31",
+    "end": "2026-11-30",
+    "cagr_pct": 7.05,
+    "sharpe": 0.308,
+    "vol_pct": 11.23,
+    "max_dd_pct": -22.96
+   },
+   "spy_bh_oos": {
+    "n": 79,
+    "start": "2020-05-31",
+    "end": "2026-11-30",
+    "cagr_pct": 16.67,
+    "sharpe": 0.831,
+    "vol_pct": 15.23,
+    "max_dd_pct": -23.93
+   }
+  },
+  "note": "The filed artifact's OOS window ends 2026-12; the panel's last bar is 2026-12-03, so that final 'month' is a 3-day stub. The stub-inclusive run reproduces the filed Sharpe 0.74 (CAGR 12.7 vs filed 13.1); the primary analysis drops the stub and ends 2026-11-30 because a 3-day month is not a monthly observation."
+ },
+ "reconstructed_baseline": {
+  "flat_3": {
+   "full": {
+    "n": 260,
+    "start": "2005-04-30",
+    "end": "2026-11-30",
+    "cagr_pct": 8.69,
+    "sharpe": 0.51,
+    "vol_pct": 9.41,
+    "max_dd_pct": -22.96
+   },
+   "is": {
+    "n": 181,
+    "start": "2005-04-30",
+    "end": "2020-04-30",
+    "cagr_pct": 9.41,
+    "sharpe": 0.631,
+    "vol_pct": 8.53,
+    "max_dd_pct": -15.86
+   },
+   "oos": {
+    "n": 79,
+    "start": "2020-05-31",
+    "end": "2026-11-30",
+    "cagr_pct": 7.05,
+    "sharpe": 0.308,
+    "vol_pct": 11.23,
+    "max_dd_pct": -22.96
+   }
+  },
+  "filt_3": {
+   "full": {
+    "n": 260,
+    "start": "2005-04-30",
+    "end": "2026-11-30",
+    "cagr_pct": 10.52,
+    "sharpe": 0.635,
+    "vol_pct": 10.35,
+    "max_dd_pct": -17.41
+   },
+   "is": {
+    "n": 181,
+    "start": "2005-04-30",
+    "end": "2020-04-30",
+    "cagr_pct": 9.64,
+    "sharpe": 0.592,
+    "vol_pct": 9.63,
+    "max_dd_pct": -17.41
+   },
+   "oos": {
+    "n": 79,
+    "start": "2020-05-31",
+    "end": "2026-11-30",
+    "cagr_pct": 12.56,
+    "sharpe": 0.722,
+    "vol_pct": 11.88,
+    "max_dd_pct": -17.03
+   },
+   "oos_tlt_dropped_months": 63,
+   "oos_months": 79,
+   "oos_tlt_exit_transitions": 6,
+   "oos_tlt_reentry_transitions": 5,
+   "oos_avg_traded_notional_pct": 11.33,
+   "oos_annual_traded_notional_pct": 136.0,
+   "oos_max_traded_notional_pct": 78.18,
+   "oos_transition_months": [
+    "2020-05-31",
+    "2020-11-30",
+    "2024-01-31",
+    "2024-02-29",
+    "2024-09-30",
+    "2024-11-30",
+    "2024-12-31",
+    "2025-01-31",
+    "2025-03-31",
+    "2025-04-30",
+    "2025-11-30",
+    "2026-04-30"
+   ],
+   "oos_transition_avg_traded_notional_pct": 55.22
+  },
+  "flat_4": {
+   "full": {
+    "n": 260,
+    "start": "2005-04-30",
+    "end": "2026-11-30",
+    "cagr_pct": 6.94,
+    "sharpe": 0.398,
+    "vol_pct": 7.58,
+    "max_dd_pct": -20.6
+   },
+   "is": {
+    "n": 181,
+    "start": "2005-04-30",
+    "end": "2020-04-30",
+    "cagr_pct": 8.39,
+    "sharpe": 0.637,
+    "vol_pct": 6.76,
+    "max_dd_pct": -8.45
+   },
+   "oos": {
+    "n": 79,
+    "start": "2020-05-31",
+    "end": "2026-11-30",
+    "cagr_pct": 3.69,
+    "sharpe": 0.005,
+    "vol_pct": 9.17,
+    "max_dd_pct": -20.6
+   }
+  },
+  "filt_4": {
+   "full": {
+    "n": 260,
+    "start": "2005-04-30",
+    "end": "2026-11-30",
+    "cagr_pct": 7.74,
+    "sharpe": 0.503,
+    "vol_pct": 7.47,
+    "max_dd_pct": -16.34
+   },
+   "is": {
+    "n": 181,
+    "start": "2005-04-30",
+    "end": "2020-04-30",
+    "cagr_pct": 8.43,
+    "sharpe": 0.633,
+    "vol_pct": 6.88,
+    "max_dd_pct": -9.41
+   },
+   "oos": {
+    "n": 79,
+    "start": "2020-05-31",
+    "end": "2026-11-30",
+    "cagr_pct": 6.18,
+    "sharpe": 0.274,
+    "vol_pct": 8.71,
+    "max_dd_pct": -16.34
+   }
+  },
+  "spy_bh": {
+   "full": {
+    "n": 262,
+    "start": "2005-02-28",
+    "end": "2026-11-30",
+    "cagr_pct": 10.71,
+    "sharpe": 0.495,
+    "vol_pct": 14.78,
+    "max_dd_pct": -50.78
+   },
+   "is": {
+    "n": 183,
+    "start": "2005-02-28",
+    "end": "2020-04-30",
+    "cagr_pct": 8.23,
+    "sharpe": 0.344,
+    "vol_pct": 14.58,
+    "max_dd_pct": -50.78
+   },
+   "oos": {
+    "n": 79,
+    "start": "2020-05-31",
+    "end": "2026-11-30",
+    "cagr_pct": 16.67,
+    "sharpe": 0.831,
+    "vol_pct": 15.23,
+    "max_dd_pct": -23.93
+   }
+  }
+ },
+ "cost_grid": [
+  {
+   "cost_bps_per_side": 0,
+   "flat_3": {
+    "oos_sharpe": 0.308,
+    "oos_cagr_pct": 7.05,
+    "annual_drag_pct": 0.0
+   },
+   "filt_3": {
+    "oos_sharpe": 0.722,
+    "oos_cagr_pct": 12.56,
+    "annual_drag_pct": 0.0
+   },
+   "filter_incremental_sharpe": 0.414,
+   "filt_3_vs_spy_sharpe": -0.109
+  },
+  {
+   "cost_bps_per_side": 1,
+   "flat_3": {
+    "oos_sharpe": 0.307,
+    "oos_cagr_pct": 7.05,
+    "annual_drag_pct": 0.0
+   },
+   "filt_3": {
+    "oos_sharpe": 0.721,
+    "oos_cagr_pct": 12.54,
+    "annual_drag_pct": 0.02
+   },
+   "filter_incremental_sharpe": 0.414,
+   "filt_3_vs_spy_sharpe": -0.11
+  },
+  {
+   "cost_bps_per_side": 2,
+   "flat_3": {
+    "oos_sharpe": 0.307,
+    "oos_cagr_pct": 7.04,
+    "annual_drag_pct": 0.01
+   },
+   "filt_3": {
+    "oos_sharpe": 0.72,
+    "oos_cagr_pct": 12.53,
+    "annual_drag_pct": 0.03
+   },
+   "filter_incremental_sharpe": 0.413,
+   "filt_3_vs_spy_sharpe": -0.111
+  },
+  {
+   "cost_bps_per_side": 5,
+   "flat_3": {
+    "oos_sharpe": 0.305,
+    "oos_cagr_pct": 7.02,
+    "annual_drag_pct": 0.03
+   },
+   "filt_3": {
+    "oos_sharpe": 0.717,
+    "oos_cagr_pct": 12.48,
+    "annual_drag_pct": 0.08
+   },
+   "filter_incremental_sharpe": 0.412,
+   "filt_3_vs_spy_sharpe": -0.114
+  },
+  {
+   "cost_bps_per_side": 10,
+   "flat_3": {
+    "oos_sharpe": 0.303,
+    "oos_cagr_pct": 6.99,
+    "annual_drag_pct": 0.06
+   },
+   "filt_3": {
+    "oos_sharpe": 0.712,
+    "oos_cagr_pct": 12.41,
+    "annual_drag_pct": 0.15
+   },
+   "filter_incremental_sharpe": 0.409,
+   "filt_3_vs_spy_sharpe": -0.119
+  },
+  {
+   "cost_bps_per_side": 15,
+   "flat_3": {
+    "oos_sharpe": 0.3,
+    "oos_cagr_pct": 6.96,
+    "annual_drag_pct": 0.09
+   },
+   "filt_3": {
+    "oos_sharpe": 0.706,
+    "oos_cagr_pct": 12.33,
+    "annual_drag_pct": 0.23
+   },
+   "filter_incremental_sharpe": 0.406,
+   "filt_3_vs_spy_sharpe": -0.125
+  },
+  {
+   "cost_bps_per_side": 25,
+   "flat_3": {
+    "oos_sharpe": 0.296,
+    "oos_cagr_pct": 6.91,
+    "annual_drag_pct": 0.14
+   },
+   "filt_3": {
+    "oos_sharpe": 0.695,
+    "oos_cagr_pct": 12.18,
+    "annual_drag_pct": 0.38
+   },
+   "filter_incremental_sharpe": 0.399,
+   "filt_3_vs_spy_sharpe": -0.136
+  },
+  {
+   "cost_bps_per_side": 40,
+   "flat_3": {
+    "oos_sharpe": 0.288,
+    "oos_cagr_pct": 6.82,
+    "annual_drag_pct": 0.23
+   },
+   "filt_3": {
+    "oos_sharpe": 0.678,
+    "oos_cagr_pct": 11.96,
+    "annual_drag_pct": 0.6
+   },
+   "filter_incremental_sharpe": 0.39,
+   "filt_3_vs_spy_sharpe": -0.153
+  },
+  {
+   "cost_bps_per_side": 50,
+   "flat_3": {
+    "oos_sharpe": 0.283,
+    "oos_cagr_pct": 6.76,
+    "annual_drag_pct": 0.29
+   },
+   "filt_3": {
+    "oos_sharpe": 0.667,
+    "oos_cagr_pct": 11.81,
+    "annual_drag_pct": 0.75
+   },
+   "filter_incremental_sharpe": 0.384,
+   "filt_3_vs_spy_sharpe": -0.164
+  },
+  {
+   "cost_bps_per_side": 75,
+   "flat_3": {
+    "oos_sharpe": 0.271,
+    "oos_cagr_pct": 6.61,
+    "annual_drag_pct": 0.44
+   },
+   "filt_3": {
+    "oos_sharpe": 0.639,
+    "oos_cagr_pct": 11.43,
+    "annual_drag_pct": 1.13
+   },
+   "filter_incremental_sharpe": 0.368,
+   "filt_3_vs_spy_sharpe": -0.192
+  },
+  {
+   "cost_bps_per_side": 100,
+   "flat_3": {
+    "oos_sharpe": 0.259,
+    "oos_cagr_pct": 6.47,
+    "annual_drag_pct": 0.58
+   },
+   "filt_3": {
+    "oos_sharpe": 0.611,
+    "oos_cagr_pct": 11.06,
+    "annual_drag_pct": 1.5
+   },
+   "filter_incremental_sharpe": 0.352,
+   "filt_3_vs_spy_sharpe": -0.22
+  },
+  {
+   "cost_bps_per_side": 150,
+   "flat_3": {
+    "oos_sharpe": 0.234,
+    "oos_cagr_pct": 6.17,
+    "annual_drag_pct": 0.88
+   },
+   "filt_3": {
+    "oos_sharpe": 0.555,
+    "oos_cagr_pct": 10.32,
+    "annual_drag_pct": 2.24
+   },
+   "filter_incremental_sharpe": 0.321,
+   "filt_3_vs_spy_sharpe": -0.276
+  },
+  {
+   "cost_bps_per_side": 250,
+   "flat_3": {
+    "oos_sharpe": 0.185,
+    "oos_cagr_pct": 5.59,
+    "annual_drag_pct": 1.46
+   },
+   "filt_3": {
+    "oos_sharpe": 0.44,
+    "oos_cagr_pct": 8.84,
+    "annual_drag_pct": 3.72
+   },
+   "filter_incremental_sharpe": 0.255,
+   "filt_3_vs_spy_sharpe": -0.391
+  },
+  {
+   "cost_bps_per_side": 400,
+   "flat_3": {
+    "oos_sharpe": 0.111,
+    "oos_cagr_pct": 4.73,
+    "annual_drag_pct": 2.32
+   },
+   "filt_3": {
+    "oos_sharpe": 0.265,
+    "oos_cagr_pct": 6.64,
+    "annual_drag_pct": 5.92
+   },
+   "filter_incremental_sharpe": 0.154,
+   "filt_3_vs_spy_sharpe": -0.566
+  }
+ ],
+ "breakeven": {
+  "filt_3_net_sharpe_equals_flat_3_gross": {
+   "target_sharpe": 0.308,
+   "breakeven_bps_per_side": 363.5
+  },
+  "filt_3_net_sharpe_equals_spy_bh": {
+   "target_sharpe": 0.831,
+   "breakeven_bps_per_side": null,
+   "note": "gross filt_3 Sharpe is already below SPY; no non-negative cost reaches SPY"
+  },
+  "economic_breakeven_bps": 377.0,
+  "economic_breakeven_note": "annualised gross return advantage of filt_3 over flat_3 divided by annualised traded notional"
+ },
+ "reconstruction_variants": [
+  {
+   "variant": "filed_basis_monthly_vol_equal_redistribution",
+   "oos_gross_sharpe": 0.722,
+   "oos_gross_cagr_pct": 12.56,
+   "oos_net_sharpe_10bps": 0.712,
+   "oos_net_cagr_pct_10bps": 12.41
+  },
+  {
+   "variant": "cap_respecting_recomputed_on_remaining",
+   "oos_gross_sharpe": 0.61,
+   "oos_gross_cagr_pct": 10.56,
+   "oos_net_sharpe_10bps": 0.601,
+   "oos_net_cagr_pct_10bps": 10.45
+  },
+  {
+   "variant": "daily_252d_vol_equal_redistribution",
+   "oos_gross_sharpe": 0.701,
+   "oos_gross_cagr_pct": 12.29,
+   "oos_net_sharpe_10bps": 0.69,
+   "oos_net_cagr_pct_10bps": 12.14
+  },
+  {
+   "variant": "no_cap_monthly_vol_equal_redistribution",
+   "oos_gross_sharpe": 0.718,
+   "oos_gross_cagr_pct": 12.51,
+   "oos_net_sharpe_10bps": 0.707,
+   "oos_net_cagr_pct_10bps": 12.36
+  }
+ ],
+ "execution_lag_sensitivity_10bps": [
+  {
+   "lag_trading_days": 0,
+   "oos_sharpe": 0.702,
+   "oos_cagr_pct": 12.72
+  },
+  {
+   "lag_trading_days": 1,
+   "oos_sharpe": 0.678,
+   "oos_cagr_pct": 12.39
+  },
+  {
+   "lag_trading_days": 2,
+   "oos_sharpe": 0.662,
+   "oos_cagr_pct": 12.17
+  }
+ ],
+ "oos_yearly_diff_vs_flat_pct": {
+  "2020": 3.06,
+  "2021": 5.91,
+  "2022": 10.64,
+  "2023": 4.81,
+  "2024": 4.28,
+  "2025": 6.84,
+  "2026": -1.31
+ },
+ "stressed_turnover": [
+  {
+   "assumed_monthly_turnover_pct": 40.0,
+   "cost_bps_per_side": 10,
+   "filt_3_net_sharpe": 0.682,
+   "filt_3_net_cagr_pct": 12.02,
+   "annual_drag_pct": 0.48
+  },
+  {
+   "assumed_monthly_turnover_pct": 40.0,
+   "cost_bps_per_side": 25,
+   "filt_3_net_sharpe": 0.621,
+   "filt_3_net_cagr_pct": 11.23,
+   "annual_drag_pct": 1.2
+  },
+  {
+   "assumed_monthly_turnover_pct": 40.0,
+   "cost_bps_per_side": 50,
+   "filt_3_net_sharpe": 0.52,
+   "filt_3_net_cagr_pct": 9.91,
+   "annual_drag_pct": 2.4
+  },
+  {
+   "assumed_monthly_turnover_pct": 80.0,
+   "cost_bps_per_side": 10,
+   "filt_3_net_sharpe": 0.642,
+   "filt_3_net_cagr_pct": 11.49,
+   "annual_drag_pct": 0.96
+  },
+  {
+   "assumed_monthly_turnover_pct": 80.0,
+   "cost_bps_per_side": 25,
+   "filt_3_net_sharpe": 0.52,
+   "filt_3_net_cagr_pct": 9.91,
+   "annual_drag_pct": 2.4
+  },
+  {
+   "assumed_monthly_turnover_pct": 80.0,
+   "cost_bps_per_side": 50,
+   "filt_3_net_sharpe": 0.318,
+   "filt_3_net_cagr_pct": 7.32,
+   "annual_drag_pct": 4.8
+  }
+ ],
+ "bootstrap": {
+  "0": {
+   "filt_3_net_sharpe_ci95": [
+    0.101,
+    1.869
+   ],
+   "flat_3_net_sharpe_ci95": [
+    -0.462,
+    1.374
+   ]
+  },
+  "5": {
+   "filt_3_net_sharpe_ci95": [
+    0.096,
+    1.855
+   ],
+   "flat_3_net_sharpe_ci95": [
+    -0.464,
+    1.371
+   ]
+  },
+  "10": {
+   "filt_3_net_sharpe_ci95": [
+    0.091,
+    1.843
+   ],
+   "flat_3_net_sharpe_ci95": [
+    -0.467,
+    1.368
+   ]
+  },
+  "25": {
+   "filt_3_net_sharpe_ci95": [
+    0.077,
+    1.816
+   ],
+   "flat_3_net_sharpe_ci95": [
+    -0.475,
+    1.359
+   ]
+  },
+  "50": {
+   "filt_3_net_sharpe_ci95": [
+    0.061,
+    1.773
+   ],
+   "flat_3_net_sharpe_ci95": [
+    -0.488,
+    1.344
+   ]
+  },
+  "filt_minus_flat_10bps": {
+   "mean_monthly_pct": 0.42,
+   "t_stat_iid": 2.92,
+   "t_stat_newey_west_lag3": 3.0,
+   "mean_monthly_ci95_pct": [
+    0.149,
+    0.699
+   ],
+   "sharpe_difference_ci95": [
+    0.268,
+    0.689
+   ]
+  }
+ },
+ "turnover": {
+  "oos_months": 79,
+  "tlt_dropped_months": 63,
+  "tlt_dropped_share_pct": 79.7,
+  "tlt_transitions": 11,
+  "avg_traded_notional_pct_per_month": 11.33,
+  "annualized_traded_notional_pct": 136.0,
+  "conventional_half_sum_turnover_annual_pct": 68.0,
+  "max_month_traded_notional_pct": 78.18,
+  "transition_month_avg_traded_notional_pct": 55.22
+ }
+}
