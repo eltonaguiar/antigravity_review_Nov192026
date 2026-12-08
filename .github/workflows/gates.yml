@@ -149,10 +149,17 @@ jobs:
       # fails if any published surface goes back to the withdrawn claim, if the artifact's
       # variant table stops supporting its own NO-EXCESS verdict, or if the restated
       # figures drift. --check needs no market data, so CI can run it.
+      # The audit above proves the claim; this pair proves the RENDER. 88ea80c re-scoped
+      # EQ-05 and re-rendered both pages, then a page re-mirror (4d335a1) restored
+      # upstream's pre-re-scope bytes while the hub kept the re-scope, so --check failed on
+      # main for wording a tool had already been written to publish. The renderer refuses
+      # a row that diverged in any other way instead of overwriting it.
       - name: EQ-05 re-scope gate (proxy claim withdrawn)
         run: |
           python tools/eq05_sector_proxy_audit.py --check
           python tests/test_eq05_sector_proxy_audit.py
+          python tools/sync_render_rescope_rule.py --check
+          python tests/test_sync_render_rescope_rule.py
 
       # The live picks book: 11 legs / 9 instruments / -2.972% / 6 EXIT on the pinned
       # snapshot, a dead 12-row path, and a close-based action. Fails on any regression.
