@@ -262,6 +262,23 @@ def test_sync_refuses_a_pre_horizon_authority_when_required():
         P.fetch = original
 
 
+def test_page_without_the_frozen_horizon_is_refused():
+    """N: a page that drops the deadline is a defect even when the JSON carries it."""
+    art = _artifact()
+    problems, _ = P.check(art, _registry(), page="<html>pace projection only</html>")
+    text = "\n".join(problems)
+    assert "does not print" in text, problems
+    for row in art["tests"]:
+        assert row["id"] in text, ("row not named", row["id"])
+
+
+def test_committed_page_prints_every_frozen_horizon():
+    """O: the page and the artifact committed together must agree (artifact-level)."""
+    page = P.page_text_for(P.ARTIFACT)
+    assert page is not None, "no page is committed beside the artifact"
+    assert P.check_page_horizons(_artifact(), page) == []
+
+
 def _main():
     failures = 0
     for name, fn in sorted(globals().items()):
