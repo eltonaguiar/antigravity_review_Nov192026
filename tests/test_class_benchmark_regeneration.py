@@ -23,8 +23,12 @@ import traceback
 # the gate must not depend on a step earlier in the same job to be able to fail.
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Preferred: the vendored FTE authority at tools/. Fallback: the deprecated
+# PLAN/tools shim. Two insert(0, ...) calls put the LAST inserted first, which is
+# how the stale PLAN copy shadowed tools/ and inverted the anchor gate. Append
+# the fallback so a future tools/ci_anchor_gate.py can never be shadowed again.
 sys.path.insert(0, os.path.join(ROOT, "tools"))
-sys.path.insert(0, os.path.join(ROOT, "PLAN", "tools"))
+sys.path.append(os.path.join(ROOT, "PLAN", "tools"))
 
 import regen_class_benchmarks as REGEN  # noqa: E402
 import ci_anchor_gate as GATE  # noqa: E402
