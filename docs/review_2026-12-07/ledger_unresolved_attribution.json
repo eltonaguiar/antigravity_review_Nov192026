@@ -1,0 +1,6615 @@
+{
+ "schema": "ledger-unresolved-attribution/1",
+ "generated_utc": "2026-12-08T00:28:44Z",
+ "task": "t_a584e7a1 - resolve the 54 engines whose rows no fill convention reproduces",
+ "cites": {
+  "parent_reconcile": "docs/review_2026-12-07/ledger_basis_converted_reconcile.json",
+  "parent_trades": "docs/review_2026-12-07/ledger_basis_converted_reconcile_trades.csv",
+  "converted_ledger": "docs/review_2026-12-07/all_trades_basis_converted.csv",
+  "tool": "tools/ledger_unresolved_attribution.py"
+ },
+ "tolerance_bps": 25.0,
+ "basis": "prices are the parent's converted prices on the declared ADJUSTED basis; the basis question is not re-opened and no tolerance is lowered",
+ "method": "for every unresolved row with a computed gap, locate the stamped entry and exit price on the panel the parent used: equality with open/close/high/low of the stamped bar (1e-5 rel), position inside [low, high], and an OHLC match scan over +-4 bars to reject a date shift. Then attribute per engine: an intrabar stop level entry -/+ K*ATR14 (K = median implied multiple snapped to 0.5, ATR = mean true range of the 14 bars before entry, Wilder variant where it fits better), an intraday/session/24h-hold engine, a duplicate id, or a small-sample engine below the parent's n>=50 rule. A row is explained when its own measured mechanism reproduces it within the same 25 bps gate.",
+ "totals": {
+  "unresolved_engines": 54,
+  "unresolved_rows": 8566,
+  "explained_rows": 8452,
+  "explained_pct": 98.67,
+  "residual_rows": 114,
+  "residual_pct": 1.33,
+  "rows_by_mechanism": {
+   "INTRADAY_SESSION": 2387,
+   "INTRABAR_ATR_STOP": 4949,
+   "OFF_BAR_24H_HOLD": 429,
+   "DUPLICATE_ID": 246,
+   "SMALL_SAMPLE": 555
+  },
+  "engines_by_mechanism": {
+   "INTRADAY_SESSION": 11,
+   "INTRABAR_ATR_STOP": 13,
+   "OFF_BAR_24H_HOLD": 1,
+   "DUPLICATE_ID": 1,
+   "SMALL_SAMPLE": 28
+  }
+ },
+ "intraday_summary": {
+  "engines": 12,
+  "rows": 2816,
+  "entries_inside_day_range": 2735,
+  "entries_matching_no_bar_field_within_4_bars": 2747,
+  "exits_matching_no_bar_field_within_4_bars": 2790,
+  "stamped_moves_feasible_in_hold_envelope": 2815,
+  "median_day_range_bps": 334.2,
+  "median_abs_gap_bps": 39.0
+ },
+ "card_premises_checked": {
+  "CR-10": {
+   "in_unresolved_population": true,
+   "n": 1450,
+   "mechanism": "INTRADAY_SESSION",
+   "explained_n": 1450,
+   "residual_n": 0
+  },
+  "HEN-TAC-EQ-MOM12": {
+   "in_unresolved_population": true,
+   "n": 807,
+   "mechanism": "INTRABAR_ATR_STOP",
+   "explained_n": 797,
+   "residual_n": 10
+  },
+  "HEN-TAC-ETF-MOM12": {
+   "in_unresolved_population": true,
+   "n": 837,
+   "mechanism": "INTRABAR_ATR_STOP",
+   "explained_n": 808,
+   "residual_n": 29
+  },
+  "HEN-TAC-EQ-DONCH55": {
+   "in_unresolved_population": true,
+   "n": 326,
+   "mechanism": "INTRABAR_ATR_STOP",
+   "explained_n": 323,
+   "residual_n": 3
+  },
+  "HERMES-N02": {
+   "in_unresolved_population": true,
+   "n": 386,
+   "mechanism": "INTRABAR_ATR_STOP",
+   "explained_n": 384,
+   "residual_n": 2
+  },
+  "HERMES-06": {
+   "in_unresolved_population": true,
+   "n": 394,
+   "mechanism": "INTRADAY_SESSION",
+   "explained_n": 394,
+   "residual_n": 0
+  },
+  "HERMES-CRYPTO-FUNDING-CARRY": {
+   "in_unresolved_population": true,
+   "n": 429,
+   "mechanism": "OFF_BAR_24H_HOLD",
+   "explained_n": 428,
+   "residual_n": 1
+  },
+  "FOREX_CONNORS_RSI2": {
+   "in_unresolved_population": false,
+   "parent_status": "identified",
+   "parent_within_25bps_pct": 100.0,
+   "parent_n": 987,
+   "note": "the card lists this engine as a diffuse residual, but the parent's measured table identifies it at 100.0% within 25 bps (n=987) under same_close->same_close, so it is not part of the unresolved population"
+  }
+ },
+ "vintage_hypothesis": {
+  "hypothesis": "the far-off minority in the bimodal engines is a subpopulation stamped against a different bar vintage (cache refresh between entry and exit)",
+  "verdict": "REJECTED",
+  "evidence": {
+   "far_off_rows_are_stop_or_target_exits": 1699,
+   "far_off_rows_are_non_stop_exits": 0,
+   "per_engine": {
+    "HEN-TAC-ETF-MOM12": {
+     "far_off_rows": 235,
+     "far_off_with_stop_or_target_exit": 235,
+     "far_off_with_non_stop_exit": 0,
+     "far_off_by_entry_year": {
+      "2018": 19,
+      "2014": 18,
+      "2015": 16,
+      "2004": 14,
+      "2013": 14,
+      "2007": 13,
+      "2011": 13,
+      "2020": 12,
+      "2026": 12,
+      "2010": 11,
+      "2025": 11,
+      "2012": 10,
+      "2024": 10,
+      "2005": 9,
+      "2016": 9,
+      "2006": 8,
+      "2021": 8,
+      "2019": 7,
+      "2022": 7,
+      "2008": 5,
+      "2003": 3,
+      "2009": 2,
+      "2017": 2,
+      "2023": 2
+     },
+     "by_symbol": {
+      "IWM": {
+       "n": 255,
+       "stop_share_pct": 31.8,
+       "far_off_share_pct": 26.3
+      },
+      "QQQ": {
+       "n": 296,
+       "stop_share_pct": 32.4,
+       "far_off_share_pct": 28.7
+      },
+      "SPY": {
+       "n": 286,
+       "stop_share_pct": 31.8,
+       "far_off_share_pct": 29.0
+      }
+     },
+     "by_entry_year": {
+      "2003": {
+       "n": 23,
+       "stop_share_pct": 13.0,
+       "far_off_share_pct": 13.0
+      },
+      "2004": {
+       "n": 42,
+       "stop_share_pct": 35.7,
+       "far_off_share_pct": 33.3
+      },
+      "2005": {
+       "n": 38,
+       "stop_share_pct": 23.7,
+       "far_off_share_pct": 23.7
+      },
+      "2006": {
+       "n": 40,
+       "stop_share_pct": 22.5,
+       "far_off_share_pct": 20.0
+      },
+      "2007": {
+       "n": 42,
+       "stop_share_pct": 35.7,
+       "far_off_share_pct": 31.0
+      },
+      "2008": {
+       "n": 9,
+       "stop_share_pct": 66.7,
+       "far_off_share_pct": 55.6
+      },
+      "2009": {
+       "n": 10,
+       "stop_share_pct": 20.0,
+       "far_off_share_pct": 20.0
+      },
+      "2010": {
+       "n": 43,
+       "stop_share_pct": 32.6,
+       "far_off_share_pct": 25.6
+      },
+      "2011": {
+       "n": 43,
+       "stop_share_pct": 39.5,
+       "far_off_share_pct": 30.2
+      },
+      "2012": {
+       "n": 36,
+       "stop_share_pct": 33.3,
+       "far_off_share_pct": 27.8
+      },
+      "2013": {
+       "n": 43,
+       "stop_share_pct": 34.9,
+       "far_off_share_pct": 32.6
+      },
+      "2014": {
+       "n": 46,
+       "stop_share_pct": 39.1,
+       "far_off_share_pct": 39.1
+      },
+      "2015": {
+       "n": 44,
+       "stop_share_pct": 43.2,
+       "far_off_share_pct": 36.4
+      },
+      "2016": {
+       "n": 27,
+       "stop_share_pct": 33.3,
+       "far_off_share_pct": 33.3
+      },
+      "2017": {
+       "n": 37,
+       "stop_share_pct": 5.4,
+       "far_off_share_pct": 5.4
+      },
+      "2018": {
+       "n": 44,
+       "stop_share_pct": 45.5,
+       "far_off_share_pct": 43.2
+      },
+      "2019": {
+       "n": 32,
+       "stop_share_pct": 21.9,
+       "far_off_share_pct": 21.9
+      },
+      "2020": {
+       "n": 39,
+       "stop_share_pct": 38.5,
+       "far_off_share_pct": 30.8
+      },
+      "2021": {
+       "n": 41,
+       "stop_share_pct": 24.4,
+       "far_off_share_pct": 19.5
+      },
+      "2022": {
+       "n": 14,
+       "stop_share_pct": 57.1,
+       "far_off_share_pct": 50.0
+      },
+      "2023": {
+       "n": 25,
+       "stop_share_pct": 20.0,
+       "far_off_share_pct": 8.0
+      },
+      "2024": {
+       "n": 41,
+       "stop_share_pct": 29.3,
+       "far_off_share_pct": 24.4
+      },
+      "2025": {
+       "n": 42,
+       "stop_share_pct": 28.6,
+       "far_off_share_pct": 26.2
+      },
+      "2026": {
+       "n": 36,
+       "stop_share_pct": 38.9,
+       "far_off_share_pct": 33.3
+      }
+     },
+     "years_where_every_row_is_far_off": []
+    },
+    "HEN-TAC-EQ-MOM12": {
+     "far_off_rows": 207,
+     "far_off_with_stop_or_target_exit": 207,
+     "far_off_with_non_stop_exit": 0,
+     "far_off_by_entry_year": {
+      "2022": 16,
+      "2010": 15,
+      "2018": 14,
+      "2025": 14,
+      "2015": 13,
+      "2020": 11,
+      "2011": 10,
+      "2012": 10,
+      "2021": 10,
+      "2008": 9,
+      "2016": 9,
+      "2026": 9,
+      "2006": 8,
+      "2007": 8,
+      "2014": 8,
+      "2023": 7,
+      "2024": 7,
+      "2017": 6,
+      "2004": 5,
+      "2003": 4,
+      "2005": 4,
+      "2019": 4,
+      "2009": 3,
+      "2013": 3
+     },
+     "by_symbol": {
+      "AAPL": {
+       "n": 289,
+       "stop_share_pct": 28.4,
+       "far_off_share_pct": 26.0
+      },
+      "MSFT": {
+       "n": 254,
+       "stop_share_pct": 27.6,
+       "far_off_share_pct": 24.8
+      },
+      "NVDA": {
+       "n": 264,
+       "stop_share_pct": 28.0,
+       "far_off_share_pct": 26.1
+      }
+     },
+     "by_entry_year": {
+      "2003": {
+       "n": 24,
+       "stop_share_pct": 20.8,
+       "far_off_share_pct": 16.7
+      },
+      "2004": {
+       "n": 29,
+       "stop_share_pct": 17.2,
+       "far_off_share_pct": 17.2
+      },
+      "2005": {
+       "n": 30,
+       "stop_share_pct": 13.3,
+       "far_off_share_pct": 13.3
+      },
+      "2006": {
+       "n": 35,
+       "stop_share_pct": 22.9,
+       "far_off_share_pct": 22.9
+      },
+      "2007": {
+       "n": 40,
+       "stop_share_pct": 27.5,
+       "far_off_share_pct": 20.0
+      },
+      "2008": {
+       "n": 23,
+       "stop_share_pct": 47.8,
+       "far_off_share_pct": 39.1
+      },
+      "2009": {
+       "n": 16,
+       "stop_share_pct": 18.8,
+       "far_off_share_pct": 18.8
+      },
+      "2010": {
+       "n": 40,
+       "stop_share_pct": 40.0,
+       "far_off_share_pct": 37.5
+      },
+      "2011": {
+       "n": 33,
+       "stop_share_pct": 36.4,
+       "far_off_share_pct": 30.3
+      },
+      "2012": {
+       "n": 32,
+       "stop_share_pct": 34.4,
+       "far_off_share_pct": 31.2
+      },
+      "2013": {
+       "n": 21,
+       "stop_share_pct": 19.0,
+       "far_off_share_pct": 14.3
+      },
+      "2014": {
+       "n": 42,
+       "stop_share_pct": 23.8,
+       "far_off_share_pct": 19.0
+      },
+      "2015": {
+       "n": 39,
+       "stop_share_pct": 33.3,
+       "far_off_share_pct": 33.3
+      },
+      "2016": {
+       "n": 34,
+       "stop_share_pct": 29.4,
+       "far_off_share_pct": 26.5
+      },
+      "2017": {
+       "n": 40,
+       "stop_share_pct": 17.5,
+       "far_off_share_pct": 15.0
+      },
+      "2018": {
+       "n": 41,
+       "stop_share_pct": 36.6,
+       "far_off_share_pct": 34.1
+      },
+      "2019": {
+       "n": 28,
+       "stop_share_pct": 17.9,
+       "far_off_share_pct": 14.3
+      },
+      "2020": {
+       "n": 43,
+       "stop_share_pct": 27.9,
+       "far_off_share_pct": 25.6
+      },
+      "2021": {
+       "n": 41,
+       "stop_share_pct": 24.4,
+       "far_off_share_pct": 24.4
+      },
+      "2022": {
+       "n": 31,
+       "stop_share_pct": 51.6,
+       "far_off_share_pct": 51.6
+      },
+      "2023": {
+       "n": 34,
+       "stop_share_pct": 23.5,
+       "far_off_share_pct": 20.6
+      },
+      "2024": {
+       "n": 39,
+       "stop_share_pct": 17.9,
+       "far_off_share_pct": 17.9
+      },
+      "2025": {
+       "n": 41,
+       "stop_share_pct": 34.1,
+       "far_off_share_pct": 34.1
+      },
+      "2026": {
+       "n": 31,
+       "stop_share_pct": 29.0,
+       "far_off_share_pct": 29.0
+      }
+     },
+     "years_where_every_row_is_far_off": []
+    },
+    "HERMES-N03": {
+     "far_off_rows": 198,
+     "far_off_with_stop_or_target_exit": 198,
+     "far_off_with_non_stop_exit": 0,
+     "far_off_by_entry_year": {
+      "2008": 15,
+      "2006": 14,
+      "2012": 13,
+      "2017": 13,
+      "2016": 12,
+      "2022": 12,
+      "2019": 11,
+      "2026": 11,
+      "2021": 10,
+      "2023": 9,
+      "2025": 9,
+      "2010": 8,
+      "2011": 8,
+      "2013": 8,
+      "2005": 7,
+      "2018": 7,
+      "2009": 6,
+      "2014": 6,
+      "2020": 6,
+      "2024": 6,
+      "2007": 5,
+      "2015": 2
+     },
+     "by_symbol": {
+      "CL=F": {
+       "n": 86,
+       "stop_share_pct": 53.5,
+       "far_off_share_pct": 41.9
+      },
+      "GC=F": {
+       "n": 98,
+       "stop_share_pct": 46.9,
+       "far_off_share_pct": 26.5
+      },
+      "GLD": {
+       "n": 92,
+       "stop_share_pct": 46.7,
+       "far_off_share_pct": 27.2
+      },
+      "HG=F": {
+       "n": 90,
+       "stop_share_pct": 60.0,
+       "far_off_share_pct": 42.2
+      },
+      "NG=F": {
+       "n": 72,
+       "stop_share_pct": 56.9,
+       "far_off_share_pct": 47.2
+      },
+      "SI=F": {
+       "n": 105,
+       "stop_share_pct": 61.9,
+       "far_off_share_pct": 37.1
+      }
+     },
+     "by_entry_year": {
+      "2005": {
+       "n": 28,
+       "stop_share_pct": 39.3,
+       "far_off_share_pct": 25.0
+      },
+      "2006": {
+       "n": 32,
+       "stop_share_pct": 53.1,
+       "far_off_share_pct": 43.8
+      },
+      "2007": {
+       "n": 28,
+       "stop_share_pct": 28.6,
+       "far_off_share_pct": 17.9
+      },
+      "2008": {
+       "n": 27,
+       "stop_share_pct": 70.4,
+       "far_off_share_pct": 55.6
+      },
+      "2009": {
+       "n": 27,
+       "stop_share_pct": 33.3,
+       "far_off_share_pct": 22.2
+      },
+      "2010": {
+       "n": 30,
+       "stop_share_pct": 46.7,
+       "far_off_share_pct": 26.7
+      },
+      "2011": {
+       "n": 21,
+       "stop_share_pct": 42.9,
+       "far_off_share_pct": 38.1
+      },
+      "2012": {
+       "n": 25,
+       "stop_share_pct": 68.0,
+       "far_off_share_pct": 52.0
+      },
+      "2013": {
+       "n": 14,
+       "stop_share_pct": 64.3,
+       "far_off_share_pct": 57.1
+      },
+      "2014": {
+       "n": 20,
+       "stop_share_pct": 80.0,
+       "far_off_share_pct": 30.0
+      },
+      "2015": {
+       "n": 9,
+       "stop_share_pct": 100.0,
+       "far_off_share_pct": 22.2
+      },
+      "2016": {
+       "n": 28,
+       "stop_share_pct": 57.1,
+       "far_off_share_pct": 42.9
+      },
+      "2017": {
+       "n": 32,
+       "stop_share_pct": 62.5,
+       "far_off_share_pct": 40.6
+      },
+      "2018": {
+       "n": 19,
+       "stop_share_pct": 68.4,
+       "far_off_share_pct": 36.8
+      },
+      "2019": {
+       "n": 27,
+       "stop_share_pct": 63.0,
+       "far_off_share_pct": 40.7
+      },
+      "2020": {
+       "n": 23,
+       "stop_share_pct": 34.8,
+       "far_off_share_pct": 26.1
+      },
+      "2021": {
+       "n": 28,
+       "stop_share_pct": 53.6,
+       "far_off_share_pct": 35.7
+      },
+      "2022": {
+       "n": 24,
+       "stop_share_pct": 66.7,
+       "far_off_share_pct": 50.0
+      },
+      "2023": {
+       "n": 27,
+       "stop_share_pct": 63.0,
+       "far_off_share_pct": 33.3
+      },
+      "2024": {
+       "n": 27,
+       "stop_share_pct": 40.7,
+       "far_off_share_pct": 22.2
+      },
+      "2025": {
+       "n": 28,
+       "stop_share_pct": 39.3,
+       "far_off_share_pct": 32.1
+      },
+      "2026": {
+       "n": 19,
+       "stop_share_pct": 68.4,
+       "far_off_share_pct": 57.9
+      }
+     },
+     "years_where_every_row_is_far_off": []
+    },
+    "HERMES-N04": {
+     "far_off_rows": 222,
+     "far_off_with_stop_or_target_exit": 222,
+     "far_off_with_non_stop_exit": 0,
+     "far_off_by_entry_year": {
+      "2022": 18,
+      "2009": 13,
+      "2014": 13,
+      "2010": 12,
+      "2018": 12,
+      "2006": 11,
+      "2008": 11,
+      "2015": 11,
+      "2017": 11,
+      "2023": 11,
+      "2025": 11,
+      "2007": 10,
+      "2019": 10,
+      "2020": 9,
+      "2024": 9,
+      "2005": 8,
+      "2016": 8,
+      "2011": 7,
+      "2012": 7,
+      "2021": 7,
+      "2026": 7,
+      "2013": 6
+     },
+     "by_symbol": {
+      "CL=F": {
+       "n": 94,
+       "stop_share_pct": 54.3,
+       "far_off_share_pct": 42.6
+      },
+      "GC=F": {
+       "n": 107,
+       "stop_share_pct": 60.7,
+       "far_off_share_pct": 38.3
+      },
+      "HG=F": {
+       "n": 106,
+       "stop_share_pct": 66.0,
+       "far_off_share_pct": 48.1
+      },
+      "NG=F": {
+       "n": 93,
+       "stop_share_pct": 60.2,
+       "far_off_share_pct": 49.5
+      },
+      "SI=F": {
+       "n": 111,
+       "stop_share_pct": 67.6,
+       "far_off_share_pct": 39.6
+      }
+     },
+     "by_entry_year": {
+      "2005": {
+       "n": 26,
+       "stop_share_pct": 50.0,
+       "far_off_share_pct": 30.8
+      },
+      "2006": {
+       "n": 21,
+       "stop_share_pct": 66.7,
+       "far_off_share_pct": 52.4
+      },
+      "2007": {
+       "n": 26,
+       "stop_share_pct": 57.7,
+       "far_off_share_pct": 38.5
+      },
+      "2008": {
+       "n": 22,
+       "stop_share_pct": 68.2,
+       "far_off_share_pct": 50.0
+      },
+      "2009": {
+       "n": 28,
+       "stop_share_pct": 50.0,
+       "far_off_share_pct": 46.4
+      },
+      "2010": {
+       "n": 28,
+       "stop_share_pct": 57.1,
+       "far_off_share_pct": 42.9
+      },
+      "2011": {
+       "n": 19,
+       "stop_share_pct": 57.9,
+       "far_off_share_pct": 36.8
+      },
+      "2012": {
+       "n": 20,
+       "stop_share_pct": 40.0,
+       "far_off_share_pct": 35.0
+      },
+      "2013": {
+       "n": 17,
+       "stop_share_pct": 52.9,
+       "far_off_share_pct": 35.3
+      },
+      "2014": {
+       "n": 22,
+       "stop_share_pct": 90.9,
+       "far_off_share_pct": 59.1
+      },
+      "2015": {
+       "n": 22,
+       "stop_share_pct": 86.4,
+       "far_off_share_pct": 50.0
+      },
+      "2016": {
+       "n": 23,
+       "stop_share_pct": 43.5,
+       "far_off_share_pct": 34.8
+      },
+      "2017": {
+       "n": 26,
+       "stop_share_pct": 73.1,
+       "far_off_share_pct": 42.3
+      },
+      "2018": {
+       "n": 25,
+       "stop_share_pct": 76.0,
+       "far_off_share_pct": 48.0
+      },
+      "2019": {
+       "n": 26,
+       "stop_share_pct": 65.4,
+       "far_off_share_pct": 38.5
+      },
+      "2020": {
+       "n": 23,
+       "stop_share_pct": 52.2,
+       "far_off_share_pct": 39.1
+      },
+      "2021": {
+       "n": 21,
+       "stop_share_pct": 47.6,
+       "far_off_share_pct": 33.3
+      },
+      "2022": {
+       "n": 29,
+       "stop_share_pct": 72.4,
+       "far_off_share_pct": 62.1
+      },
+      "2023": {
+       "n": 22,
+       "stop_share_pct": 72.7,
+       "far_off_share_pct": 50.0
+      },
+      "2024": {
+       "n": 24,
+       "stop_share_pct": 62.5,
+       "far_off_share_pct": 37.5
+      },
+      "2025": {
+       "n": 26,
+       "stop_share_pct": 57.7,
+       "far_off_share_pct": 42.3
+      },
+      "2026": {
+       "n": 15,
+       "stop_share_pct": 60.0,
+       "far_off_share_pct": 46.7
+      }
+     },
+     "years_where_every_row_is_far_off": []
+    },
+    "HERMES-N02": {
+     "far_off_rows": 148,
+     "far_off_with_stop_or_target_exit": 148,
+     "far_off_with_non_stop_exit": 0,
+     "far_off_by_entry_year": {
+      "2021": 20,
+      "2024": 19,
+      "2025": 19,
+      "2022": 17,
+      "2020": 13,
+      "2019": 12,
+      "2023": 12,
+      "2018": 9,
+      "2026": 9,
+      "2017": 8,
+      "2015": 5,
+      "2016": 4,
+      "2014": 1
+     },
+     "by_symbol": {
+      "BTC-USD": {
+       "n": 180,
+       "stop_share_pct": 43.9,
+       "far_off_share_pct": 37.8
+      },
+      "ETH-USD": {
+       "n": 119,
+       "stop_share_pct": 45.4,
+       "far_off_share_pct": 39.5
+      },
+      "SOL-USD": {
+       "n": 87,
+       "stop_share_pct": 41.4,
+       "far_off_share_pct": 37.9
+      }
+     },
+     "by_entry_year": {
+      "2014": {
+       "n": 2,
+       "stop_share_pct": 50.0,
+       "far_off_share_pct": 50.0
+      },
+      "2015": {
+       "n": 15,
+       "stop_share_pct": 33.3,
+       "far_off_share_pct": 33.3
+      },
+      "2016": {
+       "n": 18,
+       "stop_share_pct": 33.3,
+       "far_off_share_pct": 22.2
+      },
+      "2017": {
+       "n": 23,
+       "stop_share_pct": 39.1,
+       "far_off_share_pct": 34.8
+      },
+      "2018": {
+       "n": 14,
+       "stop_share_pct": 78.6,
+       "far_off_share_pct": 64.3
+      },
+      "2019": {
+       "n": 28,
+       "stop_share_pct": 50.0,
+       "far_off_share_pct": 42.9
+      },
+      "2020": {
+       "n": 42,
+       "stop_share_pct": 31.0,
+       "far_off_share_pct": 31.0
+      },
+      "2021": {
+       "n": 50,
+       "stop_share_pct": 40.0,
+       "far_off_share_pct": 40.0
+      },
+      "2022": {
+       "n": 28,
+       "stop_share_pct": 75.0,
+       "far_off_share_pct": 60.7
+      },
+      "2023": {
+       "n": 46,
+       "stop_share_pct": 28.3,
+       "far_off_share_pct": 26.1
+      },
+      "2024": {
+       "n": 51,
+       "stop_share_pct": 43.1,
+       "far_off_share_pct": 37.3
+      },
+      "2025": {
+       "n": 37,
+       "stop_share_pct": 59.5,
+       "far_off_share_pct": 51.4
+      },
+      "2026": {
+       "n": 32,
+       "stop_share_pct": 37.5,
+       "far_off_share_pct": 28.1
+      }
+     },
+     "years_where_every_row_is_far_off": []
+    },
+    "HEN-TAC-CRY-MOM12": {
+     "far_off_rows": 108,
+     "far_off_with_stop_or_target_exit": 108,
+     "far_off_with_non_stop_exit": 0,
+     "far_off_by_entry_year": {
+      "2024": 19,
+      "2025": 16,
+      "2021": 12,
+      "2023": 11,
+      "2019": 10,
+      "2026": 10,
+      "2020": 8,
+      "2022": 7,
+      "2017": 5,
+      "2018": 5,
+      "2016": 4,
+      "2015": 1
+     },
+     "by_symbol": {
+      "BTC-USD": {
+       "n": 176,
+       "stop_share_pct": 29.0,
+       "far_off_share_pct": 29.0
+      },
+      "ETH-USD": {
+       "n": 111,
+       "stop_share_pct": 32.4,
+       "far_off_share_pct": 32.4
+      },
+      "SOL-USD": {
+       "n": 74,
+       "stop_share_pct": 28.4,
+       "far_off_share_pct": 28.4
+      }
+     },
+     "by_entry_year": {
+      "2015": {
+       "n": 6,
+       "stop_share_pct": 16.7,
+       "far_off_share_pct": 16.7
+      },
+      "2016": {
+       "n": 20,
+       "stop_share_pct": 20.0,
+       "far_off_share_pct": 20.0
+      },
+      "2017": {
+       "n": 21,
+       "stop_share_pct": 23.8,
+       "far_off_share_pct": 23.8
+      },
+      "2018": {
+       "n": 12,
+       "stop_share_pct": 41.7,
+       "far_off_share_pct": 41.7
+      },
+      "2019": {
+       "n": 28,
+       "stop_share_pct": 35.7,
+       "far_off_share_pct": 35.7
+      },
+      "2020": {
+       "n": 32,
+       "stop_share_pct": 25.0,
+       "far_off_share_pct": 25.0
+      },
+      "2021": {
+       "n": 56,
+       "stop_share_pct": 21.4,
+       "far_off_share_pct": 21.4
+      },
+      "2022": {
+       "n": 19,
+       "stop_share_pct": 36.8,
+       "far_off_share_pct": 36.8
+      },
+      "2023": {
+       "n": 45,
+       "stop_share_pct": 24.4,
+       "far_off_share_pct": 24.4
+      },
+      "2024": {
+       "n": 63,
+       "stop_share_pct": 30.2,
+       "far_off_share_pct": 30.2
+      },
+      "2025": {
+       "n": 49,
+       "stop_share_pct": 32.7,
+       "far_off_share_pct": 32.7
+      },
+      "2026": {
+       "n": 10,
+       "stop_share_pct": 100.0,
+       "far_off_share_pct": 100.0
+      }
+     },
+     "years_where_every_row_is_far_off": [
+      "2026"
+     ]
+    },
+    "HEN-TAC-EQ-DONCH55": {
+     "far_off_rows": 83,
+     "far_off_with_stop_or_target_exit": 83,
+     "far_off_with_non_stop_exit": 0,
+     "far_off_by_entry_year": {
+      "2018": 9,
+      "2004": 6,
+      "2014": 6,
+      "2021": 6,
+      "2007": 5,
+      "2009": 5,
+      "2012": 5,
+      "2020": 5,
+      "2026": 5,
+      "2006": 4,
+      "2017": 4,
+      "2010": 3,
+      "2019": 3,
+      "2022": 3,
+      "2008": 2,
+      "2011": 2,
+      "2013": 2,
+      "2015": 2,
+      "2024": 2,
+      "2005": 1,
+      "2016": 1,
+      "2023": 1,
+      "2025": 1
+     },
+     "by_symbol": {
+      "AAPL": {
+       "n": 114,
+       "stop_share_pct": 18.4,
+       "far_off_share_pct": 17.5
+      },
+      "MSFT": {
+       "n": 105,
+       "stop_share_pct": 32.4,
+       "far_off_share_pct": 31.4
+      },
+      "NVDA": {
+       "n": 107,
+       "stop_share_pct": 31.8,
+       "far_off_share_pct": 28.0
+      }
+     },
+     "by_entry_year": {
+      "2003": {
+       "n": 11,
+       "stop_share_pct": 0.0,
+       "far_off_share_pct": 0.0
+      },
+      "2004": {
+       "n": 15,
+       "stop_share_pct": 40.0,
+       "far_off_share_pct": 40.0
+      },
+      "2005": {
+       "n": 13,
+       "stop_share_pct": 7.7,
+       "far_off_share_pct": 7.7
+      },
+      "2006": {
+       "n": 17,
+       "stop_share_pct": 23.5,
+       "far_off_share_pct": 23.5
+      },
+      "2007": {
+       "n": 15,
+       "stop_share_pct": 33.3,
+       "far_off_share_pct": 33.3
+      },
+      "2008": {
+       "n": 3,
+       "stop_share_pct": 66.7,
+       "far_off_share_pct": 66.7
+      },
+      "2009": {
+       "n": 20,
+       "stop_share_pct": 25.0,
+       "far_off_share_pct": 25.0
+      },
+      "2010": {
+       "n": 10,
+       "stop_share_pct": 30.0,
+       "far_off_share_pct": 30.0
+      },
+      "2011": {
+       "n": 6,
+       "stop_share_pct": 33.3,
+       "far_off_share_pct": 33.3
+      },
+      "2012": {
+       "n": 11,
+       "stop_share_pct": 45.5,
+       "far_off_share_pct": 45.5
+      },
+      "2013": {
+       "n": 13,
+       "stop_share_pct": 15.4,
+       "far_off_share_pct": 15.4
+      },
+      "2014": {
+       "n": 17,
+       "stop_share_pct": 35.3,
+       "far_off_share_pct": 35.3
+      },
+      "2015": {
+       "n": 10,
+       "stop_share_pct": 30.0,
+       "far_off_share_pct": 20.0
+      },
+      "2016": {
+       "n": 14,
+       "stop_share_pct": 7.1,
+       "far_off_share_pct": 7.1
+      },
+      "2017": {
+       "n": 19,
+       "stop_share_pct": 21.1,
+       "far_off_share_pct": 21.1
+      },
+      "2018": {
+       "n": 17,
+       "stop_share_pct": 58.8,
+       "far_off_share_pct": 52.9
+      },
+      "2019": {
+       "n": 19,
+       "stop_share_pct": 21.1,
+       "far_off_share_pct": 15.8
+      },
+      "2020": {
+       "n": 16,
+       "stop_share_pct": 31.2,
+       "far_off_share_pct": 31.2
+      },
+      "2021": {
+       "n": 17,
+       "stop_share_pct": 35.3,
+       "far_off_share_pct": 35.3
+      },
+      "2022": {
+       "n": 6,
+       "stop_share_pct": 50.0,
+       "far_off_share_pct": 50.0
+      },
+      "2023": {
+       "n": 18,
+       "stop_share_pct": 11.1,
+       "far_off_share_pct": 5.6
+      },
+      "2024": {
+       "n": 13,
+       "stop_share_pct": 15.4,
+       "far_off_share_pct": 15.4
+      },
+      "2025": {
+       "n": 13,
+       "stop_share_pct": 15.4,
+       "far_off_share_pct": 7.7
+      },
+      "2026": {
+       "n": 13,
+       "stop_share_pct": 46.2,
+       "far_off_share_pct": 38.5
+      }
+     },
+     "years_where_every_row_is_far_off": []
+    },
+    "HRV-COM-1": {
+     "far_off_rows": 158,
+     "far_off_with_stop_or_target_exit": 158,
+     "far_off_with_non_stop_exit": 0,
+     "far_off_by_entry_year": {
+      "2017": 16,
+      "2021": 14,
+      "2022": 14,
+      "2014": 13,
+      "2026": 13,
+      "2016": 11,
+      "2019": 11,
+      "2020": 11,
+      "2023": 10,
+      "2025": 10,
+      "2024": 9,
+      "2013": 8,
+      "2012": 7,
+      "2018": 7,
+      "2015": 4
+     },
+     "by_symbol": {
+      "CL=F": {
+       "n": 48,
+       "stop_share_pct": 70.8,
+       "far_off_share_pct": 64.6
+      },
+      "GC=F": {
+       "n": 47,
+       "stop_share_pct": 66.0,
+       "far_off_share_pct": 42.6
+      },
+      "GLD": {
+       "n": 51,
+       "stop_share_pct": 68.6,
+       "far_off_share_pct": 47.1
+      },
+      "HG=F": {
+       "n": 44,
+       "stop_share_pct": 70.5,
+       "far_off_share_pct": 45.5
+      },
+      "NG=F": {
+       "n": 43,
+       "stop_share_pct": 69.8,
+       "far_off_share_pct": 62.8
+      },
+      "SI=F": {
+       "n": 56,
+       "stop_share_pct": 78.6,
+       "far_off_share_pct": 64.3
+      }
+     },
+     "by_entry_year": {
+      "2012": {
+       "n": 12,
+       "stop_share_pct": 100.0,
+       "far_off_share_pct": 58.3
+      },
+      "2013": {
+       "n": 14,
+       "stop_share_pct": 78.6,
+       "far_off_share_pct": 57.1
+      },
+      "2014": {
+       "n": 23,
+       "stop_share_pct": 95.7,
+       "far_off_share_pct": 56.5
+      },
+      "2015": {
+       "n": 9,
+       "stop_share_pct": 100.0,
+       "far_off_share_pct": 44.4
+      },
+      "2016": {
+       "n": 23,
+       "stop_share_pct": 60.9,
+       "far_off_share_pct": 47.8
+      },
+      "2017": {
+       "n": 27,
+       "stop_share_pct": 70.4,
+       "far_off_share_pct": 59.3
+      },
+      "2018": {
+       "n": 18,
+       "stop_share_pct": 66.7,
+       "far_off_share_pct": 38.9
+      },
+      "2019": {
+       "n": 18,
+       "stop_share_pct": 72.2,
+       "far_off_share_pct": 61.1
+      },
+      "2020": {
+       "n": 20,
+       "stop_share_pct": 60.0,
+       "far_off_share_pct": 55.0
+      },
+      "2021": {
+       "n": 25,
+       "stop_share_pct": 56.0,
+       "far_off_share_pct": 56.0
+      },
+      "2022": {
+       "n": 18,
+       "stop_share_pct": 83.3,
+       "far_off_share_pct": 77.8
+      },
+      "2023": {
+       "n": 22,
+       "stop_share_pct": 81.8,
+       "far_off_share_pct": 45.5
+      },
+      "2024": {
+       "n": 22,
+       "stop_share_pct": 45.5,
+       "far_off_share_pct": 40.9
+      },
+      "2025": {
+       "n": 21,
+       "stop_share_pct": 52.4,
+       "far_off_share_pct": 47.6
+      },
+      "2026": {
+       "n": 17,
+       "stop_share_pct": 76.5,
+       "far_off_share_pct": 76.5
+      }
+     },
+     "years_where_every_row_is_far_off": []
+    },
+    "HEN-TAC-CRY-BBBREAK": {
+     "far_off_rows": 65,
+     "far_off_with_stop_or_target_exit": 65,
+     "far_off_with_non_stop_exit": 0,
+     "far_off_by_entry_year": {
+      "2025": 10,
+      "2022": 8,
+      "2024": 7,
+      "2020": 6,
+      "2021": 6,
+      "2023": 6,
+      "2016": 5,
+      "2017": 5,
+      "2019": 4,
+      "2026": 4,
+      "2018": 2,
+      "2014": 1,
+      "2015": 1
+     },
+     "by_symbol": {
+      "BTC-USD": {
+       "n": 114,
+       "stop_share_pct": 29.8,
+       "far_off_share_pct": 29.8
+      },
+      "ETH-USD": {
+       "n": 75,
+       "stop_share_pct": 29.3,
+       "far_off_share_pct": 29.3
+      },
+      "SOL-USD": {
+       "n": 57,
+       "stop_share_pct": 17.5,
+       "far_off_share_pct": 15.8
+      }
+     },
+     "by_entry_year": {
+      "2014": {
+       "n": 1,
+       "stop_share_pct": 100.0,
+       "far_off_share_pct": 100.0
+      },
+      "2015": {
+       "n": 9,
+       "stop_share_pct": 11.1,
+       "far_off_share_pct": 11.1
+      },
+      "2016": {
+       "n": 13,
+       "stop_share_pct": 38.5,
+       "far_off_share_pct": 38.5
+      },
+      "2017": {
+       "n": 15,
+       "stop_share_pct": 33.3,
+       "far_off_share_pct": 33.3
+      },
+      "2018": {
+       "n": 8,
+       "stop_share_pct": 25.0,
+       "far_off_share_pct": 25.0
+      },
+      "2019": {
+       "n": 16,
+       "stop_share_pct": 25.0,
+       "far_off_share_pct": 25.0
+      },
+      "2020": {
+       "n": 34,
+       "stop_share_pct": 17.6,
+       "far_off_share_pct": 17.6
+      },
+      "2021": {
+       "n": 29,
+       "stop_share_pct": 20.7,
+       "far_off_share_pct": 20.7
+      },
+      "2022": {
+       "n": 17,
+       "stop_share_pct": 52.9,
+       "far_off_share_pct": 47.1
+      },
+      "2023": {
+       "n": 32,
+       "stop_share_pct": 18.8,
+       "far_off_share_pct": 18.8
+      },
+      "2024": {
+       "n": 27,
+       "stop_share_pct": 25.9,
+       "far_off_share_pct": 25.9
+      },
+      "2025": {
+       "n": 22,
+       "stop_share_pct": 45.5,
+       "far_off_share_pct": 45.5
+      },
+      "2026": {
+       "n": 23,
+       "stop_share_pct": 17.4,
+       "far_off_share_pct": 17.4
+      }
+     },
+     "years_where_every_row_is_far_off": []
+    },
+    "HRV-FUT-1": {
+     "far_off_rows": 92,
+     "far_off_with_stop_or_target_exit": 92,
+     "far_off_with_non_stop_exit": 0,
+     "far_off_by_entry_year": {
+      "2014": 11,
+      "2017": 11,
+      "2025": 8,
+      "2019": 7,
+      "2023": 7,
+      "2013": 6,
+      "2020": 6,
+      "2022": 6,
+      "2026": 6,
+      "2015": 5,
+      "2016": 5,
+      "2021": 5,
+      "2018": 4,
+      "2024": 4,
+      "2012": 1
+     },
+     "by_symbol": {
+      "CL=F": {
+       "n": 40,
+       "stop_share_pct": 45.0,
+       "far_off_share_pct": 42.5
+      },
+      "GC=F": {
+       "n": 44,
+       "stop_share_pct": 47.7,
+       "far_off_share_pct": 29.5
+      },
+      "HG=F": {
+       "n": 45,
+       "stop_share_pct": 60.0,
+       "far_off_share_pct": 37.8
+      },
+      "NG=F": {
+       "n": 47,
+       "stop_share_pct": 59.6,
+       "far_off_share_pct": 48.9
+      },
+      "SI=F": {
+       "n": 42,
+       "stop_share_pct": 61.9,
+       "far_off_share_pct": 52.4
+      }
+     },
+     "by_entry_year": {
+      "2012": {
+       "n": 8,
+       "stop_share_pct": 25.0,
+       "far_off_share_pct": 12.5
+      },
+      "2013": {
+       "n": 11,
+       "stop_share_pct": 63.6,
+       "far_off_share_pct": 54.5
+      },
+      "2014": {
+       "n": 13,
+       "stop_share_pct": 92.3,
+       "far_off_share_pct": 84.6
+      },
+      "2015": {
+       "n": 9,
+       "stop_share_pct": 77.8,
+       "far_off_share_pct": 55.6
+      },
+      "2016": {
+       "n": 20,
+       "stop_share_pct": 45.0,
+       "far_off_share_pct": 25.0
+      },
+      "2017": {
+       "n": 20,
+       "stop_share_pct": 80.0,
+       "far_off_share_pct": 55.0
+      },
+      "2018": {
+       "n": 14,
+       "stop_share_pct": 42.9,
+       "far_off_share_pct": 28.6
+      },
+      "2019": {
+       "n": 15,
+       "stop_share_pct": 53.3,
+       "far_off_share_pct": 46.7
+      },
+      "2020": {
+       "n": 17,
+       "stop_share_pct": 35.3,
+       "far_off_share_pct": 35.3
+      },
+      "2021": {
+       "n": 14,
+       "stop_share_pct": 50.0,
+       "far_off_share_pct": 35.7
+      },
+      "2022": {
+       "n": 15,
+       "stop_share_pct": 46.7,
+       "far_off_share_pct": 40.0
+      },
+      "2023": {
+       "n": 15,
+       "stop_share_pct": 66.7,
+       "far_off_share_pct": 46.7
+      },
+      "2024": {
+       "n": 15,
+       "stop_share_pct": 40.0,
+       "far_off_share_pct": 26.7
+      },
+      "2025": {
+       "n": 21,
+       "stop_share_pct": 42.9,
+       "far_off_share_pct": 38.1
+      },
+      "2026": {
+       "n": 11,
+       "stop_share_pct": 72.7,
+       "far_off_share_pct": 54.5
+      }
+     },
+     "years_where_every_row_is_far_off": []
+    },
+    "FU-06-V1": {
+     "far_off_rows": 92,
+     "far_off_with_stop_or_target_exit": 92,
+     "far_off_with_non_stop_exit": 0,
+     "far_off_by_entry_year": {
+      "2023": 24,
+      "2025": 21,
+      "2024": 17,
+      "2026": 16,
+      "2022": 14
+     },
+     "by_symbol": {
+      "CL=F": {
+       "n": 37,
+       "stop_share_pct": 70.3,
+       "far_off_share_pct": 67.6
+      },
+      "GC=F": {
+       "n": 37,
+       "stop_share_pct": 73.0,
+       "far_off_share_pct": 56.8
+      },
+      "HG=F": {
+       "n": 40,
+       "stop_share_pct": 67.5,
+       "far_off_share_pct": 57.5
+      },
+      "NG=F": {
+       "n": 37,
+       "stop_share_pct": 67.6,
+       "far_off_share_pct": 62.2
+      }
+     },
+     "by_entry_year": {
+      "2022": {
+       "n": 21,
+       "stop_share_pct": 66.7,
+       "far_off_share_pct": 66.7
+      },
+      "2023": {
+       "n": 39,
+       "stop_share_pct": 76.9,
+       "far_off_share_pct": 61.5
+      },
+      "2024": {
+       "n": 29,
+       "stop_share_pct": 65.5,
+       "far_off_share_pct": 58.6
+      },
+      "2025": {
+       "n": 35,
+       "stop_share_pct": 74.3,
+       "far_off_share_pct": 60.0
+      },
+      "2026": {
+       "n": 27,
+       "stop_share_pct": 59.3,
+       "far_off_share_pct": 59.3
+      }
+     },
+     "years_where_every_row_is_far_off": []
+    },
+    "EQ-04": {
+     "far_off_rows": 52,
+     "far_off_with_stop_or_target_exit": 52,
+     "far_off_with_non_stop_exit": 0,
+     "far_off_by_entry_year": {
+      "2021": 6,
+      "2006": 5,
+      "2007": 5,
+      "2017": 4,
+      "2020": 4,
+      "2004": 3,
+      "2005": 3,
+      "2010": 3,
+      "2011": 3,
+      "2018": 3,
+      "2014": 2,
+      "2015": 2,
+      "2025": 2,
+      "2003": 1,
+      "2012": 1,
+      "2013": 1,
+      "2016": 1,
+      "2023": 1,
+      "2024": 1,
+      "2026": 1
+     },
+     "by_symbol": {
+      "AAPL": {
+       "n": 52,
+       "stop_share_pct": 44.2,
+       "far_off_share_pct": 42.3
+      },
+      "MSFT": {
+       "n": 48,
+       "stop_share_pct": 43.8,
+       "far_off_share_pct": 25.0
+      },
+      "NVDA": {
+       "n": 49,
+       "stop_share_pct": 36.7,
+       "far_off_share_pct": 36.7
+      }
+     },
+     "by_entry_year": {
+      "2003": {
+       "n": 3,
+       "stop_share_pct": 66.7,
+       "far_off_share_pct": 33.3
+      },
+      "2004": {
+       "n": 8,
+       "stop_share_pct": 37.5,
+       "far_off_share_pct": 37.5
+      },
+      "2005": {
+       "n": 8,
+       "stop_share_pct": 37.5,
+       "far_off_share_pct": 37.5
+      },
+      "2006": {
+       "n": 10,
+       "stop_share_pct": 50.0,
+       "far_off_share_pct": 50.0
+      },
+      "2007": {
+       "n": 10,
+       "stop_share_pct": 60.0,
+       "far_off_share_pct": 50.0
+      },
+      "2009": {
+       "n": 5,
+       "stop_share_pct": 20.0,
+       "far_off_share_pct": 0.0
+      },
+      "2010": {
+       "n": 3,
+       "stop_share_pct": 100.0,
+       "far_off_share_pct": 100.0
+      },
+      "2011": {
+       "n": 4,
+       "stop_share_pct": 75.0,
+       "far_off_share_pct": 75.0
+      },
+      "2012": {
+       "n": 6,
+       "stop_share_pct": 16.7,
+       "far_off_share_pct": 16.7
+      },
+      "2013": {
+       "n": 3,
+       "stop_share_pct": 33.3,
+       "far_off_share_pct": 33.3
+      },
+      "2014": {
+       "n": 8,
+       "stop_share_pct": 37.5,
+       "far_off_share_pct": 25.0
+      },
+      "2015": {
+       "n": 6,
+       "stop_share_pct": 33.3,
+       "far_off_share_pct": 33.3
+      },
+      "2016": {
+       "n": 5,
+       "stop_share_pct": 20.0,
+       "far_off_share_pct": 20.0
+      },
+      "2017": {
+       "n": 15,
+       "stop_share_pct": 40.0,
+       "far_off_share_pct": 26.7
+      },
+      "2018": {
+       "n": 9,
+       "stop_share_pct": 44.4,
+       "far_off_share_pct": 33.3
+      },
+      "2019": {
+       "n": 6,
+       "stop_share_pct": 16.7,
+       "far_off_share_pct": 0.0
+      },
+      "2020": {
+       "n": 10,
+       "stop_share_pct": 50.0,
+       "far_off_share_pct": 40.0
+      },
+      "2021": {
+       "n": 12,
+       "stop_share_pct": 50.0,
+       "far_off_share_pct": 50.0
+      },
+      "2023": {
+       "n": 5,
+       "stop_share_pct": 20.0,
+       "far_off_share_pct": 20.0
+      },
+      "2024": {
+       "n": 6,
+       "stop_share_pct": 16.7,
+       "far_off_share_pct": 16.7
+      },
+      "2025": {
+       "n": 5,
+       "stop_share_pct": 60.0,
+       "far_off_share_pct": 40.0
+      },
+      "2026": {
+       "n": 2,
+       "stop_share_pct": 50.0,
+       "far_off_share_pct": 50.0
+      }
+     },
+     "years_where_every_row_is_far_off": []
+    },
+    "HERMES-N05": {
+     "far_off_rows": 39,
+     "far_off_with_stop_or_target_exit": 39,
+     "far_off_with_non_stop_exit": 0,
+     "far_off_by_entry_year": {
+      "2022": 7,
+      "2026": 7,
+      "2023": 6,
+      "2025": 5,
+      "2024": 4,
+      "2019": 3,
+      "2020": 3,
+      "2018": 2,
+      "2021": 2
+     },
+     "by_symbol": {
+      "DOGE-USD": {
+       "n": 125,
+       "stop_share_pct": 35.2,
+       "far_off_share_pct": 31.2
+      }
+     },
+     "by_entry_year": {
+      "2017": {
+       "n": 3,
+       "stop_share_pct": 0.0,
+       "far_off_share_pct": 0.0
+      },
+      "2018": {
+       "n": 12,
+       "stop_share_pct": 16.7,
+       "far_off_share_pct": 16.7
+      },
+      "2019": {
+       "n": 13,
+       "stop_share_pct": 38.5,
+       "far_off_share_pct": 23.1
+      },
+      "2020": {
+       "n": 10,
+       "stop_share_pct": 30.0,
+       "far_off_share_pct": 30.0
+      },
+      "2021": {
+       "n": 14,
+       "stop_share_pct": 14.3,
+       "far_off_share_pct": 14.3
+      },
+      "2022": {
+       "n": 16,
+       "stop_share_pct": 50.0,
+       "far_off_share_pct": 43.8
+      },
+      "2023": {
+       "n": 14,
+       "stop_share_pct": 42.9,
+       "far_off_share_pct": 42.9
+      },
+      "2024": {
+       "n": 15,
+       "stop_share_pct": 26.7,
+       "far_off_share_pct": 26.7
+      },
+      "2025": {
+       "n": 14,
+       "stop_share_pct": 35.7,
+       "far_off_share_pct": 35.7
+      },
+      "2026": {
+       "n": 14,
+       "stop_share_pct": 64.3,
+       "far_off_share_pct": 50.0
+      }
+     },
+     "years_where_every_row_is_far_off": []
+    }
+   },
+   "cells_where_far_off_rows_outnumber_stop_rows": [],
+   "max_far_off_minus_stop_share_pp_over_symbol_and_year_cells": 0.0,
+   "years_where_every_row_is_far_off_and_every_row_is_a_stop": [
+    "HEN-TAC-CRY-MOM12|2026"
+   ],
+   "symbols_with_far_off_rows_but_no_stop_rows": [],
+   "max_symbol_abs_diff_between_far_off_share_and_stop_share_pct": 28.0,
+   "bimodal_engines_tested": 13,
+   "panels_are_single_vintage": {
+    "raw": {
+     "fetched_at": "2026-12-07T19:04:46Z",
+     "adjust": false,
+     "files": 75
+    }
+   },
+   "cache_vintage_stamp_in_ledger": "none - the ledger schema carries 11 fields (strategy_id, symbol, side, entry_ts, exit_ts, net_pct, gross_pct, cost_bps_rt, exit_reason, hold_days, entry_px, exit_px, lev) and no fetch/cache date, and each panel directory holds one manifest with one fetched_at, so a per-row vintage cohort is not representable, and is not needed"
+  },
+  "note": "the far-off rows are not a date cohort at all: they are exactly the stop/target exits, whose fill price is an intrabar level. The same engines' non-stop exits reproduce their bar convention 100.0% within 1 bp in every year."
+ },
+ "verification": {
+  "accounting": {
+   "rows_in": 8566,
+   "explained_plus_residual": 8566,
+   "identity_holds": true,
+   "engines_in": 54,
+   "engines_reported": 54
+  },
+  "parent_share_recomputed_and_agrees": {
+   "engines_checked": 54,
+   "all_agree_within_0_02pp": true,
+   "per_engine": {
+    "BD-05": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "BH-BTC": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "BH-ES": {
+     "parent_within_25bps_pct": 95.45,
+     "recomputed": 95.45,
+     "agrees": true
+    },
+    "BH-GLD": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "BH-IEF": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "BH-MSFT": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "BH-NVDA": {
+     "parent_within_25bps_pct": 91.67,
+     "recomputed": 91.67,
+     "agrees": true
+    },
+    "BH-QQQ": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "BH-SPY": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "BH-TLT": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "CH-B4": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "CH-C1": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "CH-C2": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "CM-03": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "CR-02": {
+     "parent_within_25bps_pct": 75.0,
+     "recomputed": 75.0,
+     "agrees": true
+    },
+    "CR-10": {
+     "parent_within_25bps_pct": 41.45,
+     "recomputed": 41.45,
+     "agrees": true
+    },
+    "EQ-03": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "EQ-04": {
+     "parent_within_25bps_pct": 65.1,
+     "recomputed": 65.1,
+     "agrees": true
+    },
+    "EQUITY_BB_BREAKOUT": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "EQUITY_EARNINGS_GAP_FADE": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "EQUITY_RSI35_HOLD30_SMA": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "FU-02": {
+     "parent_within_25bps_pct": 90.91,
+     "recomputed": 90.91,
+     "agrees": true
+    },
+    "FU-03": {
+     "parent_within_25bps_pct": 40.74,
+     "recomputed": 40.74,
+     "agrees": true
+    },
+    "FU-06-V1": {
+     "parent_within_25bps_pct": 39.07,
+     "recomputed": 39.07,
+     "agrees": true
+    },
+    "HEN-TAC-CRY-BBBREAK": {
+     "parent_within_25bps_pct": 73.58,
+     "recomputed": 73.58,
+     "agrees": true
+    },
+    "HEN-TAC-CRY-MOM12": {
+     "parent_within_25bps_pct": 70.08,
+     "recomputed": 70.08,
+     "agrees": true
+    },
+    "HEN-TAC-EQ-DONCH55": {
+     "parent_within_25bps_pct": 74.54,
+     "recomputed": 74.54,
+     "agrees": true
+    },
+    "HEN-TAC-EQ-MOM12": {
+     "parent_within_25bps_pct": 74.35,
+     "recomputed": 74.35,
+     "agrees": true
+    },
+    "HEN-TAC-ETF-MOM12": {
+     "parent_within_25bps_pct": 71.92,
+     "recomputed": 71.92,
+     "agrees": true
+    },
+    "HERMES-03": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "HERMES-05": {
+     "parent_within_25bps_pct": 12.65,
+     "recomputed": 12.65,
+     "agrees": true
+    },
+    "HERMES-06": {
+     "parent_within_25bps_pct": 12.94,
+     "recomputed": 12.94,
+     "agrees": true
+    },
+    "HERMES-07": {
+     "parent_within_25bps_pct": 8.89,
+     "recomputed": 8.89,
+     "agrees": true
+    },
+    "HERMES-08": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "HERMES-CRYPTO-FUNDING-CARRY": {
+     "parent_within_25bps_pct": 68.76,
+     "recomputed": 68.76,
+     "agrees": true
+    },
+    "HERMES-N02": {
+     "parent_within_25bps_pct": 61.66,
+     "recomputed": 61.66,
+     "agrees": true
+    },
+    "HERMES-N03": {
+     "parent_within_25bps_pct": 63.54,
+     "recomputed": 63.54,
+     "agrees": true
+    },
+    "HERMES-N04": {
+     "parent_within_25bps_pct": 56.56,
+     "recomputed": 56.56,
+     "agrees": true
+    },
+    "HERMES-N05": {
+     "parent_within_25bps_pct": 68.8,
+     "recomputed": 68.8,
+     "agrees": true
+    },
+    "HRV-COM-1": {
+     "parent_within_25bps_pct": 45.33,
+     "recomputed": 45.33,
+     "agrees": true
+    },
+    "HRV-FUT-1": {
+     "parent_within_25bps_pct": 57.8,
+     "recomputed": 57.8,
+     "agrees": true
+    },
+    "KYT-03": {
+     "parent_within_25bps_pct": 73.58,
+     "recomputed": 73.58,
+     "agrees": true
+    },
+    "LAB-BOND-TLT200": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "LAB-EQUITY-SPY200": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "MC-01": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "MEMECOIN_RSI_REVERSAL": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "PC-01_rv5": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "PC_VOL_DIP_BUY": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "T-BOND-DURATION": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "T-COMMODITY-02": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "T-EQUITY-01": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "T-ETF-01": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "T-FOREX-04": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    },
+    "TLT_OVERSOLD_BOUNCE": {
+     "parent_within_25bps_pct": 100.0,
+     "recomputed": 100.0,
+     "agrees": true
+    }
+   }
+  },
+  "atr_stop_exactness": {
+   "CR-02": {
+    "n": 3,
+    "within_1bp_pct": 0.0,
+    "max_err_bps": 134.834
+   },
+   "EQ-04": {
+    "n": 61,
+    "within_1bp_pct": 80.33,
+    "max_err_bps": 49.382
+   },
+   "FU-02": {
+    "n": 1,
+    "within_1bp_pct": 0.0,
+    "max_err_bps": 23.844
+   },
+   "FU-03": {
+    "n": 20,
+    "within_1bp_pct": 0.0,
+    "max_err_bps": 215.82
+   },
+   "FU-06-V1": {
+    "n": 105,
+    "within_1bp_pct": 80.0,
+    "max_err_bps": 3645.881
+   },
+   "HEN-TAC-CRY-BBBREAK": {
+    "n": 66,
+    "within_1bp_pct": 100.0,
+    "max_err_bps": 0.0
+   },
+   "HEN-TAC-CRY-MOM12": {
+    "n": 108,
+    "within_1bp_pct": 100.0,
+    "max_err_bps": 0.003
+   },
+   "HEN-TAC-EQ-DONCH55": {
+    "n": 89,
+    "within_1bp_pct": 88.76,
+    "max_err_bps": 42.624
+   },
+   "HEN-TAC-EQ-MOM12": {
+    "n": 226,
+    "within_1bp_pct": 82.3,
+    "max_err_bps": 74.744
+   },
+   "HEN-TAC-ETF-MOM12": {
+    "n": 267,
+    "within_1bp_pct": 72.28,
+    "max_err_bps": 59.162
+   },
+   "HERMES-N02": {
+    "n": 169,
+    "within_1bp_pct": 98.82,
+    "max_err_bps": 365.987
+   },
+   "HERMES-N03": {
+    "n": 295,
+    "within_1bp_pct": 82.03,
+    "max_err_bps": 848.545
+   },
+   "HERMES-N04": {
+    "n": 317,
+    "within_1bp_pct": 81.39,
+    "max_err_bps": 1479.728
+   },
+   "HERMES-N05": {
+    "n": 44,
+    "within_1bp_pct": 79.55,
+    "max_err_bps": 770.345
+   },
+   "HRV-COM-1": {
+    "n": 205,
+    "within_1bp_pct": 100.0,
+    "max_err_bps": 0.003
+   },
+   "HRV-FUT-1": {
+    "n": 120,
+    "within_1bp_pct": 100.0,
+    "max_err_bps": 0.002
+   },
+   "KYT-03": {
+    "n": 66,
+    "within_1bp_pct": 100.0,
+    "max_err_bps": 0.0
+   }
+  },
+  "day_shift_rejected_for_intraday_engines": {
+   "T-COMMODITY-02": {
+    "rows": 1,
+    "entries_matching_any_bar_field_within_4_bars": 0,
+    "exits_matching_any_bar_field_within_4_bars": 0
+   },
+   "T-BOND-DURATION": {
+    "rows": 1,
+    "entries_matching_any_bar_field_within_4_bars": 1,
+    "exits_matching_any_bar_field_within_4_bars": 0
+   },
+   "FU-02": {
+    "rows": 22,
+    "entries_matching_any_bar_field_within_4_bars": 2,
+    "exits_matching_any_bar_field_within_4_bars": 2
+   },
+   "CR-10": {
+    "rows": 1450,
+    "entries_matching_any_bar_field_within_4_bars": 57,
+    "exits_matching_any_bar_field_within_4_bars": 8
+   },
+   "HERMES-07": {
+    "rows": 135,
+    "entries_matching_any_bar_field_within_4_bars": 0,
+    "exits_matching_any_bar_field_within_4_bars": 0
+   },
+   "HERMES-06": {
+    "rows": 394,
+    "entries_matching_any_bar_field_within_4_bars": 1,
+    "exits_matching_any_bar_field_within_4_bars": 3
+   },
+   "T-FOREX-04": {
+    "rows": 2,
+    "entries_matching_any_bar_field_within_4_bars": 0,
+    "exits_matching_any_bar_field_within_4_bars": 0
+   },
+   "HERMES-05": {
+    "rows": 324,
+    "entries_matching_any_bar_field_within_4_bars": 2,
+    "exits_matching_any_bar_field_within_4_bars": 4
+   },
+   "T-ETF-01": {
+    "rows": 2,
+    "entries_matching_any_bar_field_within_4_bars": 0,
+    "exits_matching_any_bar_field_within_4_bars": 0
+   },
+   "FU-03": {
+    "rows": 54,
+    "entries_matching_any_bar_field_within_4_bars": 2,
+    "exits_matching_any_bar_field_within_4_bars": 2
+   },
+   "T-EQUITY-01": {
+    "rows": 2,
+    "entries_matching_any_bar_field_within_4_bars": 0,
+    "exits_matching_any_bar_field_within_4_bars": 0
+   },
+   "HERMES-CRYPTO-FUNDING-CARRY": {
+    "rows": 429,
+    "entries_matching_any_bar_field_within_4_bars": 4,
+    "exits_matching_any_bar_field_within_4_bars": 7
+   }
+  },
+  "tolerance_bps": 25.0,
+  "note": "the parent table's within-25 share is recomputed from the same per-trade CSV to prove this tool is reading the unresolved population the parent wrote, not a re-selection of it"
+ },
+ "engines": {
+  "CR-10": {
+   "strategy_id": "CR-10",
+   "n": 1450,
+   "parent_status": "unresolved",
+   "parent_best_convention": "next_open->next_open",
+   "parent_within_25bps_pct": 41.45,
+   "parent_share_within_1bp_pct": 1.93,
+   "exit_reason_split": {
+    "session_12_14": {
+     "n": 725,
+     "within_25bps_pct": 40.28,
+     "within_1bp_pct": 1.79
+    },
+    "session_00_02": {
+     "n": 725,
+     "within_25bps_pct": 42.62,
+     "within_1bp_pct": 2.07
+    }
+   },
+   "entry_class": {
+    "INSIDE_RANGE_NOT_OHLC": 1420,
+    "AT_OPEN_OR_CLOSE": 26,
+    "AT_BAR_LOW": 3,
+    "OUTSIDE_BAR_RANGE": 1
+   },
+   "exit_class": {
+    "INSIDE_RANGE_NOT_OHLC": 1448,
+    "AT_BAR_LOW": 1,
+    "AT_OPEN_OR_CLOSE": 1
+   },
+   "intraday_timestamp_share_pct": 50.0,
+   "mechanism": "INTRADAY_SESSION",
+   "explained_n": 1450,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "entry_time_of_day": {
+     "12:00": 725
+    },
+    "exit_time_of_day": {
+     "14:00": 725
+    },
+    "entry_inside_day_range": 1420,
+    "exit_inside_day_range": 1448,
+    "entry_matches_no_bar_field_within_4_bars": 1393,
+    "exit_matches_no_bar_field_within_4_bars": 1442,
+    "stamped_move_feasible_in_hold_envelope": 1450,
+    "median_day_range_bps": 295.4,
+    "median_abs_gap_bps": 31.2,
+    "non_price_component_bps_median": -0.0002
+   },
+   "gap_summary": {
+    "n": 1450,
+    "within_25bps_pct": 41.45,
+    "within_1bp_pct": 1.93,
+    "median_signed_gap_bps": -1.847,
+    "p10_signed_gap_bps": -72.676,
+    "p90_signed_gap_bps": 68.341
+   }
+  },
+  "HEN-TAC-ETF-MOM12": {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "n": 837,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_open",
+   "parent_within_25bps_pct": 71.92,
+   "parent_share_within_1bp_pct": 68.22,
+   "exit_reason_split": {
+    "hold": {
+     "n": 569,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    },
+    "stop": {
+     "n": 268,
+     "within_25bps_pct": 12.31,
+     "within_1bp_pct": 0.75
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 837
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 572,
+    "INSIDE_RANGE_NOT_OHLC": 260,
+    "OUTSIDE_BAR_RANGE": 5
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "INTRABAR_ATR_STOP",
+   "explained_n": 808,
+   "share_explained_pct": 96.54,
+   "residual_n": 29,
+   "evidence": {
+    "convention_that_fits": "LONG: entry at the same-bar open, exit intrabar at entry - 3.0 x ATR14; SHORT: entry + 3.0 x ATR14",
+    "stop_rule": {
+     "side": "LONG: entry - K*ATR14   SHORT: entry + K*ATR14",
+     "K": 3.0,
+     "atr": "mean14_prev",
+     "atr_definition": "mean true range of the 14 bars BEFORE the entry bar"
+    },
+    "stop_rows": 268,
+    "stop_rows_reproduced_within_25bps": 233,
+    "stop_share_reproduced_pct": 87.27,
+    "stop_exits_inside_bar_range": 260,
+    "stop_exits_outside_bar_range": 5,
+    "stop_exits_at_a_bar_field": 34,
+    "implied_multiple_median": 3.0,
+    "implied_multiple_p10_p90": [
+     2.807,
+     3.006
+    ]
+   },
+   "gap_summary": {
+    "n": 837,
+    "within_25bps_pct": 71.92,
+    "within_1bp_pct": 68.22,
+    "median_signed_gap_bps": -0.0,
+    "p10_signed_gap_bps": 0.0,
+    "p90_signed_gap_bps": 127.054
+   }
+  },
+  "HEN-TAC-EQ-MOM12": {
+   "strategy_id": "HEN-TAC-EQ-MOM12",
+   "n": 807,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_open",
+   "parent_within_25bps_pct": 74.35,
+   "parent_share_within_1bp_pct": 72.0,
+   "exit_reason_split": {
+    "hold": {
+     "n": 581,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    },
+    "stop": {
+     "n": 226,
+     "within_25bps_pct": 8.41,
+     "within_1bp_pct": 0.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 807
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 582,
+    "INSIDE_RANGE_NOT_OHLC": 214,
+    "OUTSIDE_BAR_RANGE": 10,
+    "AT_BAR_LOW": 1
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "INTRABAR_ATR_STOP",
+   "explained_n": 797,
+   "share_explained_pct": 98.76,
+   "residual_n": 10,
+   "evidence": {
+    "convention_that_fits": "LONG: entry at the same-bar open, exit intrabar at entry - 3.0 x ATR14; SHORT: entry + 3.0 x ATR14",
+    "stop_rule": {
+     "side": "LONG: entry - K*ATR14   SHORT: entry + K*ATR14",
+     "K": 3.0,
+     "atr": "mean14_prev",
+     "atr_definition": "mean true range of the 14 bars BEFORE the entry bar"
+    },
+    "stop_rows": 226,
+    "stop_rows_reproduced_within_25bps": 213,
+    "stop_share_reproduced_pct": 94.25,
+    "stop_exits_inside_bar_range": 215,
+    "stop_exits_outside_bar_range": 10,
+    "stop_exits_at_a_bar_field": 22,
+    "implied_multiple_median": 3.0,
+    "implied_multiple_p10_p90": [
+     2.979,
+     3.001
+    ]
+   },
+   "gap_summary": {
+    "n": 807,
+    "within_25bps_pct": 74.35,
+    "within_1bp_pct": 72.0,
+    "median_signed_gap_bps": 0.0,
+    "p10_signed_gap_bps": -0.001,
+    "p90_signed_gap_bps": 180.049
+   }
+  },
+  "HERMES-N03": {
+   "strategy_id": "HERMES-N03",
+   "n": 543,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_close",
+   "parent_within_25bps_pct": 63.54,
+   "parent_share_within_1bp_pct": 48.43,
+   "exit_reason_split": {
+    "STOP": {
+     "n": 295,
+     "within_25bps_pct": 32.88,
+     "within_1bp_pct": 5.08
+    },
+    "TIME": {
+     "n": 248,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 543
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 301,
+    "INSIDE_RANGE_NOT_OHLC": 241,
+    "NO_RANGE": 1
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "INTRABAR_ATR_STOP",
+   "explained_n": 520,
+   "share_explained_pct": 95.76,
+   "residual_n": 23,
+   "evidence": {
+    "convention_that_fits": "LONG: entry at the same-bar open, exit intrabar at entry - 3.0 x ATR14; SHORT: entry + 3.0 x ATR14",
+    "stop_rule": {
+     "side": "LONG: entry - K*ATR14   SHORT: entry + K*ATR14",
+     "K": 3.0,
+     "atr": "mean14_prev",
+     "atr_definition": "mean true range of the 14 bars BEFORE the entry bar"
+    },
+    "stop_rows": 295,
+    "stop_rows_reproduced_within_25bps": 257,
+    "stop_share_reproduced_pct": 87.12,
+    "stop_exits_inside_bar_range": 241,
+    "stop_exits_outside_bar_range": 0,
+    "stop_exits_at_a_bar_field": 80,
+    "implied_multiple_median": 3.0,
+    "implied_multiple_p10_p90": [
+     3.0,
+     3.228
+    ]
+   },
+   "gap_summary": {
+    "n": 543,
+    "within_25bps_pct": 63.54,
+    "within_1bp_pct": 48.43,
+    "median_signed_gap_bps": 0.0,
+    "p10_signed_gap_bps": -72.144,
+    "p90_signed_gap_bps": 70.315
+   }
+  },
+  "HERMES-N04": {
+   "strategy_id": "HERMES-N04",
+   "n": 511,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_close",
+   "parent_within_25bps_pct": 56.56,
+   "parent_share_within_1bp_pct": 42.86,
+   "exit_reason_split": {
+    "STOP": {
+     "n": 317,
+     "within_25bps_pct": 29.97,
+     "within_1bp_pct": 7.89
+    },
+    "TIME": {
+     "n": 194,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 511
+   },
+   "exit_class": {
+    "INSIDE_RANGE_NOT_OHLC": 256,
+    "AT_OPEN_OR_CLOSE": 255
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "INTRABAR_ATR_STOP",
+   "explained_n": 492,
+   "share_explained_pct": 96.28,
+   "residual_n": 19,
+   "evidence": {
+    "convention_that_fits": "LONG: entry at the same-bar open, exit intrabar at entry - 2.0 x ATR14; SHORT: entry + 2.0 x ATR14",
+    "stop_rule": {
+     "side": "LONG: entry - K*ATR14   SHORT: entry + K*ATR14",
+     "K": 2.0,
+     "atr": "mean14_prev",
+     "atr_definition": "mean true range of the 14 bars BEFORE the entry bar"
+    },
+    "stop_rows": 317,
+    "stop_rows_reproduced_within_25bps": 276,
+    "stop_share_reproduced_pct": 87.07,
+    "stop_exits_inside_bar_range": 256,
+    "stop_exits_outside_bar_range": 0,
+    "stop_exits_at_a_bar_field": 87,
+    "implied_multiple_median": 2.0,
+    "implied_multiple_p10_p90": [
+     2.0,
+     2.294
+    ]
+   },
+   "gap_summary": {
+    "n": 511,
+    "within_25bps_pct": 56.56,
+    "within_1bp_pct": 42.86,
+    "median_signed_gap_bps": 0.0,
+    "p10_signed_gap_bps": -108.374,
+    "p90_signed_gap_bps": 71.595
+   }
+  },
+  "HERMES-CRYPTO-FUNDING-CARRY": {
+   "strategy_id": "HERMES-CRYPTO-FUNDING-CARRY",
+   "n": 429,
+   "parent_status": "unresolved",
+   "parent_best_convention": "next_open->next_open",
+   "parent_within_25bps_pct": 68.76,
+   "parent_share_within_1bp_pct": 2.56,
+   "exit_reason_split": {
+    "time_exit_24h": {
+     "n": 429,
+     "within_25bps_pct": 68.76,
+     "within_1bp_pct": 2.56
+    }
+   },
+   "entry_class": {
+    "INSIDE_RANGE_NOT_OHLC": 390,
+    "OUTSIDE_BAR_RANGE": 38,
+    "AT_OPEN_OR_CLOSE": 1
+   },
+   "exit_class": {
+    "INSIDE_RANGE_NOT_OHLC": 393,
+    "OUTSIDE_BAR_RANGE": 33,
+    "AT_OPEN_OR_CLOSE": 3
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "OFF_BAR_24H_HOLD",
+   "explained_n": 428,
+   "share_explained_pct": 99.77,
+   "residual_n": 1,
+   "evidence": {
+    "entry_time_of_day": {},
+    "exit_time_of_day": {},
+    "entry_inside_day_range": 390,
+    "exit_inside_day_range": 393,
+    "entry_matches_no_bar_field_within_4_bars": 425,
+    "exit_matches_no_bar_field_within_4_bars": 422,
+    "stamped_move_feasible_in_hold_envelope": 428,
+    "median_day_range_bps": 699.0,
+    "median_abs_gap_bps": 14.7,
+    "non_price_component_bps_median": 0.0001
+   },
+   "gap_summary": {
+    "n": 429,
+    "within_25bps_pct": 68.76,
+    "within_1bp_pct": 2.56,
+    "median_signed_gap_bps": -0.24,
+    "p10_signed_gap_bps": -39.31,
+    "p90_signed_gap_bps": 34.775
+   }
+  },
+  "HERMES-06": {
+   "strategy_id": "HERMES-06",
+   "n": 394,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->next_open",
+   "parent_within_25bps_pct": 12.94,
+   "parent_share_within_1bp_pct": 1.02,
+   "exit_reason_split": {
+    "signal_flip": {
+     "n": 394,
+     "within_25bps_pct": 12.94,
+     "within_1bp_pct": 1.02
+    }
+   },
+   "entry_class": {
+    "INSIDE_RANGE_NOT_OHLC": 392,
+    "OUTSIDE_BAR_RANGE": 2
+   },
+   "exit_class": {
+    "INSIDE_RANGE_NOT_OHLC": 380,
+    "OUTSIDE_BAR_RANGE": 13,
+    "NO_BAR": 1
+   },
+   "intraday_timestamp_share_pct": 85.53,
+   "mechanism": "INTRADAY_SESSION",
+   "explained_n": 394,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "entry_time_of_day": {
+     "16:00": 80,
+     "20:00": 74,
+     "04:00": 64,
+     "08:00": 64,
+     "12:00": 55
+    },
+    "exit_time_of_day": {
+     "16:00": 109,
+     "04:00": 62,
+     "00:00": 57,
+     "20:00": 42,
+     "08:00": 34,
+     "12:00": 33
+    },
+    "entry_inside_day_range": 392,
+    "exit_inside_day_range": 380,
+    "entry_matches_no_bar_field_within_4_bars": 393,
+    "exit_matches_no_bar_field_within_4_bars": 391,
+    "stamped_move_feasible_in_hold_envelope": 394,
+    "median_day_range_bps": 319.0,
+    "median_abs_gap_bps": 115.0,
+    "non_price_component_bps_median": 0.0003
+   },
+   "gap_summary": {
+    "n": 394,
+    "within_25bps_pct": 12.94,
+    "within_1bp_pct": 1.02,
+    "median_signed_gap_bps": 40.633,
+    "p10_signed_gap_bps": -194.308,
+    "p90_signed_gap_bps": 357.094
+   }
+  },
+  "HERMES-N02": {
+   "strategy_id": "HERMES-N02",
+   "n": 386,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_close",
+   "parent_within_25bps_pct": 61.66,
+   "parent_share_within_1bp_pct": 56.74,
+   "exit_reason_split": {
+    "TIME": {
+     "n": 217,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    },
+    "STOP": {
+     "n": 169,
+     "within_25bps_pct": 12.43,
+     "within_1bp_pct": 1.18
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 386
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 219,
+    "INSIDE_RANGE_NOT_OHLC": 167
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "INTRABAR_ATR_STOP",
+   "explained_n": 384,
+   "share_explained_pct": 99.48,
+   "residual_n": 2,
+   "evidence": {
+    "convention_that_fits": "LONG: entry at the same-bar open, exit intrabar at entry - 2.0 x ATR14; SHORT: entry + 2.0 x ATR14",
+    "stop_rule": {
+     "side": "LONG: entry - K*ATR14   SHORT: entry + K*ATR14",
+     "K": 2.0,
+     "atr": "mean14_prev",
+     "atr_definition": "mean true range of the 14 bars BEFORE the entry bar"
+    },
+    "stop_rows": 169,
+    "stop_rows_reproduced_within_25bps": 167,
+    "stop_share_reproduced_pct": 98.82,
+    "stop_exits_inside_bar_range": 167,
+    "stop_exits_outside_bar_range": 0,
+    "stop_exits_at_a_bar_field": 8,
+    "implied_multiple_median": 2.0,
+    "implied_multiple_p10_p90": [
+     2.0,
+     2.0
+    ]
+   },
+   "gap_summary": {
+    "n": 386,
+    "within_25bps_pct": 61.66,
+    "within_1bp_pct": 56.74,
+    "median_signed_gap_bps": 0.0,
+    "p10_signed_gap_bps": -213.599,
+    "p90_signed_gap_bps": 141.035
+   }
+  },
+  "HEN-TAC-CRY-MOM12": {
+   "strategy_id": "HEN-TAC-CRY-MOM12",
+   "n": 361,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_open",
+   "parent_within_25bps_pct": 70.08,
+   "parent_share_within_1bp_pct": 70.08,
+   "exit_reason_split": {
+    "hold": {
+     "n": 253,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    },
+    "stop": {
+     "n": 108,
+     "within_25bps_pct": 0.0,
+     "within_1bp_pct": 0.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 361
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 253,
+    "INSIDE_RANGE_NOT_OHLC": 108
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "INTRABAR_ATR_STOP",
+   "explained_n": 361,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "convention_that_fits": "LONG: entry at the same-bar open, exit intrabar at entry - 3.0 x ATR14; SHORT: entry + 3.0 x ATR14",
+    "stop_rule": {
+     "side": "LONG: entry - K*ATR14   SHORT: entry + K*ATR14",
+     "K": 3.0,
+     "atr": "mean14_prev",
+     "atr_definition": "mean true range of the 14 bars BEFORE the entry bar"
+    },
+    "stop_rows": 108,
+    "stop_rows_reproduced_within_25bps": 108,
+    "stop_share_reproduced_pct": 100.0,
+    "stop_exits_inside_bar_range": 108,
+    "stop_exits_outside_bar_range": 0,
+    "stop_exits_at_a_bar_field": 1,
+    "implied_multiple_median": 3.0,
+    "implied_multiple_p10_p90": [
+     3.0,
+     3.0
+    ]
+   },
+   "gap_summary": {
+    "n": 361,
+    "within_25bps_pct": 70.08,
+    "within_1bp_pct": 70.08,
+    "median_signed_gap_bps": 0.0,
+    "p10_signed_gap_bps": -0.0,
+    "p90_signed_gap_bps": 655.742
+   }
+  },
+  "HEN-TAC-EQ-DONCH55": {
+   "strategy_id": "HEN-TAC-EQ-DONCH55",
+   "n": 326,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_open",
+   "parent_within_25bps_pct": 74.54,
+   "parent_share_within_1bp_pct": 72.7,
+   "exit_reason_split": {
+    "hold": {
+     "n": 237,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    },
+    "stop": {
+     "n": 89,
+     "within_25bps_pct": 6.74,
+     "within_1bp_pct": 0.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 326
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 237,
+    "INSIDE_RANGE_NOT_OHLC": 82,
+    "OUTSIDE_BAR_RANGE": 7
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "INTRABAR_ATR_STOP",
+   "explained_n": 323,
+   "share_explained_pct": 99.08,
+   "residual_n": 3,
+   "evidence": {
+    "convention_that_fits": "LONG: entry at the same-bar open, exit intrabar at entry - 3.0 x ATR14; SHORT: entry + 3.0 x ATR14",
+    "stop_rule": {
+     "side": "LONG: entry - K*ATR14   SHORT: entry + K*ATR14",
+     "K": 3.0,
+     "atr": "mean14_prev",
+     "atr_definition": "mean true range of the 14 bars BEFORE the entry bar"
+    },
+    "stop_rows": 89,
+    "stop_rows_reproduced_within_25bps": 85,
+    "stop_share_reproduced_pct": 95.51,
+    "stop_exits_inside_bar_range": 82,
+    "stop_exits_outside_bar_range": 7,
+    "stop_exits_at_a_bar_field": 7,
+    "implied_multiple_median": 3.0,
+    "implied_multiple_p10_p90": [
+     3.0,
+     3.003
+    ]
+   },
+   "gap_summary": {
+    "n": 326,
+    "within_25bps_pct": 74.54,
+    "within_1bp_pct": 72.7,
+    "median_signed_gap_bps": -0.0,
+    "p10_signed_gap_bps": -0.001,
+    "p90_signed_gap_bps": 197.108
+   }
+  },
+  "HERMES-05": {
+   "strategy_id": "HERMES-05",
+   "n": 324,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_close->same_close",
+   "parent_within_25bps_pct": 12.65,
+   "parent_share_within_1bp_pct": 0.31,
+   "exit_reason_split": {
+    "signal_flip": {
+     "n": 324,
+     "within_25bps_pct": 12.65,
+     "within_1bp_pct": 0.31
+    }
+   },
+   "entry_class": {
+    "INSIDE_RANGE_NOT_OHLC": 317,
+    "OUTSIDE_BAR_RANGE": 7
+   },
+   "exit_class": {
+    "INSIDE_RANGE_NOT_OHLC": 319,
+    "OUTSIDE_BAR_RANGE": 3,
+    "AT_OPEN_OR_CLOSE": 2
+   },
+   "intraday_timestamp_share_pct": 84.57,
+   "mechanism": "INTRADAY_SESSION",
+   "explained_n": 324,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "entry_time_of_day": {
+     "16:00": 63,
+     "04:00": 63,
+     "08:00": 60,
+     "12:00": 45,
+     "20:00": 43
+    },
+    "exit_time_of_day": {
+     "16:00": 60,
+     "00:00": 58,
+     "12:00": 49,
+     "08:00": 37,
+     "20:00": 36,
+     "04:00": 34
+    },
+    "entry_inside_day_range": 317,
+    "exit_inside_day_range": 319,
+    "entry_matches_no_bar_field_within_4_bars": 322,
+    "exit_matches_no_bar_field_within_4_bars": 320,
+    "stamped_move_feasible_in_hold_envelope": 324,
+    "median_day_range_bps": 340.6,
+    "median_abs_gap_bps": 111.9,
+    "non_price_component_bps_median": -0.0001
+   },
+   "gap_summary": {
+    "n": 324,
+    "within_25bps_pct": 12.65,
+    "within_1bp_pct": 0.31,
+    "median_signed_gap_bps": 42.383,
+    "p10_signed_gap_bps": -258.561,
+    "p90_signed_gap_bps": 256.236
+   }
+  },
+  "HRV-COM-1": {
+   "strategy_id": "HRV-COM-1",
+   "n": 289,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_close",
+   "parent_within_25bps_pct": 45.33,
+   "parent_share_within_1bp_pct": 29.41,
+   "exit_reason_split": {
+    "STOP": {
+     "n": 205,
+     "within_25bps_pct": 22.93,
+     "within_1bp_pct": 0.49
+    },
+    "TIME": {
+     "n": 84,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 289
+   },
+   "exit_class": {
+    "INSIDE_RANGE_NOT_OHLC": 181,
+    "AT_OPEN_OR_CLOSE": 84,
+    "OUTSIDE_BAR_RANGE": 20,
+    "NO_RANGE": 4
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "INTRABAR_ATR_STOP",
+   "explained_n": 289,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "convention_that_fits": "LONG: entry at the same-bar open, exit intrabar at entry - 2.5 x ATR14; SHORT: entry + 2.5 x ATR14",
+    "stop_rule": {
+     "side": "LONG: entry - K*ATR14   SHORT: entry + K*ATR14",
+     "K": 2.5,
+     "atr": "mean14_prev",
+     "atr_definition": "mean true range of the 14 bars BEFORE the entry bar"
+    },
+    "stop_rows": 205,
+    "stop_rows_reproduced_within_25bps": 205,
+    "stop_share_reproduced_pct": 100.0,
+    "stop_exits_inside_bar_range": 181,
+    "stop_exits_outside_bar_range": 20,
+    "stop_exits_at_a_bar_field": 20,
+    "implied_multiple_median": 2.5,
+    "implied_multiple_p10_p90": [
+     2.5,
+     2.5
+    ]
+   },
+   "gap_summary": {
+    "n": 289,
+    "within_25bps_pct": 45.33,
+    "within_1bp_pct": 29.41,
+    "median_signed_gap_bps": 0.0,
+    "p10_signed_gap_bps": -156.667,
+    "p90_signed_gap_bps": 61.153
+   }
+  },
+  "HEN-TAC-CRY-BBBREAK": {
+   "strategy_id": "HEN-TAC-CRY-BBBREAK",
+   "n": 246,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_open",
+   "parent_within_25bps_pct": 73.58,
+   "parent_share_within_1bp_pct": 73.17,
+   "exit_reason_split": {
+    "hold": {
+     "n": 180,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    },
+    "stop": {
+     "n": 66,
+     "within_25bps_pct": 1.52,
+     "within_1bp_pct": 0.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 246
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 180,
+    "INSIDE_RANGE_NOT_OHLC": 66
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "INTRABAR_ATR_STOP",
+   "explained_n": 246,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "convention_that_fits": "LONG: entry at the same-bar open, exit intrabar at entry - 2.5 x ATR14; SHORT: entry + 2.5 x ATR14",
+    "stop_rule": {
+     "side": "LONG: entry - K*ATR14   SHORT: entry + K*ATR14",
+     "K": 2.5,
+     "atr": "mean14_prev",
+     "atr_definition": "mean true range of the 14 bars BEFORE the entry bar"
+    },
+    "stop_rows": 66,
+    "stop_rows_reproduced_within_25bps": 66,
+    "stop_share_reproduced_pct": 100.0,
+    "stop_exits_inside_bar_range": 66,
+    "stop_exits_outside_bar_range": 0,
+    "stop_exits_at_a_bar_field": 3,
+    "implied_multiple_median": 2.5,
+    "implied_multiple_p10_p90": [
+     2.5,
+     2.5
+    ]
+   },
+   "gap_summary": {
+    "n": 246,
+    "within_25bps_pct": 73.58,
+    "within_1bp_pct": 73.17,
+    "median_signed_gap_bps": 0.0,
+    "p10_signed_gap_bps": 0.0,
+    "p90_signed_gap_bps": 520.734
+   }
+  },
+  "KYT-03": {
+   "strategy_id": "KYT-03",
+   "n": 246,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_open",
+   "parent_within_25bps_pct": 73.58,
+   "parent_share_within_1bp_pct": 73.17,
+   "exit_reason_split": {
+    "HOLD": {
+     "n": 180,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    },
+    "STOP": {
+     "n": 66,
+     "within_25bps_pct": 1.52,
+     "within_1bp_pct": 0.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 246
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 180,
+    "INSIDE_RANGE_NOT_OHLC": 66
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "DUPLICATE_ID",
+   "explained_n": 246,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "note": "KYT-03 carries the same (symbol, entry_ts, exit_ts, entry_px, exit_px) tuples as HEN-TAC-CRY-BBBREAK for all 246 rows with the side field empty; the gap profile is identical row for row, so it is a second id over one trade set, not a second engine. Its rows are resolved by the twin's mechanism (intrabar 2.5xATR stop).",
+    "twin": "KYT-03"
+   },
+   "gap_summary": {
+    "n": 246,
+    "within_25bps_pct": 73.58,
+    "within_1bp_pct": 73.17,
+    "median_signed_gap_bps": 0.0,
+    "p10_signed_gap_bps": 0.0,
+    "p90_signed_gap_bps": 520.734
+   }
+  },
+  "HRV-FUT-1": {
+   "strategy_id": "HRV-FUT-1",
+   "n": 218,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_close",
+   "parent_within_25bps_pct": 57.8,
+   "parent_share_within_1bp_pct": 45.41,
+   "exit_reason_split": {
+    "STOP": {
+     "n": 120,
+     "within_25bps_pct": 23.33,
+     "within_1bp_pct": 0.83
+    },
+    "TIME": {
+     "n": 98,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 218
+   },
+   "exit_class": {
+    "INSIDE_RANGE_NOT_OHLC": 109,
+    "AT_OPEN_OR_CLOSE": 98,
+    "OUTSIDE_BAR_RANGE": 6,
+    "NO_RANGE": 5
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "INTRABAR_ATR_STOP",
+   "explained_n": 218,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "convention_that_fits": "LONG: entry at the same-bar open, exit intrabar at entry - 2.5 x ATR14; SHORT: entry + 2.5 x ATR14",
+    "stop_rule": {
+     "side": "LONG: entry - K*ATR14   SHORT: entry + K*ATR14",
+     "K": 2.5,
+     "atr": "mean14_prev",
+     "atr_definition": "mean true range of the 14 bars BEFORE the entry bar"
+    },
+    "stop_rows": 120,
+    "stop_rows_reproduced_within_25bps": 120,
+    "stop_share_reproduced_pct": 100.0,
+    "stop_exits_inside_bar_range": 109,
+    "stop_exits_outside_bar_range": 6,
+    "stop_exits_at_a_bar_field": 11,
+    "implied_multiple_median": 2.5,
+    "implied_multiple_p10_p90": [
+     2.5,
+     2.5
+    ]
+   },
+   "gap_summary": {
+    "n": 218,
+    "within_25bps_pct": 57.8,
+    "within_1bp_pct": 45.41,
+    "median_signed_gap_bps": 0.0,
+    "p10_signed_gap_bps": -102.157,
+    "p90_signed_gap_bps": 58.204
+   }
+  },
+  "FU-06-V1": {
+   "strategy_id": "FU-06-V1",
+   "n": 151,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_close",
+   "parent_within_25bps_pct": 39.07,
+   "parent_share_within_1bp_pct": 31.13,
+   "exit_reason_split": {
+    "STOP": {
+     "n": 88,
+     "within_25bps_pct": 12.5,
+     "within_1bp_pct": 2.27
+    },
+    "TIME": {
+     "n": 46,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 97.83
+    },
+    "TARGET": {
+     "n": 17,
+     "within_25bps_pct": 11.76,
+     "within_1bp_pct": 0.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 151
+   },
+   "exit_class": {
+    "INSIDE_RANGE_NOT_OHLC": 101,
+    "AT_OPEN_OR_CLOSE": 45,
+    "OUTSIDE_BAR_RANGE": 4,
+    "AT_BAR_LOW": 1
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "INTRABAR_ATR_STOP",
+   "explained_n": 136,
+   "share_explained_pct": 90.07,
+   "residual_n": 15,
+   "evidence": {
+    "convention_that_fits": "LONG: entry at the same-bar open, exit intrabar at entry - 1.5 x ATR14; SHORT: entry + 1.5 x ATR14",
+    "stop_rule": {
+     "side": "LONG: entry - K*ATR14   SHORT: entry + K*ATR14",
+     "K": 1.5,
+     "atr": "wilder14_prev",
+     "atr_definition": "Wilder ATR14 through the bar before entry"
+    },
+    "stop_rows": 105,
+    "stop_rows_reproduced_within_25bps": 88,
+    "stop_share_reproduced_pct": 83.81,
+    "stop_exits_inside_bar_range": 101,
+    "stop_exits_outside_bar_range": 4,
+    "stop_exits_at_a_bar_field": 12,
+    "implied_multiple_median": 1.5,
+    "implied_multiple_p10_p90": [
+     -5.999,
+     1.501
+    ]
+   },
+   "gap_summary": {
+    "n": 151,
+    "within_25bps_pct": 39.07,
+    "within_1bp_pct": 31.13,
+    "median_signed_gap_bps": 0.0,
+    "p10_signed_gap_bps": -198.299,
+    "p90_signed_gap_bps": 84.361
+   }
+  },
+  "EQ-04": {
+   "strategy_id": "EQ-04",
+   "n": 149,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_close",
+   "parent_within_25bps_pct": 65.1,
+   "parent_share_within_1bp_pct": 58.39,
+   "exit_reason_split": {
+    "TIME": {
+     "n": 87,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    },
+    "STOP": {
+     "n": 62,
+     "within_25bps_pct": 16.13,
+     "within_1bp_pct": 0.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 149
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 87,
+    "INSIDE_RANGE_NOT_OHLC": 60,
+    "OUTSIDE_BAR_RANGE": 2
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "INTRABAR_ATR_STOP",
+   "explained_n": 145,
+   "share_explained_pct": 97.32,
+   "residual_n": 4,
+   "evidence": {
+    "convention_that_fits": "LONG: entry at the same-bar open, exit intrabar at entry - 2.0 x ATR14; SHORT: entry + 2.0 x ATR14",
+    "stop_rule": {
+     "side": "LONG: entry - K*ATR14   SHORT: entry + K*ATR14",
+     "K": 2.0,
+     "atr": "wilder14_prev",
+     "atr_definition": "Wilder ATR14 through the bar before entry"
+    },
+    "stop_rows": 62,
+    "stop_rows_reproduced_within_25bps": 58,
+    "stop_share_reproduced_pct": 95.08,
+    "stop_exits_inside_bar_range": 60,
+    "stop_exits_outside_bar_range": 2,
+    "stop_exits_at_a_bar_field": 7,
+    "implied_multiple_median": 2.0,
+    "implied_multiple_p10_p90": [
+     1.995,
+     2.005
+    ]
+   },
+   "gap_summary": {
+    "n": 149,
+    "within_25bps_pct": 65.1,
+    "within_1bp_pct": 58.39,
+    "median_signed_gap_bps": -0.0,
+    "p10_signed_gap_bps": -142.872,
+    "p90_signed_gap_bps": 84.76
+   }
+  },
+  "HERMES-07": {
+   "strategy_id": "HERMES-07",
+   "n": 135,
+   "parent_status": "unresolved",
+   "parent_best_convention": "next_close->same_close",
+   "parent_within_25bps_pct": 8.89,
+   "parent_share_within_1bp_pct": 0.74,
+   "exit_reason_split": {
+    "signal_flip": {
+     "n": 135,
+     "within_25bps_pct": 8.89,
+     "within_1bp_pct": 0.74
+    }
+   },
+   "entry_class": {
+    "INSIDE_RANGE_NOT_OHLC": 133,
+    "OUTSIDE_BAR_RANGE": 2
+   },
+   "exit_class": {
+    "INSIDE_RANGE_NOT_OHLC": 133,
+    "OUTSIDE_BAR_RANGE": 2
+   },
+   "intraday_timestamp_share_pct": 85.19,
+   "mechanism": "INTRADAY_SESSION",
+   "explained_n": 135,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "entry_time_of_day": {
+     "16:00": 39,
+     "20:00": 28,
+     "12:00": 22,
+     "04:00": 13,
+     "08:00": 13
+    },
+    "exit_time_of_day": {
+     "16:00": 27,
+     "04:00": 27,
+     "08:00": 23,
+     "20:00": 17,
+     "00:00": 12,
+     "12:00": 9
+    },
+    "entry_inside_day_range": 133,
+    "exit_inside_day_range": 133,
+    "entry_matches_no_bar_field_within_4_bars": 135,
+    "exit_matches_no_bar_field_within_4_bars": 135,
+    "stamped_move_feasible_in_hold_envelope": 135,
+    "median_day_range_bps": 333.2,
+    "median_abs_gap_bps": 164.2,
+    "non_price_component_bps_median": -0.0001
+   },
+   "gap_summary": {
+    "n": 135,
+    "within_25bps_pct": 8.89,
+    "within_1bp_pct": 0.74,
+    "median_signed_gap_bps": 67.471,
+    "p10_signed_gap_bps": -481.236,
+    "p90_signed_gap_bps": 365.252
+   }
+  },
+  "HERMES-N05": {
+   "strategy_id": "HERMES-N05",
+   "n": 125,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_close",
+   "parent_within_25bps_pct": 68.8,
+   "parent_share_within_1bp_pct": 64.8,
+   "exit_reason_split": {
+    "TIME": {
+     "n": 81,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    },
+    "STOP": {
+     "n": 44,
+     "within_25bps_pct": 11.36,
+     "within_1bp_pct": 0.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 125
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 84,
+    "INSIDE_RANGE_NOT_OHLC": 41
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "INTRABAR_ATR_STOP",
+   "explained_n": 122,
+   "share_explained_pct": 97.6,
+   "residual_n": 3,
+   "evidence": {
+    "convention_that_fits": "LONG: entry at the same-bar open, exit intrabar at entry - 2.0 x ATR14; SHORT: entry + 2.0 x ATR14",
+    "stop_rule": {
+     "side": "LONG: entry - K*ATR14   SHORT: entry + K*ATR14",
+     "K": 2.0,
+     "atr": "mean14_prev",
+     "atr_definition": "mean true range of the 14 bars BEFORE the entry bar"
+    },
+    "stop_rows": 44,
+    "stop_rows_reproduced_within_25bps": 41,
+    "stop_share_reproduced_pct": 93.18,
+    "stop_exits_inside_bar_range": 41,
+    "stop_exits_outside_bar_range": 0,
+    "stop_exits_at_a_bar_field": 5,
+    "implied_multiple_median": 2.0,
+    "implied_multiple_p10_p90": [
+     1.998,
+     2.0
+    ]
+   },
+   "gap_summary": {
+    "n": 125,
+    "within_25bps_pct": 68.8,
+    "within_1bp_pct": 64.8,
+    "median_signed_gap_bps": -0.0,
+    "p10_signed_gap_bps": -317.486,
+    "p90_signed_gap_bps": 85.544
+   }
+  },
+  "FU-03": {
+   "strategy_id": "FU-03",
+   "n": 54,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_close->next_open",
+   "parent_within_25bps_pct": 40.74,
+   "parent_share_within_1bp_pct": 3.7,
+   "exit_reason_split": {
+    "SESSION_CLOSE": {
+     "n": 29,
+     "within_25bps_pct": 58.62,
+     "within_1bp_pct": 3.45
+    },
+    "STOP": {
+     "n": 16,
+     "within_25bps_pct": 18.75,
+     "within_1bp_pct": 0.0
+    },
+    "SESSION_CLOSE/MAX_HOLD": {
+     "n": 5,
+     "within_25bps_pct": 40.0,
+     "within_1bp_pct": 20.0
+    },
+    "TARGET_VWAP": {
+     "n": 4,
+     "within_25bps_pct": 0.0,
+     "within_1bp_pct": 0.0
+    }
+   },
+   "entry_class": {
+    "INSIDE_RANGE_NOT_OHLC": 54
+   },
+   "exit_class": {
+    "INSIDE_RANGE_NOT_OHLC": 53,
+    "AT_OPEN_OR_CLOSE": 1
+   },
+   "intraday_timestamp_share_pct": 100.0,
+   "mechanism": "INTRADAY_SESSION",
+   "explained_n": 54,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "entry_time_of_day": {
+     "15:00": 6,
+     "13:15": 5,
+     "12:00": 5,
+     "14:30": 5,
+     "15:45": 4,
+     "13:00": 4,
+     "16:00": 4,
+     "12:30": 3
+    },
+    "exit_time_of_day": {
+     "16:00": 33,
+     "15:00": 5,
+     "15:30": 4,
+     "14:15": 4,
+     "14:00": 2,
+     "14:30": 2,
+     "13:15": 1,
+     "14:45": 1
+    },
+    "entry_inside_day_range": 54,
+    "exit_inside_day_range": 53,
+    "entry_matches_no_bar_field_within_4_bars": 52,
+    "exit_matches_no_bar_field_within_4_bars": 52,
+    "stamped_move_feasible_in_hold_envelope": 54,
+    "median_day_range_bps": 226.8,
+    "median_abs_gap_bps": 33.3,
+    "non_price_component_bps_median": 0.0
+   },
+   "gap_summary": {
+    "n": 54,
+    "within_25bps_pct": 40.74,
+    "within_1bp_pct": 3.7,
+    "median_signed_gap_bps": 10.741,
+    "p10_signed_gap_bps": -41.773,
+    "p90_signed_gap_bps": 99.53
+   }
+  },
+  "LAB-BOND-TLT200": {
+   "strategy_id": "LAB-BOND-TLT200",
+   "n": 48,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_open",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 100.0,
+   "exit_reason_split": {
+    "SMA200_EXIT": {
+     "n": 48,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 48
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 48
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 48,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 100.0,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 48,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 100.0,
+    "median_signed_gap_bps": 0.0,
+    "p10_signed_gap_bps": -0.0,
+    "p90_signed_gap_bps": -0.0
+   }
+  },
+  "BD-05": {
+   "strategy_id": "BD-05",
+   "n": 44,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_close",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 100.0,
+   "exit_reason_split": {
+    "TIME": {
+     "n": 44,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 44
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 44
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 44,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 100.0,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 44,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 100.0,
+    "median_signed_gap_bps": 0.0,
+    "p10_signed_gap_bps": -0.0,
+    "p90_signed_gap_bps": -0.0
+   }
+  },
+  "EQ-03": {
+   "strategy_id": "EQ-03",
+   "n": 44,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_close->same_close",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 100.0,
+   "exit_reason_split": {
+    "eps_surprise_reaction": {
+     "n": 44,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 44
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 44
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 44,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 100.0,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 44,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 100.0,
+    "median_signed_gap_bps": -0.0,
+    "p10_signed_gap_bps": -0.003,
+    "p90_signed_gap_bps": 0.001
+   }
+  },
+  "MC-01": {
+   "strategy_id": "MC-01",
+   "n": 41,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_close",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 100.0,
+   "exit_reason_split": {
+    "HOLD_EXPIRY": {
+     "n": 41,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 41
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 41
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 41,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 100.0,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 41,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 100.0,
+    "median_signed_gap_bps": -0.0,
+    "p10_signed_gap_bps": -0.0,
+    "p90_signed_gap_bps": 0.0
+   }
+  },
+  "HERMES-03": {
+   "strategy_id": "HERMES-03",
+   "n": 30,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_open",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 100.0,
+   "exit_reason_split": {
+    "signal_flip": {
+     "n": 30,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 30
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 30
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 30,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 100.0,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 30,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 100.0,
+    "median_signed_gap_bps": 0.0,
+    "p10_signed_gap_bps": 0.0,
+    "p90_signed_gap_bps": 0.0
+   }
+  },
+  "LAB-EQUITY-SPY200": {
+   "strategy_id": "LAB-EQUITY-SPY200",
+   "n": 30,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_open",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 100.0,
+   "exit_reason_split": {
+    "SMA200_EXIT": {
+     "n": 30,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 30
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 30
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 30,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 100.0,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 30,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 100.0,
+    "median_signed_gap_bps": 0.0,
+    "p10_signed_gap_bps": -0.0,
+    "p90_signed_gap_bps": 0.0
+   }
+  },
+  "EQUITY_BB_BREAKOUT": {
+   "strategy_id": "EQUITY_BB_BREAKOUT",
+   "n": 27,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_close->same_close",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 100.0,
+   "exit_reason_split": {
+    "": {
+     "n": 27,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 27
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 27
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 27,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 100.0,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 27,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 100.0,
+    "median_signed_gap_bps": 0.0,
+    "p10_signed_gap_bps": -0.003,
+    "p90_signed_gap_bps": 0.002
+   }
+  },
+  "MEMECOIN_RSI_REVERSAL": {
+   "strategy_id": "MEMECOIN_RSI_REVERSAL",
+   "n": 24,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_close->same_close",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 100.0,
+   "exit_reason_split": {
+    "": {
+     "n": 24,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 24
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 24
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 24,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 100.0,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 24,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 100.0,
+    "median_signed_gap_bps": 0.0,
+    "p10_signed_gap_bps": -0.001,
+    "p90_signed_gap_bps": 0.001
+   }
+  },
+  "BH-IEF": {
+   "strategy_id": "BH-IEF",
+   "n": 23,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_close->same_close",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 100.0,
+   "exit_reason_split": {
+    "YEAR_END_HOLD": {
+     "n": 23,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 23
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 23
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 23,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 100.0,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 23,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 100.0,
+    "median_signed_gap_bps": 0.0,
+    "p10_signed_gap_bps": 0.0,
+    "p90_signed_gap_bps": 0.0
+   }
+  },
+  "BH-TLT": {
+   "strategy_id": "BH-TLT",
+   "n": 23,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_close->same_close",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 100.0,
+   "exit_reason_split": {
+    "YEAR_END_HOLD": {
+     "n": 23,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 23
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 23
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 23,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 100.0,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 23,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 100.0,
+    "median_signed_gap_bps": 0.0,
+    "p10_signed_gap_bps": -0.0,
+    "p90_signed_gap_bps": 0.0
+   }
+  },
+  "BH-ES": {
+   "strategy_id": "BH-ES",
+   "n": 22,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_close->same_close",
+   "parent_within_25bps_pct": 95.45,
+   "parent_share_within_1bp_pct": 95.45,
+   "exit_reason_split": {
+    "YEAR_END_HOLD": {
+     "n": 22,
+     "within_25bps_pct": 95.45,
+     "within_1bp_pct": 95.45
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 22
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 21,
+    "OUTSIDE_BAR_RANGE": 1
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 21,
+   "share_explained_pct": 95.45,
+   "residual_n": 1,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 95.45,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 22,
+    "within_25bps_pct": 95.45,
+    "within_1bp_pct": 95.45,
+    "median_signed_gap_bps": 0.0,
+    "p10_signed_gap_bps": 0.0,
+    "p90_signed_gap_bps": 0.0
+   }
+  },
+  "FU-02": {
+   "strategy_id": "FU-02",
+   "n": 22,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_close->next_open",
+   "parent_within_25bps_pct": 90.91,
+   "parent_share_within_1bp_pct": 9.09,
+   "exit_reason_split": {
+    "SESSION_CLOSE": {
+     "n": 21,
+     "within_25bps_pct": 90.48,
+     "within_1bp_pct": 9.52
+    },
+    "STOP": {
+     "n": 1,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 0.0
+    }
+   },
+   "entry_class": {
+    "INSIDE_RANGE_NOT_OHLC": 21,
+    "AT_OPEN_OR_CLOSE": 1
+   },
+   "exit_class": {
+    "INSIDE_RANGE_NOT_OHLC": 22
+   },
+   "intraday_timestamp_share_pct": 100.0,
+   "mechanism": "INTRADAY_SESSION",
+   "explained_n": 22,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "entry_time_of_day": {
+     "15:45": 16,
+     "12:15": 2,
+     "12:45": 2,
+     "14:30": 1,
+     "10:45": 1
+    },
+    "exit_time_of_day": {
+     "16:00": 21,
+     "12:30": 1
+    },
+    "entry_inside_day_range": 21,
+    "exit_inside_day_range": 22,
+    "entry_matches_no_bar_field_within_4_bars": 20,
+    "exit_matches_no_bar_field_within_4_bars": 20,
+    "stamped_move_feasible_in_hold_envelope": 22,
+    "median_day_range_bps": 106.1,
+    "median_abs_gap_bps": 6.3,
+    "non_price_component_bps_median": 0.0001
+   },
+   "gap_summary": {
+    "n": 22,
+    "within_25bps_pct": 90.91,
+    "within_1bp_pct": 9.09,
+    "median_signed_gap_bps": -1.627,
+    "p10_signed_gap_bps": -19.452,
+    "p90_signed_gap_bps": 9.607
+   }
+  },
+  "CM-03": {
+   "strategy_id": "CM-03",
+   "n": 21,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_close",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 100.0,
+   "exit_reason_split": {
+    "TIME": {
+     "n": 21,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 21
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 21
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 21,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 100.0,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 21,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 100.0,
+    "median_signed_gap_bps": 0.0,
+    "p10_signed_gap_bps": -0.001,
+    "p90_signed_gap_bps": -0.0
+   }
+  },
+  "CH-C2": {
+   "strategy_id": "CH-C2",
+   "n": 19,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_open",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 100.0,
+   "exit_reason_split": {
+    "rule-defined exit": {
+     "n": 19,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 19
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 19
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 19,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 100.0,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 19,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 100.0,
+    "median_signed_gap_bps": -0.001,
+    "p10_signed_gap_bps": -0.005,
+    "p90_signed_gap_bps": 0.002
+   }
+  },
+  "CH-C1": {
+   "strategy_id": "CH-C1",
+   "n": 16,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_open",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 100.0,
+   "exit_reason_split": {
+    "rule-defined exit": {
+     "n": 16,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 16
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 16
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 16,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 100.0,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 16,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 100.0,
+    "median_signed_gap_bps": 0.0,
+    "p10_signed_gap_bps": 0.0,
+    "p90_signed_gap_bps": 0.0
+   }
+  },
+  "HERMES-08": {
+   "strategy_id": "HERMES-08",
+   "n": 15,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_open",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 100.0,
+   "exit_reason_split": {
+    "signal_flip": {
+     "n": 15,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 15
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 15
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 15,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 100.0,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 15,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 100.0,
+    "median_signed_gap_bps": -0.0,
+    "p10_signed_gap_bps": -0.001,
+    "p90_signed_gap_bps": -0.0
+   }
+  },
+  "CH-B4": {
+   "strategy_id": "CH-B4",
+   "n": 14,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_open",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 100.0,
+   "exit_reason_split": {
+    "rule-defined exit": {
+     "n": 14,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 14
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 14
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 14,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 100.0,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 14,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 100.0,
+    "median_signed_gap_bps": -0.001,
+    "p10_signed_gap_bps": -0.001,
+    "p90_signed_gap_bps": 0.003
+   }
+  },
+  "BH-GLD": {
+   "strategy_id": "BH-GLD",
+   "n": 12,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_close->same_close",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 91.67,
+   "exit_reason_split": {
+    "YEAR_END_HOLD": {
+     "n": 12,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 91.67
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 12
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 11,
+    "INSIDE_RANGE_NOT_OHLC": 1
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 12,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 100.0,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 12,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 91.67,
+    "median_signed_gap_bps": 0.0,
+    "p10_signed_gap_bps": -0.0,
+    "p90_signed_gap_bps": 0.0
+   }
+  },
+  "BH-MSFT": {
+   "strategy_id": "BH-MSFT",
+   "n": 12,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_close->same_close",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 91.67,
+   "exit_reason_split": {
+    "YEAR_END_HOLD": {
+     "n": 12,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 91.67
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 12
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 11,
+    "INSIDE_RANGE_NOT_OHLC": 1
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 12,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 100.0,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 12,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 91.67,
+    "median_signed_gap_bps": -0.001,
+    "p10_signed_gap_bps": -0.005,
+    "p90_signed_gap_bps": 0.003
+   }
+  },
+  "BH-NVDA": {
+   "strategy_id": "BH-NVDA",
+   "n": 12,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_close->same_close",
+   "parent_within_25bps_pct": 91.67,
+   "parent_share_within_1bp_pct": 91.67,
+   "exit_reason_split": {
+    "YEAR_END_HOLD": {
+     "n": 12,
+     "within_25bps_pct": 91.67,
+     "within_1bp_pct": 91.67
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 12
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 11,
+    "INSIDE_RANGE_NOT_OHLC": 1
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 11,
+   "share_explained_pct": 91.67,
+   "residual_n": 1,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 91.67,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 12,
+    "within_25bps_pct": 91.67,
+    "within_1bp_pct": 91.67,
+    "median_signed_gap_bps": 0.001,
+    "p10_signed_gap_bps": -0.01,
+    "p90_signed_gap_bps": 0.004
+   }
+  },
+  "BH-QQQ": {
+   "strategy_id": "BH-QQQ",
+   "n": 12,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_close->same_close",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 91.67,
+   "exit_reason_split": {
+    "YEAR_END_HOLD": {
+     "n": 12,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 91.67
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 12
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 11,
+    "INSIDE_RANGE_NOT_OHLC": 1
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 12,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 100.0,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 12,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 91.67,
+    "median_signed_gap_bps": 0.0,
+    "p10_signed_gap_bps": -0.0,
+    "p90_signed_gap_bps": 0.006
+   }
+  },
+  "BH-SPY": {
+   "strategy_id": "BH-SPY",
+   "n": 12,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_close->same_close",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 91.67,
+   "exit_reason_split": {
+    "YEAR_END_HOLD": {
+     "n": 12,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 91.67
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 12
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 11,
+    "INSIDE_RANGE_NOT_OHLC": 1
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 12,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 100.0,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 12,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 91.67,
+    "median_signed_gap_bps": 0.0,
+    "p10_signed_gap_bps": -0.002,
+    "p90_signed_gap_bps": 0.003
+   }
+  },
+  "CR-02": {
+   "strategy_id": "CR-02",
+   "n": 12,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_close",
+   "parent_within_25bps_pct": 75.0,
+   "parent_share_within_1bp_pct": 75.0,
+   "exit_reason_split": {
+    "EXIT_SIGNAL": {
+     "n": 7,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    },
+    "STOP": {
+     "n": 3,
+     "within_25bps_pct": 0.0,
+     "within_1bp_pct": 0.0
+    },
+    "TIME": {
+     "n": 2,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 12
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 9,
+    "INSIDE_RANGE_NOT_OHLC": 2,
+    "OUTSIDE_BAR_RANGE": 1
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 9,
+   "share_explained_pct": 75.0,
+   "residual_n": 3,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 75.0,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 12,
+    "within_25bps_pct": 75.0,
+    "within_1bp_pct": 75.0,
+    "median_signed_gap_bps": 0.0,
+    "p10_signed_gap_bps": -987.54,
+    "p90_signed_gap_bps": -0.0
+   }
+  },
+  "BH-BTC": {
+   "strategy_id": "BH-BTC",
+   "n": 11,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_close->same_close",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 100.0,
+   "exit_reason_split": {
+    "YEAR_END_HOLD": {
+     "n": 11,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 11
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 11
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 11,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 100.0,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 11,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 100.0,
+    "median_signed_gap_bps": -0.0,
+    "p10_signed_gap_bps": 0.0,
+    "p90_signed_gap_bps": -0.0
+   }
+  },
+  "EQUITY_EARNINGS_GAP_FADE": {
+   "strategy_id": "EQUITY_EARNINGS_GAP_FADE",
+   "n": 9,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_close",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 100.0,
+   "exit_reason_split": {
+    "": {
+     "n": 9,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 9
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 9
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 9,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 100.0,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 9,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 100.0,
+    "median_signed_gap_bps": 0.0,
+    "p10_signed_gap_bps": -0.004,
+    "p90_signed_gap_bps": 0.002
+   }
+  },
+  "PC-01_rv5": {
+   "strategy_id": "PC-01_rv5",
+   "n": 9,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_close",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 100.0,
+   "exit_reason_split": {
+    "FIXED_N": {
+     "n": 9,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 9
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 9
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 9,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 100.0,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 9,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 100.0,
+    "median_signed_gap_bps": 0.0,
+    "p10_signed_gap_bps": -0.001,
+    "p90_signed_gap_bps": -0.0
+   }
+  },
+  "EQUITY_RSI35_HOLD30_SMA": {
+   "strategy_id": "EQUITY_RSI35_HOLD30_SMA",
+   "n": 8,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_close->same_close",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 100.0,
+   "exit_reason_split": {
+    "": {
+     "n": 8,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 8
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 8
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 8,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 100.0,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 8,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 100.0,
+    "median_signed_gap_bps": -0.001,
+    "p10_signed_gap_bps": -0.002,
+    "p90_signed_gap_bps": 0.001
+   }
+  },
+  "PC_VOL_DIP_BUY": {
+   "strategy_id": "PC_VOL_DIP_BUY",
+   "n": 4,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_close->same_close",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 100.0,
+   "exit_reason_split": {
+    "": {
+     "n": 4,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 4
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 4
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 4,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 100.0,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 4,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 100.0,
+    "median_signed_gap_bps": -0.0,
+    "p10_signed_gap_bps": 0.0,
+    "p90_signed_gap_bps": -0.0
+   }
+  },
+  "T-EQUITY-01": {
+   "strategy_id": "T-EQUITY-01",
+   "n": 2,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_open",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 0.0,
+   "exit_reason_split": {
+    "TIME": {
+     "n": 2,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 0.0
+    }
+   },
+   "entry_class": {
+    "INSIDE_RANGE_NOT_OHLC": 2
+   },
+   "exit_class": {
+    "INSIDE_RANGE_NOT_OHLC": 2
+   },
+   "intraday_timestamp_share_pct": 100.0,
+   "mechanism": "INTRADAY_SESSION",
+   "explained_n": 2,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "entry_time_of_day": {
+     "16:12": 2
+    },
+    "exit_time_of_day": {
+     "17:42": 2
+    },
+    "entry_inside_day_range": 2,
+    "exit_inside_day_range": 2,
+    "entry_matches_no_bar_field_within_4_bars": 2,
+    "exit_matches_no_bar_field_within_4_bars": 2,
+    "stamped_move_feasible_in_hold_envelope": 2,
+    "median_day_range_bps": 271.7,
+    "median_abs_gap_bps": 9.3,
+    "non_price_component_bps_median": 0.0025
+   },
+   "gap_summary": {
+    "n": 2,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 0.0,
+    "median_signed_gap_bps": 9.283,
+    "p10_signed_gap_bps": 8.284,
+    "p90_signed_gap_bps": 8.284
+   }
+  },
+  "T-ETF-01": {
+   "strategy_id": "T-ETF-01",
+   "n": 2,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_close",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 0.0,
+   "exit_reason_split": {
+    "TIME": {
+     "n": 2,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 0.0
+    }
+   },
+   "entry_class": {
+    "INSIDE_RANGE_NOT_OHLC": 2
+   },
+   "exit_class": {
+    "INSIDE_RANGE_NOT_OHLC": 2
+   },
+   "intraday_timestamp_share_pct": 100.0,
+   "mechanism": "INTRADAY_SESSION",
+   "explained_n": 2,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "entry_time_of_day": {
+     "16:39": 2
+    },
+    "exit_time_of_day": {
+     "17:42": 2
+    },
+    "entry_inside_day_range": 2,
+    "exit_inside_day_range": 2,
+    "entry_matches_no_bar_field_within_4_bars": 2,
+    "exit_matches_no_bar_field_within_4_bars": 2,
+    "stamped_move_feasible_in_hold_envelope": 2,
+    "median_day_range_bps": 125.8,
+    "median_abs_gap_bps": 13.8,
+    "non_price_component_bps_median": -0.004
+   },
+   "gap_summary": {
+    "n": 2,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 0.0,
+    "median_signed_gap_bps": 2.909,
+    "p10_signed_gap_bps": -10.852,
+    "p90_signed_gap_bps": -10.852
+   }
+  },
+  "T-FOREX-04": {
+   "strategy_id": "T-FOREX-04",
+   "n": 2,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_close",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 0.0,
+   "exit_reason_split": {
+    "TIME": {
+     "n": 2,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 0.0
+    }
+   },
+   "entry_class": {
+    "INSIDE_RANGE_NOT_OHLC": 2
+   },
+   "exit_class": {
+    "INSIDE_RANGE_NOT_OHLC": 2
+   },
+   "intraday_timestamp_share_pct": 100.0,
+   "mechanism": "INTRADAY_SESSION",
+   "explained_n": 2,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "entry_time_of_day": {
+     "16:12": 2
+    },
+    "exit_time_of_day": {
+     "17:42": 2
+    },
+    "entry_inside_day_range": 2,
+    "exit_inside_day_range": 2,
+    "entry_matches_no_bar_field_within_4_bars": 2,
+    "exit_matches_no_bar_field_within_4_bars": 2,
+    "stamped_move_feasible_in_hold_envelope": 2,
+    "median_day_range_bps": 30.4,
+    "median_abs_gap_bps": 9.8,
+    "non_price_component_bps_median": -0.0028
+   },
+   "gap_summary": {
+    "n": 2,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 0.0,
+    "median_signed_gap_bps": 9.803,
+    "p10_signed_gap_bps": 3.716,
+    "p90_signed_gap_bps": 3.716
+   }
+  },
+  "T-BOND-DURATION": {
+   "strategy_id": "T-BOND-DURATION",
+   "n": 1,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_close",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 0.0,
+   "exit_reason_split": {
+    "TIME": {
+     "n": 1,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 0.0
+    }
+   },
+   "entry_class": {
+    "INSIDE_RANGE_NOT_OHLC": 1
+   },
+   "exit_class": {
+    "INSIDE_RANGE_NOT_OHLC": 1
+   },
+   "intraday_timestamp_share_pct": 100.0,
+   "mechanism": "INTRADAY_SESSION",
+   "explained_n": 1,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "entry_time_of_day": {
+     "16:27": 1
+    },
+    "exit_time_of_day": {
+     "17:42": 1
+    },
+    "entry_inside_day_range": 1,
+    "exit_inside_day_range": 1,
+    "entry_matches_no_bar_field_within_4_bars": 0,
+    "exit_matches_no_bar_field_within_4_bars": 1,
+    "stamped_move_feasible_in_hold_envelope": 1,
+    "median_day_range_bps": 59.0,
+    "median_abs_gap_bps": 9.3,
+    "non_price_component_bps_median": -0.004
+   },
+   "gap_summary": {
+    "n": 1,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 0.0,
+    "median_signed_gap_bps": 9.341,
+    "p10_signed_gap_bps": 9.341,
+    "p90_signed_gap_bps": 9.341
+   }
+  },
+  "T-COMMODITY-02": {
+   "strategy_id": "T-COMMODITY-02",
+   "n": 1,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_open->same_close",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 0.0,
+   "exit_reason_split": {
+    "TIME": {
+     "n": 1,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 0.0
+    }
+   },
+   "entry_class": {
+    "INSIDE_RANGE_NOT_OHLC": 1
+   },
+   "exit_class": {
+    "INSIDE_RANGE_NOT_OHLC": 1
+   },
+   "intraday_timestamp_share_pct": 100.0,
+   "mechanism": "INTRADAY_SESSION",
+   "explained_n": 1,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "entry_time_of_day": {
+     "16:27": 1
+    },
+    "exit_time_of_day": {
+     "17:42": 1
+    },
+    "entry_inside_day_range": 1,
+    "exit_inside_day_range": 1,
+    "entry_matches_no_bar_field_within_4_bars": 1,
+    "exit_matches_no_bar_field_within_4_bars": 1,
+    "stamped_move_feasible_in_hold_envelope": 1,
+    "median_day_range_bps": 93.5,
+    "median_abs_gap_bps": 9.9,
+    "non_price_component_bps_median": -0.0013
+   },
+   "gap_summary": {
+    "n": 1,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 0.0,
+    "median_signed_gap_bps": -9.901,
+    "p10_signed_gap_bps": -9.901,
+    "p90_signed_gap_bps": -9.901
+   }
+  },
+  "TLT_OVERSOLD_BOUNCE": {
+   "strategy_id": "TLT_OVERSOLD_BOUNCE",
+   "n": 1,
+   "parent_status": "unresolved",
+   "parent_best_convention": "same_close->same_close",
+   "parent_within_25bps_pct": 100.0,
+   "parent_share_within_1bp_pct": 100.0,
+   "exit_reason_split": {
+    "": {
+     "n": 1,
+     "within_25bps_pct": 100.0,
+     "within_1bp_pct": 100.0
+    }
+   },
+   "entry_class": {
+    "AT_OPEN_OR_CLOSE": 1
+   },
+   "exit_class": {
+    "AT_OPEN_OR_CLOSE": 1
+   },
+   "intraday_timestamp_share_pct": 0.0,
+   "mechanism": "SMALL_SAMPLE",
+   "explained_n": 1,
+   "share_explained_pct": 100.0,
+   "residual_n": 0,
+   "evidence": {
+    "note": "engine is below the parent's n>=50 identification threshold; its rows already reproduce its own best convention within 25 bps",
+    "within_25bps_pct": 100.0,
+    "rows_with_intraday_timestamp": 0
+   },
+   "gap_summary": {
+    "n": 1,
+    "within_25bps_pct": 100.0,
+    "within_1bp_pct": 100.0,
+    "median_signed_gap_bps": 0.001,
+    "p10_signed_gap_bps": 0.001,
+    "p90_signed_gap_bps": 0.001
+   }
+  }
+ },
+ "residual_rows": [
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "QQQ",
+   "entry_ts": "2005-01-05",
+   "exit_ts": "2005-01-21",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 32.883894,
+   "exit_px": 31.497527,
+   "gap_bps": 111.353,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "entry precedes 14 panel bars (adjusted-vintage start), so the K*ATR14 level cannot be measured on this row"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "IWM",
+   "entry_ts": "2005-03-10",
+   "exit_ts": "2005-03-29",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 47.225725,
+   "exit_px": 45.445611,
+   "gap_bps": 108.404,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "SPY",
+   "entry_ts": "2005-09-14",
+   "exit_ts": "2005-10-05",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 83.953612,
+   "exit_px": 81.97924,
+   "gap_bps": 75.652,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "IWM",
+   "entry_ts": "2005-09-15",
+   "exit_ts": "2005-10-06",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 50.22469,
+   "exit_px": 48.412101,
+   "gap_bps": 29.418,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "SPY",
+   "entry_ts": "2007-12-20",
+   "exit_ts": "2008-01-08",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 103.780218,
+   "exit_px": 99.19257,
+   "gap_bps": 169.25,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "IWM",
+   "entry_ts": "2011-09-07",
+   "exit_ts": "2011-10-03",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 56.441609,
+   "exit_px": 49.781401,
+   "gap_bps": 410.188,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop fill coincides with the exit bar's close within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "QQQ",
+   "entry_ts": "2012-09-19",
+   "exit_ts": "2012-09-26",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 62.240999,
+   "exit_px": 60.469132,
+   "gap_bps": 86.252,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "SPY",
+   "entry_ts": "2013-06-04",
+   "exit_ts": "2013-06-21",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 130.84521,
+   "exit_px": 126.955798,
+   "gap_bps": 56.724,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "QQQ",
+   "entry_ts": "2013-06-06",
+   "exit_ts": "2013-06-24",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 64.603754,
+   "exit_px": 62.388644,
+   "gap_bps": 54.721,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "SPY",
+   "entry_ts": "2013-09-18",
+   "exit_ts": "2013-10-08",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 136.792962,
+   "exit_px": 134.063079,
+   "gap_bps": 36.18,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "IWM",
+   "entry_ts": "2013-09-19",
+   "exit_ts": "2013-10-09",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 90.554555,
+   "exit_px": 87.30523,
+   "gap_bps": 99.664,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "IWM",
+   "entry_ts": "2014-03-10",
+   "exit_ts": "2014-03-26",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 101.33282,
+   "exit_px": 97.676736,
+   "gap_bps": 241.309,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "SPY",
+   "entry_ts": "2014-09-02",
+   "exit_ts": "2014-09-25",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 163.917498,
+   "exit_px": 161.828521,
+   "gap_bps": 77.7,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "IWM",
+   "entry_ts": "2014-09-16",
+   "exit_ts": "2014-09-25",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 97.216807,
+   "exit_px": 94.142466,
+   "gap_bps": 163.042,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "SPY",
+   "entry_ts": "2015-06-18",
+   "exit_ts": "2015-06-29",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 174.889624,
+   "exit_px": 171.268957,
+   "gap_bps": 100.645,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "IWM",
+   "entry_ts": "2015-07-01",
+   "exit_ts": "2015-07-07",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 108.488355,
+   "exit_px": 105.505205,
+   "gap_bps": 166.482,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "IWM",
+   "entry_ts": "2015-09-16",
+   "exit_ts": "2015-09-28",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 100.441966,
+   "exit_px": 95.463788,
+   "gap_bps": 100.516,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "SPY",
+   "entry_ts": "2015-12-17",
+   "exit_ts": "2016-01-04",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 174.221271,
+   "exit_px": 167.669568,
+   "gap_bps": 53.753,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "IWM",
+   "entry_ts": "2015-12-17",
+   "exit_ts": "2016-01-04",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 99.826705,
+   "exit_px": 95.365214,
+   "gap_bps": 114.497,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "QQQ",
+   "entry_ts": "2016-05-31",
+   "exit_ts": "2016-06-17",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 102.526108,
+   "exit_px": 99.089815,
+   "gap_bps": 111.766,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "SPY",
+   "entry_ts": "2016-06-06",
+   "exit_ts": "2016-06-24",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 178.106243,
+   "exit_px": 174.276544,
+   "gap_bps": -70.266,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "SPY",
+   "entry_ts": "2017-03-07",
+   "exit_ts": "2017-03-27",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 203.899126,
+   "exit_px": 200.985024,
+   "gap_bps": -43.341,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "SPY",
+   "entry_ts": "2018-03-08",
+   "exit_ts": "2018-03-23",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 239.555809,
+   "exit_px": 229.53291,
+   "gap_bps": 114.174,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "IWM",
+   "entry_ts": "2020-09-08",
+   "exit_ts": "2020-09-24",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 140.235834,
+   "exit_px": 133.311904,
+   "gap_bps": 57.767,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "SPY",
+   "entry_ts": "2023-09-12",
+   "exit_ts": "2023-09-21",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 429.524491,
+   "exit_px": 418.534627,
+   "gap_bps": 38.539,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "IWM",
+   "entry_ts": "2024-12-04",
+   "exit_ts": "2024-12-18",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 235.308246,
+   "exit_px": 224.567583,
+   "gap_bps": 150.539,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "SPY",
+   "entry_ts": "2024-12-19",
+   "exit_ts": "2025-01-13",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 578.020816,
+   "exit_px": 566.243005,
+   "gap_bps": -27.099,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "SPY",
+   "entry_ts": "2025-03-14",
+   "exit_ts": "2025-04-04",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 545.395385,
+   "exit_px": 511.939654,
+   "gap_bps": 58.411,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-ETF-MOM12",
+   "symbol": "IWM",
+   "entry_ts": "2026-09-11",
+   "exit_ts": "2026-09-16",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 289.952717,
+   "exit_px": 281.804278,
+   "gap_bps": 131.943,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-EQ-MOM12",
+   "symbol": "MSFT",
+   "entry_ts": "2007-02-06",
+   "exit_ts": "2007-03-01",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 20.759024,
+   "exit_px": 19.521581,
+   "gap_bps": 30.521,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_BAR_LOW",
+   "reason": "stop fill coincides with the exit bar's low within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HEN-TAC-EQ-MOM12",
+   "symbol": "MSFT",
+   "entry_ts": "2010-05-07",
+   "exit_ts": "2010-05-21",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 21.54298,
+   "exit_px": 20.12225,
+   "gap_bps": -93.999,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-EQ-MOM12",
+   "symbol": "MSFT",
+   "entry_ts": "2010-08-05",
+   "exit_ts": "2010-08-27",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 19.067011,
+   "exit_px": 17.782873,
+   "gap_bps": 91.839,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-EQ-MOM12",
+   "symbol": "MSFT",
+   "entry_ts": "2011-11-09",
+   "exit_ts": "2011-11-22",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 20.498925,
+   "exit_px": 19.251847,
+   "gap_bps": 39.515,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop fill coincides with the exit bar's close within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HEN-TAC-EQ-MOM12",
+   "symbol": "MSFT",
+   "entry_ts": "2012-05-07",
+   "exit_ts": "2012-05-23",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 24.00264,
+   "exit_px": 22.829583,
+   "gap_bps": 111.71,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-EQ-MOM12",
+   "symbol": "AAPL",
+   "entry_ts": "2012-10-31",
+   "exit_ts": "2012-11-08",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 17.855464,
+   "exit_px": 16.415532,
+   "gap_bps": 273.736,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-EQ-MOM12",
+   "symbol": "MSFT",
+   "entry_ts": "2015-08-05",
+   "exit_ts": "2015-08-21",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 41.11636,
+   "exit_px": 38.842211,
+   "gap_bps": 56.794,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-EQ-MOM12",
+   "symbol": "AAPL",
+   "entry_ts": "2015-08-05",
+   "exit_ts": "2015-08-24",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 25.156267,
+   "exit_px": 23.359173,
+   "gap_bps": -848.317,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-EQ-MOM12",
+   "symbol": "AAPL",
+   "entry_ts": "2016-10-27",
+   "exit_ts": "2016-11-03",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 26.368004,
+   "exit_px": 25.237979,
+   "gap_bps": 95.756,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop fill coincides with the exit bar's close within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HEN-TAC-EQ-MOM12",
+   "symbol": "MSFT",
+   "entry_ts": "2020-02-05",
+   "exit_ts": "2020-02-24",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 173.296753,
+   "exit_px": 164.373437,
+   "gap_bps": -343.737,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HERMES-N03",
+   "symbol": "CL=F",
+   "entry_ts": "2005-03-04",
+   "exit_ts": "2005-05-02",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 53.599998,
+   "exit_px": 49.279999,
+   "gap_bps": 305.97,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N03",
+   "symbol": "SI=F",
+   "entry_ts": "2005-07-29",
+   "exit_ts": "2005-08-15",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 7.238,
+   "exit_px": 6.92,
+   "gap_bps": 45.593,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open/low within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N03",
+   "symbol": "GC=F",
+   "entry_ts": "2006-03-02",
+   "exit_ts": "2006-03-08",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 568.200012,
+   "exit_px": 540.0,
+   "gap_bps": 43.999,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open/high/low within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N03",
+   "symbol": "GC=F",
+   "entry_ts": "2006-06-06",
+   "exit_ts": "2006-06-13",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 643.400024,
+   "exit_px": 571.200012,
+   "gap_bps": -135.219,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N03",
+   "symbol": "SI=F",
+   "entry_ts": "2006-12-15",
+   "exit_ts": "2006-12-18",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 13.775,
+   "exit_px": 12.8,
+   "gap_bps": -303.448,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open/high within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N03",
+   "symbol": "GC=F",
+   "entry_ts": "2007-04-30",
+   "exit_ts": "2007-05-10",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 677.400024,
+   "exit_px": 651.0,
+   "gap_bps": 208.148,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open/high/low within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N03",
+   "symbol": "GLD",
+   "entry_ts": "2012-12-19",
+   "exit_ts": "2013-02-15",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 161.309998,
+   "exit_px": 156.419998,
+   "gap_bps": -40.915,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N03",
+   "symbol": "GC=F",
+   "entry_ts": "2016-10-05",
+   "exit_ts": "2016-11-14",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 1272.099976,
+   "exit_px": 1227.800049,
+   "gap_bps": -51.883,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N03",
+   "symbol": "GLD",
+   "entry_ts": "2017-05-18",
+   "exit_ts": "2017-07-03",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 119.769997,
+   "exit_px": 116.540001,
+   "gap_bps": -37.572,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N03",
+   "symbol": "HG=F",
+   "entry_ts": "2018-03-13",
+   "exit_ts": "2018-03-26",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 3.1005,
+   "exit_px": 2.95,
+   "gap_bps": 33.865,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N03",
+   "symbol": "NG=F",
+   "entry_ts": "2019-01-15",
+   "exit_ts": "2019-01-28",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 3.631,
+   "exit_px": 2.926,
+   "gap_bps": -41.311,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N03",
+   "symbol": "GLD",
+   "entry_ts": "2019-12-26",
+   "exit_ts": "2020-03-16",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 142.059998,
+   "exit_px": 137.559998,
+   "gap_bps": 287.203,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N03",
+   "symbol": "HG=F",
+   "entry_ts": "2020-09-02",
+   "exit_ts": "2020-10-02",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 3.005,
+   "exit_px": 2.843,
+   "gap_bps": 450.914,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open/low within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N03",
+   "symbol": "GLD",
+   "entry_ts": "2021-05-18",
+   "exit_ts": "2021-06-17",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 175.179993,
+   "exit_px": 167.020004,
+   "gap_bps": -66.788,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N03",
+   "symbol": "HG=F",
+   "entry_ts": "2021-06-28",
+   "exit_ts": "2021-08-19",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 4.2885,
+   "exit_px": 4.0275,
+   "gap_bps": 25.65,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N03",
+   "symbol": "GLD",
+   "entry_ts": "2021-07-30",
+   "exit_ts": "2021-08-06",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 170.720001,
+   "exit_px": 165.839996,
+   "gap_bps": -70.29,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N03",
+   "symbol": "GLD",
+   "entry_ts": "2022-01-24",
+   "exit_ts": "2022-01-28",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 171.779999,
+   "exit_px": 166.559998,
+   "gap_bps": 31.436,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N03",
+   "symbol": "SI=F",
+   "entry_ts": "2022-02-24",
+   "exit_ts": "2022-02-25",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 25.355,
+   "exit_px": 24.32,
+   "gap_bps": -127.391,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N03",
+   "symbol": "SI=F",
+   "entry_ts": "2023-11-16",
+   "exit_ts": "2024-01-22",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 23.575001,
+   "exit_px": 22.004999,
+   "gap_bps": 67.021,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N03",
+   "symbol": "SI=F",
+   "entry_ts": "2024-10-22",
+   "exit_ts": "2024-11-06",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 34.474998,
+   "exit_px": 32.040001,
+   "gap_bps": -237.564,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open/high within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N03",
+   "symbol": "SI=F",
+   "entry_ts": "2025-04-04",
+   "exit_ts": "2025-04-07",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 31.440001,
+   "exit_px": 28.450001,
+   "gap_bps": 337.15,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N03",
+   "symbol": "GLD",
+   "entry_ts": "2026-03-27",
+   "exit_ts": "2026-06-24",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 406.200012,
+   "exit_px": 364.809998,
+   "gap_bps": 27.327,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N03",
+   "symbol": "GLD",
+   "entry_ts": "2026-08-20",
+   "exit_ts": "2026-09-28",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 410.079987,
+   "exit_px": 379.76001,
+   "gap_bps": -45.113,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N04",
+   "symbol": "HG=F",
+   "entry_ts": "2005-11-28",
+   "exit_ts": "2005-11-29",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 2.16,
+   "exit_px": 2.015,
+   "gap_bps": 118.055,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N04",
+   "symbol": "GC=F",
+   "entry_ts": "2006-07-10",
+   "exit_ts": "2006-07-25",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 632.799988,
+   "exit_px": 612.700012,
+   "gap_bps": 77.433,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open/high/low within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N04",
+   "symbol": "GC=F",
+   "entry_ts": "2007-04-05",
+   "exit_ts": "2007-05-10",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 674.200012,
+   "exit_px": 651.0,
+   "gap_bps": 209.136,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open/high/low within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N04",
+   "symbol": "SI=F",
+   "entry_ts": "2008-05-22",
+   "exit_ts": "2008-05-29",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 17.855,
+   "exit_px": 16.865,
+   "gap_bps": -217.306,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open/high within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N04",
+   "symbol": "HG=F",
+   "entry_ts": "2009-01-07",
+   "exit_ts": "2009-01-13",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 1.542,
+   "exit_px": 1.415,
+   "gap_bps": 761.997,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open/low within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N04",
+   "symbol": "HG=F",
+   "entry_ts": "2009-06-10",
+   "exit_ts": "2009-06-22",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 2.3745,
+   "exit_px": 2.18,
+   "gap_bps": -223.205,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N04",
+   "symbol": "GC=F",
+   "entry_ts": "2009-12-04",
+   "exit_ts": "2009-12-07",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 1207.800049,
+   "exit_px": 1157.599976,
+   "gap_bps": 48.022,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N04",
+   "symbol": "HG=F",
+   "entry_ts": "2011-06-30",
+   "exit_ts": "2011-08-08",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 4.2125,
+   "exit_px": 4.0655,
+   "gap_bps": -256.38,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N04",
+   "symbol": "HG=F",
+   "entry_ts": "2014-07-01",
+   "exit_ts": "2014-08-13",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 3.19,
+   "exit_px": 3.1255,
+   "gap_bps": -61.129,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open/high within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N04",
+   "symbol": "HG=F",
+   "entry_ts": "2015-05-01",
+   "exit_ts": "2015-05-28",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 2.8845,
+   "exit_px": 2.7825,
+   "gap_bps": 36.401,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N04",
+   "symbol": "SI=F",
+   "entry_ts": "2016-11-03",
+   "exit_ts": "2016-11-14",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 18.382999,
+   "exit_px": 17.459999,
+   "gap_bps": -317.14,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open/high within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N04",
+   "symbol": "SI=F",
+   "entry_ts": "2017-04-05",
+   "exit_ts": "2017-04-10",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 18.215,
+   "exit_px": 17.82,
+   "gap_bps": 40.625,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N04",
+   "symbol": "GC=F",
+   "entry_ts": "2019-05-14",
+   "exit_ts": "2019-05-17",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 1297.800049,
+   "exit_px": 1280.0,
+   "gap_bps": -42.379,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open/high within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N04",
+   "symbol": "SI=F",
+   "entry_ts": "2021-11-11",
+   "exit_ts": "2021-11-22",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 25.299999,
+   "exit_px": 24.540001,
+   "gap_bps": -96.048,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open/high within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N04",
+   "symbol": "SI=F",
+   "entry_ts": "2022-01-19",
+   "exit_ts": "2022-01-27",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 24.226,
+   "exit_px": 23.030001,
+   "gap_bps": -147.363,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open/high within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N04",
+   "symbol": "SI=F",
+   "entry_ts": "2022-03-02",
+   "exit_ts": "2022-03-29",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 25.309999,
+   "exit_px": 24.254999,
+   "gap_bps": 182.142,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open/low within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N04",
+   "symbol": "SI=F",
+   "entry_ts": "2022-10-04",
+   "exit_ts": "2022-10-10",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 20.82,
+   "exit_px": 19.690001,
+   "gap_bps": -64.362,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N04",
+   "symbol": "NG=F",
+   "entry_ts": "2026-01-22",
+   "exit_ts": "2026-01-29",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 5.039,
+   "exit_px": 3.742,
+   "gap_bps": 349.276,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N04",
+   "symbol": "HG=F",
+   "entry_ts": "2026-01-30",
+   "exit_ts": "2026-02-02",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 6.1545,
+   "exit_px": 5.74,
+   "gap_bps": 99.927,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-CRYPTO-FUNDING-CARRY",
+   "symbol": "ETHUSDT",
+   "entry_ts": "2020-05-06",
+   "exit_ts": "2020-05-07",
+   "side": "SHORT",
+   "exit_reason": "time_exit_24h",
+   "entry_px": 199.06,
+   "exit_px": 212.25,
+   "gap_bps": 256.294,
+   "entry_class": "OUTSIDE_BAR_RANGE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stamped move exceeds the high/low envelope of the bars it spans"
+  },
+  {
+   "strategy_id": "HERMES-N02",
+   "symbol": "BTC-USD",
+   "entry_ts": "2022-09-13",
+   "exit_ts": "2022-09-14",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 22371.480469,
+   "exit_px": 20184.554688,
+   "gap_bps": 25.271,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N02",
+   "symbol": "SOL-USD",
+   "entry_ts": "2023-06-05",
+   "exit_ts": "2023-06-06",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 21.821796,
+   "exit_px": 20.062506,
+   "gap_bps": 153.964,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HEN-TAC-EQ-DONCH55",
+   "symbol": "NVDA",
+   "entry_ts": "2015-08-10",
+   "exit_ts": "2015-08-24",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 0.550041,
+   "exit_px": 0.505519,
+   "gap_bps": -270.635,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-EQ-DONCH55",
+   "symbol": "AAPL",
+   "entry_ts": "2019-04-18",
+   "exit_ts": "2019-05-10",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 48.32194,
+   "exit_px": 46.347441,
+   "gap_bps": 165.422,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HEN-TAC-EQ-DONCH55",
+   "symbol": "MSFT",
+   "entry_ts": "2020-01-31",
+   "exit_ts": "2020-02-24",
+   "side": "LONG",
+   "exit_reason": "stop",
+   "entry_px": 162.166151,
+   "exit_px": 154.782573,
+   "gap_bps": 224.092,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "FU-06-V1",
+   "symbol": "NG=F",
+   "entry_ts": "2022-03-17",
+   "exit_ts": "2022-04-11",
+   "side": "LONG",
+   "exit_reason": "TARGET",
+   "entry_px": 4.747,
+   "exit_px": 6.700234,
+   "gap_bps": -120.569,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "FU-06-V1",
+   "symbol": "NG=F",
+   "entry_ts": "2022-04-13",
+   "exit_ts": "2022-05-05",
+   "side": "LONG",
+   "exit_reason": "TARGET",
+   "entry_px": 6.704,
+   "exit_px": 8.709691,
+   "gap_bps": 109.351,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "FU-06-V1",
+   "symbol": "GC=F",
+   "entry_ts": "2023-03-13",
+   "exit_ts": "2023-04-04",
+   "side": "LONG",
+   "exit_reason": "TARGET",
+   "entry_px": 1877.099976,
+   "exit_px": 2025.716755,
+   "gap_bps": 66.503,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "FU-06-V1",
+   "symbol": "CL=F",
+   "entry_ts": "2023-08-31",
+   "exit_ts": "2023-09-19",
+   "side": "LONG",
+   "exit_reason": "TARGET",
+   "entry_px": 81.699997,
+   "exit_px": 93.396321,
+   "gap_bps": -268.828,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "FU-06-V1",
+   "symbol": "GC=F",
+   "entry_ts": "2024-02-21",
+   "exit_ts": "2024-03-08",
+   "side": "LONG",
+   "exit_reason": "TARGET",
+   "entry_px": 2036.199951,
+   "exit_px": 2174.46693,
+   "gap_bps": 54.185,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "FU-06-V1",
+   "symbol": "GC=F",
+   "entry_ts": "2024-03-20",
+   "exit_ts": "2024-04-03",
+   "side": "LONG",
+   "exit_reason": "TARGET",
+   "entry_px": 2161.399902,
+   "exit_px": 2304.820528,
+   "gap_bps": 47.097,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "FU-06-V1",
+   "symbol": "NG=F",
+   "entry_ts": "2024-04-30",
+   "exit_ts": "2024-05-23",
+   "side": "LONG",
+   "exit_reason": "TARGET",
+   "entry_px": 2.05,
+   "exit_px": 2.859942,
+   "gap_bps": -989.96,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "FU-06-V1",
+   "symbol": "NG=F",
+   "entry_ts": "2024-08-30",
+   "exit_ts": "2024-09-27",
+   "side": "LONG",
+   "exit_reason": "TARGET",
+   "entry_px": 2.145,
+   "exit_px": 2.9076,
+   "gap_bps": -26.107,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "FU-06-V1",
+   "symbol": "CL=F",
+   "entry_ts": "2024-12-26",
+   "exit_ts": "2025-01-15",
+   "side": "LONG",
+   "exit_reason": "TARGET",
+   "entry_px": 70.199997,
+   "exit_px": 80.276588,
+   "gap_bps": -33.702,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "FU-06-V1",
+   "symbol": "GC=F",
+   "entry_ts": "2025-01-10",
+   "exit_ts": "2025-02-05",
+   "side": "LONG",
+   "exit_reason": "TARGET",
+   "entry_px": 2692.899902,
+   "exit_px": 2905.039966,
+   "gap_bps": -44.71,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop fill coincides with the exit bar's high within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "FU-06-V1",
+   "symbol": "CL=F",
+   "entry_ts": "2025-06-06",
+   "exit_ts": "2025-06-13",
+   "side": "LONG",
+   "exit_reason": "TARGET",
+   "entry_px": 63.330002,
+   "exit_px": 75.788178,
+   "gap_bps": -443.419,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "FU-06-V1",
+   "symbol": "HG=F",
+   "entry_ts": "2025-06-10",
+   "exit_ts": "2025-07-08",
+   "side": "LONG",
+   "exit_reason": "TARGET",
+   "entry_px": 4.864,
+   "exit_px": 5.525893,
+   "gap_bps": 244.875,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "FU-06-V1",
+   "symbol": "GC=F",
+   "entry_ts": "2025-09-03",
+   "exit_ts": "2025-09-30",
+   "side": "LONG",
+   "exit_reason": "TARGET",
+   "entry_px": 3600.0,
+   "exit_px": 3889.852959,
+   "gap_bps": -46.258,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "FU-06-V1",
+   "symbol": "HG=F",
+   "entry_ts": "2025-11-28",
+   "exit_ts": "2025-12-24",
+   "side": "LONG",
+   "exit_reason": "TARGET",
+   "entry_px": 5.1195,
+   "exit_px": 5.561952,
+   "gap_bps": -123.942,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop fill coincides with the exit bar's high within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "FU-06-V1",
+   "symbol": "GC=F",
+   "entry_ts": "2026-01-21",
+   "exit_ts": "2026-01-28",
+   "side": "LONG",
+   "exit_reason": "TARGET",
+   "entry_px": 4767.5,
+   "exit_px": 5321.584019,
+   "gap_bps": -37.722,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "EQ-04",
+   "symbol": "AAPL",
+   "entry_ts": "2005-01-10",
+   "exit_ts": "2005-01-11",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 1.043501,
+   "exit_px": 0.979201,
+   "gap_bps": -138.496,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "entry precedes 14 panel bars (adjusted-vintage start), so the K*ATR14 level cannot be measured on this row"
+  },
+  {
+   "strategy_id": "EQ-04",
+   "symbol": "AAPL",
+   "entry_ts": "2005-02-16",
+   "exit_ts": "2005-03-03",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 1.317266,
+   "exit_px": 1.237166,
+   "gap_bps": 89.644,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "EQ-04",
+   "symbol": "AAPL",
+   "entry_ts": "2014-07-24",
+   "exit_ts": "2014-08-08",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 21.240071,
+   "exit_px": 20.608931,
+   "gap_bps": 108.686,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "EQ-04",
+   "symbol": "NVDA",
+   "entry_ts": "2015-08-11",
+   "exit_ts": "2015-08-21",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 0.564744,
+   "exit_px": 0.533666,
+   "gap_bps": -247.662,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "HERMES-N05",
+   "symbol": "DOGE-USD",
+   "entry_ts": "2022-04-26",
+   "exit_ts": "2022-04-27",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 0.157777,
+   "exit_px": 0.137847,
+   "gap_bps": 117.444,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N05",
+   "symbol": "DOGE-USD",
+   "entry_ts": "2026-02-05",
+   "exit_ts": "2026-02-06",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 0.103767,
+   "exit_px": 0.088286,
+   "gap_bps": 983.261,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "HERMES-N05",
+   "symbol": "DOGE-USD",
+   "entry_ts": "2026-11-28",
+   "exit_ts": "2026-12-05",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 0.057667,
+   "exit_px": 0.046851,
+   "gap_bps": -407.512,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "AT_OPEN_OR_CLOSE",
+   "reason": "stop fill coincides with the exit bar's open within 5 bps - an exit-at-bar-price stop, not the K*ATR14 level"
+  },
+  {
+   "strategy_id": "BH-ES",
+   "symbol": "ES=F",
+   "entry_ts": "2026-01-02",
+   "exit_ts": "2026-12-04",
+   "side": "LONG",
+   "exit_reason": "YEAR_END_HOLD",
+   "entry_px": 6900.5,
+   "exit_px": 7305.0,
+   "gap_bps": 42.751,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "OUTSIDE_BAR_RANGE",
+   "reason": "non-stop row whose exit price matches no bar field and no convention (buy-and-hold / year-end row stamped at a level the daily panel does not carry)"
+  },
+  {
+   "strategy_id": "BH-NVDA",
+   "symbol": "NVDA",
+   "entry_ts": "2026-01-02",
+   "exit_ts": "2026-12-03",
+   "side": "LONG",
+   "exit_reason": "YEAR_END_HOLD",
+   "entry_px": 188.108475,
+   "exit_px": 149.429993,
+   "gap_bps": 60.604,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "non-stop row whose exit price matches no bar field and no convention (buy-and-hold / year-end row stamped at a level the daily panel does not carry)"
+  },
+  {
+   "strategy_id": "CR-02",
+   "symbol": "BTC-USD",
+   "entry_ts": "2015-01-14",
+   "exit_ts": "2015-01-14",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 223.893997,
+   "exit_px": 200.213426,
+   "gap_bps": -987.54,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "CR-02",
+   "symbol": "SOL-USD",
+   "entry_ts": "2022-11-09",
+   "exit_ts": "2022-11-09",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 24.159435,
+   "exit_px": 19.95233,
+   "gap_bps": -2488.251,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "INSIDE_RANGE_NOT_OHLC",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  },
+  {
+   "strategy_id": "CR-02",
+   "symbol": "BTC-USD",
+   "entry_ts": "2026-12-04",
+   "exit_ts": "2026-12-04",
+   "side": "LONG",
+   "exit_reason": "STOP",
+   "entry_px": 52760.890625,
+   "exit_px": 48046.790203,
+   "gap_bps": 581.801,
+   "entry_class": "AT_OPEN_OR_CLOSE",
+   "exit_class": "OUTSIDE_BAR_RANGE",
+   "reason": "stop exit is an intrabar level tighter than K*ATR14 and matches no bar field (trailing ratchet or an ATR refreshed inside the trade)"
+  }
+ ],
+ "defects": [
+  {
+   "id": "DEF-1",
+   "title": "engines stamp intraday/session fills; the panel is daily",
+   "rows": 2816,
+   "engines": {
+    "CR-10": 1450,
+    "HERMES-CRYPTO-FUNDING-CARRY": 429,
+    "HERMES-06": 394,
+    "HERMES-05": 324,
+    "HERMES-07": 135,
+    "FU-03": 54,
+    "FU-02": 22,
+    "T-EQUITY-01": 2,
+    "T-ETF-01": 2,
+    "T-FOREX-04": 2,
+    "T-BOND-DURATION": 1,
+    "T-COMMODITY-02": 1
+   },
+   "why": "the stamped entry/exit prices sit strictly inside the day's [low, high] and equal no O/H/L/C of any bar within +-4 days, and every stamped move is feasible inside the high/low envelope of the bars the hold spans. A daily-bar convention sweep cannot express an intraday fill, which is why these engines could not be identified.",
+   "fix": "reconcile these engines against an intraday panel (hourly bars), or carry their rows outside the daily-bar reconciliation with this mechanism recorded"
+  },
+  {
+   "id": "DEF-2",
+   "title": "stop/target exits are intrabar fills stamped against daily OHLC",
+   "rows": 2074,
+   "engines": {
+    "HEN-TAC-ETF-MOM12": 268,
+    "HEN-TAC-EQ-MOM12": 226,
+    "HERMES-N03": 295,
+    "HERMES-N04": 317,
+    "HERMES-N02": 169,
+    "HEN-TAC-CRY-MOM12": 108,
+    "HEN-TAC-EQ-DONCH55": 89,
+    "HRV-COM-1": 205,
+    "HEN-TAC-CRY-BBBREAK": 66,
+    "HRV-FUT-1": 120,
+    "FU-06-V1": 105,
+    "EQ-04": 62,
+    "HERMES-N05": 44
+   },
+   "why": "all far-off rows in these engines are stop/target exits and no non-stop row is far off; the fill price lies between the exit bar's low and high but on no OHLC level. The level is reproduced as entry -/+ K*ATR14 for the share shown per engine; the remainder are trailing / close-evaluated stops.",
+   "fix": "record the stop rule with the row (K, ATR window, trailing flag) so the fill is auditable, or reconcile stop rows against intrabar bars"
+  },
+  {
+   "id": "DEF-3",
+   "title": "duplicate engine identity and missing side",
+   "rows": 246,
+   "engines": {
+    "KYT-03": 246
+   },
+   "why": "KYT-03 repeats HEN-TAC-CRY-BBBREAK's 246 trades (same symbol/dates/prices) with side empty; the ledger counts the same trades twice under two ids and loses the direction on one copy.",
+   "fix": "drop one id or record the provenance link; populate side on KYT-03"
+  },
+  {
+   "id": "DEF-4",
+   "title": "residual rows after the mechanism attribution",
+   "rows": 114,
+   "engines": {
+    "HEN-TAC-ETF-MOM12": 29,
+    "HERMES-N03": 23,
+    "HERMES-N04": 19,
+    "FU-06-V1": 15,
+    "HEN-TAC-EQ-MOM12": 10,
+    "EQ-04": 4,
+    "HEN-TAC-EQ-DONCH55": 3,
+    "HERMES-N05": 3,
+    "CR-02": 3,
+    "HERMES-N02": 2,
+    "HERMES-CRYPTO-FUNDING-CARRY": 1,
+    "BH-ES": 1,
+    "BH-NVDA": 1
+   },
+   "why": "rows listed in this artifact's residual_rows, each with its measured reason",
+   "fix": "triage individually; all 114 are named with symbol/date/price/gap"
+  }
+ ],
+ "inputs": {
+  "parent_reconcile": {
+   "path": "docs/review_2026-12-07/ledger_basis_converted_reconcile.json",
+   "sha256": "94f8bf3daddb9c9fcca440f941531364b01dacd7109f8e2f3591e79d1fce5681"
+  },
+  "parent_trades": {
+   "path": "docs/review_2026-12-07/ledger_basis_converted_reconcile_trades.csv",
+   "sha256": "a3aac7c21b1ca0f69829e45097b9497c32d23623f172af98bb8d6926e4e82c4c"
+  },
+  "converted_ledger": {
+   "path": "docs/review_2026-12-07/all_trades_basis_converted.csv",
+   "sha256": "fd85f2fcacd002e101165af59dbb2a49365bff953c4c7a79cfd333307f3900ac"
+  }
+ }
+}
