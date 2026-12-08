@@ -71,7 +71,10 @@ page: 237 rendered row(s) with a ledger; 0 t-family problem(s)
 ```
 
 No `page_n_drift` line is printed because the list is empty
-(`cluster_remint_after_n_drift.json:page_n_drift = []`). Pinned by case K in
+(`cluster_remint_after_n_drift.json:page_n_drift = []`). The parent card's
+`cluster_remint_whole_row.json` keeps its pre-fix `page_n_drift` entries on
+purpose - that file is the record of what was wrong before this re-render; the
+post-fix audit is the `_after_n_drift` sibling. Pinned by case K in
 `tests/test_cluster_remint.py` (flagged, refused, reported; the ledger's own count
 accepted) and by `test_published_page_has_no_n_drift`.
 
