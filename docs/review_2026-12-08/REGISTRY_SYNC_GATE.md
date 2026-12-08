@@ -105,21 +105,29 @@ Measured: bad ref -> 3 attempts at 20 s and 60 s (81.8 s total), exit **2**,
 `registry_in_sync: null`, pinned comparison against `95fbf8113ef1` matched and
 was labelled stale. Drift -> one attempt, exit **1**, moved fields named.
 
-## 2026-12-08T05:11Z: the source of record was rewritten in place
+## 2026-12-08T05:11Z: the gate caught the source of record being rewritten in place
 
 While this policy was being added, FTE commit `d04ad904bf` ("correct KYT-05's FX
 universe spelling and retire the duplicate KYT-05R") changed the record itself:
-`KYT-05.universe` was rewritten to the `=X` spellings **in place**,
-`KYT-05.measurement_void_reason` was removed, and `KYT-05R` moved from `tests`
-to `superseded_entries`. The mirror still carries the filed row and the
-re-registration, so the gate reports **DRIFT** (7 moved fields) on every run.
+`KYT-05.universe` became the `=X` spellings **in place**,
+`KYT-05.measurement_void_reason` was removed, and `KYT-05R` moved into
+`superseded_entries`. The mirror still carried the filed row and the
+re-registration, so the gate printed **VERDICT: DRIFT** with **7 moved fields**
+and exited 1 - not a generic step failure, and not a retry storm.
 
-That is the gate working. `registry_sync.reregistration_invariants()` now fails
-on the **source** (`KYT-05R is missing`, `KYT-05.measurement_void_reason is
-missing`), so `--sync` refuses and the mirror cannot be brought back in line
-without a decision to accept the in-place rewrite of a filed test and relax the
-invariant. That decision belongs to the owner, not to this change; the evidence
-is in `registry_sync_gate_exit_code_policy.json`.
+That is the distinction working. What followed was a policy question, not a
+tooling one: `registry_sync.reregistration_invariants()` failed on the **source**
+(`KYT-05R is missing`, `KYT-05.measurement_void_reason is missing`), so `--sync`
+refused and the mirror could not be moved without deciding whether an in-place
+rewrite of a filed test was acceptable.
+
+Main `22294a8` ("close both P0s - KYT-05 ticker suffix + per-engine T4
+basis/convention") answered it: the corrected-in-place shape is now an accepted
+third provenance shape, pinned by `universe_correction` (`from`/`to`/`kind`/
+`unchanged`, with `to` required to match `universe` and to stay `=X`), the
+mirror was updated, and `tests/test_registry_sync.py` gained
+`test_corrected_in_place_keeps_the_provenance`. After merging that commit the
+mirror equals the source (`d213004d`, 19,099 B, 8 tests) and `--check` exits 0.
 
 ## Repair
 

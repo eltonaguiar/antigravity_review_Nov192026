@@ -1,7 +1,7 @@
 {
   "schema": "registry-sync-gate-exit-policy/v1",
   "task": "t_db671414",
-  "generated_utc": "2026-12-08T05:17:42Z",
+  "generated_utc": "2026-12-08T05:27:00Z",
   "defect": "GitHub runs `run: |` under `bash -e`, so registry_sync.py's exit 2 (source of record unreadable) and exit 1 (drift) both aborted the step: the moved fields of a drift and the `--require-sync` provenance check were never reached, and a foreign repo's transient 404 redded the step that is placed first.",
   "fix": {
     "tool": "tools/registry_sync_gate.py",
@@ -70,7 +70,8 @@
         }
       ],
       "elapsed_seconds": 0.7,
-      "observed": "one attempt, exit 1, no retry; the moved fields are printed above the verdict"
+      "observed": "one attempt, exit 1, no retry; the moved fields are printed above the verdict",
+      "note": "measured on base 6b00efc while FTE had rewritten KYT-05 in place; after merging main 22294a8 the same command exits 0 (mirror == source d213004d, 19,099 B, 8 tests)"
     },
     "unit": {
       "suite": "tests/test_registry_sync_gate.py",
@@ -142,17 +143,17 @@
     ],
     "mirror_invariants_ok": true
   },
-  "open_finding": {
-    "subject": "FTE rewrote its own filed registry in place at 2026-12-08T05:11Z",
-    "commit": "d04ad904bf",
-    "message": "fix(prereg): correct KYT-05's FX universe spelling and retire the duplicate KYT-05R",
-    "facts": [
-      "KYT-05.universe changed in place from EURUSD..USDCHF to EURUSD=X..USDCHF=X",
-      "KYT-05.measurement_void_reason was removed",
-      "KYT-05R moved from tests to superseded_entries",
-      "a new tests.KYT-05.universe_correction field records the rewrite as a symbol-spelling correction"
-    ],
-    "consequence": "registry_sync reregistration_invariants() now fails on the SOURCE (KYT-05R is missing; KYT-05.measurement_void_reason is missing), so `--sync` refuses and the mirror cannot be brought back in line without a policy decision. The gate is therefore red with VERDICT: DRIFT on every run, naming the fields above. Not caused by this change; the previous merge (6b00efc) left the step green at 05:06Z.",
-    "not_done_here": "no re-sync and no invariant relaxation: absorbing a post-hoc rewrite of a filed test is an owner decision, and card t_358063fe explicitly forbade editing KYT-05's universe"
+  "drift_observed_and_resolved": {
+    "observed_on_base": "6b00efc (before main 22294a8)",
+    "what": "FTE commit d04ad904bf (2026-12-08T05:11:09Z) rewrote KYT-05 in place - universe changed to the =X spellings, measurement_void_reason removed - and moved KYT-05R into superseded_entries. The mirror on 6b00efc still carried the filed row, so the gate printed VERDICT: DRIFT with 7 moved fields instead of a generic step failure.",
+    "resolved_by": "main 22294a8 'fix(gate): close both P0s - KYT-05 ticker suffix + per-engine T4 basis/convention', which accepts the corrected-in-place shape, pins universe_correction (from/to, kind, unchanged), updates the mirror and adds tests/test_registry_sync.py::test_corrected_in_place_keeps_the_provenance",
+    "state_after_merge": {
+      "registry_sync_exit": 0,
+      "mirror_sha256": "d213004d08ba9b4a2fd8b4d3801d15c0ed55e6bce9692d0e958e18aac5d4bd1e",
+      "bytes": 19099,
+      "tests": 8,
+      "fte_commit": "2269f6133130",
+      "note": "mirror equals the source of record; the gate is green"
+    }
   }
 }

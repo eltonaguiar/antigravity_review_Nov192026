@@ -259,8 +259,11 @@ def _registry_step_block():
         if re.match(r"^      - name:", line):
             break
         block.append(line)
-    body = [line for line in block if line.strip() != "run: |"]
-    return "\n".join(body)
+    for i, line in enumerate(block):
+        if re.match(r"^\s*run:\s*\|\s*$", line):
+            body = block[i + 1:]
+            return textwrap.dedent("\n".join(body)).rstrip() + "\n"
+    raise AssertionError("the registry step has no `run: |` block: %r" % block[:5])
 
 
 def test_workflow_branches_on_the_exit_code_instead_of_bash_e():
@@ -290,7 +293,7 @@ def test_workflow_shell_maps_stubbed_exit_codes():
     if not bash:
         print("SKIP test_workflow_shell_maps_stubbed_exit_codes: bash not on PATH")
         return
-    script = textwrap.dedent(_registry_step_block())
+    script = _registry_step_block()
     cases = [
         # stub exit -> step exit, message, does --require-sync run?
         (0, 0, None, True),
