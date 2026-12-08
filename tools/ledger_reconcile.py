@@ -19,6 +19,11 @@ from __future__ import annotations
 import bisect
 import argparse, collections, csv, datetime, hashlib, json, math, os, random, re, statistics, sys
 
+try:  # script mode: python tools/ledger_reconcile.py
+    from composite_symbols import classify_cell, is_placeholder, split_composite
+except ImportError:  # package import (tests, tools.* callers)
+    from tools.composite_symbols import classify_cell, is_placeholder, split_composite
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 DOCS = os.path.join(ROOT, "docs")
@@ -368,6 +373,25 @@ def main(argv=None):
             return None
         return ie, ix
 
+    # Composite / pair fills (tools/composite_symbols.py, convention v1). A symbol such as
+    # "NQ=F/ES=F" names a SPREAD, not an instrument: it has no panel of its own, so before this
+    # convention every such fill left the denominator as "no_price_file", indistinguishable from
+    # an unknown ticker. Each (strategy, composite) cell is classified once: which leg its stamps
+    # sit on (so the fills can be containment-tested on that leg) and whether the row's own
+    # gross_pct is the difference of the two legs' returns. Unresolved cells keep a named reason.
+    _comp_cells = {}
+    _comp_groups = collections.defaultdict(list)
+    for _t in valid:
+        if split_composite(_t.get("symbol")):
+            _comp_groups[(_t["strategy_id"], _t["symbol"])].append(_t)
+    _comp_leg = {}
+    for _ck, _crows in sorted(_comp_groups.items()):
+        _ccell = classify_cell(_crows, bars_p, panels=PANELS)
+        _comp_cells["%s|%s" % _ck] = _ccell
+        if _ccell.get("price_basis") in ("legA", "legB"):
+            _comp_leg[_ck] = _ccell["legs"][0 if _ccell["price_basis"] == "legA" else 1]
+    _comp_containment_excluded = collections.Counter()
+
     _basis = collections.defaultdict(list)   # (panel, sid, sym, year) -> [(ep/entryC, xp/exitC)]
     _bkey2 = collections.defaultdict(list)   # (panel, sid, sym)
     _bkey1 = collections.defaultdict(list)   # (panel, sym)
@@ -383,16 +407,37 @@ def main(argv=None):
             cont_excl["no_fill_price"] += 1
             continue
         sym = t["symbol"]
+        if is_placeholder(sym):
+            # "n/a" is not an unknown ticker: the engine stamped no instrument, so no price test
+            # can ever apply. Counted separately from no_price_file so the two are not confused.
+            cont_excl["no_symbol_stamped"] += 1
+            continue
         ed, xd = t["entry_ts"][:10], t["exit_ts"][:10]
+        sym_eff = sym
+        _cell = _comp_cells.get("%s|%s" % (t["strategy_id"], sym))
+        if _cell is not None:
+            if (t["strategy_id"], sym) in _comp_leg:
+                sym_eff = _comp_leg[(t["strategy_id"], sym)]
+            else:
+                if not _cell.get("legs_available"):
+                    _reason = "composite_leg_unavailable"
+                elif _cell.get("price_basis") == "ratio":
+                    _reason = "composite_ratio_basis_not_leg_price"
+                else:
+                    _reason = "composite_price_basis_unresolved"
+                _cell["containment_excluded"] = _cell.get("containment_excluded", 0) + 1
+                cont_excl[_reason] += 1
+                _comp_containment_excluded[t["strategy_id"]] += 1
+                continue
         have_panel = False
         stamped = []
         too_early = too_late = False
         for panel in PANELS:
-            b = bars_p(sym, panel)
+            b = bars_p(sym_eff, panel)
             if not b:
                 continue
             have_panel = True
-            dates = dates_p(sym, panel)
+            dates = dates_p(sym_eff, panel)
             pos = _stamp_pos(b, dates, ed, xd)
             if pos is None:
                 if ed < dates[0]:
@@ -405,9 +450,9 @@ def main(argv=None):
             ce, cx = b[ie], b[ix]
             if ce[4] and cx[4]:
                 pair = (float(ep) / ce[4], float(xp) / cx[4])
-                _basis[(panel, t["strategy_id"], sym, ed[:4])].append(pair)
-                _bkey2[(panel, t["strategy_id"], sym)].append(pair)
-                _bkey1[(panel, sym)].append(pair)
+                _basis[(panel, t["strategy_id"], sym_eff, ed[:4])].append(pair)
+                _bkey2[(panel, t["strategy_id"], sym_eff)].append(pair)
+                _bkey1[(panel, sym_eff)].append(pair)
         if not have_panel:
             cont_excl["no_price_file"] += 1
             continue
@@ -419,7 +464,7 @@ def main(argv=None):
             else:
                 cont_excl["no_bar_on_stamped_day"] += 1
             continue
-        _cands.append((t, stamped))
+        _cands.append((t, stamped, sym_eff))
 
     # A matching panel reproduces the engine's own price on BOTH legs; a dividend basis
     # difference moves it 5-30%. 2% is the gap between those two populations, not a fudge
@@ -457,12 +502,12 @@ def main(argv=None):
                    "cache_self_inconsistent_fills": 0, "basis_unresolved": 0}
     _cont_used_syms = set()
     _unresolved_by_strategy = collections.Counter()
-    for t, stamped in _cands:
+    for t, stamped, sym_eff in _cands:
         ep, xp = float(t["entry_px"]), float(t["exit_px"])
         chosen = None
         any_fit = False
         for panel in PANELS:
-            if not _fits(_basis_pair(panel, t["strategy_id"], t["symbol"], t["entry_ts"][:4])):
+            if not _fits(_basis_pair(panel, t["strategy_id"], sym_eff, t["entry_ts"][:4])):
                 continue
             any_fit = True
             for sp, b, pos in stamped:
@@ -485,7 +530,7 @@ def main(argv=None):
         in_x = cx[3] * (1 - TOL) <= xp <= cx[2] * (1 + TOL)
         containment["n"] += 1
         containment["by_panel"][panel]["n"] += 1
-        _cont_used_syms.add(t["symbol"])
+        _cont_used_syms.add(sym_eff)
         if in_e and in_x:
             containment["both_inside"] += 1
             containment["by_panel"][panel]["both_inside"] += 1
@@ -604,10 +649,22 @@ def main(argv=None):
         identity_rederived = identity_expected = None
         identity_holds = None
 
+    def _pin(path):
+        """Repo-relative when the input lives in the tree, else the absolute path.
+
+        A committed artifact that names one workstation's scratch directory cannot be
+        reproduced anywhere else; the sha256 is the pin, the path is the map to it.
+        """
+        try:
+            rel = os.path.relpath(path, ROOT)
+        except ValueError:
+            rel = path
+        return rel.replace(os.sep, "/") if not rel.startswith("..") else path
+
     report = {
         "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
-        "inputs": {"all_trades": {"path": trades_path, "sha256": sha256(trades_path)},
-                   "strategies": {"path": rows_path, "sha256": sha256(rows_path)}},
+        "inputs": {"all_trades": {"path": _pin(trades_path), "sha256": sha256(trades_path)},
+                   "strategies": {"path": _pin(rows_path), "sha256": sha256(rows_path)}},
         "rows": {"source": "canonical" if canon else "raw",
                  "raw_total": len(raw_trades), "total": len(trades), "valid": len(valid),
                  "undated": len(trades) - len(valid),
@@ -687,6 +744,26 @@ def main(argv=None):
                 "by_strategy": dict(containment["by_strategy"].most_common(12)),
                 "cache_self_inconsistent_fills": containment["cache_self_inconsistent_fills"],
                 "excluded": dict(cont_excl),
+                "composite": {
+                    "convention": ("a composite symbol names a spread, never an instrument: legs "
+                                   "resolve independently, return = difference of leg returns, "
+                                   "price basis = the leg whose stamped-bar closes reproduce the fill"),
+                    "source": "tools/composite_symbols.py (convention v1)",
+                    "fills": sum(c.get("fills") or 0 for c in _comp_cells.values()),
+                    "cells": len(_comp_cells),
+                    "cells_resolved_to_a_leg": sum(1 for c in _comp_cells.values()
+                                                   if c.get("price_basis") in ("legA", "legB")),
+                    "cells_ratio_basis_not_a_leg_price": sum(1 for c in _comp_cells.values()
+                                                             if c.get("price_basis") == "ratio"),
+                    "cells_unresolved": sum(1 for c in _comp_cells.values()
+                                            if not c.get("containment_applicable")),
+                    "containment_excluded_by_strategy": dict(_comp_containment_excluded.most_common()),
+                    "detail": _comp_cells,
+                    "note": ("cells whose stamps sit on one leg are containment-tested on that leg "
+                             "and enter the headline denominator; a ratio-basis stamp is reported, "
+                             "not tested, because a constructed ratio's range (low/high, high/low) "
+                             "is wider than either leg's and the test would have little power."),
+                },
                 "cache_quality": cache_quality,
                 "raw_panel": raw_panel_meta,
                 "method": ("exact stamped bar required (no bisect clamping); basis judged per "
@@ -809,6 +886,17 @@ def main(argv=None):
         e = fc.get("excluded") or {}
         print("  fill containment excluded: %s"
               % {k: v for k, v in sorted(e.items())})
+        _cb = fc.get("composite") or {}
+        if _cb:
+            print("  composite/pair fills: %d in %d cells | leg-basis %d | ratio-basis %d | unresolved %d"
+                  % (_cb.get("fills") or 0, _cb.get("cells") or 0,
+                     _cb.get("cells_resolved_to_a_leg") or 0,
+                     _cb.get("cells_ratio_basis_not_a_leg_price") or 0,
+                     _cb.get("cells_unresolved") or 0))
+            for _k, _c in sorted((_cb.get("detail") or {}).items()):
+                print("    %-44s n=%-4s return=%-18s basis=%-5s dir=%s"
+                      % (_k, _c.get("n_measurable"), _c.get("return_convention"),
+                         _c.get("price_basis"), _c.get("direction")))
         print("  fills outside on a bar whose own close is outside its high/low: %d"
               % (fc.get("cache_self_inconsistent_fills") or 0))
         _pb = pr["price_basis"]

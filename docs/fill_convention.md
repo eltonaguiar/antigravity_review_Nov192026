@@ -440,3 +440,84 @@ degenerate `high == low` print, which cannot adjudicate the fill either way). Re
 78 rows (0 before), `vendor_flat_bar` 27, `local_window_only` 886 -> 795, **`unexplained` 3 -> 0**, total outside
 unchanged at 1,212. The audit measures 85 exit *legs* where the classifier records 78 *rows*; the seven-row gap
 is 5 rows whose basis panel differs between the tools and 2 rows where the other panel explained the fill.
+
+## Composite / pair fills: a spread symbol is not an instrument (2026-12-07, cycle 67)
+
+A ledger row can name a **spread** rather than a ticker: `NQ=F/ES=F`, `GLD/SLV`,
+`ETH/BTC (pair LONG SHORT)`. Such a symbol has no price panel of its own, so the
+per-instrument containment test cannot apply to it — and until this cycle those fills
+simply left the denominator under `no_price_file`, where they were indistinguishable
+from a genuinely unknown ticker. That is the defect this section closes. Convention
+implemented in `tools/composite_symbols.py`; measured block published at
+`docs/ledger_reconciliation.json` → `price_reconciliation.fill_containment.composite`.
+
+**The convention.**
+
+1. **Parse.** `<A>/<B>` with an optional trailing parenthetical descriptor. A symbol
+   without exactly one `/` is not composite. Placeholder spellings (`n/a`, `none`, `-`)
+   are *not* composites: they mean the engine stamped no instrument at all.
+2. **Resolve the legs** independently through the panel (`path_for` plus the documented
+   aliases, e.g. `ETH` → `ETH-USD`). No leg panel → `composite_leg_unavailable`.
+3. **Return = difference of leg returns**, `(A_x/A_e − 1) − (B_x/B_e − 1)`, the
+   dollar-neutral relative-value return. The ratio convention `(A/B)_x / (A/B)_e − 1`
+   is measured alongside and reported, because for small leg moves the two agree to
+   within a fraction of a basis point; the difference is preferred when both pass.
+   A cell is `diff_verified` only when at least 90% of measurable fills are within
+   0.25 pp of the row's own `gross_pct`, the median is within 0.25 pp **and the 90th
+   percentile is within 1.0 pp** — 90% exact plus one wild miss is a mostly-reproduced
+   convention, not a reproduced one.
+4. **Price basis** is whichever of leg A, leg B or the ratio level reproduces *both*
+   stamped prices on the *exact* stamped bars (median ratio within 2%, the same gap used
+   for the adjusted/raw split). Only a leg basis can enter the containment test; a ratio
+   basis is reported, not tested, because a constructed ratio's range (`low_A/high_B` to
+   `high_A/low_B`) is wider than either leg's and the test would have little power.
+   Two bases fitting at once is published as `composite_basis_ambiguous`, never hidden.
+5. **Direction** is recovered only when the signed difference tracks `gross_pct` on at
+   least 95% of fills. Otherwise the cell is `composite_direction_unstamped` and the sign
+   is not guessed.
+
+**Measured on the current ledger (105,028 canonical fills).** Four cells, 675 fills:
+
+| cell | fills | return convention | median abs err | within 0.25 pp | price basis | direction |
+|---|---|---|---|---|---|---|
+| FU-04 / `NQ=F/ES=F` | 464 | `diff_verified` | **0.0000 pp** | **100.0%** | legA (NQ, ratio 1.0000) | long NQ / short ES, 464/464 |
+| COMMODITY-GOLD-SILVER-Z60-MR / `GLD/SLV` | 136 | `not_reproducible` | 1.9384 pp (best) | 32.4% | ratio (1.0000 exactly) | unstamped (62 vs 74) |
+| HERMES-CRYPTO-ETHBTC-RATIO-MR / `ETH/BTC (pair LONG SHORT)` | 40 | `not_reproducible` | 1.5801 pp (best) | 17.5% | none (no stamped prices) | unstamped (37 vs 3) |
+| HERMES-CRYPTO-ETHBTC-RATIO-MR / `BTC/ETH (pair LONG SHORT)` | 35 | `not_reproducible` | 1.1998 pp (best) | 20.0% | none (no stamped prices) | unstamped (33 vs 2) |
+
+Read that table as a verdict, not a placeholder. **FU-04 is fully auditable**: its
+`gross_pct` is exactly the difference of the two legs' returns (median error 0.0000 pp
+over 464 fills) and its stamped `entry_px`/`exit_px` are the NQ leg price on the stamped
+bars (median ratio 1.0000 on both legs of the stamp; 0/464 match ES and 0/464 match the
+ratio). **The other three cells are not reproducible from their legs**, and the failure is
+specific, not a rounding residue:
+
+- `GLD/SLV` stamps the *ratio level* exactly (entry 5.0706 equals GLD/SLV close on
+  2006-08-16 to four decimals) but its `gross_pct` is neither that ratio's return nor
+  either leg's return. The best of the four conventions still misses by ~1.9 pp at the
+  median, and the implied direction alternates 62/74 — the engine is running a
+  mean-reversion pair whose long/short assignment it never recorded (`side` is `BOTH`),
+  and possibly risk-weighted legs. Without `legs[]` the sign is unknowable, so the row
+  stays `<uncertain>` for price identity.
+- The crypto ratio pair is worse: neither spelling reproduces, and 75 fills carry **no
+  stamped prices at all** (`entry_px`/`exit_px` null), so there is nothing to test.
+  One strategy using two symbol spellings for the same ratio is itself a defect to fix
+  at the engine.
+
+**What must change at the engine.** A composite row has to stamp its legs —
+`legs: [{symbol, side, entry_px, exit_px}, …]` — or declare `composite_convention`
+explicitly. Nothing in this convention can recover a pair's direction or leg weights
+from a single spread-level stamp, and guessing them would be the fabrication this audit
+exists to prevent.
+
+**Exclusion accounting (why this is not a coverage claim).** Renaming the class is the
+point: before the change 2,777 fills were excluded as `no_price_file`; after it, 279 are,
+and the other 2,498 are named — 1,898 `no_symbol_stamped` (rows whose engine stamped the
+placeholder `n/a`; 5,747 fills carry it in total, 1,898 of them with fill prices), 136
+`composite_ratio_basis_not_leg_price`, and 464 measured on their leg basis. The headline
+containment denominator moves 85,860 → 86,325 (+465: the 464 NQ-leg fills plus one fill
+freed from `price_basis_mismatch`), inside fills 84,480 → 84,945, inside share 98.39% →
+98.40%, and **no gate verdict changes** (same 4 pass / 4 fail). Attribution of the move
+was made by an in-process A/B: the previous `tools/ledger_reconcile.py` run against the
+same tree and the same panels gives the 85,860 figure, so the delta is the convention, not
+data drift.
