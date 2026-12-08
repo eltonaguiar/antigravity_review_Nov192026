@@ -304,6 +304,17 @@ jobs:
           # committed more than the mirror, or dropped the provenance refusal
           # would reintroduce the 2026-12-08 defect with a green-looking file.
           python tests/test_registry_sync_workflow.py
+          # Which path repaired the mirror, and the alert that fires when the
+          # fast path is absent. Both are decision tables over fixed API
+          # responses, so they need no network: a fresh mirror with no dispatch
+          # must read as BROKEN, and a failure inside the dispatch grace window
+          # must not page.
+          python tests/test_registry_fastpath.py
+          # The cross-repo payload field (`client_payload.source_commit`) is
+          # agreed by inspection only; the assertion is pinned here because a
+          # rename on either side is otherwise invisible - the mirror still
+          # repairs from the source of record.
+          python tests/test_registry_dispatch_contract.py
           # T4 measures convention FIT (self-consistency), not tradeable fills: every same-bar
           # engine on daily bars must be published as a non-tradeable fill, a per-engine verdict
           # needs n>=20 gate-sample rows, and check_T4/check_T4T must fail closed when the claim

@@ -1,0 +1,84 @@
+name: registry fastpath watchdog
+
+# The sync job reports its own provenance, but a sync can only report while it
+# runs - and the 6-hourly net can run for six hours after the fast path died
+# without anyone looking. This workflow puts the same measurement on a clock so
+# the longest silence is one hour, which is the reporting cycle the card asks
+# for: a broken `repository_dispatch` produces a sticky issue within it, not
+# "a red run nobody reads" whenever the registry next happens to change.
+#
+# What it measures, and why it is not a gate on the mirror:
+#
+#   the FTE registry's commit history (public, no credential of ours needed)
+#   against the `repository_dispatch` runs of registry-sync in the same window
+#
+# A fresh mirror proves nothing: the 6-hourly net repairs any mirror within six
+# hours and every gate stays green. The only evidence that the fast path works
+# is that FTE moved and a dispatch followed. When it did not, this fails the
+# run AND opens the sticky issue, because a red run alone is what the defect
+# looked like before.
+#
+# Off the hour and off `refresh-sources`' :17 and the sync's :41 so three
+# scheduled readers do not stack on the same minute.
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+    inputs:
+      as_of:
+        description: "Evaluate as if now were this UTC instant (replay, e.g. 2026-12-08T05:30:00Z)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+concurrency:
+  group: registry-fastpath-watchdog
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Exit 1 is the page: the sticky issue is already opened/commented by the
+      # time this fails, and the red run keeps the evidence attached to a run id.
+      # An unmeasurable API is exit 0 with a warning - it must neither page a
+      # human nor close a page it cannot disprove.
+      - name: Is the fast path still repairing the mirror?
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AS_OF: ${{ github.event.inputs.as_of }}
+        run: |
+          set +e
+          python tools/registry_fastpath_watchdog.py \
+            --json diag/registry_fastpath_watchdog.json \
+            --step-summary "$GITHUB_STEP_SUMMARY" \
+            --as-of "${AS_OF:-}"
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::the registry fast path is not repairing the mirror - the sticky issue opened by this step names the cause; GH_PAT in eltonaguiar/findtorontoevents_antigravity.ca is the first thing to check"
+            exit "$rc"
+          fi
+
+      - name: Upload the watchdog evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: registry-fastpath-watchdog
+          path: diag/registry_fastpath_watchdog.json
+          if-no-files-found: ignore
+          retention-days: 30

@@ -30,6 +30,29 @@ name: registry sync
 # the recurring red for a recurring "pending approval" while the mirror stays
 # stale, which is the same defect with a quieter colour; the gate behind the
 # sync is what makes an automated advance safe to trust.
+#
+# WHICH PATH REPAIRED THE MIRROR (added 2026-12-08, same day as the sender)
+# The two triggers are not interchangeable: `repository_dispatch` is the fast
+# path, the 6-hourly `schedule` is the net. With both live, a dead fast path and
+# a healthy one look identical - the net repairs the mirror within six hours and
+# every gate stays green. So this job now reports its own provenance:
+#
+#   * every run is classified dispatch-sourced / schedule-sourced / manual, and
+#     the rolling counts (default 7 days) are read from the runs API at publish
+#     time and written to the step summary and `diag/registry_sync_provenance.json`;
+#   * the watchdog compares the FTE registry's commit history with the dispatch
+#     runs in the same window and opens a sticky issue when the registry moved
+#     and nothing dispatch-sourced followed it, or when a dispatch-sourced run -
+#     ours or the sender's - failed. That is a red run even though the mirror is
+#     fresh, because the gate cannot see this failure by construction;
+#   * a `repository_dispatch` without `client_payload.source_commit` fails the
+#     job before the repair. The two repositories agree on that field by
+#     inspection only, and a rename on either side would otherwise leave the
+#     mirror repairing from the source of record with nothing failing anywhere.
+#
+# None of this loosens the gate, and none of it replaces the 6-hourly net: the
+# net is the correct fallback. The defect was that the net concealed the fast
+# path, not that the net exists.
 
 on:
   schedule:
@@ -47,6 +70,13 @@ on:
 
 permissions:
   contents: write
+  # The provenance block counts this workflow's own runs (dispatch vs schedule)
+  # through the Actions API. Narrowing `permissions` sets every unlisted scope
+  # to none, so this has to be named or the count silently becomes "unavailable".
+  actions: read
+  # The watchdog's page is a sticky issue: opened on ABSENCE of the fast path,
+  # commented once per distinct evidence, closed when a dispatch succeeds again.
+  issues: write
 
 concurrency:
   group: registry-sync
@@ -73,6 +103,24 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      # A rename on either side of the cross-repo contract is invisible without
+      # this: GitHub accepts the dispatch, the mirror is repointed from the
+      # source of record, and the summary prints an empty provenance line while
+      # nothing fails. Fail before the repair, so the mirror is left for the net
+      # rather than silently accepted without provenance.
+      - name: Pin the dispatch payload (fails loudly if either side renames it)
+        if: github.event_name == 'repository_dispatch'
+        env:
+          DISPATCH_SOURCE_COMMIT: ${{ github.event.client_payload.source_commit }}
+          DISPATCH_SOURCE_REPO: ${{ github.event.client_payload.source_repo }}
+        run: |
+          python tools/registry_dispatch_contract.py \
+            --event-name "${GITHUB_EVENT_NAME}" \
+            --source-commit "${DISPATCH_SOURCE_COMMIT:-}" \
+            --source-repo "${DISPATCH_SOURCE_REPO:-}" \
+            --json diag/registry_dispatch_contract.json \
+            --step-summary "$GITHUB_STEP_SUMMARY"
 
       - name: Record this run and the mirror it started from
         env:
@@ -231,6 +279,41 @@ jobs:
                   print("- `%s` (%s)" % (m.get("path"), m.get("kind")))
           PY
 
+      # Both of these run `if: always()`, so a failed sync still publishes what
+      # it knows: a report that is skipped on failure is a report that is absent
+      # exactly when it matters.
+      - name: Publish which path repaired the mirror (dispatch vs schedule)
+        id: provenance
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python tools/registry_sync_provenance.py \
+            --json diag/registry_sync_provenance.json \
+            --step-summary "$GITHUB_STEP_SUMMARY"
+
+      # The gate cannot fail here: the mirror may be perfectly fresh because the
+      # 6-hourly net repaired it. What can be wrong is the fast path, and the
+      # only way to see that is to compare the FTE registry's commits with the
+      # dispatch-sourced runs in the same window. Exit 1 opens/comments the
+      # sticky issue first, then fails the job so the red run stays attached to
+      # the evidence instead of the issue being the only trace.
+      - name: Alert on an ABSENT dispatch (a green mirror can hide a dead fast path)
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          python tools/registry_fastpath_watchdog.py \
+            --json diag/registry_fastpath_watchdog.json \
+            --step-summary "$GITHUB_STEP_SUMMARY"
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::the mirror may be fresh, but the registry fast path is not repairing it - the sticky issue opened by this step names the cause; GH_PAT in the FTE repo is the first thing to check (docs/secret_rotation_registry.json there records its expiry and owner)"
+            exit "$rc"
+          fi
+
       - name: Upload the sync evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -239,5 +322,8 @@ jobs:
           path: |
             diag/registry_sync_sync.json
             diag/registry_sync_gate.json
+            diag/registry_sync_provenance.json
+            diag/registry_fastpath_watchdog.json
+            diag/registry_dispatch_contract.json
           if-no-files-found: ignore
           retention-days: 30
