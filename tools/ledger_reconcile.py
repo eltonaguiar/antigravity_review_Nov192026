@@ -22,8 +22,27 @@ import argparse, collections, csv, datetime, hashlib, json, math, os, random, re
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 DOCS = os.path.join(ROOT, "docs")
-DATA = os.path.join(os.path.dirname(ROOT), "diag", "edge", "data")  # adjusted panel (optional)
-DATA_RAW = os.path.join(os.path.dirname(ROOT), "diag", "edge", "data_raw")  # unadjusted panel (optional)
+def _panel_dir(panel):
+    """Locate a local price panel independently of WHERE this checkout sits.
+
+    DATA was dirname(ROOT)/diag/edge/data, so only a checkout directly under the user's home
+    could measure anything: from a worktree or temp clone every symbol resolved to None, the
+    fill-containment block degraded to 0/0, and os.listdir(DATA) raised. The verdict then
+    depended on the machine, not on the data. Order: explicit env, checkout sibling, home.
+    """
+    env = "LEDGER_PANEL_DIR" if panel == "adj" else "LEDGER_PANEL_DIR_RAW"
+    name = "data" if panel == "adj" else "data_raw"
+    cands = [os.environ.get(env),
+             os.path.join(os.path.dirname(ROOT), "diag", "edge", name),
+             os.path.join(os.path.expanduser("~"), "diag", "edge", name)]
+    for c in cands:
+        if c and os.path.isdir(c):
+            return c
+    return cands[1]
+
+
+DATA = _panel_dir("adj")  # adjusted panel (optional)
+DATA_RAW = _panel_dir("raw")  # unadjusted panel (optional)
 PANEL_DIRS = {"adj": DATA, "raw": DATA_RAW}
 
 BENCH = {"CRYPTO": "BTC-USD", "MEMECOIN": "BTC-USD", "BOND": "TLT", "COMMODITY": "GLD",
@@ -642,6 +661,11 @@ def main(argv=None):
                          "fill_containment) or is not reproducible from the cached series."),
             },
             "fill_containment": {
+                "panel_available": {"adj": os.path.isdir(DATA), "raw": os.path.isdir(DATA_RAW)},
+                "unmeasurable": (None if containment["n"] else
+                                 "no price panel produced a stamped bar for any fill; looked in %s and %s. "
+                                 "inside_pct is null, NOT 0%% - this block is unmeasured, not a violation."
+                                 % (DATA, DATA_RAW)),
                 "n": containment["n"],
                 "both_inside": containment["both_inside"],
                 "inside_pct": round(100.0 * containment["both_inside"] / containment["n"], 2)
@@ -738,11 +762,15 @@ def main(argv=None):
                                  "one bar minimum; costs on both sides; no fill without a bar")
     report["fill_convention_doc"] = "docs/fill_convention.md"
     report["fill_convention_source"] = "tools/ledger_reconcile.py (convention B)"
-    _panel = sorted(os.path.basename(x)[:-4] for x in
-                    (os.path.join(DATA, f) for f in os.listdir(DATA) if f.endswith(".csv")))
-    _panel_hash = hashlib.sha256("\n".join(_panel).encode("utf-8")).hexdigest()
+    if os.path.isdir(DATA):
+        _panel = sorted(os.path.basename(x)[:-4] for x in
+                        (os.path.join(DATA, f) for f in os.listdir(DATA) if f.endswith(".csv")))
+        _panel_hash = hashlib.sha256("\n".join(_panel).encode("utf-8")).hexdigest()
+    else:
+        _panel, _panel_hash = [], None
     report["price_panel"] = {
         "dir": DATA,
+        "available": bool(_panel),
         "files": len(_panel),
         "manifest_sha256": _panel_hash,
         "alias_map": {k: v for k, v in SYMBOL_ALIASES.items()
