@@ -185,3 +185,38 @@ gate to "only exit 2 writes" fails five of the thirteen cases.
     python tools/registry_sync.py --check     # exit 0 when repaired
 
 Evidence: `registry_mirror_resync.json` (before/after, moved fields, invariants).
+
+## 2026-12-08T05:50Z: the explanation fields are written by every measured path
+
+`publish_state` has written `registry_source_error` and
+`registry_source_gate_attempts` unconditionally on every measured path since
+`dce4caf` - the null-only write went away with `publish_unknown()`. So the
+residual reported after that fix ("after a drift the 404 and the exit-2 history
+survive") does not reproduce on main. Run in sync -> unavailable -> drift on one
+artifact and the drift leaves `registry_source_error: null`, attempt history
+`[{exit: 1}]`, no `registry_source_unavailable_at`, `last_measured: false`, and
+`agrees: true` in the evidence.
+
+What was missing was the pin. Nothing failed if those two writes were moved back
+under `if state is None`: the headline state would stay correct while its
+explanation described a different run. `tests/test_registry_sync_gate.py` now
+asserts it:
+
+- G11 `test_unavailable_then_drift_describes_this_run_not_the_previous_one` runs
+  unavailable -> drift on one artifact and fails if the 404 text or the exit-2
+  attempt history outlives the drift that replaced them.
+- G8's final re-drift also asserts the attempt history is `[1]`, not the
+  unavailable run's.
+- G10's recorder now captures `(state, verdict, attempt exits, error)` and
+  asserts all three measured paths ask the one writer for *this* run's values;
+  the gate error asks for none.
+
+Mutations: moving the two writes under `if state is None` fails 4 of 14 cases
+(including G11, with the leftover 404 text); restricting the writer call to the
+null path fails 6. File restored, sha256 unchanged (`f85fb423...`).
+
+Pitfall, measured: `prereg_forward_audit.py --require-sync` runs in the same
+workflow step after a green gate and rewrites the artifact from its own payload,
+so the gate-owned keys are absent after a green run. It writes what it measured
+and drops what it did not - rule 4 - and a drift or unavailable run stops at the
+gate, so the gate is the last writer exactly when its explanation matters.

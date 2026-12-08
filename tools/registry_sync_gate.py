@@ -301,6 +301,10 @@ def publish_state(audit_path, state, verdict, error, history, provenance=None,
         doc["registry_moved_fields"] = list(moved_fields or [])
         doc.pop("registry_source_unavailable_at", None)
 
+    # These four describe THIS run and are written on every measured path,
+    # never only on the null one. An error string or an attempt history left
+    # standing from a previous run would show the right state beside the
+    # wrong explanation - a 404 on a run that read the record and exited 1.
     doc["registry_in_sync"] = state
     doc["registry_source_verdict"] = verdict
     doc["registry_source_error"] = error

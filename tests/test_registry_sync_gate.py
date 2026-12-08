@@ -29,6 +29,8 @@ Cases
   G8 chain        -- drift -> unavailable never leaves last measured true
   G9 agreement    -- evidence JSON and the audit artifact agree on every path
   G10 one writer  -- only publish_state writes the artifact; three paths, three values
+  G11 run-owned   -- unavailable -> drift: the error and attempt history describe the
+                     drift, not the previous unavailable run
 """
 from __future__ import annotations
 
@@ -357,6 +359,58 @@ def test_drift_then_unavailable_never_leaves_a_stale_true():
         "a stale pinned comparison outlived the run that made it")
     assert "registry_source_unavailable_at" not in remeasured
     assert remeasured["registry_source_error"] is None
+    assert [a["exit"] for a in remeasured["registry_source_gate_attempts"]] == [1], (
+        "the unavailable run's exit-2 history outlived the drift that replaced it")
+
+
+def test_unavailable_then_drift_describes_this_run_not_the_previous_one():
+    """G11: the card's exact chain - a DRIFT immediately after an UNAVAILABLE.
+
+    Rule 4 of tri-state-artifact-writers: a field owned by the previous run must
+    be replaced by this run's, never left standing beside a new measurement.
+    `registry_source_verdict` and `registry_source_unavailable_at` were already
+    cleared on a measured path; `registry_source_error` and
+    `registry_source_gate_attempts` are the two that can survive. If they do,
+    the artifact shows the right state beside the wrong explanation - a 404 and
+    an exit-2 history on a run that read the record and exited 1.
+
+    This case fails if either write is moved back under the `state is None`
+    branch (the defect), even though the headline state stays correct.
+    """
+    d = _tmpdir()
+    audit = os.path.join(d, "audit.json")
+    _audit(audit, in_sync=True)
+
+    # 1. the source cannot be read: null state, a 404, and a history of exit 2.
+    ev_unavailable = os.path.join(d, "gate_unavailable.json")
+    rc, out = _run(["--audit", audit, "--json", ev_unavailable, "--no-pinned-fallback"],
+                   SeqRunner([(2, UNAVAILABLE)]), [])
+    assert rc == G.EXIT_SOURCE_UNAVAILABLE, (rc, out)
+    unavailable = json.load(open(audit, encoding="utf-8"))
+    assert unavailable["registry_in_sync"] is None
+    assert "HTTP Error 404" in unavailable["registry_source_error"]
+    assert [a["exit"] for a in unavailable["registry_source_gate_attempts"]] == [2, 2, 2]
+    assert "registry_source_unavailable_at" in unavailable
+
+    # 2. the source IS read and differs. Every explanatory field must belong to
+    #    this run: a source that was read has no error, and this run's history
+    #    is one attempt that exited 1.
+    ev_drift = os.path.join(d, "gate_drift.json")
+    rc, out = _run(["--audit", audit, "--json", ev_drift, "--no-pinned-fallback"],
+                   SeqRunner([(1, MOVED)]), [])
+    assert rc == G.EXIT_DRIFT, (rc, out)
+    drifted = json.load(open(audit, encoding="utf-8"))
+    assert drifted["registry_in_sync"] is False
+    assert drifted["registry_last_measured_in_sync"] is False
+    assert drifted["registry_source_verdict"] == "DRIFT"
+    assert drifted["registry_source_error"] is None, (
+        "the previous unavailable run's error outlived the run that read the "
+        "record: %r" % (drifted["registry_source_error"],))
+    assert [a["exit"] for a in drifted["registry_source_gate_attempts"]] == [1], (
+        "the previous unavailable run's attempt history outlived this run: %r"
+        % (drifted["registry_source_gate_attempts"],))
+    assert "registry_source_unavailable_at" not in drifted
+    assert json.load(open(ev_drift, encoding="utf-8"))["audit_artifact"]["agrees"] is True
 
 
 def test_evidence_and_audit_artifact_agree_on_every_path():
@@ -404,17 +458,22 @@ def test_only_one_writer_touches_the_artifact():
     original = G.publish_state
 
     def recorder(audit_path, state, verdict, error, history, **kwargs):
-        requested.append((state, verdict))
+        # Capture the whole call: the state and verdict each path asks for, and
+        # the error/attempt history it passes - those must describe THIS run on
+        # every measured path, not be inherited from an earlier one. A writer
+        # restricted to the null path would leave this list empty for 0 and 1.
+        requested.append((state, verdict, tuple(a["exit"] for a in history), error))
         return {"registry_in_sync": state, "registry_last_measured_in_sync": state,
                 "registry_last_measured_at": "recorded"}
 
-    cases = [([(0, IN_SYNC)], True, "IN SYNC"),
-             ([(1, MOVED)], False, "DRIFT"),
-             ([(2, UNAVAILABLE)], None, "SOURCE UNAVAILABLE"),
-             ([(7, "boom\n")], None, None)]
+    cases = [([(0, IN_SYNC)], (True, "IN SYNC", (0,), None)),
+             ([(1, MOVED)], (False, "DRIFT", (1,), None)),
+             ([(2, UNAVAILABLE)], (None, "SOURCE UNAVAILABLE", (2, 2, 2),
+                                   "cannot read https://raw.githubusercontent.com/x: HTTP Error 404")),
+             ([(7, "boom\n")], None)]
     try:
         G.publish_state = recorder
-        for seq, want_state, want_verdict in cases:
+        for seq, want_call in cases:
             d = _tmpdir()
             audit = os.path.join(d, "audit.json")
             evidence = os.path.join(d, "gate.json")
@@ -423,10 +482,12 @@ def test_only_one_writer_touches_the_artifact():
             requested[:] = []
             _run(["--audit", audit, "--json", evidence, "--no-pinned-fallback"],
                  SeqRunner(seq), [])
-            if want_verdict is None:
+            if want_call is None:
                 assert requested == [], "a measured value was published for a gate error"
             else:
-                assert requested == [(want_state, want_verdict)], requested
+                assert requested == [want_call], requested
+                # the recorded call is also what the evidence reports as written
+                assert json.load(open(evidence, encoding="utf-8"))["audit_artifact"]["agrees"] is True
             assert open(audit, "rb").read() == before, \
                 "%r wrote the audit artifact outside publish_state" % (seq,)
     finally:

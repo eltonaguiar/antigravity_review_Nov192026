@@ -1,0 +1,106 @@
+{
+  "schema": "registry-gate-run-owned-fields-verified/v1",
+  "card": "t_6b60be71",
+  "generated_utc": "2026-12-08T05:50:55Z",
+  "base_commit": "a85f218fc20f3dd3bef071e653d40cdb1ab63b26",
+  "verdict": "the gate already wrote both fields from every measured path at dce4caf; the card's observed regression does not reproduce on main. The gap was in the TEST SUITE: nothing pinned that a drift after an unavailable run replaces the error and attempt history, and the single-writer recorder did not check what it was asked to write. Both are now pinned and both fail under the defect mutation.",
+  "premise_check": {
+    "claim": "after unavailable -> drift, registry_source_error and registry_source_gate_attempts still describe the unavailable run",
+    "source_read": {
+      "location": "tools/registry_sync_gate.py, publish_state()",
+      "code": "doc[\"registry_in_sync\"]=state; doc[\"registry_source_verdict\"]=verdict; doc[\"registry_source_error\"]=error; doc[\"registry_source_gate_attempts\"]=history - outside the `if state is None` branch",
+      "history": "dce4caf moved all four writes out of the null-only path; publish_unknown() no longer exists",
+      "conclusion": "both fields are unconditional on every measured path, so the claimed stale values cannot survive a new drift"
+    },
+    "reproduction": "scratch audit, gate run four times with a stub registry_sync.py: in sync -> unavailable -> drift -> drift again"
+  },
+  "reproduction_results": {
+    "in sync": {
+      "exit": 0,
+      "registry_in_sync": true,
+      "registry_last_measured_in_sync": true,
+      "registry_source_verdict": "IN SYNC",
+      "registry_source_error": null,
+      "registry_source_gate_attempts": [
+        0
+      ],
+      "registry_source_unavailable_at": null,
+      "evidence_registry_in_sync": true,
+      "agrees": true
+    },
+    "unavailable": {
+      "exit": 2,
+      "registry_in_sync": null,
+      "registry_last_measured_in_sync": true,
+      "registry_source_verdict": "SOURCE UNAVAILABLE",
+      "registry_source_error": "cannot read https://raw.githubusercontent.com/x: HTTP Error 404",
+      "registry_source_gate_attempts": [
+        2,
+        2,
+        2
+      ],
+      "registry_source_unavailable_at": "2026-12-08T05:50:44Z",
+      "evidence_registry_in_sync": null,
+      "agrees": true
+    },
+    "then drift": {
+      "exit": 1,
+      "registry_in_sync": false,
+      "registry_last_measured_in_sync": false,
+      "registry_source_verdict": "DRIFT",
+      "registry_source_error": null,
+      "registry_source_gate_attempts": [
+        1
+      ],
+      "registry_source_unavailable_at": null,
+      "evidence_registry_in_sync": false,
+      "agrees": true
+    },
+    "drift again": {
+      "exit": 1,
+      "registry_in_sync": false,
+      "registry_last_measured_in_sync": false,
+      "registry_source_verdict": "DRIFT",
+      "registry_source_error": null,
+      "registry_source_gate_attempts": [
+        1
+      ],
+      "registry_source_unavailable_at": null,
+      "evidence_registry_in_sync": false,
+      "agrees": true
+    }
+  },
+  "reproduction_finding": "after unavailable -> drift: registry_source_error null, attempts [1], verdict DRIFT, unavailable_at absent, last_measured false, evidence agrees true. The card's table does not reproduce.",
+  "what_changed": {
+    "production": "tools/registry_sync_gate.py: comment only, naming the invariant at the write site (no behaviour change). The four writes were already unconditional.",
+    "tests": "tests/test_registry_sync_gate.py: new G11 (unavailable -> drift describes THIS run), G8 now also asserts the re-measured attempt history is [1], G10's recorder now captures (state, verdict, exit history, error) for every path and asserts the writer is asked for this run's values on all three measured paths."
+  },
+  "tests": {
+    "tests/test_registry_sync_gate.py": "14/14 pass",
+    "tests/test_registry_sync.py": "8/8 pass",
+    "py_compile": "tools/registry_sync_gate.py, tests/test_registry_sync_gate.py, tools/prereg_forward_audit.py - clean"
+  },
+  "mutation_proofs": [
+    {
+      "mutation": "move registry_source_error and registry_source_gate_attempts back under `if state is None` (the card's defect)",
+      "result": "10/14 pass; FAIL test_in_sync_continues_and_writes_true ('registry_source_error'), test_drift_fails_closed_and_writes_false ('registry_source_gate_attempts'), test_drift_then_unavailable_never_leaves_a_stale_true, test_unavailable_then_drift_describes_this_run_not_the_previous_one ('the previous unavailable run's error outlived the run that read the record: cannot read ... HTTP Error 404')",
+      "restore": "file bytes restored, sha256 f85fb423... (identical before and after)"
+    },
+    {
+      "mutation": "restrict the writer call to the null path (`if verdict == \"SOURCE UNAVAILABLE\"`)",
+      "result": "8/14 pass; six fail including G10 single writer ([] calls on in-sync/drift) and G11",
+      "restore": "file bytes restored, sha256 f85fb423... (identical before and after)"
+    }
+  ],
+  "pitfall_observed": {
+    "what": "prereg_forward_audit.py --require-sync runs in the same workflow step right after a green gate and rewrites docs/prereg_forward_audit.json from a fresh payload",
+    "effect_measured": "after a green gate + prereg, the artifact keeps registry_in_sync/registry_source_error from prereg's own read and the gate-owned keys (registry_source_gate_attempts, registry_source_verdict, registry_last_measured_*) are ABSENT - it drops them rather than leaving a stale value",
+    "why_not_changed": "it writes only what it measured and removes what it did not, which is rule 4; making it carry the gate's history would be a second writer of another run's values",
+    "consequence": "on a drift or unavailable run the step stops at the gate, so the gate is the last writer and its fields are the ones a reader sees - which is why the card's stale-value scenario cannot occur"
+  },
+  "files": {
+    "tools/registry_sync_gate.py": "d8c1bb79253a324fda9c2f9ff64535cd5fa2e41f543c4cc62c3ade65f01c6efd",
+    "tests/test_registry_sync_gate.py": "9af66284982fff301611bb344433308131762c68770768a171686f86f825f479",
+    "docs/review_2026-12-08/REGISTRY_SYNC_GATE.md": "27e8934c6d0529ad4c78235768eb288ade4f94432f53b22723012c6037b20ecb"
+  }
+}
