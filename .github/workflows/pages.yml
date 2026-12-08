@@ -160,6 +160,15 @@ jobs:
       # origin/main generator produces. A hub regenerated against a deflated /
       # short SPY series silently flips these (N07 3.6 BEATS vs 8.6 LAGS) and
       # misrepresents every compared row — fail the deploy instead.
+      # The anchor stamps are only recomputable if the panels that produced them
+      # ship with the hub. This refuses a deploy whose class_benchmarks block is
+      # absent or whose benchmark still carries "... unavailable - SPY used".
+      - name: Verify class benchmark panels and verdicts
+        run: |
+          set -euo pipefail
+          python3 tools/check_class_benchmarks.py --hub docs/strategies_hub.json --check-panels
+          python3 tools/regen_class_benchmarks.py --artifact-check
+
       - name: Verify hub anchor-stamp parity
         run: python3 PLAN/tools/ci_anchor_gate.py docs/strategies_hub.json --check-ann-method --check-bench-method
 

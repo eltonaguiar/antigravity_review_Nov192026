@@ -284,6 +284,17 @@ def _num_cells(chunk):
     return [m.group(1) for m in NUMTD_RE.finditer(chunk[len(tag):])]
 
 
+def _cell_text(cell):
+    """The visible text of a numeric cell.
+
+    The builder wraps some cells in a disclosure span (a win-rate below the
+    30-trade floor carries `title='n=..., below the 30-trade floor'`, and a
+    suppressed t carries its own reason). The assertion is about the number the
+    cell prints, not about whether a disclosure wraps it, so compare the text.
+    """
+    return re.sub(r"<[^>]+>", "", str(cell)).strip()
+
+
 def verify_row(chunk, hub_row):
     """Every key the builder emits must reproduce from the hub row.
 
@@ -327,16 +338,16 @@ def verify_row(chunk, hub_row):
     if len(cells) < 6:
         problems.append("%s: expected >=6 numeric cells, found %d" % (rid, len(cells)))
         return problems
-    if cells[0] != str(ev.get("n")):
+    if _cell_text(cells[0]) != str(ev.get("n")):
         problems.append("%s: n cell %r is not the hub's %r" % (rid, cells[0], ev.get("n")))
-    if isinstance(ev.get("mean_net_pct"), (int, float)) and cells[2] != "%+.3f" % ev["mean_net_pct"]:
+    if isinstance(ev.get("mean_net_pct"), (int, float)) and _cell_text(cells[2]) != "%+.3f" % ev["mean_net_pct"]:
         problems.append("%s: mean cell %r is not the hub's %+.3f"
                         % (rid, cells[2], ev["mean_net_pct"]))
     want_t = REMINT.render_t_cell(ev.get("n"), ev.get("t"))
-    if cells[3] != want_t:
+    if _cell_text(cells[3]) != _cell_text(want_t):
         problems.append("%s: t cell %r is not the builder's output %r"
                         % (rid, cells[3], want_t))
-    if isinstance(ev.get("winrate_pct"), (int, float)) and cells[5] != "%.1f%%" % ev["winrate_pct"]:
+    if isinstance(ev.get("winrate_pct"), (int, float)) and _cell_text(cells[5]) != "%.1f%%" % ev["winrate_pct"]:
         problems.append("%s: win-rate cell %r is not the hub's %.1f%%"
                         % (rid, cells[5], ev["winrate_pct"]))
     # The review-only blocks must be present, not silently dropped.
@@ -543,6 +554,47 @@ def render_drilldown(hub, builder):
 
 
 # ---------------------------------------------------------------------------
+# headline block
+# ---------------------------------------------------------------------------
+HERO_RE = re.compile(
+    r'<div class="fresh"><b>What this pick actually says:</b>.*?</div>', re.S)
+TNAME_RE = re.compile(r'<span class="tname">([^<]+)</span>')
+
+
+def render_hero_block(hub, builder, page_text):
+    """Re-derive the headline pick's "what this pick actually says" block.
+
+    The block is the one non-row surface that prints a benchmark, and it prints
+    the benchmark of the TOP row. A row re-render cannot reach it, so a stale
+    proxy string survives there (measured 2026-12-08: 1 x "SPY used" after all
+    296 rows were re-rendered). This renders the page from the hub with the
+    builder and takes that block, asserting it describes the same top pick the
+    page headlines and that its benchmark text is the hub row's own.
+    """
+    rendered_all = render_page(hub, builder)
+    old = HERO_RE.search(page_text)
+    new = HERO_RE.search(rendered_all)
+    if not old or not new:
+        raise SystemExit("headline block not found on both pages "
+                         "(old=%s new=%s)" % (bool(old), bool(new)))
+    old_name = TNAME_RE.search(page_text[:old.start()])
+    new_name = TNAME_RE.search(rendered_all[:new.start()])
+    if not old_name or not new_name or old_name.group(1) != new_name.group(1):
+        raise SystemExit("headline pick changed (%r -> %r); refuse to swap the block"
+                         % (old_name.group(1) if old_name else None,
+                            new_name.group(1) if new_name else None))
+    name = new_name.group(1)
+    rows = {str(r.get("id")): r for r in hub.get("strategies") or []}
+    by_name = {str(r.get("name")): r for r in rows.values()}
+    row = by_name.get(name) or next((r for r in rows.values() if str(r.get("id")) == name), None)
+    if row is not None:
+        bench = str((row.get("benchmark") or {}).get("benchmark") or "")
+        if bench and html.escape(bench) not in new.group(0):
+            raise SystemExit("rendered headline block does not print %r" % bench)
+    return old.start(), old.end(), new.group(0)
+
+
+# ---------------------------------------------------------------------------
 # main
 # ---------------------------------------------------------------------------
 def _load_json(path):
@@ -578,6 +630,8 @@ def main(argv=None):
                     help="refresh docs/drilldown_v4.html from the hub")
     ap.add_argument("--check-drilldown", action="store_true",
                     help="verify every drilldown card against the hub (needs no builder)")
+    ap.add_argument("--hero-block", action="store_true",
+                    help="re-derive the headline pick's 'what this pick actually says' block")
     a = ap.parse_args(argv)
 
     hub = _load_json(a.hub)
@@ -639,6 +693,19 @@ def main(argv=None):
             os.makedirs(os.path.dirname(a.artifact), exist_ok=True)
             with open(a.artifact, "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(json.dumps(report, indent=2, allow_nan=False) + "\n")
+            return 0
+
+    if a.hero_block:
+        start, end, block = render_hero_block(hub, builder, page_text)
+        out = page_text[:start] + block + page_text[end:]
+        if out.count("SPY used") != 0 and page_text.count("SPY used") != 0:
+            raise SystemExit("REFUSING: fallback string survives the headline refresh")
+        if a.apply:
+            _write_atomic(a.page, out)
+            print("headline block: refreshed from the hub (%d bytes)" % len(block))
+        else:
+            print("headline block: would refresh (%d bytes)" % len(block))
+        if not a.ids and not a.auto:
             return 0
 
     ids = [s.strip() for s in a.ids.split(",") if s.strip()]

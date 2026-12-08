@@ -1,0 +1,124 @@
+{
+ "schema": "review-evidence/class-benchmark-restore/v1",
+ "card": "t_e8ada8b4",
+ "measured_at": "2026-12-08T06:57:22+00:00",
+ "defect": {
+  "review_page_before": {
+   "PC-09_bench": 11.9,
+   "PC-09_verdict": "LAGS_BENCHMARK",
+   "spy_used_occurrences": 234,
+   "iwc_micro_cap_occurrences": 0,
+   "no_class_benchmark_occurrences": 0
+  },
+  "hub_of_record": {
+   "PC-09_bench": 10.7,
+   "PC-09_series": "IWC",
+   "PC-09_verdict": "BEATS_BENCHMARK",
+   "excess_pp": 0.48
+  },
+  "cause": "docs/strategy_hub/class_benchmarks/ absent from the review repo; the hub was regenerated on a panel-less host and PENNY fell back to a 10-year SPY proxy (11.9), not IWC (10.7)"
+ },
+ "restore": {
+  "panels_committed": [
+   "BTC-USD_1d.csv",
+   "ES_F_1d.csv",
+   "EURUSD_X_1d.csv",
+   "GLD_1d.csv",
+   "IWC_1d.csv",
+   "SPY_1d.csv",
+   "TLT_1d.csv",
+   "README.md"
+  ],
+  "hub_regenerated_by": "tools/regen_class_benchmarks.py -> FTE tools/strategy_hub.py benchmark_vs_spy() + class_benchmark_gate()",
+  "generator_blob_sha1": "ecbde15944dd959b32f37d8c486b921fbf92918f",
+  "generator_commit": "327c7dac6a3ae3709b1fc3629e054da585d20e06",
+  "rows_recomputed": 296,
+  "rows_with_a_benchmark": 227,
+  "rows_without_window": 69,
+  "class_benchmarks_block": 10,
+  "PC-09": {
+   "window": "2009-12-28 to 2026-01-30",
+   "strat_ann_pct": 11.2,
+   "bench_series": "IWC",
+   "bench_ann_pct": 10.7,
+   "excess_ann_pct": 0.5,
+   "verdict": "BEATS_BENCHMARK"
+  },
+  "whole_file_trap": "IWC_1d.csv starts 2005-08-16; the whole-file recompute gives 6.9974%/yr. The row window 2009-12-28..2026-01-30 gives 10.7193%/yr (stored 10.7)."
+ },
+ "anchors": {
+  "PLAN/tools/ci_anchor_gate.py": {
+   "PC-09": {
+    "bench": 10.7,
+    "verdict": "BEATS_BENCHMARK"
+   },
+   "HERMES-N07": {
+    "bench": 8.6,
+    "verdict": "LAGS_BENCHMARK"
+   },
+   "BOND_TLT_TREND": {
+    "bench": -0.1,
+    "verdict": "BEATS_BENCHMARK"
+   },
+   "ETF-SWEEP-1": {
+    "bench": 9.0,
+    "verdict": "BEATS_BENCHMARK"
+   }
+  },
+  "PLAN/tools/verify_anchor_parity.py": {
+   "PC-09": [
+    10.7,
+    "BEATS_BENCHMARK"
+   ],
+   "BOND_TLT_TREND": [
+    -0.1,
+    "BEATS_BENCHMARK"
+   ]
+  },
+  "gate_result": "PASS - 4/4 anchors, 227 benchmarked rows, 9 overlapping-hold rows chained"
+ },
+ "page_after": {
+  "path": "docs/strategies.html",
+  "bytes": 4255840,
+  "PC-09_chip": "beats IWC micro-cap +0.5%/yr",
+  "spy_used_occurrences": 0,
+  "iwc_micro_cap_occurrences": 12,
+  "no_class_benchmark_raw_occurrences": 16,
+  "no_class_benchmark_visible_chips": 8,
+  "note": "16 = 8 OPTIONS rows x (data-detail payload + visible chip); the visible phrase 'no class benchmark - verdict suppressed' appears exactly 8 times, one per OPTIONS row.",
+  "regenerated_by": "tools/render_review_rows.py (296 rows) + --hero-block + tools/remint_hub_clusters.py --page-only",
+  "non_row_bytes": "unchanged apart from the headline block; every re-rendered row is byte-confined by splice_rows()"
+ },
+ "gate_bites": {
+  "how": "scratch copy of docs/strategies_hub.json with PC-09 set back to 11.9 / LAGS_BENCHMARK / SPY",
+  "command": "python PLAN/tools/ci_anchor_gate.py <scratch-hub>",
+  "exit_code": 1,
+  "line": "PC-09 | MISMATCH | 11.9 | LAGS_BENCHMARK | 10.7 | BEATS_BENCHMARK"
+ },
+ "fail_to_unknown": {
+  "class_benchmarks_removed_from_scratch_hub": {
+   "command": "python tools/regen_class_benchmarks.py --hub <scratch-hub> --artifact-check",
+   "exit_code": 1,
+   "output": [
+    "ERROR UNKNOWN: hub has no class_benchmarks block - the class baseline cannot be derived and no number may be published",
+    "class baseline: UNKNOWN"
+   ]
+  },
+  "z_fade_bar_guard_kept": {
+   "how": "scratch docs/kyt_preregistrations.json with multiple_testing removed",
+   "command": "python tools/refresh_forward_tables.py --page <scratch-page> --registry <scratch-registry>",
+   "exit_code": 1,
+   "output": [
+    "z_fade UNKNOWN - multiple_testing block absent from registry",
+    "POLICY: registry has no multiple_testing block: every family's bar is UNKNOWN"
+   ],
+   "2.24_back_on_page": false
+  }
+ },
+ "ci": {
+  "gates_workflow_step": "Class benchmarks come from the class panel, not a SPY proxy",
+  "pages_workflow_step": "Verify class benchmark panels and verdicts",
+  "tests": "tests/test_class_benchmark_regeneration.py (7 cases) + test_render_review_rows.py 9 + test_refresh_forward_tables_bar.py 6 + test_cluster_remint.py 15",
+  "deploy_run": null
+ }
+}

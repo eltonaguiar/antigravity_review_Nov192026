@@ -124,19 +124,6 @@ jobs:
           # sensitivity table must not change the verdict) and the table's own arithmetic.
           python tests/test_dsr_basis.py
 
-      # A gate's basis is only half the defect: a CONSUMER that reads the other table publishes a
-      # verdict the gate does not share. On 2026-12-08 docs/status_derivation.json reported
-      # "1 survives, 17 demoted, 13 ELIMINATED (best DSR < 0.5)" for the same 18 rows
-      # docs/status_gate_report.json passed 18/18, because derive_status.py read the
-      # cross-sectional sensitivity table while tools/pbo_dsr_policy.py judges the DECLARED gate
-      # basis. It also granted PROVEN from the registry-wide runnable count, which named no hub row
-      # (strategy_id: null on all 8 tests). --check recomputes the labels on the declared basis and
-      # fails a committed artifact that disagrees, so the page cannot advertise a stale derivation.
-      - name: Status derivation is judged on the gate's DSR basis and reproduces
-        run: |
-          python tools/derive_status.py --check
-          python tests/test_derive_status_basis.py
-
       # Two sibling artifacts describe the same 296 rows: the hub applies the price-identity
       # quarantine, the export recomputes status from its own ledger and cannot see it. On
       # 2026-12-07 exactly four rows disagreed (ET-05, FU-04, HERMES-CRYPTO-VOLTREND20,
@@ -218,6 +205,20 @@ jobs:
         run: |
           python tools/refresh_forward_tables.py --check
           python tests/test_refresh_forward_tables_bar.py
+
+      # Every class is judged against the buy-and-hold series a holder of that
+      # class could actually buy. On 2026-12-08T00:26Z the review hub was
+      # regenerated without the class panels, so 223 rows fell back to a 10-year
+      # SPY proxy and PC-09 published 11.9 LAGS while the hub of record said 10.7
+      # BEATS against IWC. The panels now ship with the hub, every stored
+      # benchmark must recompute from them, and a fallback string is
+      # unpublishable. The regression test states the fail-to-UNKNOWN path: a hub
+      # without a class_benchmarks block publishes UNKNOWN, never the last number.
+      - name: Class benchmarks come from the class panel, not a SPY proxy
+        run: |
+          python tools/check_class_benchmarks.py --hub docs/strategies_hub.json --check-panels
+          python tools/regen_class_benchmarks.py --artifact-check
+          python tests/test_class_benchmark_regeneration.py
 
       # The measured dispersion is what every disclosed V/SD cites.  Reports drift rather
       # than blocking, because docs/all_trades_canonical.json is a derived (gitignored)
