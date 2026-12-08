@@ -70,10 +70,15 @@ hub whose cluster block disagrees with the row's own ledger (see
 `BD-02`, `BD-04`, `BD-08`, `BD-10` carry 85-143 trades in the merged hub but the
 copied page still renders `n=0` / "no closed trades" (pre-existing on `b5591ac`;
 verified against `origin/main`). This tool re-renders the t family only and will
-not attach a t to a row whose page says n=0, so those four rows are skipped -
+not attach a t to a row whose page says n=0, so those four rows were skipped -
 only while `page n == 0 and hub n > 0` - and reported in
-`split_t_floor.json:page_rows_predating_ledger`. They publish no t, so nothing
-is contradicted; a whole-row re-render is a separate card.
+`split_t_floor.json:page_rows_predating_ledger`.
+
+**Closed by card `t_c54dd679`.** The four whole rows are now re-rendered from the
+hub with upstream's own renderer (`WHOLE_ROW_RERENDER.md`,
+`whole_row_rerender.json`), the exemption is gone, and the same condition is a
+hard failure rather than a skip: a page row at n=0 over a ledger with trades
+fails `remint_hub_clusters.py --check` and is refused by `--apply`.
 
 ## The copies that still quote the old numbers
 

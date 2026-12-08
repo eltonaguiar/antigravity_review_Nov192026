@@ -30,6 +30,10 @@ Cases
                          so a date-stamped ledger is not dumped into one half
   I split render      -- the visible IS/OOS cell prints "t withheld: n<30" and
                          the re-render touches only that row's split bytes
+  J n=0 over a ledger -- a page row that says n=0 while its hub row carries
+                         trades is FLAGGED and REFUSED, never skipped: after the
+                         bond-ledger restore BD-02/04/08/10 published n=0 beside
+                         105-143 trades, and an allowlist kept the gap open
 
 Runs standalone (python tests/test_cluster_remint.py) and under pytest.
 """
@@ -239,6 +243,54 @@ def test_split_cell_and_page_rewrite_move_only_split_bytes():
     assert out.count("<span class='rule' title='no trade entered") == 1, out
     assert R.rewrite_page(out, hub_by_id)[1] == [], "second render must be a no-op"
     assert R.audit_page(out, hub_by_id)[0] == [], R.audit_page(out, hub_by_id)[0]
+
+
+def test_page_row_at_n_zero_for_a_ledged_row_is_refused():
+    """J: a page row at n=0 over a ledger with trades fails, it is not skipped."""
+    import json
+    import html
+
+    hub_row = {"status": "ELIMINATED", "evidence": {
+        "trades": [_trade("2024-01-0%d" % d, 0.1) for d in (1, 2, 3)],
+        "n": 105, "t": -0.7, "t_iid": -0.7,
+        "t_source": "entry-date clustered (entry_date)",
+        "n_clusters": 105, "design_effect": 1.0}}
+    hub_by_id = {"BD-02": hub_row}
+
+    def page_for(detail, n_cell):
+        return ("<tr class='row' data-n='%s' data-t='%s' data-detail='%s' data-q='x'>"
+                "<td>BOND</td><td class='st s-ELIMINATED'>ELIMINATED</td>"
+                "<td class='prov p-none'>no closed trades</td>"
+                "<td class='num'>%s</td><td class='num'>-</td><td class='num'>-</td>"
+                "<td class='num'>%s</td><td class='num'>-</td><td class='num'>-</td>"
+                "</tr>"
+                % (detail["n"], R.render_data_t(detail.get("t")),
+                   html.escape(json.dumps(detail), quote=True), n_cell,
+                   R.render_t_cell(detail["n"], detail.get("t"))))
+
+    stale = {"id": "BD-02", "n": 0, "t": None, "pf": None, "t_source": None,
+             "n_clusters": None, "design_effect": None, "rule": "r"}
+    page = page_for(stale, "0")
+
+    problems, rows = R.audit_page(page, hub_by_id)
+    assert rows == 0, "a row at n=0 must not count as a checked row: %r" % rows
+    assert any("BD-02" in p and "n=0" in p for p in problems), problems
+
+    out, changes, rproblems = R.rewrite_page(page, hub_by_id)
+    assert out == page and not changes, "the row must not be rewritten: %r" % changes
+    assert any("refusing" in p for p in rproblems), rproblems
+
+    assert R.page_rows_predating_ledger(page, hub_by_id) == ["BD-02"]
+    # No allowlist may exist: the exemption is what let the contradiction ship.
+    assert not hasattr(R, "STALE_ROW_PAGE_VS_LEDGER"), (
+        "an allowlist of rows excused from the n=0 check must not exist")
+    # The same row at the ledger's own count is accepted (the fix is a render,
+    # not a ban): every PAGE_KEY matches the hub, so nothing is flagged.
+    fixed = dict(stale, n=105, t=-0.7, t_iid=-0.7, pf=0.83,
+                 t_source="entry-date clustered (entry_date)",
+                 n_clusters=105, design_effect=1.0)
+    fixed_problems, fixed_rows = R.audit_page(page_for(fixed, "105"), hub_by_id)
+    assert fixed_rows == 1 and not fixed_problems, fixed_problems
 
 
 def test_published_files_carry_the_mint():

@@ -37,6 +37,13 @@ row whose current cell does not match those rules is refused rather than
 rewritten. `tools/mirror_upstream_ledger.py --renders` calls this tool after it
 copies upstream's render, so a future mirror cannot reintroduce the stale t.
 
+A row whose page says `n=0` while its own ledger carries trades is NOT skipped:
+the page publishes "no closed trades" over a ledger that has them, so this tool
+fails (`--check`) and refuses to rewrite the row instead of attaching a t to a
+count that denies it. Whole rows are upstream's renderer, not this one; the four
+that were stale (BD-02/BD-04/BD-08/BD-10) were re-rendered from the hub and are
+recorded in `docs/review_2026-12-07/whole_row_rerender.json`.
+
 The flat summary export (`docs/strategies.json`) carries the same `t` and
 `t_source` per row; it is re-minted with the hub.
 
@@ -99,22 +106,21 @@ PAGE_KEYS = ("t", "t_iid", "t_source", "n_clusters", "design_effect",
 
 ROW_RE = re.compile(r"<tr class='row'[\s\S]*?</tr>")
 
-#: Rows whose rendered ROW predates the ledger it now points at. After the bond
-#: ledger restore, BD-02/BD-04/BD-08/BD-10 carry 105-143 trades in the hub while
-#: the copied page still renders n=0 / "no closed trades". Rebuilding a whole row
-#: (n, mean, PF, provenance, status cell, data-* attributes) is upstream's
-#: renderer, not this tool: this tool re-renders the t family only, and cannot
-#: honestly attach a t to a row whose page says n=0. Such a row publishes NO t,
-#: so nothing here is contradicted - it is stale, not wrong. They are skipped
-#: only while `page n == 0 and hub n > 0`, reported in the artifact, and are a
-#: separate card (whole-row re-render).
-STALE_ROW_PAGE_VS_LEDGER = ("BD-02", "BD-04", "BD-08", "BD-10")
+#: A rendered row that says n=0 while its own ledger carries trades is not a row
+#: this tool may quietly enrich: the page states "no closed trades" beside a ledger
+#: that has them, so any t attached to it would publish evidence on a row whose own
+#: count denies it. Rebuilding the WHOLE row (n, mean, PF, provenance, status cell,
+#: data-* attributes) is upstream's renderer, not this tool - so the condition is a
+#: hard failure here (`audit_page`) and a refusal to rewrite (`rewrite_page`),
+#: reported in the artifact as `page_rows_predating_ledger`. The four bond rows
+#: this once exempted (BD-02/BD-04/BD-08/BD-10) were re-rendered whole from the hub
+#: in docs/review_2026-12-07/whole_row_rerender.json, which is why there is no
+#: allowlist left: an allowlist is how the contradiction survived.
 
 
 def _row_predates_ledger(detail, ev):
     """The rendered row still says n=0 while its ledger now has trades."""
-    return (str(detail.get("id")) in STALE_ROW_PAGE_VS_LEDGER
-            and (detail.get("n") or 0) == 0 and (ev.get("n") or 0) > 0)
+    return (detail.get("n") or 0) == 0 and (ev.get("n") or 0) > 0
 DETAIL_RE = re.compile(r" data-detail='([\s\S]*?)' data-q='")
 DATAT_RE = re.compile(r" data-t='([^']*)'")
 NUMTD_RE = re.compile(r"<td class='num'>(.*?)</td>", re.S)
@@ -451,7 +457,14 @@ def audit_page(text, hub_by_id):
         if not ev.get("trades"):
             continue
         if _row_predates_ledger(detail, ev):
-            continue                    # whole page row is stale; separate card
+            # Not skippable: the row states "no closed trades" over a ledger that
+            # has them, so every significance field below is uncheckable until the
+            # whole row is re-rendered from the hub. Fail closed instead.
+            problems.append("page %s: rendered n=0 (%r) but its own ledger carries "
+                            "%d trades - the page row predates its ledger and must be "
+                            "re-rendered whole from the hub"
+                            % (rid, detail.get("n"), ev.get("n") or 0))
+            continue
         rows += 1
         for k in PAGE_KEYS:
             if detail.get(k) != ev.get(k):
@@ -501,6 +514,29 @@ def page_rows_predating_ledger(text, hub_by_id):
     return sorted(out)
 
 
+def page_n_drift(text, hub_by_id):
+    """Rendered rows whose n is stale (not zero) against their own ledger.
+
+    A page row can lag its ledger by a trade without contradicting it - the copy
+    carries the previous render while the hub advanced. That is staleness, not
+    the n=0 contradiction above, so it is reported (and carried in the artifact)
+    rather than failed; the four rows that said n=0 were the contradiction.
+    """
+    out = []
+    for _s, _e, chunk in _page_rows(text):
+        m = DETAIL_RE.search(chunk)
+        if not m:
+            continue
+        detail = json.loads(html.unescape(m.group(1)))
+        rid = detail.get("id")
+        ev = (hub_by_id.get(rid) or {}).get("evidence") or {}
+        if not ev.get("trades"):
+            continue
+        if (detail.get("n") or 0) != (ev.get("n") or 0) and not _row_predates_ledger(detail, ev):
+            out.append({"id": rid, "page_n": detail.get("n"), "hub_n": ev.get("n")})
+    return sorted(out, key=lambda r: str(r["id"]))
+
+
 def rewrite_page(text, hub_by_id):
     """Re-render the t family and the fixed IS/OOS split from the hub.
 
@@ -521,7 +557,10 @@ def rewrite_page(text, hub_by_id):
         if not ev.get("trades"):
             continue                    # no ledger: not this tool's row
         if _row_predates_ledger(detail, ev):
-            continue                    # whole page row is stale; separate card
+            problems.append("page %s: rendered n=0 but its own ledger carries %d "
+                            "trades - refusing to attach a t to a row whose own "
+                            "count says there are none" % (rid, ev.get("n") or 0))
+            continue
         tag = TAG_RE.match(chunk).group(0)
         body = chunk[len(tag):]
         cells = list(NUMTD_RE.finditer(body))
@@ -762,6 +801,7 @@ def main(argv=None):
     p_problems, p_rows = audit_page(page_text, hub_by_id)
     stale = [r["id"] for r in records if _falsifier_text_went_stale(r)]
     stale_page_rows = page_rows_predating_ledger(page_text, hub_by_id)
+    n_drift = page_n_drift(page_text, hub_by_id)
     split_withheld = []
     for rid, row, ev in rows_with_ledger(hub):
         if only and rid not in only:
@@ -781,8 +821,12 @@ def main(argv=None):
     print("page split: %d row(s) publish an IS/OOS half below the %d-trade floor "
           "with its t withheld" % (len(split_withheld), CM.T_IID_MIN_N))
     if stale_page_rows:
-        print("page rows predating their ledger (whole row stale, not touched): %s"
-              % ", ".join(stale_page_rows))
+        print("page rows that say n=0 over a ledger with trades (whole row must be "
+              "re-rendered): %s" % ", ".join(stale_page_rows))
+    if n_drift:
+        print("page n drift (stale count, not a contradiction): %s"
+              % ", ".join("%s %s->%s" % (d["id"], d["page_n"], d["hub_n"])
+                          for d in n_drift))
     print("invariant: %d violation(s)" % len(violations))
     for v in violations:
         print("  FAIL", v)
@@ -888,6 +932,7 @@ def main(argv=None):
         "split_rows_t_withheld": split_withheld,
         "split_t_floor_n": CM.T_IID_MIN_N,
         "page_rows_predating_ledger": stale_page_rows,
+        "page_n_drift": n_drift,
         "before": before, "after": after,
         "applied": True,
         "post_write": {"rows_with_ledger": len(records2),
