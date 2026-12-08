@@ -12,6 +12,9 @@ These cases pin the renderer AND the refusal rules:
   * a shipped, in-sync pair of pages passes --check;
   * reverting the row's span, detail payload or search index is caught;
   * a row publishing some third rule text is REFUSED, not silently overwritten;
+  * the builder's own 170-character visible-cell cut of the re-scoped rule is
+    repairable drift (--check reports it, apply restores the full text); any
+    other cut width is still refused;
   * apply is idempotent and touches no byte outside the rule spans;
   * the search index is recomputed the way the generator builds it, so the
     withdrawn wording cannot still be found through the page filter.
@@ -73,6 +76,26 @@ def eq05_card(text=None):
     raise AssertionError("EQ-05 card not found")
 
 
+def visible_span(row):
+    m = re.search(r"<span class='rule'>([\s\S]*?)</span>", row)
+    assert m, "row carries no visible rule cell"
+    return m.group(1)
+
+
+def revert_visible_cell(row):
+    """Put the withdrawn text back into the cell, whatever it currently holds.
+
+    The cell may legitimately hold the full re-scoped rule or the builder's
+    170-character cut of it, so a fixture that hard-codes the full text silently
+    does nothing on a sliced page and the case passes vacuously.
+    """
+    literal = visible_span(row)
+    reverted = row.replace(MOD.RULE_SPAN % literal,
+                           MOD.RULE_SPAN % MOD.esc(EQ["former_rule"]), 1)
+    assert reverted != row, "fixture did not change the visible cell"
+    return reverted
+
+
 # ------------------------------------------------------------------- shipped state
 def case_check_clean_on_shipped_pages():
     problems = MOD.page_problems(SPECS)
@@ -104,8 +127,8 @@ def case_drilldown_card_publishes_the_re_scoped_rule():
 
 # ------------------------------------------------------------------- drift is caught
 def case_check_catches_a_reverted_visible_cell():
-    doctored = MOD.read(MOD.PAGES["docs/strategies.html"]).replace(
-        MOD.RULE_SPAN % MOD.esc(EQ["rule"]), MOD.RULE_SPAN % MOD.esc(EQ["former_rule"]), 1)
+    page = MOD.read(MOD.PAGES["docs/strategies.html"])
+    doctored = page.replace(eq05_row(page), revert_visible_cell(eq05_row(page)), 1)
     problems = MOD.page_problems(SPECS, {"docs/strategies.html": _temp(doctored)})
     assert any("withdrawn rule text" in p for p in problems), problems[:4]
 
@@ -122,8 +145,7 @@ def case_check_catches_a_reverted_detail_payload():
 def case_render_repairs_a_reverted_row_and_card():
     """The exact regression: a re-mirror restores upstream's pre-re-scope bytes."""
     page = MOD.read(MOD.PAGES["docs/strategies.html"])
-    reverted_row = eq05_row(page).replace(MOD.RULE_SPAN % MOD.esc(EQ["rule"]),
-                                          MOD.RULE_SPAN % MOD.esc(EQ["former_rule"]), 1)
+    reverted_row = revert_visible_cell(eq05_row(page))
     reverted_row = reverted_row.replace("&quot;rule&quot;: &quot;%s&quot;" % MOD.esc_json(EQ["rule"]),
                                         "&quot;rule&quot;: &quot;%s&quot;" % MOD.esc_json(EQ["former_rule"]), 1)
     doctored = page.replace(eq05_row(page), reverted_row, 1)
@@ -144,8 +166,9 @@ def case_third_rule_text_is_refused_not_overwritten():
     """A row that diverged in some other way is reported; its bytes must not be rewritten."""
     page = MOD.read(MOD.PAGES["docs/strategies.html"])
     row = eq05_row(page)
-    doctored_row = row.replace(MOD.RULE_SPAN % MOD.esc(EQ["rule"]),
+    doctored_row = row.replace(MOD.RULE_SPAN % visible_span(row),
                                MOD.RULE_SPAN % "some third rule text", 1)
+    assert doctored_row != row, "fixture did not change the cell"
     doctored = page.replace(row, doctored_row, 1)
     try:
         MOD.render_strategies(doctored, SPECS)
@@ -158,8 +181,7 @@ def case_apply_is_idempotent_and_surgical():
     page = MOD.read(MOD.PAGES["docs/strategies.html"])
     row = eq05_row(page)
     # revert only the visible cell; render() must restore the whole row, not just the cell
-    doctored_row = row.replace(MOD.RULE_SPAN % MOD.esc(EQ["rule"]),
-                               MOD.RULE_SPAN % MOD.esc(EQ["former_rule"]), 1)
+    doctored_row = revert_visible_cell(row)
     doctored = page.replace(row, doctored_row, 1)
     once, _ = MOD.render_strategies(doctored, SPECS)
     twice, changes = MOD.render_strategies(once, SPECS)
@@ -217,6 +239,55 @@ def case_shipped_row_parses_as_one_attribute_pair():
     detail = json.loads(MOD.html.unescape(m.group(1)))
     assert detail["rule"] == EQ["rule"], detail["rule"][:80]
     assert m.group(2) == MOD.build_q(detail), "data-q is not the generator's index"
+
+
+def case_mirror_cut_is_reported_and_repaired_byte_for_byte():
+    """a84cb76's regression: a fresh mirror cuts the cell at the builder's 170 chars.
+
+    The cut is a prefix of the NEW rule, so no withdrawn claim survives and the payload
+    still carries the full text -- but a reader sees half a sentence. The tool must
+    report it as drift (fail closed) and APPLY must restore the hub's text byte for
+    byte, instead of refusing the cut and leaving a hand edit as the only repair (which
+    is what 9ceb8dd had to do).
+    """
+    page = MOD.read(MOD.PAGES["docs/strategies.html"])
+    row = eq05_row(page)
+    literal = visible_span(row)
+    cut = MOD.visible_cell(EQ["rule"])
+    assert cut != EQ["rule"] and EQ["rule"].startswith(cut), "fixture expects a real cut"
+    cut_row = row.replace(MOD.RULE_SPAN % literal, MOD.RULE_SPAN % MOD.esc(cut), 1)
+    assert cut_row != row, "fixture did not cut the cell"
+    doctored = page.replace(row, cut_row, 1)
+
+    _fixed, changes = MOD.render_strategies(doctored, SPECS)
+    assert changes == ["EQ-05 rule text"], (
+        "a cut visible cell was not reported as drift: %s" % changes)
+
+    fixed, changes = MOD.render_strategies(doctored, SPECS)
+    assert fixed == page, "the repair is not byte-identical to the in-sync render"
+    again, changes = MOD.render_strategies(fixed, SPECS)
+    assert again == fixed and not changes, "the repaired page is not a fixed point"
+
+
+def case_a_cut_at_another_width_is_refused():
+    """Accepting the builder's width must not become accepting any cut of the rule."""
+    page = MOD.read(MOD.PAGES["docs/strategies.html"])
+    row = eq05_row(page)
+    literal = visible_span(row)
+    for width in (MOD.VISIBLE_RULE_LIMIT - 1, MOD.VISIBLE_RULE_LIMIT - 40,
+                  MOD.VISIBLE_RULE_LIMIT + 1):
+        other = EQ["rule"][:width]
+        assert other != MOD.visible_cell(EQ["rule"]), "fixture width %d is the builder's" % width
+        doctored_row = row.replace(MOD.RULE_SPAN % literal, MOD.RULE_SPAN % MOD.esc(other), 1)
+        assert doctored_row != row, "fixture did not change the cell"
+        doctored = page.replace(row, doctored_row, 1)
+        try:
+            MOD.render_strategies(doctored, SPECS)
+        except MOD.Refused:
+            continue
+        raise AssertionError(
+            "a %d-character cut (not the builder's %d) was rewritten instead of refused"
+            % (width, MOD.VISIBLE_RULE_LIMIT))
 
 
 _TEMP_FILES = []

@@ -19,6 +19,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # ORDERING INVARIANT: every gate step below runs `if: always()`, so a red gate
+      # reports ITS OWN verdict and cannot silently starve the gates under it. Measured
+      # 2026-12-08: this job was red at the class-benchmark step (a missing pytest) and
+      # steps 23-27 -- dispersion freshness, gate acceptance, the EQ-05 re-scope, the
+      # live-picks book and the fail-closed render gate -- were SKIPPED on every push
+      # while "Deploy GitHub Pages" stayed green. The job's status is the AND of every
+      # gate's own exit code, so the order below is documentation, not a dependency.
+      # tests/test_gates_no_starvation.py fails if a named step loses this.
       # ONE test file in this workflow is pytest-native (tests/test_class_benchmark_regeneration.py).
       # Nothing installed pytest, so its step died with ModuleNotFoundError on every push and
       # every later step was skipped -- including the fail-closed render-time gate, the EQ-05
@@ -35,9 +43,9 @@ jobs:
       # still said registry_in_sync: True. The mirror is now re-read against the
       # source of record on every run (tools/registry_sync.py, content hashes with
       # CRLF folded so a Windows checkout is not a fake difference). Drift, an
-      # unreadable source, or a lost KYT-05R re-registration fails here. Placed
-      # before the fail-closed DSR/PBO gates: while one of those is red it would
-      # starve every later step, and this one must never be the hidden one.
+      # unreadable source, or a lost KYT-05R re-registration fails here. Every gate
+      # runs `if: always()`, so this one can neither be hidden behind a red gate nor
+      # hide the ones below it.
       #
       # Exit-code policy is NOT left to `bash -e`. registry_sync.py already
       # separates 0 (in sync) / 1 (drift) / 2 (source unavailable); under `-e`
@@ -52,6 +60,7 @@ jobs:
       # function (0 -> true, 1 -> false, 2 -> null); before that, drift published
       # false only to the evidence JSON and the artifact kept a stale true.
       - name: Forward registry mirror equals the source of record (fail closed)
+        if: always()
         run: |
           set +e
           python tools/registry_sync_gate.py --json diag/registry_sync_gate.json
@@ -72,12 +81,14 @@ jobs:
           python tools/prereg_forward_audit.py --require-sync
 
       - name: Verify action plan
+        if: always()
         run: python tools/verify_action_plan.py
 
-      # Runs before the unrelated DSR/promotion gates: while one of those is red,
-      # a step further down never executes, so a freshness regression could ship
-      # unnoticed. This guard owns the three public pages' as_of badges.
+      # Kept early as belt and braces: before the ordering invariant a red DSR step
+      # skipped everything below it, so a freshness regression could ship unnoticed.
+      # This guard owns the three public pages' as_of badges.
       - name: Freshness renderer tests (fail closed)
+        if: always()
         run: python tests/test_freshness.py
 
       # A snapshot banner that quotes a trade count the published hub does not carry is
@@ -86,6 +97,7 @@ jobs:
       # carried 106,779, so eight pages claimed a current count no ledger-backed artifact
       # had. The banner now reads the hub's own closed_trade_count; this stops the drift.
       - name: Snapshot banners quote the published hub's count
+        if: always()
         run: |
           python tools/snapshot_banner.py --check
           python tests/test_snapshot_banner.py
@@ -96,12 +108,14 @@ jobs:
       # does not waive the gate. Exit 1 while any row claims more than OBSERVE
       # without both gates passing.
       - name: PBO/DSR promotion gate (hard)
+        if: always()
         run: python tools/gate_pbo_dsr.py
 
       # The site is served from static renders, so the JSON can be clean while a
       # page still advertises the old status. That is how "74 rows advertised vs
       # 0 derived" survived a data fix.
       - name: Published pages may not advertise an ungated claim
+        if: always()
         run: python tools/render_status_gate.py --check
 
       # A published page may not keep advertising a gate state the artifacts have moved
@@ -114,6 +128,7 @@ jobs:
       # index.html/overview.html is excluded on purpose: pages.yml restamps it from the
       # same stamp as a build step and fails closed (exit 2) if the stamp is missing.
       - name: Published gate claims match the gate stamp
+        if: always()
         run: |
           python tools/check_gate_phrases.py
           python tests/test_gate_phrases.py
@@ -123,9 +138,11 @@ jobs:
       # differ only by the dispersion term).  The 2026-12-07 burn-down emptied the
       # baseline, so the gate runs --strict: any bare count on any docs page fails.
       - name: DSR survivor counts carry their basis (V, SD, N, construction)
+        if: always()
         run: python tools/check_dsr_disclosure.py --strict
 
       - name: DSR disclosure gate acceptance tests
+        if: always()
         run: |
           python tests/test_dsr_disclosure.py
           # The gate reads the DSR basis docs/dsr_sensitivity.json DECLARES. These two suites pin
@@ -139,6 +156,7 @@ jobs:
       # R13_meme_rev) and the export showed them as OBSERVE/ACCUMULATING/ELIMINATED, so a
       # withheld row looked like a low-ranked one. This fails the next export that forgets.
       - name: Export cannot unmask a quarantined row
+        if: always()
         run: |
           python tools/reconcile_strategies_status.py --check
           python tests/test_reconcile_strategies_status.py
@@ -150,6 +168,7 @@ jobs:
       # page prints - legend cells, counts block, snapshot banner - and the derived tab's
       # "advertised live" total against the hub, and fails an undefined status.
       - name: Hub page counts match the hub JSON (taxonomy + banners)
+        if: always()
         run: |
           python tools/stamp_status_counts.py --check
           python tools/hub_entry_audit.py --check --out diag/hub_entry_audit.json
@@ -162,9 +181,11 @@ jobs:
       # Ledger-free: it re-derives everything from the trades the hub embeds, so it
       # runs on a checkout that has no canonical-ledger artifact.
       - name: Declared cost is the basis of every published statistic
+        if: always()
         run: python tools/cost_basis_restatement.py --check
 
       - name: Cost-basis gate acceptance tests
+        if: always()
         run: python tests/test_cost_basis_restatement.py
 
       # The published DSR is a measurement of the hub's embedded ledger. A writer
@@ -173,6 +194,7 @@ jobs:
       # a ledger the file no longer carried on 2026-12-07. Ledger-free: reads the
       # hub's own evidence.trades, so it runs without the canonical artifact.
       - name: Every published evidence.dsr reproduces from its own ledger
+        if: always()
         run: |
           python tools/remint_hub_dsr.py --check
           python tests/test_dsr_remint.py
@@ -189,6 +211,7 @@ jobs:
       # pre-fix block: 32 rows n_clusters=1, 36 below-floor t_iid). That tool now
       # refuses a stale block; this pins the refusal.
       - name: Every published cluster/t field reproduces from its own ledger
+        if: always()
         run: |
           python tools/remint_hub_clusters.py --check
           python tests/test_cluster_remint.py
@@ -200,6 +223,7 @@ jobs:
       # ELIMINATED with 105 trades. Every card must carry the hub's status / side /
       # data source / rule for its id - no builder needed, so it runs here.
       - name: Drilldown cards restate the hub of record
+        if: always()
         run: |
           python tools/render_review_rows.py --check-drilldown
           python tests/test_render_review_rows.py
@@ -210,6 +234,7 @@ jobs:
       # carry the emitted staleness stamp, and no page may print the retired
       # t=-17.89 without one.
       - name: Pre-remint significance copies carry a staleness stamp
+        if: always()
         run: |
           python tools/stamp_stale_copies.py --check
           python tests/test_stamp_stale_copies.py
@@ -223,6 +248,7 @@ jobs:
       # multiple_testing renders UNKNOWN and exits non-zero -- it may not fall back to the
       # last bar it could compute.
       - name: Forward-table Bonferroni bar is computed, not inherited
+        if: always()
         run: |
           python tools/refresh_forward_tables.py --check
           python tests/test_refresh_forward_tables_bar.py
@@ -236,6 +262,7 @@ jobs:
       # unpublishable. The regression test states the fail-to-UNKNOWN path: a hub
       # without a class_benchmarks block publishes UNKNOWN, never the last number.
       - name: Class benchmarks come from the class panel, not a SPY proxy
+        if: always()
         run: |
           python tools/check_class_benchmarks.py --hub docs/strategies_hub.json --check-panels
           python tools/regen_class_benchmarks.py --artifact-check
@@ -247,6 +274,7 @@ jobs:
       # artifact that a CI checkout does not carry; the tracked-ledger measurement is
       # always re-checked.
       - name: Dispersion measurement freshness (reports, does not block)
+        if: always()
         run: |
           set +e
           python tools/measure_dsr_dispersion.py --check
@@ -257,6 +285,7 @@ jobs:
           exit 0
 
       - name: Gate acceptance tests
+        if: always()
         run: |
           python tests/test_gate_pbo_dsr.py
           python tests/test_gate_render.py
@@ -275,6 +304,10 @@ jobs:
           # needs n>=20 gate-sample rows, and check_T4/check_T4T must fail closed when the claim
           # is renamed back or the executable reading is dropped.
           python tests/test_t4_convention_split.py
+          # No step in this workflow may starve a later one: the 2026-12-08 red here
+          # skipped five gates, the render gate among them. Fails if a named step
+          # loses `if: always()`.
+          python tests/test_gates_no_starvation.py
 
       # EQ-05 was filed as SPDR sector rotation and implemented as QQQ vs SPY. This gate
       # fails if any published surface goes back to the withdrawn claim, if the artifact's
@@ -286,6 +319,7 @@ jobs:
       # main for wording a tool had already been written to publish. The renderer refuses
       # a row that diverged in any other way instead of overwriting it.
       - name: EQ-05 re-scope gate (proxy claim withdrawn)
+        if: always()
         run: |
           python tools/eq05_sector_proxy_audit.py --check
           python tests/test_eq05_sector_proxy_audit.py
@@ -295,9 +329,11 @@ jobs:
       # The live picks book: 11 legs / 9 instruments / -2.972% / 6 EXIT on the pinned
       # snapshot, a dead 12-row path, and a close-based action. Fails on any regression.
       - name: Live picks book aggregation (pinned snapshot)
+        if: always()
         run: python tests/test_live_picks_book.py
 
       - name: Render-time gate (fail closed)
+        if: always()
         run: python tools/gate_render.py --stamp
 
       # Pick-list hygiene: a violation is reported, not build-breaking, because one
