@@ -56,7 +56,10 @@ permissions:
 # deploy run 47521909362).
 concurrency:
   group: workflow-hygiene-${{ github.ref }}
-  cancel-in-progress: true
+  # A scheduled run and a push to main share refs/heads/main, so `true` let the
+  # push cancel the cron run it was queued behind. Queue instead; this gate is
+  # fast enough that a second run never has to displace the first.
+  cancel-in-progress: false
 
 jobs:
   hygiene:
