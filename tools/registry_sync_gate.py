@@ -30,6 +30,20 @@ record. That comparison is labelled stale, recorded as evidence, and still
 exits 2: a green run that measured nothing current is the defect this gate
 exists to stop.
 
+Every measured outcome is written by ONE function, `publish_state`, so no path
+can skip its write and leave an older run's value standing:
+
+    0 -> registry_in_sync true   + registry_last_measured_in_sync true
+    1 -> registry_in_sync false  + registry_last_measured_in_sync false
+    2 -> registry_in_sync null   + the previous measurement kept as history
+
+The defect this fixes: drift exited 1 and published `false` only to the
+`--json` evidence file, so the audit artifact kept a previous `true`. The next
+unavailable run bootstrapped `registry_last_measured_in_sync` from that stale
+`true` - the field a reader trusts as the last real answer - while the evidence
+JSON said `false`. Two published artifacts disagreed and the audit one was
+wrong.
+
 Usage:
 
     python tools/registry_sync_gate.py --json diag/registry_sync_gate.json
@@ -46,6 +60,7 @@ import argparse
 import datetime
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -184,11 +199,68 @@ def _first_error(output):
     return None
 
 
-def publish_unknown(audit_path, error, history, pinned, emit=_emit):
-    """Set registry_in_sync to null in the audit artifact; keep the last measurement.
+MEASURED_VERDICTS = ("IN SYNC", "DRIFT", "SOURCE UNAVAILABLE")
 
-    The defect this replaces published `true` while the state was unknown. The
-    mirror of that defect is publishing `false`: drift was not observed either.
+# The checker prints one line per moved field:
+#   "  %-46s %-14s mirror=%r fte=%r" % (path, kind, mirror, fte)
+_MOVED_ROW = re.compile(
+    r"^\s+(?P<path>\S+)\s+(?P<kind>\S+)\s+mirror=(?P<mirror>.*)\s+fte=(?P<fte>.*)$")
+_SOURCE_COMMIT = re.compile(r"^source of record\s*:.*?\bcommit\s+([0-9a-f]{7,40})\b")
+_SOURCE_SHA = re.compile(r"^source sha256\s*:\s*([0-9a-f]{64})\b")
+
+
+def _fmt_path(path):
+    try:
+        rel = os.path.relpath(path, ROOT).replace(os.sep, "/")
+    except ValueError:  # a path on another drive cannot be relativised
+        return path
+    return path if rel.startswith("../") else rel
+
+
+def measurement(output):
+    """What the checker said it compared, and what moved - parsed from its report.
+
+    The gate does not invent provenance: the commit and sha recorded as the last
+    measurement are the ones `registry_sync.py --check` printed it actually read.
+    A field the report does not carry stays None instead of being copied from
+    whatever the artifact happened to hold.
+    """
+    moved, commit, sha = [], None, None
+    for raw in (output or "").splitlines():
+        line = raw.rstrip()
+        if "mirror=" in line and " fte=" in line:
+            found = _MOVED_ROW.match(line)
+            if found:
+                moved.append({"path": found.group("path"), "kind": found.group("kind"),
+                              "mirror": found.group("mirror").rstrip(),
+                              "fte": found.group("fte").rstrip()})
+            continue
+        text = line.strip()
+        if commit is None:
+            found = _SOURCE_COMMIT.match(text)
+            if found:
+                commit = found.group(1)
+                continue
+        if sha is None:
+            found = _SOURCE_SHA.match(text)
+            if found:
+                sha = found.group(1)
+    return {"moved_fields": moved, "fte_commit": commit, "fte_sha256": sha}
+
+
+def publish_state(audit_path, state, verdict, error, history, provenance=None,
+                  moved_fields=None, pinned=None, emit=_emit):
+    """Write the state this run MEASURED into the audit artifact - the only writer.
+
+    `state` is exactly what was measured: True (the source of record was read
+    and the mirror matches it), False (it was read and differs), None (it was
+    not read - unknown is a third state, never `true`, never `false`).
+
+    One function writes all three so no path can skip its write and leave an
+    older value standing. That is how a measured DRIFT kept a previous
+    `registry_in_sync: true`, which the next unavailable run then copied into
+    `registry_last_measured_in_sync` - the field a reader trusts as the last
+    real answer.
     """
     if not audit_path:
         emit("state: no audit artifact configured - nothing published")
@@ -203,49 +275,85 @@ def publish_unknown(audit_path, error, history, pinned, emit=_emit):
         emit("state: cannot read %s (%s) - nothing published" % (audit_path, exc))
         return None
 
-    # Preserve the last MEASURED value once. A second unavailable run must not
-    # overwrite it with the null the first one wrote.
-    if doc.get("registry_in_sync") is not None and "registry_last_measured_in_sync" not in doc:
-        doc["registry_last_measured_in_sync"] = doc.get("registry_in_sync")
-        doc["registry_last_measured_at"] = doc.get("audited_at")
-        doc["registry_last_measured_fte_commit"] = doc.get("registry_fte_commit")
-        doc["registry_last_measured_fte_sha256"] = doc.get("registry_fte_sha256")
+    now = _utc()
+    if state is None:
+        # Nothing was read now. Keep the last MEASURED value once: a second
+        # unavailable run must not overwrite it with the null the first wrote.
+        # The bootstrap is only ever from a value the artifact recorded as a
+        # measurement; a null is never promoted into history.
+        if doc.get("registry_in_sync") is not None and "registry_last_measured_in_sync" not in doc:
+            doc["registry_last_measured_in_sync"] = doc.get("registry_in_sync")
+            doc["registry_last_measured_at"] = doc.get("audited_at")
+            doc["registry_last_measured_by"] = "prereg_forward_audit.py"
+            doc["registry_last_measured_fte_commit"] = doc.get("registry_fte_commit")
+            doc["registry_last_measured_fte_sha256"] = doc.get("registry_fte_sha256")
+        doc["registry_source_unavailable_at"] = now
+    else:
+        # A measurement happened now, so the history fields are THIS run's -
+        # written from the measured value, not copied from the artifact.
+        prov = provenance or {}
+        doc["registry_last_measured_in_sync"] = state
+        doc["registry_last_measured_at"] = now
+        doc["registry_last_measured_by"] = "registry_sync_gate.py"
+        doc["registry_last_measured_fte_ref"] = prov.get("ref")
+        doc["registry_last_measured_fte_commit"] = prov.get("commit")
+        doc["registry_last_measured_fte_sha256"] = prov.get("sha256")
+        doc["registry_moved_fields"] = list(moved_fields or [])
+        doc.pop("registry_source_unavailable_at", None)
 
-    doc["registry_in_sync"] = None
-    doc["registry_source_verdict"] = "SOURCE UNAVAILABLE"
+    doc["registry_in_sync"] = state
+    doc["registry_source_verdict"] = verdict
     doc["registry_source_error"] = error
-    doc["registry_source_unavailable_at"] = _utc()
     doc["registry_source_gate_attempts"] = history
+    # The pinned comparison belongs to the run that made it. Leaving a previous
+    # one in place next to a fresh measurement would be one more value that
+    # outlives its source.
     if pinned:
         doc["registry_pinned_comparison"] = pinned
+    else:
+        doc.pop("registry_pinned_comparison", None)
 
     tmp = audit_path + ".tmp"
     with open(tmp, "w", encoding="utf-8", newline="\n") as fh:
         json.dump(doc, fh, indent=2, ensure_ascii=False)
         fh.write("\n")
     os.replace(tmp, audit_path)
-    emit("state: %s now publishes registry_in_sync=null (last measured %r at %s)"
-         % (os.path.relpath(audit_path, ROOT).replace(os.sep, "/"),
-            doc.get("registry_last_measured_in_sync"),
+    emit("state: %s now publishes registry_in_sync=%s (last measured %s at %s)"
+         % (_fmt_path(audit_path), json.dumps(state),
+            json.dumps(doc.get("registry_last_measured_in_sync")),
             doc.get("registry_last_measured_at")))
     return doc
 
 
-def build_evidence(verdict, exit_code, history, pinned, error, attempts, backoff, ref):
+def build_evidence(verdict, exit_code, history, pinned, error, attempts, backoff, ref,
+                   measured=None, audit_artifact=None):
+    """The gate's own evidence. `audit_artifact` is what the one writer wrote.
+
+    The two published artifacts must agree on every measured path; recording the
+    written value here lets a reader (and the test suite) compare them instead of
+    trusting that the write happened.
+    """
+    state = published_state(verdict)
+    measured = measured or {}
     return {
         "schema": "registry-sync-gate/v1",
         "generated_utc": _utc(),
         "verdict": verdict,
         "exit_code": exit_code,
-        "registry_in_sync": published_state(verdict),
+        "registry_in_sync": state,
         "policy": ("0=in sync, 1=drift (fail closed), 2=source unavailable after retries "
                    "(registry_in_sync null - unknown, never true or false), 3=gate error"),
         "attempts_allowed": attempts,
         "attempts": history,
         "backoff_seconds": list(backoff),
         "source_of_record": {"repo": FTE_REPO, "path": FTE_PATH, "ref": ref},
+        "source_read": (None if state is None else
+                        {"ref": ref, "commit": measured.get("fte_commit"),
+                         "sha256": measured.get("fte_sha256")}),
+        "moved_fields": (list(measured.get("moved_fields") or []) if state is not None else None),
         "last_error": error,
         "pinned_comparison": pinned,
+        "audit_artifact": audit_artifact,
     }
 
 
@@ -272,8 +380,8 @@ def main(argv=None, runner=None, sleeper=None, emit=_emit):
                     help="comma-separated seconds between attempts (default 20,60)")
     ap.add_argument("--json", dest="json_out", help="write the gate evidence here")
     ap.add_argument("--audit", default=DEFAULT_AUDIT,
-                    help="artifact whose registry_in_sync is set to null when the "
-                         "source is unavailable (default docs/prereg_forward_audit.json)")
+                    help="artifact the measured state is written into on every path: "
+                         "true / false / null (default docs/prereg_forward_audit.json)")
     ap.add_argument("--no-audit", action="store_true",
                     help="do not touch the audit artifact (offline / tests)")
     ap.add_argument("--no-pinned-fallback", action="store_true",
@@ -333,14 +441,37 @@ def main(argv=None, runner=None, sleeper=None, emit=_emit):
                     pinned = pinned_comparison(runner, commit, audited_at, emit)
                 else:
                     emit("pinned fallback: no registry_fte_commit in the last audit")
-            publish_unknown(None if a.no_audit else a.audit, error, history, pinned, emit)
+
+        # One writer, three values: 0 -> true, 1 -> false, 2 -> null. A gate
+        # error measured nothing, so it writes nothing.
+        measured = measurement(output)
+        audit_doc = None
+        if verdict in MEASURED_VERDICTS:
+            state = published_state(verdict)
+            audit_doc = publish_state(
+                None if a.no_audit else a.audit, state, verdict, error, history,
+                provenance=(None if state is None else
+                            {"ref": ref, "commit": measured.get("fte_commit"),
+                             "sha256": measured.get("fte_sha256")}),
+                moved_fields=(measured.get("moved_fields") if state is not None else None),
+                pinned=pinned, emit=emit)
+        audit_artifact = None
+        if audit_doc is not None:
+            audit_artifact = {
+                "path": _fmt_path(a.audit),
+                "registry_in_sync": audit_doc.get("registry_in_sync"),
+                "registry_last_measured_in_sync": audit_doc.get("registry_last_measured_in_sync"),
+                "registry_last_measured_at": audit_doc.get("registry_last_measured_at"),
+                "agrees": audit_doc.get("registry_in_sync") == published_state(verdict),
+            }
 
         if a.json_out:
             path = a.json_out if os.path.isabs(a.json_out) else os.path.join(ROOT, a.json_out)
             os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
             with open(path, "w", encoding="utf-8", newline="\n") as fh:
                 json.dump(build_evidence(verdict, gate_exit, history, pinned, error,
-                                         attempts, backoff, ref),
+                                         attempts, backoff, ref, measured=measured,
+                                         audit_artifact=audit_artifact),
                           fh, indent=2, ensure_ascii=False)
                 fh.write("\n")
     except Exception as exc:  # noqa: BLE001 - a broken gate is not a measured drift

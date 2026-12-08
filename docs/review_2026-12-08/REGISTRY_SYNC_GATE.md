@@ -81,20 +81,28 @@ placed first to stay visible was then the step that starved every later one, and
 
 `tools/registry_sync_gate.py` owns the policy now:
 
-| checker exit | gate action | published state |
+| checker exit | gate action | audit artifact written |
 |---|---|---|
-| 0 | continue to `--require-sync` | `registry_in_sync: true` |
-| 1 | fail closed, moved fields printed, **no retry** | `registry_in_sync: false` |
-| 2 | retry: 3 attempts total, 20 s then 60 s | not published until read |
-| 2 after retries | exit 2, distinct verdict, pinned fallback labelled stale | `registry_in_sync: null` |
-| anything else | exit 3, GATE ERROR | `registry_in_sync: null` |
+| 0 | continue to `--require-sync` | `registry_in_sync: true`, last measured `true` |
+| 1 | fail closed, moved fields printed, **no retry** | `registry_in_sync: false`, last measured `false` |
+| 2 | retry: 3 attempts total, 20 s then 60 s | nothing yet - no measurement happened |
+| 2 after retries | exit 2, distinct verdict, pinned fallback labelled stale | `registry_in_sync: null`, previous measurement kept |
+| anything else | exit 3, GATE ERROR | nothing written |
 
 **Unknown is a third state.** The original defect published `true` while the
 state was unknown; publishing `false` would be just as wrong, because drift was
 not observed either. The gate writes `null` into
 `docs/prereg_forward_audit.json` and keeps the last measurement as
-`registry_last_measured_in_sync` / `_at` / `_fte_commit`, so a reader can still
-see what was true when it was last read.
+`registry_last_measured_in_sync` / `_at` / `_fte_commit` / `_fte_sha256` /
+`_by`, so a reader can still see what was true when it was last read.
+
+**One writer, three values.** `publish_state()` is the only code that writes the
+artifact and every measured path calls it (`0 -> true`, `1 -> false`,
+`2 -> null`). The first version of this gate called its only writer on exit 2,
+so a measured DRIFT published `false` to the `--json` evidence file and left
+whatever `registry_in_sync` the artifact already held - the same "a value that
+agrees with itself but not with its source" defect this whole note is about.
+See `registry_sync_gate_drift_writes_false.json` for the reproduced chain.
 
 When the current ref is unreadable the gate compares once against the
 `registry_fte_commit` recorded by the last audit, prints that the comparison is
@@ -128,6 +136,47 @@ third provenance shape, pinned by `universe_correction` (`from`/`to`/`kind`/
 mirror was updated, and `tests/test_registry_sync.py` gained
 `test_corrected_in_place_keeps_the_provenance`. After merging that commit the
 mirror equals the source (`d213004d`, 19,099 B, 8 tests) and `--check` exits 0.
+
+## 2026-12-08T05:37Z: drift was measured, failed closed - and never written
+
+`publish_unknown()` ran only on exit 2. `published_state("DRIFT")` returned
+`False`, but that value reached only the gate's `--json` evidence file, so the
+audit artifact kept the previous run's `true`, and the next unavailable run
+promoted that stale `true` into `registry_last_measured_in_sync` - the field a
+reader trusts as the last real answer. Two published artifacts disagreed and
+the audit one was the wrong one.
+
+Reproduced end to end with the real gate (offline: mirror and FTE copies, then
+`tests[0].cost_bps_rt` 3.0 -> 7.7, then an `--fte-registry` that does not exist):
+
+| step | exit | evidence JSON | audit artifact | last measured |
+|---|---|---|---|---|
+| 1 good run | 0 | `true` | `true` | - |
+| 2 drift | **1** | `false` | **`true` (stale)** | - |
+| 3 unavailable | 2 | `null` | `null` | **`true` (laundered)** |
+
+After the fix - one writer called on every measured path:
+
+| step | exit | evidence JSON | audit artifact | last measured |
+|---|---|---|---|---|
+| 1 good run | 0 | `true` | `true` | `true` |
+| 2 drift | 1 | `false` | `false` | `false` |
+| 3 unavailable | 2 | `null` | `null` | **`false`** |
+
+The drift write keeps what the null write keeps: the artifact's own timestamps
+(`audited_at` is never touched), the attempt history
+(`registry_source_gate_attempts`), the moved fields the checker printed
+(`registry_moved_fields`), and now the commit + sha the checker says it actually
+read (`registry_last_measured_fte_commit` / `_sha256`, parsed from its report -
+never copied from the artifact). A gate error (exit 3) measured nothing and
+still writes nothing.
+
+`tests/test_registry_sync_gate.py` pins the chain, not just the single cases:
+G8 runs good -> drift -> unavailable and fails if `registry_last_measured_in_sync`
+is ever `true` after a measured DRIFT; G9 asserts the evidence JSON and the
+artifact agree on all three paths; G10 replaces `publish_state` with a recorder
+that does not write and asserts nothing else touches the artifact. Reverting the
+gate to "only exit 2 writes" fails five of the thirteen cases.
 
 ## Repair
 

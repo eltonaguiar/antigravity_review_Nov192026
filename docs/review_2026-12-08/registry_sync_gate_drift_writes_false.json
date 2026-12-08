@@ -1,0 +1,164 @@
+{
+  "schema": "registry-sync-gate-drift-write/v1",
+  "generated_utc": "2026-12-08T05:39:05Z",
+  "tool": "tools/registry_sync_gate.py",
+  "tool_sha256": "b1f0c5020cc401854a4c4dda84a1d4bf51576763c620094e7b3a10a4ee0798c9",
+  "tests": "tests/test_registry_sync_gate.py",
+  "tests_sha256": "e3d05f0a42560a2be64f473137f2216e1adb6146de2a30eb520eab6640324490",
+  "defect": "DRIFT exited 1 and published registry_in_sync false only to the --json evidence file: publish_unknown() ran only on exit 2, so the audit artifact kept the previous run's true. The next unavailable run then bootstrapped registry_last_measured_in_sync from that stale true - the field a reader trusts as the last real answer - while the evidence JSON said false.",
+  "reproduction": {
+    "kind": "offline, the real gate and the real registry_sync.py",
+    "steps": [
+      "mirror and FTE copies of docs/kyt_preregistrations.json (good run)",
+      "tests[0].cost_bps_rt 3.0 -> 7.7 in the mirror (drift)",
+      "an --fte-registry path that does not exist (source unavailable)"
+    ],
+    "command": "python tools/registry_sync_gate.py --registry <tmp mirror> --fte-registry <tmp copy|missing> --audit <tmp audit> --json <tmp gate> --attempts 1 --backoff 0",
+    "script": "repro_chain.py (in the task workspace; not committed - the cases below are the pin)"
+  },
+  "before_fix": [
+    {
+      "step": "1 good run",
+      "exit": 0,
+      "evidence_registry_in_sync": true,
+      "evidence_verdict": "IN SYNC",
+      "audit_registry_in_sync": true,
+      "audit_registry_last_measured_in_sync": null,
+      "audit_registry_source_verdict": null,
+      "audit_registry_moved_fields": [],
+      "audit_registry_source_gate_attempts": null
+    },
+    {
+      "step": "2 drift (cost_bps_rt 3.0 -> 7.7)",
+      "exit": 1,
+      "evidence_registry_in_sync": false,
+      "evidence_verdict": "DRIFT",
+      "audit_registry_in_sync": true,
+      "audit_registry_last_measured_in_sync": null,
+      "audit_registry_source_verdict": null,
+      "audit_registry_moved_fields": [],
+      "audit_registry_source_gate_attempts": null
+    },
+    {
+      "step": "3 unavailable (--fte-registry missing)",
+      "exit": 2,
+      "evidence_registry_in_sync": null,
+      "evidence_verdict": "SOURCE UNAVAILABLE",
+      "audit_registry_in_sync": null,
+      "audit_registry_last_measured_in_sync": true,
+      "audit_registry_source_verdict": "SOURCE UNAVAILABLE",
+      "audit_registry_moved_fields": [],
+      "audit_registry_source_gate_attempts": [
+        {
+          "attempt": 1,
+          "exit": 2,
+          "at": "2026-12-08T05:36:28Z"
+        }
+      ]
+    }
+  ],
+  "after_fix": [
+    {
+      "step": "1 good run",
+      "exit": 0,
+      "evidence_registry_in_sync": true,
+      "evidence_verdict": "IN SYNC",
+      "audit_registry_in_sync": true,
+      "audit_registry_last_measured_in_sync": true,
+      "audit_registry_source_verdict": "IN SYNC",
+      "audit_registry_moved_fields": [],
+      "audit_registry_source_gate_attempts": [
+        {
+          "attempt": 1,
+          "exit": 0,
+          "at": "2026-12-08T05:38:57Z"
+        }
+      ]
+    },
+    {
+      "step": "2 drift (cost_bps_rt 3.0 -> 7.7)",
+      "exit": 1,
+      "evidence_registry_in_sync": false,
+      "evidence_verdict": "DRIFT",
+      "audit_registry_in_sync": false,
+      "audit_registry_last_measured_in_sync": false,
+      "audit_registry_source_verdict": "DRIFT",
+      "audit_registry_moved_fields": [
+        {
+          "path": "tests.PR-2026-12-03-01.cost_bps_rt",
+          "kind": "value_changed",
+          "mirror": "7.7",
+          "fte": "3.0"
+        }
+      ],
+      "audit_registry_source_gate_attempts": [
+        {
+          "attempt": 1,
+          "exit": 1,
+          "at": "2026-12-08T05:38:58Z"
+        }
+      ]
+    },
+    {
+      "step": "3 unavailable (--fte-registry missing)",
+      "exit": 2,
+      "evidence_registry_in_sync": null,
+      "evidence_verdict": "SOURCE UNAVAILABLE",
+      "audit_registry_in_sync": null,
+      "audit_registry_last_measured_in_sync": false,
+      "audit_registry_source_verdict": "SOURCE UNAVAILABLE",
+      "audit_registry_moved_fields": [
+        {
+          "path": "tests.PR-2026-12-03-01.cost_bps_rt",
+          "kind": "value_changed",
+          "mirror": "7.7",
+          "fte": "3.0"
+        }
+      ],
+      "audit_registry_source_gate_attempts": [
+        {
+          "attempt": 1,
+          "exit": 2,
+          "at": "2026-12-08T05:38:58Z"
+        }
+      ]
+    }
+  ],
+  "acceptance": {
+    "one_writer_three_values": "publish_state(audit_path, state, verdict, error, history, provenance, moved_fields, pinned) is the only code that writes the artifact; it is called for IN SYNC / DRIFT / SOURCE UNAVAILABLE with state true / false / null. GATE ERROR measured nothing and writes nothing.",
+    "chain_leaves_false": "after drift -> unavailable the artifact reads registry_in_sync null and registry_last_measured_in_sync false, carrying the drift's own timestamp, FTE commit/sha and moved-field list; a later measurement removes the previous run's pinned comparison",
+    "artifacts_agree": "G9 compares the evidence JSON's registry_in_sync with the artifact on 0 / 1 / 2",
+    "preserved": [
+      "exit codes 0/1/2/3 unchanged",
+      "retries only on exit 2 (20 s then 60 s)",
+      "pinned fallback still labelled stale and still exits 2",
+      "the audit's own audited_at and unrelated fields are never rewritten"
+    ],
+    "test_suites": {
+      "tests/test_registry_sync_gate.py": [
+        0,
+        "13/13 registry-sync-gate cases passed"
+      ],
+      "tests/test_registry_sync.py": [
+        0,
+        "7/7 registry-sync cases passed"
+      ],
+      "tests/test_t1_forward_books.py": [
+        0,
+        "7/7 cases pass"
+      ]
+    },
+    "regression_probe": {
+      "method": "restrict the writer call back to exit 2 (the old policy) and run the suite",
+      "result": "5 of 13 fail: test_drift_fails_closed_and_writes_false, test_drift_then_unavailable_never_leaves_a_stale_true, test_evidence_and_audit_artifact_agree_on_every_path, test_in_sync_continues_and_writes_true, test_only_one_writer_touches_the_artifact",
+      "restored_sha256_matches": true
+    }
+  },
+  "live_run": {
+    "command": "python tools/registry_sync_gate.py --no-audit --json <tmp> --attempts 1 --timeout 30",
+    "exit": 0,
+    "source_of_record_commit": "81d4699d3f57",
+    "source_sha256": "d213004d08ba9b4a2fd8b4d3801d15c0ed55e6bce9692d0e958e18aac5d4bd1e",
+    "note": "network read of the published FTE registry; nothing tracked was modified (--no-audit)"
+  }
+}

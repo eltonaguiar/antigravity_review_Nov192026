@@ -8,18 +8,27 @@ same failure. A foreign repo's transient 404 could then red this repo's CI, on
 the step placed first. And the sync state was published as a boolean even when
 nothing had been read.
 
+The second defect these pin: DRIFT exited 1 and published `false` only to the
+`--json` evidence file, so `docs/prereg_forward_audit.json` kept a previous
+`true`; the next unavailable run then copied that stale `true` into
+`registry_last_measured_in_sync`, the field a reader trusts as the last real
+answer. Every measured path now goes through one writer, `publish_state`.
+
 Cases
-  G0 in sync      -- exit 0 continues, no retry, registry_in_sync true
-  G1 drift        -- exit 1 fails closed, moved fields survive, no retry
+  G0 in sync      -- exit 0 continues, no retry, writes true (+ last measured true)
+  G1 drift        -- exit 1 fails closed, moved fields survive, writes false
   G2 retry        -- exit 2 then 0: retried with 20 s then 60 s, then green
   G2 exhausted    -- exit 2 three times: distinct verdict, exit 2, null state
   G2 then drift   -- a retry that discovers drift is still drift
-  G3 gate error   -- an unexpected exit is not reported as drift
+  G3 gate error   -- an unexpected exit is not reported as drift and writes nothing
   G4 pinned       -- stale comparison is labelled and still exits 2
   G5 workflow     -- the step branches on the exit code instead of `bash -e`
   G6 idempotent   -- a second unavailable run keeps the first last-measured value
   G7 shell        -- the workflow's own bash, with exit codes stubbed, returns
                      0/1/2/3 and only a green gate reaches --require-sync
+  G8 chain        -- drift -> unavailable never leaves last measured true
+  G9 agreement    -- evidence JSON and the audit artifact agree on every path
+  G10 one writer  -- only publish_state writes the artifact; three paths, three values
 """
 from __future__ import annotations
 
@@ -42,10 +51,17 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import registry_sync_gate as G  # noqa: E402
 
 
-MOVED = ("moved fields     : 1\n"
-         "  tests.KYT-06.in_sample.t                      only_in_fte    "
-         "mirror=None fte=2.88\n"
-         "VERDICT          : DRIFT\n")
+# What registry_sync.py --check prints when it read the record: the commit it
+# pinned (12 chars) and the content sha of the bytes it compared.
+SOURCE = ("source of record : https://raw.githubusercontent.com/x/main/kyt.json "
+          "(github_raw, commit 95fbf8113ef1)\n"
+          "source sha256    : %s  (19095 B, 8 tests)\n" % ("b" * 64))
+MOVED = (SOURCE
+         + "moved fields     : 1\n"
+         + "  tests.KYT-06.in_sample.t                      only_in_fte    "
+           "mirror=None fte=2.88\n"
+         + "VERDICT          : DRIFT\n")
+IN_SYNC = SOURCE + "moved fields     : 0\nVERDICT          : IN SYNC\n"
 UNAVAILABLE = ("ERROR: cannot read https://raw.githubusercontent.com/x: HTTP Error 404\n"
                "VERDICT: SOURCE UNAVAILABLE - refusing to report sync state\n")
 
@@ -94,26 +110,41 @@ def _run(argv, runner, sleeps):
     return rc, out.getvalue()
 
 
-def test_in_sync_continues_without_retry():
-    """G0: exit 0 means the source was read and matched; continue."""
+def test_in_sync_continues_and_writes_true():
+    """G0: exit 0 means the source was read and matched; continue and write true.
+
+    This case used to assert the opposite - that a green run must leave the
+    artifact alone - which was the gap, not the policy: the only writer ran on
+    exit 2, so drift and in-sync both left whatever the artifact already said.
+    """
     d = _tmpdir()
     audit = os.path.join(d, "audit.json")
     evidence = os.path.join(d, "gate.json")
     _audit(audit, in_sync=False)
     sleeps = []
-    rc, out = _run(["--audit", audit, "--json", evidence], SeqRunner([(0, "VERDICT          : IN SYNC\n")]), sleeps)
+    rc, out = _run(["--audit", audit, "--json", evidence], SeqRunner([(0, IN_SYNC)]), sleeps)
     assert rc == 0, (rc, out)
     assert sleeps == [], sleeps
     assert "VERDICT: IN SYNC" in out
     doc = json.load(open(evidence, encoding="utf-8"))
     assert doc["registry_in_sync"] is True and doc["exit_code"] == 0
     assert len(doc["attempts"]) == 1
-    assert json.load(open(audit, encoding="utf-8"))["registry_in_sync"] is False, \
-        "a green gate must not rewrite an unrelated audit field"
+    published = json.load(open(audit, encoding="utf-8"))
+    assert published["registry_in_sync"] is True, published
+    assert published["registry_last_measured_in_sync"] is True
+    assert published["registry_last_measured_by"] == "registry_sync_gate.py"
+    assert published["registry_last_measured_fte_commit"] == "95fbf8113ef1"
+    assert published["registry_last_measured_fte_sha256"] == "b" * 64
+    assert published["registry_moved_fields"] == []
+    # Timestamps and the audit's own fields are kept, not rewritten.
+    assert published["audited_at"] == "2026-12-08T05:04:13Z"
+    assert published["registry_sha256"] == "aaaa"
+    assert published["registry_source_error"] is None
+    assert doc["audit_artifact"]["agrees"] is True
 
 
-def test_drift_fails_closed_and_keeps_the_named_fields():
-    """G1: exit 1 is a measured disagreement: fail, name the fields, do not retry."""
+def test_drift_fails_closed_and_writes_false():
+    """G1: exit 1 is a measured disagreement: fail, name the fields, write false."""
     d = _tmpdir()
     audit = os.path.join(d, "audit.json")
     evidence = os.path.join(d, "gate.json")
@@ -126,6 +157,21 @@ def test_drift_fails_closed_and_keeps_the_named_fields():
     assert "tests.KYT-06.in_sample.t" in out, "the moved field was swallowed"
     doc = json.load(open(evidence, encoding="utf-8"))
     assert doc["registry_in_sync"] is False and doc["exit_code"] == 1
+    published = json.load(open(audit, encoding="utf-8"))
+    assert published["registry_in_sync"] is False, (
+        "drift was measured and the audit artifact still says %r"
+        % published.get("registry_in_sync"))
+    assert published["registry_last_measured_in_sync"] is False, \
+        "the measured false must also be what 'last measured' says"
+    assert published["registry_source_verdict"] == "DRIFT"
+    assert published["registry_source_gate_attempts"] == [{"attempt": 1, "exit": 1,
+                                                           "at": doc["attempts"][0]["at"]}]
+    assert published["registry_moved_fields"] == [
+        {"path": "tests.KYT-06.in_sample.t", "kind": "only_in_fte",
+         "mirror": "None", "fte": "2.88"}], published["registry_moved_fields"]
+    assert published["registry_last_measured_fte_commit"] == "95fbf8113ef1"
+    assert published["audited_at"] == "2026-12-08T05:04:13Z", "the timestamp was rewritten"
+    assert doc["audit_artifact"]["agrees"] is True
 
 
 def test_unavailable_then_available_retries_20_then_60():
@@ -135,7 +181,7 @@ def test_unavailable_then_available_retries_20_then_60():
     evidence = os.path.join(d, "gate.json")
     _audit(audit)
     sleeps = []
-    runner = SeqRunner([(2, UNAVAILABLE), (2, UNAVAILABLE), (0, "VERDICT          : IN SYNC\n")])
+    runner = SeqRunner([(2, UNAVAILABLE), (2, UNAVAILABLE), (0, IN_SYNC)])
     rc, out = _run(["--audit", audit, "--json", evidence], runner, sleeps)
     assert rc == 0, (rc, out)
     assert sleeps == [20, 60], sleeps
@@ -201,8 +247,12 @@ def test_unexpected_exit_is_a_gate_error_not_drift():
     assert sleeps == [], "an unexpected exit is not a transient network error"
     assert "VERDICT: GATE ERROR" in out
     assert "VERDICT: DRIFT" not in out
-    assert json.load(open(evidence, encoding="utf-8"))["registry_in_sync"] is None
-    assert json.load(open(audit, encoding="utf-8"))["registry_in_sync"] is True
+    doc = json.load(open(evidence, encoding="utf-8"))
+    assert doc["registry_in_sync"] is None
+    assert doc["audit_artifact"] is None, "nothing was measured, so nothing may be published"
+    published = json.load(open(audit, encoding="utf-8"))
+    assert published["registry_in_sync"] is True
+    assert "registry_last_measured_in_sync" not in published
 
 
 def test_pinned_fallback_is_labelled_stale_and_still_exits_2():
@@ -213,7 +263,7 @@ def test_pinned_fallback_is_labelled_stale_and_still_exits_2():
     _audit(audit, commit="95fbf8113ef1d81289c96dab2b07396e4cecb977")
     sleeps = []
     runner = ByArgsRunner(plain=(2, UNAVAILABLE),
-                          pinned=(0, "VERDICT          : IN SYNC\n"))
+                          pinned=(0, IN_SYNC))
     rc, out = _run(["--audit", audit, "--json", evidence], runner, sleeps)
     assert rc == G.EXIT_SOURCE_UNAVAILABLE, (rc, out)
     assert sleeps == [20, 60]
@@ -234,14 +284,153 @@ def test_second_unavailable_run_keeps_the_first_last_measured_value():
     d = _tmpdir()
     audit = os.path.join(d, "audit.json")
     _audit(audit, in_sync=True)
-    G.publish_unknown(audit, "404", [{"attempt": 1, "exit": 2}], None, emit=lambda *_: None)
+    quiet = lambda *_: None  # noqa: E731 - a silent emitter for a direct call
+    G.publish_state(audit, None, "SOURCE UNAVAILABLE", "404",
+                    [{"attempt": 1, "exit": 2}], emit=quiet)
     first = json.load(open(audit, encoding="utf-8"))
-    G.publish_unknown(audit, "404 again", [{"attempt": 1, "exit": 2}], None, emit=lambda *_: None)
+    G.publish_state(audit, None, "SOURCE UNAVAILABLE", "404 again",
+                    [{"attempt": 1, "exit": 2}], emit=quiet)
     second = json.load(open(audit, encoding="utf-8"))
     assert second["registry_in_sync"] is None
     assert second["registry_last_measured_in_sync"] is True
+    assert second["registry_last_measured_by"] == "prereg_forward_audit.py"
     assert second["registry_last_measured_at"] == first["registry_last_measured_at"]
     assert second["registry_source_error"] == "404 again"
+    assert first["registry_last_measured_at"] == "2026-12-08T05:04:13Z"
+
+
+def test_drift_then_unavailable_never_leaves_a_stale_true():
+    """G8: the chain, not the single cases.
+
+    Step 1 measures a match and writes true. Step 2 measures DRIFT and must
+    write false - before the fix it wrote only its evidence file, so the audit
+    artifact still said true. Step 3 measures nothing, so it may only keep the
+    last measurement; a stale true would be laundered into the history field.
+    """
+    d = _tmpdir()
+    audit = os.path.join(d, "audit.json")
+    _audit(audit, in_sync=True)
+    sleeps = []
+
+    ev0 = os.path.join(d, "gate_good.json")
+    rc, out = _run(["--audit", audit, "--json", ev0], SeqRunner([(0, IN_SYNC)]), sleeps)
+    assert rc == 0, (rc, out)
+    good = json.load(open(audit, encoding="utf-8"))
+    assert good["registry_in_sync"] is True
+    assert good["registry_last_measured_in_sync"] is True
+    assert json.load(open(ev0, encoding="utf-8"))["audit_artifact"]["agrees"] is True
+
+    ev1 = os.path.join(d, "gate_drift.json")
+    rc, out = _run(["--audit", audit, "--json", ev1], SeqRunner([(1, MOVED)]), sleeps)
+    assert rc == G.EXIT_DRIFT, (rc, out)
+    drifted = json.load(open(audit, encoding="utf-8"))
+    assert drifted["registry_in_sync"] is False
+    assert drifted["registry_last_measured_in_sync"] is False, (
+        "the measured DRIFT did not reach the audit artifact: %r" % drifted)
+    assert json.load(open(ev1, encoding="utf-8"))["audit_artifact"]["agrees"] is True
+
+    ev2 = os.path.join(d, "gate_unavailable.json")
+    runner = ByArgsRunner(plain=(2, UNAVAILABLE), pinned=(0, IN_SYNC))
+    rc, out = _run(["--audit", audit, "--json", ev2], runner, sleeps)
+    assert rc == G.EXIT_SOURCE_UNAVAILABLE, (rc, out)
+    final = json.load(open(audit, encoding="utf-8"))
+    assert final["registry_in_sync"] is None
+    assert final["registry_last_measured_in_sync"] is False, (
+        "the unavailable run recorded 'last measured: true' when the last "
+        "actual measurement was DRIFT")
+    assert final["registry_last_measured_at"] == drifted["registry_last_measured_at"]
+    assert final["registry_last_measured_fte_commit"] == drifted["registry_last_measured_fte_commit"]
+    assert final["registry_pinned_comparison"]["in_sync_at_pinned_commit"] is True
+    evidence = json.load(open(ev2, encoding="utf-8"))
+    assert evidence["registry_in_sync"] is None
+    assert evidence["audit_artifact"]["agrees"] is True
+
+    # A later measurement must not leave the previous run's stale comparison -
+    # or its null verdict - standing next to the new value.
+    ev3 = os.path.join(d, "gate_drift_again.json")
+    rc, out = _run(["--audit", audit, "--json", ev3], SeqRunner([(1, MOVED)]), sleeps)
+    assert rc == G.EXIT_DRIFT, (rc, out)
+    remeasured = json.load(open(audit, encoding="utf-8"))
+    assert remeasured["registry_in_sync"] is False
+    assert remeasured["registry_last_measured_in_sync"] is False
+    assert "registry_pinned_comparison" not in remeasured, (
+        "a stale pinned comparison outlived the run that made it")
+    assert "registry_source_unavailable_at" not in remeasured
+    assert remeasured["registry_source_error"] is None
+
+
+def test_evidence_and_audit_artifact_agree_on_every_path():
+    """G9: the two published artifacts may not disagree on any measured path."""
+    cases = [
+        ("IN SYNC", [(0, IN_SYNC)], 0, True),
+        ("DRIFT", [(1, MOVED)], 1, False),
+        ("SOURCE UNAVAILABLE", [(2, UNAVAILABLE)], 2, None),
+    ]
+    for label, seq, want_rc, want_state in cases:
+        d = _tmpdir()
+        audit = os.path.join(d, "audit.json")
+        evidence = os.path.join(d, "gate.json")
+        _audit(audit, in_sync=True)
+        rc, out = _run(["--audit", audit, "--json", evidence, "--no-pinned-fallback"],
+                       SeqRunner(seq), [])
+        assert rc == want_rc, (label, rc, out)
+        gate = json.load(open(evidence, encoding="utf-8"))
+        published = json.load(open(audit, encoding="utf-8"))
+        assert gate["registry_in_sync"] is want_state, (label, gate)
+        assert published["registry_in_sync"] is want_state, (label, published)
+        assert gate["audit_artifact"]["registry_in_sync"] is want_state, (label, gate)
+        assert gate["audit_artifact"]["agrees"] is True, (label, gate["audit_artifact"])
+        if want_state is not None:
+            assert published["registry_last_measured_in_sync"] is want_state, (label, published)
+    # A gate error measured nothing: no artifact write is claimed and none happens.
+    d = _tmpdir()
+    audit = os.path.join(d, "audit.json")
+    evidence = os.path.join(d, "gate.json")
+    _audit(audit, in_sync=True)
+    rc, _ = _run(["--audit", audit, "--json", evidence], SeqRunner([(7, "boom\n")]), [])
+    assert rc == G.EXIT_GATE_ERROR
+    assert json.load(open(evidence, encoding="utf-8"))["audit_artifact"] is None
+    assert json.load(open(audit, encoding="utf-8"))["registry_in_sync"] is True
+
+
+def test_only_one_writer_touches_the_artifact():
+    """G10: three measured paths, three values, one writer - and nothing else writes.
+
+    publish_state is replaced by a recorder that does NOT write. If any other
+    code path wrote the artifact, it would change here; the recorder also pins
+    the value each path asks for, including the gate error that asks for none.
+    """
+    requested = []
+    original = G.publish_state
+
+    def recorder(audit_path, state, verdict, error, history, **kwargs):
+        requested.append((state, verdict))
+        return {"registry_in_sync": state, "registry_last_measured_in_sync": state,
+                "registry_last_measured_at": "recorded"}
+
+    cases = [([(0, IN_SYNC)], True, "IN SYNC"),
+             ([(1, MOVED)], False, "DRIFT"),
+             ([(2, UNAVAILABLE)], None, "SOURCE UNAVAILABLE"),
+             ([(7, "boom\n")], None, None)]
+    try:
+        G.publish_state = recorder
+        for seq, want_state, want_verdict in cases:
+            d = _tmpdir()
+            audit = os.path.join(d, "audit.json")
+            evidence = os.path.join(d, "gate.json")
+            _audit(audit, in_sync=True)
+            before = open(audit, "rb").read()
+            requested[:] = []
+            _run(["--audit", audit, "--json", evidence, "--no-pinned-fallback"],
+                 SeqRunner(seq), [])
+            if want_verdict is None:
+                assert requested == [], "a measured value was published for a gate error"
+            else:
+                assert requested == [(want_state, want_verdict)], requested
+            assert open(audit, "rb").read() == before, \
+                "%r wrote the audit artifact outside publish_state" % (seq,)
+    finally:
+        G.publish_state = original
 
 
 def _registry_step_block():
