@@ -48,8 +48,19 @@ def load_hub():
     return data.get("strategies", data.get("rows", []))
 
 
+def _hashable(value):
+    """A trade value may be a list/dict (e.g. a legs[] or a label breakdown). Hashing the
+    signature with a raw list crashed this gate on 2026-12-08 (TypeError: unhashable type:
+    'list') and skipped EVERY check it performs -- a gate that dies is not a gate."""
+    if isinstance(value, dict):
+        return tuple(sorted((k, _hashable(v)) for k, v in value.items()))
+    if isinstance(value, (list, tuple)):
+        return tuple(_hashable(v) for v in value)
+    return value
+
+
 def sig(trade):
-    return tuple(sorted((k, v) for k, v in trade.items() if k != "symbol"))
+    return tuple(sorted((k, _hashable(v)) for k, v in trade.items() if k != "symbol"))
 
 
 def main():

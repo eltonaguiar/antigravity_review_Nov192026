@@ -1,0 +1,106 @@
+"""Acceptance tests for the symbol resolver and the flat-ledger parity gate.
+
+Both tools exist because of one measured defect (2026-12-08): 6,934 fills published
+`symbol: n/a` while 2,714 of them named their instrument in the same dict under
+`ticker`/`instrument`/`proxy`/`position`, and the flat CSV carried a pre-restatement
+cost that made 4,374 fills disagree with the flat JSON and the hub.
+"""
+import csv
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+
+import flat_ledger_parity as parity  # noqa: E402
+import symbol_attribution as attribution  # noqa: E402
+
+
+def test_symbol_key_wins_over_aliases():
+    symbol, source, role, pair, reason = attribution.resolve(
+        {"symbol": "TLT", "instrument": "IEF", "proxy": "SPY"})
+    assert (symbol, source) == ("TLT", "symbol")
+    assert role is None and pair is None and reason is None
+
+
+def test_alias_keys_promote_in_documented_order():
+    assert attribution.resolve({"symbol": "n/a", "ticker": "goro"})[:2] == ("GORO", "ticker")
+    assert attribution.resolve({"symbol": None, "instrument": "ES=F"})[:2] == ("ES=F", "instrument")
+    symbol, source, role, _pair, _reason = attribution.resolve({"symbol": "n/a", "proxy": "NG=F"})
+    assert (symbol, source, role) == ("NG=F", "proxy", "traded_proxy")
+
+
+def test_single_token_position_is_a_symbol_and_a_direction_word_is_not():
+    assert attribution.resolve({"position": "FXA"})[:2] == ("FXA", "position")
+    assert attribution.resolve({"position": "LONG ES=F"})[:2] == ("ES=F", "position")
+    for label in ("short", "long", "LONG", "SHORT"):
+        symbol, _source, _role, _pair, reason = attribution.resolve({"position": label})
+        assert symbol is None and reason == "pair_or_direction_label", label
+
+
+def test_pair_label_keeps_symbol_unset_and_names_both_legs():
+    symbol, _source, _role, pair, reason = attribution.resolve({"position": "long_tlt_short_tip"})
+    assert symbol is None
+    assert pair == ["TLT", "TIP"]
+    assert reason == "pair_or_direction_label"
+
+
+def test_no_instrument_field_is_not_invented():
+    symbol, _source, _role, _pair, reason = attribution.resolve(
+        {"entry_ts": "2003-10-21", "net_pct": 1.2})
+    assert symbol is None and reason == "no_instrument_field"
+
+
+def test_trade_key_matches_across_hub_and_export():
+    hub = {"entry_ts": "2003-10-21", "exit_ts": "2003-10-28", "net_pct": 1.208605,
+           "entry_px": 43.9656, "exit_px": 44.541}
+    export = {"entry_ts": "2003-10-21T00:00:00-05:00", "exit_ts": "2003-10-28",
+              "net_pct": 1.2086, "entry_px": 43.9656, "exit_px": 44.541}
+    assert attribution.trade_key("BOND_IEF_MR", hub["entry_ts"], hub["exit_ts"], hub["net_pct"],
+                                 hub["entry_px"], hub["exit_px"]) == \
+        attribution.trade_key("BOND_IEF_MR", export["entry_ts"], export["exit_ts"],
+                              export["net_pct"], export["entry_px"], export["exit_px"])
+
+
+def _write(tmp_path, name, rows):
+    path = tmp_path / name
+    path.write_text(json.dumps(rows), encoding="utf-8")
+    return str(path)
+
+
+def test_parity_flags_a_cost_vintage_disagreement(tmp_path, monkeypatch):
+    rows = [{"strategy_id": "OP-10", "symbol": "SPY", "side": None,
+             "entry_ts": "2004-10-20", "exit_ts": "2004-10-27", "net_pct": 0.656,
+             "gross_pct": 0.906, "cost_bps_rt": 25, "exit_reason": None, "hold_days": None,
+             "entry_px": None, "exit_px": None, "lev": None, "tier": "BACKTEST"}]
+    json_path = _write(tmp_path, "all_trades.json", rows)
+    csv_path = tmp_path / "all_trades.csv"
+    with open(csv_path, "w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(parity.COLS)
+        writer.writerow(["OP-10", "SPY", "", "2004-10-20", "2004-10-27", 0.826, 0.906, 8,
+                         "", "", "", "", "", "BACKTEST"])
+    monkeypatch.setattr(parity, "TRADES_JSON", json_path)
+    monkeypatch.setattr(parity, "TRADES_CSV", str(csv_path))
+    assert parity.main(["--check"]) == 1
+    assert parity.main(["--write"]) == 0
+    assert parity.main(["--check"]) == 0
+
+
+def test_parity_resolves_across_date_key_families(tmp_path, monkeypatch):
+    rows = [{"strategy_id": "FX-01", "symbol": "FXA", "side": "LONG",
+             "entry_ts": "2020-01-31", "exit_ts": "2020-02-28", "net_pct": -2.6896,
+             "gross_pct": None, "cost_bps_rt": 10, "exit_reason": None, "hold_days": None,
+             "entry_px": None, "exit_px": None, "lev": None, "tier": "BACKTEST"}]
+    json_path = _write(tmp_path, "all_trades.json", rows)
+    csv_path = tmp_path / "all_trades.csv"
+    with open(csv_path, "w", newline="", encoding="utf-8") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(parity.COLS)
+        writer.writerow(["FX-01", "FXA", "LONG", "2020-01-31T00:00:00-05:00", "2020-02-28",
+                         -2.6896, "", 10, "", "", "", "", "", "BACKTEST"])
+    monkeypatch.setattr(parity, "TRADES_JSON", json_path)
+    monkeypatch.setattr(parity, "TRADES_CSV", str(csv_path))
+    assert parity.main(["--check"]) == 0
