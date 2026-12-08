@@ -9,6 +9,9 @@ from __future__ import annotations
 import argparse, datetime, glob, json, os, re, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import trial_registry_reconcile  # noqa: E402
+
 ROOT = os.path.dirname(HERE)
 DOCS = os.path.join(ROOT, "docs")
 def _edge_dir():
@@ -261,13 +264,12 @@ def check_T5():
     if not os.path.exists(snap):
         return False, ("data/edge_rounds/results.jsonl (committed rounds snapshot) missing - the "
                        "registry cannot be reconciled by any reader; run tools/build_trial_registry.py --from-live")
-    want_trials, want_pairs, _ = _sum(snap)
-    if summary.get("trials_reported") != want_trials:
-        return False, "trials_reported=%s but the committed snapshot sums to %d" % (
-            summary.get("trials_reported"), want_trials)
-    if summary.get("family_rounds") != want_pairs:
-        return False, "family_rounds=%s but the committed snapshot has %d (round_id, family) pairs" % (
-            summary.get("family_rounds"), want_pairs)
+    # The comparison itself lives in tools/trial_registry_reconcile.py so the render path
+    # (tools/gate_render.py::condition_breakdown) publishes the SAME answer this gate judges.
+    counts_ok, counts_why, sums = trial_registry_reconcile.reconcile(summary, snap)
+    if not counts_ok:
+        return False, counts_why
+    want_trials, want_pairs, _ = sums
     # Live drift is EVIDENCE, not a fail.  The exploration rounds ledger is appended continuously
     # (measured +4.3k trials in ~10 minutes), so a drift-fails rule is permanently red and would
     # repeat the chronic-third-reason defect this gate was fixed for.  Staleness is surfaced in the

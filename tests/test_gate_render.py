@@ -8,6 +8,9 @@ fail-closed branch: UNEVALUABLE, PRICE_INCONSISTENT, unrated, and no artifact.
 Rule 2 compares DECLARED timestamps on the artifacts, never mtimes (a CI checkout rewrites
 both files, so an mtime rule fires on every run); a stale freeze must still block.
 NOT_APPLICABLE is accepted only for a GATE row that declares no trades on BOTH sides.
+Trial-count provenance publishes PRESENCE and RECONCILIATION separately: the absurd summary
+(n_enumerated 1, trials_reported 999999) is present and must never read as reconciled, and the
+reconciliation is the same committed-snapshot comparison check_T5 makes.
 """
 from __future__ import annotations
 import json, os, subprocess, sys, tempfile
@@ -116,6 +119,43 @@ def crlf_case():
         return r.returncode == 0 and "thresholds: sha256" in text, text
 
 
+def trial_count_case(registry, snapshot_totals, want_present, want_reconciled):
+    """condition_breakdown must publish presence and reconciliation as separate answers.
+
+    ``snapshot_totals`` is written to a committed-shape results.jsonl (one row per total), so the
+    comparison is reproducible from files alone. The defect this pins: a presence test was
+    published as ``trial_count_reconciled``, so ``n_enumerated: 1, trials_reported: 999999``
+    read as reconciled while nothing reconciled.
+    """
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import gate_render
+    with tempfile.TemporaryDirectory() as d:
+        snap = os.path.join(d, "results.jsonl")
+        with open(snap, "w", encoding="utf-8") as fh:
+            for i, trials in enumerate(snapshot_totals):
+                fh.write(json.dumps({"round_id": "r%d" % i, "family": "fam",
+                                     "trials_total": trials}) + "\n")
+        rows = gate_render.condition_breakdown(
+            {"rows": [{"id": "S1", "status": "CANDIDATE"}]},
+            DSR, registry, snapshot_path=snap)
+    if not rows:
+        return False, "condition_breakdown returned no rows for a CANDIDATE row"
+    got_present = {r["trial_count_present"] for r in rows}
+    got_reconciled = {r["trial_count_reconciled"] for r in rows}
+    ok = got_present == {want_present} and got_reconciled == {want_reconciled}
+    return ok, "rows=%s" % json.dumps(rows, default=str)
+
+
+def committed_reconcile_case():
+    """The committed summary must reconcile against the committed snapshot, as check_T5 requires."""
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import trial_registry_reconcile as tr
+    summary = json.load(open(os.path.join(ROOT, "docs", "trial_registry_summary.json"),
+                             encoding="utf-8"))
+    ok, why, _sums = tr.reconcile(summary, os.path.join(ROOT, tr.SNAPSHOT_REL))
+    return ok, why
+
+
 def cases():
     clean = {"rows": [{"id": "S1", "status": "ELIMINATED"}]}
     advertised = {"rows": [{"id": "S1", "status": "GATE"}]}
@@ -206,6 +246,22 @@ def cases():
         ("rule 2 reads the committed status, not the CI-rebuilt copy", ci_timestamp_case()),
         # the thresholds identity is line-ending independent (CRLF checkout vs LF blob/CI)
         ("thresholds identity ignores CRLF in the working copy", crlf_case()),
+        # trial-count provenance: PRESENCE and RECONCILIATION are different answers. The absurd
+        # registry declares both counts and reconciles nothing -- it must not read as reconciled.
+        ("absurd registry (1 enumerated / 999999 reported) is present but NOT reconciled",
+         trial_count_case({"n_enumerated": 1, "trials_reported": 999999}, [10], True, False)),
+        ("registry matching the committed snapshot is reconciled",
+         trial_count_case({"n_enumerated": 3, "trials_reported": 30, "family_rounds": 3},
+                          [10, 10, 10], True, True)),
+        # matching trials alone is not a reconciliation: the pair count is the other half
+        ("matching trials alone are NOT a reconciliation (family_rounds wrong)",
+         trial_count_case({"n_enumerated": 3, "trials_reported": 30},
+                          [10, 10, 10], True, False)),
+        ("absent counts are neither present nor reconciled",
+         trial_count_case({"n_enumerated": 0, "trials_reported": 0}, [0], False, False)),
+        # the real thing holds on the committed tree, so the gate cannot start blocking on it
+        ("committed registry reconciles against the committed snapshot",
+         committed_reconcile_case()),
     ]
 
 

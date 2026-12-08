@@ -29,9 +29,13 @@ import argparse, datetime, hashlib, json, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import pbo_dsr_policy as policy  # noqa: E402
+import trial_registry_reconcile as trial_counts  # noqa: E402
 
 ROOT = os.path.dirname(HERE)
 DOCS = os.path.join(ROOT, "docs")
+#: Committed rounds snapshot the trial-count reconciliation is judged against (check_T5's
+#: input). Read from the checkout so the display path stays reproducible in CI.
+TRIAL_SNAPSHOT = os.path.join(ROOT, trial_counts.SNAPSHOT_REL)
 
 def load(path):
     with open(path, encoding="utf-8") as fh:
@@ -142,7 +146,25 @@ def survivors(dsr, min_n=296):
                 out.add(r.get("strategy_id"))
     return out
 
-def condition_breakdown(strategies, dsr, registry, pbo_art=None, pbo_errors=None):
+def trial_count_conditions(registry, snapshot_path=None):
+    """The registry-wide trial-count conditions, computed once and copied onto every row.
+
+    Two different questions, published as two fields so a reader can tell them apart:
+    ``trial_count_present`` says the summary DECLARES both counts; ``trial_count_reconciled``
+    says those declared counts equal the committed rounds snapshot. The reconciliation is the
+    same comparison ``check_T5()`` makes (tools/trial_registry_reconcile.py), so the display
+    path and the CI gate cannot drift. Presence is not reconciliation: a summary of
+    ``n_enumerated: 1, trials_reported: 999999`` is present and unreconciled.
+    """
+    registry = registry or {}
+    reconciled, basis, _sums = trial_counts.reconcile(registry, snapshot_path or TRIAL_SNAPSHOT)
+    return {"trial_count_present": trial_counts.present(registry),
+            "trial_count_reconciled": reconciled,
+            "trial_count_basis": basis}
+
+
+def condition_breakdown(strategies, dsr, registry, pbo_art=None, pbo_errors=None,
+                        snapshot_path=None, trial_conditions=None):
     """Expose the conditions separately, so a failure names WHICH one failed.
 
     The review that prompted this: a page claimed a row was a "non-DSR survivor at N>=296" while the
@@ -150,8 +172,13 @@ def condition_breakdown(strategies, dsr, registry, pbo_art=None, pbo_errors=None
     rendering were fused into one verdict. They are different checks and a reader must see which one
     failed. PBO is not 1-DSR: it comes from a CSCV artifact or it is unanswered, and unanswered is
     failed (docs/DSR_PBO_CONTRACT.md).
+
+    Trial-count provenance is a REAL comparison against the committed snapshot, never a presence
+    test: ``trial_count_present`` reports that both counts are declared, and
+    ``trial_count_reconciled`` reports that they equal the snapshot sums. The absurd registry
+    (``n_enumerated: 1, trials_reported: 999999``) is present and NOT reconciled.
     """
-    n_ok = bool((registry or {}).get("n_enumerated")) and bool((registry or {}).get("trials_reported"))
+    trials = trial_conditions or trial_count_conditions(registry, snapshot_path)
     out = []
     for r in (strategies or {}).get("rows", []):
         label = str(r.get("status", "")).upper()
@@ -167,7 +194,7 @@ def condition_breakdown(strategies, dsr, registry, pbo_art=None, pbo_errors=None
         out.append({"id": rid,
                     "dsr_eligible": dsr_ok,
                     "pbo_eligible": pbo_ok,
-                    "trial_count_reconciled": n_ok,
+                    **trials,
                     "advertised": True,
                     "gate_pass": verdict["pass"],
                     "gate_reasons": verdict["reasons"]})
@@ -233,13 +260,17 @@ def main():
                            % (th_rev.isoformat(), st_asof.isoformat()))
 
     breakdown = []
+    trial_conditions = None
     if os.path.exists(a.strategies) and os.path.exists(a.dsr):
         dsr_doc = load(a.dsr)
         rows_all = (load(a.strategies) or {}).get("rows") or []
         reg = load(os.path.join(DOCS, "trial_registry_summary.json")) if os.path.exists(os.path.join(DOCS, "trial_registry_summary.json")) else {}
         pbo_root = os.path.dirname(os.path.dirname(os.path.abspath(a.pbo)))
         pbo_art, pbo_errors = policy.validate_pbo_artifact(a.pbo, repo_root=pbo_root)
-        breakdown = condition_breakdown({"rows": rows_all}, dsr_doc, reg, pbo_art, pbo_errors)
+        # One reconciliation for the whole registry, shared by the blocker reason and the stamp.
+        trial_conditions = trial_count_conditions(reg)
+        breakdown = condition_breakdown({"rows": rows_all}, dsr_doc, reg, pbo_art, pbo_errors,
+                                        trial_conditions=trial_conditions)
         for b in breakdown:
             if not b["dsr_eligible"]:
                 reasons.append("%s: advertised but fails DSR eligibility at N=%s"
@@ -250,7 +281,8 @@ def main():
                                   "no valid CSCV artifact" if pbo_art is None
                                   else "row PBO or board PBO above hurdle"))
             elif not b["trial_count_reconciled"]:
-                reasons.append("%s: DSR+PBO eligible but the trial count is not reconciled (N provenance missing)" % b["id"])
+                reasons.append("%s: DSR+PBO eligible but the trial count does not reconcile with the "
+                               "committed snapshot (%s)" % (b["id"], b["trial_count_basis"]))
 
     # rule 4: price identity. Fail closed -- a missing artifact is a blocker, and so are UNEVALUABLE
     # and unrated. The advertised set is THIS run's --strategies rows (not docs/strategies_hub.json)
@@ -327,7 +359,9 @@ def main():
         "conditions": {"dsr_eligible": sum(1 for b in breakdown if b["dsr_eligible"]),
                        "pbo_eligible": sum(1 for b in breakdown if b["pbo_eligible"]),
                        "pbo_artifact_valid": (pbo_art is not None) if breakdown else None,
-                       "trial_count_reconciled": any(b["trial_count_reconciled"] for b in breakdown) if breakdown else None,
+                       "trial_count_present": (trial_conditions or {}).get("trial_count_present"),
+                       "trial_count_reconciled": (trial_conditions or {}).get("trial_count_reconciled"),
+                       "trial_count_basis": (trial_conditions or {}).get("trial_count_basis"),
                        "advertised_rows": len(breakdown)},
         "policy": policy.policy_document(),
         "reasons": reasons,
