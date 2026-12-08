@@ -1,0 +1,158 @@
+{
+  "schema": "registry-fastpath-observability/v1",
+  "measured_utc": "2026-12-08T13:55:00Z",
+  "card": "t_988ae27b",
+  "defect": "The registry mirror has two repair paths: `repository_dispatch` (fast) and the 6-hourly `schedule` (net). With both live, a dead fast path is LESS observable than the drift it replaced: the net repairs any mirror within six hours, every gate stays green, and a fresh mirror with zero dispatches looks exactly like a healthy system. Nothing stated which path repaired a given sync, nothing compared the FTE registry's commits with the dispatch runs, and the cross-repo payload field was printed, never asserted.",
+  "before": {
+    "run": "48062574368",
+    "event": "schedule",
+    "conclusion": "success",
+    "what_the_summary_said": "trigger: schedule (and nothing about whether the fast path still works)"
+  },
+  "accepted": {
+    "provenance_per_run_and_rolling": {
+      "tool": "tools/registry_sync_provenance.py",
+      "artifact": "diag/registry_sync_provenance.json",
+      "run_summary": "a table of dispatch/schedule/manual counts over 7 days, the newest run of each path, the FTE registry changes in the same window, and a verdict",
+      "verdicts": [
+        "dispatch_live",
+        "dispatch_absent",
+        "no_fte_change",
+        "provenance_unavailable"
+      ],
+      "measured_counts_in_run_48073808793": {
+        "dispatch_sourced": 5,
+        "schedule_sourced": 2,
+        "manual_sourced": 2,
+        "other": 0,
+        "total": 9,
+        "failed_dispatch_sourced": 3
+      },
+      "measured_verdict": "dispatch_live",
+      "fte_changes_in_7d": 7
+    },
+    "alert_on_absence": {
+      "tool": "tools/registry_fastpath_watchdog.py",
+      "where_it_runs": [
+        "inside registry-sync.yml (if: always())",
+        ".github/workflows/registry-fastpath-watchdog.yml (hourly, :23)"
+      ],
+      "page": "a sticky issue titled `[fast-path] the registry fast path is not repairing the mirror`",
+      "rule": "the newest FTE registry change has no successful dispatch-sourced sync after it, OR the newest completed dispatch-sourced run failed, OR the sender's newest run failed with no dispatch after it",
+      "self_clearing": "the issue closes itself on the next dispatch-sourced sync that succeeds",
+      "grace_window_minutes": 20,
+      "unknown_is_not_healthy": "an unmeasurable API is exit 0 + a warning: it must neither page a human nor close a page it cannot disprove"
+    },
+    "contract_pin": {
+      "tool": "tools/registry_dispatch_contract.py",
+      "asserts": "on event=repository_dispatch, client_payload.source_commit is present, non-empty and shaped like a git object id, BEFORE the mirror is written",
+      "failure_mode_removed": "a rename on either side used to leave the mirror repairing from the source of record with nothing failing anywhere"
+    },
+    "pat_expiry_recorded_with_owner": {
+      "file": "eltonaguiar/findtorontoevents_antigravity.ca docs/secret_rotation_registry.json",
+      "secret": "GH_PAT",
+      "owner": "eltonaguiar",
+      "expiry": "2027-01-04",
+      "expiry_basis": "declared: created_at 2026-12-05T10:19:40Z (read from the Actions secrets API) + 30 days. GitHub exposes no API for a PAT's own lifetime, so the date is stated as assumed and `confirmed_at` records when an operator replaces it with the real one.",
+      "enforced_by": "tools/check_secret_rotation.py daily in .github/workflows/secret-rotation-check.yml (0 clear / 1 due-or-expired / 2 unreadable registry), paging as a `[security]` issue"
+    }
+  },
+  "live_proof": {
+    "broken_dispatch": {
+      "what": "POST /dispatches with event_type=fte-registry-changed and NO client_payload",
+      "run": "48073291570",
+      "run_url": "https://github.com/eltonaguiar/antigravity_review_Nov192026/actions/runs/48073291570",
+      "started_utc": "2026-12-08T13:43:39Z",
+      "conclusion": "failure",
+      "first_failing_step": "Pin the dispatch payload (fails loudly if either side renames it)",
+      "annotation": "##[error]cross-repo dispatch contract broken: event=repository_dispatch but client_payload.source_commit is missing or empty",
+      "visible_signal": {
+        "issue": 42,
+        "opened_utc": "2026-12-08T13:44:03Z",
+        "delay_seconds": 24,
+        "state_on_issue": "dispatch_failed",
+        "this_runs_contract": "BROKEN"
+      }
+    },
+    "recovery_dispatch": {
+      "what": "POST /dispatches with client_payload.source_commit=062ed430741c...",
+      "run": "48073808793",
+      "run_url": "https://github.com/eltonaguiar/antigravity_review_Nov192026/actions/runs/48073808793",
+      "conclusion": "success",
+      "artifact": {
+        "registry_sync_provenance.json": {
+          "verdict": "dispatch_live",
+          "counts": {
+            "dispatch_sourced": 5,
+            "schedule_sourced": 2,
+            "manual_sourced": 2,
+            "total": 9
+          },
+          "current_run": "repository_dispatch -> dispatch-sourced"
+        },
+        "registry_dispatch_contract.json": {
+          "ok": true,
+          "source_commit": "062ed430741c36f096b0bcbfd03bb9013ef7e31d",
+          "source_commit_shape": "git-object-id"
+        },
+        "registry_fastpath_watchdog.json": {
+          "state": "dispatch_live",
+          "action": "closed issue #42",
+          "this_run": {
+            "status": "success",
+            "counted_as_evidence": true
+          }
+        }
+      },
+      "page_cleared": {
+        "issue": 42,
+        "closed_utc": "2026-12-08T13:46:50Z"
+      }
+    },
+    "alert_on_absence_replay": {
+      "what": "the hourly watchdog replayed at 2026-12-08T06:00:00Z - before the sender existed - against live API data",
+      "run": "48074385720",
+      "conclusion": "failure",
+      "state": "dispatch_absent",
+      "reason": "the FTE registry changed at 2026-12-08T05:11:09Z and no dispatch-sourced sync succeeded after that change",
+      "note": "the mirror was in sync and every gate was green at that instant: this is the defect, and it now pages",
+      "issue_opened": {
+        "number": 45,
+        "opened_utc": "2026-12-08T13:49:56Z"
+      },
+      "cleared_by": {
+        "run": "48074549495",
+        "conclusion": "success",
+        "issue_closed_utc": "2026-12-08T13:50:49Z"
+      }
+    },
+    "rotation_check": {
+      "run": "48074735297",
+      "repository": "eltonaguiar/findtorontoevents_antigravity.ca",
+      "conclusion": "success",
+      "step_summary": "| `GH_PAT` | eltonaguiar | 2027-01-04 | 27 | **ok** |"
+    }
+  },
+  "commits": {
+    "review_repo": [
+      "aeb02dd",
+      "6425c58",
+      "af22304",
+      "4915129",
+      "4af0220",
+      "4d11655"
+    ],
+    "fte_repo": [
+      "01b1217"
+    ]
+  },
+  "defects_found_while_proving_it": [
+    "The first broken-dispatch proof still read `dispatch_live`: the watchdog lived in the very run it was judging, and a run in flight reports conclusion=null, so a good dispatch from an hour earlier masked it. Fixed by judging only completed runs and by passing the job's own status in.",
+    "The recovery dispatch then failed its own watchdog for the same reason (the newest COMPLETED dispatch was the broken one from a minute earlier) - the page could not be cleared by the run that cleared the condition. Fixed with THIS_RUN_STATUS.",
+    "`--as-of` filtered the window from the left only, so the replay could read a dispatch that had not happened yet and call the fast path healthy 39 minutes before it existed. Fixed with an upper bound."
+  ],
+  "not_done_on_purpose": [
+    "The 6-hourly net is untouched: it is the correct fallback. The defect was that it concealed the fast path, not that it exists.",
+    "The sender's retry policy is untouched: a 4xx is still not retried, because a revoked PAT does not fix itself and a retry storm hides the cause."
+  ]
+}
