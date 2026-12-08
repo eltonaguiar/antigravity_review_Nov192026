@@ -63,7 +63,8 @@
     "min_net_pct +0.789 percent > 0",
     "min_pf 1.265 >= 1.2",
     "positive at 2x cost (+0.759 percent)"
-   ]
+   ],
+   "third_implementation": {}
   },
   "C2": {
    "name": "TSMOM-200",
@@ -104,7 +105,28 @@
     "min_dsr 0.99996 at N=3, 0.983 at N=146, both >= 0.95",
     "positive at 2x cost (+31.333 percent)"
    ],
-   "caveat": "the per-trade t is computed over 135 episodes of very unequal length (months to years), so it is a weak test of the underlying daily edge; the DSR is computed on monthly equal-weight portfolio returns and is high partly because the strategy is flat for long stretches, which compresses volatility. Both are reported so the reader can see the tension rather than one number being picked"
+   "caveat": "the per-trade t is computed over 135 episodes of very unequal length (months to years), so it is a weak test of the underlying daily edge; the DSR is computed on monthly equal-weight portfolio returns and is high partly because the strategy is flat for long stretches, which compresses volatility. Both are reported so the reader can see the tension rather than one number being picked",
+   "statistic_sensitivity": {
+    "question_this_answers": "whether the per-trade t is the wrong statistic for a monthly-rebalanced signal: measured on all three constructions, the same rule fails 2.24 under every one",
+    "per_trade": {
+     "t_all": 1.48,
+     "t_holdout": 2.218,
+     "n": 135
+    },
+    "calendar_month": {
+     "t": 1.508,
+     "t_newey_west": 1.683
+    },
+    "calendar_day": {
+     "t": 1.547,
+     "t_newey_west": 1.689
+    },
+    "bar": 2.24,
+    "so": "the fail is not an artifact of the statistic; point estimates sit in a narrow 1.48-1.55 band, the same distance below the bar on three constructions",
+    "newey_west_raises_t": "1.508 -> 1.683 and 1.547 -> 1.689. The correction increases t, so the series is negatively autocorrelated at these horizons and the naive standard error was too WIDE, not too narrow. Even with more favourable inference the result is 0.55 below the bar",
+    "holdout_near_pass": "t_holdout 2.218 is the only figure near 2.24 and the most flattering; full-sample and both resampled series sit 0.73-0.76 below. With 40 holdout episodes that is sampling noise, not evidence the holdout is better",
+    "card": "t_22f1fb23"
+   }
   },
   "C3": {
    "name": "SPY-DIP-5D",
@@ -147,7 +169,41 @@
     "min_dsr 0.983 at N=3 >= 0.95",
     "positive at 2x cost (+0.805 percent)"
    ],
-   "honest_reading": "if the gate were evaluated on the full sample it would pass every line. It is not: on the locked holdout the t-stat collapses to 1.400. This candidate is the clearest example of why the holdout is the verdict"
+   "honest_reading": "if the gate were evaluated on the full sample it would pass every line. It is not: on the locked holdout the t-stat collapses to 1.400. This candidate is the clearest example of why the holdout is the verdict",
+   "regime_vs_power": {
+    "tool": "tools/c3_regime_diagnosis.py (review repo), executed by this seat against SPY_1d.csv",
+    "reproduction": "12 of 12 published figures reproduced exactly; the tool self-reports mismatches_vs_published = []",
+    "t_decomposition_share_of_fall_pct": {
+     "trade_count_n": 46.7,
+     "per_trade_mean": 31.2,
+     "per_trade_sd": 22.1
+    },
+    "welch_in_minus_holdout": {
+     "t": 0.407,
+     "p_two_sided": 0.684,
+     "reading": "the in/out gap is NOT significant; the holdout mean sits inside the in-sample decade range (2000-2009 averaged 0.586 pct at t 1.48, BELOW the holdout's 0.6785)"
+    },
+    "power": {
+     "power_at_in_sample_effect": 0.515,
+     "required_n": 171.4,
+     "holdout_n": 67,
+     "bootstrap_p_t_ge_bar": 0.285,
+     "bootstrap_t_ci95": [
+      -0.537,
+      4.601
+     ]
+    },
+    "counterfactuals_not_used_to_rescue": {
+     "holdout_mean_and_n_at_in_sd_t": 1.714,
+     "holdout_mean_and_sd_at_in_n_t": 2.144,
+     "bar": 2.24,
+     "so": "even at the full in-sample n of 157, C3 lands at 2.144 and still fails: the power story explains the SIZE of the collapse (46.7 pct) but does not overturn the verdict"
+    },
+    "verdict_unchanged": "FAIL, for two compounding reasons - a slightly thinner mean and a much thinner n. Underpowered is not the same as probably fine",
+    "gate_defect_opened": "t_3c829ac1 - the holdout t-test has no minimum-n, so it cannot distinguish 'no edge' from 'not measurable' and reports both as FAIL",
+    "divergence_resolved": "n_trades 224 is confirmed by a SECOND independent implementation; the earlier parallel subagent's 56 was wrong (4.0x)",
+    "card": "t_cbf4ae90"
+   }
   }
  },
  "cross_candidate_findings": {
@@ -206,6 +262,12 @@
    "the_cause": "the gate fixes n >= 100 and t >= 2.24 but never defines what counts as one trade. For a rule that re-enters monthly while already holding, or that exits on a timeout, or that closes an episode at the last bar, the count is a free parameter - and it decides whether min_closed_trades passes",
    "so": "a candidate can be failed or passed on the wording of its trade definition rather than on its edge. That is a gate-specification defect, filed as its own card, not a defect in either implementation"
   },
-  "honest_scope": "this is corroboration of the verdict, not of the figures. The artifact's candidate numbers remain this seat's implementation and are labelled as such; the subagent figures are recorded alongside rather than merged in"
+  "honest_scope": "this is corroboration of the verdict, not of the figures. The artifact's candidate numbers remain this seat's implementation and are labelled as such; the subagent figures are recorded alongside rather than merged in",
+  "third_implementation": {
+   "what": "a separate stdlib implementation re-derived C1 from the class panels and reproduced all 16 filed figures: 528 trades, t 1.555, t_holdout 2.214, DSR 0.771/0.508/0.143, PF and drawdown included",
+   "significance": "three independent implementations now agree on C1's numbers, so its verdict does not rest on this seat's code",
+   "scope": "C1 only. C3 later reached the same status (see candidates.C3.regime_vs_power); C2's trade count still has a 1.42x spread",
+   "card": "t_928d599e"
+  }
  }
 }
