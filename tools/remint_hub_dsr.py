@@ -171,7 +171,11 @@ def main():
               % (after["residual_rows"], len(after["sr0_mismatches"])))
         return 1
 
-    if not a.no_write and changed:
+    # Write even when no VALUE moved: the mint also stamps the disclosure
+    # fields (dsr_basis / dsr_v / dsr_sd / dsr_n / dsr_impl / dsr_at_n), and a
+    # hub that predates them must receive them or the DSR is unreproducible
+    # (docs/DSR_PBO_CONTRACT.md: V, SD, N and construction beside every count).
+    if not a.no_write:
         indent, crlf, trailing = _shape(a.hub)
         _write_atomic(a.hub, _dump_like(payload, indent, crlf, trailing))
         after_sha = _sha(a.hub)
