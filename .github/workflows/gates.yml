@@ -137,7 +137,11 @@ jobs:
       # naming the field that moved. The fix is one command, and it stages the stamp together with
       # the pages that quote it, so the race cannot be fixed half-way:
       #   python tools/commit_gate_stamp.py --write
+      # if: always() like every other named step: this check reads HEAD's committed artifacts in
+      # its own worktree, so it does not depend on any step above it and a red step above must not
+      # be able to skip it (tests/test_gates_no_starvation.py enforces this for the whole job).
       - name: Gate stamp is the render of this commit's artifacts
+        if: always()
         run: |
           python tools/commit_gate_stamp.py --check
           python tests/test_commit_gate_stamp.py
