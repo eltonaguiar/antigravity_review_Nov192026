@@ -33,6 +33,11 @@ sys.path.insert(0, os.path.join(ROOT, "tools"))
 import registry_sync as R  # noqa: E402
 
 
+HISTORY_TEXT = ("universe recorded as EURUSD..USDCHK (no =X suffix); yfinance returns HTTP 404 on all 6 "
+                "symbols, so the test has never fetched a bar in 170 days.")
+HISTORY_EVIDENCE = ("404 on every bare pair. The pre-correction void note is quoted here in full: "
+                    + json.dumps(HISTORY_TEXT) + " (now carried, verbatim, as "
+                    "measurement_void_reason_history).")
 REREG_REASON = ("KYT-05's filed universe spelling never resolved on yfinance, so the "
                 "executable copy is filed as a NEW trial.")
 
@@ -168,7 +173,11 @@ def _corrected_registry(**overrides):
              "universe_correction": {
                  "from": ["EURUSD", "GBPUSD"], "to": ["EURUSD=X", "GBPUSD=X"],
                  "kind": "symbol-spelling correction (not a rule change)",
-                 "unchanged": ["params", "rule", "gate", "cost_bps_rt", "forward_start"]}},
+                 "unchanged": ["params", "rule", "gate", "cost_bps_rt", "forward_start"],
+                 "evidence": HISTORY_EVIDENCE},
+             "measurement_void_reason_history": {
+                 "text": HISTORY_TEXT, "retired_utc": "2026-12-08T05:05:00Z",
+                 "retired_by": "universe_correction", "suite_runnable": False}},
             {"id": "KYT-06", "family": "z_fade", "registered_at": "2026-12-07T14:53:51Z",
              "universe": ["BTC-USD"], "in_sample": {"t": 2.88}},
         ],
@@ -177,6 +186,10 @@ def _corrected_registry(**overrides):
              "universe": ["EURUSD=X", "GBPUSD=X"], "re_registration_of": "KYT-05",
              "counts_as_new_trial": True, "re_registration_reason": REREG_REASON},
         ],
+        "multiple_testing": {
+            "retired_trials_counted": {"KYT-05R": "z_fade"},
+            "family_trials": {"z_fade": 3},
+        },
     }
     for path, value in overrides.items():
         node = doc
@@ -222,6 +235,62 @@ def test_corrected_in_place_keeps_the_provenance():
     inv = R.reregistration_invariants(still_void)
     assert inv["ok"] is False
     assert any("still carries measurement_void_reason" in f for f in inv["failures"]), inv["failures"]
+
+    # The correction's evidence cites the PRE-correction void note. Citing a field the correction
+    # deleted is a dangling pointer, so the note must be carried as history AND named in evidence.
+    no_history = _corrected_registry(**{"tests.0.measurement_void_reason_history": None})
+    inv = R.reregistration_invariants(no_history)
+    assert inv["ok"] is False
+    assert any("measurement_void_reason_history is missing" in f for f in inv["failures"]), inv["failures"]
+
+    dangling = _corrected_registry(**{
+        "tests.0.universe_correction.evidence": "the 404s were recorded in this row's "
+                                                "measurement_void_reason before this correction"})
+    inv = R.reregistration_invariants(dangling)
+    assert inv["ok"] is False
+    assert any("does not name measurement_void_reason_history" in f for f in inv["failures"]), inv["failures"]
+
+    unquoted = _corrected_registry(**{
+        "tests.0.universe_correction.evidence": "404 on every bare pair; see measurement_void_reason_history"})
+    inv = R.reregistration_invariants(unquoted)
+    assert inv["ok"] is False
+    assert any("does not quote the retired void note" in f for f in inv["failures"]), inv["failures"]
+
+    # A retired trial was still a filed hypothesis: it stays in its family's Bonferroni
+    # denominator. Retiring KYT-05R took z_fade 5 -> 4 trials, bonferroni_t 2.58 -> 2.50.
+    no_declaration = _corrected_registry(**{"multiple_testing": None})
+    inv = R.reregistration_invariants(no_declaration)
+    assert inv["ok"] is False
+    assert any("retired_trials_counted is missing" in f for f in inv["failures"]), inv["failures"]
+
+    dropped = _corrected_registry(**{"multiple_testing.family_trials.z_fade": 2})
+    inv = R.reregistration_invariants(dropped)
+    assert inv["ok"] is False
+    assert any("family_trials.z_fade is 2, expected 3" in f for f in inv["failures"]), inv["failures"]
+
+    empty_retired = _corrected_registry(**{"multiple_testing.retired_trials_counted": {}})
+    inv = R.reregistration_invariants(empty_retired)
+    assert inv["ok"] is False
+    assert any("retired_trials_counted is missing" in f for f in inv["failures"]), inv["failures"]
+
+    # A retired id that is also a live test double-counts the same rule.
+    double = _corrected_registry(**{"multiple_testing.retired_trials_counted": {"KYT-06": "z_fade"}})
+    inv = R.reregistration_invariants(double)
+    assert inv["ok"] is False
+    assert any("live test and cannot also be a retired trial" in f for f in inv["failures"]), inv["failures"]
+
+
+def test_published_mirror_satisfies_the_new_pins():
+    """The committed mirror must itself carry the restored provenance and denominator."""
+    path = os.path.join(ROOT, "docs", "kyt_preregistrations.json")
+    with open(path, encoding="utf-8") as fh:
+        doc = json.load(fh)
+    inv = R.reregistration_invariants(doc)
+    assert inv["ok"] is True, inv["failures"]
+    assert inv["pins"]["KYT-05"]["measurement_void_reason_history_sha256"], inv["pins"]["KYT-05"]
+    assert inv["multiple_testing"]["retired_trials_counted"] == {"KYT-05R": "z_fade"}
+    assert inv["multiple_testing"]["family_trials"]["z_fade"] == inv["multiple_testing"][
+        "active_tests_per_family"]["z_fade"] + 1
 
 
 def test_check_measures_the_files_it_is_given():

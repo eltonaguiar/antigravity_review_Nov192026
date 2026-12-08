@@ -162,6 +162,19 @@ def check_T3():
                       % (undated, dups, kept, reported))
 
 def check_T4():
+    """Ledger convention FIT - self-consistency, NOT reconciliation of tradeable fills.
+
+    The gate went green on 2026-12-08 while 154 of its 196 engines filled at the close of the
+    very daily bar their signal was read from. That number was published as "price
+    reconciliation", which a reader takes to mean "the fills reproduce". It does not: on a
+    daily bar the close is knowable only at that bar's end, so a same-bar fit is a
+    close-to-close IDENTITY. The name and the claim now agree, and three publications are
+    required with every pass - without them a green here is a badge, not a measurement:
+
+      * the metric is named `convention_fit_of_the_ledger` and says what it does NOT certify;
+      * a per-engine floor is declared, and below it a verdict is UNSCORED (never a pass);
+      * the executable reading is published beside it (T4T gates it separately).
+    """
     d = jload("docs/ledger_reconciliation.json")
     if not d:
         return False, "missing reconciliation"
@@ -169,9 +182,44 @@ def check_T4():
     w, matched = p.get("within_pct") or 0, p.get("matched") or 0
     med = (p.get("implied_cost_bps") or {}).get("median")
     conv = d.get("fill_convention") or ""
-    ok = w >= 80 and matched >= 400 and (med is not None and med <= 26) and bool(conv)
-    return bool(ok), ("within=%s matched=%s median_cost=%s fill_convention=%s"
-                      % (w, matched, med, "documented" if conv else "missing"))
+    metric = p.get("metric")
+    floor = (p.get("per_engine") or {}).get("gate_floor")
+    trad = p.get("tradeable_fill_reconciliation") or {}
+    ok = (w >= 80 and matched >= 400 and (med is not None and med <= 26) and bool(conv)
+          and metric == "convention_fit_of_the_ledger"
+          and bool(p.get("does_not_certify"))
+          and isinstance(floor, int) and floor > 0
+          and trad.get("within_25bps_pct") is not None)
+    return bool(ok), ("within=%s matched=%s median_cost=%s metric=%s (NOT tradeability) floor=%s "
+                      "unscored_engines=%s non_tradeable_fill_engines=%s tradeable_row=%s%%"
+                      % (w, matched, med, metric or "missing", floor,
+                         (p.get("per_engine") or {}).get("engines_unscored_below_floor"),
+                         (p.get("per_engine") or {}).get("engines_on_non_tradeable_fill"),
+                         trad.get("within_25bps_pct")))
+
+
+def check_T4T():
+    """Tradeable fill reconciliation: the executable reading, gated separately from T4.
+
+    This is the number that would catch a regression back to look-ahead, and it is red. It is
+    NOT allowed to borrow T4's green: each engine is scored at the convention it would have to
+    use to be executable (its own next-bar convention, or its same-bar convention only where
+    the ledger's fill is an intraday/off-bar execution), leverage applied, gross-to-gross, on
+    the panel that reproduces its prices, 25 bps tolerance. The failing global sweep is kept
+    in the artifact beside it.
+    """
+    d = jload("docs/ledger_reconciliation.json")
+    if not d:
+        return False, "missing reconciliation"
+    p = d.get("price_reconciliation") or {}
+    t = p.get("tradeable_fill_reconciliation") or {}
+    pct, n = t.get("within_25bps_pct"), (t.get("rows_scored") or 0)
+    sweep = {c.get("name"): c for c in (p.get("convention_sweep") or [])}
+    legacy = (sweep.get("tradeable_next_open") or {}).get("within_25bps_pct")
+    ok = pct is not None and pct >= 80 and n >= 400
+    return bool(ok), ("tradeable rows=%s within=%s pct=%s (80 required) | legacy tradeable_next_open "
+                      "sweep=%s%% | fills at their own bar are NOT executable at this rate - the fix "
+                      "belongs at the emitter" % (n, t.get("within_25bps"), pct, legacy))
 
 def check_T5():
     """Unicity + recomputed chain + reconciliation against results.jsonl."""

@@ -17,6 +17,10 @@ without knowing which price each leg was filled at. This document fixes the conv
 6. **No fill without a bar.** If the symbol has no bar after the signal date, the trade is
    excluded with reason `no_bar_after_entry_or_exit` - never silently dropped.
 
+> **This is the EMITTER contract, and it is not what the T4 gate measures.** T4 measures
+> *convention fit* of the ledger (self-consistency); the executable reading is a separate check,
+> **T4T**, which is failing at 29.5%. See "T4 is convention fit, not tradeability" at the end.
+
 ## Measured: the current ledger is a look-ahead artifact
 
 Sampled 1,500 canonical trades from the ledger rebuilt on 2026-12-07 (16:21Z canonical, sha256
@@ -495,3 +499,57 @@ are published in the artifact. An intrabar stop/target exit is never counted as 
 from "entry_ts is the signal date" (look-ahead) when the fitted convention is a same-bar reading.
 The look-ahead question remains open and is tracked separately; this section only fixes which
 documented convention each engine is measured against.
+
+## T4 is convention fit, not tradeability (2026-12-08, task t_dc7a4d0c)
+
+T4 went green on 2026-12-08 at 89.5% within 25 bps (matched 935). The measurement behind that
+number is careful - leverage applied, per-engine panel, convention fitted on rows outside the gate
+sample - but what it scores is **self-consistency**, and the gate's published name said more:
+
+| quantity | value |
+|---|---|
+| engines on a `same_bar*` convention (entry leg on the stamped bar) | 159 / 196 |
+| ...of those, with an intraday or off-bar execution stamp | 5 |
+| **...of those on daily bars (`intraday_timestamp_share_pct` 0.0)** | **154** |
+| **priced rows they carry** | **64,665 / 68,269 = 94.7%** |
+| engines whose fills are executable at the convention that fits | 37 + 5 = 42 |
+
+A daily bar's close is only known when that bar ends. A signal read from that close cannot be
+filled at it, and because the ledger's `net_pct` was computed from those same bar prices, a
+99-100% "fit" proves the ledger reproduces the series it was generated from - it does not prove an
+order filled there.
+
+**The choice, stated:** the gate is **renamed to what it measures** -
+`price reconciliation` -> **`ledger convention fit`** (metric `convention_fit_of_the_ledger`) - and
+the executable reading is measured and published beside it as **T4T**, which fails. Option 1
+(force next-bar on every engine and call the resulting number the T4 verdict) was rejected because
+that reports a defect of the **emitter** as a defect of the ledger's arithmetic. It is measured
+instead of renamed into a pass.
+
+**The executable reading (T4T):** each engine at the convention it could actually have traded -
+its own next-bar convention, or a same-bar convention only where the ledger's fill is an intraday
+or off-bar execution - leverage applied, gross-to-gross, on its own panel, 25 bps unchanged:
+
+| quantity | value |
+|---|---|
+| rows scored | 67,317 |
+| within 25 bps | 19,866 (**29.5%**) |
+| legacy global `tradeable_next_open` sweep (kept) | 19.1% of 920 |
+
+The fix belongs at the emitter (fill on the bar after the signal, then re-mint `net_pct`). No
+change to this measurement can make a same-bar close fill executable.
+
+**The gate-sample floor.** A per-engine verdict is issued only at **n >= 20 gate-sample rows**.
+Below that the engine is published as `UNSCORED`, never as a pass: 15 of 196 engines reach the
+floor, 181 do not, 47 contribute zero rows, and the 15 engines at the floor carry 685 of 1,275
+gate-sample rows. The aggregate still runs on every matched row, and the unscored share is
+published (`per_engine.rows_carried_by_unscored_engines`) rather than dropped.
+
+**Worked example** (`docs/fill_convention_by_engine.json` -> `worked_example`, engine
+`HERMES-CRYPTO-VOLTREND20`, BTC-USD, SHORT, 2014-11-06 -> 2014-11-27): `entry_px` 349.290009 is
+the **close** of the 2014-11-06 bar (bar close 349.290009, O/H/L 339.458/352.966/338.424). The
+ledger stamps `entry_ts=2014-11-06T00:00:00` and records no signal bar, so the row is reproduced
+by `same_bar_close -> same_bar_close` at a gap of 0.0 bps. The fill price is knowable only at the
+end of 2014-11-06; a signal read from that same close is simultaneous with the fill, so this row
+cannot have been a tradeable order against that signal. Under the forced next-bar reading the
+engine still fits at 91.2%, but the portfolio-wide executable rate is 29.5%, not 89.5%.

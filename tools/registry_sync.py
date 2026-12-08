@@ -28,6 +28,7 @@ a stale copy cannot quietly drop it.
 from __future__ import annotations
 
 import argparse
+import collections
 import datetime
 import hashlib
 import json
@@ -320,7 +321,57 @@ def reregistration_invariants(doc):
                 if isinstance(void_reason, str) and void_reason.strip():
                     failures.append("%s still carries measurement_void_reason after an in-place "
                                     "correction" % VOID_ID)
+                # The correction's own evidence cites the PRE-correction void note. Citing a
+                # field the correction deleted leaves a dangling pointer, so the note is carried
+                # as history and the citation must name (and quote) it. Dropping either side
+                # makes the 404 claim unverifiable, which is exactly what this file is for.
+                hist = void.get("measurement_void_reason_history")
+                ev = str(uc.get("evidence") or "")
+                if not isinstance(hist, dict) or not str(hist.get("text") or "").strip():
+                    failures.append("%s.measurement_void_reason_history is missing or empty: the "
+                                    "universe correction cites the pre-correction void note, so the "
+                                    "note must be carried (as history) for the citation to resolve"
+                                    % VOID_ID)
+                else:
+                    text = str(hist.get("text")).strip()
+                    if "measurement_void_reason_history" not in ev:
+                        failures.append("%s.universe_correction.evidence does not name "
+                                        "measurement_void_reason_history; the pointer dangles"
+                                        % VOID_ID)
+                    if text[:60] not in ev:
+                        failures.append("%s.universe_correction.evidence does not quote the "
+                                        "retired void note, so a reader cannot verify it" % VOID_ID)
                 corrected = True
+
+    # A retired trial is still in its family's multiple-comparison denominator: retiring
+    # KYT-05R took z_fade from 5 filed trials to 4, which moved the Bonferroni bar from 2.58 to
+    # 2.50 for the tests that filed a 2.24 bar. A mirror rebuilt from a stale copy would drop
+    # the declaration and quietly loosen the bar.
+    mt = doc.get("multiple_testing") or {}
+    retired = mt.get("retired_trials_counted")
+    superseded_trials = [t for t in (doc.get("superseded_entries") or [])
+                         if t.get("counts_as_new_trial") is True]
+    if superseded_trials:
+        if not isinstance(retired, dict) or not retired:
+            failures.append("multiple_testing.retired_trials_counted is missing: %s left the tests "
+                            "array but was filed as a trial, so its family's denominator must still "
+                            "count it" % ", ".join(str(t.get("id")) for t in superseded_trials))
+        else:
+            active = collections.Counter(t.get("family") for t in (doc.get("tests") or []))
+            superseded_ids = {t.get("id") for t in (doc.get("superseded_entries") or [])}
+            for rid, fam in retired.items():
+                if rid in {t.get("id") for t in (doc.get("tests") or [])}:
+                    failures.append("%s is a live test and cannot also be a retired trial" % rid)
+                    continue
+                if rid not in superseded_ids:
+                    failures.append("%s is declared a retired trial but appears in neither tests "
+                                    "nor superseded_entries" % rid)
+                want = active.get(fam, 0) + sum(1 for _r, f in retired.items() if f == fam)
+                declared = (mt.get("family_trials") or {}).get(fam)
+                if declared != want:
+                    failures.append("multiple_testing.family_trials.%s is %r, expected %d "
+                                    "(active %d + retired %d)"
+                                    % (fam, declared, want, active.get(fam, 0), want - active.get(fam, 0)))
 
     def _pick(t, keys):
         return {k: (t or {}).get(k) for k in keys}
@@ -345,10 +396,20 @@ def reregistration_invariants(doc):
             VOID_ID: dict(_pick(void, ("registered_at", "universe", "measurement_void_reason")),
                           measurement_void_reason_sha256=_sha_text(
                               (void or {}).get("measurement_void_reason")),
+                          measurement_void_reason_history=((void or {}).get("measurement_void_reason_history") or {})
+                          .get("text"),
+                          measurement_void_reason_history_sha256=_sha_text(
+                              ((void or {}).get("measurement_void_reason_history") or {}).get("text")),
                           universe_correction=uc,
                           universe_correction_sha256=(
                               hashlib.sha256(json.dumps(uc, sort_keys=True, separators=(",", ":"))
                                              .encode("utf-8")).hexdigest() if uc else None)),
+        },
+        "multiple_testing": {
+            "retired_trials_counted": (doc.get("multiple_testing") or {}).get("retired_trials_counted"),
+            "family_trials": (doc.get("multiple_testing") or {}).get("family_trials"),
+            "active_tests_per_family": dict(collections.Counter(
+                t.get("family") for t in (doc.get("tests") or []))),
         },
     }
 

@@ -63,13 +63,17 @@ PANEL_DIRS = {"adj": DATA, "raw": DATA_RAW}
 
 sys.path.insert(0, HERE)
 from fill_conventions import (CONVENTIONS, DEFAULT_CONVENTION, TOL_BPS,  # noqa: E402
-                              parse, repro_gap_bps)
+                              leg_prices, parse, repro_gap_bps)
 
 BASIS_FIT_PCT = 2.0
 FIT = BASIS_FIT_PCT / 100.0
 NEAR_TOL = 5e-4
 MIN_ENGINE_ROWS = 50        # n>=50 is a measured engine convention
 MIN_OWN_ROWS = 10           # 10-49 rows: measured, but published as low-confidence
+#: A per-engine gate verdict is only ISSUED when the engine contributes at least this many
+#: rows to the gate sample. Below it the engine is published as UNSCORED, not as a pass:
+#: an ">=80% within 25bps" claim on n=2 is not a test, it is a coin flip with a badge.
+GATE_SAMPLE_FLOOR = 20
 STOP_REASONS = ("stop", "target", "target_vwap")
 SYMBOL_ALIASES = {"BTCUSDT": "BTC-USD", "ETHUSDT": "ETH-USD", "SOLUSDT": "SOL-USD",
                   "BNBUSDT": "BNB-USD", "XRPUSDT": "XRP-USD", "LTCUSDT": "LTC-USD",
@@ -377,6 +381,27 @@ def main(argv=None):
             mech = "INTRABAR_STOP"
         else:
             mech = "BAR_ALIGNED"
+        # ---- tradeability of the assigned convention ----------------------------------
+        # A same-bar fill is executable only when the ledger's fill is demonstrably an EXECUTION
+        # inside the stamped bar: an intraday timestamp, or a price that sits inside the bar's
+        # range and equals no OHLC level (OFF_BAR_FILLS). On a daily bar the close is knowable
+        # only at that bar's end, so a signal read from it cannot be filled at it - the fit is
+        # then a close-to-close identity, not a traded fill.
+        same_bar = conv.startswith("same_bar")
+        intraday_stamped = (intraday_share > 0.0) or (mech in ("INTRADAY_SESSION", "OFF_BAR_FILLS"))
+        tradeable_fill = (not same_bar) or intraday_stamped
+        # Forced tradeable reading: score the engine at the convention it would have to use to be
+        # executable. The convention is FORCED, never fitted, so scoring it over the whole fit
+        # pool carries no selection bias.
+        conv_t = conv if tradeable_fill else DEFAULT_CONVENTION
+        tg = fit_pool.get(conv_t) or []
+        tw = sum(1 for x in tg if abs(x) <= TOL_BPS)
+        tradeable_fit = {
+            "convention": conv_t, "n": len(tg), "within_25bps": tw,
+            "within_25bps_pct": round(100.0 * tw / len(tg), 2) if tg else None,
+            "basis": ("engine convention, which is already executable (intraday/off-bar fill)" if tradeable_fill
+                      else "forced next-bar: the engine's own same-bar fill is not executable"),
+        }
         engines[sid] = {
             "strategy_id": sid, "asset_class": classes.get(sid), "n": n, "n_priced": e["n_priced"],
             "n_gate_sample": e["sample_n"],
@@ -394,6 +419,13 @@ def main(argv=None):
             "off_bar_entry_share_pct": round(offbar_entry_share, 2),
             "off_bar_exit_share_pct": round(offbar_exit_share, 2),
             "stop_exit_share_pct": round(stop_share, 2),
+            "fills_at_own_bar": bool(same_bar),
+            "tradeable_fill": bool(tradeable_fill),
+            "fill_basis": ("next_bar" if not same_bar else
+                           ("intraday_same_bar" if intraday_stamped else "NON_TRADEABLE_FILL")),
+            "gate_sample_floor": GATE_SAMPLE_FLOOR,
+            "gate_scored": bool(e["sample_n"] >= GATE_SAMPLE_FLOOR),
+            "tradeable_fit": tradeable_fit,
             "mechanism": mech,
         }
 
@@ -418,6 +450,52 @@ def main(argv=None):
         "panel_counts": dict(collections.Counter(r["panel"] for r in engines.values())),
         "panel_source_counts": dict(collections.Counter(r["panel_source"] for r in engines.values())),
     }
+
+    # ---- same-bar accounting, the gate-sample floor, and the tradeable reading ---------
+    same_bar_eng = [r for r in engines.values() if r.get("fills_at_own_bar")]
+    same_bar_bad = [r for r in same_bar_eng if not r.get("tradeable_fill")]
+    next_bar_eng = [r for r in engines.values() if not r.get("fills_at_own_bar")]
+    above_floor = [r for r in engines.values() if r.get("gate_scored")]
+    rows_priced = totals["rows_priced"] or 0
+    bad_rows = sum(r["n_priced"] for r in same_bar_bad)
+    totals["same_bar"] = {
+        "engines_on_same_bar": len(same_bar_eng),
+        "engines_same_bar_intraday_stamped": len(same_bar_eng) - len(same_bar_bad),
+        "engines_same_bar_not_intraday_stamped": len(same_bar_bad),
+        "rows_priced_on_same_bar_not_intraday_stamped": bad_rows,
+        "rows_priced_total": rows_priced,
+        "share_of_priced_rows_pct": round(100.0 * bad_rows / rows_priced, 2) if rows_priced else None,
+        "engines_next_bar": len(next_bar_eng),
+        "rows_priced_on_next_bar": sum(r["n_priced"] for r in next_bar_eng),
+        "definition": ("a same-bar fill on a daily bar is NOT executable: the bar's close is known only "
+                       "at that bar's end, so a signal read from that close cannot be filled at it. "
+                       "Intraday-stamped engines are the exception: their stamp is an execution time "
+                       "inside the bar."),
+    }
+    totals["gate_sample_floor"] = {
+        "floor": GATE_SAMPLE_FLOOR,
+        "engines_at_or_above": len(above_floor),
+        "engines_below": len(engines) - len(above_floor),
+        "engines_at_zero": sum(1 for r in engines.values() if not (r.get("n_gate_sample") or 0)),
+        "rows_in_sample_at_or_above_floor": sum(r.get("n_gate_sample") or 0 for r in above_floor),
+        "rows_in_sample_total": sum(r.get("n_gate_sample") or 0 for r in engines.values()),
+        "rule": ("a per-engine gate verdict is issued only at n>=%d gate-sample rows; below that the "
+                 "engine is published as UNSCORED, never as a pass" % GATE_SAMPLE_FLOOR),
+    }
+    tr_n = sum((r.get("tradeable_fit") or {}).get("n") or 0 for r in engines.values())
+    tr_w = sum((r.get("tradeable_fit") or {}).get("within_25bps") or 0 for r in engines.values())
+    totals["tradeable_fill_reconciliation"] = {
+        "rows_scored": tr_n, "within_25bps": tr_w,
+        "within_25bps_pct": round(100.0 * tr_w / tr_n, 2) if tr_n else None,
+        "method": ("each engine scored at the convention it would have to use to be executable: its own "
+                   "convention when that is tradeable (next-bar, or same-bar on an intraday stamp), "
+                   "otherwise the forced next_bar_open->next_bar_open. Leverage applied, gross-to-gross, "
+                   "25 bps unchanged."),
+        "not_the_gate": ("this is the tradeable reading. It is published beside the convention-fit gate so a "
+                         "green fit badge cannot be mistaken for executable fills."),
+    }
+
+    worked = _worked_example(geom, engines, panels)
     out = {
         "schema": "fill-convention-by-engine/v1",
         "generated_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
@@ -435,8 +513,29 @@ def main(argv=None):
                    "out) and scored on the held-out rows; (4) intraday-timestamp share and off-bar fill "
                    "shares published so the rows a daily bar cannot express are named, not hidden."),
         "holdout": {"seed": args.seed, "sample": n_sample, "of_rows": len(valid)},
+        "choice": {
+            "selected": "rename_the_gate_to_what_it_measures",
+            "gate_name_before": "price reconciliation >=80% (tradeable fills)",
+            "gate_name_after": "ledger convention fit >=80% (self-consistency, NOT tradeability)",
+            "why": ("the per-engine measurement is honest about arithmetic but the number it produces is "
+                    "SELF-CONSISTENCY: the ledger reproduces the bar series it was generated from. On "
+                    "154+ same-bar engines with 0%% intraday stamps that is a close-to-close identity on "
+                    "daily bars, not a fill a reader could have traded. Restoring the tradeable "
+                    "constraint (option 1) would make the number the forced next-bar share, which is "
+                    "published here as totals.tradeable_fill_reconciliation and gated separately as T4T. "
+                    "Renaming the gate (option 2) keeps the measurement AND removes the false claim; the "
+                    "tradeable failure stays visible instead of being renamed into a pass."),
+            "rejected_option_1": ("forcing next-bar on every engine and calling the resulting low share "
+                                  "the T4 verdict would report a defect of the EMITTER as a defect of the "
+                                  "ledger's arithmetic. It is measured (T4T) and left failing there."),
+            "what_this_gate_does_not_certify": ("that the ledger's fills were executable. The tradeable "
+                                                "reading is totals.tradeable_fill_reconciliation and the "
+                                                "T4T check; it is red."),
+        },
+        "gate_sample_floor": GATE_SAMPLE_FLOOR,
         "totals": totals,
         "intraday_stamped_engines": intraday,
+        "worked_example": worked,
         "engines": engines,
         "defects": [
             "T4 previously compared an UNLEVERED bar return with `net_pct`, which is the LEVERED "
@@ -469,6 +568,74 @@ def main(argv=None):
 
 
 
+def _worked_example(geom, engines, panels):
+    """One trade of one same-bar daily engine, with the timing of its fill price.
+
+    Deterministic: the same-bar engine with the most priced rows that is NOT intraday-stamped,
+    then its first row (by entry_ts) that the assigned convention reproduces within tolerance -
+    the best case, not an outlier. The example is not decoration: it is the row that shows the
+    reader WHEN the fill price became knowable relative to the signal.
+    """
+    cands = [r for r in engines.values()
+             if r.get("fills_at_own_bar") and not r.get("tradeable_fill") and r["n_priced"] >= 100]
+    if not cands:
+        return None
+    pick = max(cands, key=lambda r: r["n_priced"])
+    sid, conv = pick["strategy_id"], pick["convention"]
+    rows = sorted((e for _, e in geom if e["trade"]["strategy_id"] == sid),
+                  key=lambda e: (str(e["trade"]["entry_ts"]), str(e["trade"].get("symbol") or "")))
+    for e in rows:
+        t = e["trade"]
+        geo = e["by_panel"].get(pick["panel"])
+        if not geo:
+            continue
+        b, dl, ie, ix, i, j = geo
+        if i >= len(b) or j >= len(b) or j <= i:
+            continue
+        px = leg_prices(b, ie, ix, i, j, conv)
+        if not px:
+            continue
+        gap = repro_gap_bps(t, b, ie, ix, i, j, conv)
+        if gap is None or abs(gap) > TOL_BPS:
+            continue
+        p_e, p_x = px
+        raw_ret = (p_x / p_e - 1.0) * 100.0
+        if str(t.get("side") or "LONG").upper().startswith("SHORT"):
+            raw_ret = -raw_ret
+        entry_bar = {"date": b[ie][0], "open": b[ie][1], "high": b[ie][2],
+                     "low": b[ie][3], "close": b[ie][4]}
+        exit_bar = {"date": b[ix][0], "open": b[ix][1], "high": b[ix][2],
+                    "low": b[ix][3], "close": b[ix][4]}
+        return {
+            "engine": sid, "convention": conv, "panel": pick["panel"],
+            "symbol": t.get("symbol"), "side": t.get("side"),
+            "entry_ts": t.get("entry_ts"), "exit_ts": t.get("exit_ts"),
+            "entry_px": t.get("entry_px"), "exit_px": t.get("exit_px"),
+            "lev": t.get("lev"), "gross_pct": t.get("gross_pct"),
+            "net_pct": t.get("net_pct"), "cost_bps_rt": t.get("cost_bps_rt"),
+            "entry_bar": entry_bar, "exit_bar": exit_bar,
+            "bar_leg_prices": {"entry": round(p_e, 6), "exit": round(p_x, 6)},
+            "bar_return_pct": round(raw_ret, 4),
+            "gap_bps": round(gap, 2),
+            "when_the_fill_price_is_knowable": (
+                "entry_px is the CLOSE of the %s bar (fill %.6g vs bar close %.6g). A daily close is "
+                "only known when that bar ends - after every trade inside it has already happened."
+                % (entry_bar["date"], float(t.get("entry_px") or 0), entry_bar["close"])),
+            "when_the_signal_is_read": (
+                "the ledger records entry_ts=%s but NOT which bar the signal was computed on. The "
+                "same-bar convention that reproduces this row implies the signal and the fill share "
+                "the %s bar; a signal read from that bar's close is simultaneous with the fill, so "
+                "this row cannot have been a tradeable order against that signal."
+                % (t.get("entry_ts"), entry_bar["date"])),
+            "tradeable_reading": (
+                "executable only if the signal came from an earlier bar and the order was worked into "
+                "the %s bar. The ledger records neither, so the gate cannot certify it; the forced "
+                "next-bar reading of this engine is under the engine's tradeable_fit block."
+                % entry_bar["date"]),
+        }
+    return None
+
+
 def _runner_up(pool, chosen):
     alt = []
     for conv in CONVENTIONS:
@@ -484,6 +651,11 @@ def _runner_up(pool, chosen):
 
 def render_md(d):
     t, eng = d["totals"], d["engines"]
+    ch = d.get("choice") or {}
+    sb = t.get("same_bar") or {}
+    gs = t.get("gate_sample_floor") or {}
+    tr = t.get("tradeable_fill_reconciliation") or {}
+    we = d.get("worked_example") or {}
     L = []
     A = L.append
     A("# T4 per-engine fill convention (2026-12-08)")
@@ -492,10 +664,92 @@ def render_md(d):
     A("`docs/fill_convention_by_engine.json` and are what `tools/ledger_reconcile.py` applies")
     A("to the T4 gate. Tolerance unchanged: **25 bps**. Gate threshold unchanged: **80%**.")
     A("")
+    A("## Stated choice: the gate is named for what it measures")
+    A("")
+    A("**Selected:** `%s`" % ch.get("selected"))
+    A("")
+    A("- gate name before: `%s`" % ch.get("gate_name_before"))
+    A("- gate name after: **`%s`**" % ch.get("gate_name_after"))
+    A("")
+    A("%s" % (ch.get("why") or ""))
+    A("")
+    A("**This gate does NOT certify:** %s" % (ch.get("what_this_gate_does_not_certify") or ""))
+    A("")
+    A("**Why option 1 (force next-bar and read the low number as T4) was not taken:** %s"
+      % (ch.get("rejected_option_1") or ""))
+    A("")
+    A("## The tradeable reading, published beside the gate")
+    A("")
+    A("| quantity | value |")
+    A("|---|---|")
+    A("| rows scored at the convention the engine would have to use to be executable | %s |"
+      % tr.get("rows_scored"))
+    A("| within 25 bps under that reading | %s |" % tr.get("within_25bps"))
+    A("| **tradeable fill reconciliation** | **%s%%** |" % _f(tr.get("within_25bps_pct")))
+    A("")
+    A("%s" % (tr.get("method") or ""))
+    A("")
+    A("## Same-bar engines on daily bars")
+    A("")
+    A("| quantity | value |")
+    A("|---|---|")
+    A("| engines on a `same_bar*` convention | %s |" % sb.get("engines_on_same_bar"))
+    A("| ...of which intraday-stamped (fill is an execution time) | %s |"
+      % sb.get("engines_same_bar_intraday_stamped"))
+    A("| **...not intraday-stamped (non-tradeable fill)** | **%s** |"
+      % sb.get("engines_same_bar_not_intraday_stamped"))
+    A("| priced rows they carry | %s / %s (**%s%%**) |"
+      % (sb.get("rows_priced_on_same_bar_not_intraday_stamped"), sb.get("rows_priced_total"),
+         _f(sb.get("share_of_priced_rows_pct"))))
+    A("| engines on a next-bar convention | %s |" % sb.get("engines_next_bar"))
+    A("")
+    A("%s" % (sb.get("definition") or ""))
+    A("")
+    A("## Gate-sample floor")
+    A("")
+    A("| quantity | value |")
+    A("|---|---|")
+    A("| stated floor (per-engine gate rows) | %s |" % gs.get("floor"))
+    A("| engines at or above the floor | %s |" % gs.get("engines_at_or_above"))
+    A("| engines below the floor (verdict UNSCORED) | %s |" % gs.get("engines_below"))
+    A("| engines with zero gate-sample rows | %s |" % gs.get("engines_at_zero"))
+    A("| gate-sample rows carried by engines at or above the floor | %s / %s |"
+      % (gs.get("rows_in_sample_at_or_above_floor"), gs.get("rows_in_sample_total")))
+    A("")
+    A("%s" % (gs.get("rule") or ""))
+    A("")
+    if we:
+        A("## Worked example: when the fill price was knowable")
+        A("")
+        A("Engine **%s**, assigned `%s`, panel `%s`. The row below is reproduced by that"
+          % (we.get("engine"), we.get("convention"), we.get("panel")))
+        A("convention within 25 bps, so it is the best case for the engine, not an outlier.")
+        A("")
+        A("| field | value |")
+        A("|---|---|")
+        A("| symbol / side | %s / %s |" % (we.get("symbol"), we.get("side")))
+        A("| entry_ts -> exit_ts | %s -> %s |" % (we.get("entry_ts"), we.get("exit_ts")))
+        A("| entry_px -> exit_px | %s -> %s |" % (we.get("entry_px"), we.get("exit_px")))
+        A("| entry bar (date O/H/L/C) | %s %.6g / %.6g / %.6g / %.6g |"
+          % (we["entry_bar"]["date"], we["entry_bar"]["open"], we["entry_bar"]["high"],
+             we["entry_bar"]["low"], we["entry_bar"]["close"]))
+        A("| exit bar (date O/H/L/C) | %s %.6g / %.6g / %.6g / %.6g |"
+          % (we["exit_bar"]["date"], we["exit_bar"]["open"], we["exit_bar"]["high"],
+             we["exit_bar"]["low"], we["exit_bar"]["close"]))
+        A("| bar leg prices under the convention | entry %s, exit %s |"
+          % (we["bar_leg_prices"]["entry"], we["bar_leg_prices"]["exit"]))
+        A("| bar return / ledger gross_pct / net_pct | %s%% / %s / %s |"
+          % (we.get("bar_return_pct"), we.get("gross_pct"), we.get("net_pct")))
+        A("| gap | %s bps |" % we.get("gap_bps"))
+        A("")
+        A("- **When the fill price is knowable:** %s" % we.get("when_the_fill_price_is_knowable"))
+        A("- **When the signal is read:** %s" % we.get("when_the_signal_is_read"))
+        A("- **Tradeable reading:** %s" % we.get("tradeable_reading"))
+        A("")
     A("## What changed (measurement, not a threshold)")
     A("")
     A("The gate compared **one** convention (`next-open->next-open`) on **one** panel (adjusted)")
-    A("against `net_pct`. Three defects followed from that:")
+    A("against `net_pct`. Three measurement defects followed from that:")
     A("")
     A("1. `net_pct` is the **levered** price return minus the recorded round-trip cost, while the")
     A("   bar test used an **unlevered gross** return. `HERMES-CRYPTO-VOLTREND20` (lev 0.1-3.0; the")
@@ -520,7 +774,7 @@ def render_md(d):
     A("| panels | %s |" % ", ".join("%s %d" % kv for kv in sorted(t["panel_counts"].items())))
     A("| mechanisms | %s |" % ", ".join("%s %d" % kv for kv in sorted(t["mechanism_counts"].items())))
     A("")
-    A("## Intraday-stamped engines (work item 1)")
+    A("## Intraday-stamped engines")
     A("")
     A("Engines that stamp intraday timestamps, or whose fill prices sit inside the stamped day's")
     A("range but equal no OHLC level. These are the rows a daily bar cannot express; they are the")
@@ -534,18 +788,22 @@ def render_md(d):
             r["off_bar_exit_share_pct"], r["stop_exit_share_pct"], r["convention"],
             _pct(r["fit"]), _pct(r["holdout"]), r["mechanism"]))
     A("")
-    A("## Per-engine table (work item 2)")
+    A("## Per-engine table")
     A("")
     A("`fit %` is the within-25bps share on the engine's rows **outside** the gate sample;")
-    A("`held-out %` is the same convention scored on the gate sample itself. `confidence`")
-    A("separates a measured engine from a family default.")
+    A("`held-out %` is the same convention scored on the gate sample itself. `gate n` is the")
+    A("engine's own gate-sample size and `gate` is the verdict at the floor (UNSCORED below it).")
+    A("`intraday %` is printed beside `fit %` on purpose: a 99% fit on 0% intraday data is a")
+    A("daily close-to-close identity, not a fill.")
     A("")
-    A("| engine | n | panel | convention | fit % | held-out % | confidence | mechanism | stop % |")
-    A("|---|---|---|---|---|---|---|---|---|")
+    A("| engine | n | priced | gate n | gate | intraday ts %% | convention | fit %% | held-out %% | fill | confidence | mechanism |")
+    A("|---|---|---|---|---|---|---|---|---|---|---|---|")
     for r in sorted(eng.values(), key=lambda x: -x["n"]):
-        A("| %s | %d | %s | %s | %s | %s | %s | %s | %.1f |" % (
-            r["strategy_id"], r["n"], r["panel"], r["convention"], _pct(r["fit"]),
-            _pct(r["holdout"]), r["confidence"], r["mechanism"], r["stop_exit_share_pct"]))
+        A("| %s | %d | %d | %s | %s | %.1f | %s | %s | %s | %s | %s | %s |" % (
+            r["strategy_id"], r["n"], r["n_priced"], r.get("n_gate_sample"),
+            ("SCORED" if r.get("gate_scored") else "UNSCORED"),
+            r["intraday_timestamp_share_pct"], r["convention"], _pct(r["fit"]),
+            _pct(r["holdout"]), r.get("fill_basis"), r["confidence"], r["mechanism"]))
     A("")
     A("## Defects this measurement confirms")
     A("")
@@ -558,6 +816,10 @@ def render_md(d):
          d["holdout"]["seed"], d["holdout"]["sample"]))
     A("")
     return "\n".join(L)
+
+
+def _f(v):
+    return "n/a" if v is None else "%.2f" % float(v)
 
 
 def _pct(d):

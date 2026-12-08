@@ -1,121 +1,157 @@
 {
-  "schema": "gate-thresholds/v1",
-  "frozen_at": "2026-12-07T04:58:48+00:00",
-  "frozen_before_next_review_round": true,
-  "rationale": "Thresholds are fixed prospectively so a survivor cannot be certified by a threshold chosen after seeing it (plan_review_2).",
-  "dsr": {
-    "threshold": 0.95,
-    "trial_counts_to_publish": [
-      522,
-      48577
-    ],
-    "note": "522 distinct (round, family, variant) hypotheses; 48,577 evaluations reported by results.jsonl. Quote both.  Survivor count is a RANGE test: 1 at N<=100, 0 from N=296 through 48,577 (docs/dsr_sensitivity.json).",
-    "disqualified_trials_count_toward_N": true,
-    "reason": "a disqualified or withdrawn trial is still a hypothesis that was tested; dropping it from N is how a correction leaks (plan_review_2__fast)",
-    "power_design": {
-      "sd_true_after_removing_estimation_noise": 0.1409,
-      "max_trials_for_80pct_power_at_n300": {
-        "annual_0.5": 2,
-        "annual_0.75": 2,
-        "annual_1.0": 2,
-        "annual_1.5": 4,
-        "annual_2.5": 93
-      },
-      "source": "docs/dsr_power_design.json",
-      "implication": "with 296 strategies and 522 variants the gate cannot be passed by any realistic edge; the fix is organisational (fewer pre-registered trials), not statistical"
-    },
-    "trial_count_sensitivity": {
-      "46": 1,
-      "100": 1,
-      "296": 0,
-      "522": 0,
-      "702": 0,
-      "1009": 0,
-      "48577": 0
-    }
-  },
-  "nonoverlap": {
-    "floor": 200,
-    "contested_rule": "if greedy-by-exit and n/mean-concurrency differ by >20% the row is CONTESTED and cannot be promoted on either number",
-    "impact": "retires 110 of 158 strategies with 30+ trades"
-  },
-  "regime": {
-    "status": "DIAGNOSTIC_ONLY",
-    "observed_passing": 28,
-    "permuted_mean": 25.78,
-    "p_value": 0.2549,
-    "promotion_rule": "requires a permutation p<0.05; the two-state-positive rule does not qualify"
-  },
-  "fill_convention": {
-    "required": [
-      "next-open entry",
-      "stop checked before target",
-      "one bar per position",
-      "costs charged on both sides"
-    ],
-    "note": "T4 cannot pass without this being written and executed by the simulator"
-  },
-  "accounting": {
-    "identity": "raw == canonical + undated + duplicates",
-    "current": [
-      79440,
-      75382,
-      1752,
-      2306
-    ]
-  },
-  "plan_sha256": "4fec97b5bec80a87",
-  "calibration": {
-    "source": "docs/gate_calibration.json",
-    "false_positive_rate_at_N522": 0.0,
-    "power_at_N522_annual_0.5": 0.0
-  },
-  "freeze_log": [
-    {
-      "at": "2026-12-07T04:58:48+00:00",
-      "why": "re-frozen after adding the DSR/PBO contract; threshold values unchanged",
-      "values_changed": false
-    }
+ "schema": "gate-thresholds/v1",
+ "frozen_at": "2026-12-07T04:58:48+00:00",
+ "frozen_before_next_review_round": true,
+ "rationale": "Thresholds are fixed prospectively so a survivor cannot be certified by a threshold chosen after seeing it (plan_review_2).",
+ "dsr": {
+  "threshold": 0.95,
+  "trial_counts_to_publish": [
+   522,
+   48577
   ],
+  "note": "522 distinct (round, family, variant) hypotheses; 48,577 evaluations reported by results.jsonl. Quote both.  Survivor count is a RANGE test: 1 at N<=100, 0 from N=296 through 48,577 (docs/dsr_sensitivity.json).",
+  "disqualified_trials_count_toward_N": true,
+  "reason": "a disqualified or withdrawn trial is still a hypothesis that was tested; dropping it from N is how a correction leaks (plan_review_2__fast)",
+  "power_design": {
+   "sd_true_after_removing_estimation_noise": 0.1409,
+   "max_trials_for_80pct_power_at_n300": {
+    "annual_0.5": 2,
+    "annual_0.75": 2,
+    "annual_1.0": 2,
+    "annual_1.5": 4,
+    "annual_2.5": 93
+   },
+   "source": "docs/dsr_power_design.json",
+   "implication": "with 296 strategies and 522 variants the gate cannot be passed by any realistic edge; the fix is organisational (fewer pre-registered trials), not statistical"
+  },
+  "trial_count_sensitivity": {
+   "46": 1,
+   "100": 1,
+   "296": 0,
+   "522": 0,
+   "702": 0,
+   "1009": 0,
+   "48577": 0
+  }
+ },
+ "nonoverlap": {
+  "floor": 200,
+  "contested_rule": "if greedy-by-exit and n/mean-concurrency differ by >20% the row is CONTESTED and cannot be promoted on either number",
+  "impact": "retires 110 of 158 strategies with 30+ trades"
+ },
+ "regime": {
+  "status": "DIAGNOSTIC_ONLY",
+  "observed_passing": 28,
+  "permuted_mean": 25.78,
+  "p_value": 0.2549,
+  "promotion_rule": "requires a permutation p<0.05; the two-state-positive rule does not qualify"
+ },
+ "fill_convention": {
+  "required": [
+   "next-open entry",
+   "stop checked before target",
+   "one bar per position",
+   "costs charged on both sides"
+  ],
+  "applies_to": "the EMITTER (the simulator that writes net_pct), not the reconciliation that reads the ledger: a ledger cannot be made tradeable by scoring it differently",
+  "note": "T4 cannot pass without this being written and executed by the simulator",
+  "t4_measures": {
+   "id": "T4",
+   "name": "ledger convention fit >=80% within 25 bps (matched>=400, median residual<=26 bps)",
+   "metric": "convention_fit_of_the_ledger",
+   "what_it_is": "SELF-CONSISTENCY: the ledger's own recorded returns are the bar series' returns under the convention measured for each engine, on the panel that reproduces its prices, leverage applied, gross-to-gross",
+   "what_it_is_not": "reconciliation of tradeable fills. 154 of 196 engines fill at the open/close of the same daily bar their signal was read from, which is not executable: a daily close is known only at that bar's end. A 99% fit there is a close-to-close identity on the series the ledger was generated from.",
+   "published_with_every_pass": [
+    "intraday_timestamp_share_pct printed beside fit % for EVERY engine",
+    "per-engine gate n with a stated floor; a verdict below the floor is UNSCORED, never a pass",
+    "the executable reading (tradeable_fill_reconciliation) published beside the gate",
+    "the global convention sweep kept, including the tradeable_next_open row"
+   ],
+   "gate_sample_floor": 20,
+   "measured_at_freeze": {
+    "within_pct": 89.5,
+    "matched": 935,
+    "engines_on_same_bar": 159,
+    "engines_same_bar_not_intraday_stamped": 154,
+    "share_of_priced_rows_on_those_engines_pct": 94.72
+   }
+  },
+  "t4t_measures": {
+   "id": "T4T",
+   "name": "tradeable fill reconciliation >=80% within 25 bps (rows>=400)",
+   "what_it_is": "each engine scored at the convention it could actually have traded: its own next-bar convention, or a same-bar convention only where the ledger's fill is an intraday/off-bar execution (stamp is an execution time inside the bar)",
+   "current": "FAILING: 29.51% of 67,317 priced rows within 25 bps (legacy global tradeable_next_open sweep 19.1% of 920). The failing global sweep stays published beside T4.",
+   "fix_belongs_at": "the emitter: fill on the bar AFTER the signal and re-mint net_pct; no change to this measurement can make a same-bar close fill executable",
+   "why_separate": "the two numbers answer different questions and both must be visible. Publishing T4's self-consistency figure as 'reconciliation' is how a look-ahead fill model went green."
+  },
+  "split_reason": "added 2026-12-08 (task t_dc7a4d0c). The threshold VALUES did not change: 25 bps, 80%, matched/rows >= 400. What changed is the name of the T4 claim and the publication of the tradeable reading beside it."
+ },
+ "accounting": {
+  "identity": "raw == canonical + undated + duplicates",
+  "current": [
+   79440,
+   75382,
+   1752,
+   2306
+  ]
+ },
+ "plan_sha256": "4fec97b5bec80a87",
+ "calibration": {
+  "source": "docs/gate_calibration.json",
+  "false_positive_rate_at_N522": 0.0,
+  "power_at_N522_annual_0.5": 0.0
+ },
+ "freeze_log": [
+  {
+   "at": "2026-12-07T04:58:48+00:00",
+   "why": "re-frozen after adding the DSR/PBO contract; threshold values unchanged",
+   "values_changed": false
+  },
+  {
+   "at": "2026-12-08T05:35:22+00:00",
+   "why": "T4 renamed to what it measures (ledger convention fit, not reconciliation of tradeable fills) and the executable reading split out as T4T; threshold values unchanged",
+   "values_changed": false
+  }
+ ],
+ "pbo": {
+  "status": "UNAVAILABLE",
+  "reason": "no complete trial-return matrix; CSCV splits cannot be formed",
+  "policy": "rows are capped at research-only until a real PBO runs with a pre-declared threshold",
+  "baseline": 0.5,
+  "note": "1-DSR is NOT PBO"
+ },
+ "thresholds_updated_at": "2026-12-08T05:35:22+00:00",
+ "promotion_gate": {
+  "policy": "docs/DSR_PBO_CONTRACT.md + tools/pbo_dsr_policy.py",
+  "statement": "A row may carry CANDIDATE/FORWARD/PROVEN only when BOTH gates pass: DSR >= 0.95 and PBO <= 0.05.",
+  "gated_statuses": [
+   "PROVEN",
+   "FORWARD",
+   "CANDIDATE"
+  ],
+  "dsr": {
+   "threshold": 0.95,
+   "trial_counts": [
+    110,
+    296
+   ],
+   "why_both": "110 is the evidence-based count (distinct family+params_hash payloads, docs/evidence_dedupe__e7b2.json); 296 is the published hub row count. Requiring both stops a convention being chosen after seeing the result."
+  },
   "pbo": {
-    "status": "UNAVAILABLE",
-    "reason": "no complete trial-return matrix; CSCV splits cannot be formed",
-    "policy": "rows are capped at research-only until a real PBO runs with a pre-declared threshold",
-    "baseline": 0.5,
-    "note": "1-DSR is NOT PBO"
+   "threshold": 0.05,
+   "requires": "docs/pbo_cscv.json: schema pbo-cscv/v1, CSCV method, >=8 splits, ranks_oos per split, selected_by_split, matrix sha256 matching the retained matrix",
+   "current_status": "unavailable: no synchronised T x N trial-return matrix is retained, so no PBO can be computed",
+   "fail_closed": true,
+   "note": "An unavailable or degenerate (0/1) PBO is a FAILED gate, not a waived one. 1-DSR is never read as PBO."
   },
-  "thresholds_updated_at": "2026-12-07T19:27:22+00:00",
-  "promotion_gate": {
-    "policy": "docs/DSR_PBO_CONTRACT.md + tools/pbo_dsr_policy.py",
-    "statement": "A row may carry CANDIDATE/FORWARD/PROVEN only when BOTH gates pass: DSR >= 0.95 and PBO <= 0.05.",
-    "gated_statuses": [
-      "PROVEN",
-      "FORWARD",
-      "CANDIDATE"
-    ],
-    "dsr": {
-      "threshold": 0.95,
-      "trial_counts": [
-        110,
-        296
-      ],
-      "why_both": "110 is the evidence-based count (distinct family+params_hash payloads, docs/evidence_dedupe__e7b2.json); 296 is the published hub row count. Requiring both stops a convention being chosen after seeing the result."
-    },
-    "pbo": {
-      "threshold": 0.05,
-      "requires": "docs/pbo_cscv.json: schema pbo-cscv/v1, CSCV method, >=8 splits, ranks_oos per split, selected_by_split, matrix sha256 matching the retained matrix",
-      "current_status": "unavailable: no synchronised T x N trial-return matrix is retained, so no PBO can be computed",
-      "fail_closed": true,
-      "note": "An unavailable or degenerate (0/1) PBO is a FAILED gate, not a waived one. 1-DSR is never read as PBO."
-    },
-    "demotion_target": "OBSERVE (watched only; no promotable evidence exists)",
-    "enforced_by": [
-      "tools/gate_pbo_dsr.py",
-      "tools/gate_render.py",
-      "tools/render_status_gate.py",
-      ".github/workflows/gates.yml",
-      ".github/workflows/pages.yml"
-    ]
-  },
-  "frozen_note": "The DSR hurdle (0.95) was frozen at 2026-12-07T04:58:48Z before this round. The PBO hurdle (0.05) was declared in docs/DSR_PBO_CONTRACT.md while PBO was already measured as UNAVAILABLE, so no PBO result was seen before the threshold was written. This block records the policy; it does not re-tune either number."
+  "demotion_target": "OBSERVE (watched only; no promotable evidence exists)",
+  "enforced_by": [
+   "tools/gate_pbo_dsr.py",
+   "tools/gate_render.py",
+   "tools/render_status_gate.py",
+   ".github/workflows/gates.yml",
+   ".github/workflows/pages.yml"
+  ]
+ },
+ "frozen_note": "The DSR hurdle (0.95) was frozen at 2026-12-07T04:58:48Z before this round. The PBO hurdle (0.05) was declared in docs/DSR_PBO_CONTRACT.md while PBO was already measured as UNAVAILABLE, so no PBO result was seen before the threshold was written. This block records the policy; it does not re-tune either number."
 }

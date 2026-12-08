@@ -2,12 +2,12 @@
  "generated_at": "2026-12-06T19:12:02+00:00",
  "source": "reconciles 51-item hardening backlog (docs/feedback/backlog/*.json), readiness 17-gate scorecard, quality-picks 18 gates, and the review rounds",
  "counts": {
-  "tasks": 14,
+  "tasks": 15,
   "P0": 6,
-  "P1": 4,
+  "P1": 5,
   "P2": 3,
   "P3": 1,
-  "effort_days": 16.5
+  "effort_days": 17.0
  },
  "order": "T1 unblocks measurement; T2 corrects the multiple-testing denominator; T3-T4 make the ledger trustworthy; T5-T6 make the gate honest; T7-T10 enforce; T11-T14 harden",
  "tasks": [
@@ -56,14 +56,27 @@
    "id": "T4",
    "priority": "P0",
    "effort_days": 1,
-   "title": "Cost and fill reconciliation against published prices",
+   "title": "Ledger convention fit (self-consistency) - named for what it measures",
    "source": [
     "STAT-03",
     "review round 3"
    ],
-   "why": "Only 31.6% of 434 price-matched trades land within +/-25bps of the close-to-close move; implied cost median 4.9bps against the 26bps the review calls realistic.",
-   "acceptance": "Reconciliation report documents the fill convention (next-open, intrabar stop-first) and reaches >=80% within tolerance, or the affected rows are excluded with a reason.",
+   "why": "The per-engine measurement is sound (leverage applied, right panel, fitted outside the gate sample) but what it scores is SELF-CONSISTENCY: on 154 engines the fill is the same daily bar's close the signal was read from, which is not executable. The gate was named 'price reconciliation', which claimed more than it measured.",
+   "acceptance": "docs/ledger_reconciliation.json names the metric convention_fit_of_the_ledger, states it does not certify tradeability, declares a per-engine gate floor and publishes every verdict below it as UNSCORED, and publishes the executable reading beside it; docs/fill_convention_by_engine.json prints intraday_timestamp_share_pct beside fit % for every engine and carries one worked example with the timing of its fill price.",
    "verify": "python tools/verify_action_plan.py --task T4"
+  },
+  {
+   "id": "T4T",
+   "priority": "P1",
+   "effort_days": 0.5,
+   "title": "Tradeable fill reconciliation (the executable reading) - currently FAILING",
+   "source": [
+    "T4 review 2026-12-08",
+    "issue #1551"
+   ],
+   "why": "Scoring each engine at a convention it could actually have traded (next-bar, or same-bar only on an intraday/off-bar execution) gives 29.5% of 67,317 priced rows within 25 bps, and the legacy global tradeable_next_open sweep gives 19.1% of 920. T4's 89.5% is a different question. This check keeps the executable number visible and red until the emitter stops stamping fills at the signal bar's close.",
+   "acceptance": "docs/ledger_reconciliation.json price_reconciliation.tradeable_fill_reconciliation reaches >=80% within 25 bps on >=400 rows, with the global convention sweep still published beside it; the fix is made at the emitter (fill on the bar after the signal), not in the measurement.",
+   "verify": "python tools/verify_action_plan.py --task T4T"
   },
   {
    "id": "T5",

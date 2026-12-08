@@ -1,0 +1,184 @@
+{
+ "schema": "t4-tradeability-split/v1",
+ "generated_utc": "2026-12-08T05:35:52Z",
+ "task": "t_dc7a4d0c - T4 green on look-ahead: restore the tradeable constraint or rename the gate",
+ "finding": "T4's 89.5% measures CONVENTION FIT (the ledger reproduces the bar series it was generated from), not reconciliation of tradeable fills. 154 engines carrying 94.7% of priced rows fill at the open/close of the same daily bar their signal was read from, which is not executable.",
+ "choice": {
+  "selected": "option 2 - rename the gate to what it measures, and publish the executable reading beside it",
+  "not_selected": "option 1 - restore the tradeable constraint and let T4 go red",
+  "why": "both courses required the same measurement; forcing next-bar everywhere and calling the result the T4 verdict reports an EMITTER defect as a ledger arithmetic defect. The tradeable number is computed, published and gated separately as T4T, where it fails in the open.",
+  "stated_in": [
+   "docs/fill_convention_by_engine.json choice",
+   "docs/fill_convention.md",
+   "docs/gate_thresholds.json fill_convention.t4_measures / t4t_measures"
+  ]
+ },
+ "gate_names": {
+  "before": "price reconciliation >=80% (read as: the ledger's fills reproduce)",
+  "T4_after": "ledger convention fit >=80% (metric convention_fit_of_the_ledger; does not certify tradeability)",
+  "T4T_new": "tradeable fill reconciliation >=80% (the executable reading)"
+ },
+ "measured": {
+  "same_bar_accounting": {
+   "engines_on_same_bar": 159,
+   "engines_same_bar_intraday_stamped": 5,
+   "engines_same_bar_not_intraday_stamped": 154,
+   "rows_priced_on_same_bar_not_intraday_stamped": 64665,
+   "rows_priced_total": 68269,
+   "share_of_priced_rows_pct": 94.72,
+   "engines_next_bar": 37,
+   "rows_priced_on_next_bar": 2530,
+   "definition": "a same-bar fill on a daily bar is NOT executable: the bar's close is known only at that bar's end, so a signal read from that close cannot be filled at it. Intraday-stamped engines are the exception: their stamp is an execution time inside the bar."
+  },
+  "gate_sample_floor": {
+   "floor": 20,
+   "engines_at_or_above": 15,
+   "engines_below": 181,
+   "engines_at_zero": 47,
+   "rows_in_sample_at_or_above_floor": 685,
+   "rows_in_sample_total": 1275,
+   "rule": "a per-engine gate verdict is issued only at n>=20 gate-sample rows; below that the engine is published as UNSCORED, never as a pass"
+  },
+  "convention_fit": {
+   "within_25bps_pct": 89.5,
+   "within_25bps": 837,
+   "matched": 935
+  },
+  "tradeable_fill_reconciliation": {
+   "rows_scored": 67317,
+   "within_25bps": 19866,
+   "within_25bps_pct": 29.51,
+   "threshold_pct": 80.0,
+   "meets_threshold": false,
+   "convention": "each engine at the convention it would have to use to be executable: its own when that is tradeable (next-bar, or same-bar on an intraday stamp), otherwise the forced next_bar_open->next_bar_open",
+   "method": "each engine scored at the convention it would have to use to be executable: its own convention when that is tradeable (next-bar, or same-bar on an intraday stamp), otherwise the forced next_bar_open->next_bar_open. Leverage applied, gross-to-gross, 25 bps unchanged.",
+   "note": "the executable reading. It is NOT the T4 gate number; it is published beside it so a green convention-fit badge cannot be read as executable fills.",
+   "same_bar": {
+    "engines_on_same_bar": 159,
+    "engines_same_bar_intraday_stamped": 5,
+    "engines_same_bar_not_intraday_stamped": 154,
+    "rows_priced_on_same_bar_not_intraday_stamped": 64665,
+    "rows_priced_total": 68269,
+    "share_of_priced_rows_pct": 94.72,
+    "engines_next_bar": 37,
+    "rows_priced_on_next_bar": 2530,
+    "definition": "a same-bar fill on a daily bar is NOT executable: the bar's close is known only at that bar's end, so a signal read from that close cannot be filled at it. Intraday-stamped engines are the exception: their stamp is an execution time inside the bar."
+   }
+  },
+  "legacy_global_sweep": [
+   {
+    "name": "tradeable_next_open",
+    "n": 920,
+    "within_25bps_pct": 19.1,
+    "median_abs_gap_bps": 76.9,
+    "median_signed_gap_bps": 8.5
+   },
+   {
+    "name": "next_open_close",
+    "n": 920,
+    "within_25bps_pct": 14.7,
+    "median_abs_gap_bps": 117.6,
+    "median_signed_gap_bps": 8.3
+   },
+   {
+    "name": "same_bar_close",
+    "n": 920,
+    "within_25bps_pct": 33.3,
+    "median_abs_gap_bps": 45.2,
+    "median_signed_gap_bps": 4.0
+   },
+   {
+    "name": "same_bar_open",
+    "n": 920,
+    "within_25bps_pct": 49.5,
+    "median_abs_gap_bps": 27.0,
+    "median_signed_gap_bps": 8.0
+   }
+  ],
+  "per_engine_in_gate_sample": {
+   "engines_in_sample": 138,
+   "gate_floor": 20,
+   "engines_scored": 12,
+   "engines_unscored_below_floor": 126,
+   "rows_carried_by_unscored_engines": 542,
+   "engines_on_non_tradeable_fill": 126
+  }
+ },
+ "worked_example": {
+  "engine": "HERMES-CRYPTO-VOLTREND20",
+  "convention": "same_bar_close_to_same_bar_close",
+  "panel": "adj",
+  "symbol": "BTC-USD",
+  "side": "SHORT",
+  "entry_ts": "2014-11-06T00:00:00",
+  "exit_ts": "2014-11-27T00:00:00",
+  "entry_px": 349.290009,
+  "exit_px": 369.670013,
+  "lev": 0.909359,
+  "gross_pct": -5.305829,
+  "net_pct": -5.705829,
+  "cost_bps_rt": 40,
+  "entry_bar": {
+   "date": "2014-11-06",
+   "open": 339.4580078125,
+   "high": 352.96600341796875,
+   "low": 338.42401123046875,
+   "close": 349.2900085449219
+  },
+  "exit_bar": {
+   "date": "2014-11-27",
+   "open": 370.50201416015625,
+   "high": 373.99200439453125,
+   "low": 368.2820129394531,
+   "close": 369.6700134277344
+  },
+  "bar_leg_prices": {
+   "entry": 349.290009,
+   "exit": 369.670013
+  },
+  "bar_return_pct": -5.8347,
+  "gap_bps": -0.0,
+  "when_the_fill_price_is_knowable": "entry_px is the CLOSE of the 2014-11-06 bar (fill 349.29 vs bar close 349.29). A daily close is only known when that bar ends - after every trade inside it has already happened.",
+  "when_the_signal_is_read": "the ledger records entry_ts=2014-11-06T00:00:00 but NOT which bar the signal was computed on. The same-bar convention that reproduces this row implies the signal and the fill share the 2014-11-06 bar; a signal read from that bar's close is simultaneous with the fill, so this row cannot have been a tradeable order against that signal.",
+  "tradeable_reading": "executable only if the signal came from an earlier bar and the order was worked into the 2014-11-06 bar. The ledger records neither, so the gate cannot certify it; the forced next-bar reading of this engine is under the engine's tradeable_fit block."
+ },
+ "gate_states": {
+  "T4": {
+   "id": "T4",
+   "priority": "P0",
+   "state": "PASS",
+   "evidence": "within=89.5 matched=935 median_cost=0.0 metric=convention_fit_of_the_ledger (NOT tradeability) floor=20 unscored_engines=126 non_tradeable_fill_engines=126 tradeable_row=29.51%"
+  },
+  "T4T": {
+   "id": "T4T",
+   "priority": "P1",
+   "state": "FAIL",
+   "evidence": "tradeable rows=67317 within=19866 pct=29.51 (80 required) | legacy tradeable_next_open sweep=19.1% | fills at their own bar are NOT executable at this rate - the fix belongs at the emitter"
+  },
+  "gate_render_blocks_only_P0": true,
+  "note": "T4 is P0 and passes because the published claim now matches what it measures. T4T is P1 and fails; it is published on the board and in the page, and it does not block the page build because the defect it names cannot be fixed in this repo."
+ },
+ "what_a_reader_must_not_conclude": [
+  "that 89.5% means the ledger's fills were executable - 29.5% is the executable reading",
+  "that a green T4 means the look-ahead is fixed - the fix belongs at the emitter",
+  "that the global tradeable_next_open sweep (19.1%) may be dropped - it is kept in the artifact and in the page"
+ ],
+ "inputs": {
+  "fill_convention_by_engine": {
+   "path": "docs/fill_convention_by_engine.json",
+   "sha256": "f4b34857e171049f87721e07c2a7cf33e7efb2f60e60efe4ff6d9d1220ff8267"
+  },
+  "ledger_reconciliation": {
+   "path": "docs/ledger_reconciliation.json",
+   "sha256": "66bc4575f1ad32ea7dff19a1742198e51838ee06221e71e1dad55b6285c5018d"
+  },
+  "action_status": {
+   "path": "docs/action_status.json",
+   "sha256": "01b5fae7cef75c4563a5537f7a79a7bc6484252bce6cb218382716d5ec88efa4"
+  },
+  "gate_thresholds": {
+   "path": "docs/gate_thresholds.json",
+   "sha256": "088a30d2c8b24cbddbcee85991b649b2c63ce76a576b9f3a28e3096eaf31f758"
+  }
+ }
+}

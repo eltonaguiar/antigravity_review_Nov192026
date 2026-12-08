@@ -44,6 +44,12 @@ _LEDGER_PR = (_LEDGER.get("price_reconciliation") or {})
 # which was the pre-fix measurement on the wrong basis. Read it instead.
 _FILL_PCT = _LEDGER_PR.get("within_pct")
 _FILL_MATCHED = _LEDGER_PR.get("matched")
+# T4 measures CONVENTION FIT (self-consistency), not tradeability: 154 of 196 engines fill at the
+# open/close of the same daily bar their signal was read from. The executable reading is a
+# different number and is published beside it, so no page may read "priceable" off the fit.
+_TRADEABLE = (_LEDGER_PR.get("tradeable_fill_reconciliation") or {})
+_TRADEABLE_PCT = _TRADEABLE.get("within_25bps_pct")
+_TRADEABLE_ROWS = _TRADEABLE.get("rows_scored")
 
 
 # The hub the agents actually read. Since 2026-12-07 it is a detached
@@ -143,7 +149,6 @@ def served_hub_clause():
     return clause
 
 
-
 def _j(rel):
     return json.loads((ROOT / rel).read_text(encoding="utf-8"))
 
@@ -212,6 +217,45 @@ def action_status_clause():
     )
 
 
+def _tradeable_clause(pr):
+    """The executable reading, printed beside T4 so a green fit badge cannot be misread.
+
+    T4 went green at 89.5% while 154 engines filled at the close of the daily bar their signal was
+    read from. The gate is named for what it measures now; this clause carries the number a reader
+    needs to know whether those fills could have been traded, plus the floor below which a
+    per-engine verdict is UNSCORED rather than passed.
+    """
+    t = pr.get("tradeable_fill_reconciliation") or {}
+    per = pr.get("per_engine") or {}
+    sb = t.get("same_bar") or {}
+    sweep = None
+    for c in (pr.get("convention_sweep") or []):
+        if c.get("name") == "tradeable_next_open":
+            sweep = c.get("within_25bps_pct")
+            break
+    parts = []
+    if t.get("within_25bps_pct") is not None:
+        parts.append(
+            f"The executable reading is <b>{t.get('within_25bps_pct')}% of "
+            f"{t.get('rows_scored'):,} priced rows</b> (T4T, 80% required, "
+            f"{'PASS' if t.get('meets_threshold') else 'FAIL'})")
+    if sb.get("engines_same_bar_not_intraday_stamped") is not None:
+        parts.append(
+            f"{sb.get('engines_same_bar_not_intraday_stamped')} of {sb.get('engines_on_same_bar')} "
+            f"same-bar engines are daily bars filling at the bar their signal was read from "
+            f"({sb.get('share_of_priced_rows_pct')}% of priced rows), and a daily close is knowable "
+            f"only at that bar's end")
+    if sweep is not None:
+        parts.append(f"the legacy tradeable_next_open sweep ({sweep}%) is still published so a "
+                     f"regression to look-ahead stays visible")
+    if per.get("gate_floor"):
+        parts.append(
+            f"a per-engine verdict needs n&ge;{per.get('gate_floor')} gate-sample rows, so "
+            f"{per.get('engines_unscored_below_floor')} engines are UNSCORED, not passed on too "
+            f"few rows")
+    return ". ".join(parts) + "." if parts else ""
+
+
 def ledger_clause():
     """The ledger + T4 sentence, derived from docs/ledger_reconciliation.json.
 
@@ -234,11 +278,13 @@ def ledger_clause():
         f"identity {'holding' if rows.get('identity_holds') else 'BROKEN'}, "
         f"{rows.get('quarantined_duplicates', 0)} duplicate removed and "
         f"{rows.get('exit_before_entry', 0)} exit-before-entry. "
-        f"T4's price reconciliation reads <b>{pr.get('within_pct')}% of {pr.get('matched')} matched fills "
-        f"within 25 bps</b> of the modelled price under the per-engine fill convention "
-        f"(median implied cost {cost.get('median')} bps, {pr.get('sampled'):,} rows sampled at holdout "
-        f"seed {holdout.get('seed')} of {holdout.get('of_rows'):,}), against a 25 bps tolerance and an "
-        f"80% bar that were not changed."
+        f"<b>T4 measures convention fit, not tradeability</b>: <b>{pr.get('within_pct')}% of "
+        f"{pr.get('matched')} matched rows</b> reproduce the ledger's own return from bar OHLC under "
+        f"the measured per-engine convention, on the panel that reproduces each engine's prices "
+        f"(metric <code>{pr.get('metric')}</code>; median implied cost {cost.get('median')} bps, "
+        f"{pr.get('sampled'):,} rows sampled at holdout seed {holdout.get('seed')} of "
+        f"{holdout.get('of_rows'):,}), against a 25 bps tolerance and an 80% bar that were not changed. "
+        + _tradeable_clause(pr)
         if rows and pr else "The ledger reconciliation artifact is incomplete this build, so no fill figure is quoted."
     )
     return out
@@ -292,9 +338,13 @@ ELI5 = (
     "(Antigravity, Kilo, Zoo, Copilot, Buffy) that each try to find trading edges. For each asset class "
     "(Stocks, Crypto, FX, Bonds, ETFs, Futures, Commodities, Mutual Funds), we show: the best backtest "
     "candidate, what forward tests say, and whether any agent has a live pick. <b>Spoiler:</b> right now "
-    "no class has a forward-validated edge, and the backtest ledger is now priceable: "
-    + (str(_FILL_PCT) + "% of the " + str(_FILL_MATCHED) + " sampled fills it could match land within 25 basis points of the price the backtest assumed, "
-       "on the fill convention each engine's own prices obey (the gate's bar is 80%)" 
+    "no class has a forward-validated edge, and the backtest ledger's own returns are reproducible "
+    "but not yet executable: "
+    + (str(_FILL_PCT) + "% of the " + str(_FILL_MATCHED) + " sampled rows reproduce from bar prices "
+       "on the fill convention each engine obeys (the gate's bar is 80%) - that is CONVENTION FIT, "
+       "not proof an order could have filled there; the executable reading is "
+       + (str(_TRADEABLE_PCT) + "% of " + str(_TRADEABLE_ROWS) + " priced rows" if _TRADEABLE_PCT is not None
+          else "unmeasured this build")
        if _FILL_PCT is not None and _FILL_MATCHED else "its fills could not be reconciled this build") + ". A deflation gate has been applied (" + str(_CAND_N) + " CANDIDATE remain on the declared row-variance basis, and " + str(_QUAR_N) + " rows are quarantined on price identity), but none of "
     "the survivors has a forward record, so every class still reads \"NO EDGE\" or \"VEHICLE ONLY\" — the only things we'd actually hold are "
     "boring "

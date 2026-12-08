@@ -566,11 +566,13 @@ def main(argv=None):
     # questions. Each engine's convention and price panel are measured on rows OUTSIDE this
     # sample by tools/fill_convention_by_engine.py and applied here; the 25 bps tolerance
     # and the 80% threshold are untouched.
-    eng_conv, eng_conv_meta = {}, {"path": args.engine_conventions, "loaded": False}
+    eng_conv, eng_doc = {}, {}
+    eng_conv_meta = {"path": args.engine_conventions, "loaded": False}
     if os.path.exists(args.engine_conventions):
         try:
             _ec = json.load(open(args.engine_conventions, encoding="utf-8"))
             eng_conv = _ec.get("engines") or {}
+            eng_doc = _ec
             eng_conv_meta.update({"schema": _ec.get("schema"), "loaded": True,
                                   "sha256": sha256(args.engine_conventions),
                                   "generated_utc": _ec.get("generated_utc"),
@@ -620,14 +622,36 @@ def main(argv=None):
             pe_within += 1
             pe_by_engine[t["strategy_id"]]["within"] += 1
     pe_within_pct = round(100.0 * pe_within / pe_matched, 1) if pe_matched else None
+    # A verdict on n=2 is not a test. The floor is read from the measurement artifact (and
+    # defaults to 20); below it the engine is published as UNSCORED, never as a pass, and the
+    # aggregate still runs on every matched row so the split is visible rather than hidden.
+    gate_floor = int(eng_doc.get("gate_sample_floor") or (eng_doc.get("totals") or {})
+                     .get("gate_sample_floor", {}).get("floor") or 20)
     per_engine_rows = []
     for sid, v in sorted(pe_by_engine.items(), key=lambda kv: -kv[1]["n"]):
         rec = eng_conv.get(sid) or {}
+        engine_n = v["n"]
+        scored = engine_n >= gate_floor
+        pct = round(100.0 * v["within"] / engine_n, 1) if engine_n else None
         per_engine_rows.append({
-            "strategy_id": sid, "n": v["n"], "within_25bps": v["within"],
-            "within_25bps_pct": round(100.0 * v["within"] / v["n"], 1) if v["n"] else None,
+            "strategy_id": sid, "n": engine_n, "within_25bps": v["within"],
+            "within_25bps_pct": pct,
+            "gate_floor": gate_floor, "gate_scored": bool(scored),
+            # three-state, never a pass below the floor
+            "verdict": ("UNSCORED" if not scored else ("PASS" if (pct or 0) >= 80 else "FAIL")),
+            "engine_gate_sample_n": rec.get("n_gate_sample"),
+            "intraday_timestamp_share_pct": rec.get("intraday_timestamp_share_pct"),
+            "fills_at_own_bar": rec.get("fills_at_own_bar"),
+            "tradeable_fill": rec.get("tradeable_fill"),
+            "fill_basis": rec.get("fill_basis"),
             "panel": rec.get("panel"), "convention": rec.get("convention"),
             "confidence": rec.get("confidence"), "mechanism": rec.get("mechanism")})
+    pe_scored = [r for r in per_engine_rows if r["gate_scored"]]
+    pe_unscored = [r for r in per_engine_rows if not r["gate_scored"]]
+    pe_unscored_rows = sum(r["n"] for r in pe_unscored)
+    pe_nontradeable = [r for r in per_engine_rows if r.get("tradeable_fill") is False]
+    tradeable_pub = ((eng_doc.get("totals") or {}).get("tradeable_fill_reconciliation") or {})
+    same_bar_pub = ((eng_doc.get("totals") or {}).get("same_bar") or {})
 
     # Cache self-consistency: how often a symbol's own close falls outside its own high/low.
     # Adjusted-panel symbols keep their bare key (back-compat); raw entries are prefixed.
@@ -764,17 +788,56 @@ def main(argv=None):
             "sampled": len(sample), "matched": pe_matched,
             "within_25bps": pe_within,
             "within_pct": pe_within_pct,
-            "convention": ("per-engine measured fill convention (docs/fill_convention_by_engine.json): "
+            # WHAT THIS NUMBER IS. It was published as "price reconciliation" and read as
+            # "the ledger's fills reproduce". It does not measure that: it measures whether the
+            # ledger's own returns are the bar series' own returns under a named convention.
+            # On a daily bar a same-bar close fill is not executable (the close is known only at
+            # that bar's end), so a high score there is a close-to-close IDENTITY, not evidence
+            # of a tradeable order. The name now says so; the tradeable reading is published
+            # beside it (tradeable_fill_reconciliation) and gated separately as T4T.
+            "metric": "convention_fit_of_the_ledger",
+            "what_it_measures": ("SELF-CONSISTENCY: the share of matched rows whose recorded return is "
+                                 "reproduced by bar OHLC under the convention measured for that engine, on "
+                                 "the panel that reproduces its prices, leverage applied, gross-to-gross, "
+                                 "within 25 bps"),
+            "does_not_certify": ("that the fills were executable. A same-bar fill on a daily bar is not: "
+                                 "the bar's close is knowable only at that bar's end. See "
+                                 "tradeable_fill_reconciliation for the executable reading and the T4T check."),
+            "convention": ("per-engine measured convention fit (docs/fill_convention_by_engine.json): "
                            "each engine scored at the bar price its own prices obey (stamped-bar "
                            "open/close or next-bar open/close) on the panel that reproduces those "
-                           "prices, leverage applied, gross-to-gross"),
+                           "prices, leverage applied, gross-to-gross. This is convention fit, NOT "
+                           "reconciliation of tradeable fills"),
             "basis": "per_engine_convention_gross_to_gross",
+            "tradeable_fill_reconciliation": {
+                "rows_scored": tradeable_pub.get("rows_scored"),
+                "within_25bps": tradeable_pub.get("within_25bps"),
+                "within_25bps_pct": tradeable_pub.get("within_25bps_pct"),
+                "threshold_pct": 80.0,
+                "meets_threshold": bool((tradeable_pub.get("within_25bps_pct") or 0) >= 80),
+                "convention": tradeable_pub.get("convention") or
+                              ("each engine at the convention it would have to use to be executable: its own "
+                               "when that is tradeable (next-bar, or same-bar on an intraday stamp), "
+                               "otherwise the forced next_bar_open->next_bar_open"),
+                "method": tradeable_pub.get("method"),
+                "note": ("the executable reading. It is NOT the T4 gate number; it is published beside it so a "
+                         "green convention-fit badge cannot be read as executable fills."),
+                "same_bar": same_bar_pub,
+            },
             "per_engine": {
                 "source": eng_conv_meta, "default_convention": PE_DEFAULT,
                 "rows_scored_on_default_convention": pe_default_matched,
                 "rows_without_assignment_and_unpriceable": pe_default_excluded,
                 "engines_in_sample": len(pe_by_engine),
                 "engines_without_assignment": sum(1 for sid in pe_by_engine if sid not in eng_conv),
+                "gate_floor": gate_floor,
+                "engines_scored": len(pe_scored),
+                "engines_unscored_below_floor": len(pe_unscored),
+                "rows_carried_by_unscored_engines": pe_unscored_rows,
+                "engines_on_non_tradeable_fill": len(pe_nontradeable),
+                "rule": ("a per-engine verdict is issued only at n>=%d gate-sample rows; below the floor the "
+                         "row is UNSCORED. The aggregate above still runs on every matched row, so the "
+                         "unscored share is published rather than dropped" % gate_floor),
                 "by_engine": per_engine_rows,
             },
             "legacy_next_open": {
@@ -934,17 +997,30 @@ def main(argv=None):
         ("no duplicate rows in the scored ledger", duplicates == 0),
         ("no identical-timestamp (zero-duration) trades", report["duration"]["identical_timestamps"] == 0),
         ("top-5 overlap below 50%", all(v["overlap_pct"] < 50 for v in overlap.values())),
-        ("price reconciliation >=80%", (report["price_reconciliation"]["within_pct"] or 0) >= 80),
+        # The name states the target. A green here means the ledger's returns are the bar series'
+        # returns under the measured convention - self-consistency, NOT executable fills.
+        ("ledger convention fit >=80% (self-consistency; NOT tradeability)",
+         (report["price_reconciliation"]["within_pct"] or 0) >= 80),
+        # The executable reading, gated separately. It fails today; that is the finding.
+        ("tradeable fill reconciliation >=80% (executable fills)",
+         (report["price_reconciliation"]["tradeable_fill_reconciliation"]["within_25bps_pct"] or 0) >= 80),
         ("majority beat own benchmark", (report["benchmark"]["beat_pct"] or 0) >= 50),
     ]
     report["gates"] = [{"name": n, "pass": bool(p)} for n, p in gates]
 
     # The fill convention is normative (docs/fill_convention.md) and the reconciler applies it; the
     # review gate reads it here, so it must live in the artifact, not only in prose.
-    report["fill_convention"] = ("per-engine measured convention: each engine is scored at the bar price "
-                                 "its own prices obey (stamped-bar open/close or next-bar open/close) on the "
-                                 "panel that reproduces those prices; leverage applied; gross-to-gross; one "
-                                 "bar minimum; no fill without a bar; 25 bps tolerance unchanged")
+    report["fill_convention"] = ("per-engine measured convention FIT (self-consistency, NOT tradeability): "
+                                 "each engine is scored at the bar price its own prices obey (stamped-bar "
+                                 "open/close or next-bar open/close) on the panel that reproduces those "
+                                 "prices; leverage applied; gross-to-gross; one bar minimum; no fill without "
+                                 "a bar; 25 bps tolerance unchanged. A same-bar fill on a daily bar is not "
+                                 "executable; the executable reading is "
+                                 "price_reconciliation.tradeable_fill_reconciliation and the T4T check.")
+    report["fill_convention_normative"] = ("next-open entry, stop checked before target, one bar per "
+                                           "position, costs charged on both sides (docs/gate_thresholds.json "
+                                           "fill_convention.required) - the EMITTER contract this gate "
+                                           "measures the ledger against, not a description of its fills")
     report["fill_convention_by_engine"] = eng_conv_meta
     report["fill_convention_doc"] = "docs/fill_convention.md"
     report["fill_convention_source"] = "tools/ledger_reconcile.py (per-engine convention; tools/fill_conventions.py lattice)"
@@ -978,8 +1054,18 @@ def main(argv=None):
               % (name, v["overlap_pct"], v["published_ann_pct"], v["full_capital_cagr"], v["fractional_cagr"]))
     pr = report["price_reconciliation"]
     if pr["matched"]:
-        print("price reconciliation (per-engine convention): %d/%d within 25bps (%.1f%%), residual median %.1f bps"
+        print("convention fit (per-engine, SELF-CONSISTENCY not tradeability): %d/%d within 25bps (%.1f%%), "
+              "residual median %.1f bps"
               % (pr["within_25bps"], pr["matched"], pr["within_pct"], pr["implied_cost_bps"]["median"]))
+        _tr = pr.get("tradeable_fill_reconciliation") or {}
+        print("  tradeable fill reconciliation (executable reading, T4T): %s/%s within 25bps (%s%%) - %s"
+              % (_tr.get("within_25bps"), _tr.get("rows_scored"), _tr.get("within_25bps_pct"),
+                 "PASS" if _tr.get("meets_threshold") else "FAIL"))
+        _pe = pr.get("per_engine") or {}
+        print("  per-engine verdicts at the floor n>=%s: %s scored, %s UNSCORED (carrying %s sampled rows) | "
+              "engines on a non-tradeable fill: %s"
+              % (_pe.get("gate_floor"), _pe.get("engines_scored"), _pe.get("engines_unscored_below_floor"),
+                 _pe.get("rows_carried_by_unscored_engines"), _pe.get("engines_on_non_tradeable_fill")))
         _lg = pr.get("legacy_next_open") or {}
         print("  legacy single convention (next-open, adjusted, unlevered-vs-net): %s/%s within 25bps (%s%%)"
               % (_lg.get("within_25bps"), _lg.get("matched"), _lg.get("within_pct")))

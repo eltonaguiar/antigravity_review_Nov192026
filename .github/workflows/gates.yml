@@ -217,6 +217,11 @@ jobs:
           # Exit-code policy: 0/1/2 are stubbed through the gate so 2 (source
           # unavailable) can never be silently flattened into 1 (drift) again.
           python tests/test_registry_sync_gate.py
+          # T4 measures convention FIT (self-consistency), not tradeable fills: every same-bar
+          # engine on daily bars must be published as a non-tradeable fill, a per-engine verdict
+          # needs n>=20 gate-sample rows, and check_T4/check_T4T must fail closed when the claim
+          # is renamed back or the executable reading is dropped.
+          python tests/test_t4_convention_split.py
 
       # EQ-05 was filed as SPDR sector rotation and implemented as QQQ vs SPY. This gate
       # fails if any published surface goes back to the withdrawn claim, if the artifact's

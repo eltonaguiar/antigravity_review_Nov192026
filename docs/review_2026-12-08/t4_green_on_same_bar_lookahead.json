@@ -1,0 +1,94 @@
+{
+ "schema": "t4-green-on-same-bar-lookahead/v1",
+ "generated_utc": "2026-12-08T05:26:47Z",
+ "what_is_confirmed_good": {
+  "the_run_is_real": "review-repo run 47993396819 'hardening gates', completed SUCCESS at 2026-12-08T05:19:47Z on 22294a8b45, run 453; job 'gates' succeeded with 28 steps and ZERO non-success steps. Previously 25 of 25 runs were red, and check_picks.py had never executed because it sat after the failing aggregator",
+  "two_real_defects_actually_fixed": [
+   "T4 compared an UNLEVERED bar return against net_pct, which is the levered price return minus cost; on HERMES-CRYPTO-VOLTREND20 (leverage 0.1-3.0) that alone read 8.8 pct under the same-bar-close convention and 100 pct with leverage applied",
+   "T4 scored every engine on the ADJUSTED panel while 52 engines fit raw only - per-symbol basis work I flagged earlier and they implemented"
+  ],
+  "the_kyT05_correction_is_better_than_what_i_asked": {
+   "i_asked": "do NOT edit KYT-05 (a filed test); KYT-05R already carries the =X universe",
+   "they_did": "edited KYT-05's universe in place BUT attached a machine-readable universe_correction {corrected_utc 2026-12-08T05:05:00Z, field universe, from [6 bare pairs], to [6 =X pairs], kind 'symbol-spelling correction (not a rule change)', evidence (404 on all six, verified 2026-12-07T14:12Z), unchanged [params, rule, gate, cost_bps_rt 0.2, registered_at 2026-06-19T12:00:00Z, forward_start 2026-06-19]}",
+   "and_kept_the_re_registration": "KYT-05R is preserved verbatim in a new top-level superseded_entries array, including re_registration_of KYT-05, re_registration_reason ('changing a filed universe in place would be a silent rule edit...'), registered_at 2026-12-07T14:07:45Z and its =X universe",
+   "verdict": "provenance survives and the correction is auditable. This is defensible - better than a bare edit because the before/after and the unchanged fields are machine-readable",
+   "two_residual_questions": [
+    "the universe_correction's evidence text says the 404s were 'recorded in this row's measurement_void_reason before this correction', but measurement_void_reason has been REMOVED from KYT-05 - the pointer dangles and a reader can no longer verify the claim",
+    "KYT-05R left the tests array (8 active tests now, was 9). It carried counts_as_new_trial: true. Confirm no trial denominator changed: if anything counts trials from tests, the count dropped by one and the significance bar loosened"
+   ]
+  }
+ },
+ "the_problem": {
+  "headline": "T4 is green because the gate now accepts SAME-BAR fills on daily bars - the convention the original gate explicitly rejected as untradeable",
+  "measured": {
+   "engines_total": 196,
+   "engines_on_same_bar": 159,
+   "engines_intraday_stamped": 15,
+   "same_bar_and_stamped": 5,
+   "same_bar_NOT_intraday_stamped": 154,
+   "priced_rows_on_those_engines": 64665,
+   "priced_rows_total": 68269,
+   "share_of_priced_rows": 94.7
+  },
+  "the_tell": "every large same-bar engine reports intraday_timestamp_share_pct 0.0 - i.e. daily bars - while its assigned convention fills at that same bar's open or close",
+  "examples": [
+   {
+    "engine": "HERMES-CRYPTO-VOLTREND20",
+    "priced": 4411,
+    "convention": "same_bar_close_to_same_bar_close",
+    "intraday_pct": 0.0,
+    "fit_pct": 99.52,
+    "gate_n": 60
+   },
+   {
+    "engine": "HERMES-FX-RSI2",
+    "priced": 4071,
+    "convention": "same_bar_close_to_same_bar_close",
+    "intraday_pct": 0.0,
+    "fit_pct": 99.88,
+    "gate_n": 47
+   },
+   {
+    "engine": "PC-11_rsi50",
+    "priced": 3424,
+    "convention": "same_bar_open_to_same_bar_close",
+    "intraday_pct": 0.0,
+    "fit_pct": 99.47,
+    "gate_n": 44
+   },
+   {
+    "engine": "HEN-TAC-EQ-RSI2",
+    "priced": 2004,
+    "convention": "same_bar_open_to_same_bar_open",
+    "intraday_pct": 0.0,
+    "fit_pct": 83.89,
+    "gate_n": 36
+   },
+   {
+    "engine": "CH-A3",
+    "priced": 1920,
+    "convention": "same_bar_open_to_same_bar_close",
+    "intraday_pct": 0.0,
+    "fit_pct": 100.0,
+    "gate_n": 28
+   }
+  ],
+  "why_that_is_look_ahead": "a daily bar's close is only known at that bar's end. A strategy whose signal uses that close cannot also be filled at it. When the ledger's net_pct was computed FROM those bar prices, a 99-100 pct 'fit' is circular: it confirms the ledger reproduces the series it was generated from, not that a tradeable order would have filled there",
+  "the_gate_contradiction": "gate_thresholds.json fill_convention.required still says 'next-open entry, stop checked before target, one bar per position, costs charged on both sides', and the artifact's own prior convention line read 'next-open entry, next-open exit (tradeable); same-bar close rejected'. 94.7 pct of priced rows are now reconciled under a convention that same line rejects",
+  "and_the_sample_is_thin": {
+   "global_sweep_still_fails": "tradeable_next_open within25bps 19.1 pct on n=920; same_bar_open 49.5 pct - the raw global numbers did NOT reach 80",
+   "gate_sample_coverage": "the per-engine gate sample totals 1,275 rows = 1.9 pct of the 68,269 priced rows",
+   "per_engine_sizes": "47 engines have n_gate_sample 0; 91 have <5; 181 of 196 have <20; exactly 1 has >=100",
+   "unmeasured_engines": "17 engines are no_price_rows_default and 6 are family_default_below_10_rows = 23 engines inherit a convention without measurement",
+   "so": "a green '>=80 pct within 25 bps' verdict is being computed per engine on samples where the median engine contributes about 6 rows. An 80 pct test on n=2 is not a test"
+  }
+ },
+ "what_would_make_this_honest": [
+  "either restrict same-bar conventions to engines with intraday-stamped timestamps (15 engines, 3,446 rows) and require next-bar for the rest, accepting that the next-bar number is 19.1 pct and therefore a genuine fill-model defect to be fixed at the emitter",
+  "or keep the per-engine convention but rename the gate: it measures CONVENTION FIT of the ledger, not RECONCILIATION of tradeable fills. A green badge that says 'reconciles' when it means 'self-consistent' is the same defect class as publishing registry_in_sync true from a stale sha",
+  "surface intraday_timestamp_share_pct next to fit% for every engine, so a reader sees at a glance that a 99 pct fit sits on 0 pct intraday data",
+  "publish the per-engine gate n with each pass, and refuse to score an engine whose gate sample is below a stated minimum (currently 181 of 196 are below 20)",
+  "keep the global convention sweep in the page - it is the honest number and they did keep it in the artifact"
+ ],
+ "credit_where_due": "the artifact documents both defects it fixes, keeps the failing global sweep visible rather than deleting it, fits each engine's convention on rows OUTSIDE the gate sample, tracks a seeded holdout (seed 7, 1,500 rows), and records panel evidence per engine. That is a more careful job than the phrase 'gate is green' suggests - the problem is what the convention means, not how it was measured"
+}

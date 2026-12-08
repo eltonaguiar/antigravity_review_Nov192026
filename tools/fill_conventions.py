@@ -35,6 +35,27 @@ EXIT_FIELDS = ("same_bar_open", "same_bar_close", "next_bar_open", "next_bar_clo
 CONVENTIONS = tuple("%s_to_%s" % (e, x) for e in ENTRY_FIELDS for x in EXIT_FIELDS)
 DEFAULT_CONVENTION = "next_bar_open_to_next_bar_open"
 
+#: Conventions whose fill price is knowable STRICTLY BEFORE the bar it is stamped on can be
+#: read to its close: the signal is read on bar t and the order fills on bar t+1. Everything
+#: else fills on the stamped bar itself, which is only tradeable if the stamp is the FILL time
+#: (not the signal time). `tradeable_fill` therefore needs BOTH facts: a next-bar convention,
+#: or an engine that stamps intraday times (so the stamp is an execution time inside the bar).
+TRADEABLE_CONVENTIONS = tuple(c for c in CONVENTIONS if c.startswith("next_bar"))
+
+
+def is_tradeable_convention(convention):
+    """True when the convention alone guarantees the fill is after the signal bar."""
+    return convention in TRADEABLE_CONVENTIONS
+
+
+def is_post_signal_fill(convention):
+    """True when the fill price does not come from the bar the signal was computed on.
+
+    `next_bar_close` reads the CLOSE of the bar after the stamp, which is knowable before any
+    later bar opens, so it is post-signal even though it is not a next-bar OPEN fill.
+    """
+    return convention.startswith("next_bar")
+
 
 def parse(convention):
     """Return (entry_field, exit_field); raise ValueError on an unknown name."""
