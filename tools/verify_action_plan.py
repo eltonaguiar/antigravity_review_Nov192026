@@ -11,7 +11,26 @@ import argparse, datetime, glob, json, os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 DOCS = os.path.join(ROOT, "docs")
-EDGE = os.path.join(os.path.dirname(ROOT), "diag", "edge")
+def _edge_dir():
+    """Resolve the host-only inputs (round_runner.py, rounds/) independently of checkout location.
+
+    EDGE was dirname(ROOT)/diag/edge, so a checkout that is not directly under the user's home
+    (a worktree, a temp clone) silently turned a real PASS into MANUAL and pointed T5 at a
+    non-existent rounds dir -- the same verdict-flips-with-location defect that made the static
+    status disagree with CI. Order: explicit env, checkout sibling, home.
+    """
+    cands = [os.environ.get("EDGE_DIR"),
+             os.path.join(os.path.dirname(ROOT), "diag", "edge"),
+             os.path.join(os.path.expanduser("~"), "diag", "edge")]
+    for c in cands:
+        if not c:
+            continue
+        if (os.path.exists(os.path.join(c, "round_runner.py"))
+                or os.path.exists(os.path.join(c, "rounds", "results.jsonl"))):
+            return c
+    return cands[1]
+
+EDGE = _edge_dir()
 
 def jload(rel):
     p = rel if os.path.isabs(rel) else os.path.join(ROOT, rel)
@@ -152,17 +171,43 @@ def check_T5():
     if summary.get("rows") != len(rows) or not summary.get("chain_valid"):
         return False, "summary disagrees: rows=%s chain_valid=%s" % (
             summary.get("rows"), summary.get("chain_valid"))
-    src = os.path.join(r"C:/Users/zerou/diag/edge/rounds", "results.jsonl")
-    if os.path.exists(src):
-        res = [json.loads(l) for l in open(src, encoding="utf-8") if l.strip()]
-        want_trials = sum(int(r.get("trials_total") or 0) for r in res)
-        if summary.get("trials_reported") != want_trials:
-            return False, "trials_reported=%s but results.jsonl sums to %d" % (
-                summary.get("trials_reported"), want_trials)
-        if summary.get("family_rounds") != len({(r["round_id"], r["family"]) for r in res}):
-            return False, "family_rounds disagrees with results.jsonl"
-    return True, ("rows=%d chain=recomputed n_enumerated=%s trials_reported=%s"
-                  % (len(rows), summary.get("n_enumerated"), summary.get("trials_reported")))
+    def _sum(path):
+        res = [json.loads(l) for l in open(path, encoding="utf-8") if l.strip()]
+        return (sum(int(r.get("trials_total") or 0) for r in res),
+                len({(r.get("round_id"), r.get("family")) for r in res}), len(res))
+
+    # Reconcile against the COMMITTED snapshot, not the host's live rounds dir.  Reading only the
+    # host path meant the check silently PASSED wherever it was absent (CI) and FAILED wherever it
+    # was present and had advanced -- the same status flipping verdict depending on which machine
+    # generated it.  A missing snapshot is now a FAIL, so CI genuinely reconciles the number.
+    snap = os.path.join(ROOT, "data", "edge_rounds", "results.jsonl")
+    if not os.path.exists(snap):
+        return False, ("data/edge_rounds/results.jsonl (committed rounds snapshot) missing - the "
+                       "registry cannot be reconciled by any reader; run tools/build_trial_registry.py --from-live")
+    want_trials, want_pairs, _ = _sum(snap)
+    if summary.get("trials_reported") != want_trials:
+        return False, "trials_reported=%s but the committed snapshot sums to %d" % (
+            summary.get("trials_reported"), want_trials)
+    if summary.get("family_rounds") != want_pairs:
+        return False, "family_rounds=%s but the committed snapshot has %d (round_id, family) pairs" % (
+            summary.get("family_rounds"), want_pairs)
+    # Live drift is EVIDENCE, not a fail.  The exploration rounds ledger is appended continuously
+    # (measured +4.3k trials in ~10 minutes), so a drift-fails rule is permanently red and would
+    # repeat the chronic-third-reason defect this gate was fixed for.  Staleness is surfaced in the
+    # evidence line and refreshed by the review loop; the reproduce-anywhere claim rests on the
+    # committed snapshot.
+    live = os.environ.get("EDGE_ROUNDS_DIR") or os.path.join(EDGE, "rounds")
+    lp = os.path.join(live, "results.jsonl")
+    drift = ""
+    if os.path.exists(lp):
+        live_trials, live_pairs, live_rows = _sum(lp)
+        if live_trials != want_trials:
+            drift = ("; live ledger has advanced to %d trials over %d pairs (+%d trials, +%d pairs) "
+                     "since the committed snapshot - refresh with tools/build_trial_registry.py --from-live"
+                     % (live_trials, live_pairs, live_trials - want_trials, live_pairs - want_pairs))
+    sha = (summary.get("inputs") or {}).get("results_sha256") or ""
+    return True, ("rows=%d chain=recomputed n_enumerated=%s trials_reported=%s snapshot=%s%s"
+                  % (len(rows), summary.get("n_enumerated"), summary.get("trials_reported"), sha[:12], drift))
 
 def check_T6():
     d = jload("docs/dsr_sensitivity.json")

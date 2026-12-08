@@ -13,14 +13,16 @@ They differ by two orders of magnitude; quoting one without the other is what ma
 120/154/362/658 numbers irreconcilable.
 """
 from __future__ import annotations
-import collections, glob, hashlib, itertools, json, os, sys
+import collections, glob, hashlib, itertools, json, os, shutil, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-ROUNDS = r"C:/Users/zerou/diag/edge/rounds"
+ROUNDS = os.environ.get("EDGE_ROUNDS_DIR") or r"C:/Users/zerou/diag/edge/rounds"
+SNAPSHOT = os.path.join(ROOT, "data", "edge_rounds")
 OUT = os.path.join(ROOT, "docs", "trial_registry.jsonl")
 SUMMARY = os.path.join(ROOT, "docs", "trial_registry_summary.json")
 ZERO = "0" * 64
+SRC = None          # rounds dir actually used by this run; set in main()
 
 def canonical(body):
     return json.dumps(body, sort_keys=True, separators=(",", ":"))
@@ -28,9 +30,18 @@ def canonical(body):
 def digest(body):
     return hashlib.sha256(canonical(body).encode("utf-8")).hexdigest()
 
+def default_rounds():
+    """Prefer the committed snapshot; fall back to the host's live rounds dir.
+
+    The registry is a committed artifact, so its inputs must be committed too: otherwise no
+    reader (and no CI job) can reproduce trials_reported from anything in the repo, and the
+    reconciliation check silently skipped wherever the host path was absent.
+    """
+    return SNAPSHOT if os.path.exists(os.path.join(SNAPSHOT, "results.jsonl")) else ROUNDS
+
 def results():
     out = {}
-    p = os.path.join(ROUNDS, "results.jsonl")
+    p = os.path.join(SRC, "results.jsonl")
     with open(p, encoding="utf-8") as fh:
         for line in fh:
             line = line.strip()
@@ -43,7 +54,7 @@ def results():
 def queues():
     """round_id -> {family: params} from every queue file."""
     q = collections.defaultdict(dict)
-    for path in glob.glob(os.path.join(ROUNDS, "queue_*.json")):
+    for path in glob.glob(os.path.join(SRC, "queue_*.json")):
         try:
             d = json.load(open(path, encoding="utf-8"))
         except Exception:
@@ -111,6 +122,10 @@ def chain(rows):
     return True, None, out
 
 def main():
+    global SRC
+    from_live = "--from-live" in sys.argv[1:]
+    SRC = ROUNDS if from_live else default_rounds()
+    print("trial-registry source: %s%s" % (SRC, " (live)" if from_live else ""))
     fresh = build_rows()
     existing = load_existing()
     if existing:
@@ -138,12 +153,28 @@ def main():
     n_enum = len(rows)
     trials_reported = sum(int(r.get("trials_total") or 0)
                           for r in {(x["round_id"], x["family"]): x for x in rows}.values())
+    if from_live and os.path.abspath(SRC) != os.path.abspath(SNAPSHOT):
+        os.makedirs(SNAPSHOT, exist_ok=True)
+        names = ["results.jsonl"] + [os.path.basename(x) for x in glob.glob(os.path.join(SRC, "queue_*.json"))]
+        for name in names:
+            shutil.copy2(os.path.join(SRC, name), os.path.join(SNAPSHOT, name))
+        print("refreshed committed snapshot %s from %s (%d files)"
+              % (os.path.relpath(SNAPSHOT, ROOT), SRC, len(names)))
+    snap_results = os.path.join(SNAPSHOT, "results.jsonl")
+    inputs = {"snapshot_dir": os.path.relpath(SNAPSHOT, ROOT).replace(os.sep, "/"),
+              "results_rows": sum(1 for l in open(snap_results, encoding="utf-8") if l.strip())
+                             if os.path.exists(snap_results) else 0,
+              "results_sha256": hashlib.sha256(open(snap_results, "rb").read()).hexdigest()
+                                if os.path.exists(snap_results) else None,
+              "queue_files": len(glob.glob(os.path.join(SNAPSHOT, "queue_*.json"))),
+              "source": "live" if from_live else "snapshot"}
     summary = {"schema": "trial-registry/v1", "rows": n_enum,
                "family_rounds": len(fams), "families": len({f for _, f in fams}),
                "rounds": len({rid for rid, _ in fams}),
                "appended_this_run": len(appended),
                "chain_valid": ok, "last_hash": rows[-1]["hash"] if rows else None,
-               "n_enumerated": n_enum, "trials_reported": trials_reported}
+               "n_enumerated": n_enum, "trials_reported": trials_reported,
+               "inputs": inputs}
     json.dump(summary, open(SUMMARY, "w", encoding="utf-8"), indent=2)
     print(json.dumps(summary, indent=2))
     return 0
