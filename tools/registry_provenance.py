@@ -219,6 +219,23 @@ def newest_fte_change(token=None, timeout=45):
     }
 
 
+def window_filter(items, since, until, key="created_at"):
+    """Keep only items whose `key` timestamp falls inside [since, until].
+
+    `--as-of` replays a decision at a past instant. Without the upper bound the
+    replay would see runs that had not happened yet - it would "prove" the fast
+    path was alive at 06:00 by reading the dispatch that landed at 06:39, which
+    is the exact class of hindsight this tool exists to avoid.
+    """
+    kept = []
+    for item in items:
+        when = parse_iso(item.get(key))
+        if when is None or when < since or when > until:
+            continue
+        kept.append(item)
+    return kept
+
+
 def summarise(runs):
     counts = {"dispatch": 0, "schedule": 0, "manual": 0, "other": 0}
     failed = {"dispatch": 0, "schedule": 0, "manual": 0, "other": 0}

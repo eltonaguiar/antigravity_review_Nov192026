@@ -31,7 +31,7 @@ ROOT = os.path.dirname(HERE)
 PROVENANCE = os.path.join(ROOT, "tools", "registry_sync_provenance.py")
 WATCHDOG = os.path.join(ROOT, "tools", "registry_fastpath_watchdog.py")
 
-NOW = "2026-12-08T12:00:00Z"
+NOW = "2026-12-08T13:00:00Z"
 
 
 def _run(tool, *extra):
@@ -190,7 +190,7 @@ def test_watchdog_does_not_page_inside_the_dispatch_grace_window():
     """FTE pushed 5 minutes ago and the dispatch is still in flight."""
     with tempfile.TemporaryDirectory() as tmp:
         runs = _runs((3, "schedule", "success", "2026-12-08T06:46:39Z"))
-        commits = [_commit("c" * 40, "2026-12-08T11:55:00Z")]
+        commits = [_commit("c" * 40, "2026-12-08T12:55:00Z")]
         out = os.path.join(tmp, "wd.json")
         result = _watchdog(tmp, runs, commits, extra=["--json", out])
         assert result.returncode == 0, result.stdout
@@ -314,6 +314,31 @@ def test_watchdog_pages_when_this_dispatch_run_failed():
         state = json.load(open(out, encoding="utf-8"))
         assert state["state"] == "dispatch_failed", state["state"]
         assert "999" in json.dumps(state) or state["this_run"]["status"] == "failure"
+
+
+def test_replay_does_not_see_runs_that_had_not_happened_yet():
+    """`--as-of` is a replay, not a hindsight machine.
+
+    Evaluated at 05:00 on 2026-12-08 nothing had happened yet: the registry moved
+    at 05:11 and the dispatch landed at 06:39. A window that only filters from the
+    left would read both and "prove" the fast path was healthy an hour and a half
+    before it existed.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        runs = _runs((1, "repository_dispatch", "success", "2026-12-08T06:39:17Z"))
+        commits = [_commit("f" * 40, "2026-12-08T06:39:06Z")]
+        out = os.path.join(tmp, "wd.json")
+        result = _run(WATCHDOG, "--repo", "example/repo",
+                      "--as-of", "2026-12-08T05:00:00Z",
+                      "--runs-json", _write(tmp, "runs.json", runs),
+                      "--fte-json", _write(tmp, "fte.json", commits),
+                      "--dry-run", "--issue-mode", "none",
+                      "--json", out)
+        assert result.returncode == 0, result.stdout
+        state = json.load(open(out, encoding="utf-8"))
+        assert state["sync"]["runs_in_window"] == 0, state["sync"]
+        assert state["fte"]["changes_in_window"] == 0, state["fte"]
+        assert state["state"] == "no_fte_change", state["state"]
 
 
 def test_watchdog_replays_the_pre_fast_path_world():

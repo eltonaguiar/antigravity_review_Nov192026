@@ -89,6 +89,7 @@ def build(args):
         else:
             runs = rp.list_runs(repo, args.workflow, since, token=token,
                                 timeout=args.timeout)
+        runs = rp.window_filter(runs, since, as_of)
         artifact["runs"] = runs
         counts, failed, last = rp.summarise(runs)
         artifact["counts"] = {
@@ -111,10 +112,14 @@ def build(args):
 
     try:
         if args.fte_json:
-            changes = rp.list_fte_changes_from_fixture(args.fte_json, since)
+            changes = rp.window_filter(
+                rp.list_fte_changes_from_fixture(args.fte_json, since),
+                since, as_of, key="committed_at")
             artifact["fte"]["last_change"] = changes[0] if changes else None
         else:
-            changes = rp.list_fte_changes(since, token=token, timeout=args.timeout)
+            changes = rp.window_filter(
+                rp.list_fte_changes(since, token=token, timeout=args.timeout),
+                since, as_of, key="committed_at")
             artifact["fte"]["last_change"] = (changes[0] if changes else None)
         artifact["fte"]["changes_in_window"] = len(changes)
         artifact["fte"]["changes"] = changes[:10]

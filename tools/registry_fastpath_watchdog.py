@@ -104,12 +104,14 @@ def measure(args, as_of, since, token, repo):
     except rp.ApiUnavailable as exc:
         state["unavailable_reason"] = "sync runs: %s" % exc
         return state
+    runs = rp.window_filter(runs, since, as_of)
 
     try:
         if args.fte_json:
             changes = rp.list_fte_changes_from_fixture(args.fte_json, since)
         else:
             changes = rp.list_fte_changes(since, token=token, timeout=args.timeout)
+        changes = rp.window_filter(changes, since, as_of, key="committed_at")
         state["fte"]["changes_in_window"] = len(changes)
         state["fte"]["last_change"] = changes[0] if changes else None
         state["fte"]["changes"] = changes[:10]
@@ -162,6 +164,7 @@ def measure(args, as_of, since, token, repo):
         else:
             sender_runs = rp.list_runs(args.fte_repo, rp.FTE_SENDER_WORKFLOW, since,
                                        token=token, timeout=args.timeout)
+        sender_runs = rp.window_filter(sender_runs, since, as_of)
         failed_sender = [r for r in sender_runs if r.get("conclusion") == "failure"]
         state["sender"]["runs_in_window"] = len(sender_runs)
         state["sender"]["failed_runs"] = failed_sender
