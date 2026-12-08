@@ -89,6 +89,16 @@ jobs:
       - name: Cost-basis gate acceptance tests
         run: python tests/test_cost_basis_restatement.py
 
+      # The published DSR is a measurement of the hub's embedded ledger. A writer
+      # that republishes net_pct (a cost restatement, a gap-through-stop fill
+      # correction, a ledger merge) must re-mint it; 14 rows published a DSR for
+      # a ledger the file no longer carried on 2026-12-07. Ledger-free: reads the
+      # hub's own evidence.trades, so it runs without the canonical artifact.
+      - name: Every published evidence.dsr reproduces from its own ledger
+        run: |
+          python tools/remint_hub_dsr.py --check
+          python tests/test_dsr_remint.py
+
       # The measured dispersion is what every disclosed V/SD cites.  Reports drift rather
       # than blocking, because docs/all_trades_canonical.json is a derived (gitignored)
       # artifact that a CI checkout does not carry; the tracked-ledger measurement is

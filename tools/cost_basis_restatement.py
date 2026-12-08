@@ -67,6 +67,14 @@ OUT_JSON = os.path.join(ROOT, "docs", "review_2026-12-07", "cost_basis_restateme
 OUT_MD = os.path.join(ROOT, "docs", "review_2026-12-07", "COST_BASIS_RESTATEMENT.md")
 ARTIFACT_REL = "docs/review_2026-12-07/cost_basis_restatement.json"
 
+#: The DSR mint lives in one place. A restatement republishes net_pct, which
+#: invalidates the deflated Sharpe minted from the old ledger, so apply() calls
+#: the same implementation the hub repair tool uses rather than a second copy.
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+from dsr_mint import remint_payload as _remint_dsr_payload  # noqa: E402
+
 #: A basis contradiction is a whole-basis-point-scale difference. Rows whose
 #: gross_pct was reconstructed from prices (PC-01_rv5, PC-11_rsi50) sit up to
 #: 0.58 bps away from their declared cost per trade and mean 29.42/30.08 bps -
@@ -1042,6 +1050,20 @@ def apply(payload):
                     a["ann_exact_pct"] - r["benchmark_ann_pct_per_year"], 1)
             r["cost_basis"] = _evidence_block(m)
         changed.append({"id": rid, "cost_bps_rt_from": before_cost, "cost_bps_rt_to": basis})
+
+    # A repriced ledger invalidates the DSR minted from the old one. Re-mint it
+    # from the values this pass publishes, before the file is written, so the
+    # row's DSR is a measurement of the ledger beside it rather than of the
+    # ledger it used to carry (14 rows shipped stale that way on 2026-12-07).
+    _remint = _remint_dsr_payload(
+        hub, reason="cost restatement: net_pct republished at one declared cost")
+    payload["dsr_remint"] = {
+        "checked": _remint["checked"],
+        "rows_changed": len(_remint["changed"]),
+        "ids": [c["id"] for c in _remint["changed"]],
+        "note": ("evidence.dsr/dsr_sr0 re-minted from the restated net_pct; any "
+                 "writer that republishes a ledger must re-mint its DSR"),
+    }
 
     for path, obj in ((HUB, hub), (SUMMARY, summary)):
         kind, indent, trailing = _format_of(path)

@@ -85,12 +85,20 @@ deflating at different dispersions, and the same row therefore read 0.95 on one 
 The row basis is not a new statistic invented here: it is the formula
 `alpha_engine/audit3_tribunal.deflated_sharpe` applies when the hub mints `evidence.dsr` and
 `evidence.dsr_sr0` (population sd ddof=0, population skew/kurt). **Measured**: computed from the hub's
-own embedded ledgers, the gate table reproduces `evidence.dsr` for **210 of 224** rows within 2e-4 (the
-hub rounds to 4 dp). The 14 residual rows are not a basis disagreement - their ledger moved after the
-number was minted, mostly a cost restatement that changed `net_pct` without restating `evidence.dsr`
-(largest: E1-MIMO published 0.8097, recomputed 0.4846). Every residual is named in the artifact's
-`reconciliation.residual`; the gate uses the recomputed value because that is the ledger the hub
-currently publishes.
+own embedded ledgers, the gate table reproduces `evidence.dsr` for **224 of 224** rows within 2e-4
+(the hub rounds to 4 dp): `reconciliation.residual_rows` is **0**.
+
+That was not true before 2026-12-08. The cost-basis restatement (t_59dd65e5) republished `net_pct`
+without re-minting `evidence.dsr`, leaving 14 rows publishing a measurement of a ledger the file no
+longer carried (largest: E1-MIMO 0.8097 -> 0.4846; S1-MIMO 0.9454 -> 0.9254). The repair re-minted
+all 224 rows from their own published trades (`tools/remint_hub_dsr.py`, mint in `tools/dsr_mint.py`)
+and stamped the previous value and the reason on each changed row as `evidence.dsr_remint`. The same
+mint now runs inside `tools/cost_basis_restatement.py` before it writes the hub, so the next
+restatement cannot recreate the gap. One row needed a second cause named: HERMES-N04's `net_pct` and
+mean did not move in the cost restatement at all - its stale 0.7019 predated the gap-through-stop
+fill restatement (commit 6918015, 158 fills on HERMES-N02..N05) - and its `status_source` now says so
+beside the re-minted 0.5506. The gate still uses the recomputed value because that is the ledger the
+hub publishes; the two now agree.
 
 The count depends on the basis, which is why both are published with their own V, SD, N and
 construction. At N=296 the cross-sectional basis leaves **1** row, the row basis **31** of 224.

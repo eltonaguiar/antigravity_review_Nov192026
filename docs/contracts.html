@@ -96,12 +96,19 @@ enumerated (522) and reported (48,577) counts. The conclusion does not hold belo
 <p>The row basis is not a new statistic invented here: it is the formula</p>
 <p><code>alpha_engine/audit3_tribunal.deflated_sharpe</code> applies when the hub mints <code>evidence.dsr</code> and</p>
 <p><code>evidence.dsr_sr0</code> (population sd ddof=0, population skew/kurt). <b>Measured</b>: computed from the hub&#x27;s</p>
-<p>own embedded ledgers, the gate table reproduces <code>evidence.dsr</code> for <b>210 of 224</b> rows within 2e-4 (the</p>
-<p>hub rounds to 4 dp). The 14 residual rows are not a basis disagreement - their ledger moved after the</p>
-<p>number was minted, mostly a cost restatement that changed <code>net_pct</code> without restating <code>evidence.dsr</code></p>
-<p>(largest: E1-MIMO published 0.8097, recomputed 0.4846). Every residual is named in the artifact&#x27;s</p>
-<p><code>reconciliation.residual</code>; the gate uses the recomputed value because that is the ledger the hub</p>
-<p>currently publishes.</p>
+<p>own embedded ledgers, the gate table reproduces <code>evidence.dsr</code> for <b>224 of 224</b> rows within 2e-4</p>
+<p>(the hub rounds to 4 dp): <code>reconciliation.residual_rows</code> is <b>0</b>.</p>
+<p>That was not true before 2026-12-08. The cost-basis restatement (t_59dd65e5) republished <code>net_pct</code></p>
+<p>without re-minting <code>evidence.dsr</code>, leaving 14 rows publishing a measurement of a ledger the file no</p>
+<p>longer carried (largest: E1-MIMO 0.8097 -&gt; 0.4846; S1-MIMO 0.9454 -&gt; 0.9254). The repair re-minted</p>
+<p>all 224 rows from their own published trades (<code>tools/remint_hub_dsr.py</code>, mint in <code>tools/dsr_mint.py</code>)</p>
+<p>and stamped the previous value and the reason on each changed row as <code>evidence.dsr_remint</code>. The same</p>
+<p>mint now runs inside <code>tools/cost_basis_restatement.py</code> before it writes the hub, so the next</p>
+<p>restatement cannot recreate the gap. One row needed a second cause named: HERMES-N04&#x27;s <code>net_pct</code> and</p>
+<p>mean did not move in the cost restatement at all - its stale 0.7019 predated the gap-through-stop</p>
+<p>fill restatement (commit 6918015, 158 fills on HERMES-N02..N05) - and its <code>status_source</code> now says so</p>
+<p>beside the re-minted 0.5506. The gate still uses the recomputed value because that is the ledger the</p>
+<p>hub publishes; the two now agree.</p>
 <p>The count depends on the basis, which is why both are published with their own V, SD, N and</p>
 <p>construction. At N=296 the cross-sectional basis leaves <b>1</b> row, the row basis <b>31</b> of 224.</p>
 <p>Judging the same hub - its 61 CANDIDATE rows - through <code>tools/gate_pbo_dsr.py</code>, same PBO artifact,</p>
