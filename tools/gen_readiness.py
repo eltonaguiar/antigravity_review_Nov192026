@@ -180,6 +180,15 @@ def parse_t1(action: dict, gate: dict):
         int(m_closed.group(1)), int(m_reg.group(1)), int(m_reg.group(2)), int(m_reg.group(3))
     )
 
+    # The optional legs: open positions and never-served ids. Absent in artifacts written
+    # before 2026-12-08, so they must never fail the render - only be reported.
+    m_fresh = re.search(r"fresh=(True|False)", evidence)
+    m_open = re.search(r"open_legs=(\d+)", evidence)
+    m_unserved = re.search(r"unserved=([^;]+)", evidence)
+    fresh = (m_fresh.group(1) == "True") if m_fresh else None
+    open_legs = int(m_open.group(1)) if m_open else None
+    unserved = m_unserved.group(1).strip() if m_unserved else None
+
     status = str(gate.get("status") or "").upper()
     blocking = gate.get("blocking")
     if not isinstance(blocking, list):
@@ -205,6 +214,7 @@ def parse_t1(action: dict, gate: dict):
     return {
         "state": state, "evidence": evidence, "closed_tests": closed,
         "runnable": runnable, "tests": total, "blocked": blocked,
+        "fresh": fresh, "open_legs": open_legs, "unserved": unserved,
         "gate_status": status, "blocking": blocking,
     }
 
@@ -309,13 +319,18 @@ def build_model(gate: dict, action: dict, regime: dict, hub: dict) -> dict:
                 or t1["gate_status"] == "BLOCKED" or "T1" in t1["blocking"])
     row1_status = FAIL if fwd_fail else PASS
     blocking_txt = ", ".join(t1["blocking"])
+    fresh_txt = "True" if t1.get("fresh") is True else ("False" if t1.get("fresh") is False else "unknown")
+    open_txt = (f"{t1['open_legs']} legs are open and marked, and a mark is not a return; "
+                if t1.get("open_legs") else "")
+    unserved_txt = (", and no bar was ever served for %s" % t1["unserved"]
+                    if t1.get("unserved") not in (None, "", "none") else "")
     row1_evidence = (
-        f"action_status T1 = {t1['state']} (fresh=True closed_tests={t1['closed_tests']}; "
+        f"action_status T1 = {t1['state']} (fresh={fresh_txt} closed_tests={t1['closed_tests']}; "
         f"registry runnable={t1['runnable']}/{t1['tests']} blocked={t1['blocked']}). "
         f"gate_stamp = {t1['gate_status']} on {blocking_txt}. "
-        f"{t1['closed_tests']} closed forward tests exist, so the ledger can record fills but no test "
-        "can reach a verdict. Precedence: action_status T1 and gate_stamp BLOCKED override any "
-        "forward-ledger PASS claim."
+        f"{open_txt}{t1['closed_tests']} closed forward tests exist{unserved_txt}, so the ledger can "
+        "record fills but no test can reach a verdict. Precedence: action_status T1 and gate_stamp "
+        "BLOCKED override any forward-ledger PASS claim."
     )
 
     # ---------------- hub aggregates ----------------
@@ -683,7 +698,10 @@ def build_model(gate: dict, action: dict, regime: dict, hub: dict) -> dict:
     else:
         g1_status = PASS
     rows.append(("G1", "Time-to-verdict published per forward test", g1_status,
-                 f"{t1['closed_tests']} closed forward tests, so no time-to-verdict can be published. "
+                 f"{t1['closed_tests']} closed forward tests"
+                 + (f" ({t1['open_legs']} legs open and marked - a mark is not a close)"
+                    if t1.get("open_legs") else "")
+                 + ", so no time-to-verdict can be published. "
                  f"{multi_fill_rows} live/paper rows have more than one fill, but {multi_day_rows} have "
                  "fills on more than one entry day, so no per-day pace exists.",
                  "Publish expected days-to-sample beside every forward test; retire the ones that cannot finish."))
@@ -899,7 +917,9 @@ def build_model(gate: dict, action: dict, regime: dict, hub: dict) -> dict:
         "FWD_BLOCKED": str(t1["blocked"]), "FWD_CLOSED": str(t1["closed_tests"]),
         "FWD_NOTE": esc(
             f"action_status T1 records {t1['tests']} registered tests, {t1['runnable']} runnable and "
-            f"{t1['blocked']} blocked, with {t1['closed_tests']} closed. gate_stamp repeats "
+            f"{t1['blocked']} blocked, with {t1['closed_tests']} closed and "
+            f"{t1.get('open_legs') if t1.get('open_legs') is not None else 'an unreported number of'} "
+            f"open legs. gate_stamp repeats "
             f"closed_tests={t1['closed_tests']}. A closed test is the only event that can produce a "
             "forward verdict; with none, the forward ledger cannot support a PASS."
         ),

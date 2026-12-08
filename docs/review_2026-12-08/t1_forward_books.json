@@ -1,0 +1,179 @@
+{
+ "schema": "t1-forward-books/1",
+ "generated_utc": "2026-12-08T05:15:00Z",
+ "headline": "T1 said 'closed_tests=0' while 13 forward legs were open and marked and one registered id had served zero bars in 171 days. The gate now reports all three legs; the pass condition is unchanged.",
+ "why": "A verdict string that reports only closes cannot distinguish 'the harness never ran' from 'positions are open, waiting to exit'. On 2026-12-08 the difference was 13 open legs (PR-2026-12-03-01: 6, PR-2026-12-03-02: 7) and KYT-05, whose filed universe never resolved (6/6 symbols: '0 bars for a 200-bar lookback - symbol did not resolve', 171 days registered).",
+ "measured": {
+  "before": {
+   "action_status_generated_at": "2026-12-08T02:37:04+00:00",
+   "t1_evidence": "fresh=True closed_tests=0; registry runnable=8/9 blocked=1",
+   "gate_stamp_generated_at": "2026-12-08T00:28:43+00:00",
+   "gate_stamp_summary": {
+    "pass": 11,
+    "fail": 3,
+    "manual": 0
+   },
+   "gate_stamp_blocking": [
+    "T1",
+    "T4",
+    "T5"
+   ],
+   "forward_progress_generated_at": "2026-12-07T14:55:54Z",
+   "forward_progress_sha256": "a8b8909f37c4a2d3e0f6f92542be67b35d38cc277f1c41b7ac6ba6cc4b8058f9",
+   "status_derivation": {
+    "generated_at": "2026-12-08T00:05:24+00:00",
+    "advertised_live": 0,
+    "surviving_derivation": 0,
+    "demoted": 0
+   }
+  },
+  "after": {
+   "action_status_generated_at": "2026-12-08T05:12:20+00:00",
+   "t1_evidence": "fresh=True closed_tests=0 open_legs=13 unserved=KYT-05(171d); registry runnable=8/9 blocked=1",
+   "gate_stamp_generated_at": "2026-12-08T05:12:40+00:00",
+   "gate_stamp_summary": {
+    "pass": 12,
+    "fail": 2,
+    "manual": 0
+   },
+   "gate_stamp_blocking": [
+    "T1",
+    "T4"
+   ],
+   "forward_progress_generated_at": "2026-12-07T20:29:32Z",
+   "forward_progress_sha256": "f61a72742f706e4f1a5eb92bc51f52408fe18e031b485aae716b0d28ef8b6a13",
+   "status_derivation": {
+    "generated_at": "2026-12-08T05:13:33+00:00",
+    "advertised_live": 18,
+    "surviving_derivation": 1,
+    "demoted": 17
+   }
+  },
+  "forward_book": {
+   "registered_tests": 9,
+   "closed_trades": 0,
+   "open_legs": 13,
+   "open_legs_by_test": {
+    "PR-2026-12-03-01": 6,
+    "PR-2026-12-03-02": 7
+   },
+   "never_served": {
+    "KYT-05": {
+     "days_registered": 171,
+     "errors": 6,
+     "error_example": "EURUSD: 0 bars for a 200-bar lookback - symbol did not resolve"
+    }
+   },
+   "note": "an open leg is a mark, not a return: it contributes nothing to any realised statistic"
+  }
+ },
+ "mirror_refresh": {
+  "source_of_record": {
+   "repo": "eltonaguiar/findtorontoevents_antigravity.ca",
+   "path": "docs/strategy_hub/forward_progress.json",
+   "commit": "b6491820fab7de1b80012c0d22a311b49d2b33c3",
+   "generated_at": "2026-12-07T20:29:32Z",
+   "sha256": "f61a72742f706e4f1a5eb92bc51f52408fe18e031b485aae716b0d28ef8b6a13"
+  },
+  "mirror_was": {
+   "generated_at": "2026-12-07T14:55:54Z",
+   "stale_by_hours": 5.6
+  },
+  "identical_after_copy": true,
+  "html_note": "docs/forward_progress.html differs from the source only in the generated-at line before the copy; it is a straight mirror, not a re-render"
+ },
+ "changes": [
+  {
+   "file": "tools/verify_action_plan.py",
+   "what": "check_T1 reports open_legs and unserved beside closed_tests, appended after the fields gen_readiness/verify_readiness parse; PASS condition unchanged (fresh AND closed>0)",
+   "helpers": [
+    "_open_legs (list or int artifact shapes)",
+    "_unserved (errors + progress.days_open)"
+   ]
+  },
+  {
+   "file": "tools/gen_readiness.py",
+   "what": "parse_t1 reads the new legs (absent = None, never a hard fail) and echoes the REAL fresh flag instead of typing 'fresh=True'; RD-1/G1/FWD_NOTE name the open legs"
+  },
+  {
+   "file": "tools/build_state.py",
+   "what": "the research-gate sentence is derived from docs/action_status.json at build time (pass/fail, timestamp, failing ids + their evidence) instead of typing 'T1 (outcome: fresh=True, closed_tests=0; registry 8 of 9 runnable)', a CI run id and a head sha"
+  },
+  {
+   "file": "docs/forward_progress.json + .html",
+   "what": "mirror refreshed from the source of record (commit b649182, 20:29:32Z); the 14:55:54Z copy was 5.6 h stale"
+  },
+  {
+   "file": "docs/action_status.json",
+   "what": "regenerated: 12 pass / 2 fail; T1 carries the new evidence; T7 measured with the canonical ledger and nonoverlap artifacts present (a clean worktree lacks both, which would have published a false T7 FAIL)"
+  },
+  {
+   "file": "docs/gate_stamp.json",
+   "what": "re-stamped: 12/2, blocking [T1, T4]. The committed stamp was 11/3 blocking T5 on 'trials_reported=81911 but results.jsonl sums to 97851', a T5 failure that no longer exists (T5 now PASS, 790 rows, 106,385 trials)"
+  },
+  {
+   "file": "docs/status_derivation.json",
+   "what": "regenerated: advertised_live 0 -> 18, surviving 0 -> 1 (HERMES-N02), demoted 17. The committed copy predated the 18-row DSR basis restoration; T12 had been reporting 'advertised=0' against a board carrying 18 CANDIDATEs"
+  },
+  {
+   "file": "docs/readiness.html, readiness.json, overview.html, state.html, status_derived.html",
+   "what": "regenerated from the refreshed sources"
+  }
+ ],
+ "tests": {
+  "new": "tests/test_t1_forward_books.py \u2014 7 cases: list-form legs, count-form legs, unserved id with days, a close still passes, a stale file still fails, the real gen_readiness.parse_t1 consumes the new string, a pre-2026-12-08 artifact still parses",
+  "both_ways": {
+   "pre_fix": "4 disclosure cases FAIL (open legs never appear in the string)",
+   "unchanged_semantics": "3 cases pass on both implementations \u2014 the pass condition did not move",
+   "result": "7/7 pass on the patched tree"
+  }
+ },
+ "gates": {
+  "verify_action_plan": {
+   "rc": 0,
+   "summary": "12 pass / 2 fail"
+  },
+  "gate_pbo_dsr": {
+   "rc": 0,
+   "out": "PASS - claims=18 passing=18 violations=0 pbo_valid=True"
+  },
+  "render_status_gate": {
+   "rc": 0,
+   "out": "RENDER CLEAN"
+  },
+  "publish_gate": {
+   "rc": 0,
+   "out": "PUBLICATION GATE PASSED"
+  },
+  "gen_readiness_check": {
+   "rc": 0,
+   "out": "byte-identical to a fresh render"
+  },
+  "verify_readiness": {
+   "rc": 0,
+   "out": "RD-1..RD-4 and the banner all consistent"
+  },
+  "check_code_links": {
+   "rc": 0,
+   "out": "296 rows, 69 with code_path, 69 staged, 0 declared missing"
+  },
+  "check_ledger_integrity": {
+   "rc": 0,
+   "out": "CRITICAL: 0"
+  },
+  "tests": {
+   "test_gate_render": "14/14",
+   "tools/test_verify_readiness": "9/9",
+   "test_stamp_stale_copies": "3/3",
+   "test_snapshot_banner": "5/5"
+  }
+ },
+ "unresolved": [
+  "Two DSR bases still disagree on the same 18 CANDIDATEs: tools/gate_pbo_dsr.py reads 18/18 passing, while tools/derive_status.py demotes 17 of 18 (surviving: HERMES-N02). Both are now published side by side (gate_stamp conditions vs status_derivation summary); this cycle does NOT pick a winner.",
+  "T1 still FAILs by its own acceptance: no registered forward test has closed a trade. 13 legs are open; PR-2026-12-03-01/02 started 2026-12-04 and KYT-05R/KYT-06 start 2026-12-08."
+ ],
+ "provenance": {
+  "repo": "antigravity_review_Nov192026",
+  "base": "origin/main 6b00efc"
+ }
+}

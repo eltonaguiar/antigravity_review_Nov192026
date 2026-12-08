@@ -49,8 +49,36 @@ def text(rel):
     with open(p, encoding="utf-8", errors="ignore") as fh:
         return fh.read()
 
+def _open_legs(t):
+    """Open legs on one test. New artifacts carry the leg list; older ones carry only a count."""
+    op = (t.get("realized") or {}).get("open_positions")
+    if isinstance(op, list):
+        return len(op)
+    try:
+        return int(op or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _unserved(t):
+    """An id whose own run reported a resolver error (no bars), with days open when known."""
+    if not (t.get("errors") or []):
+        return ""
+    days = (t.get("progress") or {}).get("days_open")
+    return str(t.get("id", "?")) + ("(%sd)" % days if isinstance(days, int) else "")
+
+
 def check_T1():
-    """A fresh progress file is not enough: the registry must be runnable at all."""
+    """A fresh progress file is not enough: the registry must be runnable at all.
+
+    The PASS condition is unchanged - a forward trade must CLOSE. What the evidence string
+    must also carry is what is RUNNING, because a bare "closed_tests=0" cannot distinguish
+    "the harness never ran it" from "positions are open and marked, waiting to exit". On
+    2026-12-08 that difference was 13 open legs across two tests, while KYT-05 - whose filed
+    universe never resolved - had served zero bars in 171 days. open_legs= and unserved= are
+    APPENDED after the fields downstream parsers require (tools/gen_readiness.py,
+    tools/verify_readiness.py read closed_tests=N and runnable=A/B blocked=C).
+    """
     audit = jload("docs/prereg_forward_audit.json") or {}
     summ = audit.get("summary") or {}
     if summ and summ.get("runnable") == 0:
@@ -66,14 +94,15 @@ def check_T1():
         fresh = (datetime.datetime.now(datetime.timezone.utc) - ts).total_seconds() < 86400
     except Exception:
         pass
-    closed = sum(1 for t in d.get("tests", []) if (t.get("realized") or {}).get("n"))
-    # Report the registry legs beside the closed-trade leg: after 2026-12-07 the registry is
-    # runnable (7 of 8; one measurement-void row), so a bare "closed_tests=0" would read as a
-    # schema failure it no longer is. The PASS condition is unchanged: a forward trade must close.
+    tests = d.get("tests") or []
+    closed = sum(1 for t in tests if (t.get("realized") or {}).get("n"))
+    open_legs = sum(_open_legs(t) for t in tests)
+    unserved = [x for x in (_unserved(t) for t in tests) if x]
     reg = ""
     if summ:
         reg = "; registry runnable=%s/%s blocked=%s" % (summ.get("runnable"), summ.get("tests"), summ.get("blocked"))
-    return (fresh and closed > 0), f"fresh={fresh} closed_tests={closed}{reg}"
+    return (fresh and closed > 0), (f"fresh={fresh} closed_tests={closed} open_legs={open_legs} "
+                                   f"unserved={','.join(unserved) or 'none'}{reg}")
 
 def check_T2():
     """Behaviour contract: expand() must not slice its result, and must return the full grid.
