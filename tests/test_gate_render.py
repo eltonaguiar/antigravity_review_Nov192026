@@ -156,6 +156,15 @@ def committed_reconcile_case():
     return ok, why
 
 
+def committed_digest_case():
+    """The recorded digest must name the committed blob, not this host's line endings."""
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import trial_registry_reconcile as tr
+    summary = json.load(open(os.path.join(ROOT, "docs", "trial_registry_summary.json"),
+                             encoding="utf-8"))
+    return tr.digest_matches(summary, ROOT, os.path.join(ROOT, tr.SNAPSHOT_REL))
+
+
 def cases():
     clean = {"rows": [{"id": "S1", "status": "ELIMINATED"}]}
     advertised = {"rows": [{"id": "S1", "status": "GATE"}]}
@@ -262,6 +271,9 @@ def cases():
         # the real thing holds on the committed tree, so the gate cannot start blocking on it
         ("committed registry reconciles against the committed snapshot",
          committed_reconcile_case()),
+        # the counts reconciling is not the digest reconciling: it must name the committed blob
+        ("committed registry's results_sha256 names the committed blob",
+         committed_digest_case()),
     ]
 
 

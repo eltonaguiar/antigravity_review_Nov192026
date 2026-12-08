@@ -270,6 +270,12 @@ def check_T5():
     if not counts_ok:
         return False, counts_why
     want_trials, want_pairs, _ = sums
+    # The counts reconciling says nothing about the digest that attributes them to this snapshot.
+    # Until now nothing compared inputs.results_sha256 to the committed bytes, which is how the
+    # summary kept citing f934f2c7... (its CRLF working copy) for an LF blob hashing 7211dfdb...
+    digest_ok, digest_why = trial_registry_reconcile.digest_matches(summary, ROOT, snap)
+    if not digest_ok:
+        return False, digest_why
     # Live drift is EVIDENCE, not a fail.  The exploration rounds ledger is appended continuously
     # (measured +4.3k trials in ~10 minutes), so a drift-fails rule is permanently red and would
     # repeat the chronic-third-reason defect this gate was fixed for.  Staleness is surfaced in the
@@ -285,7 +291,8 @@ def check_T5():
                      "since the committed snapshot - refresh with tools/build_trial_registry.py --from-live"
                      % (live_trials, live_pairs, live_trials - want_trials, live_pairs - want_pairs))
     sha = (summary.get("inputs") or {}).get("results_sha256") or ""
-    return True, ("rows=%d chain=recomputed n_enumerated=%s trials_reported=%s snapshot=%s%s"
+    return True, ("rows=%d chain=recomputed n_enumerated=%s trials_reported=%s snapshot=%s "
+                  "blob-verified%s"
                   % (len(rows), summary.get("n_enumerated"), summary.get("trials_reported"), sha[:12], drift))
 
 def check_T6():

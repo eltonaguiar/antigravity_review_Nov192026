@@ -5,10 +5,11 @@
 docs/pbo_cscv.json -text
 docs/pbo_cscv_matrix.csv -text
 
-# 2026-12-08: docs/trial_registry_summary.json records inputs.results_sha256 for this file,
-# and the bytes did not survive the round trip. tools/build_trial_registry.py hashes the
-# WORKING copy (CRLF on a Windows host) and records f934f2c700c7..., while the committed
-# blob is LF and hashes 7211dfdb... . A Linux clone (CI, no conversion) therefore computes
-# a different digest than the summary cites and concludes the snapshot changed when it has
-# not. Same failure mode this file already guards for docs/pbo_cscv*.json.
+# 2026-12-08: docs/trial_registry_summary.json records inputs.results_sha256 for this file.
+# It cited f934f2c700c7... because tools/build_trial_registry.py hashed the WORKING copy (CRLF
+# on a Windows host) while the committed blob is LF (7211dfdb...), so a Linux clone computed a
+# different digest for the same, unchanged snapshot. The builder now hashes the blob
+# (tools/trial_registry_reconcile.git_blob) and check_T5 compares the recorded digest to it, so
+# host line endings cannot move it again. -text keeps the artifact's bytes exact as belt and
+# braces, the same guard docs/pbo_cscv*.json already carries.
 data/edge_rounds/results.jsonl -text

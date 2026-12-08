@@ -349,6 +349,11 @@ jobs:
         run: |
           python tests/test_gate_pbo_dsr.py
           python tests/test_gate_render.py
+          # The registry digest must name the committed blob, not a CRLF working copy: the
+          # builder used to hash the working file, so the summary cited a digest CI could not
+          # reproduce. A one-byte mutation must still move it, and the verifier must reject a
+          # stale summary once the mutated snapshot is committed.
+          python tests/test_trial_registry_digest.py
           # The registry sync gate: CRLF is not drift, a moved field is named, and
           # sync refuses a source that lost the KYT-05R provenance (no network).
           python tests/test_registry_sync.py

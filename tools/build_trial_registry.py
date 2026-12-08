@@ -24,11 +24,36 @@ SUMMARY = os.path.join(ROOT, "docs", "trial_registry_summary.json")
 ZERO = "0" * 64
 SRC = None          # rounds dir actually used by this run; set in main()
 
+sys.path.insert(0, HERE)
+import trial_registry_reconcile  # noqa: E402  one definition of "the bytes git commits"
+
 def canonical(body):
     return json.dumps(body, sort_keys=True, separators=(",", ":"))
 
 def digest(body):
     return hashlib.sha256(canonical(body).encode("utf-8")).hexdigest()
+
+def snapshot_sha256(path, root=ROOT):
+    """sha256 of the snapshot's COMMITTED bytes, plus where those bytes came from.
+
+    Hashing the working file recorded a digest only this host could reproduce: it was read as
+    CRLF here while git stores the blob as LF, so the summary cited f934f2c7... for a blob that
+    hashes 7211dfdb... and a Linux clone (CI) concluded the unchanged snapshot had changed.
+    The digest now comes from the blob git stores for the path. A snapshot freshly copied from
+    the live ledger is not committed yet, so its LF-normalised working bytes -- exactly what the
+    next commit stores for this -text path -- are recorded, labelled uncommitted.
+    """
+    with open(path, "rb") as fh:
+        raw = fh.read()
+    lf = raw.replace(b"\r\n", b"\n")
+    if lf != raw:                       # never let this host's line endings reach the digest
+        with open(path, "wb") as fh:
+            fh.write(lf)
+    rel = os.path.relpath(path, root).replace(os.sep, "/")
+    blob = trial_registry_reconcile.git_blob(root, rel)
+    if blob is not None and blob == lf:
+        return hashlib.sha256(blob).hexdigest(), "git blob %s" % rel
+    return hashlib.sha256(lf).hexdigest(), "working copy (uncommitted, LF-normalised)"
 
 def default_rounds():
     """Prefer the committed snapshot; fall back to the host's live rounds dir.
@@ -161,11 +186,16 @@ def main():
         print("refreshed committed snapshot %s from %s (%d files)"
               % (os.path.relpath(SNAPSHOT, ROOT), SRC, len(names)))
     snap_results = os.path.join(SNAPSHOT, "results.jsonl")
+    if os.path.exists(snap_results):
+        results_sha256, results_sha256_basis = snapshot_sha256(snap_results)
+        with open(snap_results, "rb") as fh:
+            results_rows = sum(1 for line in fh if line.strip())
+    else:
+        results_sha256, results_sha256_basis, results_rows = None, None, 0
     inputs = {"snapshot_dir": os.path.relpath(SNAPSHOT, ROOT).replace(os.sep, "/"),
-              "results_rows": sum(1 for l in open(snap_results, encoding="utf-8") if l.strip())
-                             if os.path.exists(snap_results) else 0,
-              "results_sha256": hashlib.sha256(open(snap_results, "rb").read()).hexdigest()
-                                if os.path.exists(snap_results) else None,
+              "results_rows": results_rows,
+              "results_sha256": results_sha256,
+              "results_sha256_basis": results_sha256_basis,
               "queue_files": len(glob.glob(os.path.join(SNAPSHOT, "queue_*.json"))),
               "source": "live" if from_live else "snapshot"}
     summary = {"schema": "trial-registry/v1", "rows": n_enum,
