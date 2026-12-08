@@ -94,12 +94,45 @@ def utcnow():
     return datetime.datetime.now(UTC)
 
 
+def order_stamps(doc):
+    """Keep the stamp block at the head of the document, beside ``generated_at``.
+
+    The hub is 40 MB and is read by range requests: the served copy is probed
+    with ``Range: bytes=0-262143`` and a human reads the first screen. A
+    freshness field appended after 40 MB of rows is carried but not readable -
+    the same defect one layer down. ``generated_at`` sits at the top, so
+    ``regenerated_at`` (and the gate stamps, when present) belong next to it.
+    Relative order of every other key is preserved; JSON key order carries no
+    meaning, and ``content_digest`` sorts keys, so this is not a content change.
+    """
+    keys = list(doc)
+    if "generated_at" not in doc:
+        return doc
+    stamps = [k for k in STAMP_FIELDS if k in doc]
+    anchor = keys.index("generated_at")
+    if keys[anchor:anchor + len(stamps)] == stamps:
+        return doc
+    others = [k for k in stamps if k != "generated_at"]
+    ordered_keys = []
+    for key in keys:
+        if key in stamps and key != "generated_at":
+            continue
+        ordered_keys.append(key)
+        if key == "generated_at":
+            ordered_keys.extend(others)
+    ordered = {key: doc[key] for key in ordered_keys}
+    doc.clear()
+    doc.update(ordered)
+    return doc
+
+
 def advance(doc, now=None):
     """Stamp ``regenerated_at = max(generated_at, previous, now)`` and return it.
 
     Monotonic by construction: a rewrite whose clock sits behind an existing
     stamp keeps the newer value instead of publishing a regression, and the
-    result can never be older than ``generated_at``.
+    result can never be older than ``generated_at``. The stamp lands beside
+    ``generated_at`` (see ``order_stamps``) so range readers can see it.
     """
     moment = parse_ts(now) if now is not None else utcnow()
     if moment is None:
@@ -110,7 +143,18 @@ def advance(doc, now=None):
         if parsed is not None:
             floor.append(parsed)
     doc["regenerated_at"] = iso(max(floor))
+    order_stamps(doc)
     return doc["regenerated_at"]
+
+
+def freshness(doc):
+    """The stamp a consumer should read for 'how new is this artifact'.
+
+    ``generated_at`` is the ledger-mirror run and does not move when another
+    writer rewrites the file; ``regenerated_at`` does. Fall back to
+    ``generated_at`` only for a document written before the field existed.
+    """
+    return doc.get("regenerated_at") or doc.get("generated_at")
 
 
 def sha256_bytes(data):

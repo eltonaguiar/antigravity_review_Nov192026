@@ -22,6 +22,7 @@ These tests pin every layer of the fix:
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -121,6 +122,30 @@ def test_gate_passes_on_the_published_hub():
     assert summary["identity_key"] == HF.identity_key(load_hub())
 
 
+HUB_WRITERS = (
+    "tools/mirror_upstream_ledger.py",        # generated_at + regenerated_at
+    "tools/regen_class_benchmarks.py",        # benchmark half
+    "tools/gate_pbo_dsr.py",                  # row status demotions
+    "tools/remint_hub_dsr.py",                # evidence.dsr
+    "tools/reconcile_dsr_gate_status.py",     # restored/demoted statuses
+    "tools/remint_hub_clusters.py",           # t family
+    "tools/cost_basis_restatement.py",        # declared-cost repricing
+)
+
+
+def test_every_hub_writer_advances_the_freshness_field():
+    """Every tool that rewrites docs/strategies_hub.json must advance the stamp.
+
+    A writer that changes the artifact and leaves the old date behind is the
+    a84cb76 defect; the CI gate would fail the next run of that tool, so the
+    ownership table has to stay true. If you add a writer, add it here.
+    """
+    for rel in HUB_WRITERS:
+        src = open(os.path.join(ROOT, rel), encoding="utf-8").read()
+        assert "hub_freshness" in src, "%s does not import hub_freshness" % rel
+        assert "HF.advance(" in src, "%s never calls HF.advance()" % rel
+
+
 # --------------------------------------------------------------------------
 # monotonic advance
 # --------------------------------------------------------------------------
@@ -133,6 +158,55 @@ def test_advance_never_regresses_when_the_clock_is_behind():
     doc = mini_hub(regenerated="2026-12-08T06:53:11+00:00")
     assert HF.advance(doc, "2026-12-08T06:00:00+00:00") == "2026-12-08T06:53:11+00:00"
     assert HF.advance(doc, "2026-12-07T23:00:00+00:00") == "2026-12-08T06:53:11+00:00"
+
+
+def test_stamp_block_sits_at_the_head_of_the_document():
+    """A freshness field the served copy cannot reach is not a freshness field.
+
+    The state page probes the served hub with ``Range: bytes=0-262143`` and a
+    human reads the first screen, so a stamp appended after 40 MB of rows is
+    invisible to both. ``advance()`` must place it beside ``generated_at``.
+    """
+    doc = mini_hub(regenerated="2026-12-08T06:53:11+00:00")
+    doc["gate_applied_at"] = "2026-12-08T09:00:00+00:00"
+    # the shape json.dumps produces when a writer assigns new keys after load
+    for key in ("regenerated_at", "gate_applied_at"):
+        doc[key] = doc.pop(key)
+    assert list(doc)[-1] == "gate_applied_at"
+    HF.advance(doc, "2026-12-08T12:00:00+00:00")
+    keys = list(doc)
+    after = keys.index("generated_at") + 1
+    assert keys[after] == "regenerated_at", keys
+    assert keys[after + 1] == "gate_applied_at", keys
+    assert '"regenerated_at"' in json.dumps(doc, indent=1)[:4096]
+    assert HF.freshness(doc) == doc["regenerated_at"]
+
+
+def test_published_hub_freshness_is_inside_the_served_head_window():
+    with open(HUB, encoding="utf-8") as fh:
+        head = fh.read(262144)
+    assert '"generated_at"' in head
+    match = re.search(r'"regenerated_at"\s*:\s*"([^"]+)"', head)
+    assert match, "regenerated_at is not in the first 262144 bytes the state page reads"
+    hub = load_hub()
+    assert match.group(1) == hub["regenerated_at"]
+    assert HF.freshness(hub) == hub["regenerated_at"]
+
+
+def test_head_window_gate_bites_when_the_stamp_is_out_of_range():
+    tmp = tempfile.mkdtemp(prefix="hubfresh-head-")
+    try:
+        path = os.path.join(tmp, "hub.json")
+        doc = mini_hub(regenerated="2026-12-08T06:53:11+00:00")
+        doc["regenerated_at"] = doc.pop("regenerated_at")  # the tail-append shape
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(json.dumps(doc, indent=1) + "\n")
+        assert CHECK.head_window_errors(path) == []
+        cut = open(path, encoding="utf-8").read().index('"regenerated_at"')
+        errs = CHECK.head_window_errors(path, window=cut)
+        assert errs and "range request" in errs[0], errs
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def test_advance_is_never_older_than_generated_at():

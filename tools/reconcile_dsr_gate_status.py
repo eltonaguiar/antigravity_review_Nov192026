@@ -52,6 +52,7 @@ import cluster_mint as CM  # noqa: E402
 import dsr_mint  # noqa: E402
 import pbo_dsr_policy as policy  # noqa: E402
 import remint_hub_dsr as hubio  # noqa: E402
+import hub_freshness as HF  # noqa: E402  (owns the hub's freshness stamp)
 
 HUB = os.path.join(ROOT, "docs", "strategies_hub.json")
 DSR = os.path.join(ROOT, "docs", "dsr_sensitivity.json")
@@ -344,6 +345,9 @@ def main(argv=None):
     failed = bool(bad_claims or stale_reasons or missing_disclosure)
     if not a.check and (restored or demoted or stale_reasons or reminted
                         or counts != (hub.get("status_counts") or {})):
+        # Restored/demoted statuses change the artifact, so the freshness field
+        # has to advance with the write or the hub is newer than its only date.
+        HF.advance(hub)
         indent, crlf, trailing = hubio._shape(a.hub)
         hubio._write_atomic(a.hub, hubio._dump_like(hub, indent, crlf, trailing))
         print("  wrote", a.hub)

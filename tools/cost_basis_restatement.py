@@ -75,6 +75,7 @@ if HERE not in sys.path:
 
 from dsr_mint import remint_payload as _remint_dsr_payload  # noqa: E402
 import cluster_mint  # noqa: E402  (the single cluster mint)
+import hub_freshness as HF  # noqa: E402  (owns the hub's freshness stamp)
 
 #: A basis contradiction is a whole-basis-point-scale difference. Rows whose
 #: gross_pct was reconstructed from prices (PC-01_rv5, PC-11_rsi50) sit up to
@@ -1066,6 +1067,8 @@ def apply(payload):
                  "writer that republishes a ledger must re-mint its DSR"),
     }
 
+    # Repricing a ledger changes the artifact, so the stamp has to advance with it.
+    HF.advance(hub)
     for path, obj in ((HUB, hub), (SUMMARY, summary)):
         kind, indent, trailing = _format_of(path)
         _write_atomic(path, _serialise_like(obj, kind, indent, trailing))

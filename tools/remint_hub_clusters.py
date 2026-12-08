@@ -90,6 +90,7 @@ import cluster_mint as CM  # noqa: E402
 # `holdout_cluster_t` against THIS function, so publishing its output is the only
 # way the two agree without a second implementation.
 import cost_basis_restatement as CBR  # noqa: E402
+import hub_freshness as HF  # noqa: E402  (owns the hub's freshness stamp)
 
 DOCS = os.path.join(ROOT, "docs")
 HUB = os.path.join(DOCS, "strategies_hub.json")
@@ -905,6 +906,7 @@ def main(argv=None):
 
     if a.apply:
         if changed_rows:
+            HF.advance(hub)  # t-family fields moved, so the freshness stamp must move too
             write_shaped(a.hub, hub)
         if changed_summary:
             write_shaped(a.summary, summary)

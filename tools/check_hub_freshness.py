@@ -16,6 +16,9 @@ Four questions, four answers, no wall-clock comparison across repositories:
 4. **Did a rewrite advance the stamp?** With ``--base REF`` the hub at REF is
    loaded from git; if the content digest changed, ``regenerated_at`` must be
    strictly newer. A re-stamp alone (no content change) is allowed.
+5. **Can the served copy see the stamp?** ``regenerated_at`` must sit inside the
+   first 262144 bytes, which is the range the state page reads. A field appended
+   after 40 MB of rows is not a freshness signal for that reader.
 
     python tools/check_hub_freshness.py                    # gate
     python tools/check_hub_freshness.py --base origin/main # + rewrite check
@@ -44,6 +47,11 @@ import hub_freshness as HF  # noqa: E402
 
 DEFAULT_HUB = os.path.join(ROOT, "docs", "strategies_hub.json")
 DEFAULT_PINS = os.path.join(HERE, "hub_identity_pins.json")
+
+# tools/build_state.py probes the served hub with ``Range: bytes=0-262143`` and a
+# human reads the first screen. A freshness field outside that window is carried
+# but not readable - the same defect one layer down.
+SERVED_HEAD = 262144
 
 
 def _git():
@@ -80,8 +88,24 @@ def expected_identity(a):
     return expect
 
 
+def head_window_errors(path, window=SERVED_HEAD):
+    """The freshness stamp must be inside the bytes the served copy is read from."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            head = fh.read(window)
+    except OSError as exc:
+        return ["cannot read %s: %s" % (path, exc)]
+    if '"regenerated_at"' not in head:
+        return ["regenerated_at is not within the first %d bytes of %s: the state page "
+                "probes the served hub with a range request, so it would still read "
+                "generated_at as freshness" % (window, os.path.relpath(path, ROOT))]
+    return []
+
+
 def check(hub, a):
     errors = list(HF.freshness_errors(hub))
+    if getattr(a, "check_head", True):
+        errors += head_window_errors(a.hub)
     if a.check_inputs:
         errors += HF.input_sha_errors(hub, ROOT)
     errors += HF.identity_errors(hub, expected_identity(a))
@@ -123,6 +147,8 @@ def main(argv=None):
     ap.add_argument("--expect-generator-blob-sha1", default=None)
     ap.add_argument("--no-check-inputs", dest="check_inputs", action="store_false",
                     help="skip re-deriving map/panel hashes (mirror trees without panels)")
+    ap.add_argument("--no-check-head", dest="check_head", action="store_false",
+                    help="skip the served-head-window check (tiny fixtures only)")
     ap.add_argument("--stamp", action="store_true",
                     help="advance regenerated_at now and write the hub back")
     ap.add_argument("--pin", action="store_true",

@@ -67,6 +67,25 @@ is newer than `generated_at` with no top-level field saying so. That is exactly
 | `gate_rerun_at` | no in-repo producer | stamped by hand when the gate was re-run (commit `9da87c5`). Provenance only - never read it as freshness. If a writer is added, it must own it here. |
 | `benchmark_provenance.regenerated_at` | `tools/regen_class_benchmarks.py` | the class-benchmark recompute; must be `<=` the top-level `regenerated_at`. |
 
+### Where the stamp lives matters as much as the stamp
+
+`generated_at` is the second key in the file, ~55 bytes in. A writer that
+assigns `regenerated_at` after loading the hub used to append it **after 40 MB
+of rows** - carried, but invisible to the two readers that matter: the state
+page probes the served hub with `Range: bytes=0-262143`
+(`tools/build_state.py: SERVED_HUB_HEAD`), and a human reads the first screen.
+
+`hub_freshness.advance()` therefore calls `order_stamps()`, which keeps the
+stamp block (`generated_at`, `regenerated_at`, `gate_applied_at`,
+`gate_rerun_at`) together at the head of the document. JSON key order carries
+no meaning and `content_digest()` sorts keys, so this is not a content change -
+`test_stamp_block_sits_at_the_head_of_the_document` and
+`test_published_hub_freshness_is_inside_the_served_head_window` pin it.
+
+Consumers that display "how new is this artifact" must read
+`hub_freshness.freshness(doc)` (i.e. `regenerated_at`, falling back to
+`generated_at` only for pre-field documents), not `generated_at` directly.
+
 `regenerated_at` invariant, asserted by `tests/test_hub_freshness.py` and
 `tools/check_hub_freshness.py`:
 

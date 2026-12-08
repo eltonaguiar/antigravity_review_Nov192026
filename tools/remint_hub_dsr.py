@@ -40,6 +40,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 import dsr_mint  # noqa: E402
+import hub_freshness as HF  # noqa: E402  (owns the hub's freshness stamp)
 
 HUB = os.path.join(ROOT, "docs", "strategies_hub.json")
 ARTIFACT = os.path.join(ROOT, "docs", "review_2026-12-07", "dsr_remint.json")
@@ -176,6 +177,10 @@ def main():
     # hub that predates them must receive them or the DSR is unreproducible
     # (docs/DSR_PBO_CONTRACT.md: V, SD, N and construction beside every count).
     if not a.no_write:
+        # A re-mint rewrites row evidence, so the hub's freshness field must move
+        # with it; tools/check_hub_freshness.py fails a rewrite that leaves the old
+        # stamp behind (the a84cb76 shape).
+        HF.advance(payload)
         indent, crlf, trailing = _shape(a.hub)
         _write_atomic(a.hub, _dump_like(payload, indent, crlf, trailing))
         after_sha = _sha(a.hub)
