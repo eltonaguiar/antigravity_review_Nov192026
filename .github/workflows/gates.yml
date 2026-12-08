@@ -99,6 +99,18 @@ jobs:
           python tools/remint_hub_dsr.py --check
           python tests/test_dsr_remint.py
 
+      # The cluster count and the t minted from it are measurements of the row's
+      # own ledger. The generator that writes them read entry_ts/signal_ts/exit_ts/
+      # entry_utc/exit_utc and never `entry_date`, so 24 published rows reported
+      # ONE cluster over up to 361 distinct dates, published t=None and could not
+      # rank, and a n=2 row published t_iid=-17.89. tools/cluster_mint.py is the
+      # single mint (vendored verbatim from the upstream fix); this gate fails if
+      # the hub, its summary export or the published page stop restating it.
+      - name: Every published cluster/t field reproduces from its own ledger
+        run: |
+          python tools/remint_hub_clusters.py --check
+          python tests/test_cluster_remint.py
+
       # The measured dispersion is what every disclosed V/SD cites.  Reports drift rather
       # than blocking, because docs/all_trades_canonical.json is a derived (gitignored)
       # artifact that a CI checkout does not carry; the tracked-ledger measurement is

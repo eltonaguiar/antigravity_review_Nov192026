@@ -74,6 +74,7 @@ if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
 from dsr_mint import remint_payload as _remint_dsr_payload  # noqa: E402
+import cluster_mint  # noqa: E402  (the single cluster mint)
 
 #: A basis contradiction is a whole-basis-point-scale difference. Rows whose
 #: gross_pct was reconstructed from prices (PC-01_rv5, PC-11_rsi50) sit up to
@@ -438,18 +439,18 @@ def _t(xs):
 
 
 def clustered(trades):
-    """Entry-date clustered t - hub's tools/strategy_hub.py:clustered_stats()."""
-    by_day = {}
-    for t in trades:
-        if not _num(t.get("net_pct")):
-            continue
-        day = str(t.get("entry_ts") or t.get("signal_ts") or t.get("exit_ts")
-                  or t.get("entry_utc") or t.get("exit_utc") or "")[:10]
-        by_day.setdefault(day, []).append(float(t["net_pct"]))
-    if not by_day:
-        return {"t": None, "n_clusters": 0}
-    day_means = [sum(v) / len(v) for v in by_day.values()]
-    return {"t": _t(day_means), "n_clusters": len(day_means)}
+    """Entry-date clustered t - ONE mint: tools/cluster_mint.py.
+
+    This used to be a second, hand-written copy of the clustering key list, and
+    it fell behind the ledgers exactly the way upstream's did: it read
+    entry_ts/signal_ts/exit_ts/entry_utc/exit_utc and never `entry_date`, so a
+    date-stamped ledger became one empty-day bucket and this gate recomputed
+    t=None for a row that publishes a real clustered t (it then reported
+    "published on a basis its declaration contradicts" on 6 re-minted rows).
+    Delegating keeps one implementation, and `entry_date` is in the key family.
+    """
+    cs = cluster_mint.clustered_stats(trades)
+    return {"t": cs.get("t_clustered"), "n_clusters": cs.get("n_clusters", 0)}
 
 
 def overlap(trades):

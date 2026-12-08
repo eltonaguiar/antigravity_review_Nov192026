@@ -512,8 +512,16 @@ def main(argv=None):
                        cwd=ROOT, check=False)
         subprocess.run([sys.executable, "tools/reconcile_strategies_status.py"],
                        cwd=ROOT, check=False)
+        # The copied render carries upstream's t column, and upstream's t is not
+        # this hub's t: this hub restates cost, quarantines rows and carries the
+        # review DSR vintage. Re-mint the cluster/t fields from the hub of record
+        # and re-render the page's t cells from them, or the mirror publishes a t
+        # the ledger does not support (25 rows did on 2026-12-07).
+        subprocess.run([sys.executable, "tools/remint_hub_clusters.py", "--apply"],
+                       cwd=ROOT, check=False)
         for cmd in (["tools/render_status_gate.py", "--check"],
-                    ["tools/reconcile_strategies_status.py", "--check"]):
+                    ["tools/reconcile_strategies_status.py", "--check"],
+                    ["tools/remint_hub_clusters.py", "--check"]):
             rc = subprocess.run([sys.executable] + cmd, cwd=ROOT, check=False).returncode
             if rc:
                 raise SystemExit("mirror refused: %s failed after refreshing the renders" % " ".join(cmd))
