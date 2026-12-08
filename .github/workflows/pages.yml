@@ -170,6 +170,13 @@ jobs:
           python3 tools/regen_class_benchmarks.py --artifact-check
           python3 tools/class_benchmark_flip_audit.py --check
 
+      # Gate: the published hub must carry a freshness stamp that is at least as
+      # new as its content, and its benchmark identity must reproduce from the
+      # bytes in this tree (map + panels, LF-normalised). A rewrite that leaves
+      # the old stamp behind is the a84cb76 defect and is unpublishable.
+      - name: Verify hub freshness and benchmark identity
+        run: python3 tools/check_hub_freshness.py
+
       - name: Verify hub anchor-stamp parity
         run: python3 PLAN/tools/ci_anchor_gate.py docs/strategies_hub.json --check-ann-method --check-bench-method
 

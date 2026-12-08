@@ -274,6 +274,20 @@ jobs:
           python tools/class_benchmark_flip_audit.py --check
           python tests/test_class_benchmark_regeneration.py
 
+      # A hub whose content is newer than its only top-level date cannot be told
+      # apart from a stale one. a84cb76 rewrote every verdict at 06:53Z while
+      # generated_at stayed at 00:26Z, so consumers sorted a current hub as the
+      # pre-benchmark one. The gate checks: regenerated_at >= generated_at >=
+      # the benchmark rewrite; the map/panel hashes re-derive from committed
+      # bytes (LF-normalised, so Windows and Linux agree); the generator
+      # identity matches tools/hub_identity_pins.json; and, against
+      # origin/main, a content change advanced the stamp. Identity replaces
+      # comparing generated_at across two repositories.
+      - name: Hub freshness stamp and benchmark identity
+        run: |
+          python tools/check_hub_freshness.py --base origin/main
+          python tests/test_hub_freshness.py
+
       # The measured dispersion is what every disclosed V/SD cites.  Reports drift rather
       # than blocking, because docs/all_trades_canonical.json is a derived (gitignored)
       # artifact that a CI checkout does not carry; the tracked-ledger measurement is

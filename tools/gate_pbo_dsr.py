@@ -17,7 +17,10 @@ docs/gate_thresholds.json. 1 - DSR is never accepted as PBO
 
 --repair is the only writer: it demotes a violating row to OBSERVE ("watched
 only; no promotable evidence exists") and records why, so the provenance of the
-demotion is auditable instead of being a silent edit.
+demotion is auditable instead of being a silent edit. It owns ``gate_applied_at``
+(the gate's own record) and advances ``regenerated_at`` (the hub's freshness
+field, see tools/hub_freshness.py); it writes in the JSON shape already on disk
+so a repair is not a whole-file reformat.
 """
 from __future__ import annotations
 
@@ -32,6 +35,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
 import pbo_dsr_policy as policy  # noqa: E402
+import hub_freshness as HF  # noqa: E402  (timestamp ownership, see tools/hub_freshness.py)
 
 REPORT_SCHEMA = "pbo-dsr-gate-report/v1"
 
@@ -110,8 +114,11 @@ def repair(sources, verdicts, stamp):
             src["doc"]["gate_applied_at"] = stamp
             src["doc"]["gate_policy"] = "pbo<=0.05 && dsr>=0.95"
             update_counts(src["doc"], src["key"])
-            with open(src["path"], "w", encoding="utf-8") as fh:
-                json.dump(src["doc"], fh, indent=2, ensure_ascii=False)
+            # A demotion rewrites row status: it is a content change, so the
+            # freshness field must move with it. gate_applied_at records THIS
+            # gate; regenerated_at is the field a freshness consumer reads.
+            HF.advance(src["doc"], stamp)
+            HF.write_like(src["path"], src["doc"])
             print("repair: %d row(s) demoted to %s in %s"
                   % (changed, policy.RESEARCH_ONLY_STATUS, src["path_name"]))
     return touched

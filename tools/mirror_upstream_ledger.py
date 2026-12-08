@@ -63,6 +63,7 @@ REPORT = os.path.join(DOCS, "review_2026-12-07", "ledger_mirror_106781.json")
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import cost_basis_restatement as cbr  # noqa: E402  (format detection + atomic write)
+import hub_freshness as HF  # noqa: E402  (timestamp ownership, see tools/hub_freshness.py)
 
 #: Evidence sub-blocks produced by review-side paths with no committed tool.
 #: They are carried through a mirror unchanged; the upstream generator cannot
@@ -103,6 +104,23 @@ DSR_NOTE_MARKER = "deflated Sharpe"
 
 def utcnow():
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def finalise_stamps(hub, summary=None, now=None):
+    """Set the two stamps this writer owns, in the only order that is coherent.
+
+    ``generated_at`` is the mirror run (which ledger content this is);
+    ``regenerated_at`` is the freshness field and must be monotonic - never
+    behind ``generated_at`` and never behind a later benchmark rewrite. A mirror
+    that adopts rows rewrites content, so leaving the freshness field untouched
+    would reproduce the a84cb76 defect from the other direction.
+    """
+    hub["generated_at"] = utcnow() if now is None else str(now)
+    HF.advance(hub, hub["generated_at"])
+    if summary is not None:
+        summary["generated_at"] = hub["generated_at"]
+        summary["regenerated_at"] = hub["regenerated_at"]
+    return hub["regenerated_at"]
 
 
 def sha(path):
@@ -429,7 +447,7 @@ def main(argv=None):
     hub["strategies"] = [rs[s.get("id")] for s in hub.get("strategies") or []]
     total = sum(((s.get("evidence") or {}).get("n") or 0) for s in hub["strategies"])
     hub["closed_trade_count"] = total
-    hub["generated_at"] = utcnow()
+    finalise_stamps(hub)
     hub["mirror"] = {
         "source_repo": a.upstream_repo,
         "source_commit": a.upstream_commit,
@@ -464,6 +482,7 @@ def main(argv=None):
         raise SystemExit("mirror refused: trade_log trade_id collision after merge")
 
     summary["generated_at"] = hub["generated_at"]
+    summary["regenerated_at"] = hub["regenerated_at"]
     summary["mirror"] = {
         "source_repo": a.upstream_repo,
         "source_commit": a.upstream_commit,

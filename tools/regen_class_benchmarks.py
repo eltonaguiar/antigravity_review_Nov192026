@@ -25,6 +25,17 @@ panel is missing is a hard failure.
 re-derives every stored bench_ann_pct from the committed panel over the row's own
 declared window (the README formula) and fails on any mismatch, fallback string,
 wrong series, or missing class_benchmarks block.
+
+Timestamps: this tool owns ``benchmark_provenance.regenerated_at`` and, because
+it rewrites the benchmark half of the hub, it also advances the top-level
+``regenerated_at`` (see tools/hub_freshness.py). Leaving the top-level date at
+the mirror's value is the a84cb76 defect - content newer than the only date a
+consumer reads.
+
+Input hashes are sha256 over LF-normalised bytes. The first vintage hashed raw
+working-tree bytes, so the recorded map/panel hashes reproduced only on a CRLF
+checkout; ``--rehash`` re-states an existing provenance block under the
+checkout-independent definition without re-running the generator.
 """
 from __future__ import annotations
 
@@ -40,6 +51,10 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import hub_freshness as HF  # noqa: E402  (timestamp ownership, see tools/hub_freshness.py)
+
 HUB = os.path.join(ROOT, "docs", "strategies_hub.json")
 PANEL_DIR = os.path.join(ROOT, "docs", "strategy_hub", "class_benchmarks")
 CLASS_MAP = os.path.join(HERE, "class_benchmarks.json")
@@ -60,10 +75,17 @@ def _write_atomic(path, text):
 
 
 def _sha256(path):
+    """sha256 of the file's bytes with CRLF folded to LF.
+
+    Git stores LF; a Windows checkout materialises CRLF. Hashing the raw file
+    made the provenance reproducible on exactly one platform - the panels'
+    recorded hashes matched a CRLF working tree and no committed blob, so a
+    Linux CI checkout could not re-derive the identity it was asked to trust.
+    """
     h = hashlib.sha256()
     with open(path, "rb") as fh:
         for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
+            h.update(chunk.replace(b"\r\n", b"\n"))
     return h.hexdigest()
 
 
@@ -190,6 +212,35 @@ def provenance(mod, builder_path, seeded):
     }
 
 
+def rehash_provenance(hub):
+    """Re-state map/panel hashes under the LF-normalised definition.
+
+    The generator identity (``generator_commit`` / ``generator_blob_sha1``) is
+    carried: only the input-hash definition changed, not the generator that
+    produced the verdicts. Use after upgrading from the CRLF-hashed vintage.
+    """
+    prov = hub.get("benchmark_provenance")
+    if not isinstance(prov, dict) or not prov:
+        raise SystemExit("--rehash needs an existing benchmark_provenance block; "
+                         "run the full regeneration instead")
+    prov["map_sha256"] = _sha256(CLASS_MAP)
+    prov["panels"] = {name: _sha256(os.path.join(PANEL_DIR, name))
+                      for name in sorted(os.listdir(PANEL_DIR)) if name.endswith(".csv")}
+    return prov
+
+
+def write_hub(path, hub, now=None):
+    """Write a regenerated hub and advance its freshness field.
+
+    A regen changes every benchmark block, so it MUST move ``regenerated_at``.
+    Leaving it at the previous value is the a84cb76 defect: content newer than
+    the only date a consumer reads.
+    """
+    HF.advance(hub, now)
+    _write_atomic(path, json.dumps(hub, indent=1, ensure_ascii=False) + "\n")
+    return hub["regenerated_at"]
+
+
 # ---------------------------------------------------------------------------
 # builder-free artifact check
 # ---------------------------------------------------------------------------
@@ -311,6 +362,9 @@ def main(argv=None):
     ap.add_argument("--repair-panel-paths", action="store_true",
                     help="rewrite class_benchmarks[].panel_file to the committed "
                          "repository path (no rebuild, no number changes)")
+    ap.add_argument("--rehash", action="store_true",
+                    help="builder-free: re-state map/panel sha256 under the LF-normalised "
+                         "definition and advance regenerated_at (no verdict changes)")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
 
@@ -320,6 +374,12 @@ def main(argv=None):
         _write_atomic(a.hub, json.dumps(hub, indent=1, ensure_ascii=False) + "\n")
         print("panel_file normalised on %d class(es): %s"
               % (len(fixed), ", ".join(fixed) or "none"))
+        return 0
+    if a.rehash:
+        rehash_provenance(hub)
+        value = write_hub(a.hub, hub)
+        print("rehashed %d panel(s) and map; regenerated_at -> %s"
+              % (len(hub["benchmark_provenance"]["panels"]), value))
         return 0
     if a.artifact_check:
         errors, summary = artifact_check(hub)
@@ -350,7 +410,7 @@ def main(argv=None):
         return 0 if not changed else 1
 
     hub["benchmark_provenance"] = provenance(mod, builder_path, seeded)
-    _write_atomic(a.hub, json.dumps(hub, indent=1, ensure_ascii=False) + "\n")
+    write_hub(a.hub, hub)
     print("regenerated %d row(s) (%d without a window); class_benchmarks=%d classes"
           % (len(hub["strategies"]), nowindow, len(hub["class_benchmarks"])))
     print("generator blob %s commit %s"
