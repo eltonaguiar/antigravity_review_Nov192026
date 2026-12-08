@@ -179,9 +179,11 @@ def measure(args, as_of, since, token, repo):
         # was renamed, so the dispatch arrived but could not be trusted. The
         # failure is knowable NOW, which is why it pages NOW and not an hour later.
         state["state"] = "dispatch_failed"
+        fatal = [failure for failure in (state["contract"].get("failures") or [])
+                 if "not fatal" not in failure]
         state["reasons"].extend(
             "dispatch contract broken: %s" % failure
-            for failure in (state["contract"].get("failures") or ["payload field missing"]))
+            for failure in (fatal or ["payload field missing"]))
     elif newest_completed and newest_completed.get("conclusion") == "failure":
         state["state"] = "dispatch_failed"
         state["reasons"].append(
