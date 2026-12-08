@@ -20,6 +20,12 @@ on:
       # 42_HARVEST_UPGRADE_2026-11-24/** tree, which holds generated JSON.
       - '42_HARVEST_UPGRADE_2026-11-24/kilocode/**'
       - '.github/workflows/pages.yml'
+      # The anchor gate runs in this workflow, so editing the gate itself - or the
+      # parity check that compares it to the FTE authority - must re-run it. Without
+      # these entries a change to the gate never redeploys and never re-verifies
+      # (the same unreachable-subject defect as t_87762ba5).
+      - 'PLAN/tools/ci_anchor_gate.py'
+      - 'tools/check_anchor_gate_parity.py'
   workflow_dispatch:
 
 permissions:
@@ -189,6 +195,14 @@ jobs:
 
       - name: Verify hub anchor-stamp parity
         run: python3 PLAN/tools/ci_anchor_gate.py docs/strategies_hub.json --check-ann-method --check-bench-method
+
+      # t_03784b0c: ci_anchor_gate exists in two repos (FTE tools/ is the source of
+      # record; PLAN/tools/ is this copy). Nothing compared them, so this copy could
+      # assert PC-09 = 11.9 LAGS while FTE had moved to 10.7 BEATS - the gate then
+      # failed the correct hub and passed a regression. The step above proves the hub
+      # matches THIS table; this step proves this table matches the authority.
+      - name: Verify the anchor gate agrees with the FTE authority
+        run: python3 tools/check_anchor_gate_parity.py --local PLAN/tools/ci_anchor_gate.py
 
       # Gate: detect manufactured/fabricated ledgers (cross-symbol duplication,
       # impossible pre-launch dates, stats that don't match the embedded ledger)
