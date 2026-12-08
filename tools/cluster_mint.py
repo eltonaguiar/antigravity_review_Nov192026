@@ -26,6 +26,9 @@ without depending on a second checkout at run time. So the minting path below is
     * ``ClusterInvariantError`` / ``ClusterKeyMismatch`` /
       ``assert_cluster_invariant``
     * ``cluster_t_block`` / ``clustered_stats`` / ``overlap_stats`` / ``_dts``
+    * ``split_block`` / ``_split_half`` / ``_split_entry_day`` (the fixed
+      IS/OOS split and its trade-level-t floor; vendored from upstream PR #1578,
+      commit ``54657eba969``, which applies the same floor inside ``row_split``)
 
 Do not "improve" a function here in isolation: ``tests/test_cluster_remint.py``
 pins the behaviour upstream's ``tests/test_cluster_count_invariant.py`` pins
@@ -77,6 +80,13 @@ _LEDGER_DATE_WITNESS = ("entry_ts", "signal_ts", "entry_utc", "entry_date",
 # Below this many closed trades a trade-level t is arithmetic, not a
 # measurement. T-ETF-01 published t_iid = -17.89 on n = 2.
 T_IID_MIN_N = 30
+
+#: Fixed calendar cut the page's IS/OOS cell has always used (upstream
+#: ``row_split()``): IS is entry day <= 2018-12-31, OOS is entry day >=
+#: 2019-01-01. Declared here so the render, the gate and upstream's generator
+#: cannot drift apart on the boundary.
+SPLIT_IS_END = "2018-12-31"
+SPLIT_OOS_START = "2019-01-01"
 
 
 # ---------------------------------------------------------------------------
@@ -200,6 +210,74 @@ def cluster_t_block(trades, row_id=None, use_overlap=True):
         out["t_iid_suppressed"] = (
             "n=%d < %d: a trade-level t is not published on a sample this small"
             % (n, T_IID_MIN_N))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# The page's fixed IS/OOS split (upstream ``row_split()`` / ``_half()``)
+# ---------------------------------------------------------------------------
+def _split_entry_day(t):
+    """The entry day a fixed-calendar split reads, over every date family.
+
+    Upstream's original split read ``entry_ts`` only, so a ledger stamped
+    ``entry_date`` fell entirely into one half (HERMES-CRYPTO-ALT-CROSS-MOM
+    published IS n=0 / OOS n=361 while every trade in its ledger predates
+    2019). Read the same entry-day family the cluster count reads.
+    """
+    for k in _HUB_ENTRY_DAY_KEYS:
+        v = t.get(k)
+        if v:
+            return str(v)[:10]
+    return None
+
+
+def _split_half(xs):
+    """(n, mean_net_pct, t) for one half of a book - upstream ``_half()``."""
+    v = [x for x in xs if isinstance(x, (int, float)) and not isinstance(x, bool)]
+    if len(v) < 2:
+        return (len(v), None, None)
+    m = sum(v) / len(v)
+    var = sum((x - m) ** 2 for x in v) / (len(v) - 1)
+    return (len(v), round(m, 3),
+            round(m / ((var / len(v)) ** 0.5), 2) if var > 0 else None)
+
+
+def split_block(trades, row_id=None):
+    """The page's fixed IS/OOS split, minted from the row's own ledger.
+
+    This is the block behind the ``split`` key in each rendered row's
+    ``data-detail`` payload. It used to publish a trade-level t with no floor:
+    T-ETF-01 carried ``oos.t = -17.89`` on n=2, where the two marks agree to four
+    decimals - the same "arithmetic, not evidence" case the ``t_iid`` floor
+    exists to stop, in a different block. A half below ``T_IID_MIN_N`` now
+    carries no t and says why in ``t_suppressed``.
+
+    ``row_id`` is accepted for parity with ``cluster_t_block``; this block has no
+    cross-row witness because it splits the same ledger the caller already holds.
+    """
+    is_, oos = [], []
+    for t in trades or []:
+        if not isinstance(t, dict) or not isinstance(t.get("net_pct"), (int, float)):
+            continue
+        day = _split_entry_day(t)
+        if day is None:
+            continue                      # undated: neither half can claim it
+        if day <= SPLIT_IS_END:
+            is_.append(float(t["net_pct"]))
+        elif day >= SPLIT_OOS_START:
+            oos.append(float(t["net_pct"]))
+    ni, mi, ti = _split_half(is_)
+    no, mo, to = _split_half(oos)
+    if ni < 2 and no < 2:
+        return None
+    out = {"is": {"n": ni, "mean": mi, "t": ti},
+           "oos": {"n": no, "mean": mo, "t": to}}
+    for side, n, t in (("is", ni, ti), ("oos", no, to)):
+        if t is not None and n < T_IID_MIN_N:
+            out[side]["t"] = None
+            out[side]["t_suppressed"] = (
+                "n=%d < %d: a trade-level t is not published on a sample this small"
+                % (n, T_IID_MIN_N))
     return out
 
 

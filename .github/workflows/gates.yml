@@ -111,6 +111,16 @@ jobs:
           python tools/remint_hub_clusters.py --check
           python tests/test_cluster_remint.py
 
+      # Three pages under docs/ are copies of other artifacts (the pick-audit
+      # snapshot, upstream's render tree, the archive render), so the remint
+      # cannot reach their embedded declared/recomputed blocks. Each one must
+      # carry the emitted staleness stamp, and no page may print the retired
+      # t=-17.89 without one.
+      - name: Pre-remint significance copies carry a staleness stamp
+        run: |
+          python tools/stamp_stale_copies.py --check
+          python tests/test_stamp_stale_copies.py
+
       # The measured dispersion is what every disclosed V/SD cites.  Reports drift rather
       # than blocking, because docs/all_trades_canonical.json is a derived (gitignored)
       # artifact that a CI checkout does not carry; the tracked-ledger measurement is

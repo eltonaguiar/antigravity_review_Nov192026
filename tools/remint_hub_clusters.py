@@ -40,6 +40,15 @@ copies upstream's render, so a future mirror cannot reintroduce the stale t.
 The flat summary export (`docs/strategies.json`) carries the same `t` and
 `t_source` per row; it is re-minted with the hub.
 
+The fixed IS/OOS split is a THIRD surface on the same page: every row's
+`data-detail` carries a `split` block minted by upstream's `row_split()` with no
+floor, so `T-ETF-01` published `oos.t = -17.89` on n=2 - the same arithmetic it
+withheld from `t_iid`. The split is re-minted from the row's own ledger with the
+same 30-trade floor (`cluster_mint.split_block`), the `t_suppressed` reason
+rides in the payload, and the visible IS/OOS cell is re-rendered. A split whose
+date family missed `entry_date` is corrected at the same time: the block reads
+the same entry-day key family the cluster count reads.
+
 Usage
 -----
     python tools/remint_hub_clusters.py --check     # gate: exit 1 on any drift
@@ -325,6 +334,55 @@ def render_data_t(t):
     return "" if t is None else str(t)
 
 
+#: Titles the builder stamps on the visible IS/OOS span. Reproduced verbatim so
+#: a row that does not need to move stays byte-identical.
+SPLIT_TITLE_IS = ("IS &lt;= %s, OOS &gt;= %s"
+                  % (CM.SPLIT_IS_END, CM.SPLIT_OOS_START))
+SPLIT_TITLE_NO_IS = ("no trade entered on or before %s, so there is no earlier "
+                     "history to compare against" % CM.SPLIT_IS_END)
+
+
+def render_split_cell(split):
+    """The visible IS/OOS cell, exactly as the builder renders it.
+
+    "withheld" is not cosmetic: a half below the 30-trade floor publishes no t,
+    and the cell says so instead of printing a ratio of two marks.
+    """
+    if not split:
+        return ""
+    h_is, h_oos = split.get("is") or {}, split.get("oos") or {}
+    ni, no = h_is.get("n") or 0, h_oos.get("n") or 0
+    if ni < 2 and no < 2:
+        return ""
+    if ni == 0:
+        return ("no earlier history &middot; all %d trades entered after %s"
+                % (no, CM.SPLIT_OOS_START))
+
+    def f(h):
+        n, m, t = h.get("n") or 0, h.get("mean"), h.get("t")
+        if m is None:
+            return "n=%d" % n
+        if t is not None:
+            return "%+.2f (t%.2f, n%d)" % (m, t, n)
+        if n < CM.T_IID_MIN_N:
+            return "%+.2f (t withheld: n%d&lt;%d)" % (m, n, CM.T_IID_MIN_N)
+        return "%+.2f (t-, n%d)" % (m, n)
+
+    return "IS %s &middot; OOS %s" % (f(h_is), f(h_oos))
+
+
+def render_split_span(split):
+    """The whole `<span class='rule'>` that carries the IS/OOS cell."""
+    cell = render_split_cell(split)
+    if not cell:
+        return ""
+    title = SPLIT_TITLE_NO_IS if (split.get("is") or {}).get("n") == 0 else SPLIT_TITLE_IS
+    if any((split.get(s) or {}).get("t_suppressed") for s in ("is", "oos")):
+        title += ("; a trade-level t is withheld on a half below %d trades"
+                  % CM.T_IID_MIN_N)
+    return "<span class='rule' title='%s'>%s</span>" % (title, cell)
+
+
 def _escape_detail(detail, ascii_mode):
     return html.escape(json.dumps(detail, ensure_ascii=ascii_mode), quote=True)
 
@@ -358,7 +416,12 @@ def _rows_by_id(text):
 
 
 def audit_page(text, hub_by_id):
-    """Every rendered row must be the builder's output of the hub numbers."""
+    """Every rendered row must be the builder's output of the hub numbers.
+
+    Includes the fixed IS/OOS `split` block: its halves are recomputed from the
+    row's own ledger with the same 30-trade floor, so a page that still prints a
+    trade-level t on n=2 (T-ETF-01 published -17.89) fails here.
+    """
     problems, rows = [], 0
     for _s, _e, chunk in _page_rows(text):
         m = DETAIL_RE.search(chunk)
@@ -389,11 +452,29 @@ def audit_page(text, hub_by_id):
         if cells[3] != want_cell:
             problems.append("page %s: t cell %r is not the builder's own output %r"
                             % (rid, cells[3], want_cell))
+        if "split" in detail:
+            minted_split = CM.split_block(ev.get("trades") or [], row_id=rid)
+            if detail.get("split") != minted_split:
+                problems.append("page %s: split=%r but its own ledger mints %r"
+                                % (rid, detail.get("split"), minted_split))
+            span = render_split_span(detail.get("split"))
+            want_span = render_split_span(minted_split)
+            if span != want_span:
+                problems.append("page %s: IS/OOS cell %r is not the builder's "
+                                "output %r" % (rid, span, want_span))
+            elif span and span not in chunk:
+                problems.append("page %s: IS/OOS span is in the payload but not "
+                                "in the row" % rid)
     return problems, rows
 
 
 def rewrite_page(text, hub_by_id):
-    """Re-render the t family from the hub; refuse to move any other byte."""
+    """Re-render the t family and the fixed IS/OOS split from the hub.
+
+    Refuses to move any other byte: every row not scheduled to change must be
+    identical after the write, keyed by row id because offsets shift as soon as
+    one payload resizes.
+    """
     edits, changes, problems = [], [], []
     for start, end, chunk in _page_rows(text):
         m = DETAIL_RE.search(chunk)
@@ -426,7 +507,28 @@ def rewrite_page(text, hub_by_id):
         dt = render_data_t(ev.get("t"))
         new_cell = render_t_cell(detail.get("n"), ev.get("t"))
         old_dt = DATAT_RE.search(tag).group(1)
-        if not delta and dt == old_dt and new_cell == old_cell:
+
+        # The fixed split lives in the same row. Recompute it from the ledger so
+        # the block, its cell and its withhold reason all move together.
+        has_split = "split" in detail
+        old_split = detail.get("split") if has_split else None
+        minted_split = CM.split_block(ev.get("trades") or [], row_id=rid) \
+            if has_split else None
+        split_delta = has_split and old_split != minted_split
+        old_span = render_split_span(old_split) if has_split else ""
+        new_span = render_split_span(minted_split) if has_split else ""
+        if old_span != new_span:
+            if not old_span:
+                problems.append("page %s: the ledger now mints an IS/OOS split but "
+                                "the row renders none - refusing to insert into a "
+                                "cell this tool cannot reproduce" % rid)
+                continue
+            if old_span not in chunk:
+                problems.append("page %s: the rendered IS/OOS cell is not the "
+                                "builder's output of its own payload" % rid)
+                continue
+
+        if not delta and dt == old_dt and new_cell == old_cell and not split_delta:
             continue                    # already the builder's output of this hub
         # Only a row that must move needs a re-serialisable payload. A row the
         # mirror's own text patch left with an unescaped quote cannot be
@@ -439,19 +541,31 @@ def rewrite_page(text, hub_by_id):
             continue
         new_detail = dict(detail)
         new_detail.update(want)
+        if has_split:
+            new_detail["split"] = minted_split
         new_raw = _escape_detail(new_detail, mode)
         new_tag = DATAT_RE.sub(lambda mm: " data-t='%s'" % dt, tag, count=1)
         new_tag = DETAIL_RE.sub(lambda mm: " data-detail='%s' data-q='" % new_raw,
                                 new_tag, count=1)
         new_body = (body[:cells[3].start(1)] + new_cell + body[cells[3].end(1):])
         new_chunk = new_tag + new_body
+        if old_span != new_span:
+            if new_span:
+                new_chunk = new_chunk.replace(old_span, new_span, 1)
+            else:
+                # Upstream renders no span when both halves hold <2 marks; drop
+                # the span and the <br> that introduced it.
+                new_chunk = new_chunk.replace("<br>" + old_span, "", 1)
         if new_chunk == chunk:
             continue
         edits.append((start, end, new_chunk))
-        changes.append({"id": rid, "n": detail.get("n"),
-                        "values": delta,
-                        "t_cell": [old_cell, new_cell],
-                        "data_t": [old_dt, dt]})
+        change = {"id": rid, "n": detail.get("n"),
+                  "values": delta,
+                  "t_cell": [old_cell, new_cell],
+                  "data_t": [old_dt, dt]}
+        if split_delta:
+            change["split"] = {"old": old_split, "new": minted_split}
+        changes.append(change)
     out = text
     for start, end, new_chunk in reversed(edits):
         out = out[:start] + new_chunk + out[end:]
@@ -612,6 +726,13 @@ def main(argv=None):
     s_drift = summary_drift(summary, hub_by_id, only=only)
     p_problems, p_rows = audit_page(page_text, hub_by_id)
     stale = [r["id"] for r in records if _falsifier_text_went_stale(r)]
+    split_withheld = []
+    for rid, row, ev in rows_with_ledger(hub):
+        if only and rid not in only:
+            continue
+        sp = CM.split_block(ev.get("trades") or [], row_id=rid)
+        if sp and any((sp.get(s) or {}).get("t_suppressed") for s in ("is", "oos")):
+            split_withheld.append(rid)
 
     print("hub: %d row(s) with a ledger; %d whose cluster/t block disagrees "
           "with their own ledger" % (len(records),
@@ -621,6 +742,8 @@ def main(argv=None):
           % len(holdout_drift(records)))
     print("page: %d rendered row(s) with a ledger; %d t-family problem(s)"
           % (p_rows, len(p_problems)))
+    print("page split: %d row(s) publish an IS/OOS half below the %d-trade floor "
+          "with its t withheld" % (len(split_withheld), CM.T_IID_MIN_N))
     print("invariant: %d violation(s)" % len(violations))
     for v in violations:
         print("  FAIL", v)
@@ -701,7 +824,7 @@ def main(argv=None):
     # `published` is the number that shipped and `minted` the one that replaced
     # it), and a separate post-write verification block read from disk.
     payload = {
-        "schema": "review-cluster-remint/1",
+        "schema": "review-cluster-remint/2",
         "minted_from_commit": CM.MINTED_FROM_COMMIT,
         "hub_generated_at": hub2.get("generated_at"),
         "rows_with_ledger": len(records),
@@ -722,6 +845,9 @@ def main(argv=None):
         "page_rows_re_rendered": len(page_changes),
         "page_row_ids": [c["id"] for c in page_changes],
         "page_changes": page_changes,
+        "page_split_rows_re_rendered": sum(1 for c in page_changes if "split" in c),
+        "split_rows_t_withheld": split_withheld,
+        "split_t_floor_n": CM.T_IID_MIN_N,
         "before": before, "after": after,
         "applied": True,
         "post_write": {"rows_with_ledger": len(records2),
