@@ -645,6 +645,10 @@ def main(argv=None):
     with open(TRADES_JSON, "w", encoding="utf-8") as handle:
         json.dump(export_rows, handle, indent=2, ensure_ascii=export_ascii)
     csv_touched = rewrite_csv(export_rows)
+    # The `hub` block above is the PRE-apply scan (it is the diff a reviewer wants).
+    # Re-scan the applied document too, or the published artifact reports
+    # "legs_undisclosed: 835" beside "hub_legs: 835" and reads as if nothing landed.
+    payload["hub_after"] = scan_hub(hub_doc, price_rows)
     payload["applied"] = {"hub_trades": hub_touched, "hub_legs": hub_legs,
                           "export_rows": export_touched, "csv_rows": csv_touched}
     payload["inputs_after"] = {
