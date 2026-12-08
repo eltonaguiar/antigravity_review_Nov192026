@@ -20,6 +20,16 @@ This module is the single resolver. Rules, in order (first match wins):
   5b. `side` that names exactly ONE instrument (`LONG_ETH`, `LONG USDCHF=X`)
      (measured 2026-12-08: 1,186 fills across 7 rows published n/a in the hub while
       the flat export's render path already resolved them)     -> source "side", role "side_label"
+  7. LEGS, not a symbol, for a fill whose own record names two instruments:
+     `long`/`short` fields (`long`=XRP-USD, `short`=DOGE-USD) or a pair label
+     (`long_tlt_short_tip`, `LONG_BTC_SHORT_ETH`). Such a fill has no single
+     instrument, so `symbol` stays unset and the two legs are published as
+     `symbol_legs` = `LONG|SHORT` (+ `legs_source`), a scalar pair of tokens that
+     is CSV-safe and machine-readable. Measured 2026-12-08: 835 fills across 5
+     rows published `symbol: n/a` while their own dict named both legs, and the
+     comparable fte-side surface published a composite pseudo-symbol
+     (`ETH/BTC (pair LONG SHORT)`) that no join can use.
+
   6. the ROW's price-proven instrument, from docs/engine_symbol_attribution.json
      (fills with no instrument field whose own entry/exit prices are contained by
      exactly one local panel at >=95%)                     -> source "price_containment",
@@ -122,6 +132,75 @@ def _pair_instruments_from_position(label):
         if token not in seen:
             seen.append(token)
     return seen
+
+
+def _legs_from_long_short_fields(trade):
+    """`long` / `short` fields name both legs explicitly (measured: 361 fills)."""
+    long_leg = _clean(trade.get("long"))
+    short_leg = _clean(trade.get("short"))
+    if not long_leg or not short_leg:
+        return None
+    long_leg, short_leg = long_leg.upper(), short_leg.upper()
+    if long_leg == short_leg:
+        return None
+    if not (TOKEN.match(long_leg) and TOKEN.match(short_leg)):
+        return None
+    return long_leg, short_leg, "long_short_fields"
+
+
+def _legs_from_label(label):
+    """`long_tlt_short_tip` -> (TLT, TIP); the side order is READ, not assumed.
+
+    A label is read token by token so a label written `short_tip_long_tlt` still
+    produces LONG|SHORT in that order rather than the order the author typed.
+    A label that names one leg only (or a bare direction) returns None: rule 5
+    already handles a single instrument and a bare direction names nothing.
+    """
+    parts = [part for part in re.split(r"[_\s]+", str(label).strip().lower()) if part]
+    longs, shorts, pending = [], [], None
+    for part in parts:
+        if part in ("long", "buy"):
+            pending = longs
+            continue
+        if part in ("short", "sell"):
+            pending = shorts
+            continue
+        token = part.upper()
+        if pending is None or token in DIRECTION_WORDS or not TOKEN.match(token):
+            continue
+        if token not in pending:
+            pending.append(token)
+    if len(longs) == 1 and len(shorts) == 1 and longs[0] != shorts[0]:
+        return longs[0], shorts[0], "pair_label"
+    return None
+
+
+def resolve_legs(trade):
+    """(symbol_legs, source) for a fill whose OWN record names two instruments."""
+    hit = _legs_from_long_short_fields(trade)
+    if hit is None:
+        for key in ("position", "side"):
+            label = _clean(trade.get(key))
+            if not label:
+                continue
+            hit = _legs_from_label(label)
+            if hit:
+                break
+    if not hit:
+        return None, None
+    long_leg, short_leg, source = hit
+    return "%s|%s" % (long_leg, short_leg), source
+
+
+def stamp_legs(trade):
+    """Publish both legs of a pair fill; returns True when it stamped."""
+    legs, source = resolve_legs(trade)
+    if not legs:
+        return False
+    trade["symbol_legs"] = legs
+    trade["legs_source"] = source
+    trade["symbol_role"] = "pair"
+    return True
 
 
 def ledger_fingerprint(trades):
@@ -246,13 +325,16 @@ def scan_hub(hub_doc, price_rows=None):
         "reasons": collections.Counter(),
         "promoted_fills_with_prices": collections.Counter(),
         "pair_hint_fills": 0,
+        "legs_disclosed": collections.Counter(),
+        "legs_undisclosed": 0,
         "rows": {},
     }
     for row in hub_doc.get("strategies") or []:
         sid = row.get("id")
         trades = (row.get("evidence") or {}).get("trades") or []
         per_row = {"fills": 0, "named": 0, "promoted": 0, "reasons": collections.Counter(),
-                   "sources": collections.Counter(), "rows_with_prices": 0, "pair_hints": []}
+                   "sources": collections.Counter(), "rows_with_prices": 0, "pair_hints": [],
+                   "legs_disclosed": 0, "legs_undisclosed": 0}
         row_symbol = price_rows.get(sid)
         for trade in trades:
             if not isinstance(trade, dict):
@@ -278,6 +360,14 @@ def scan_hub(hub_doc, price_rows=None):
                     stats["pair_hint_fills"] += 1
                     if pair not in per_row["pair_hints"]:
                         per_row["pair_hints"].append(pair)
+                legs, legs_source = resolve_legs(trade)
+                if legs:
+                    if not trade.get("symbol_legs"):
+                        stats["legs_undisclosed"] += 1
+                        per_row["legs_undisclosed"] += 1
+                    else:
+                        stats["legs_disclosed"][str(trade.get("legs_source") or legs_source)] += 1
+                        per_row["legs_disclosed"] += 1
         if per_row["promoted"] or per_row["reasons"]:
             per_row["reasons"] = dict(per_row["reasons"])
             per_row["sources"] = dict(per_row["sources"])
@@ -285,12 +375,14 @@ def scan_hub(hub_doc, price_rows=None):
     stats["promoted_by"] = dict(stats["promoted_by"])
     stats["reasons"] = dict(stats["reasons"])
     stats["promoted_fills_with_prices"] = dict(stats["promoted_fills_with_prices"])
+    stats["legs_disclosed"] = dict(stats["legs_disclosed"])
     return stats
 
 
 def apply_to_hub(hub_doc, price_rows=None):
     price_rows = price_rows or {}
     touched = 0
+    legs_touched = 0
     for row in hub_doc.get("strategies") or []:
         row_symbol = price_rows.get(row.get("id"))
         for trade in (row.get("evidence") or {}).get("trades") or []:
@@ -303,11 +395,10 @@ def apply_to_hub(hub_doc, price_rows=None):
                 if role:
                     trade["symbol_role"] = role
                 touched += 1
-            # Pair/direction labels stay OFF the trade dict: every consumer of the hub
-            # assumes scalar trade values (PLAN/tools/check_ledger_integrity.py hashes
-            # every key), so the instruments a pair label names are recorded on the row
-            # in docs/symbol_attribution.json instead of as a list inside a fill.
-    return touched
+            if not symbol and not trade.get("symbol_legs"):
+                if stamp_legs(trade):
+                    legs_touched += 1
+    return touched, legs_touched
 
 
 def trade_key(strategy_id, entry_ts, exit_ts, net_pct, entry_px=None, exit_px=None):
@@ -354,6 +445,13 @@ def hub_index(hub_doc, price_rows=None):
                 continue
             symbol, source, role, _pair, _reason = resolve(trade, row_symbol)
             if not symbol:
+                legs, legs_source = resolve_legs(trade)
+                if not legs:
+                    continue
+                key = trade_key(sid, _fill_stamp(trade, "entry"), _fill_stamp(trade, "exit"),
+                                trade.get("net_pct"),
+                                trade.get("entry_px"), trade.get("exit_px"))
+                index[key] = (None, None, "pair", legs, legs_source)
                 continue
             key = trade_key(sid, _fill_stamp(trade, "entry"), _fill_stamp(trade, "exit"),
                             trade.get("net_pct"),
@@ -361,7 +459,7 @@ def hub_index(hub_doc, price_rows=None):
             prior = index.get(key)
             if prior and prior[0] != symbol:
                 ambiguous.add(key)
-            index[key] = (symbol, source, role)
+            index[key] = (symbol, source, role, None, None)
     for key in ambiguous:
         index.pop(key, None)
     return index, len(ambiguous)
@@ -380,7 +478,14 @@ def apply_to_export(rows, index):
         hit = index.get(key)
         if not hit:
             continue
-        symbol, source, role = hit
+        symbol, source, role, legs, legs_source = hit
+        if not symbol:
+            if not trade.get("symbol_legs") and legs:
+                trade["symbol_legs"] = legs
+                trade["legs_source"] = legs_source
+                trade["symbol_role"] = "pair"
+                touched += 1
+            continue
         trade["symbol"] = symbol
         trade["symbol_source"] = source
         if role:
@@ -389,8 +494,11 @@ def apply_to_export(rows, index):
     return touched
 
 
+LEG_COLS = ("symbol_legs", "legs_source")
+
+
 def rewrite_csv(rows):
-    """Rewrite only the symbol column of the flat CSV, preserving every other field."""
+    """Rewrite only the symbol/legs columns of the flat CSV, preserving every other field."""
     with open(TRADES_CSV, newline="", encoding="utf-8") as handle:
         reader = list(csv.reader(handle))
     if not reader:
@@ -400,22 +508,39 @@ def rewrite_csv(rows):
         idx = header.index("symbol")
     except ValueError:
         raise SystemExit("all_trades.csv has no symbol column")
+    # The legs columns are new on this surface: add them (empty) rather than silently
+    # dropping the disclosure the hub and the export now carry.
+    for col in LEG_COLS:
+        if col not in header:
+            header.append(col)
+            for line in reader[1:]:
+                line.append("")
+    legs_idx = header.index("symbol_legs")
+    src_idx = header.index("legs_source")
     by_key = {}
+    legs_by_key = {}
     for row in rows:
-        if not _clean(row.get("symbol")):
-            continue
-        by_key[trade_key(row.get("strategy_id"), row.get("entry_ts"), row.get("exit_ts"),
-                         row.get("net_pct"), row.get("entry_px"), row.get("exit_px"))] = row.get("symbol")
+        key = trade_key(row.get("strategy_id"), row.get("entry_ts"), row.get("exit_ts"),
+                        row.get("net_pct"), row.get("entry_px"), row.get("exit_px"))
+        if _clean(row.get("symbol")):
+            by_key[key] = row.get("symbol")
+        if row.get("symbol_legs"):
+            legs_by_key[key] = (row.get("symbol_legs"), row.get("legs_source"))
     changed = 0
     for line in reader[1:]:
-        if len(line) <= idx:
-            continue
-        current = line[idx]
-        if current and current.lower() not in PLACEHOLDERS:
+        if len(line) <= max(idx, legs_idx):
             continue
         try:
             key = trade_key(line[0], line[3], line[4], _num(line[5]), _num(line[10]), _num(line[11]))
         except (IndexError, ValueError):
+            continue
+        legs = legs_by_key.get(key)
+        if legs and not (line[legs_idx] or "").strip():
+            line[legs_idx] = str(legs[0])
+            line[src_idx] = str(legs[1] or "")
+            changed += 1
+        current = line[idx]
+        if current and current.lower() not in PLACEHOLDERS:
             continue
         new = by_key.get(key)
         if new and str(new).lower() not in PLACEHOLDERS:
@@ -456,7 +581,11 @@ def main(argv=None):
         export_na += 1
         key = trade_key(trade.get("strategy_id"), trade.get("entry_ts"), trade.get("exit_ts"),
                         trade.get("net_pct"), trade.get("entry_px"), trade.get("exit_px"))
-        if key in index:
+        hit = index.get(key)
+        # A pair row is recoverable only until its legs are published: after --apply the
+        # export carries symbol_legs and stays `symbol: n/a` on purpose (a pair has no
+        # single instrument), so re-counting it would make the gate fail forever.
+        if hit and ((hit[0]) or (hit[3] and not trade.get("symbol_legs"))):
             export_recoverable += 1
         else:
             export_unmatched[str(trade.get("strategy_id"))] += 1
@@ -465,10 +594,11 @@ def main(argv=None):
         "schema": "symbol-attribution/v1",
         "generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
         "rule": ("symbol -> ticker -> instrument -> proxy -> single-token position -> "
-                 "row price-containment proof; nothing is invented. A pair/direction label "
-                 "keeps symbol unset and records symbol_pair_hint for the engines that must "
-                 "stamp legs[]. Row-level price evidence is guarded by the ledger fingerprint "
-                 "recorded in docs/engine_symbol_attribution.json."),
+                 "single-token side -> row price-containment proof; nothing is invented. A "
+                 "fill whose own record names BOTH legs (long/short fields or a pair label) "
+                 "keeps symbol unset and publishes symbol_legs = LONG|SHORT with legs_source. "
+                 "A bare direction names nothing. Row-level price evidence is guarded by the "
+                 "ledger fingerprint recorded in docs/engine_symbol_attribution.json."),
         "inputs": {
             "hub": {"path": "docs/strategies_hub.json", "sha256": _sha256(HUB)},
             "export": {"path": "docs/all_trades.json", "sha256": _sha256(TRADES_JSON)},
@@ -488,16 +618,22 @@ def main(argv=None):
         print("hub fills=%d named=%d promoted=%s residual=%s pair_hint=%d"
               % (stats["fills"], stats["already_named"], stats["promoted_by"],
                  stats["reasons"], stats["pair_hint_fills"]))
+        print("pair legs: disclosed=%s undisclosed=%d"
+              % (stats["legs_disclosed"], stats["legs_undisclosed"]))
         print("export n/a symbols=%d of which recoverable from the same row=%d"
               % (export_na, export_recoverable))
         if export_recoverable:
             print("CHECK FAIL: the flat ledger publishes fills as n/a while their own row names "
-                  "the instrument; run --apply")
+                  "the instrument or both legs; run --apply")
+            return 1
+        if stats["legs_undisclosed"]:
+            print("CHECK FAIL: %d fill(s) name both legs in their own record but publish neither "
+                  "a symbol nor symbol_legs; run --apply" % stats["legs_undisclosed"])
             return 1
         print("CHECK OK")
         return 0
 
-    hub_touched = apply_to_hub(hub_doc, price_rows)
+    hub_touched, hub_legs = apply_to_hub(hub_doc, price_rows)
     # Byte-stable rewrite: indent=1 with a trailing newline, and the unicode style the
     # file already uses, so a 1,196-fill edit stays a 1,196-fill diff.
     hub_ascii = _ascii_style(HUB)
@@ -509,16 +645,16 @@ def main(argv=None):
     with open(TRADES_JSON, "w", encoding="utf-8") as handle:
         json.dump(export_rows, handle, indent=2, ensure_ascii=export_ascii)
     csv_touched = rewrite_csv(export_rows)
-    payload["applied"] = {"hub_trades": hub_touched, "export_rows": export_touched,
-                          "csv_rows": csv_touched}
+    payload["applied"] = {"hub_trades": hub_touched, "hub_legs": hub_legs,
+                          "export_rows": export_touched, "csv_rows": csv_touched}
     payload["inputs_after"] = {
         "hub": {"path": "docs/strategies_hub.json", "sha256": _sha256(HUB)},
         "export": {"path": "docs/all_trades.json", "sha256": _sha256(TRADES_JSON)},
     }
     with open(OUT, "w", encoding="utf-8") as handle:
         json.dump(payload, handle, indent=1)
-    print("applied: hub trades=%d export rows=%d csv rows=%d -> %s"
-          % (hub_touched, export_touched, csv_touched, OUT))
+    print("applied: hub trades=%d hub legs=%d export rows=%d csv rows=%d -> %s"
+          % (hub_touched, hub_legs, export_touched, csv_touched, OUT))
     return 0
 
 
