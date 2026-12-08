@@ -91,8 +91,12 @@ def test_published_hub_freshness_is_at_least_the_benchmark_rewrite():
     # the class-benchmark rewrite that a84cb76 landed
     assert rewritten == HF.parse_ts("2026-12-08T06:53:11+00:00")
     assert HF.parse_ts(hub["regenerated_at"]) >= rewritten
-    # the defect being fixed: generated_at is OLDER than the content
-    assert HF.parse_ts(hub["generated_at"]) < rewritten
+    # What a rewrite must advance is the freshness field. `generated_at` is the
+    # ledger-generation clock: a later hub generation legitimately moves it past
+    # this rewrite, so "generated_at is older than the benchmark stamp" was a
+    # snapshot of the a84cb76 repair, not an invariant (it failed the first time
+    # the hub was regenerated afterwards - the 106,785 mirror run).
+    assert HF.parse_ts(hub["generated_at"]) <= HF.parse_ts(hub["regenerated_at"])
 
 
 def test_published_hub_identity_matches_the_pins():
