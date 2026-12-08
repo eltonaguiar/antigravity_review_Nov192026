@@ -67,6 +67,21 @@ def check(payload, classes, no_class, root=None):
                               % (cls, rec.get("series"), series))
             if not (rec.get("window") or (rec.get("series_start") and rec.get("series_end"))):
                 errors.append("class_benchmarks[%s] publishes no window/series span" % cls)
+            # Provenance: panel_file must be the repository path a reader can open.
+            # The 2026-12-08 restore published os.path.relpath(...) from the BUILDING
+            # checkout ("../wt-review-.../docs/..."), which escapes this repo for
+            # every class while the bytes were the committed panels all along.
+            pf = str(rec.get("panel_file") or "")
+            pub = str(rec.get("published_panel") or "")
+            pf_n = pf.replace("\\", "/")
+            if not pf:
+                errors.append("class_benchmarks[%s] publishes no panel_file" % cls)
+            elif os.path.isabs(pf) or pf_n.startswith(".."):
+                errors.append("class_benchmarks[%s].panel_file %r escapes the repository"
+                              % (cls, pf))
+            elif pub and pf_n != pub.replace("\\", "/"):
+                errors.append("class_benchmarks[%s].panel_file %r != published_panel %r"
+                              % (cls, pf, pub))
             if root and rec.get("published_panel"):
                 # Only verify the file when the caller names the tree that should
                 # hold it: a hub checked out elsewhere (a mirror, a downloaded copy)

@@ -120,5 +120,35 @@
   "pages_workflow_step": "Verify class benchmark panels and verdicts",
   "tests": "tests/test_class_benchmark_regeneration.py (7 cases) + test_render_review_rows.py 9 + test_refresh_forward_tables_bar.py 6 + test_cluster_remint.py 15",
   "deploy_run": null
+ },
+ "audit": {
+  "artifact": "docs/review_2026-12-08/class_benchmark_verdict_flips.json",
+  "tool": "tools/class_benchmark_flip_audit.py",
+  "claim_reconciliation": {
+   "claim": "the panel-less regen flipped 46 verdicts",
+   "reproduced_10y_proxy_flips": 39,
+   "reproduced_options_suppressed": 8,
+   "reproduced_total": 47,
+   "delta": 1,
+   "why_one_difference": "a one-row difference is the 10-year cutoff bar: the proxy run's series started on the first bar its fetch returned, not on spy_last - 3652 days",
+   "flips_vs_full_spy": 32,
+   "by_class": {
+    "EQUITY": 1,
+    "PENNY": 1,
+    "ETF": 3,
+    "FOREX": 7,
+    "COMMODITY": 2,
+    "BOND": 19,
+    "FUTURES": 3,
+    "CRYPTO": 3
+   }
+  },
+  "provenance_repair": {
+   "defect": "class_benchmarks[].panel_file published os.path.relpath(src, BUILDING ROOT) and escaped the repo for 9 classes",
+   "measured_before": "9/9 classes carried ../wt-review-t_e8ada8b4/docs/strategy_hub/class_benchmarks/<series>_1d.csv",
+   "measured_after": "0 escaping paths; panel_file == published_panel on all 9",
+   "gate": "regen_class_benchmarks.py --artifact-check + check_class_benchmarks.py (published-artifact-only)",
+   "report": "docs/review_2026-12-08/CLASS_BENCHMARK_PROVENANCE_AND_FLIP_AUDIT.md"
+  }
  }
 }

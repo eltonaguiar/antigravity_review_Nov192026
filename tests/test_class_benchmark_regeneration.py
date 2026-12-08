@@ -95,3 +95,52 @@ def test_page_publishes_the_panel_baselines_and_no_proxy_string():
     pc09 = rows["PC-09"]
     assert "IWC micro-cap buy-and-hold" in pc09
     assert "beats IWC micro-cap" in pc09
+
+def test_panel_file_never_escapes_the_repository():
+    """A published panel_file must be a path a reader can open from the repo.
+
+    The restore wrote os.path.relpath(src, ROOT) from the BUILDING checkout, so every
+    class published "../wt-review-.../docs/strategy_hub/class_benchmarks/..." while the
+    bytes were the committed panels. The artifact gate now refuses that shape, and the
+    normalizer maps it back to published_panel.
+    """
+    hub = load_hub()
+    block = hub["class_benchmarks"]
+    for cls, rec in block.items():
+        pf = rec.get("panel_file")
+        if pf is None:
+            continue  # OPTIONS has no series
+        assert not os.path.isabs(pf), (cls, pf)
+        assert not pf.replace("\\", "/").startswith(".."), (cls, pf)
+        assert pf.replace("\\", "/") == rec["published_panel"].replace("\\", "/")
+
+
+def test_artifact_check_bites_on_an_escaping_panel_file():
+    hub = load_hub()
+    rec = hub["class_benchmarks"]["PENNY"]
+    original = rec["panel_file"]
+    try:
+        rec["panel_file"] = "../wt-review-t_deadbeef/docs/strategy_hub/class_benchmarks/IWC_1d.csv"
+        errors, _ = REGEN.artifact_check(hub)
+        assert any("escapes the repository" in e for e in errors), errors
+        fixed = REGEN.normalize_panel_files(hub)
+        assert "PENNY" in fixed
+        assert rec["panel_file"] == rec["published_panel"]
+        assert rec.get("loaded_panel_basename") == "IWC_1d.csv"
+    finally:
+        rec["panel_file"] = original
+        rec.pop("loaded_panel_basename", None)
+        hub.pop("panel_file_normalized", None)
+
+
+def test_flip_audit_reproduces_the_restore_claim_within_one_row():
+    sys.path.insert(0, os.path.join(ROOT, "tools"))
+    import class_benchmark_flip_audit as FLIP
+    fresh = FLIP.audit(load_hub())
+    rep = fresh["reproduced"]
+    assert rep["flips_vs_10y_spy_proxy"] > 0
+    assert rep["options_verdicts_suppressed"] == 8
+    # The commit said 46; the reconstruction is 47 under this cutoff and the
+    # difference must stay a boundary (cutoff-bar) difference, never a bigger gap.
+    assert abs(rep["sum"] - fresh["claim"]["claimed_flips"]) <= 1, rep
+    assert rep["flips_vs_full_spy"] < rep["flips_vs_10y_spy_proxy"]

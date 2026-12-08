@@ -136,6 +136,34 @@ def recompute(hub, mod):
     return changed, nowindow
 
 
+def normalize_panel_files(hub):
+    """Publish the panel path a reader can open, never the builder's own relpath.
+
+    class_benchmarks_block() derives `panel_file` as os.path.relpath(src, ROOT) inside
+    the FTE checkout that built it. On this mirror the series is seeded from THIS repo's
+    docs/strategy_hub/class_benchmarks, so the relpath escapes the review tree
+    ("../wt-review-.../docs/..."). The bytes measured are the committed panels (provenance
+    .panels sha256 proves it), so the honest repository path is `published_panel`; the
+    path the run actually loaded is kept as a basename only, never an escaping path.
+    """
+    fixed = []
+    for cls, rec in (hub.get("class_benchmarks") or {}).items():
+        pub = str(rec.get("published_panel") or "")
+        cur = str(rec.get("panel_file") or "")
+        if not pub:
+            continue
+        cur_n = cur.replace("\\", "/")
+        if cur and (os.path.isabs(cur) or cur_n.startswith("..")):
+            rec["loaded_panel_basename"] = os.path.basename(cur_n)
+        if cur_n != pub or os.path.isabs(cur):
+            rec["panel_file"] = pub
+            fixed.append(cls)
+    hub["panel_file_normalized"] = {
+        "rule": "panel_file == published_panel (repository path of the bytes measured)",
+        "classes_fixed": sorted(fixed)}
+    return fixed
+
+
 def provenance(mod, builder_path, seeded):
     root = os.path.dirname(os.path.dirname(os.path.abspath(builder_path)))
     try:
@@ -256,6 +284,18 @@ def artifact_check(hub):
                           % (cls, rec.get("series"), sym))
         if not os.path.exists(os.path.join(PANEL_DIR, panel or "")):
             errors.append("class_benchmarks[%s] panel %s is not committed" % (cls, panel))
+        pf = str(rec.get("panel_file") or "")
+        pub = str(rec.get("published_panel") or "")
+        pf_n = pf.replace("\\", "/")
+        if not pf:
+            errors.append("class_benchmarks[%s] publishes no panel_file; the bytes "
+                          "cannot be located from the artifact" % cls)
+        elif os.path.isabs(pf) or pf_n.startswith(".."):
+            errors.append("class_benchmarks[%s].panel_file %r escapes the repository "
+                          "- a reader cannot resolve it" % (cls, pf))
+        elif pub and pf_n != pub.replace("\\", "/"):
+            errors.append("class_benchmarks[%s].panel_file %r != published_panel %r"
+                          % (cls, pf, pub))
     return errors, {"rows": len(rows), "benchmarked_rows": checked,
                     "block_present": block_present}
 
@@ -268,10 +308,19 @@ def main(argv=None):
     ap.add_argument("--check", action="store_true", help="report drift, write nothing")
     ap.add_argument("--artifact-check", action="store_true",
                     help="builder-free: re-derive every stored benchmark from the panels")
+    ap.add_argument("--repair-panel-paths", action="store_true",
+                    help="rewrite class_benchmarks[].panel_file to the committed "
+                         "repository path (no rebuild, no number changes)")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
 
     hub = _load(a.hub)
+    if a.repair_panel_paths:
+        fixed = normalize_panel_files(hub)
+        _write_atomic(a.hub, json.dumps(hub, indent=1, ensure_ascii=False) + "\n")
+        print("panel_file normalised on %d class(es): %s"
+              % (len(fixed), ", ".join(fixed) or "none"))
+        return 0
     if a.artifact_check:
         errors, summary = artifact_check(hub)
         if a.json:
@@ -292,6 +341,7 @@ def main(argv=None):
     mod, builder_path = load_builder(a.builder)
     seeded = seed_panels(mod)
     changed, nowindow = recompute(hub, mod)
+    normalize_panel_files(hub)
 
     if a.check:
         print("benchmark drift: %d row(s) differ from the generator's recompute" % len(changed))
