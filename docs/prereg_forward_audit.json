@@ -1,21 +1,22 @@
 {
   "schema": "prereg-forward-audit/v2",
   "registry": "docs/kyt_preregistrations.json",
-  "registry_sha256": "7b758f46a6fef749ae9c38b9835bafc7d4957c0793852c918ac4db59e9bdca71",
-  "registry_bytes": 16927,
+  "registry_sha256": "d213004d08ba9b4a2fd8b4d3801d15c0ed55e6bce9692d0e958e18aac5d4bd1e",
+  "registry_bytes": 19099,
   "registry_source_fte": "https://raw.githubusercontent.com/eltonaguiar/findtorontoevents_antigravity.ca/main/docs/strategy_hub/kyt_preregistrations.json",
   "registry_fte_kind": "github_raw",
-  "registry_fte_commit": "95fbf8113ef1d81289c96dab2b07396e4cecb977",
-  "registry_fte_read_url": "https://raw.githubusercontent.com/eltonaguiar/findtorontoevents_antigravity.ca/95fbf8113ef1d81289c96dab2b07396e4cecb977/docs/strategy_hub/kyt_preregistrations.json",
+  "registry_fte_commit": "18d6368e066bd6deeeb6de8046a8ef6e1c34077c",
+  "registry_fte_read_url": "https://raw.githubusercontent.com/eltonaguiar/findtorontoevents_antigravity.ca/18d6368e066bd6deeeb6de8046a8ef6e1c34077c/docs/strategy_hub/kyt_preregistrations.json",
   "registry_fte_ref": "main",
-  "registry_fte_sha256": "7b758f46a6fef749ae9c38b9835bafc7d4957c0793852c918ac4db59e9bdca71",
-  "registry_fte_bytes": 16927,
+  "registry_fte_sha256": "d213004d08ba9b4a2fd8b4d3801d15c0ed55e6bce9692d0e958e18aac5d4bd1e",
+  "registry_fte_bytes": 19099,
   "registry_in_sync": true,
   "registry_source_error": null,
   "registry_moved_fields": [],
   "registry_source_invariants_ok": true,
   "kyt_reregistration_invariants": {
     "ok": true,
+    "shape": "corrected_in_place",
     "failures": [],
     "pins": {
       "KYT-05R": {
@@ -30,21 +31,54 @@
           "USDCAD=X",
           "USDCHF=X"
         ],
+        "location": "superseded_entries",
         "re_registration_reason": "KYT-05's filed universe spelling never resolved on yfinance (404 on all 6 symbols, verified 2026-12-07), so it produced no forward bar in 170 days. Changing a filed universe in place would be a silent rule edit, so the executable copy is filed as a NEW trial: same rule (lookback 200, threshold 1.0, exit on z cross 0), same gate, same cost, universe spelled the way every other z_fade test spells it. Counts as a new trial in the denominator.",
         "re_registration_reason_sha256": "f2843fb06c52a1591f7d319a3e592b92a3d4b465d2fe6e30e9970f2ff20c8735"
       },
       "KYT-05": {
         "registered_at": "2026-06-19T12:00:00Z",
         "universe": [
-          "EURUSD",
-          "GBPUSD",
-          "NZDUSD",
-          "AUDUSD",
-          "USDCAD",
-          "USDCHF"
+          "EURUSD=X",
+          "GBPUSD=X",
+          "NZDUSD=X",
+          "AUDUSD=X",
+          "USDCAD=X",
+          "USDCHF=X"
         ],
-        "measurement_void_reason": "universe recorded as EURUSD..USDCHF (no =X suffix); yfinance returns HTTP 404 'Quote not found' for all 6 symbols (verified 2026-12-07T14:12Z), so the test has never fetched a bar in 170 days. Filed string preserved; the executable copy is KYT-05R.",
-        "measurement_void_reason_sha256": "e1b582efa649e84151c1c684170b0ff15c313f1a6021fdcdb67072d44de26c29"
+        "measurement_void_reason": null,
+        "measurement_void_reason_sha256": null,
+        "universe_correction": {
+          "corrected_utc": "2026-12-08T05:05:00Z",
+          "field": "universe",
+          "from": [
+            "EURUSD",
+            "GBPUSD",
+            "NZDUSD",
+            "AUDUSD",
+            "USDCAD",
+            "USDCHF"
+          ],
+          "to": [
+            "EURUSD=X",
+            "GBPUSD=X",
+            "NZDUSD=X",
+            "AUDUSD=X",
+            "USDCAD=X",
+            "USDCHF=X"
+          ],
+          "kind": "symbol-spelling correction (not a rule change)",
+          "evidence": "yfinance returns HTTP 404 'Quote not found' for all six bare pair names and resolves the same pairs with the =X suffix. The 404s were verified 2026-12-07T14:12Z and recorded in this row's measurement_void_reason before this correction; the runner's cache still carries the empty 22-byte EURUSD.csv stubs written by those failed fetches.",
+          "unchanged": [
+            "params (lookback 200, threshold 1.0)",
+            "rule (exit when z crosses 0)",
+            "gate (min_n 100, t_min 2.5, pf_min 1.5)",
+            "cost_bps_rt 0.2",
+            "registered_at 2026-06-19T12:00:00Z",
+            "forward_start 2026-06-19"
+          ],
+          "why_in_place": "the six characters are the instrument identifier, not the hypothesis: the filed rule could not address a price series at all. Re-spelling the ticker leaves the rule, its parameters, its gate and its declared forward window exactly as filed, so the 171 unmeasured days become measurable instead of being restarted as a new trial. KYT-05R (filed 2026-12-07 to work around this defect) is superseded by this correction and is not counted as a separate trial."
+        },
+        "universe_correction_sha256": "2c580d3e0c11c16f6e5b69556d81797312be50977134db27959bf67491cda0ab"
       }
     }
   },
@@ -53,7 +87,7 @@
   "registry_written_at": "2026-12-03T20:30:00Z",
   "registry_registered_by": null,
   "gate_version": null,
-  "audited_at": "2026-12-08T05:04:13Z",
+  "audited_at": "2026-12-08T05:18:35Z",
   "runner_contract": {
     "registry_key": "tests",
     "required": [
@@ -165,20 +199,6 @@
       "family": "z_fade",
       "asset_class": "FOREX",
       "forward_start": "2026-06-19",
-      "runnable": false,
-      "blocked_reason": "measurement void: universe recorded as EURUSD..USDCHF (no =X suffix); yfinance returns HTTP 404 'Quote not found' for all 6 symbols (verified 2026-12-07T14:12Z), so the test has never fetched a bar in 170 days. Filed string preserved; the executable copy is KYT-05R.",
-      "source": null,
-      "missing_required": [],
-      "missing_gate": [],
-      "family_implemented": true,
-      "strategy_id_in_hub": null
-    },
-    {
-      "test_id": "KYT-05R",
-      "strategy_id": null,
-      "family": "z_fade",
-      "asset_class": "FOREX",
-      "forward_start": "2026-12-08",
       "runnable": true,
       "blocked_reason": null,
       "source": null,
@@ -202,15 +222,28 @@
       "strategy_id_in_hub": true
     }
   ],
+  "superseded_entries": [
+    {
+      "test_id": "KYT-05R",
+      "strategy_id": null,
+      "family": "z_fade",
+      "asset_class": "FOREX",
+      "forward_start": "2026-12-08",
+      "runnable": false,
+      "superseded_utc": "2026-12-08T05:05:00Z",
+      "superseded_reason": "duplicate of KYT-05 created to work around a ticker-suffix typo in the filed universe. The typo is corrected in KYT-05 in place (see its universe_correction), so this row would double-count the same rule, gate, cost and forward window in the trial denominator. It never closed a trade. Preserved here for the record; not a trial."
+    }
+  ],
   "superseded_metadata_only_v1": [],
   "summary": {
-    "tests": 9,
+    "tests": 8,
     "runnable": 8,
-    "blocked": 1,
+    "blocked": 0,
     "rows_missing_family": 0,
     "rows_missing_params": 0,
     "rows_with_unknown_strategy_id": 0,
-    "superseded_metadata_only": 0
+    "superseded_metadata_only": 0,
+    "superseded_entries": 1
   },
-  "verdict": "REGISTRY RUNNABLE: 8 of 9 runner-schema tests satisfy the runner contract (family implemented, params + universe + gate recorded, window not post-hoc); 1 blocked. 0 v1 metadata-only rows are preserved for the record and are not counted as trials. Closing a trade is still a wait, not a result."
+  "verdict": "REGISTRY RUNNABLE: 8 of 8 runner-schema tests satisfy the runner contract (family implemented, params + universe + gate recorded, window not post-hoc); 0 blocked. 0 v1 metadata-only rows are preserved for the record and are not counted as trials. Closing a trade is still a wait, not a result."
 }

@@ -13,7 +13,8 @@ Cases
   C sync           -- the mirror is rewritten to the source's normalised bytes, and
                       a source that lost the KYT-05R provenance is refused
   D provenance     -- KYT-05R must carry re_registration_of/counts_as_new_trial/reason,
-                      KYT-05 must carry measurement_void_reason
+                      KYT-05 must carry measurement_void_reason (legacy) or an in-place
+                      universe_correction (corrected), never neither
   E not cached     -- changing the mirror between two compares flips the verdict
 """
 from __future__ import annotations
@@ -154,6 +155,73 @@ def test_re_registration_provenance_is_pinned():
     void_gone = _registry(**{"tests.0.measurement_void_reason": None})
     assert any("measurement_void_reason" in f
                for f in R.reregistration_invariants(void_gone)["failures"])
+
+
+def _corrected_registry(**overrides):
+    """The corrected-in-place shape: KYT-05 fixed, KYT-05R retired with its provenance."""
+    doc = {
+        "schema": "strategy-hub-prereg/v1",
+        "registered_at": "2026-12-03T20:30:00Z",
+        "tests": [
+            {"id": "KYT-05", "family": "z_fade", "registered_at": "2026-06-19T12:00:00Z",
+             "universe": ["EURUSD=X", "GBPUSD=X"],
+             "universe_correction": {
+                 "from": ["EURUSD", "GBPUSD"], "to": ["EURUSD=X", "GBPUSD=X"],
+                 "kind": "symbol-spelling correction (not a rule change)",
+                 "unchanged": ["params", "rule", "gate", "cost_bps_rt", "forward_start"]}},
+            {"id": "KYT-06", "family": "z_fade", "registered_at": "2026-12-07T14:53:51Z",
+             "universe": ["BTC-USD"], "in_sample": {"t": 2.88}},
+        ],
+        "superseded_entries": [
+            {"id": "KYT-05R", "family": "z_fade", "registered_at": "2026-12-07T14:07:45Z",
+             "universe": ["EURUSD=X", "GBPUSD=X"], "re_registration_of": "KYT-05",
+             "counts_as_new_trial": True, "re_registration_reason": REREG_REASON},
+        ],
+    }
+    for path, value in overrides.items():
+        node = doc
+        keys = path.split(".")
+        for k in keys[:-1]:
+            node = node[int(k)] if isinstance(node, list) else node[k]
+        if value is None:
+            del node[keys[-1]]
+        else:
+            node[keys[-1]] = value
+    return doc
+
+
+def test_corrected_in_place_keeps_the_provenance():
+    """G: fixing KYT-05 in place is honest only while KYT-05R keeps its provenance."""
+    inv = R.reregistration_invariants(_corrected_registry())
+    assert inv["ok"] is True, inv["failures"]
+    assert inv["shape"] == "corrected_in_place"
+    assert inv["pins"]["KYT-05R"]["location"] == "superseded_entries"
+    assert inv["pins"]["KYT-05"]["universe_correction_sha256"]
+
+    # A corrected row that does not say what changed is a silent rewrite.
+    no_correction = _corrected_registry(**{"tests.0.universe_correction": None})
+    inv = R.reregistration_invariants(no_correction)
+    assert inv["ok"] is False
+    assert any("universe_correction" in f for f in inv["failures"]), inv["failures"]
+
+    # The correction must describe the universe that is now filed.
+    mismatched = _corrected_registry(**{"tests.0.universe": ["EURUSD=X", "USDJPY=X"]})
+    inv = R.reregistration_invariants(mismatched)
+    assert inv["ok"] is False
+    assert any("does not match" in f for f in inv["failures"]), inv["failures"]
+
+    # Both shapes at once (live + superseded) is a double count, not a belt and braces.
+    both = _corrected_registry()
+    both["tests"].append(both["superseded_entries"][0])
+    inv = R.reregistration_invariants(both)
+    assert inv["ok"] is False
+    assert any("both a live test and a superseded entry" in f for f in inv["failures"]), inv["failures"]
+
+    # A corrected row that still claims the void is stale in the other direction.
+    still_void = _corrected_registry(**{"tests.0.measurement_void_reason": "never resolved"})
+    inv = R.reregistration_invariants(still_void)
+    assert inv["ok"] is False
+    assert any("still carries measurement_void_reason" in f for f in inv["failures"]), inv["failures"]
 
 
 def test_check_measures_the_files_it_is_given():
