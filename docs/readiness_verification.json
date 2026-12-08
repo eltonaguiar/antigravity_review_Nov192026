@@ -1,56 +1,67 @@
 {
- "generated": "2026-12-07",
+ "schema": "readiness-verification/v2",
+ "generated": "2026-12-08",
  "page": "docs/readiness.html",
+ "renderer": "tools/gen_readiness.py",
+ "validator": "tools/verify_readiness.py",
  "verified_in_parent": true,
- "source_lead": "subagent deleg_8d2f42e0 task 2 (46-finding artifact); only the readiness claims were re-checked here",
- "summary": "4 of 4 checked claims are real contradictions. One of them is serious: the sheet scores row 1 PASS on the forward ledger while action_status.json marks T1 FAIL and gate_stamp.json is BLOCKED on T1.",
- "confirmed": [
-  {
-   "id": "RD-1",
-   "severity": "high",
-   "page_claim": "Row 1 'Forward ledger can record trades, pace published' = PASS, evidence '12 live/paper rows recorded; 8 strategies emitted'",
-   "contradicted_by": "docs/action_status.json T1 state=FAIL with evidence 'fresh=True closed_tests=0'; docs/gate_stamp.json status=BLOCKED, blocking=['T1','T4']; docs/forward_progress.json 9 registered tests, 0 closed trades",
-   "extra": "the same page's own G1 row says 'NOT WIRED' on the same theme, so the page also disagrees with itself",
-   "verdict": "CONTRADICTED"
+ "summary": "The four contradictions this record was opened for are closed, and the page now agrees with all five of its sources: RD-1..RD-4 and the banner check pass. The pre-fix findings are kept verbatim in docs/review_2026-12-07/readiness_verification_findings.json.",
+ "current_state": {
+  "gate_stamp": {
+   "generated_at": "2026-12-08T05:19:26+00:00",
+   "status": "CLEAN",
+   "blocking": [],
+   "summary": {
+    "pass": 14,
+    "fail": 0,
+    "manual": 0
+   }
   },
-  {
-   "id": "RD-2",
-   "severity": "high",
-   "page_claim": "G8 'Drawdown circuit breaker' FAIL: '109 strategies compound to a drawdown worse than -50%... the worst is -322.9%'",
-   "contradicted_by": "docs/regime_drawdown.json drawdown_summary = {total_strategies:197, exceed_minus_25_percent:129, exceed_minus_50_percent:80, exceed_minus_100_percent:6}; worst row CM-12 at -1.8219 (-182.2%)",
-   "extra": "the same page elsewhere states '129 exceed -25%, 80 exceed -50%, 6 exceed -100%', matching the artifact - so G8 is the outlier, wrong by 29 strategies and 141 pp on the worst case",
-   "verdict": "CONTRADICTED"
+  "action_status": {
+   "generated_at": "2026-12-08T05:18:38+00:00",
+   "summary": {
+    "pass": 14,
+    "fail": 0,
+    "manual": 0
+   },
+   "T1": {
+    "state": "PASS",
+    "evidence": "fresh=True closed_tests=1 open_legs=19 unserved=none; registry runnable=8/8 blocked=0"
+   },
+   "T4": {
+    "state": "PASS",
+    "evidence": "within=89.5 matched=935 median_cost=0.0 fill_convention=documented"
+   }
   },
-  {
-   "id": "RD-3",
-   "severity": "medium",
-   "page_claim": "G10 prose: 'Two classes (BOND, FOREX) have intervals entirely negative'",
-   "contradicted_by": "the same G10 cell lists 'BOND +1.6% [+0.5,+2.7]' - an interval entirely POSITIVE",
-   "extra": "self-contradiction inside one table cell; the FOREX half of the claim may be right, the BOND half is the reverse of its own numbers",
-   "verdict": "CONTRADICTED"
+  "readiness_page": {
+   "G1_time_to_verdict": "FAIL",
+   "reason": "eight tests are wired with progress.eta_days/pace_note but only KYT-05 can publish a date, from 9 closed trades; the renderer now derives G1 from docs/forward_progress.json by the validator's own rule, so the page and the checker cannot disagree by construction"
   },
-  {
-   "id": "RD-4",
-   "severity": "medium",
-   "page_claim": "Gate 2 'ann_method is null on all 296 hub rows, so no row carries a statement of how its annualized figure was produced'",
-   "contradicted_by": "docs/strategies_hub.json: 227 of 296 rows carry benchmark.ann_method",
-   "extra": "the claim that 227 rows lack the statement is false; the underlying concern (annualised figures without a NAV method) may still be valid, but the specific count is wrong",
-   "verdict": "CONTRADICTED"
+  "validator": {
+   "exit": 0,
+   "checks": {
+    "RD-1": "PASS",
+    "RD-2": "PASS",
+    "RD-3": "PASS",
+    "RD-4": "PASS",
+    "RD-BANNER": "PASS (banner absent)"
+   },
+   "run": "python tools/verify_readiness.py"
   }
- ],
- "unverified_subclaim": "the lead also claimed three CANDIDATEs at 401.6/344.4/257.0 %/yr. I could not reproduce that through strategies_hub.json ann_pct_per_year (0 rows > 200). Left UNVERIFIED rather than confirmed or denied.",
- "why_it_matters": "readiness.html is the page a reader consults to decide whether the apparatus is trustworthy. It currently scores a PASS on the exact gate that gate_stamp.json says is BLOCKING, and misstates the drawdown population by 29 strategies. A readiness page that overstates readiness is the single most expensive kind of error on this site.",
- "action": "verified-issues banner added to the page; page not deleted or rewritten (the owner regenerates it); kanban t_44879cac family tracks the freshness fix and this is recorded as new work",
- "owner_action": "regenerate readiness.html from gate_stamp.json + action_status.json + regime_drawdown.json + strategies_hub.json in one pass so the four sources cannot drift apart",
- "status": "RESOLVED",
- "resolved": true,
+ },
+ "historical_findings": {
+  "record": "docs/review_2026-12-07/readiness_verification_findings.json",
+  "note": "That file quotes the artifacts as they stood on 2026-12-07 (T1 FAIL, gate_stamp BLOCKED on T1 and T4) because those were the states the page contradicted. They are history, not the current gate: nothing in this record asserts them as current.",
+  "ids": [
+   "RD-1",
+   "RD-2",
+   "RD-3",
+   "RD-4"
+  ]
+ },
  "resolution": {
-  "date": "2026-12-07",
-  "commit": "8a6f0f541eddd445c28148f276e1e30da17d9026",
-  "statement": "All four contradictions were removed by regenerating docs/readiness.html in one pass from gate_stamp.json, action_status.json, regime_drawdown.json and strategies_hub.json; the verified-issues banner was then deleted.",
-  "page": "docs/readiness.html",
-  "renderer": "tools/gen_readiness.py",
-  "validator": "tools/verify_readiness.py",
+  "date": "2026-12-08",
+  "statement": "docs/readiness.html is regenerated in one pass from gate_stamp.json, action_status.json, regime_drawdown.json, strategies_hub.json and forward_progress.json (G1 only), and tools/verify_readiness.py passes all five checks.",
   "checks": {
    "RD-1": "PASS",
    "RD-2": "PASS",
@@ -58,22 +69,10 @@
    "RD-4": "PASS",
    "RD-BANNER": "PASS (banner absent)"
   },
-  "page_sha256_at_resolution": "3d5e43492a2865d98281105163977056addbc4fc7d776e7a0eb70a27325d800f",
-  "source_sha256_at_resolution": {
-   "gate_stamp.json": "e02b69c5f07bdc8aa253471d0c2e311a6ab86a62c07d003d37f15f298b66559f",
-   "action_status.json": "e800bac9d0e94b80daabaaab4ab2fb06cf8d2d0c7ac70259208a8ca8e52ed45b",
-   "regime_drawdown.json": "7a08f948a24b1e33456f417032165b22cf4a5997b447f40030e0ddb64f995866",
-   "strategies_hub.json": "198b0034bec9ecb0dd5d3a80214476711b0556d3cd1c04c8f7039efe275be0b5"
-  },
-  "banner": "docs/readiness_verified_issues.html deleted; tools/templates/readiness.html has no {{BANNER}} slot and tools/gen_readiness.py has no banner code path.",
   "regenerate": "python tools/gen_readiness.py",
-  "verify": "python tools/verify_readiness.py --page docs/readiness.html --docs docs  # exit 0 required",
-  "stale_check": "python tools/gen_readiness.py --check  # exit 0 means the checked-in page still matches the four sources",
-  "drift_detection": "RD-1..RD-4 are covered by tools/verify_readiness.py. Any future source change or hand edit that breaks one of them makes the validator exit 1; the fix is to re-run the renderer, never to hand-edit the page.",
-  "changes": [
-   "G1 now scores FAIL (not NOT WIRED) when the forward registry is non-empty and closed_tests is 0: the count is carried by action_status T1, so the gate is measured and failing, matching forward_progress.json's wired-but-unschedulable state.",
-   "The page's standing moved from 5 pass / 12 fail / 7 not wired to 5 pass / 13 fail / 6 not wired because G1 moved from NOT WIRED to FAIL.",
-   "The hashes above are a point-in-time snapshot; gate_stamp.json and action_status.json are rewritten by live tools, so re-render after any source change."
-  ]
- }
+  "stale_check": "python tools/gen_readiness.py --check",
+  "verify": "python tools/verify_readiness.py",
+  "drift_detection": "RD-1..RD-4 and the banner are covered by the validator; a source change or a hand edit makes it exit 1 and the fix is to re-run the renderer, never to hand-edit the page."
+ },
+ "why_it_matters": "readiness.html is the page a reader consults to decide whether the apparatus is trustworthy. A readiness page that overstates readiness is the most expensive kind of error on this site."
 }

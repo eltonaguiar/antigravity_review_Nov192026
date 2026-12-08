@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Readiness scorecard — {{GATE_COUNT}} gates, scored from the four source artifacts</title>
+<title>Readiness scorecard — {{GATE_COUNT}} gates, scored from the source artifacts</title>
 <style>
   :root { --bg:#0d1117; --card:#161b22; --border:#30363d; --fg:#e6edf3; --muted:#8b949e;
           --accent:#58a6ff; --ok:#3fb950; --bad:#f85149; --warn:#d29922; }
@@ -44,18 +44,18 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>Readiness scorecard — {{GATE_COUNT}} gates, scored from the four source artifacts</h1>
+  <h1>Readiness scorecard — {{GATE_COUNT}} gates, scored from the source artifacts</h1>
   <div class="sub">Rendered {{GENERATED_AT}} by <code>python tools/gen_readiness.py</code>.
   Rows 1–{{CORE_COUNT}} are the pass criteria the next review will re-check; rows G1–G{{GATE_EXTRA_COUNT}} are the additional gates added after an external critique of the hardening plan, so the sheet scores {{GATE_COUNT}} gates in total.
-  Every value below is computed from exactly four files: <code>gate_stamp.json</code>, <code>action_status.json</code>, <code>regime_drawdown.json</code> and <code>strategies_hub.json</code>.</div>
+  Every value below is computed from five files: <code>gate_stamp.json</code>, <code>action_status.json</code>, <code>regime_drawdown.json</code>, <code>strategies_hub.json</code>, and <code>forward_progress.json</code> for G1's time-to-verdict alone.</div>
 
-  <div class="scope"><b>Source contract.</b> The renderer reads no other file for any number on this page.
+  <div class="scope"><b>Source contract.</b> The renderer reads no other file for any number on this sheet (forward_progress.json is read for G1 only) page.
   Where the same fact appears in more than one source, the precedence is fixed in <code>tools/gen_readiness.py</code>:
   <code>action_status</code> T1 and <code>gate_stamp</code> BLOCKED outrank any forward-ledger claim;
   <code>regime_drawdown.json</code> is authoritative for drawdown counts and worst rows;
   <code>strategies_hub.json</code> is authoritative for <code>benchmark.ann_method</code> coverage and for class benchmark excess.
   A conflict between the two gate sources aborts the render instead of choosing silently.
-  Checks whose evidence lives outside the four sources are scored <b>NOT WIRED</b> rather than guessed.</div>
+  Checks whose evidence lives outside those sources are scored <b>NOT WIRED</b> rather than guessed.</div>
 
   <div class="banner"><b>Current standing: {{PASS_N}} pass · {{FAIL_N}} fail · {{NOTWIRED_N}} not wired across {{GATE_COUNT}} gates.</b>
   A strategy that fails any gate stays out of capital — which is the honest, review-passing position today.

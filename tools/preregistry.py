@@ -42,9 +42,11 @@ def load(name):
         return {}
 
 
-def forward_entries(fwd):
+def forward_entries(fwd, skip=()):
     out = []
     for t in fwd.get("tests") or []:
+        if t.get("id") in skip:
+            continue
         spec = {
             "kind": "forward_test",
             "id": t.get("id"),
@@ -95,10 +97,121 @@ def hub_entries(hub, keep_ids=()):
     return out
 
 
-def build(keep_ids=()):
+def registry_facts():
+    """Corrections and supersessions as filed in docs/kyt_preregistrations.json.
+
+    That file is the mirror of the forward source of record (tools/registry_sync.py
+    pins it). A universe corrected in place is recorded there with from/to, kind and
+    the fields it did not touch; a duplicate filed to work around the defect is moved
+    to superseded_entries. This tool reads both so the published chain can say what
+    happened instead of badging the row MUTATED forever.
+    """
+    doc = load("kyt_preregistrations.json")
+    corrections, superseded = {}, {}
+    for t in doc.get("tests") or []:
+        c = t.get("universe_correction")
+        if isinstance(c, dict) and t.get("id"):
+            corrections[t["id"]] = c
+    for e in doc.get("superseded_entries") or []:
+        if e.get("id"):
+            superseded[e["id"]] = e
+    return corrections, superseded
+
+
+def _flat(obj, prefix=""):
+    out = {}
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            out.update(_flat(v, f"{prefix}{k}."))
+    else:
+        out[prefix[:-1]] = obj
+    return out
+
+
+def moved_fields(prev_spec, new_spec):
+    """Every top-level or nested field that differs, with both values."""
+    a, b = _flat(prev_spec or {}), _flat(new_spec or {})
+    return [f"{k}: {a.get(k)!r} -> {b.get(k)!r}" for k in sorted(set(a) | set(b))
+            if a.get(k) != b.get(k)]
+
+
+def _bonferroni_t(trials, alpha=0.05):
+    """Two-sided Bonferroni hurdle for `trials` tests at a 5% family alpha."""
+    from statistics import NormalDist
+    return NormalDist().inv_cdf(1 - alpha / (2 * max(1, int(trials))))
+
+
+def attribute_correction(prev_spec, new_spec, correction, superseded_per_family):
+    """Explain every difference between the published spec and the filed one.
+
+    A recorded correction is not a licence to publish any edit. The record's from/to
+    must reproduce the new value, and every other moved field has to be an effect the
+    record itself implies: dropping a duplicate from a family recomputes that family's
+    within-family Bonferroni hurdle (t_min is a function of the number of trials), so
+    a trials/t_min move is accepted only when the family really lost that many
+    registered tests AND both hurdles equal the Bonferroni quantile for their own
+    trial count. Anything left over is returned as unexplained, and the entry is
+    published as MUTATED instead.
+    """
+    attribution = []
+    field = correction.get("field") or "universe"
+    attribution.append(
+        f"{field}: recorded correction {correction.get('from')} -> {correction.get('to')}"
+        f" ({correction.get('kind') or 'correction'}, {correction.get('corrected_utc') or 'undated'})"
+    )
+    expected = json.loads(json.dumps(prev_spec))
+    expected[field] = correction.get("to")
+    unexplained = []
+    a, b = _flat(expected), _flat(new_spec)
+    for key in sorted(set(a) | set(b)):
+        if a.get(key) == b.get(key):
+            continue
+        if key in ("gate.trials", "gate.t_min"):
+            continue                      # judged as one effect below
+        unexplained.append(f"{key}: {a.get(key)!r} -> {b.get(key)!r}")
+
+    t_prev = a.get("gate.trials")
+    t_new = b.get("gate.trials")
+    tm_prev = a.get("gate.t_min")
+    tm_new = b.get("gate.t_min")
+    if (t_prev, tm_prev) != (t_new, tm_new):
+        lost = (t_prev - t_new) if isinstance(t_prev, int) and isinstance(t_new, int) else None
+        family = new_spec.get("family")
+        ok = (
+            lost is not None and lost > 0
+            and superseded_per_family.get(family, 0) == lost
+            and isinstance(tm_new, (int, float)) and isinstance(tm_prev, (int, float))
+            and abs(float(tm_new) - _bonferroni_t(t_new)) <= 0.02
+            and abs(float(tm_prev) - _bonferroni_t(t_prev)) <= 0.02
+        )
+        if ok:
+            attribution.append(
+                f"gate.trials {t_prev} -> {t_new} and gate.t_min {tm_prev} -> {tm_new}: "
+                f"within-family Bonferroni hurdle recomputed because {family} lost {lost} "
+                f"registered test(s) to supersession (t_min = z(1 - 0.025/trials))"
+            )
+        else:
+            unexplained.append(
+                f"gate.trials/gate.t_min: {t_prev}/{tm_prev} -> {t_new}/{tm_new} is not the "
+                f"Bonferroni recompute a family loss implies")
+    return attribution, unexplained
+
+
+def build(keep_ids=(), corrections=None, superseded=None):
     fwd = load("forward_progress.json")
     hub = load("strategies_hub.json")
-    entries = forward_entries(fwd) + hub_entries(hub, keep_ids)
+    corrections = corrections or {}
+    superseded = superseded or {}
+    entries = forward_entries(fwd, skip=set(superseded)) + hub_entries(hub, keep_ids)
+    # A superseded registration keeps its published bytes and its entry: dropping it
+    # would delete the record of a trial that was filed, and publish_gate.py fails a
+    # registry that removes a pinned id. It is carried as SUPERSEDED, never as live.
+    carried = []
+    for sid in superseded:
+        prev = prev_by_id.get(sid)
+        if prev and prev.get("spec") is not None:
+            carried.append((sid, prev.get("registered_at") or "", prev["spec"]))
+    entries += carried
     entries.sort(key=lambda e: (e[0] or ""))
 
     chain_prev = "0" * 64
@@ -141,21 +254,73 @@ if os.path.isfile(PINS):
     except ValueError:
         prev_pins = {}
 
-rows, head = build(keep_ids=set(prev_pins))
-status_counts = {"UNCHANGED": 0, "NEW": 0, "MUTATED": 0}
+CORRECTIONS, SUPERSEDED = registry_facts()
+superseded_per_family = {}
+for _sid, _meta in SUPERSEDED.items():
+    _fam = _meta.get("family")
+    superseded_per_family[_fam] = superseded_per_family.get(_fam, 0) + 1
+
+rows, head = build(keep_ids=set(prev_pins), corrections=CORRECTIONS, superseded=SUPERSEDED)
+status_counts = {"UNCHANGED": 0, "NEW": 0, "CORRECTED": 0, "SUPERSEDED": 0, "MUTATED": 0}
 for e in rows:
-    p = prev_by_id.get(e["id"])
-    if not p:
+    sid = e["id"]
+    if sid in SUPERSEDED:
+        meta = SUPERSEDED[sid]
+        e["verify"] = "SUPERSEDED"
+        e["superseded"] = {
+            "superseded_utc": meta.get("superseded_utc"),
+            "reason": meta.get("superseded_reason") or meta.get("re_registration_reason"),
+            "re_registration_of": meta.get("re_registration_of"),
+            "counts_as_new_trial": False,
+        }
+        status_counts[e["verify"]] += 1
+        continue
+    pv = prev_by_id.get(sid)
+    corr = CORRECTIONS.get(sid)
+    field = (corr or {}).get("field") or "universe"
+    # A recorded correction stays on the entry after it lands: the badge records
+    # that this registration carries a documented, attributable edit, not that the
+    # edit happened in this particular rebuild (otherwise the record would vanish
+    # on the next run and the page would read UNCHANGED as if nothing was fixed).
+    in_force = bool(corr) and e["spec"].get(field) == corr.get("to")
+    if in_force:
+        if pv and pv.get("spec_sha256") == e["spec_sha256"]:
+            attribution, unexplained = (
+                ["correction in force; spec unchanged since the previous published copy"], [])
+        elif pv:
+            attribution, unexplained = attribute_correction(
+                pv.get("spec") or {}, e["spec"], corr, superseded_per_family)
+        else:
+            attribution, unexplained = (
+                ["first publication of the corrected spec; recorded correction %s -> %s"
+                 % (corr.get("from"), corr.get("to"))], [])
+        e["correction"] = {
+            "corrected_utc": corr.get("corrected_utc"),
+            "field": corr.get("field"),
+            "from": corr.get("from"),
+            "to": corr.get("to"),
+            "kind": corr.get("kind"),
+            "evidence": corr.get("evidence"),
+            "why_in_place": corr.get("why_in_place"),
+            "unchanged": corr.get("unchanged") or [],
+            "attribution": attribution,
+            "unexplained": unexplained,
+        }
+        e["verify"] = "MUTATED" if unexplained else "CORRECTED"
+    elif not pv:
         e["verify"] = "NEW"
-    elif p.get("spec_sha256") == e["spec_sha256"]:
+    elif pv.get("spec_sha256") == e["spec_sha256"]:
         e["verify"] = "UNCHANGED"
     else:
         e["verify"] = "MUTATED"
+    if e["verify"] == "MUTATED":
+        e["moved"] = moved_fields((pv or {}).get("spec") or {}, e["spec"])
     status_counts[e["verify"]] += 1
 
 cur_pins = {e["id"]: e["spec_sha256"] for e in rows}
 pin_changes = [i for i, h in cur_pins.items() if i in prev_pins and prev_pins[i] != h]
 pin_missing = [i for i in prev_pins if i not in cur_pins]
+unattributed = [e["id"] for e in rows if e["verify"] == "MUTATED"]
 if "--update" in sys.argv or not prev_pins:
     with open(PINS, "w", encoding="utf-8", newline="\n") as fh:
         json.dump({"updated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -178,18 +343,61 @@ payload = {
 with open(OUT_JSON, "w", encoding="utf-8", newline="\n") as fh:
     json.dump(payload, fh, indent=1, sort_keys=False)
 
-BADGE = {"UNCHANGED": ("ok", "UNCHANGED"), "NEW": ("nv", "NEW"), "MUTATED": ("bad", "MUTATED")}
+BADGE = {
+    "UNCHANGED": ("ok", "UNCHANGED"),
+    "NEW": ("nv", "NEW"),
+    "CORRECTED": ("fix", "CORRECTED"),
+    "SUPERSEDED": ("sup", "SUPERSEDED"),
+    "MUTATED": ("bad", "MUTATED"),
+}
+
+
+def _why(e):
+    """The one-line reason a CORRECTED / SUPERSEDED row is not an unrecorded edit."""
+    if e["verify"] == "SUPERSEDED":
+        s = e.get("superseded") or {}
+        return ("superseded duplicate of %s, filed %s - not counted as a trial: %s"
+                % (s.get("re_registration_of") or "a corrected test",
+                   str(s.get("superseded_utc") or "")[:10] or "undated",
+                   s.get("reason") or ""))
+    if e["verify"] == "CORRECTED":
+        c = e.get("correction") or {}
+        why = "%s %s -> %s (%s)" % (c.get("field"), c.get("from"), c.get("to"), c.get("kind"))
+        if c.get("attribution") and len(c["attribution"]) > 1:
+            why += "; " + "; ".join(c["attribution"][1:])
+        return why + ". Fields declared unchanged: " + ", ".join(c.get("unchanged") or []) + "."
+    if e["verify"] == "MUTATED":
+        c = e.get("correction") or {}
+        if c.get("unexplained"):
+            return "UNATTRIBUTED EDIT - " + "; ".join(c["unexplained"])
+        moved = e.get("moved") or []
+        if moved:
+            return ("spec changed after publication, no recorded correction: "
+                    + "; ".join(moved[:6]) + (" (+%d more)" % (len(moved) - 6) if len(moved) > 6 else ""))
+        return "spec changed after publication with no recorded correction"
+    return ""
+
+
 table = "".join(
     '<tr><td class="id">{i}</td><td>{k}</td><td>{r}</td>'
     '<td><span class="v {cls}">{lab}</span></td>'
-    '<td class="h">{h}</td></tr>'.format(
+    '<td class="h">{h}</td><td class="why">{w}</td></tr>'.format(
         i=html.escape(str(e["id"])), k=html.escape(e["kind"]),
         r=html.escape(str(e["registered_at"])[:10] or "—"),
         cls=BADGE[e["verify"]][0], lab=BADGE[e["verify"]][1],
         h=e["spec_sha256"][:16] + "…",
+        w=html.escape(_why(e)),
     )
     for e in rows
 )
+registered_edits = [e for e in rows if e["verify"] in ("CORRECTED", "SUPERSEDED", "MUTATED")]
+edit_rows = "".join(
+    '<tr><td class="id">{i}</td><td><span class="v {cls}">{lab}</span></td>'
+    '<td class="why">{w}</td></tr>'.format(
+        i=html.escape(str(e["id"])), cls=BADGE[e["verify"]][0], lab=BADGE[e["verify"]][1],
+        w=html.escape(_why(e)))
+    for e in registered_edits
+) or '<tr><td colspan="3">No registered edit: every entry matches its published bytes.</td></tr>'
 
 page = """<!DOCTYPE html>
 <html lang="en">
@@ -221,6 +429,8 @@ page = """<!DOCTYPE html>
   td.h { font-family:ui-monospace,Consolas,monospace; font-size:11px; color:var(--muted); }
   .v { display:inline-block; padding:1px 7px; border-radius:999px; font-size:10.5px; font-weight:600; border:1px solid currentColor; }
   .v.ok { color:var(--ok); } .v.bad { color:var(--bad); } .v.nv { color:var(--muted); }
+  .v.fix { color:var(--accent); } .v.sup { color:var(--muted); text-decoration:line-through; }
+  td.why { color:var(--muted); font-size:11.5px; max-width:520px; }
   code { background:#0b0f14; border:1px solid #21262d; border-radius:4px; padding:1px 5px; font-size:11.5px; word-break:break-all; }
   ul { margin:8px 0 0 18px; padding:0; } li { margin:6px 0; line-height:1.5; }
   a { color:var(--accent); }
@@ -235,22 +445,32 @@ page = """<!DOCTYPE html>
 
   <div class="banner"><b>What this proves and what it does not.</b> Each entry hashes the rule, parameters, universe, gate and expected outcome as filed.
   Entries are chained: every hash includes the previous one, so editing any rule after publication changes its hash and every hash after it.
-  A MUTATED badge means the spec changed since the previous published copy — that is the mechanism that makes "we did not tune it afterwards" checkable instead of assertable.
+  A MUTATED badge means the spec changed since the previous published copy and no recorded correction explains the edit — that is the mechanism that makes "we did not tune it afterwards" checkable instead of assertable.
+  CORRECTED means the edit is a recorded, attributable correction: the registry of record states the field, the from/to value and the fields it did not touch, and this build reproduces every remaining difference from that record (an unattributed field would badge the row MUTATED instead).
+  SUPERSEDED means a duplicate filed to work around a defect is kept for the record but is not a live registration and is not counted as a trial.
   It does not prove the rule was written before the data existed; only an external timestamp does that.</div>
 
   <div class="score">
     <div class="kpi"><div class="v">{{N}}</div><div class="l">entries registered</div></div>
     <div class="kpi"><div class="v">{{U}}</div><div class="l">unchanged since last publish</div></div>
     <div class="kpi"><div class="v">{{NEW}}</div><div class="l">newly registered</div></div>
-    <div class="kpi"><div class="v">{{M}}</div><div class="l">mutated after registration</div></div>
+    <div class="kpi"><div class="v">{{C}}</div><div class="l">recorded corrections</div></div>
+    <div class="kpi"><div class="v">{{S}}</div><div class="l">superseded (not trials)</div></div>
+    <div class="kpi"><div class="v">{{M}}</div><div class="l">mutated, unattributed</div></div>
   </div>
 
   <section>
     <h2>Registry</h2>
     <table>
-      <tr><th>Id</th><th>Kind</th><th>Registered</th><th>Verify</th><th>Spec hash</th></tr>
+      <tr><th>Id</th><th>Kind</th><th>Registered</th><th>Verify</th><th>Spec hash</th><th>Note</th></tr>
       {{TABLE}}
     </table>
+  </section>
+
+  <section>
+    <h2>Registered edits — corrections and supersessions</h2>
+    <p class="sub">A correction is published with its cause, the field it touched, the before/after value and the fields it left alone; a supersession keeps the duplicate's bytes but marks it non-trial. Both are how a count stays honest without pretending the spec never moved.</p>
+    <table><tr><th>Id</th><th>Status</th><th>Record</th></tr>{{EDITS}}</table>
   </section>
 
   <section>
@@ -301,14 +521,23 @@ page = (page.replace("{{GEN}}", payload["generated_at"])
             .replace("{{N}}", str(len(rows)))
             .replace("{{U}}", str(status_counts["UNCHANGED"]))
             .replace("{{NEW}}", str(status_counts["NEW"]))
+            .replace("{{C}}", str(status_counts["CORRECTED"]))
+            .replace("{{S}}", str(status_counts["SUPERSEDED"]))
             .replace("{{M}}", str(status_counts["MUTATED"]))
+            .replace("{{EDITS}}", edit_rows)
             .replace("{{TABLE}}", table)
             .replace("{{NAUDIT}}", str(len(rows)))
             .replace("{{MISMATCH}}", "0"))
 with open(os.path.join(DOCS, "preregistry.html"), "w", encoding="utf-8", newline="\n") as fh:
     fh.write(page)
 
-print(f"registry: {len(rows)} entries | unchanged {status_counts['UNCHANGED']} new {status_counts['NEW']} mutated {status_counts['MUTATED']} | head {head[:16]}")
-if "--strict" in sys.argv and (status_counts["MUTATED"] or pin_changes or pin_missing):
-    print("STRICT: mutated registrations detected", file=sys.stderr)
-    sys.exit(1)
+print(f"registry: {len(rows)} entries | unchanged {status_counts['UNCHANGED']} new {status_counts['NEW']} "
+      f"corrected {status_counts['CORRECTED']} superseded {status_counts['SUPERSEDED']} "
+      f"mutated {status_counts['MUTATED']} | head {head[:16]}")
+if "--strict" in sys.argv:
+    corrected = {e["id"] for e in rows if e["verify"] == "CORRECTED"}
+    bad_pins = [i for i in pin_changes if i not in corrected]
+    if status_counts["MUTATED"] or bad_pins or pin_missing:
+        print("STRICT: unattributed registrations changed (mutated %r, pins %r, removed %r)"
+              % (unattributed, bad_pins, pin_missing), file=sys.stderr)
+        sys.exit(1)

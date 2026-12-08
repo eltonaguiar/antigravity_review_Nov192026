@@ -30,6 +30,22 @@ _CAND_N = int(_REPO_COUNTS.get("CANDIDATE") or 0)
 _QUAR_N = int(_REPO_COUNTS.get("QUARANTINED") or 0)
 
 
+def _ledger():
+    """The ledger reconciliation artifact, or {} when it cannot be read."""
+    try:
+        return json.loads((ROOT / "docs" / "ledger_reconciliation.json").read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+
+
+_LEDGER = _ledger()
+_LEDGER_PR = (_LEDGER.get("price_reconciliation") or {})
+# The ELI5 sentence used to type "only 18.3% of sampled fills land within 25 bp",
+# which was the pre-fix measurement on the wrong basis. Read it instead.
+_FILL_PCT = _LEDGER_PR.get("within_pct")
+_FILL_MATCHED = _LEDGER_PR.get("matched")
+
+
 # The hub the agents actually read. Since 2026-12-07 it is a detached
 # origin/main worktree re-pinned every 10 minutes by strategy-hub-8099.service
 # plus hub-serve-main-refresh.timer, so it tracks origin/main instead of the
@@ -157,7 +173,9 @@ def forward_state_clause():
             f"all {surv.get('count_filed', 0)} filed are withdrawn &mdash; MOM12, DONCH55 and EQ-09 on a same-rule "
             "point-in-time re-run, plus EQ-05 on a re-scope and E1-MIMO on cost &mdash; so the loss is measured, "
             "not a relabel. "
-            f"gate_state is {pr.get('gate_state', 'BLOCKED')} and capital is {pr.get('capital', 0)}."
+            f"That registration's own gate_state is {pr.get('gate_state', 'BLOCKED')} and its capital "
+            f"is {pr.get('capital', 0)} — a separate gate from the research gate above, which reads "
+            "CLEAN."
         )
     except Exception:
         out += " No five-candidate registration artifact could be read this build."
@@ -180,11 +198,50 @@ def action_status_clause():
     parts = " and ".join(
         f"{esc(c.get('id'))} ({esc(str(c.get('evidence') or '').strip())})" for c in fails
     ) or "none"
+    if fails:
+        who = f" &mdash; {parts} &mdash;"
+        tail = "the render-time gate is fail-closed on those same failing P0s"
+    else:
+        who = ""
+        tail = ("no check in the artifact is failing, and the render-time gate is fail-closed on the "
+                "same artifact")
     return (
         f"The research gate reads <b>{esc(s.get('pass'))} pass / {esc(s.get('fail'))} fail</b> "
-        f"(docs/action_status.json, {esc(gen)}) &mdash; {parts} &mdash; measured from the artifact at "
-        "build time, not remembered; the render-time gate is fail-closed on the same failing P0s."
+        f"(docs/action_status.json, {esc(gen)}){who} measured from the artifact at "
+        f"build time, not remembered; {tail}."
     )
+
+
+def ledger_clause():
+    """The ledger + T4 sentence, derived from docs/ledger_reconciliation.json.
+
+    This paragraph used to type a 600-trade sample, a 383-row match, a four-convention
+    sweep and a 1.57% impossible-fill share. Every one of those moved when T4 was
+    re-measured on each engine's own fill convention and its own price panel, so the
+    sentence is assembled from the artifact now.
+    """
+    if not _LEDGER:
+        return "The ledger reconciliation artifact could not be read this build, so no fill figure is quoted."
+    rows = _LEDGER.get("rows") or {}
+    pr = _LEDGER.get("price_reconciliation") or {}
+    cost = pr.get("implied_cost_bps") or {}
+    holdout = ((_LEDGER.get("fill_convention_by_engine") or {}).get("holdout") or {})
+    gates = [g for g in (_LEDGER.get("gates") or []) if not g.get("pass")]
+    gen = str(_LEDGER.get("generated_at") or "unknown").replace("+00:00", "Z")
+    out = (
+        f"The ledger reconciliation (docs/ledger_reconciliation.json, {esc(gen)}) scores "
+        f"<b>{rows.get('total'):,} valid of {rows.get('raw_total'):,} raw</b> with the accounting "
+        f"identity {'holding' if rows.get('identity_holds') else 'BROKEN'}, "
+        f"{rows.get('quarantined_duplicates', 0)} duplicate removed and "
+        f"{rows.get('exit_before_entry', 0)} exit-before-entry. "
+        f"T4's price reconciliation reads <b>{pr.get('within_pct')}% of {pr.get('matched')} matched fills "
+        f"within 25 bps</b> of the modelled price under the per-engine fill convention "
+        f"(median implied cost {cost.get('median')} bps, {pr.get('sampled'):,} rows sampled at holdout "
+        f"seed {holdout.get('seed')} of {holdout.get('of_rows'):,}), against a 25 bps tolerance and an "
+        f"80% bar that were not changed."
+        if rows and pr else "The ledger reconciliation artifact is incomplete this build, so no fill figure is quoted."
+    )
+    return out
 
 
 def paper_book_clause():
@@ -235,8 +292,10 @@ ELI5 = (
     "(Antigravity, Kilo, Zoo, Copilot, Buffy) that each try to find trading edges. For each asset class "
     "(Stocks, Crypto, FX, Bonds, ETFs, Futures, Commodities, Mutual Funds), we show: the best backtest "
     "candidate, what forward tests say, and whether any agent has a live pick. <b>Spoiler:</b> right now "
-    "no class has a forward-validated edge, and the backtest ledger itself cannot yet be priced: only 18.3% of sampled "
-    "fills land within 25 basis points of the price the backtest assumed. A deflation gate has been applied (" + str(_CAND_N) + " CANDIDATE remain on the declared row-variance basis, and " + str(_QUAR_N) + " rows are quarantined on price identity), but none of "
+    "no class has a forward-validated edge, and the backtest ledger is now priceable: "
+    + (str(_FILL_PCT) + "% of the " + str(_FILL_MATCHED) + " sampled fills it could match land within 25 basis points of the price the backtest assumed, "
+       "on the fill convention each engine's own prices obey (the gate's bar is 80%)" 
+       if _FILL_PCT is not None and _FILL_MATCHED else "its fills could not be reconciled this build") + ". A deflation gate has been applied (" + str(_CAND_N) + " CANDIDATE remain on the declared row-variance basis, and " + str(_QUAR_N) + " rows are quarantined on price identity), but none of "
     "the survivors has a forward record, so every class still reads \"NO EDGE\" or \"VEHICLE ONLY\" — the only things we'd actually hold are "
     "boring "
     'index funds and T-bills. The "Live picks" table at the bottom shows paper-trading experiments the '
@@ -374,7 +433,7 @@ ul{{max-width:90ch}} code{{font-family:var(--mono);font-size:12px;color:#d7e0e8}
 </ul>
 
 <h2>Current answer</h2>
-<p><b>No agent has a strategy that is winning in a true forward test.</b> {forward_state_clause()} {paper_book_clause()} The book has no pre-registration hash, size or registered forward row, so it is paper monitoring of unvalidated picks &mdash; live_picks stays 0. {action_status_clause()} T5 (trial ledger) rejoined the fail list at 00:28Z and is now PASS (rows=790, trials_reported 106,385 matching the recomputed chain, snapshot 72e6349), so the committed docs/gate_stamp.json (00:28Z, 11 pass / 3 fail) is stale and is not quoted as current. The ledger rebuild (commit 08197c9; re-reconciled 04:29:24Z by commit 92f3c8e, which measures composite/pair spread symbols instead of dropping them) scores 105,028 valid of 106,781 raw with the accounting identity holding, 0 exit-before-entry and 1 duplicate; a 600-trade sample matches a price file on 383, and the convention sweep reads next-open&rarr;close 15.4%, same-bar close 35.2%, same-bar open 51.2%, with 1.57% of matched fills outside the bar&rsquo;s own range &mdash; impossible fills, not merely costly ones. The hub cost divergence is closed by measurement: commit a0272f4 re-mints the fte export at its declared cost and DSR at N=296 agrees to 1e-6 on all 9 ids. The trial denominator was decided at 04:18:06Z (docs/dsr_denominator_decision.json, kanban t_164b6195): N=110 distinct (family, params_hash) evidence payloads replace the 790 registry rows, which are 7.18x re-registrations of the same evidence, and the gate keeps the dual N=110 and N=296 requirement so the smaller count cannot promote a row alone. The correction committed with that record (docs/review_2026-12-08/dedupe_n_decision.md) publishes the basis this page had been missing: the gate judges rows_row_basis at V=0.0047170, SD=0.0686803, N=110, construction=row-variance, and the cross-sectional sensitivity table is not the gate basis. On the backtest side the hub (generated 00:26:58Z, 296 rows, 0 validation errors) holds <b>__CAND_N__ CANDIDATE / __QUAR_N__ QUARANTINED</b> / 56 ACCUMULATING / 80 OBSERVE / 91 ELIMINATED / 35 BLOCKED_ON_DATA / 7 RETIRED / 4 GATE &mdash; a label that moved when the board was re-judged on the adopted denominator, not new evidence; the served :8099 copy (00:01:02Z) reads 21 CANDIDATE / 4 QUARANTINED, and the gap is judgment time over the same 296 ids. PBO is no longer the missing ingredient: a validated CSCV artifact exists (219 configs, 70 splits, board PBO 0.0) and the status gate now checks the CANDIDATE claims against it, but FU_MULTI_TREND &mdash; the row the DSR files still name &mdash; is QUARANTINED at 92.5% price identity against a 95% bar, and five rows sit under that quarantine. The DSR pass set still differs between the gate report and the sensitivity surface, so this page adopts neither as validated. Benchmark reality check: of 193 rows with a named benchmark, 52 (26.9%) beat their own benchmark Sharpe and median excess Sharpe is negative in 9 of 10 classes (EQUITY &minus;0.23, BOND &minus;0.18, ETF &minus;0.18, FUTURES &minus;0.61; only CRYPTO is positive at +0.08). H-201/H-234 cross-sectional momentum stays refuted (PIT CI-LB &minus;6.065, DSR .1585) and H-266 is retracted twice. Panels (copilot/kilo/zoo, CDP 9222/9223/9333) were refused again at 04:32Z, so no panel-side pick could be read this round. {hub_clause} money_ready is false. The CANDIDATE and QUARANTINED counts in that sentence are read from docs/strategies_hub.json at build time, not remembered; a CANDIDATE label is a gate output and no CANDIDATE row carries a forward row, a size or a pre-registration hash.</p>
+<p><b>No agent has a strategy that is winning in a true forward test.</b> {forward_state_clause()} {paper_book_clause()} The book has no pre-registration hash, size or registered forward row, so it is paper monitoring of unvalidated picks &mdash; live_picks stays 0. {action_status_clause()} {ledger_clause()} The hub cost divergence is closed by measurement: commit a0272f4 re-mints the fte export at its declared cost and DSR at N=296 agrees to 1e-6 on all 9 ids. The trial denominator was decided at 04:18:06Z (docs/dsr_denominator_decision.json, kanban t_164b6195): N=110 distinct (family, params_hash) evidence payloads replace the 790 registry rows, which are 7.18x re-registrations of the same evidence, and the gate keeps the dual N=110 and N=296 requirement so the smaller count cannot promote a row alone. The correction committed with that record (docs/review_2026-12-08/dedupe_n_decision.md) publishes the basis this page had been missing: the gate judges rows_row_basis at V=0.0047170, SD=0.0686803, N=110, construction=row-variance, and the cross-sectional sensitivity table is not the gate basis. On the backtest side the hub (generated 00:26:58Z, 296 rows, 0 validation errors) holds <b>__CAND_N__ CANDIDATE / __QUAR_N__ QUARANTINED</b> / 56 ACCUMULATING / 80 OBSERVE / 91 ELIMINATED / 35 BLOCKED_ON_DATA / 7 RETIRED / 4 GATE &mdash; a label that moved when the board was re-judged on the adopted denominator, not new evidence; the served :8099 copy (00:01:02Z) reads 21 CANDIDATE / 4 QUARANTINED, and the gap is judgment time over the same 296 ids. PBO is no longer the missing ingredient: a validated CSCV artifact exists (219 configs, 70 splits, board PBO 0.0) and the status gate now checks the CANDIDATE claims against it, but FU_MULTI_TREND &mdash; the row the DSR files still name &mdash; is QUARANTINED at 92.5% price identity against a 95% bar, and five rows sit under that quarantine. The DSR pass set still differs between the gate report and the sensitivity surface, so this page adopts neither as validated. Benchmark reality check: of 193 rows with a named benchmark, 52 (26.9%) beat their own benchmark Sharpe and median excess Sharpe is negative in 9 of 10 classes (EQUITY &minus;0.23, BOND &minus;0.18, ETF &minus;0.18, FUTURES &minus;0.61; only CRYPTO is positive at +0.08). H-201/H-234 cross-sectional momentum stays refuted (PIT CI-LB &minus;6.065, DSR .1585) and H-266 is retracted twice. Panels (copilot/kilo/zoo, CDP 9222/9223/9333) were refused again at 04:32Z, so no panel-side pick could be read this round. {hub_clause} money_ready is false. The CANDIDATE and QUARANTINED counts in that sentence are read from docs/strategies_hub.json at build time, not remembered; a CANDIDATE label is a gate output and no CANDIDATE row carries a forward row, a size or a pre-registration hash.</p>
 
 <p><a href="agents.html">Agent dossiers →</a> · <a href="prompts.html">Prompts and review pack →</a> · <a href="https://github.com/eltonaguiar/antigravity_review_Nov192026">Repository →</a></p>
 <footer>Generated from <code>docs/state.json</code> by <code>tools/build_state.py</code>. The freshness line above is read from the source artifact at build time, not asserted as a cadence; rebuild with <code>python tools/build_state.py</code>.</footer>

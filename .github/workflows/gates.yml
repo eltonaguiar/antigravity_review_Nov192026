@@ -92,6 +92,20 @@ jobs:
       - name: Published pages may not advertise an ungated claim
         run: python tools/render_status_gate.py --check
 
+      # A published page may not keep advertising a gate state the artifacts have moved
+      # past. On 2026-12-08 both P0s closed and docs/gate_stamp.json went CLEAN while
+      # nine surfaces (the merged hub's status strip, the paper tracker's prose AND its
+      # JSON note, three page footers, a table header) still printed the previous
+      # "BLOCKED / 12 pass / 2 fail" snapshot. Every one of them had typed the split by
+      # hand, so regenerating the artifacts could not reach them; this compares the gate
+      # claim a page actually prints against the stamp. The verdict banner at the top of
+      # index.html/overview.html is excluded on purpose: pages.yml restamps it from the
+      # same stamp as a build step and fails closed (exit 2) if the stamp is missing.
+      - name: Published gate claims match the gate stamp
+        run: |
+          python tools/check_gate_phrases.py
+          python tests/test_gate_phrases.py
+
       # A DSR survivor count is only comparable across seats when the page prints the
       # dispersion that produced it (published counts of 1 / 23 / 33 at the same N=296
       # differ only by the dispersion term).  The 2026-12-07 burn-down emptied the

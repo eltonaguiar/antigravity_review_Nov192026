@@ -10,6 +10,9 @@ Inputs (and nothing else supplies a number on the page):
     docs/action_status.json
     docs/regime_drawdown.json
     docs/strategies_hub.json
+    docs/forward_progress.json   (G1's time-to-verdict, and nothing else: the
+                                  registered tests' progress blocks and closed counts
+                                  are the only evidence for "a date can be published")
 
 No other file is read: the page carries no audit banner and no hand-written
 figure. Run `python tools/gen_readiness.py` after any source change.
@@ -278,7 +281,35 @@ def group_stats(pairs):
     return out
 
 
-def build_model(gate: dict, action: dict, regime: dict, hub: dict) -> dict:
+def derive_g1_forward(fp: dict) -> dict:
+    """G1's time-to-verdict state from forward_progress.json, by the validator's rule.
+
+    tools/verify_readiness.py derives G1 from this artifact, so the renderer must use
+    the same rule or the page and its checker disagree by construction. PASS means
+    every registered test publishes a date; FAIL means the artefact is wired (every
+    test carries progress.eta_days + pace_note) but not every test can be scheduled
+    yet; NOT WIRED means the artifact has no time-to-verdict slot at all.
+    """
+    tests = fp.get("tests") or []
+    progress = [t.get("progress") for t in tests]
+    wired = bool(tests) and all(
+        isinstance(p, dict) and "eta_days" in p and "pace_note" in p for p in progress)
+    etas = [p.get("eta_days") for p in progress if isinstance(p, dict)]
+    if not wired:
+        state = NOT_WIRED
+    elif tests and all(e is not None for e in etas):
+        state = PASS
+    else:
+        state = FAIL
+    return {
+        "state": state, "tests": len(tests), "wired": wired,
+        "etas": sum(1 for e in etas if e is not None),
+        "closed": sum(int((t.get("realized") or {}).get("n") or 0) for t in tests),
+    }
+
+
+def build_model(gate: dict, action: dict, regime: dict, hub: dict,
+                forward: dict | None = None) -> dict:
     require_keys(gate, ("status", "summary", "blocking", "conditions", "reasons", "policy"),
                  "gate_stamp.json")
     require_keys(action, ("summary", "checks"), "action_status.json")
@@ -691,20 +722,30 @@ def build_model(gate: dict, action: dict, regime: dict, hub: dict) -> dict:
     # RD-1 uses), and forward_progress.json carries a progress block on every
     # registered test with no computable ETA. NOT WIRED is reserved for the case
     # where closed tests exist but no row has fills on more than one entry day.
-    if t1["closed_tests"] == 0 and t1["tests"] > 0:
-        g1_status = FAIL
-    elif multi_day_rows == 0:
-        g1_status = NOT_WIRED
+    g1_fwd = derive_g1_forward(forward or {})
+    g1_status = {"PASS": PASS, "FAIL": FAIL}.get(g1_fwd["state"], NOT_WIRED)
+    if g1_status == PASS:
+        g1_evidence = (
+            f"all {g1_fwd['tests']} registered forward tests publish a time-to-verdict "
+            f"({g1_fwd['etas']} carry a computable ETA from {g1_fwd['closed']} closed trades).")
+        g1_action = "Keep the pace current on every run; retire a test that cannot finish."
+    elif g1_status == FAIL:
+        g1_evidence = (
+            f"{g1_fwd['tests']} tests are wired with progress.eta_days/pace_note, but only "
+            f"{g1_fwd['etas']} can publish a date from {g1_fwd['closed']} closed trades, so a "
+            f"time-to-verdict exists for those and not for the rest; action_status T1 reads "
+            f"closed_tests={t1['closed_tests']}"
+            + (f" with {t1['open_legs']} legs open and marked - a mark is not a close"
+               if t1.get("open_legs") else "") + ".")
+        g1_action = ("Publish expected days-to-sample beside every forward test; retire the "
+                     "ones that cannot finish.")
     else:
-        g1_status = PASS
+        g1_evidence = (
+            "docs/forward_progress.json carries no progress.eta_days/pace_note block, so the "
+            f"artefact has no time-to-verdict to publish ({g1_fwd['tests']} tests registered).")
+        g1_action = "Wire a pace block into the forward-progress artifact."
     rows.append(("G1", "Time-to-verdict published per forward test", g1_status,
-                 f"{t1['closed_tests']} closed forward tests"
-                 + (f" ({t1['open_legs']} legs open and marked - a mark is not a close)"
-                    if t1.get("open_legs") else "")
-                 + ", so no time-to-verdict can be published. "
-                 f"{multi_fill_rows} live/paper rows have more than one fill, but {multi_day_rows} have "
-                 "fills on more than one entry day, so no per-day pace exists.",
-                 "Publish expected days-to-sample beside every forward test; retire the ones that cannot finish."))
+                 g1_evidence, g1_action))
 
     # G2
     rows.append(("G2", "Trial-registry audit against git history and agent logs", NOT_WIRED,
@@ -987,8 +1028,9 @@ def main(argv=None) -> int:
     action = load_source("action_status.json")
     regime = load_source("regime_drawdown.json")
     hub = load_source("strategies_hub.json")
+    forward = load_source("forward_progress.json")
 
-    values = build_model(gate, action, regime, hub)
+    values = build_model(gate, action, regime, hub, forward)
     page = render(template, values)
     if not page.endswith("\n"):
         page += "\n"
@@ -1000,7 +1042,11 @@ def main(argv=None) -> int:
             die(f"--check: output does not exist: {target}", code=1)
         with open(target, "rb") as fh:
             current = fh.read()
-        if current == data:
+        # A CRLF checkout is not a stale page: the repo stores LF and the renderer
+        # writes LF, but core.autocrlf hands the working copy back as CRLF (the same
+        # reason tools/registry_sync.py folds line endings before hashing). Compare the
+        # normalised bytes so --check means "stale render", not "checked out on Windows".
+        if current.replace(b"\r\n", b"\n") == data:
             print(f"gen_readiness: OK {target} is byte-identical to a fresh render "
                   f"(sha256 {hashlib.sha256(data).hexdigest()[:16]})")
             return 0
