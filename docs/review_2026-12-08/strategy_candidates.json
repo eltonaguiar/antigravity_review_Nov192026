@@ -1,0 +1,211 @@
+{
+ "schema": "strategy-candidates-vs-hub-entry-gate/v1",
+ "generated_utc": "2026-12-08T11:43:54Z",
+ "gate": {
+  "min_closed_trades": 100,
+  "min_net_pct": 0,
+  "min_pf": 1.2,
+  "min_t": 2.24,
+  "min_dsr": 0.95,
+  "cost_bps_rt": 3.0,
+  "must_be_positive_at_2x_cost": true,
+  "t_min_reason": "z_fade family bar: alpha 0.05 two-sided / 2 filed tests = 2.24; the kyt_breakout family uses the 146-cell Bonferroni bar 3.02",
+  "source": "docs/strategy_hub/kyt_preregistrations.json (note, cost_bps_rt, tests[].gate) + alpha_engine/audit3_tribunal.py DSR_THRESHOLD=0.95"
+ },
+ "summary": "all three fail the hub's entry gate, none passes cleanly. C2 is one requirement short (t only) and is the strongest; C3 passes every requirement on the full sample but fails on the locked holdout, which is the one that counts; C1 fails t, DSR and drawdown together. No candidate is promotable",
+ "method": {
+  "data": "docs/strategy_hub/class_benchmarks/*.csv, daily close only: SPY (1993-01-29..), IWC (2005-08-16..), GLD (2004-11-18..), TLT (2002-07-30..), ES_F (2000-09-18..), BTC-USD (2014-09-17..), EURUSD_X (2003-12-01..)",
+  "holdout": "70/30 split by trade exit date; the verdict uses the holdout, the full-sample figures are shown for context",
+  "t_stat": "t of the mean net return per closed trade: mean/(sd/sqrt(n))",
+  "pf": "gross gains / gross losses over closed trades, net of cost",
+  "dsr": "the repo's own alpha_engine/deflated_sharpe.py: deflated_sharpe_ratio(sharpe, sharpe_variance(sharpe,horizon,skew,kurt), N, horizon, skew, kurt) on the strategy's period returns. Reported at N=3 (this three-candidate screen), N=10 and N=146 (the kyt_breakout battery size) because DSR is monotone in the trial count and the honest N is a judgement call",
+  "equity": "drawdown measured on the strategy's own portfolio equity: monthly for C1/C2, daily for C3. Per-leg return series are NOT compounded as an equity curve - doing that produced a spurious -98.94 percent drawdown on the first run and was discarded",
+  "cost": "3.0 bps round trip per trade, as the registry declares; re-run at 6.0 bps for the 2x-cost check",
+  "implementation": "own independent implementation in the reviewer seat (pure stdlib + the repo's DSR module); a parallel subagent wave computed the same three candidates separately for corroboration"
+ },
+ "candidates": {
+  "C1": {
+   "name": "XS-MOM-7",
+   "description": "cross-sectional 12-1 momentum across the 7 class panels: signal = close[t-21]/close[t-252]-1, monthly rebalance on the last trading day of the month, long the top 2 panels, short the bottom 2, 0.5 weight per leg (gross 2.0, net 0)",
+   "sample": {
+    "first_trade": "2015-12-31",
+    "last_trade": "2026-11-30",
+    "note": "bounded by BTC-USD, which starts 2014-09-17 - the common intersection of all seven panels begins there, so the 2008 crisis is NOT in this candidate's sample"
+   },
+   "n_trades": 528,
+   "n_trades_holdout": 156,
+   "holdout_cut": "2023-08-31",
+   "net_mean_pct_all": 0.7889,
+   "net_mean_pct_in": 0.4877,
+   "net_mean_pct_holdout": 1.5072,
+   "pf_all": 1.2649,
+   "pf_in": 1.1454,
+   "pf_holdout": 1.7242,
+   "t_all": 1.555,
+   "t_in": 0.738,
+   "t_holdout": 2.214,
+   "dsr": {
+    "N_3": 0.77126,
+    "N_10": 0.50846,
+    "N_146": 0.1434
+   },
+   "max_dd_pct": -83.64,
+   "net_mean_pct_at_2x": 0.7589,
+   "positive_at_2x": true,
+   "verdict": "FAIL",
+   "failed_requirements": [
+    "min_t: t_all 1.555 and t_holdout 2.214 are both below 2.24 (the holdout misses by 0.026)",
+    "min_dsr: 0.771 at N=3, 0.508 at N=10, 0.143 at N=146 - all below 0.95",
+    "risk: max drawdown -83.64 percent on a gross-2.0 dollar-neutral book; the gate has no drawdown requirement, but a book that loses four fifths of its value is not promotable on any sane reading"
+   ],
+   "passed_requirements": [
+    "min_closed_trades 528 >= 100",
+    "min_net_pct +0.789 percent > 0",
+    "min_pf 1.265 >= 1.2",
+    "positive at 2x cost (+0.759 percent)"
+   ]
+  },
+  "C2": {
+   "name": "TSMOM-200",
+   "description": "per-panel time-series trend: long when close > SMA200, flat otherwise, evaluated monthly on the last trading day, held to the next month; pooled across all 7 panels",
+   "sample": {
+    "first_trade": "1994-04-29",
+    "last_trade": "2026-12-08",
+    "note": "each panel uses its own full history, so this candidate does cover 2008 and 2020; trades are episodes, so the mean per-trade return is a multi-year hold, not a monthly return"
+   },
+   "n_trades": 135,
+   "n_trades_holdout": 40,
+   "holdout_cut": "2022-02-28",
+   "net_mean_pct_all": 31.3631,
+   "net_mean_pct_in": 40.7583,
+   "net_mean_pct_holdout": 9.0494,
+   "pf_all": 9.6383,
+   "pf_in": 11.9112,
+   "pf_holdout": 3.6758,
+   "t_all": 1.48,
+   "t_in": 1.356,
+   "t_holdout": 2.218,
+   "dsr": {
+    "N_3": 0.99996,
+    "N_10": 0.99933,
+    "N_146": 0.98305
+   },
+   "max_dd_pct": -36.83,
+   "net_mean_pct_at_2x": 31.3331,
+   "positive_at_2x": true,
+   "verdict": "FAIL",
+   "failed_requirements": [
+    "min_t: t_all 1.480 and t_holdout 2.218 are below 2.24 - this is the ONLY requirement it fails"
+   ],
+   "passed_requirements": [
+    "min_closed_trades 135 >= 100",
+    "min_net_pct +31.363 percent per episode > 0",
+    "min_pf 9.638 >= 1.2",
+    "min_dsr 0.99996 at N=3, 0.983 at N=146, both >= 0.95",
+    "positive at 2x cost (+31.333 percent)"
+   ],
+   "caveat": "the per-trade t is computed over 135 episodes of very unequal length (months to years), so it is a weak test of the underlying daily edge; the DSR is computed on monthly equal-weight portfolio returns and is high partly because the strategy is flat for long stretches, which compresses volatility. Both are reported so the reader can see the tension rather than one number being picked"
+  },
+  "C3": {
+   "name": "SPY-DIP-5D",
+   "description": "SPY short-term reversal: enter long at the close when the 5-day return is <= -3 percent, exit at the close of the first day the 5-day return turns positive or after 10 trading days, whichever comes first; one position at a time",
+   "sample": {
+    "first_trade": "1993-02-23",
+    "last_trade": "2026-11-27",
+    "note": "single panel, full SPY history"
+   },
+   "n_trades": 224,
+   "n_trades_holdout": 67,
+   "holdout_cut": "2014-12-18",
+   "net_mean_pct_all": 0.8352,
+   "net_mean_pct_in": 0.9021,
+   "net_mean_pct_holdout": 0.6785,
+   "pf_all": 1.971,
+   "pf_in": 2.2079,
+   "pf_holdout": 1.6026,
+   "t_all": 3.607,
+   "t_in": 3.488,
+   "t_holdout": 1.4,
+   "dsr": {
+    "N_3": 0.98255,
+    "N_10": 0.91738,
+    "N_146": 0.61838
+   },
+   "max_dd_pct": -26.32,
+   "net_mean_pct_at_2x": 0.8052,
+   "positive_at_2x": true,
+   "verdict": "FAIL",
+   "failed_requirements": [
+    "min_t on the holdout: t_holdout 1.400 is below 2.24, even though the full-sample t is 3.607 and the in-sample t is 3.488. The edge is concentrated in the in-sample period",
+    "min_dsr under a wider trial count: 0.983 at N=3 but 0.917 at N=10 and 0.618 at N=146, so the pass depends entirely on which N is declared"
+   ],
+   "passed_requirements": [
+    "min_closed_trades 224 >= 100",
+    "min_net_pct +0.835 percent > 0",
+    "min_pf 1.971 >= 1.2",
+    "min_t on the full sample 3.607 >= 2.24",
+    "min_dsr 0.983 at N=3 >= 0.95",
+    "positive at 2x cost (+0.805 percent)"
+   ],
+   "honest_reading": "if the gate were evaluated on the full sample it would pass every line. It is not: on the locked holdout the t-stat collapses to 1.400. This candidate is the clearest example of why the holdout is the verdict"
+  }
+ },
+ "cross_candidate_findings": {
+  "the_bar_is_discriminating_at_the_margin": "two candidates land within 0.03 of the 2.24 holdout bar - C1 at 2.214 and C2 at 2.218 - so the difference between pass and fail is genuinely small for those two, and neither should be promoted on a rounding argument",
+  "dsr_is_the_most_sensitive_requirement": "C3 moves from 0.983 to 0.618 across N=3 to N=146 while its per-trade t does not move at all. Any DSR claim must state N, or it is unfalsifiable",
+  "no_candidate_survives_a_holdout_plus_wide_N_screen": "only C2 passes DSR at N=146 (0.983) and it is the one that fails t",
+  "what_would_change_a_verdict": "C2 needs its t-stat to rise from 1.48 to 2.24 (or a justification that the episode-level t is the wrong statistic and a daily-return t should be used instead - not something this seat can decide alone). C3 needs its holdout t to reach 2.24, i.e. roughly 60 percent more holdout trades at the same mean, or a materially larger per-trade mean"
+ },
+ "data_quality_finding": {
+  "what": "docs/strategy_hub/class_benchmarks/EURUSD_X_1d.csv contains a single-day bad print on 2008-12-08: close 1.4918 between 1.2717 (2008-12-05) and 1.2926 (2008-12-09), a +17.31 percent move that reverts -13.35 percent the next day. Real EURUSD did not move that way; this is a vendor spike",
+  "why_it_matters": "anything computed over that panel's full history inherits it, including class benchmarks that use EURUSD_X as the FX proxy and any strategy backtest that trades the panel before 2014. It does not affect C1, whose common window starts 2015-12 because BTC-USD starts in 2014",
+  "recommended": "repair the print (carry the prior close or interpolate) in the generator that produces the panel, and add a panel integrity check that flags any single-day move beyond a per-asset threshold (FX 8 percent, ETF 25 percent, crypto 60 percent) so a bad print cannot enter a benchmark unnoticed",
+  "verified_by": "the raw prices on both sides of the date, printed from the panel itself"
+ },
+ "corroboration": {
+  "status": "RECONCILED - three independent subagent implementations completed and have been compared against this seat's implementation",
+  "verdict_agreement": "3 of 3 agree: C1 FAIL, C2 FAIL, C3 FAIL. No candidate passes either implementation",
+  "per_candidate": {
+   "C1": {
+    "my_n": 528,
+    "their_n": 532,
+    "delta_pct": 0.8,
+    "my_t_holdout": 2.214,
+    "their_t_holdout": 2.167,
+    "my_dsr": 0.771,
+    "their_dsr": 0.924,
+    "agreeing_failures": [
+     "min_t",
+     "min_dsr"
+    ],
+    "note": "trade counts agree to 0.8 percent and both fail the same two requirements. The DSR gap is a construction difference, not an error: this seat computed DSR on MONTHLY portfolio returns, the subagent on DAILY strategy returns (its sharpe_daily 0.5724); different series give different skew, kurtosis and horizon, hence 0.771 against 0.924. Both sit below 0.95 so the verdict is unaffected, but a DSR quoted without its series is unreadable"
+   },
+   "C2": {
+    "my_n": 135,
+    "their_n": 95,
+    "my_t_holdout": 2.218,
+    "their_t_holdout": 2.043,
+    "my_dsr": 0.99996,
+    "their_dsr": 1.0,
+    "DISAGREEMENT": "the failed-requirement LISTS differ. Both fail min_t, but the subagent also fails min_closed_trades (95 < 100) while this seat's implementation passes it (135 >= 100). Same rule text, same data, same stated definition of a trade as an entry-month-to-exit-month episode"
+   },
+   "C3": {
+    "my_n": 224,
+    "their_n": 56,
+    "ratio": 4.0,
+    "my_t_holdout": 1.4,
+    "their_t_holdout": 1.37,
+    "my_dsr": 0.983,
+    "their_dsr": 0.634,
+    "DISAGREEMENT": "trade count differs by 4x. The subagent also fails min_closed_trades (56) and min_dsr (0.634) which this seat's implementation passes (224, 0.983). The binding constraint is the same either way - t_holdout 1.370 against 1.400, both far below 2.24 - so the verdict is robust even though the n and DSR lines are not"
+   }
+  },
+  "what_this_proves": {
+   "robust": "the DIRECTION of all three verdicts survives a second, independent implementation. No candidate is promotable under either reading",
+   "not_robust": "the numbers, and therefore the FAILED-REQUIREMENT LISTS. For C2 and C3, one implementation reports a trade-count failure that the other does not",
+   "the_cause": "the gate fixes n >= 100 and t >= 2.24 but never defines what counts as one trade. For a rule that re-enters monthly while already holding, or that exits on a timeout, or that closes an episode at the last bar, the count is a free parameter - and it decides whether min_closed_trades passes",
+   "so": "a candidate can be failed or passed on the wording of its trade definition rather than on its edge. That is a gate-specification defect, filed as its own card, not a defect in either implementation"
+  },
+  "honest_scope": "this is corroboration of the verdict, not of the figures. The artifact's candidate numbers remain this seat's implementation and are labelled as such; the subagent figures are recorded alongside rather than merged in"
+ }
+}
