@@ -98,7 +98,8 @@ def hub_entries(hub, keep_ids=()):
 
 
 def registry_facts():
-    """Corrections and supersessions as filed in docs/kyt_preregistrations.json.
+    """Corrections, supersessions and retired-trial counts as filed in
+    docs/kyt_preregistrations.json.
 
     That file is the mirror of the forward source of record (tools/registry_sync.py
     pins it). A universe corrected in place is recorded there with from/to, kind and
@@ -115,7 +116,10 @@ def registry_facts():
     for e in doc.get("superseded_entries") or []:
         if e.get("id"):
             superseded[e["id"]] = e
-    return corrections, superseded
+    retired = {}
+    for rid, fam in ((doc.get("multiple_testing") or {}).get("retired_trials_counted") or {}).items():
+        retired.setdefault(fam, []).append(rid)
+    return corrections, superseded, retired
 
 
 def _flat(obj, prefix=""):
@@ -139,6 +143,51 @@ def _bonferroni_t(trials, alpha=0.05):
     """Two-sided Bonferroni hurdle for `trials` tests at a 5% family alpha."""
     from statistics import NormalDist
     return NormalDist().inv_cdf(1 - alpha / (2 * max(1, int(trials))))
+
+
+def attribute_retired_counted(prev_spec, new_spec, retired_per_family, family_trials):
+    """Explain a hurdle that moved because a RETIRED trial was counted back in.
+
+    `attribute_correction` covers the opposite direction - a family that LOST a
+    trial to a supersession. The retired-trial rule moves the same two fields the
+    other way: KYT-05R was retired as a duplicate of KYT-05 but stays in z_fade's
+    Bonferroni denominator (`multiple_testing.retired_trials_counted`), so the
+    family went from four filed tests to five and the hurdle from 2.50 to 2.58.
+
+    Measured 2026-12-08: the mirrored artifact kept the four-trial hurdle long
+    after the registry declared five, so the published chain and the runner
+    enforced different bars (2.50 vs 2.58) for PR-2026-12-03-01/02 and KYT-05.
+    Publishing the corrected spec is legitimate; publishing it with no explanation
+    is not, so this returns the explanation only when every moved field is the
+    arithmetic that rule implies. Anything else stays MUTATED.
+    """
+    a, b = _flat(prev_spec or {}), _flat(new_spec or {})
+    moved = [k for k in sorted(set(a) | set(b)) if a.get(k) != b.get(k)]
+    if set(moved) - {"gate.trials", "gate.t_min"}:
+        return None
+    fam = new_spec.get("family")
+    t_prev, t_new = a.get("gate.trials"), b.get("gate.trials")
+    tm_prev, tm_new = a.get("gate.t_min"), b.get("gate.t_min")
+    if not (isinstance(t_prev, int) and isinstance(t_new, int)) or t_new <= t_prev:
+        return None
+    gained = t_new - t_prev
+    retired = retired_per_family.get(fam) or []
+    if len(retired) < gained:
+        return None
+    if family_trials.get(fam) != t_new:
+        return None
+    for tm, k in ((tm_prev, t_prev), (tm_new, t_new)):
+        if tm is None:
+            return None
+        floor = _bonferroni_t(k)
+        # Either the Bonferroni floor of that trial count, or a filed hurdle above it.
+        if abs(float(tm) - round(floor, 2)) > 1e-9 and float(tm) < floor:
+            return None
+    return ["gate.trials %s -> %s and gate.t_min %s -> %s: the family denominator gained "
+            "the registered-and-counted retired trial(s) %s "
+            "(multiple_testing.retired_trials_counted), so the within-family Bonferroni "
+            "hurdle recomputed at z(1 - 0.025/trials). The filed gate itself is unchanged."
+            % (t_prev, t_new, tm_prev, tm_new, ", ".join(sorted(retired)))]
 
 
 def attribute_correction(prev_spec, new_spec, correction, superseded_per_family):
@@ -191,9 +240,34 @@ def attribute_correction(prev_spec, new_spec, correction, superseded_per_family)
                 f"registered test(s) to supersession (t_min = z(1 - 0.025/trials))"
             )
         else:
-            unexplained.append(
-                f"gate.trials/gate.t_min: {t_prev}/{tm_prev} -> {t_new}/{tm_new} is not the "
-                f"Bonferroni recompute a family loss implies")
+            # The same arithmetic in the OTHER direction: the family denominator GAINED
+            # the retired-but-counted trial(s) in multiple_testing.retired_trials_counted
+            # (KYT-05R for z_fade), so the hurdle rose 2.50 -> 2.58. Accepted only when
+            # the declared denominator equals the new trial count and both hurdles are
+            # that count's Bonferroni floor or a filed hurdle above it.
+            retired = RETIRED.get(family) or []
+            gained = (t_new - t_prev) if isinstance(t_prev, int) and isinstance(t_new, int) else None
+            floors_ok = True
+            for tm, k in ((tm_prev, t_prev), (tm_new, t_new)):
+                if tm is None:
+                    floors_ok = False
+                    break
+                floor = _bonferroni_t(k)
+                if abs(float(tm) - round(floor, 2)) > 1e-9 and float(tm) < floor:
+                    floors_ok = False
+                    break
+            if (gained and gained > 0 and len(retired) >= gained
+                    and family_trials_declared.get(family) == t_new and floors_ok):
+                attribution.append(
+                    f"gate.trials {t_prev} -> {t_new} and gate.t_min {tm_prev} -> {tm_new}: the "
+                    f"family denominator gained the registered-and-counted retired trial(s) "
+                    f"{', '.join(sorted(retired))} "
+                    f"(multiple_testing.retired_trials_counted), so the within-family Bonferroni "
+                    f"hurdle recomputed at z(1 - 0.025/trials)")
+            else:
+                unexplained.append(
+                    f"gate.trials/gate.t_min: {t_prev}/{tm_prev} -> {t_new}/{tm_new} is not the "
+                    f"Bonferroni recompute a family loss (or a retired-trial gain) implies")
     return attribution, unexplained
 
 
@@ -254,7 +328,12 @@ if os.path.isfile(PINS):
     except ValueError:
         prev_pins = {}
 
-CORRECTIONS, SUPERSEDED = registry_facts()
+CORRECTIONS, SUPERSEDED, RETIRED = registry_facts()
+#: The DECLARED per-family denominator (multiple_testing.family_trials). Compared
+#: against the recomputed trials in attribute_retired_counted so a hurdle can only
+#: move to the number the registry says its family actually has.
+family_trials_declared = (((load("kyt_preregistrations.json") or {}).get("multiple_testing")
+                          or {}).get("family_trials") or {})
 superseded_per_family = {}
 for _sid, _meta in SUPERSEDED.items():
     _fam = _meta.get("family")
@@ -310,11 +389,36 @@ for e in rows:
     elif not pv:
         e["verify"] = "NEW"
     elif pv.get("spec_sha256") == e["spec_sha256"]:
-        e["verify"] = "UNCHANGED"
+        # A retired-trial correction is sticky: verify is computed against the PREVIOUS
+        # published copy, so re-running this tool would otherwise overwrite the record
+        # with UNCHANGED and the audit trail for a hurdle move would last exactly one
+        # publish. Carry the explanation forward as long as the spec has not moved again.
+        carried = pv.get("correction") or {}
+        if carried.get("kind") == "retired_trial_counted" and carried.get("attribution"):
+            e["correction"] = carried
+            e["verify"] = "CORRECTED"
+        elif pv.get("moved"):
+            # Same reasoning for an UNEXPLAINED move: the diff is a fact about the
+            # spec's history, and dropping it on the next publish is how a restated
+            # field becomes a silent one. Carry the list (and when it was first seen)
+            # so the entry keeps naming what changed until the spec moves again.
+            e["moved"] = pv["moved"]
+            e["moved_at"] = pv.get("moved_at") or prev.get("generated_at")
+            e["verify"] = "MUTATED"
+        else:
+            e["verify"] = "UNCHANGED"
     else:
-        e["verify"] = "MUTATED"
-    if e["verify"] == "MUTATED":
+        explained = attribute_retired_counted(
+            pv.get("spec") or {}, e["spec"], RETIRED, family_trials_declared)
+        if explained:
+            e["correction"] = {"kind": "retired_trial_counted",
+                               "attribution": explained, "unexplained": []}
+            e["verify"] = "CORRECTED"
+        else:
+            e["verify"] = "MUTATED"
+    if e["verify"] == "MUTATED" and not e.get("moved"):
         e["moved"] = moved_fields((pv or {}).get("spec") or {}, e["spec"])
+        e["moved_at"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     status_counts[e["verify"]] += 1
 
 cur_pins = {e["id"]: e["spec_sha256"] for e in rows}

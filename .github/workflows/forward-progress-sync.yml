@@ -1,0 +1,100 @@
+name: forward-progress sync
+
+# docs/forward_progress.json and docs/forward_progress.html are MIRRORS of the FTE
+# repo's docs/strategy_hub/ files, written upstream by tools/hub_forward_progress.py.
+# Nothing in this repo regenerated them and nothing synced them, so they drifted for
+# up to a day at a time: on 2026-12-08 the deployed copy still carried the 05:18Z
+# marks while the source of record was at 17:29Z, and it published z_fade's hurdle
+# as t_min 2.50 over trials 4 while the registry declares five z_fade trials and the
+# runner enforces 2.58.
+#
+# This job is the repairer; `hardening gates` is the verifier and is not loosened by
+# it. `tools/forward_progress_parity.py --sync` refuses to adopt an authority
+# artifact that fails its own parity checks against the upstream registry, writes the
+# two artifacts LF-normalised, and re-renders the two forward tables in
+# docs/strategies.html (that page prints the artifact's generated_at, so a sync that
+# skipped the render would leave `refresh_forward_tables.py --check` red).
+#
+# Only those three paths are ever committed, and only when their content changed.
+
+on:
+  schedule:
+    # Net only: off the hour and off refresh-sources' :17 / registry-sync's :41 so
+    # three scheduled writers do not race on main.
+    - cron: "53 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: "Why this sync is being run by hand"
+        required: false
+        default: "manual forward-progress sync"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: forward-progress-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Adopt the source of record and re-render the forward tables
+        run: |
+          set -euo pipefail
+          python tools/forward_progress_parity.py --sync
+          python tools/forward_progress_parity.py --check --no-authority --json diag/forward_progress_parity.json
+          python tools/refresh_forward_tables.py --check
+          python tests/test_forward_progress_parity.py
+
+      - name: Commit only the forward artifacts when they changed
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          paths="docs/forward_progress.json docs/forward_progress.html docs/strategies.html"
+          if git diff --quiet -- $paths; then
+            echo "forward artifacts unchanged - nothing to commit"
+            exit 0
+          fi
+          # A sync that touched anything else is a bug in the tool, not a change to
+          # publish: refuse instead of smuggling an unrelated file into the commit.
+          others="$(git status --porcelain | awk '{print $2}' | grep -v -E '^(docs/forward_progress\.(json|html)|docs/strategies\.html|diag/forward_progress_parity\.json)$' || true)"
+          if [ -n "$others" ]; then
+            echo "::error::sync modified unexpected paths: $others"
+            exit 1
+          fi
+          new_gen="$(python -c 'import json;print(json.load(open("docs/forward_progress.json"))["generated_at"])')"
+          git add $paths
+          git commit -m "chore(forward): sync forward-progress mirror to ${new_gen}"
+          # Rebase-and-retry: another scheduled writer may have pushed meanwhile. The
+          # render is derived from the artifact, so re-run it after a rebase moves the
+          # base rather than trusting the pre-rebase bytes.
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            echo "push rejected (attempt ${attempt}) - rebasing onto origin/main"
+            git pull --rebase --autostash origin main
+            python tools/refresh_forward_tables.py
+            if ! git diff --quiet -- $paths; then
+              git add $paths
+              git commit -m "chore(forward): re-render after rebase"
+            fi
+            sleep 5
+          done
+          echo "::error::could not push the forward-progress sync after 3 attempts"
+          exit 1

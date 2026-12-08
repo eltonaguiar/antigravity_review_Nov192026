@@ -258,6 +258,25 @@ jobs:
           python tools/refresh_forward_tables.py --check
           python tests/test_refresh_forward_tables_bar.py
 
+      # The forward-table step above checks the RENDER. This one checks the
+      # ARTIFACT it renders from: docs/forward_progress.json is a mirror of the
+      # FTE hub's file, written by an upstream tool this repo does not run, so it
+      # can carry a hurdle nobody recomputes. Measured 2026-12-08: the mirror
+      # published z_fade as t_min 2.50 over trials 4 while the registry mirror
+      # (itself gated against the source of record above) declares five z_fade
+      # trials and the runner enforces 2.58 - a forward t of 2.52-2.57 read as a
+      # PASS here and as FORWARD_FAILED there. The same check also refuses an
+      # open leg with no mark, a mark older than the artifact's own clock, and a
+      # row still claiming INSUFFICIENT_N after its n gate was met.
+      - name: Forward-progress artifact agrees with the registry and its own marks
+        if: always()
+        run: |
+          python tools/forward_progress_parity.py --check --json diag/forward_progress_parity.json
+          python tests/test_forward_progress_parity.py
+          # The chain is derived from the artifact: a corrected hurdle must be
+          # published with its reason, and the reason must survive the next publish.
+          python tests/test_preregistry_retired_attribution.py
+
       # Every class is judged against the buy-and-hold series a holder of that
       # class could actually buy. On 2026-12-08T00:26Z the review hub was
       # regenerated without the class panels, so 223 rows fell back to a 10-year
