@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Workflow hygiene gate for eltonaguiar/findtorontoevents_antigravity.ca.
 
-Fails when a GitHub Actions workflow exhibits one of five defect classes that
+Fails when a GitHub Actions workflow exhibits one of six defect classes that
 each survived in this repository for weeks without any CI signal:
 
   H1 undefined-secret    secrets.X where X is not a repo secret, not a builtin,
@@ -14,6 +14,13 @@ each survived in this repository for weeks without any CI signal:
                          where cancel-in-progress differs -> one can kill the other
   H5 dead-path-filter    push/pull_request paths entry naming a path that does
                          not exist at the repo root (negations `!` excluded)
+  H6 duplicate-concurrency  more than one `concurrency:` block in one workflow
+                         file. A job-level block does not inherit the
+                         workflow-level flag and cannot switch off run-level
+                         cancellation, so the second block is a second,
+                         silently authoritative source of truth (asterdex: the
+                         workflow said true, the job said `event == 'push'`,
+                         and the true one won)
 
 Why the run_id check exists in this shape: `pead-cache-${{ hashFiles(...) }}-
 ${{ github.run_id }}` passes every "does the key hash its inputs" test while
@@ -66,7 +73,14 @@ BUILTIN_SECRETS = {"GITHUB_TOKEN"}
 API = "https://api.github.com"
 
 CLASSES = ("H1_undefined_secret", "H2_dead_workflow_run", "H3_nonce_cache_key",
-           "H4_asymmetric_concurrency", "H5_dead_path_filter")
+           "H4_asymmetric_concurrency", "H5_dead_path_filter",
+           "H6_duplicate_concurrency")
+
+# A block header at any indent (workflow = 0, job = 4+): `concurrency:` alone on
+# its line, or the flow-mapping form `concurrency: {group: x, ...}`. An inline
+# scalar (`concurrency: true`) is not valid schema and is deliberately not
+# counted; the other classes would not read it either.
+CONCURRENCY_BLOCK = re.compile(r"^(\s*)concurrency:\s*(\{[^}]*\})?\s*(#.*)?$")
 
 
 def load_yaml():
@@ -193,6 +207,16 @@ def check(texts: dict, facts: dict):
 
     for path, text in sorted(texts.items()):
         wf = os.path.basename(path)
+        # H6: at most one concurrency block per file. Counted on the raw text
+        # because a duplicate top-level `concurrency:` key is silently collapsed
+        # by every YAML parser, and a job-level one is invisible to the workflow
+        # mapping the other checks read.
+        blocks = [(n, len(m.group(1))) for n, line in enumerate(text.splitlines(), 1)
+                  for m in (CONCURRENCY_BLOCK.match(line),) if m]
+        if len(blocks) > 1:
+            findings["H6_duplicate_concurrency"].append(
+                {"workflow": wf, "count": len(blocks),
+                 "blocks": [{"line": n, "indent": ind} for n, ind in blocks]})
         try:
             doc = yaml.safe_load(text) or {}
         except Exception as exc:  # noqa: BLE001 - a broken file is its own finding
@@ -288,6 +312,10 @@ def fingerprints(findings: dict, h1_granularity: str = "name"):
                 fp = "%s#%d" % (base, seen[base])
             elif cls == "H4_asymmetric_concurrency":
                 fp = "H4|%s" % f["group"]
+            elif cls == "H6_duplicate_concurrency":
+                # one finding per file, so the ordinal of the blocks cannot make
+                # the fingerprint drift as lines move
+                fp = "H6|%s" % f["workflow"]
             else:
                 fp = "H5|%s|%s|%s" % (f["workflow"], f["trigger"], f["path"])
             items.append((fp, f))

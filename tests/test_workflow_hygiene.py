@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Acceptance cases for tools/check_workflow_hygiene.py.
 
-The gate exists because five defect classes each survived in
+The gate exists because six defect classes each survived in
 eltonaguiar/findtorontoevents_antigravity.ca for weeks with no CI signal, and
 because the obvious tests for them are wrong:
 
@@ -29,6 +29,10 @@ Cases
                           refuses to let an unverified class look verified
   H regression            one new workflow bringing one defect of three different
                           classes fails the run with exactly those three
+  I duplicate concurrency  a second (job-level) `concurrency:` block is a finding
+                          even when both blocks are valid YAML; a job-level block
+                          on its own is not, and neither is a comment that merely
+                          mentions the key
 
 Runs standalone (python tests/test_workflow_hygiene.py) and under pytest.
 No network: every case supplies --snapshot and --facts.
@@ -358,11 +362,79 @@ def case_g():
     assert "NOT verified" not in s.render(ok)
 
 
+DUP_CONCURRENCY = wf("""name: dup
+on:
+  schedule:
+    - cron: '12 * * * *'
+permissions:
+  contents: write
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  trade:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: dup-${{ github.event_name }}
+      cancel-in-progress: ${{ github.event_name == 'push' }}
+    steps:
+      - run: echo hi
+""")
+
+JOB_ONLY_CONCURRENCY = wf("""name: job only
+on: push
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # concurrency: the comment above a block is not a second block
+    concurrency:
+      group: shared-ftp
+      cancel-in-progress: false
+    steps:
+      - run: echo hi
+""")
+
+FLOW_CONCURRENCY = wf("""name: flow
+on: push
+concurrency: {group: shared-ftp, cancel-in-progress: false}
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hi
+""")
+
+
+def case_i():
+    empty = {"secret_names": set(), "workflow_names": set(), "root_entries": set()}
+    # asterdex shape: workflow block + job block -> exactly one finding, both lines
+    f = m.check({".github/workflows/dup.yml": DUP_CONCURRENCY}, empty)
+    rows = f["H6_duplicate_concurrency"]
+    assert len(rows) == 1, rows
+    assert rows[0]["workflow"] == "dup.yml" and rows[0]["count"] == 2, rows
+    assert [b["line"] for b in rows[0]["blocks"]] == [7, 13], rows[0]
+    assert [b["indent"] for b in rows[0]["blocks"]] == [0, 4], rows[0]
+    # one block, however it is indented, is the rule's happy path
+    for text in (JOB_ONLY_CONCURRENCY, FLOW_CONCURRENCY):
+        assert not m.check({".github/workflows/one.yml": text}, empty)[
+            "H6_duplicate_concurrency"], text
+    # a flow mapping counts as a block too: two of them is still two sources of truth
+    both_flow = FLOW_CONCURRENCY.replace(
+        "    runs-on: ubuntu-latest",
+        "    runs-on: ubuntu-latest\n    concurrency: {group: other, cancel-in-progress: true}")
+    rows = m.check({".github/workflows/f.yml": both_flow}, empty)["H6_duplicate_concurrency"]
+    assert len(rows) == 1 and rows[0]["count"] == 2, rows
+    # fingerprint is per file: moving the block must not read as a new defect
+    fps = m.fingerprints(f, "name")["H6_duplicate_concurrency"]
+    assert [fp for fp, _ in fps] == ["H6|dup.yml"], fps
+
+
 CASES = [("A H1/H2 detection", case_a), ("B H3 nonce cache key", case_b),
          ("C H4/H5 concurrency and path filters", case_c),
          ("D fingerprints", case_d), ("E baseline and ratchet", case_e),
          ("F setup errors", case_f), ("G step summary", case_g),
-         ("H regression: a new defect cannot land", case_h)]
+         ("H regression: a new defect cannot land", case_h),
+         ("I duplicate concurrency block", case_i)]
 
 def test_all_cases():
     """pytest entry point - the standalone runner below reports instead of raising."""

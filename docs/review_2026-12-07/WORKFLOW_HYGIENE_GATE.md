@@ -1,7 +1,7 @@
 # Workflow hygiene gate - what it checks, what it gates, what it cannot see
 
 `tools/check_workflow_hygiene.py` inspects the GitHub Actions workflows of
-**eltonaguiar/findtorontoevents_antigravity.ca** for five defect classes that each
+**eltonaguiar/findtorontoevents_antigravity.ca** for six defect classes that each
 survived there for weeks because nothing ever looked for them. `gates.yml` cannot
 run this check: its gates read this repository, and every defect below lives in
 another one.
@@ -16,7 +16,8 @@ artifact of that run):
 | H3 nonce-cache-key | **4** | cache key contains `github.run_id` -> the exact key can never match; a new entry every run |
 | H4 asymmetric-concurrency | **1** | one literal group, two workflows, opposite `cancel-in-progress` -> one kills the other |
 | H5 dead-path-filter | **2** | `paths:` names a root entry that does not exist -> the workflow never triggers there |
-| | **151** | `exit 1` while any finding is present |
+| H6 duplicate-concurrency | **2** | a second `concurrency:` block in the same file -> two sources of truth, and the job-level one cannot switch off run-level cancellation |
+| | **153** | `exit 1` while any finding is present |
 
 Scope of the run: **415 workflow files scanned of 425 listed**, 89 defined secrets,
 424 distinct workflow names. The 10 unread are 7 file records the API keeps after
@@ -24,7 +25,7 @@ the file was deleted from `main` (`db-secret-scan.yml`, `mermaid-test-deploy.yml
 `ops-*.yml` x5) and 3 platform pseudo-workflows under `dynamic/` that were never
 files.
 
-## The five classes, with the finding that justifies each
+## The six classes, with the finding that justifies each
 
 **H1** - `2hour_challenge.yml` maps `PAPER_BROKER_API_KEY: ${{ secrets.PAPER_BROKER_API_KEY }}`.
 That secret is not defined in the repo, there is no `|| 'fallback'`, so the step
@@ -51,6 +52,20 @@ silently killed by an unrelated workflow.
 
 **H5** - `ci-tests.yml` filters `push` and `pull_request` on `conftest.py`, which is
 not at the repo root. Nothing has ever triggered the workflow on that path.
+
+**H6** - `asterdex-paper-trading.yml` declares a workflow-level block
+(`group: ${{ github.workflow }}-${{ github.ref }}`, `cancel-in-progress: true` at
+line 24) *and* a job-level block (`group: asterdex-paper-trading-<event>`,
+`cancel-in-progress: ${{ github.event_name == 'push' }}` at line 40). The job block
+does not inherit the workflow flag and cannot turn run-level cancellation off, so
+while line 26 said `true` a new run still cancelled the in-flight one - and the
+report that flipped "39 writers to false" read the first match, i.e. the workflow
+line, and moved on. `deploy-fte-events-json.yml` had the second pair: its job block
+was not redundant at all (it joined the `fte-ftp-deploy` lock that
+`deploy-fte-index.yml` and `deploy-fte-integrations.yml` share), so the fix moves
+that literal group up to the workflow level rather than deleting it. H6 is counted
+on the raw text, because a duplicate *top-level* `concurrency:` key is silently
+collapsed by every YAML parser.
 
 ## Gating policy: allowlist now, ratchet down
 
@@ -89,6 +104,15 @@ synthetic `zz-bad.yml` with a run_id cache key, a dead path filter and an undefi
 secret fails the run with exactly those three new findings and nothing else, while
 `*.md` in the same filter stays unflagged (case H in `tests/test_workflow_hygiene.py`).
 
+H6's two findings are the exception: they are **not** allowlisted, because the fix
+lands in the target repository at the same time as this rule
+(`eltonaguiar/findtorontoevents_antigravity.ca` PR that flips the writer workflows and
+collapses both duplicate blocks). Merge that PR first; until it lands this gate
+reports `H6|asterdex-paper-trading.yml` and `H6|deploy-fte-events-json.yml` as NEW
+and exits 1. Allowlisting them would have made the allowlist grow for a defect that
+is fixed on the other side of a repository boundary - the one thing
+`--strict-baseline` is supposed to make impossible.
+
 Burning the 11 down is a separate, FTE-side change: remove the two dead
 `workflow_run` targets, drop `run_id` from three cache keys (keep the `hashFiles`
 part), give the two `github-pages` deploys the same `cancel-in-progress`, delete the
@@ -125,7 +149,10 @@ as 140. That is pinned as case F.
    record of what was measured on 2026-12-07, not a statement about today.
 2. **H4 compares top-level `concurrency:` only.** Job-level groups and
    `${{ }}`-templated groups are not compared - a template cannot be resolved
-   statically without guessing.
+   statically without guessing. H6 closes the *duplicate* half of that gap (a file
+   with two blocks is now a finding) but not the *asymmetry* half: two files whose
+   only blocks are job-level can still disagree about `cancel-in-progress` on the
+   same literal group without any class firing.
 3. **H3 matches `actions/cache*` keys only.** `actions/cache/restore` +
    `actions/cache/save` pairs are not modelled, and `github.run_number` /
    `run_attempt` / `strategy.job-index` nonces are not flagged. `run_id` is the one
