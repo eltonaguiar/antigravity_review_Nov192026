@@ -17,6 +17,9 @@ This module is the single resolver. Rules, in order (first match wins):
   4. `proxy`  (the series the engine actually traded)           -> source "proxy", role "traded_proxy"
   5. `position` that names exactly ONE instrument (`FXA`, `LONG ES=F`, `long_tlt`)
                                                                 -> source "position", role "position_label"
+  5b. `side` that names exactly ONE instrument (`LONG_ETH`, `LONG USDCHF=X`)
+     (measured 2026-12-08: 1,186 fills across 7 rows published n/a in the hub while
+      the flat export's render path already resolved them)     -> source "side", role "side_label"
   6. the ROW's price-proven instrument, from docs/engine_symbol_attribution.json
      (fills with no instrument field whose own entry/exit prices are contained by
      exactly one local panel at >=95%)                     -> source "price_containment",
@@ -188,14 +191,22 @@ def resolve(trade, row_symbol=None):
     proxy = _clean(trade.get("proxy"))
     if proxy:
         return proxy.upper(), "proxy", "traded_proxy", None, None
-    label = _clean(trade.get("position"))
-    if label:
+    saw_label = False
+    for key in ("position", "side"):
+        label = _clean(trade.get(key))
+        if not label:
+            continue
+        saw_label = True
         token = _single_token_from_position(label)
         if token:
-            return token, "position", "position_label", None, None
+            role = "position_label" if key == "position" else "side_label"
+            return token, key, role, None, None
         pair = _pair_instruments_from_position(label)
         if len(pair) >= 2:
             return None, None, None, pair, "pair_or_direction_label"
+    if saw_label:
+        # A bare direction (`LONG`) or an unrecognisable label names no instrument; keep
+        # the label class so the page does not report a missing field that exists.
         return None, None, None, None, "pair_or_direction_label"
     if row_symbol:
         return row_symbol.upper(), "price_containment", "engine_traded", None, None
@@ -464,6 +475,7 @@ def main(argv=None):
             "export_n_a_symbols": export_na,
             "export_recoverable_n_a_symbols": export_recoverable,
             "export_unmatched_n_a_by_strategy": dict(export_unmatched.most_common()),
+
             "hub_ambiguous_keys": ambiguous,
         },
         "hub": stats,

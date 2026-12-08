@@ -137,3 +137,24 @@ def test_parity_resolves_across_date_key_families(tmp_path, monkeypatch):
     monkeypatch.setattr(parity, "TRADES_JSON", json_path)
     monkeypatch.setattr(parity, "TRADES_CSV", str(csv_path))
     assert parity.main(["--check"]) == 0
+
+def test_side_label_names_one_instrument():
+    # Measured 2026-12-08: 1,186 fills across 7 rows (FX_CARRY_LONG_HIGH_YIELD 414,
+    # CR_BTC_DOMINANCE_ROTATION 335, BOND_CREDIT_MOMENTUM 254, BOND_DUAL_MOM_ABS 92,
+    # HERMES-CRYPTO-ETHBTC-RATIO-MR 75, PC_JANUARY_MICROCAP 11, FX_TRIANGULAR 5)
+    # published `symbol: n/a` in the hub while the flat export's render path
+    # (_split_side_symbol) resolved the very same label. The resolver never read `side`.
+    assert attribution.resolve({"side": "LONG_ETH"})[:3] == ("ETH", "side", "side_label")
+    assert attribution.resolve({"side": "LONG_USDCHF=X"})[:2] == ("USDCHF=X", "side")
+    assert attribution.resolve({"side": "LONG USDJPY=X"})[:2] == ("USDJPY=X", "side")
+    for label in ("LONG", "SHORT", "long", "short"):
+        symbol, _src, _role, _pair, reason = attribution.resolve({"side": label})
+        assert symbol is None and reason == "pair_or_direction_label", label
+    symbol, _src, _role, pair, reason = attribution.resolve({"side": "LONG_ETH_SHORT_BTC"})
+    assert symbol is None and pair == ["ETH", "BTC"] and reason == "pair_or_direction_label"
+
+
+def test_side_label_is_consulted_when_position_is_a_bare_direction():
+    assert attribution.resolve({"position": "long", "side": "LONG_HYG"})[:2] == ("HYG", "side")
+    # a position that names an instrument still wins over the side field
+    assert attribution.resolve({"position": "TLT", "side": "LONG_HYG"})[:2] == ("TLT", "position")
