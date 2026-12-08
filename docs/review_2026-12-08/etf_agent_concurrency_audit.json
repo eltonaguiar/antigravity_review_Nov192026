@@ -1,0 +1,162 @@
+{
+ "schema": "etf-agent-concurrency-audit/v1",
+ "generated_utc": "2026-12-08T05:32:00Z",
+ "repo": "eltonaguiar/findtorontoevents_antigravity.ca",
+ "card": "t_6d8cd6c1",
+ "question": "does etf-agent need a wider concurrency group, or cancel-in-progress: false?",
+ "verdict": {
+  "answer": "cancel-in-progress: false",
+  "group_widening_rejected": true,
+  "already_landed": {
+   "commit": "69e17892e233302939d0589ed89b9e8f52d44014",
+   "committed_utc": "2026-12-08T05:15:17Z",
+   "by_card": "t_cf66727b",
+   "main_reads": "concurrency.group=etf-agent, cancel-in-progress=false (+2 comment lines naming the etf_picks.json commit step)",
+   "verified_in_this_audit": "sha256 of the raw main blob read via the contents API; file path .github/workflows/etf-agent.yml"
+  },
+  "why_not_wider_group": [
+   "A ref-keyed group (etf-agent-${{ github.ref }}) would have separated run 137 (branch verify/self-hosted-routing) from main's group, but it does NOT stop the material defect: run 138 and run 139 were both dispatched on main, so they resolve to the same ref and would still share one group. Run 138's job had already completed SUCCESS when 139 entered the group and the run was labeled cancelled.",
+   "Widening by anything unique per run (run_id/sha) removes serialization entirely. Two etf-agent runs could then execute concurrently, both run `git add non_crypto_agent/data/etf_picks.json` / commit / push (main L173-L178). That converts a visible cancellation into a silent non-fast-forward / lost-update race on the file the non-crypto agent's ETF row reads.",
+   "`false` keeps the serialization (runs queue, one writer at a time) and removes the cancellation. It is the strictly safer lever for this workflow."
+  ]
+ },
+ "evidence_citation_correction": {
+  "card_says": "2 cancels in 30, 1 failure, 124.8 min max per docs/review_2026-12-08/writer_cancel_evidence.json",
+  "measured": "writer_cancel_evidence.json contains ZERO etf-agent rows - it covers only branch-large-file-dup-guard.yml (workflow_id_runs_total_count 1011, 40 runs inspected). The etf-agent 2/30 figure in this repo is quoted second-hand in writer_queue_capability_vs_materiality.json as 'theirs' (a peer's 690-run sample of 23 constant-group writers).",
+  "reproduced_here": "independently recounted from the Actions API for etf-agent.yml: 40 runs listed, last 30 used as the window"
+ },
+ "window": {
+  "runs_considered": "last 30 of 40 listed by created_at desc",
+  "run_numbers": [
+   118,
+   148
+  ],
+  "created_from": "2026-11-04T14:36:16Z",
+  "created_to": "2026-12-08T05:15:38Z",
+  "events": {
+   "schedule": 24,
+   "workflow_dispatch": 6,
+   "push": 0
+  },
+  "conclusions": {
+   "success": 27,
+   "cancelled": 2,
+   "failure": 1
+  },
+  "cancel_rate": 0.0667,
+  "schedule_duration_min": {
+   "min": 1.0,
+   "median": 1.2,
+   "max": 2.5,
+   "n": 24
+  },
+  "max_duration_min": {
+   "run": 137,
+   "minutes": 124.8,
+   "is_queue_time_not_work": true
+  }
+ },
+ "cancel_anatomy": [
+  {
+   "run": 137,
+   "id": 45767575391,
+   "event": "workflow_dispatch",
+   "head_branch": "verify/self-hosted-routing",
+   "branch_now": "deleted (contents API returns 'No commit found for the ref')",
+   "created": "2026-11-26T06:21:01Z",
+   "cancelled": "2026-11-26T08:25:51Z",
+   "elapsed_min": 124.8,
+   "job": {
+    "name": "ETF Scanner",
+    "labels": [
+     "self-hosted",
+     "wsl-desktop"
+    ],
+    "runner": "desktop-081g9oh-wsl-1",
+    "started": "2026-11-26T08:17:45Z",
+    "completed": "2026-11-26T08:25:50Z"
+   },
+   "mechanism": "The branch's own copy of etf-agent.yml pinned a self-hosted runner label this repo does not have (current runners: gx10-arm64-linux, -2, -3). The job waited 116.7 min for a runner, started at 08:17:45, and was cancelled 8.1 min later when the next dispatch entered the constant group. The 124.8 min is 116.7 min of queue time + 8.1 min of work, not a long run.",
+   "lesson": "the max-duration number in the card is a stale-branch-copy artifact, not main's runtime"
+  },
+  {
+   "run": 138,
+   "id": 45783047929,
+   "event": "workflow_dispatch",
+   "head_branch": "main",
+   "created": "2026-11-26T08:25:35Z",
+   "cancelled": "2026-11-26T08:26:54Z",
+   "elapsed_min": 1.3,
+   "job": {
+    "name": "ETF Scanner",
+    "labels": [
+     "ubuntu-latest"
+    ],
+    "runner": "GitHub Actions 1001115650",
+    "started": "2026-11-26T08:25:54Z",
+    "completed": "2026-11-26T08:26:47Z",
+    "conclusion": "success"
+   },
+   "mechanism": "The job COMPLETED SUCCESS at 08:26:47, but run 139 (created 08:26:46) entered the same literal group `etf-agent` with cancel-in-progress: true and the run was marked cancelled at 08:26:54 - 7 s after its only job succeeded. A green run is reported as neither green nor red.",
+   "this_is_the_material_defect": true
+  },
+  {
+   "run": 139,
+   "id": 45783212984,
+   "event": "workflow_dispatch",
+   "head_branch": "main",
+   "conclusion": "success",
+   "elapsed_min": 3.0,
+   "mechanism": "the run that displaced 138; it did the work 138 had already finished"
+  }
+ ],
+ "failure_anatomy": {
+  "run": 136,
+  "id": 45764651647,
+  "event": "workflow_dispatch",
+  "head_branch": "verify/self-hosted-routing",
+  "created": "2026-11-26T05:54:51Z",
+  "elapsed_min": 1.3,
+  "failing_step": "Run ETF scanner",
+  "commit_step": "skipped",
+  "assessment": "not a concurrency artifact - the scanner step itself failed on the throwaway verification branch, 27 min before the first cancel. No main-branch failure in the window."
+ },
+ "post_fix_verification": {
+  "run": 148,
+  "id": 47992863380,
+  "event": "workflow_dispatch",
+  "created": "2026-12-08T05:15:38Z",
+  "conclusion": "success",
+  "elapsed_min": 1.4,
+  "created_21s_after_the_flip_commit": true,
+  "commit_pushed_by_the_run": {
+   "sha": "fa6fde1c8cd8bc8bce0f4a56259592ff809fc2af",
+   "files": [
+    "non_crypto_agent/data/etf_picks.json"
+   ],
+   "diffstat": "+4/-119"
+  },
+  "meaning": "a post-change run completed green AND its Commit results step wrote etf_picks.json - the run was not cancelled and the write landed"
+ },
+ "next_observation": {
+  "trigger": "schedule cron '22 14 * * 1-5'",
+  "next_run_utc": "2026-12-08T14:22:00Z",
+  "what_green_looks_like": "one schedule run, conclusion success, a commit touching non_crypto_agent/data/etf_picks.json"
+ },
+ "residual_hazard": {
+  "with_false": "a run that enters the group and never starts now holds the queue instead of being replaced. On main this is bounded: `runs-on: ${{ vars.ACTIONS_RUNNER_LABEL || 'ubuntu-latest' }}` resolves to ubuntu-latest (ACTIONS_RUNNER_LABEL is not a repo variable - checked 2026-12-08), and the job is short. `timeout-minutes: 15` bounds execution, NOT queue time.",
+  "class_to_retire": "stale branch copies of writer workflows that pin labels/triggers main does not use - the same class as the 10 rescue/buffy carriers in writer_cancel_evidence.json and card t_4a2ccabb. The offending verify/self-hosted-routing branch has already been deleted.",
+  "reaper": "still optional (card t_2072baf6); etf-agent does not itself create a queued-behind-a-stuck-run shape now that it runs on ubuntu-latest"
+ },
+ "explicit_non_actions": [
+  "no edit to the other 21 constant-group writers (0 cancels in 30 each)",
+  "no concurrency-group rename",
+  "no queue reaper",
+  "no manual dispatch of etf-agent to 'verify' the flip - the sibling card already ran one (148); a second would only add a write"
+ ],
+ "reproduction": {
+  "runs": "gh run list --repo eltonaguiar/findtorontoevents_antigravity.ca --workflow etf-agent.yml --limit 40 --json number,databaseId,event,conclusion,createdAt,startedAt,updatedAt,headBranch",
+  "job_timings": "gh api repos/eltonaguiar/findtorontoevents_antigravity.ca/actions/runs/<id>/jobs",
+  "main_state": "gh api repos/eltonaguiar/findtorontoevents_antigravity.ca/contents/.github/workflows/etf-agent.yml?ref=main -H 'Accept: application/vnd.github.raw'"
+ }
+}
