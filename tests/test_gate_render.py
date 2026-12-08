@@ -170,6 +170,12 @@ def cases():
     advertised = {"rows": [{"id": "S1", "status": "GATE"}]}
     bad = json.loads(json.dumps(BASE_STATUS))
     bad["checks"].append({"id": "T1", "priority": "P0", "state": "FAIL", "evidence": "registry empty"})
+    # ADR 0001: PENDING is a bounded wait, not a pass. A stamp that treats it as non-blocking
+    # would drop T1 out of `blocking` and let the board read CLEAN while nothing has closed.
+    waiting = json.loads(json.dumps(BASE_STATUS))
+    waiting["checks"].append({"id": "T1", "priority": "P0", "state": "PENDING",
+                              "evidence": "PENDING fresh=True closed_tests=0 closes_required=1 "
+                                          "opened_at=2026-12-04 deadline_days=45 days_elapsed=4"})
     lying = {"rows": [{"id": "S9", "status": "CANDIDATE"}]}
     # PC-03 is rated UNEVALUABLE by the repo's docs/price_identity_gate.json. A fixture that
     # advertises it and rates it PASS must come back CLEAN, which is only possible if the
@@ -186,6 +192,8 @@ def cases():
         ("fixture rating overrides repo rating for PC-03",
          case(BASE_STATUS, repo_row, repo_row_pass, 0)),
         ("P0 FAIL exits 1", case(bad, clean, None, 1)),
+        # a PENDING P0 still blocks, and the reason names the state rather than saying FAIL
+        ("P0 PENDING still blocks exits 1", case(waiting, clean, None, 1, ("T1 is PENDING",))),
         # rule 3 still blocks an unsupported CANDIDATE
         ("unsupported CANDIDATE exits 1", case(BASE_STATUS, lying, None, 1)),
         # fail closed: UNEVALUABLE is not a pass

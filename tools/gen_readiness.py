@@ -28,7 +28,12 @@ FIELD PRECEDENCE (explicit, fail-closed)
     closed_tests / runnable / blocked are parsed from action_status T1 evidence
     and must agree with the same fields in gate_stamp.reasons; disagreement
     aborts the render (never silently pick one).
-    If T1 is FAIL while gate_stamp is not blocking T1 (or vice versa), abort.
+    T1 may also be PENDING -- a bounded wait with no closed trade yet
+    (docs/adr/0001-zero-closed-forward-trades.md). PENDING still blocks, so row 1
+    stays FAIL and the state, its opened_at and its deadline are rendered verbatim
+    in the T1 state cell and in row 1's evidence. A PENDING T1 that gate_stamp is
+    not blocking on aborts: a wait that stopped blocking would read as progress.
+    If T1 is FAIL or PENDING while gate_stamp is not blocking T1 (or vice versa), abort.
 * Deployment summary: gate_stamp.summary must equal action_status.summary.
 * Drawdown counts and worst rows: regime_drawdown.drawdown_summary and
   worst_ten_strategies only. Prose elsewhere never overrides them.
@@ -171,8 +176,21 @@ def parse_t1(action: dict, gate: dict):
         die("action_status.json: T1 check is missing")
     state = str(t1.get("state") or "").upper()
     evidence = str(t1.get("evidence") or "")
-    if state not in ("PASS", "FAIL", "MANUAL"):
-        die(f"action_status.json: T1 state is not PASS/FAIL/MANUAL: {state!r}")
+    if state not in ("PASS", "FAIL", "MANUAL", "PENDING"):
+        die(f"action_status.json: T1 state is not PASS/FAIL/MANUAL/PENDING: {state!r}")
+
+    pending = None
+    if state == "PENDING":
+        # Fail closed on an unparsed wait: a PENDING with no bounded clock is a PASS in
+        # disguise, so the detail the ADR requires is parsed, never assumed.
+        m_opened = re.search(r"opened_at=(\d{4}-\d{2}-\d{2})", evidence)
+        m_days = re.search(r"days_elapsed=(\d+)", evidence)
+        m_deadline = re.search(r"deadline_days=(\d+)", evidence)
+        if not (m_opened and m_days and m_deadline):
+            die("action_status.json: T1 is PENDING but its evidence does not carry "
+                "opened_at=YYYY-MM-DD, days_elapsed=N and deadline_days=N")
+        pending = {"opened_at": m_opened.group(1), "days_elapsed": int(m_days.group(1)),
+                   "deadline_days": int(m_deadline.group(1))}
 
     m_closed = re.search(r"closed_tests=(\d+)", evidence)
     m_reg = re.search(r"runnable=(\d+)/(\d+)\s+blocked=(\d+)", evidence)
@@ -211,14 +229,14 @@ def parse_t1(action: dict, gate: dict):
     # Fail closed on a direct contradiction between the two gate sources.
     if status == "BLOCKED" and "T1" in blocking and state == "PASS":
         die("source conflict: gate_stamp is BLOCKED on T1 but action_status T1=PASS")
-    if status != "BLOCKED" and "T1" not in blocking and state == "FAIL":
-        die("source conflict: action_status T1=FAIL but gate_stamp is not blocking T1")
+    if state in ("FAIL", "PENDING") and (status != "BLOCKED" or "T1" not in blocking):
+        die(f"source conflict: action_status T1={state} but gate_stamp is not blocking T1")
 
     return {
         "state": state, "evidence": evidence, "closed_tests": closed,
         "runnable": runnable, "tests": total, "blocked": blocked,
         "fresh": fresh, "open_legs": open_legs, "unserved": unserved,
-        "gate_status": status, "blocking": blocking,
+        "gate_status": status, "blocking": blocking, "pending": pending,
     }
 
 
@@ -360,8 +378,12 @@ def build_model(gate: dict, action: dict, regime: dict, hub: dict,
         f"registry runnable={t1['runnable']}/{t1['tests']} blocked={t1['blocked']}). "
         f"gate_stamp = {t1['gate_status']} on {blocking_txt}. "
         f"{open_txt}{t1['closed_tests']} closed forward tests exist{unserved_txt}, so the ledger can "
-        "record fills but no test can reach a verdict. Precedence: action_status T1 and gate_stamp "
-        "BLOCKED override any forward-ledger PASS claim."
+        "record fills but no test can reach a verdict. "
+        + (f"PENDING is a bounded wait, not a pass: opened_at={t1['pending']['opened_at']}, "
+           f"days_elapsed={t1['pending']['days_elapsed']} of deadline_days={t1['pending']['deadline_days']}; "
+           "past the deadline this row becomes FAIL. " if t1["pending"] else "")
+        + "Precedence: action_status T1 and gate_stamp BLOCKED override any "
+        "forward-ledger PASS claim."
     )
 
     # ---------------- hub aggregates ----------------
@@ -937,9 +959,10 @@ def build_model(gate: dict, action: dict, regime: dict, hub: dict,
     action_pass = as_int(action_summary.get("pass"))
     action_fail = as_int(action_summary.get("fail"))
     action_manual = as_int(action_summary.get("manual"))
+    action_pending = as_int(action_summary.get("pending")) or 0
     if None in (action_pass, action_fail, action_manual):
         die("action_status.json: summary must carry integer pass/fail/manual")
-    action_total = action_pass + action_fail + action_manual
+    action_total = action_pass + action_fail + action_manual + action_pending
 
     values = {
         "GATE_COUNT": str(len(rows)),
@@ -949,6 +972,7 @@ def build_model(gate: dict, action: dict, regime: dict, hub: dict,
         "PASS_N": str(pass_n), "FAIL_N": str(fail_n), "NOTWIRED_N": str(notwired_n),
         "ACTION_TOTAL": str(action_total), "ACTION_PASS": str(action_pass),
         "ACTION_FAIL": str(action_fail), "ACTION_MANUAL": str(action_manual),
+        "ACTION_PENDING": str(action_pending),
         "GATE_STATUS": esc(t1["gate_status"]),
         "BLOCKING_LIST": esc(", ".join(t1["blocking"]) if t1["blocking"] else "none"),
         "CLOSED_TRADES": nfmt(closed_declared), "LIVE_ROWS": str(len(live_rows)),

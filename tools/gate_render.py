@@ -5,7 +5,8 @@ A required check can be bypassed by an admin merge, so the same rule is enforced
 built. Exit codes: 0 = clean, 1 = blocked, 2 = cannot evaluate (missing/unreadable inputs).
 
 Rules:
-  1. any P0 check in docs/action_status.json that is FAIL blocks the build
+  1. any P0 check in docs/action_status.json that is FAIL blocks the build; so does PENDING,
+     which is a bounded wait rather than a pass (docs/adr/0001-zero-closed-forward-trades.md)
   2. thresholds must exist and carry a DECLARED revision at least as new as the status they
      judge. The comparison uses the artifacts' own timestamp fields on the COMMITTED files,
      never mtimes: verify_action_plan.py rewrites docs/action_status.json on every CI run, so
@@ -132,8 +133,16 @@ def design_gate_exempt(row, rating):
     return all(v in (None, 0) for v in claimed) and not row.get("last_closed_trade")
 
 def blocking_tasks(status):
+    """P0 checks that block the build: FAIL, and PENDING (a wait is not a pass).
+
+    PENDING is the T1 state for "fresh registry, runnable tests, an open position, and no
+    closed trade yet" (docs/adr/0001-zero-closed-forward-trades.md). Dropping it here would
+    take T1 out of `blocking` and let the stamp read CLEAN, which is exactly the exemption
+    the ADR rejects.
+    """
     return [c for c in status.get("checks", [])
-            if str(c.get("priority", "")).upper() == "P0" and str(c.get("state", "")).upper() == "FAIL"]
+            if str(c.get("priority", "")).upper() == "P0"
+            and str(c.get("state", "")).upper() in ("FAIL", "PENDING")]
 
 def survivors(dsr, min_n=296):
     """Strategies that clear DSR at one of the published trial counts, on the gate basis."""
@@ -227,7 +236,8 @@ def main():
 
     blocked = blocking_tasks(status)
     for c in blocked:
-        reasons.append("P0 %s is FAIL: %s" % (c.get("id"), str(c.get("evidence"))[:120]))
+        reasons.append("P0 %s is %s: %s" % (c.get("id"), str(c.get("state", "")).upper(),
+                                             str(c.get("evidence"))[:120]))
 
     # Rule 2: declared revisions, not mtimes. A checkout rewrites mtimes; CI rewrites the
     # status itself, so mtimes cannot express "the thresholds are current for this board".

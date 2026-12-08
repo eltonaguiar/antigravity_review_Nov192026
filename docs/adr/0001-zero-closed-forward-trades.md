@@ -1,8 +1,10 @@
 # ADR 0001 — Representing zero closed forward trades in a fail-closed gate
 
-- **Status:** Proposed
+- **Status:** Accepted (implemented 2026-12-08)
 - **Date:** 2026-12-07
 - **Context:** `tools/verify_action_plan.py`, task T1
+
+Implementation notes, including the one narrowing of the proposal, are at the end of this file.
 
 ## Context
 
@@ -97,3 +99,37 @@ PENDING fresh=True closed_tests=0 closes_required=1 opened_at=2026-11-19 deadlin
   which reads the same predicate to decide whether the ledger is forward-verified.
 - **Provisional green ("PASS\\* with a footnote")** — the footnote is what humans skim past;
   a non-PASS state that still exits nonzero is the only version that stays honest.
+
+## Implementation (2026-12-08)
+
+Accepted and implemented. What changed:
+
+| file | change |
+|---|---|
+| `tools/verify_action_plan.py` | `check_T1` returns a third element naming PASS/FAIL/PENDING; `T1_DEADLINE_DAYS = 45`; `--strict` exits 3 when PENDING is the only non-pass |
+| `tools/gate_render.py` | `blocking_tasks` includes PENDING, so the stamp stays BLOCKED and the reason reads `P0 T1 is PENDING: ...` instead of `is FAIL` |
+| `tools/gen_readiness.py` | accepts `PENDING` for T1, requires `gate_stamp` to be blocking T1, parses `opened_at` / `days_elapsed` / `deadline_days` (aborts if absent) and renders them; the action-check total includes a pending count |
+| `tools/templates/readiness.html` | the action-check sentence carries the pending count |
+| `tools/verify_readiness.py` | RD-1 documents that PENDING derives row 1 = FAIL |
+| `tests/test_gate_render.py` | a P0 PENDING fixture must block and name the state |
+
+Rules as implemented:
+
+1. `ok` is unchanged (`fresh and closed > 0`); for PENDING it is `False`, so every existing
+   caller keeps its meaning and `--strict` never returns 0 for a wait.
+2. PENDING requires a nonempty evidence-free window: `closed == 0`, `fresh`, `runnable >= 1`, and
+   at least one **open position** with a parseable `entry_ts`. The last clause is this
+   implementation's reading of "no closing trade yet": the clock starts when a position exists,
+   because before that nothing can close. A test that never opened (KYT-05, registered
+   2026-06-19, no position) therefore cannot grant the whole gate a wait.
+3. The deadline is enforced: past `T1_DEADLINE_DAYS = 45` the state returns FAIL with
+   `reason=no_close_within_deadline`, so "waiting" cannot become permanent.
+4. Registry progress (`registry runnable=A/B blocked=C`) stays on the same evidence line and
+   grants nothing.
+5. Exactly one close is required (`closes_required=1`).
+
+Narrowing of the proposal: the readiness scorecard's badge vocabulary stays PASS / FAIL /
+NOT WIRED, and PENDING renders there as **FAIL**. `verify_readiness.py` polices that three-value
+vocabulary across pages, and a wait must not look like a fourth pass-like class. The state is not
+hidden — it is printed verbatim in the page's `T1 state` cell and in row 1's evidence, with
+`opened_at`, `days_elapsed` and `deadline_days`.
