@@ -124,6 +124,19 @@ jobs:
           # sensitivity table must not change the verdict) and the table's own arithmetic.
           python tests/test_dsr_basis.py
 
+      # A gate's basis is only half the defect: a CONSUMER that reads the other table publishes a
+      # verdict the gate does not share. On 2026-12-08 docs/status_derivation.json reported
+      # "1 survives, 17 demoted, 13 ELIMINATED (best DSR < 0.5)" for the same 18 rows
+      # docs/status_gate_report.json passed 18/18, because derive_status.py read the
+      # cross-sectional sensitivity table while tools/pbo_dsr_policy.py judges the DECLARED gate
+      # basis. It also granted PROVEN from the registry-wide runnable count, which named no hub row
+      # (strategy_id: null on all 8 tests). --check recomputes the labels on the declared basis and
+      # fails a committed artifact that disagrees, so the page cannot advertise a stale derivation.
+      - name: Status derivation is judged on the gate's DSR basis and reproduces
+        run: |
+          python tools/derive_status.py --check
+          python tests/test_derive_status_basis.py
+
       # Two sibling artifacts describe the same 296 rows: the hub applies the price-identity
       # quarantine, the export recomputes status from its own ledger and cannot see it. On
       # 2026-12-07 exactly four rows disagreed (ET-05, FU-04, HERMES-CRYPTO-VOLTREND20,
