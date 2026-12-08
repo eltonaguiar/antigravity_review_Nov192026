@@ -21,6 +21,17 @@ number is reproducible from the row.
     python tools/reconcile_dsr_gate_status.py --upstream-hub ../.../strategies_hub.json
     python tools/reconcile_dsr_gate_status.py --check
 
+It REFUSES to write a hub whose published cluster/t block disagrees with each
+row's own embedded ledger. The 2026-12-08 DSR merge rewrote status/status_source
+and dumped the whole hub, so upstream's pre-fix cluster block rode along: 32 rows
+republished n_clusters=1 while their ledgers held up to 361 entry dates, 24 lost
+their clustered t, every distinct_entry_dates was dropped and 36 rows republished
+a t_iid below the 30-trade floor. None of those fields is part of this tool's
+job, which is exactly why nothing caught it. The block is now re-minted from the
+ledger with tools/cluster_mint.py before anything is written; `--remint-clusters`
+repairs the hub in place (through tools/remint_hub_clusters.py, the only writer
+allowed to publish the mint) instead of refusing.
+
 Without --upstream-hub it will not promote anything (a review board may not
 invent a ladder status); it only verifies and repairs reasons.
 """
@@ -37,6 +48,7 @@ ROOT = os.path.dirname(HERE)
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 
+import cluster_mint as CM  # noqa: E402
 import dsr_mint  # noqa: E402
 import pbo_dsr_policy as policy  # noqa: E402
 import remint_hub_dsr as hubio  # noqa: E402
@@ -81,6 +93,97 @@ def _fail_text(row, v):
             % ("; ".join(v.get("reasons") or []), _stamp(ev), v.get("pbo_row")))
 
 
+# ---------------------------------------------------------------------------
+# the cluster/t guard
+# ---------------------------------------------------------------------------
+#: Every evidence key tools/remint_hub_clusters.py owns and re-mints from the
+#: row's own ledger. A row that publishes anything else here is publishing a
+#: number its ledger does not support - and this tool dumps the whole hub, so it
+#: would publish it again.
+CLUSTER_KEYS = CM.PUBLISHED_KEYS
+
+
+def cluster_drift(rows):
+    """Rows whose published cluster/t block disagrees with their own ledger.
+
+    The DSR rewrite only owns status and status_source, but it writes the WHOLE
+    hub back. On b5591ac that carried upstream's pre-fix cluster block into the
+    mirror: 32 rows republished ``n_clusters=1`` while their ledgers held up to
+    361 entry dates, 24 lost their clustered ``t``, no row carried
+    ``distinct_entry_dates`` and 36 republished a ``t_iid`` below the 30-trade
+    floor. Nothing in the status rewrite needed those fields, so nothing checked
+    them. This does: one mint per row from its own ``evidence.trades``.
+
+    Returns ``[{"id", "reason", "delta": {field: [published, minted]}}]``; an
+    empty list means every row reproduces from its own ledger.
+    """
+    drift = []
+    for r in rows:
+        ev = r.get("evidence") or {}
+        trades = ev.get("trades") or []
+        if not trades:
+            continue
+        rid = str(r.get("id"))
+        try:
+            minted = CM.cluster_t_block(trades, row_id=rid)
+        except CM.ClusterInvariantError as exc:
+            # The ledger itself names the field the cluster key missed.
+            drift.append({"id": rid, "reason": str(exc), "delta": {}})
+            continue
+        if not minted:
+            continue
+        delta = {}
+        for k in CLUSTER_KEYS:
+            if k in minted:
+                if ev.get(k) != minted[k]:
+                    delta[k] = [ev.get(k), minted[k]]
+            elif k in ev:
+                delta[k] = [ev.get(k), None]
+        if not delta:
+            continue
+        reason = None
+        if (ev.get("n_clusters") in (0, 1)
+                and (minted.get("distinct_entry_dates") or 0) > 1):
+            reason = ("row %s: n_clusters=%s over %s distinct entry dates - the "
+                      "cluster key missed the date stamp"
+                      % (rid, ev.get("n_clusters"),
+                         minted["distinct_entry_dates"]))
+        drift.append({"id": rid, "reason": reason, "delta": delta})
+    return drift
+
+
+def remint_cluster_block(hub):
+    """Repair the cluster/t block on every row from its own ledger, in memory.
+
+    ``tools/remint_hub_clusters.py`` is the only writer allowed to publish the
+    mint, so the repair calls it rather than restating its field list. Returns
+    ``(changed_ids, violations)``; a non-empty violation list means the ledgers
+    themselves are inconsistent and nothing may be written.
+    """
+    import remint_hub_clusters as remint
+    records, violations = remint.audit(hub)
+    if violations:
+        return [], violations
+    return remint.apply_hub(hub, records), violations
+
+
+def _print_cluster_refusal(drift):
+    n = len(drift)
+    print("REFUSING TO WRITE: %d row(s) publish a cluster/t block that disagrees "
+          "with their own ledger" % n)
+    for d in drift[:10]:
+        if d.get("reason"):
+            print("  ", d["reason"])
+        if d["delta"]:
+            print("   %s: %s" % (d["id"], ", ".join(
+                "%s %r -> %r" % (k, v[0], v[1]) for k, v in d["delta"].items())))
+    if n > 10:
+        print("  ... and %d more" % (n - 10))
+    print("  the DSR rewrite dumps the whole hub, so a stale block would ride "
+          "along. Run tools/remint_hub_clusters.py --apply (or this tool with "
+          "--remint-clusters) and re-run.")
+
+
 def _reconcile_reasons(rows, dsr_doc):
     """Rewrite every status_source whose cited DSR disagrees with the gate table."""
     bad = []
@@ -99,7 +202,7 @@ def _reconcile_reasons(rows, dsr_doc):
     return bad
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--hub", default=HUB)
     ap.add_argument("--dsr", default=DSR)
@@ -107,10 +210,39 @@ def main():
     ap.add_argument("--upstream-hub", default=None,
                     help="the ladder's hub of record; only a row CANDIDATE there may be restored")
     ap.add_argument("--check", action="store_true", help="verify only, write nothing")
-    a = ap.parse_args()
+    ap.add_argument("--remint-clusters", action="store_true",
+                    help="re-mint each row's cluster/t block (and its holdout "
+                         "sub-ledger) from its own ledger before writing - "
+                         "tools/remint_hub_clusters.py --apply does the same; "
+                         "without this the tool REFUSES a stale block")
+    a = ap.parse_args(argv)
 
     hub = _load(a.hub)
     rows = hub.get("strategies") or []
+
+    # The cluster/t block is not this tool's to rewrite, but the whole hub is this
+    # tool's to dump: verify it reproduces from each row's own ledger first.
+    reminted, with_ledger = [], sum(
+        1 for r in rows if ((r.get("evidence") or {}).get("trades") or []))
+    if a.remint_clusters:
+        reminted, violations = remint_cluster_block(hub)
+        if violations:
+            print("REFUSING TO WRITE: %d row ledger(s) violate the cluster "
+                  "invariant" % len(violations))
+            for v in violations[:10]:
+                print("  ", v)
+            return 1
+        if reminted:
+            print("re-minted the cluster/t block from the ledger on %d row(s): %s%s"
+                  % (len(reminted), ", ".join(reminted[:10]),
+                     " ..." if len(reminted) > 10 else ""))
+    drift = cluster_drift(rows)
+    if drift:
+        _print_cluster_refusal(drift)
+        return 1
+    print("cluster block: %d row(s) with a ledger reproduce from their own ledger"
+          % with_ledger)
+
     dsr_doc = _load(a.dsr)
     pbo_root = os.path.dirname(os.path.dirname(os.path.abspath(a.pbo)))
     pbo_art, pbo_errors = policy.validate_pbo_artifact(a.pbo, repo_root=pbo_root)
@@ -210,10 +342,19 @@ def main():
         print("  MISSING V/n/impl:", missing_disclosure[:10])
 
     failed = bool(bad_claims or stale_reasons or missing_disclosure)
-    if not a.check and (restored or demoted or stale_reasons or counts != (hub.get("status_counts") or {})):
+    if not a.check and (restored or demoted or stale_reasons or reminted
+                        or counts != (hub.get("status_counts") or {})):
         indent, crlf, trailing = hubio._shape(a.hub)
         hubio._write_atomic(a.hub, hubio._dump_like(hub, indent, crlf, trailing))
         print("  wrote", a.hub)
+        # Post-write, from disk: the file that shipped must still reproduce every
+        # row's own cluster/t block. The guard above ran on the in-memory hub and
+        # this tool only rewrites status fields, so a failure here is a writer bug.
+        drift2 = cluster_drift(_load(a.hub).get("strategies") or [])
+        if drift2:
+            print("post-write cluster drift on %d row(s): %s"
+                  % (len(drift2), ", ".join(d["id"] for d in drift2[:10])))
+            return 1
     return 1 if failed else 0
 
 
