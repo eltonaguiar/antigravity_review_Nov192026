@@ -44,6 +44,7 @@ the gate sees it. A number the code cannot derive is not published.
 from __future__ import annotations
 
 import argparse
+import datetime
 import html
 import json
 import os
@@ -214,15 +215,87 @@ def _realized(t):
     return t.get("realized") or {}
 
 
+def _iso_date(value):
+    """A date, or None -- never a guess, so a bad stamp degrades to UNKNOWN."""
+    try:
+        return datetime.date.fromisoformat(str(value)[:10])
+    except (TypeError, ValueError):
+        return None
+
+
+def open_leg_age_days(leg):
+    """Calendar days from a leg's entry to the bar it was marked on (None when unusable)."""
+    entry = _iso_date(leg.get("entry_ts"))
+    mark = _iso_date(leg.get("mark_date"))
+    if entry is None or mark is None:
+        return None
+    return (mark - entry).days
+
+
+def open_book(opens):
+    """Aggregate the open book from fields the runner measured. Nothing is inferred.
+
+    A leg that carries no `unrealized_pct` is counted as UNKNOWN, never as 0.0: the
+    closed-trade gate is blind to open legs, so the whole point of this block is to
+    show the reader what that blindness is holding.
+    """
+    opens = opens or []
+    known = [float(o["unrealized_pct"]) for o in opens
+             if isinstance(o.get("unrealized_pct"), (int, float))]
+    ages = [a for a in (open_leg_age_days(o) for o in opens) if a is not None]
+    marks = [str(o.get("mark_date"))[:10] for o in opens if o.get("mark_date")]
+    return {
+        "n": len(opens),
+        "mean_unrealized_pct": (sum(known) / len(known)) if known else None,
+        "worst_unrealized_pct": min(known) if known else None,
+        "oldest_age_days": max(ages) if ages else None,
+        "mark_date": max(marks) if marks else None,
+        "incomplete": len(opens) - len(known),
+    }
+
+
+def _fmt_pct(value):
+    return UNKNOWN if value is None else "%+.3f%%" % value
+
+
+def _fmt_age(days):
+    return UNKNOWN if days is None else "%dd" % days
+
+
+def open_cell(tid, opens):
+    """The 'open now' cell: the book in one line, then each leg with its return and age."""
+    if not opens:
+        return "flat"
+    book = open_book(opens)
+    summary = ("<span class='meta' data-open-book='%s'>%d legs &middot; mean %s &middot; "
+               "worst %s &middot; oldest %s &middot; marked %s</span>"
+               % (html.escape(str(tid)), book["n"], _fmt_pct(book["mean_unrealized_pct"]),
+                  _fmt_pct(book["worst_unrealized_pct"]), _fmt_age(book["oldest_age_days"]),
+                  html.escape(str(book["mark_date"] or UNKNOWN))))
+    legs = "<br>".join(
+        "%s %s %s (%s)" % (html.escape(str(o.get("symbol"))), html.escape(str(o.get("side"))),
+                           _fmt_pct(o.get("unrealized_pct")), _fmt_age(open_leg_age_days(o)))
+        for o in opens)
+    return summary + "<br>" + legs
+
+
+def open_book_warnings(tests):
+    """Name any open leg whose mark the artifact does not carry, instead of printing 0."""
+    out = []
+    for t in tests:
+        book = open_book(_realized(t).get("open_positions"))
+        if book["n"] and book["incomplete"]:
+            out.append("%s: %d of %d open leg(s) carry no unrealized_pct - printed %s, not 0"
+                       % (t.get("id"), book["incomplete"], book["n"], UNKNOWN))
+    return out
+
+
 def table_a_rows(tests, bars):
     out = []
     for t in tests:
         g = t.get("gate") or {}
         r = _realized(t)
-        opens = r.get("open_positions") or []
-        opentxt = "; ".join(
-            "%s %s" % (html.escape(str(o.get("symbol"))), html.escape(str(o.get("side"))))
-            for o in opens) or "flat"
+        opentxt = open_cell(t.get("id"), r.get("open_positions") or [])
         verdict = str(t.get("verdict") or "?")
         tone = ("beat" if verdict.startswith("FORWARD_GATE_PASSED") else
                 "lag" if verdict.startswith("FORWARD_FAILED") else "")
@@ -303,12 +376,16 @@ def caveats_html(fp, tests, bars):
                  "the page: a FOREX z-fade test and a crypto breakout test are not competing "
                  "variants of one idea." % hurdles)
         out.append("<li>%s</li>" % html.escape(c))
+    out.append("<li>Open legs are marked to market at each leg's own <code>mark_date</code> and "
+               "contribute <b>nothing</b> to the closed-trade counts. The gate has <b>no max-age "
+               "clause</b>, so a rule with no time exit can carry a losing leg indefinitely and the "
+               "closed count cannot see it - the open book above is the only place it shows.</li>")
     return "<ul class='meta'>%s</ul>" % "".join(out)
 
 
 def block_a(fp, tests, bars):
     gen = str(fp.get("generated_at") or "unknown")[:19]
-    return (
+    block = (
         BLOCK_START + " &mdash; the clock started before the result</h3>"
         "<div class='meta'>The variation lab above is <b>in-sample</b> &mdash; its shortlist "
         "was picked on the same bars it was scored on, so those numbers are the best case, "
@@ -323,6 +400,15 @@ def block_a(fp, tests, bars):
         + TABLE_A_HEAD + table_a_rows(tests, bars) + "</table>"
         + caveats_html(fp, tests, bars)
     )
+    want = sum(1 for t in tests if _realized(t).get("open_positions"))
+    got = block.count("data-open-book=")
+    if got != want:
+        raise SystemExit(
+            "open-book disclosure missing: %d row(s) hold open legs but the block carries "
+            "%d open-book line(s). An open leg that contributes nothing to the closed count "
+            "must still be shown, or the page hides a losing position the gate cannot see."
+            % (want, got))
+    return block
 
 
 def refresh(page_html, fp, tests, bars):
@@ -409,6 +495,9 @@ def main(argv=None):
         rc = 1
     for w in policy_warnings(registry):
         print("POLICY: %s" % w, file=sys.stderr)
+        rc = 1
+    for w in open_book_warnings(tests):
+        print("OPEN BOOK: %s" % w, file=sys.stderr)
         rc = 1
     if leftover:
         print("WARNING: superseded id(s) still printed on the page: " + ", ".join(leftover),
