@@ -27,8 +27,40 @@ import ledger_reconcile as L
 
 OLD_EXCLUDED = 42161          # price_basis_mismatch in the pre-fix artifact (36,424 measured)
 OLD_MEASURED = 36424
+# The ledger and the local panel both move daily, so an exclusion COUNT recomputed on today's
+# population can never equal a count measured on an older vintage: check C used to assert
+# equality anyway, and so reported a formula regression every time the ledger grew. Record the
+# basis the published claim was made on ("42,161 of 78,585 fills", fill_containment.
+# withdrawn_claims[1]) and compare like-for-like.
+OLD_BASIS = {"stamped_fills": 78585, "excluded": 42161}
+RATIO_FLOOR = 0.50            # the pre-fix formula excluded a MAJORITY of fills
+RATIO_DROP_MAX = 0.10         # ... and must not fall far below the recorded share
 FIT = 0.02
 TOL = 0.005
+
+
+def c_basis_check(stamped, excluded, recorded=None):
+    """Judge the pre-fix exclusion claim against the ledger this run actually measured.
+
+    Returns (status, basis) with status in PASS / FAIL / UNMEASURABLE. UNMEASURABLE is a
+    distinct outcome: zero stamped fills means no panel or no priced ledger, which is not
+    evidence about the formula at all.
+    """
+    rec = recorded or OLD_BASIS
+    if not stamped:
+        return "UNMEASURABLE", "no fill could be stamped on an adjusted bar (panel or ledger absent)"
+    if stamped == rec["stamped_fills"]:
+        ok = excluded == rec["excluded"]
+        return ("PASS" if ok else "FAIL",
+                "exact form: ledger vintage matches the recorded basis (%d fills) - recomputed=%d recorded=%d"
+                % (stamped, excluded, rec["excluded"]))
+    hist = rec["excluded"] / rec["stamped_fills"]
+    share = excluded / stamped
+    ok = share >= RATIO_FLOOR and share >= hist - RATIO_DROP_MAX
+    return ("PASS" if ok else "FAIL",
+            "ratio form: ledger vintage differs (%d stamped fills vs %d recorded) - "
+            "recomputed share=%.4f recorded share=%.4f (> = %.2f and >= recorded-%.2f required)"
+            % (stamped, rec["stamped_fills"], share, hist, RATIO_FLOOR, RATIO_DROP_MAX))
 
 
 def load_trades():
@@ -128,9 +160,17 @@ def main(argv=None):
     print("verifying fill-containment basis fix on %d dated trades" % len(trades))
     ok = True
 
-    # ---- C. pre-fix formula must reproduce the old exclusion count on THIS ledger ----
+    # ---- C. pre-fix formula must reproduce the withdrawn exclusion BASIS on THIS ledger ----
+    # Guard first: with no adjusted panel every fill goes unstamped and the old count reads 0,
+    # which used to be reported as a formula FAIL. Unmeasured is not refuted.
+    adj_files = [f for f in os.listdir(L.DATA) if f.endswith(".csv")] if os.path.isdir(L.DATA) else []
+    if not adj_files:
+        print("  [UNMEASURABLE] adjusted price panel empty or absent at %s" % L.DATA)
+        print("  set LEDGER_PANEL_DIR to the panel directory, or run from a checkout under your home")
+        return 3
     a4, a2, a1, exact_adj = cell_samples(trades, "adj", cache, old_style=True)
     old_mismatch = 0
+    stamped_adj = 0
     for t in trades:
         if not t.get("entry_px") or not t.get("exit_px") or not t.get("symbol"):
             continue
@@ -138,13 +178,15 @@ def main(argv=None):
         pos = stamp_pos(b, dates, t["entry_ts"][:10], t["exit_ts"][:10])
         if not pos:
             continue
+        stamped_adj += 1
         r = old_ratio(a4, a2, a1, t["strategy_id"], t["symbol"], t["entry_ts"][:4])
         if r is None or abs(r - 1) > 0.005:
             old_mismatch += 1
-    ok &= checkpoint("pre-fix ratio formula reproduces the withdrawn exclusion count",
-                     old_mismatch == OLD_EXCLUDED,
-                     "recomputed=%d published=%d (exact-stamped adj fills=%d)"
-                     % (old_mismatch, OLD_EXCLUDED, exact_adj))
+    status, basis = c_basis_check(stamped_adj, old_mismatch)
+    if status == "UNMEASURABLE":
+        print("  [UNMEASURABLE] %s" % basis)
+        return 3
+    ok &= checkpoint("pre-fix ratio formula reproduces the withdrawn exclusion basis", status == "PASS", basis)
 
     # ---- A. a raw-basis cell: adj bars put the fill outside, raw bars contain it ----
     n4, n2, n1, _ = cell_samples(trades, "raw", cache, old_style=False)
