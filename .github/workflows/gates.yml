@@ -106,10 +106,15 @@ jobs:
       # rank, and a n=2 row published t_iid=-17.89. tools/cluster_mint.py is the
       # single mint (vendored verbatim from the upstream fix); this gate fails if
       # the hub, its summary export or the published page stop restating it.
+      # A DSR reconciliation dumps the whole hub back, so it can republish a
+      # cluster/t block its ledger refutes (main b5591ac imported upstream's
+      # pre-fix block: 32 rows n_clusters=1, 36 below-floor t_iid). That tool now
+      # refuses a stale block; this pins the refusal.
       - name: Every published cluster/t field reproduces from its own ledger
         run: |
           python tools/remint_hub_clusters.py --check
           python tests/test_cluster_remint.py
+          python tests/test_reconcile_cluster_guard.py
 
       # Three pages under docs/ are copies of other artifacts (the pick-audit
       # snapshot, upstream's render tree, the archive render), so the remint
