@@ -375,17 +375,32 @@ def page_rows(text):
 
 
 def drift_ids(page_text, hub_by_id):
-    """Ids whose rendered n disagrees with their hub ledger."""
+    """Ids whose rendered row does not reproduce from its hub row.
+
+    A copied upstream render describes UPSTREAM's hub. Any row whose page cells
+    disagree with this hub's row is scheduled for a whole re-render: the count
+    (data-n, n cell) moved, the status the page advertises is not the status the
+    hub carries (8 rows on 2026-12-08: CH-A1/B1/B6/C3, HEN-TAC-CRY-MOM12,
+    HEN-TAC-ETF-RSI2, HERMES-N10, R6_crypto_rp_mom_top3 said ELIMINATED/RETIRED
+    over an OBSERVE hub row), or any other hub-derived field moved (ET-05's
+    status_source carried upstream's deflated-Sharpe sentence over this hub's
+    "computed from ledger").
+
+    The test is `verify_row`, the same acceptance the renderer applies to its own
+    output - so a row this function does not schedule is a row this page already
+    states correctly.
+    """
     out = []
     for _s, _e, chunk in page_rows(page_text):
         detail = _detail(chunk)
         if not detail:
             continue
-        ev = (hub_by_id.get(str(detail.get("id"))) or {}).get("evidence") or {}
-        if not ev.get("trades"):
+        rid = str(detail.get("id"))
+        row = hub_by_id.get(rid)
+        if row is None:
             continue
-        if (detail.get("n") or 0) != (ev.get("n") or 0):
-            out.append(str(detail.get("id")))
+        if verify_row(chunk, row):
+            out.append(rid)
     return sorted(out)
 
 

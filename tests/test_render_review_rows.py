@@ -162,6 +162,16 @@ def test_drift_ids_finds_a_lagging_row():
                         {"ET-05": HUB_ROW}) == []
 
 
+def test_drift_ids_finds_a_status_the_hub_does_not_carry():
+    """D: a copied render that demotes a row the hub keeps at a lower rung."""
+    page = "<table>%s</table>" % _row(HUB_ROW)
+    demoted = dict(HUB_ROW, status="ELIMINATED")   # what upstream's page now prints
+    page = "<table>%s</table>" % _row(demoted)
+    assert RR.drift_ids(page, {"ET-05": HUB_ROW}) == ["ET-05"]
+    # and a page row that carries the hub's status is not scheduled
+    assert RR.drift_ids("<table>%s</table>" % _row(HUB_ROW), {"ET-05": HUB_ROW}) == []
+
+
 def _card(rid, status, side, data, rule, extra=""):
     return ("<div class='card' id='%s'><h3>n <span class='cls'>ETF</span></h3>"
             "<div class='kpis2'><div>id <b>%s</b></div>"

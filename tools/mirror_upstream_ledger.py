@@ -18,6 +18,11 @@ This tool closes the gap as a *merge*, not a copy:
 * it refuses to run if any affected row has ledger rows that differ outside the
   measured delta, so review-side trade patches (declared-cost restatement,
   rebuilt fills) cannot be silently dropped;
+* a trade the same row/symbol/side carry on the same entry and exit date, with
+  only its exit price (and the gross/net derived from it) moved, is an upstream
+  *re-mark* - the key sees neither an add nor an advanced exit. It is a refusal
+  too unless the strategy is named in ``--adopt-remarks``, because only an
+  operator can say which side's fills are authoritative (2026-12-08: FU-01);
 * the new or advanced rows are restated onto the row's review-side basis
   (``max(declared, measured)``, exactly as tools/cost_basis_restatement.py
   defines it) before they are adopted;
@@ -35,6 +40,8 @@ This tool closes the gap as a *merge*, not a copy:
     python tools/mirror_upstream_ledger.py --upstream <fte checkout> \
         --upstream-commit <sha> --upstream-repo eltonaguiar/findtorontoevents_antigravity.ca
     python tools/mirror_upstream_ledger.py --check   # four-way agreement only
+    python tools/mirror_upstream_ledger.py --upstream <fte checkout> --adopt-remarks FU-01 \
+        --renders --builder <fte>/tools/strategy_hub.py   # adopt an adjudicated re-mark
 
 The tool is idempotent: a second run finds no delta and exits 0 without writing.
 A report is written to docs/review_2026-12-07/ledger_mirror_106781.json.
@@ -63,6 +70,10 @@ REPORT = os.path.join(DOCS, "review_2026-12-07", "ledger_mirror_106781.json")
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import cost_basis_restatement as cbr  # noqa: E402  (format detection + atomic write)
+try:                                    # noqa: E402  (one symbol resolver for the repo)
+    import symbol_attribution as _ATTR
+except ImportError:                     # pragma: no cover - tool absent in a stripped checkout
+    _ATTR = None
 import hub_freshness as HF  # noqa: E402  (timestamp ownership, see tools/hub_freshness.py)
 
 #: Evidence sub-blocks produced by review-side paths with no committed tool.
@@ -132,7 +143,18 @@ def sha(path):
 
 
 def trade_key(t):
+    """Row + symbol + side + entry/exit date: one trade, one key.
+
+    Symbol and side are in the key because they are NOT part of the delta the key
+    is allowed to absorb. Without them, two same-day trades of one row (FX-09's
+    EURUSD and GBPUSD entries on 2026-12-07, both exits advancing to 2026-12-08)
+    share a key position, so an advanced exit could be paired with the other
+    symbol's record: measured 2026-12-08 the first merge wrote EURUSD twice and
+    dropped GBPUSD, and the hub carried four byte-identical duplicate trades.
+    """
     return (t.get("strategy_id"),
+            _symbol_of(t),
+            str(t.get("side") or "").upper(),
             str(t.get("entry_ts") or t.get("entry_date") or t.get("entry_utc") or "")[:10],
             str(t.get("exit_ts") or t.get("exit_date") or t.get("exit_utc") or "")[:10])
 
@@ -140,6 +162,185 @@ def trade_key(t):
 def log_key(t):
     return (t.get("row_id"), t.get("symbol"),
             str(t.get("entry_utc") or "")[:10], str(t.get("exit_utc") or "")[:10])
+
+
+#: Fields the review side adds to a trade AFTER the mirror (tools/symbol_attribution.py
+#: resolves the instrument for a fill that named it under proxy/ticker/instrument/
+#: position). They are not upstream facts: a fill that carries them is the same fill,
+#: and they must not make it look like a delta - nor be silently dropped by adopting
+#: upstream's copy. The attribution pass is re-run after the merge instead.
+REVIEW_TRADE_FIELDS = ("symbol", "symbol_role", "symbol_source", "symbol_pair_hint")
+
+#: The fields an upstream re-mark may move. A trade whose row, symbol, side,
+#: entry date and exit date are unchanged but whose entry or exit price - and the
+#: gross/net derived from it - moved is the SAME trade re-marked by a later
+#: upstream run (same trade_id in the trade log on 2026-12-08, 52/52 fills). It is
+#: not a drop plus an add, and it is not a review-side patch: the review
+#: transforms restate cost and quarantine rows, they never rewrite a fill.
+#: ``trade_key`` cannot express it (nothing was added, advanced or dropped), so a
+#: re-mark is paired here by identity and adopted only when the operator has
+#: adjudicated it (``--adopt-remarks``). See docs/review_2026-12-08/
+#: LEDGER_REMARKS.md for the case that added this path.
+REMARK_PRICE_FIELDS = ("entry_px", "exit_px")
+MARK_FIELDS = REMARK_PRICE_FIELDS + ("gross_pct", "net_pct")
+
+
+def _symbol_of(t):
+    """The instrument a fill names, resolved exactly as the review side resolves it.
+
+    Upstream's hub names the instrument ``proxy`` or ``position`` on many rows while
+    the review hub carries the resolved ``symbol``, so both sides have to resolve the
+    same way or one row's trades look like a wholesale replacement of the other's.
+    One resolver, not two: tools/symbol_attribution.py owns the rule.
+    """
+    if _ATTR is not None:
+        return str(_ATTR.resolve(t)[0] or "")
+    for key in ("symbol", "ticker", "instrument", "proxy", "position"):
+        val = t.get(key)
+        if val is not None and str(val).strip().lower() not in ("", "n/a", "na", "none", "null", "nan", "-"):
+            return str(val).strip()
+    return ""
+
+
+def trade_identity(t):
+    """Identity of a trade that survives a re-mark of its prices."""
+    return (t.get("strategy_id") or t.get("row_id") or "",
+            _symbol_of(t),
+            str(t.get("side") or "").upper(),
+            str(t.get("entry_ts") or t.get("entry_date") or t.get("entry_utc") or "")[:10],
+            str(t.get("exit_ts") or t.get("exit_date") or t.get("exit_utc") or "")[:10])
+
+
+def annotate_export_symbols(rows, hub, source="hub"):
+    """Give a flat export row the instrument its own hub row names.
+
+    The flat export carries only the ``symbol`` column, so a fill whose instrument
+    lives under ``instrument``/``proxy``/``position`` in the hub's embedded trade
+    arrives as ``n/a`` (6,934 fills on 2026-12-08; 2,714 recoverable). Keying the
+    merge on a symbol the export does not carry would read every such fill as a
+    drop plus an add and reorder the whole export. Returns the number filled.
+    """
+    index = {}
+    for s in hub.get("strategies") or []:
+        sid = s.get("id")
+        for t in (s.get("evidence") or {}).get("trades") or []:
+            sym = _symbol_of(t)
+            if not sym:
+                continue
+            index.setdefault((sid, str(t.get("side") or "").upper(),
+                              str(t.get("entry_ts") or "")[:10],
+                              str(t.get("exit_ts") or "")[:10],
+                              t.get("net_pct")), sym)
+    filled = 0
+    for r in rows:
+        if _symbol_of(r):
+            continue
+        sym = index.get((r.get("strategy_id"), str(r.get("side") or "").upper(),
+                         str(r.get("entry_ts") or "")[:10],
+                         str(r.get("exit_ts") or "")[:10], r.get("net_pct")))
+        if sym:
+            r["symbol"] = sym
+            r["symbol_source"] = source
+            filled += 1
+    return filled
+
+
+def _canon(t):
+    """A trade in one shape, whichever key its instrument arrived under.
+
+    The review side adds ``symbol``/``symbol_role``/``symbol_source``; upstream
+    names the same instrument ``proxy`` on many rows. Both are reduced to one
+    ``symbol`` key, so an attributed fill is the same fill and a re-mark is still
+    a re-mark when only one side carries the resolved field.
+    """
+    out = {k: v for k, v in t.items()
+           if k not in REVIEW_TRADE_FIELDS and k != "proxy"}
+    sym = _symbol_of(t)
+    if sym:
+        out["symbol"] = sym
+    return out
+
+
+def _ser(t):
+    """Canonical serialisation: review-added fields never make a fill look different."""
+    return json.dumps(_canon(t), sort_keys=True)
+
+
+def _multiset_diff(up_records, rev_records):
+    up = Counter(_ser(t) for t in up_records)
+    rev = Counter(_ser(t) for t in rev_records)
+    return ([json.loads(x) for x in (up - rev).elements()],
+            [json.loads(x) for x in (rev - up).elements()])
+
+
+def remark_pairs(up_records, rev_records, admit=None):
+    """Pair reviewed records with upstream re-marks of the same trade.
+
+    Only records whose strategy/row id is in ``admit`` are paired; a re-mark of
+    a row nobody adjudicated stays an unpaired difference. A pair must move a
+    price and differ in ``MARK_FIELDS`` only, one reviewed record per upstream
+    record on that identity: a changed side or date is a different trade and is
+    never adopted as a re-mark, and a difference confined to ``net_pct`` (the
+    review rounds it, the generator prints four places) is not a moved fill.
+    """
+    up_only, rev_only = _multiset_diff(up_records, rev_records)
+    pools, reviewed = {}, {}
+    for t in up_only:
+        sid = t.get("strategy_id") or t.get("row_id")
+        if admit is not None and sid not in admit:
+            continue
+        pools.setdefault(trade_identity(t), []).append(t)
+    for t in rev_only:
+        sid = t.get("strategy_id") or t.get("row_id")
+        if admit is not None and sid not in admit:
+            continue
+        reviewed.setdefault(trade_identity(t), []).append(t)
+    pairs = []
+    for ident, rev_group in reviewed.items():
+        up_group = pools.get(ident) or []
+        # Only a clean group replacement is a re-mark: one reviewed record per
+        # upstream record on that identity. Anything lopsided is a real add/drop.
+        if not up_group or len(up_group) != len(rev_group):
+            continue
+        for r, u in zip(sorted(rev_group, key=_ser), sorted(up_group, key=_ser)):
+            # only shared fields can prove a re-mark: the flat export drops a key
+            # here and there (``tier``) and a missing key is not a moved price
+            moved = {k for k in set(r) & set(u) if r.get(k) != u.get(k)}
+            if not moved or not moved <= set(MARK_FIELDS):
+                continue
+            if not any(r.get(k) != u.get(k) for k in REMARK_PRICE_FIELDS):
+                continue        # a net_pct rounding difference is not a moved fill
+            pairs.append((r, u))
+    return pairs
+
+
+def apply_remarks(records, pairs):
+    """Replace each reviewed record with upstream's re-mark of the same trade.
+
+    Fields only the reviewed record carries (``trade_id``, ``row``, ...) are kept,
+    so a trade stays addressable in the trade log after its mark moves.
+    """
+    replace = {_ser(r): u for r, u in pairs}
+    out, n = [], 0
+    for t in records:
+        u = replace.get(_ser(t))
+        if u is None:
+            out.append(t)
+            continue
+        w = copy.deepcopy(u)
+        for k, v in t.items():
+            w.setdefault(k, v)
+        out.append(w)
+        n += 1
+    return out, n
+
+
+def remark_summary(pairs):
+    """Report-safe rendering of an adopted re-mark (no ledger rows pasted)."""
+    return [{"identity": list(trade_identity(r)),
+             "before": {k: r.get(k) for k in MARK_FIELDS},
+             "after": {k: u.get(k) for k in MARK_FIELDS}}
+            for r, u in pairs]
 
 
 def pair_delta(up_records, rev_records, keyfn, same_fields, moved_index):
@@ -195,8 +396,15 @@ def merge_records(up_records, rev_records, keyfn, same_fields, moved_index):
     return out, stats
 
 
-def merge_trades(up_trades, rev_trades):
-    return merge_records(up_trades, rev_trades, trade_key, (0, 1), 2)
+def merge_trades(up_trades, rev_trades, remarks=()):
+    """Merge a row's ledger, with adjudicated re-marks adopted in place."""
+    if remarks:
+        rev_trades, replaced = apply_remarks(rev_trades, remarks)
+    else:
+        replaced = 0
+    out, stats = merge_records(up_trades, list(rev_trades), trade_key, (0, 1, 2, 3), 4)
+    stats["re_marked"] = replaced
+    return out, stats
 
 
 def restate_to_review_basis(t, applied_bps, basis_bps):
@@ -252,8 +460,13 @@ def load_upstream(path):
     return h, a, tl
 
 
-def diff_payload(up_hub, rev_hub):
-    """Every row-level ledger delta between the two hubs."""
+def diff_payload(up_hub, rev_hub, adopt_remarks=frozenset()):
+    """Every row-level ledger delta between the two hubs.
+
+    A row whose only difference is an upstream re-mark of an existing fill is a
+    refusal unless the row is named in ``adopt_remarks`` - the guard stays
+    fail-closed, the adjudication is explicit and recorded in the report.
+    """
     us = {s.get("id"): s for s in up_hub.get("strategies") or []}
     rs = {s.get("id"): s for s in rev_hub.get("strategies") or []}
     if set(us) != set(rs):
@@ -265,15 +478,40 @@ def diff_payload(up_hub, rev_hub):
         rt = list((rs[sid].get("evidence") or {}).get("trades") or [])
         uc = Counter(trade_key(t) for t in ut)
         rc = Counter(trade_key(t) for t in rt)
-        if uc == rc:
+        # A re-mark keeps the key, so it has to be looked for on every row, not
+        # only on rows whose key multiset moved: five rows on 2026-12-08 carried
+        # 52 re-marked fills and three of them showed no key delta at all.
+        pairs = remark_pairs(ut, rt)
+        if not pairs and uc == rc:
             continue
-        u_common = [t for t in ut if trade_key(t) in rc]
-        r_common = [t for t in rt if trade_key(t) in uc]
-        if Counter(json.dumps(t, sort_keys=True) for t in u_common) != \
-                Counter(json.dumps(t, sort_keys=True) for t in r_common):
+        if pairs and sid not in adopt_remarks:
+            raise SystemExit(
+                "mirror refused: %s carries %d upstream re-marked fill(s) - same row, symbol, side "
+                "and entry/exit date, moved exit price - which the key sees as neither added nor "
+                "advanced. Adjudicate which side's fills are authoritative, write the decision to "
+                "docs/review_*/, then re-run with --adopt-remarks %s" % (sid, len(pairs), sid))
+        if sid not in adopt_remarks:
+            pairs = []
+        # the adjudicated re-marks are the delta, not a difference outside it
+        skip_up = Counter(_ser(u) for _r, u in pairs)
+        skip_rev = Counter(_ser(r) for r, _u in pairs)
+        rest = {}
+        for src, skip in ((ut, skip_up), (rt, skip_rev)):
+            keep = []
+            remaining = Counter(skip)
+            for t in src:
+                k = _ser(t)
+                if remaining[k] > 0:
+                    remaining[k] -= 1
+                    continue
+                keep.append(t)
+            rest[id(src)] = keep
+        u_common = [t for t in rest[id(ut)] if trade_key(t) in rc]
+        r_common = [t for t in rest[id(rt)] if trade_key(t) in uc]
+        if Counter(_ser(t) for t in u_common) != Counter(_ser(t) for t in r_common):
             raise SystemExit("mirror refused: %s carries ledger rows that differ outside the delta; "
                              "merge it by hand" % sid)
-        deltas[sid] = {"up": ut, "rev": rt}
+        deltas[sid] = {"up": ut, "rev": rt, "remarks": pairs}
     return deltas
 
 
@@ -308,6 +546,10 @@ def main(argv=None):
     ap.add_argument("--builder", default=None,
                     help="path to the fte checkout's tools/strategy_hub.py used as the row/drilldown "
                          "formatter; required by --renders")
+    ap.add_argument("--adopt-remarks", action="append", default=[], metavar="STRATEGY_ID",
+                    help="adopt upstream's re-marked fills for this strategy id (same row, symbol, "
+                         "side and entry/exit date; moved exit price). Without it a re-mark is a "
+                         "refusal. Repeatable; the adjudication must be recorded in docs/review_*/.")
     ap.add_argument("--report", default=REPORT)
     a = ap.parse_args(argv)
 
@@ -342,7 +584,11 @@ def main(argv=None):
     if not a.upstream:
         raise SystemExit("--upstream <fte checkout> is required to mirror")
     up_hub, up_export, up_log = load_upstream(a.upstream)
-    deltas = diff_payload(up_hub, hub)
+    # Key the flat export on an instrument it can actually carry: resolve it from the
+    # hub each export row was written from, on both sides.
+    export_symbols = annotate_export_symbols(export, hub, source="hub")
+    up_export_symbols = annotate_export_symbols(up_export, up_hub, source="upstream-hub")
+    deltas = diff_payload(up_hub, hub, adopt_remarks=set(a.adopt_remarks))
     us = {s.get("id"): s for s in up_hub.get("strategies") or []}
     rs = {s.get("id"): s for s in hub.get("strategies") or []}
     up_sum = {r.get("id"): r for r in json.load(
@@ -359,7 +605,7 @@ def main(argv=None):
     report_rows = []
     for sid, d in deltas.items():
         urow, rrow = us[sid], rs[sid]
-        merged, mstats = merge_trades(d["up"], d["rev"])
+        merged, mstats = merge_trades(d["up"], d["rev"], d.get("remarks") or ())
         basis = row_basis(rrow)
         measured = measured_cost(d["up"])
         if basis is None:
@@ -436,7 +682,8 @@ def main(argv=None):
             "n_before": (rrow.get("evidence") or {}).get("n"),
             "n_after": (new_row.get("evidence") or {}).get("n"),
             "added": mstats["added"], "advanced": mstats["advanced"],
-            "dropped": mstats["dropped"],
+            "dropped": mstats["dropped"], "re_marked": mstats.get("re_marked", 0),
+            "re_marks": remark_summary(d.get("remarks") or ()),
             "basis_bps_rt": traded_basis, "measured_bps_rt": measured,
             "trades_restated": restated,
             "preserved": ["benchmark", "evidence.price_reproduction", "evidence.dsr*",
@@ -472,8 +719,26 @@ def main(argv=None):
         raise SystemExit("mirror refused: merged total %d != upstream closed_trade_count %r"
                          % (total, up_hub.get("closed_trade_count")))
 
-    new_export, ex_stats = merge_records(up_export, export, trade_key, (0, 1), 2)
+    # The flat export and the trade log must move with the hub, or one fill would
+    # carry three marks across the three artifacts. Pair the adjudicated re-marks
+    # in each of them and refuse if one artifact does not carry the same trades.
+    admitted = {sid for sid, d in deltas.items() if d.get("remarks")}
+    ex_pairs = remark_pairs(up_export, export, admit=admitted) if admitted else []
+    lg_pairs = remark_pairs(up_log, trade_log, admit=admitted) if admitted else []
+    for sid in sorted(admitted):
+        want = len(deltas[sid]["remarks"])
+        for name, pairs, idfield in (("all_trades.json", ex_pairs, "strategy_id"),
+                                     ("trade_log.csv", lg_pairs, "row_id")):
+            got = sum(1 for r, _u in pairs if r.get(idfield) == sid)
+            if got != want:
+                raise SystemExit("mirror refused: %s carries %d re-marked fill(s) of %s but the hub "
+                                 "has %d; the artifacts disagree about one fill" % (name, got, sid, want))
+    export, export_remarks = apply_remarks(export, ex_pairs)
+    trade_log, log_remarks = apply_remarks(trade_log, lg_pairs)
+    new_export, ex_stats = merge_records(up_export, export, trade_key, (0, 1, 2, 3), 4)
     new_log, lg_stats = merge_records(up_log, trade_log, log_key, (0, 1, 2), 3)
+    ex_stats["re_marked"] = export_remarks
+    lg_stats["re_marked"] = log_remarks
     if len(new_export) != total:
         raise SystemExit("mirror refused: export %d rows != hub total %d" % (len(new_export), total))
     if len(new_log) != total:
@@ -506,6 +771,19 @@ def main(argv=None):
         w = csv.DictWriter(fh, fieldnames=log_fields)
         w.writeheader()
         w.writerows(new_log)
+
+    # The merge adopts upstream's copy of a moved fill, and upstream does not carry
+    # the review side's symbol attribution: re-resolve it from the trade's own keys
+    # before anything renders or is reported.
+    attribution = {"ran": False}
+    attr_tool = os.path.join(HERE, "symbol_attribution.py")
+    if os.path.exists(attr_tool):
+        import subprocess
+        rc = subprocess.run([sys.executable, attr_tool, "--apply"], cwd=ROOT, check=False).returncode
+        if rc:
+            raise SystemExit("mirror refused: tools/symbol_attribution.py --apply failed after the merge")
+        attribution = {"ran": True, "tool": "tools/symbol_attribution.py",
+                       "artifact": "docs/symbol_attribution.json"}
 
     renders = {"refreshed": False}
     if a.renders:
@@ -567,6 +845,16 @@ def main(argv=None):
         # the ledger does not support (25 rows did on 2026-12-07).
         subprocess.run([sys.executable, "tools/remint_hub_clusters.py", "--apply"],
                        cwd=ROOT, check=False)
+        # Two more page surfaces the copied render imports from upstream and this
+        # repo owns: the re-scoped rule text and the forward-test tables. Both are
+        # gated in CI, so a refresh that skipped them published a page the next gate
+        # run would refuse.
+        for cmd in (["tools/sync_render_rescope_rule.py"],
+                    ["tools/refresh_forward_tables.py"]):
+            rc = subprocess.run([sys.executable] + cmd, cwd=ROOT, check=False).returncode
+            if rc:
+                raise SystemExit("mirror refused: %s failed after the row re-render"
+                                 % " ".join(cmd))
         for cmd in (["tools/render_status_gate.py", "--check"],
                     ["tools/reconcile_strategies_status.py", "--check"],
                     ["tools/render_review_rows.py", "--check-drilldown"],
@@ -614,7 +902,9 @@ def main(argv=None):
         "before": before, "after": after,
         "rows": report_rows,
         "export_delta": ex_stats, "trade_log_delta": lg_stats,
-        "renders": renders, "dsr_remint": remint,
+        "export_symbols_resolved_from_hub": {"this_hub": export_symbols,
+                                             "upstream_hub": up_export_symbols},
+        "renders": renders, "dsr_remint": remint, "symbol_attribution": attribution,
         "verification": {"four_way": problems or "exact agreement",
                          "status_counts": dict(sorted(counts.items()))},
         "not_mirrored": ["docs/all_trades.csv (already the 106,781 upstream export; it is the "
