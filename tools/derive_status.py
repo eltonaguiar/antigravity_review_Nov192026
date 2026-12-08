@@ -59,7 +59,11 @@ def forward_links(fwd_progress):
     return by_row
 
 def build():
-    strat = (load("strategies.json") or {}).get("rows") or []
+    # The comparison column is the hub's own status, not the export's: the hub is the
+    # ledger of record (tools/reconcile_strategies_status.py moves the export toward
+    # it), and it is the only artifact that carries INSUFFICIENT_EVIDENCE. Reading the
+    # export here is how this page advertised "74" while the hub held 18.
+    strat = (load("strategies_hub.json") or {}).get("strategies") or []
     dsr_doc = load("dsr_sensitivity.json") or {}
     # The SAME table the promotion gate reads. gate_rows() fails closed on an ambiguous
     # artifact rather than silently falling back to the other table.
@@ -166,6 +170,7 @@ def build():
                   "BLOCKED_ON_DATA": "no price-backed trades",
                   "ACCUMULATING": "everything else; a sample below the 200-trade floor is ACCUMULATING, never ELIMINATED"},
         "inputs": {"strategies": len(strat), "dsr_rows": len(dsr), "dsr_basis": dsr_basis,
+                   "current_status_source": "docs/strategies_hub.json",
                    "nonoverlap_rows": len(nov),
                    "forward_runnable": forward_runnable,
                    "forward_tests_naming_a_row": sum(1 for t in ((load("forward_progress.json") or {}).get("tests") or [])

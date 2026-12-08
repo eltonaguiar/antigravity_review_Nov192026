@@ -134,6 +134,18 @@ jobs:
           python tools/reconcile_strategies_status.py --check
           python tests/test_reconcile_strategies_status.py
 
+      # The merged page is a static render, so its status legend can keep printing a
+      # count the hub moved past: CANDIDATE 74 / ACCUMULATING 70 on the page, 18 and 56
+      # in docs/strategies_hub.json, 0 in a demoted hub nothing could render, 27 on the
+      # derived-status tab. Four vintages of one number. This compares every count the
+      # page prints - legend cells, counts block, snapshot banner - and the derived tab's
+      # "advertised live" total against the hub, and fails an undefined status.
+      - name: Hub page counts match the hub JSON (taxonomy + banners)
+        run: |
+          python tools/stamp_status_counts.py --check
+          python tools/hub_entry_audit.py --check --out diag/hub_entry_audit.json
+          python tests/test_hub_entry_audit.py
+
       # A row may not publish a statistic on a cost basis its declaration
       # contradicts. A row declares cost_bps_rt; its mean/t/PF/win-rate/holdout were
       # recomputed from net_pct values its engine emitted at its own cost, so 27 rows

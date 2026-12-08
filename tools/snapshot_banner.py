@@ -90,11 +90,28 @@ def live_figures():
     return fig
 
 
-def banner_text(fig):
+STATUS_ORDER = ["CANDIDATE", "ACCUMULATING", "OBSERVE", "ELIMINATED", "BLOCKED_ON_DATA",
+                "RETIRED", "GATE", "QUARANTINED"]
+STATUS_CLAUSE_RE = re.compile(r"status ([^;]+);")
+STATUS_TOKEN_RE = re.compile(r"\b([A-Z][A-Z_]{2,}) (\d+)\b")
+
+
+def status_parts(fig):
+    """Every status the hub carries, with its count, in a stable order.
+
+    One emitter for the banner's status clause and for the check below: when the
+    clause was hand-maintained, a hub rebuild moved the counts and the banner kept
+    printing the previous split (ELIMINATED 98 / OBSERVE 90 while the hub held
+    91 / 80 and 18 CANDIDATE it never mentioned).
+    """
     st = fig["status"]
-    order = ["CANDIDATE", "ACCUMULATING", "OBSERVE", "ELIMINATED", "BLOCKED_ON_DATA", "RETIRED", "GATE", "QUARANTINED"]
-    parts = ["%s %d" % (k, st[k]) for k in order if st.get(k)]
-    parts += ["%s %d" % (k, v) for k, v in sorted(st.items()) if k not in order and v]
+    parts = ["%s %d" % (k, st[k]) for k in STATUS_ORDER if st.get(k)]
+    parts += ["%s %d" % (k, v) for k, v in sorted(st.items()) if k not in STATUS_ORDER and v]
+    return parts
+
+
+def banner_text(fig):
+    parts = status_parts(fig)
     extra = ""
     if fig.get("csv_rows") and fig["trades"] is not None and int(fig["csv_rows"]) != int(fig["trades"]):
         extra = (' The flat export <code>docs/all_trades.csv</code> mirrors the upstream repository at a different '
@@ -190,6 +207,18 @@ def check(pages=None, fig=None):
         if "%s closed trades" % num(fig["trades"] or 0) not in body:
             problems.append((path, "banner quotes a stale trade count"))
             continue
+        clause = STATUS_CLAUSE_RE.search(body)
+        if clause:
+            shown = {k: int(v) for k, v in STATUS_TOKEN_RE.findall(clause.group(1))}
+            stale = [("%s: banner says %s vs hub %d"
+                      % (k, "nothing" if k not in shown else shown[k], want))
+                     for k, want in sorted(fig["status"].items())
+                     if want and shown.get(k) != want]
+            extra = ["%s: banner %d vs hub 0" % (k, v) for k, v in sorted(shown.items())
+                     if not fig["status"].get(k)]
+            if stale or extra:
+                problems.append((path, "banner status clause is stale (%s)" % "; ".join((stale + extra)[:4])))
+                continue
         if path in EMITTED_BY_BUILDER:
             # Builder banners share the count claim but not the snapshot wording.
             if "{CANON}" in body or "{canon}" in body:

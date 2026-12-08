@@ -184,6 +184,17 @@ jobs:
 
       - name: Verify merged-page structure
         run: python3 tools/check_merged_page.py
+
+      # The merged page's status legend, banner and derived-status tab are three
+      # static surfaces that each carried a different count for the same hub
+      # (74 / 27 / 18) because nothing compared them. Stamp the legend from the
+      # hub JSON and refuse to publish a page advertising a count or a status the
+      # hub does not contain.
+      - name: Stamp + verify hub status counts
+        run: |
+          set -euo pipefail
+          python3 tools/stamp_status_counts.py
+          python3 tools/hub_entry_audit.py --check --out diag/hub_entry_audit.json
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:

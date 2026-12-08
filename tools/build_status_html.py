@@ -33,12 +33,17 @@ def main():
     basis = (d.get("inputs") or {}).get("dsr_basis") or "undeclared"
     matrix = collections.Counter((r["label_current"], r["label_derived"]) for r in rows)
     live = {"CANDIDATE", "PROVEN", "FORWARD"}
-    order = {"PROVEN": 0, "CANDIDATE": 1, "ACCUMULATING": 2, "ELIMINATED": 3, "BLOCKED_ON_DATA": 4}
+    order = {"PROVEN": 0, "FORWARD": 1, "CANDIDATE": 2, "ACCUMULATING": 3, "OBSERVE": 4,
+             "INSUFFICIENT_EVIDENCE": 5, "ELIMINATED": 6, "BLOCKED_ON_DATA": 7, "GATE": 8,
+             "RETIRED": 9, "QUARANTINED": 10}
     rows.sort(key=lambda r: (order.get(r["label_derived"], 9), -(r.get("n_nonoverlap") or 0)))
 
     def badge(label):
-        colour = {"PROVEN": "#3fb950", "CANDIDATE": "#58a6ff", "ACCUMULATING": "#d29922",
-                  "ELIMINATED": "#f85149", "BLOCKED_ON_DATA": "#8b949e"}.get(label, "#8b949e")
+        colour = {"PROVEN": "#3fb950", "FORWARD": "#58a6ff", "CANDIDATE": "#58a6ff",
+                  "ACCUMULATING": "#d29922", "OBSERVE": "#8b949e",
+                  "INSUFFICIENT_EVIDENCE": "#bf8700", "ELIMINATED": "#f85149",
+                  "BLOCKED_ON_DATA": "#8b949e", "GATE": "#a371f7", "RETIRED": "#6e7681",
+                  "QUARANTINED": "#ff7b72"}.get(label, "#8b949e")
         return '<span class="b" style="border-color:%s;color:%s">%s</span>' % (colour, colour, label)
 
     trs = []
