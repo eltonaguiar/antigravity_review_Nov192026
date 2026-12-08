@@ -24,6 +24,10 @@ a stale copy cannot quietly drop it.
     python tools/registry_sync.py --check      # exit 1 on drift or lost provenance
     python tools/registry_sync.py --sync       # rewrite the mirror from the source
     python tools/registry_sync.py --json PATH  # write the comparison evidence
+
+`--sync` refuses a source that fails the KYT-05/KYT-05R re-registration invariants
+even when the mirror already equals it: nothing to write is not the same as safe
+to accept, and the repairer may not certify a record the gate would call broken.
 """
 from __future__ import annotations
 
@@ -607,6 +611,27 @@ def main(argv=None):
         print("ERROR: %s" % exc)
         print("VERDICT: SOURCE UNAVAILABLE - refusing to report sync state")
         return 2
+
+    if a.sync:
+        # Refuse a source that lost the re-registration provenance BEFORE deciding
+        # whether there is anything to write. `sync_mirror` already refuses one,
+        # but it is only reached when the mirror differs: a mirror that already
+        # equals a broken source would otherwise be reported as "nothing to do"
+        # and exit 0, i.e. accepted. Nothing to write is not the same as safe to
+        # accept, and the repairer may not certify what the gate calls broken.
+        try:
+            source_doc = load_bytes(source["bytes"])
+        except ValueError as exc:
+            print("ERROR: refusing to sync: source of record is not valid JSON: %s" % exc)
+            print("VERDICT: SOURCE REJECTED - refusing to accept a source that cannot be read")
+            return 2
+        src_inv = reregistration_invariants(source_doc)
+        if not src_inv["ok"]:
+            print("ERROR: refusing to sync: source of record fails the re-registration "
+                  "invariants: %s" % "; ".join(src_inv["failures"]))
+            print("VERDICT: SOURCE REJECTED - refusing to accept a source that lost its "
+                  "KYT-05/KYT-05R provenance; the mirror was not written")
+            return 2
 
     before = compare(a.registry, source)
     ok = _print_report(before)

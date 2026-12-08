@@ -217,6 +217,10 @@ jobs:
           # Exit-code policy: 0/1/2 are stubbed through the gate so 2 (source
           # unavailable) can never be silently flattened into 1 (drift) again.
           python tests/test_registry_sync_gate.py
+          # The repair job, not just the check. A sync workflow that ran on push,
+          # committed more than the mirror, or dropped the provenance refusal
+          # would reintroduce the 2026-12-08 defect with a green-looking file.
+          python tests/test_registry_sync_workflow.py
           # T4 measures convention FIT (self-consistency), not tradeable fills: every same-bar
           # engine on daily bars must be published as a non-tradeable fill, a per-engine verdict
           # needs n>=20 gate-sample rows, and check_T4/check_T4T must fail closed when the claim

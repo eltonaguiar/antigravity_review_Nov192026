@@ -332,6 +332,30 @@ def test_cli_check_gates_and_sync_repairs():
     assert rc == 0
 
 
+def test_sync_refuses_a_provenance_broken_source_even_when_the_mirror_matches():
+    """C2: nothing to write is not acceptance - a source that lost KYT-05R is refused.
+
+    `sync_mirror` already refuses such a source, but it is only called when the
+    mirror differs. A mirror that already equals a broken source used to be
+    reported as "nothing to do" and exit 0, which is the repairer certifying a
+    record the gate calls broken. The refusal is now unconditional for --sync.
+    """
+    d = _tmpdir()
+    broken = _registry(**{"tests.1.re_registration_reason": None})
+    mirror = os.path.join(d, "mirror.json")
+    fte = os.path.join(d, "fte.json")
+    _write(mirror, broken)
+    _write(fte, broken)
+    before = open(mirror, "rb").read()
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        rc = R.main(["--sync", "--registry", mirror, "--fte-registry", fte])
+    text = out.getvalue()
+    assert rc == 2, (rc, text)
+    assert "SOURCE REJECTED" in text, text
+    assert open(mirror, "rb").read() == before, "the mirror was rewritten from a rejected source"
+
+
 def main():
     cases = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_")]
     failed = 0

@@ -1,0 +1,243 @@
+name: registry sync
+
+# docs/kyt_preregistrations.json is a MIRROR of the FTE repo's
+# docs/strategy_hub/kyt_preregistrations.json - a file this repository does not
+# own. `hardening gates` only CHECKS it and fails closed on drift; no workflow
+# ever RAN the repair, so every FTE registry change reddened `hardening gates`
+# until someone synced by hand. On 2026-12-08 gates run 47998237973 went red at
+# 05:57:05Z and the next run (47998333446) was green 46 s later: a sub-minute
+# divergence is what a hand fix looks like, not what a checker can prevent.
+#
+# This job is the repairer, and it is deliberately NOT triggered by push: one
+# run per FTE change is enough. The fast path is a `repository_dispatch` from
+# FTE (`fte-registry-changed`, optional client_payload.source_commit); the
+# 6-hourly schedule is only a net for a dispatch that never arrived. The gate
+# stays the verifier and is not loosened or folded into the sync.
+#
+#   1. `registry_sync.py --sync` re-reads the source of record and rewrites the
+#      mirror. It refuses (exit 2) a source that lost the KYT-05R provenance -
+#      even when the mirror already equals it - so a stale source can never be
+#      copied over a good one.
+#   2. The gate runs in this job BEFORE anything is committed. A mirror the gate
+#      would call DRIFT is never pushed, so this job cannot be the reason main
+#      goes red.
+#   3. Only docs/kyt_preregistrations.json is committed, and only when its
+#      content changed. A no-op run leaves the branch untouched.
+#   4. After the push the gate runs once more against the pushed tree, and the
+#      run id plus the commit it wrote are printed in the log and step summary.
+#
+# There is no `environment:` reviewer on purpose. A human approval would trade
+# the recurring red for a recurring "pending approval" while the mirror stays
+# stale, which is the same defect with a quieter colour; the gate behind the
+# sync is what makes an automated advance safe to trust.
+
+on:
+  schedule:
+    # Safety net only - the dispatch is the fast path. Off the hour, and not on
+    # refresh-sources' :17, so two scheduled writers do not race on main.
+    - cron: "41 */6 * * *"
+  repository_dispatch:
+    types: [fte-registry-changed]
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: "Why this sync is being run by hand (recorded in the summary)"
+        required: false
+        default: "manual registry sync"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: registry-sync
+  # Queue, do not cancel: a sync in flight holds a source read plus a commit.
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # Named once so the commit message cannot disagree with the tool it reads.
+      FTE_REPO: eltonaguiar/findtorontoevents_antigravity.ca
+    steps:
+      - name: Checkout the branch this run writes to
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          # The push-race retry rebases onto origin, so the job needs the history
+          # rather than a depth-1 clone.
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Record this run and the mirror it started from
+        env:
+          DISPATCH_SOURCE_COMMIT: ${{ github.event.client_payload.source_commit }}
+          DISPATCH_REASON: ${{ github.event.inputs.reason }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### Registry mirror sync"
+            echo ""
+            echo "- sync run: [\`${GITHUB_RUN_ID}\`](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})"
+            echo "- trigger: \`${GITHUB_EVENT_NAME}\`"
+            echo "- branch: \`${GITHUB_REF_NAME}\`"
+            if [ -n "${DISPATCH_SOURCE_COMMIT:-}" ]; then
+              echo "- FTE dispatch says its registry moved to: \`${DISPATCH_SOURCE_COMMIT}\`"
+            fi
+            if [ -n "${DISPATCH_REASON:-}" ]; then
+              echo "- reason: ${DISPATCH_REASON}"
+            fi
+            echo "- mirror before: \`$(sha256sum docs/kyt_preregistrations.json | cut -d' ' -f1)\` ($(wc -c < docs/kyt_preregistrations.json) B)"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Exit 2 is the refusal this workflow must never lose: the source was
+      # unreadable, or it dropped the KYT-05R re-registration provenance. In
+      # that case nothing is written and nothing is committed.
+      - name: Sync the mirror from the source of record (refuses lost provenance)
+        run: |
+          set +e
+          python tools/registry_sync.py --sync --json diag/registry_sync_sync.json
+          rc=$?
+          set -e
+          if [ "$rc" -eq 2 ]; then
+            echo "::error::registry sync refused - the source of record was unreadable or it lost the KYT-05R provenance; the mirror was not written and nothing will be committed"
+            exit 2
+          elif [ "$rc" -ne 0 ]; then
+            echo "::error::registry sync did not converge (exit $rc); nothing will be committed"
+            exit "$rc"
+          fi
+
+      # Verify BEFORE committing: if the repaired mirror would still read as
+      # DRIFT to the gate, main must not receive it. The gate writes the audit
+      # artifact, which is not part of the sync commit, so restore it afterwards.
+      - name: Gate the repaired mirror (before committing)
+        run: |
+          set +e
+          python tools/registry_sync_gate.py --json diag/registry_sync_gate.json
+          rc=$?
+          set -e
+          git checkout -- docs/prereg_forward_audit.json 2>/dev/null || true
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::the gate did not report IN SYNC after the sync (exit $rc); nothing will be committed"
+            exit "$rc"
+          fi
+
+      # Only the mirror may move, and only when it moved. Every other path the
+      # gate or the sync touches stays uncommitted.
+      - name: Commit docs/kyt_preregistrations.json only when it changed
+        id: commit
+        run: |
+          set -euo pipefail
+          if git diff --quiet HEAD -- docs/kyt_preregistrations.json; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "mirror already equals the source of record: nothing to commit (no-op run)"
+            echo "- changed: \`false\` (mirror already matched; nothing committed)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          SRC_COMMIT=$(python -c "import json;d=json.load(open('diag/registry_sync_sync.json'));print((d.get('source_of_record') or {}).get('commit') or 'unknown')")
+          SRC_SHA=$(python -c "import json;d=json.load(open('diag/registry_sync_sync.json'));print((d.get('source_of_record') or {}).get('sha256') or 'unknown')")
+          BEFORE_SHA=$(python -c "import json;d=json.load(open('diag/registry_sync_sync.json'));print(((d.get('before') or {}).get('mirror') or {}).get('sha256') or 'unknown')")
+          git add -- docs/kyt_preregistrations.json
+          git commit \
+            -m "chore(registry): mirror the FTE registry (sync run ${GITHUB_RUN_ID})" \
+            -m "source of record: ${FTE_REPO}@${SRC_COMMIT} sha256 ${SRC_SHA}" \
+            -m "mirror ${BEFORE_SHA} -> ${SRC_SHA}; this commit contains only docs/kyt_preregistrations.json" \
+            -- docs/kyt_preregistrations.json
+          SHA=$(git rev-parse --short HEAD)
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "- changed: \`true\` - committed \`${SHA}\` (\`${BEFORE_SHA}\` -> \`${SRC_SHA}\`, source \`${SRC_COMMIT}\`)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Push the sync commit (retry if another writer landed first)
+        if: steps.commit.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          BRANCH="${GITHUB_REF_NAME}"
+          for attempt in 1 2 3; do
+            if git push origin "HEAD:${BRANCH}"; then
+              echo "pushed the sync commit on attempt ${attempt}"
+              echo "- pushed: \`$(git rev-parse --short HEAD)\` to \`${BRANCH}\` (attempt ${attempt})" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "::warning::push raced another writer (attempt ${attempt}); re-reading the source of record and re-applying"
+            git checkout -- docs/prereg_forward_audit.json 2>/dev/null || true
+            git fetch origin "${BRANCH}"
+            if ! git rebase "origin/${BRANCH}"; then
+              git rebase --abort || true
+              echo "::error::cannot rebase the sync commit onto origin/${BRANCH} - a concurrent write touched the mirror; refusing to force it"
+              exit 1
+            fi
+            # The source may have moved while this run was queued: sync and gate
+            # again before the next attempt, so the retried commit is still the
+            # source of record and still passes the gate.
+            python tools/registry_sync.py --sync --json diag/registry_sync_sync.json
+            python tools/registry_sync_gate.py --json diag/registry_sync_gate.json
+            git checkout -- docs/prereg_forward_audit.json 2>/dev/null || true
+            if git diff --quiet HEAD -- docs/kyt_preregistrations.json; then
+              echo "after the rebase the mirror already matches: nothing left to push"
+              exit 0
+            fi
+            git add -- docs/kyt_preregistrations.json
+            git commit \
+              -m "chore(registry): mirror the FTE registry (sync run ${GITHUB_RUN_ID})" \
+              -m "re-applied after a push race; only docs/kyt_preregistrations.json is in the commit" \
+              -- docs/kyt_preregistrations.json
+          done
+          echo "::error::could not push the sync commit after 3 attempts"
+          exit 1
+
+      # The last word belongs to the gate, over the tree that is now on the
+      # branch. Its verdict is also the evidence artifact this job uploads.
+      - name: Verify the pushed mirror with the gate (same job)
+        run: |
+          set -euo pipefail
+          python tools/registry_sync_gate.py --json diag/registry_sync_gate.json
+
+      - name: Publish the run summary
+        if: always()
+        run: |
+          set -euo pipefail
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          def load(p):
+              try:
+                  with open(p, encoding="utf-8") as fh:
+                      return json.load(fh)
+              except (OSError, ValueError):
+                  return {}
+          s, g = load("diag/registry_sync_sync.json"), load("diag/registry_sync_gate.json")
+          src, mir = s.get("source_of_record") or {}, (s.get("after") or {}).get("mirror") or {}
+          print("")
+          print("| field | value |")
+          print("| --- | --- |")
+          print("| sync run | `%s` |" % (s.get("generated_utc") or "n/a"))
+          print("| source of record | `%s@%s` |" % (src.get("repo"), (src.get("commit") or "?")))
+          print("| source sha256 | `%s` |" % (src.get("sha256") or "?"))
+          print("| mirror after | `%s` (%s B) |" % (mir.get("sha256"), mir.get("bytes")))
+          print("| fields that had moved | %d |" % len(s.get("moved_fields") or []))
+          print("| gate verdict | **%s** (exit %s) |" % (g.get("verdict") or "not run", g.get("exit_code")))
+          moved = g.get("moved_fields") or []
+          if moved:
+              print("")
+              print("The gate still names %d moved field(s):" % len(moved))
+              for m in moved[:10]:
+                  print("- `%s` (%s)" % (m.get("path"), m.get("kind")))
+          PY
+
+      - name: Upload the sync evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: registry-sync-evidence
+          path: |
+            diag/registry_sync_sync.json
+            diag/registry_sync_gate.json
+          if-no-files-found: ignore
+          retention-days: 30

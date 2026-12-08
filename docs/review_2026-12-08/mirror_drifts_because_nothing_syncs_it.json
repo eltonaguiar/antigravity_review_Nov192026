@@ -1,0 +1,48 @@
+{
+ "schema": "mirror-drifts-because-nothing-syncs-it/v1",
+ "generated_utc": "2026-12-08T06:01:37Z",
+ "verdict": "the registry gate is correct and the drift is structural: no workflow in the review repo ever runs registry_sync.py --sync. The mirror is only ever checked, never repaired, so every FTE registry change reddens the review gates until a human syncs by hand",
+ "the_evidence": {
+  "every_review_workflow_scanned": "artifact-lint.yml, gates.yml, js-lint.yml, pages.yml, picks-guard.yml, refresh-sources.yml, workflow-hygiene.yml",
+  "only_gates_yml_mentions_it": "and only as a CHECK: 'python tools/registry_sync_gate.py --json diag/registry_sync_gate.json', plus tests/test_registry_sync.py and tests/test_registry_sync_gate.py",
+  "no_sync_anywhere": "no workflow contains 'registry_sync.py --sync', and none references docs/kyt_preregistrations.json for writing",
+  "so": "the mirror docs/kyt_preregistrations.json is written only by hand"
+ },
+ "this_explains_the_three_drifts": [
+  {
+   "sequence": "FTE changes docs/strategy_hub/kyt_preregistrations.json -> the review mirror lags -> the next gates run fails closed with VERDICT: DRIFT -> someone syncs by hand -> green until the next FTE change",
+   "observed_instances_this_session": [
+    "the 210-byte KYT-06 in_sample.t/t_basis gap (mirror 16,717 B vs FTE 16,927 B)",
+    "the newest: hardening gates #467 at 2026-12-08T05:57:05Z, drift detected at 05:57:21Z, green again in #468 46 seconds later"
+   ],
+   "the_sub_minute_recovery_is_itself_the_tell": "a 46-second drift means a commit landed that wrote the mirror in that window - i.e. a human or an unrelated job, not a scheduled sync. An automated sync would have made the gate green without anyone noticing, and there would be no red run to observe"
+  }
+ ],
+ "why_this_is_a_structural_defect_not_a_bug": [
+  {
+   "the_check_is_right": "it fails closed, names the moved fields, retries only on unavailability, and writes registry_in_sync=false on drift - all verified in production on run #467",
+   "what_is_missing": "there is no repair path. A check that can only ever say 'the mirror is wrong' and never 'here is the mirror, fixed' guarantees recurring red for a file owned by another repository",
+   "and_the_ownership_is_the_root_cause": "registry_source_fte is a raw.githubusercontent URL pointing at FTE. The review repo does not control when that file changes, so a manual sync can never keep up"
+  }
+ ],
+ "the_fix_is_small_and_the_tool_already_supports_it": {
+  "tool": "tools/registry_sync.py --sync rewrites the mirror from the source of record and, per the tool's own documentation, refuses a source that lost the KYT-05R provenance",
+  "shape": "a scheduled workflow (or a repository_dispatch from FTE) that runs --sync, commits docs/kyt_preregistrations.json when it changed, then runs the gate to verify - so the gate stops being the first thing to notice and becomes the last",
+  "guardrails": [
+   "only commit when the file actually changed",
+   "keep --sync's provenance refusal: it must never accept a source that dropped KYT-05R",
+   "run the gate in the same job after the sync, so a sync that produced a bad mirror cannot be committed silently",
+   "do not let the sync run on every push - one schedule or one dispatch per FTE change is enough, and the gate's exit-2 retry already covers FTE being down"
+  ],
+  "what_stays": "the gate, its exit codes, the null-not-false rule and the phrase checker all stay exactly as they are"
+ },
+ "a_note_on_the_alternative": {
+  "option": "pin the mirror to a resolved FTE commit and only advance it deliberately",
+  "why_it_is_worse": "that replaces recurring red with recurring staleness, and the whole point of the mirror is to be current enough to audit. A sync with a gate behind it is better than a pin with a note"
+ },
+ "recommendation": [
+  "add the sync job (scheduled or FTE-dispatched) that runs --sync, commits on change, and then runs the gate",
+  "keep the gate fail-closed: it is the verifier, not the repairer",
+  "if a human must approve the sync, make that an explicit environment with a reviewer, so the red is replaced by a pending approval rather than by silence"
+ ]
+}
