@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -45,10 +46,24 @@ RESULTS = []
 BAD_CLAIM = "<p>The hub has <b>33 rows clear DSR &ge; 0.95 at N=296</b>.</p>"
 #: A disclosure must print the basis of the artifact it NAMES.  These are the canonical
 #: (195-row) values in docs/dsr_sensitivity.json / docs/dsr_dispersion_measurement.json.
-GOOD_BASIS = ('<p class="sub">DSR basis &mdash; V = 0.0272624 &middot; SD = 0.1651132 &middot; '
-              'N = 46/100/110/296/522/702/1009/48577 &middot; construction = cross-sectional '
-              '(SR0 = SD &times; bracket(N); 195 canonical rows with &ge;30 dated trades) '
-              '&mdash; record: <code>docs/dsr_sensitivity.json</code></p>')
+def _canonical_basis(v_decimals, sd_decimals):
+    """A disclosure line built from the CURRENT canonical-ledger measurement.
+
+    Hard-coding the values made this suite pass only until the next re-mint: the fixture
+    copies the repo's real measurement, so the moment the coupling gate forced a re-mint
+    (SD 0.1651132 -> 0.1652035) every acceptance case started failing for a stale literal
+    rather than for the rule under test. Derive them.
+    """
+    with open(os.path.join(ROOT, "docs", "dsr_dispersion_measurement.json"), encoding="utf-8") as fh:
+        m = json.load(fh)["measurements"]["canonical_ledger"]
+    return ('<p class="sub">DSR basis &mdash; V = %.*f &middot; SD = %.*f &middot; '
+            'N = 46/100/110/296/522/702/1009/48577 &middot; construction = cross-sectional '
+            '(SR0 = SD &times; bracket(N); 195 canonical rows with &ge;30 dated trades) '
+            '&mdash; record: <code>docs/dsr_sensitivity.json</code></p>'
+            % (v_decimals, float(m["v"]), sd_decimals, float(m["sd"])))
+
+
+GOOD_BASIS = _canonical_basis(7, 7)
 #: The basis the pages printed before 2026-12-08: a superseded re-measurement of the same
 #: record.  0.165411 is 0.18% from the artifact's 0.1651132, so the old "any published
 #: measurement within 2%" rule waved it through; V was never compared to anything.
@@ -122,7 +137,7 @@ def case_comment_and_attribute_do_not_count():
 
 
 def case_v_sd_inconsistent_fails():
-    bad = BAD_CLAIM + GOOD_BASIS.replace("SD = 0.1651132", "SD = 0.3000")
+    bad = BAD_CLAIM + re.sub(r"SD = [0-9.]+", "SD = 0.3000", GOOD_BASIS)
     repo = make_repo({"inconsistent.html": bad})
     rc, out = run(repo, "--strict")
     record("V and SD disagree (V != SD^2): exit 1", rc == 1, "rc=%d\n%s" % (rc, out))
@@ -138,9 +153,9 @@ def case_n_mismatch_fails():
 
 
 def case_missing_construction_fails():
-    bad = BAD_CLAIM + ('<p class="sub">DSR basis &mdash; V = 0.0272624 &middot; SD = 0.1651132 &middot; '
-                       'N = 46/100/110/296/522/702/1009/48577 '
-                       '(<code>docs/dsr_sensitivity.json</code>)</p>')
+    bad = BAD_CLAIM + _canonical_basis(7, 7).replace(
+        ' construction = cross-sectional '
+        '(SR0 = SD &times; bracket(N); 195 canonical rows with &ge;30 dated trades)', '')
     repo = make_repo({"noconstruction.html": bad})
     rc, out = run(repo, "--strict")
     record("basis without construction: exit 1", rc == 1, "rc=%d\n%s" % (rc, out))
@@ -251,10 +266,11 @@ def case_superseded_basis_fails():
     repo = make_repo({"stale.html": "<p>Summary of the gate.</p>" + BAD_CLAIM + STALE_BASIS})
     rc, out = run(repo, "--strict")
     record("superseded V/SD of the named artifact: exit 1", rc == 1, "rc=%d\n%s" % (rc, out))
-    record("superseded basis names the record and its current V",
-           "docs/dsr_sensitivity.json" in out and "0.02726238" in out, out)
     art = json.load(open(os.path.join(ROOT, "docs", "dsr_sensitivity.json"), encoding="utf-8"))
     sd_now = float(art["survivor_count_basis"]["sd"])
+    v_now = "V = %.6g" % float(art["survivor_count_basis"]["v"])
+    record("superseded basis names the record and its current V",
+           "docs/dsr_sensitivity.json" in out and v_now in out, out)
     gap = abs(0.165411 - sd_now) / sd_now
     record("regression guard: the stale SD is inside the retired 2% window", gap <= 0.02,
            "gap %.4f%% of the current SD" % (100 * gap))
@@ -270,9 +286,7 @@ def case_no_artifact_named_fails():
 
 
 def case_rounded_citation_passes():
-    rounded = BAD_CLAIM + ('<p class="sub">DSR basis &mdash; V = 0.0273 &middot; SD = 0.1651 &middot; '
-                           'N = 46/100/110/296/522/702/1009/48577 &middot; construction = cross-sectional '
-                           '(<code>docs/dsr_sensitivity.json</code>)</p>')
+    rounded = BAD_CLAIM + _canonical_basis(4, 4)
     repo = make_repo({"rounded.html": rounded})
     rc, out = run(repo, "--strict")
     record("4-dp citation that rounds to the artifact: exit 0", rc == 0, "rc=%d\n%s" % (rc, out))
