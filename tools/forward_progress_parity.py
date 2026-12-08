@@ -142,6 +142,78 @@ def expected_gates(registry):
     return out
 
 
+def check_gate_provenance(artifact, want):
+    """6. the writer's own reconciliation block must be published and agree.
+
+    Measured 2026-12-08: the mirror at 2026-12-08T18:33:08Z passed every intrinsic
+    check while carrying no `gate_provenance` block at all -- the writer had started
+    emitting one at 19:29:09Z (FTE tools/hub_forward_progress.py, cycle 78). A gate
+    that cannot see the difference certifies a mirror written by a pre-contract
+    writer, and the family denominator the bar was derived from goes unpublished.
+    """
+    problems = []
+    gp = artifact.get("gate_provenance")
+    if not isinstance(gp, dict) or not gp:
+        problems.append(
+            "artifact carries no gate_provenance block - the writer's own "
+            "denominator/hurdle reconciliation is unpublished, so a stale or "
+            "pre-contract mirror cannot be told from a fresh one")
+        return problems
+    fam = gp.get("family_trials") or {}
+    if not isinstance(fam, dict) or not fam:
+        problems.append("gate_provenance.family_trials is missing or empty")
+        fam = {}
+    for family, counts in fam.items():
+        if not isinstance(counts, dict):
+            problems.append("gate_provenance.family_trials[%s] is not a mapping" % family)
+            continue
+        declared, computed = counts.get("declared"), counts.get("computed")
+        if declared is None or computed is None:
+            problems.append("gate_provenance.family_trials[%s] publishes no "
+                            "declared/computed pair" % family)
+        elif declared != computed:
+            problems.append(
+                "gate_provenance.family_trials[%s]: declared %r != computed %r - the "
+                "published bar was derived from a different family size"
+                % (family, declared, computed))
+        exp_trials = want and next(
+            (e["trials"] for e in want.values() if e["family"] == family), None)
+        if exp_trials is not None and computed is not None and computed != exp_trials:
+            problems.append(
+                "gate_provenance.family_trials[%s]: computed %r but the registry "
+                "declares %r" % (family, computed, exp_trials))
+    prov_tests = gp.get("tests") or {}
+    if not isinstance(prov_tests, dict) or not prov_tests:
+        problems.append("gate_provenance.tests is missing or empty")
+        return problems
+    missing = sorted(set(want) - set(prov_tests))
+    if missing:
+        problems.append("gate_provenance omits test(s) the registry defines: %s"
+                        % ", ".join(missing))
+    extra = sorted(set(prov_tests) - set(want))
+    if extra:
+        problems.append("gate_provenance names test(s) with no live registry row: %s"
+                        % ", ".join(extra))
+    for tid, exp in want.items():
+        row = prov_tests.get(tid)
+        if not isinstance(row, dict):
+            continue
+        if exp["trials"] is not None and row.get("trials") != exp["trials"]:
+            problems.append("gate_provenance %s: trials=%r but the registry declares %r"
+                            % (tid, row.get("trials"), exp["trials"]))
+        if exp["t_min"] is not None:
+            got = row.get("t_min")
+            try:
+                wrong = got is None or abs(float(got) - float(exp["t_min"])) > 1e-9
+            except (TypeError, ValueError):
+                wrong = True
+            if wrong:
+                problems.append("gate_provenance %s: t_min=%r but the runner enforces "
+                                "%s - the provenance block certifies the wrong bar"
+                                % (tid, got, exp["t_min"]))
+    return problems
+
+
 def check(artifact, registry, max_mark_age_days=DEFAULT_MAX_MARK_AGE_DAYS):
     """Return (problems, notes) for one artifact dict against one registry dict."""
     problems, notes = [], []
@@ -153,6 +225,7 @@ def check(artifact, registry, max_mark_age_days=DEFAULT_MAX_MARK_AGE_DAYS):
         problems.append("artifact generated_at %r is not a date - mark ages cannot be bounded"
                         % artifact.get("generated_at"))
     want = expected_gates(registry)
+    problems.extend(check_gate_provenance(artifact, want))
     got_ids = [t.get("id") for t in tests]
     if len(set(got_ids)) != len(got_ids):
         problems.append("duplicate test ids in artifact: %s" % got_ids)

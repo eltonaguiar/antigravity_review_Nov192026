@@ -173,6 +173,38 @@ def test_preregistry_chain_is_checked_too():
     assert any("preregistry chain" in p and "2.58" in p for p in problems), problems
 
 
+def test_missing_gate_provenance_is_refused():
+    """I: a mirror written by a pre-contract writer (no gate_provenance) fails.
+
+    Measured 2026-12-08: the 18:33:08Z mirror passed every other check while the
+    19:29:09Z writer had started publishing its own denominator reconciliation.
+    """
+    art = _artifact()
+    art.pop("gate_provenance", None)
+    problems, _ = P.check(art, _registry())
+    assert any("no gate_provenance" in p for p in problems), problems
+
+
+def test_gate_provenance_hurdle_mismatch_is_refused():
+    """J: the block must certify the SAME bar the runner enforces."""
+    art = _artifact()
+    gp = art["gate_provenance"]
+    row = next(r for t, r in gp["tests"].items() if r.get("family") == "z_fade")
+    row["t_min"] = 2.5
+    problems, _ = P.check(art, _registry())
+    assert any("gate_provenance" in p and "certifies the wrong bar" in p for p in problems), problems
+
+
+def test_gate_provenance_denominator_disagreement_is_refused():
+    """K: declared != computed inside the block means the bar used another family size."""
+    art = _artifact()
+    fam = art["gate_provenance"]["family_trials"]
+    key = sorted(fam)[0]
+    fam[key] = {"declared": 9, "computed": 4}
+    problems, _ = P.check(art, _registry())
+    assert any("declared 9 != computed 4" in p for p in problems), problems
+
+
 def _main():
     failures = 0
     for name, fn in sorted(globals().items()):
