@@ -72,6 +72,21 @@ jobs:
       # Pages can otherwise ship while the gate says BLOCKED. Do not freeze deploys for
       # every seat: stamp the verdict onto the published pages instead, and fail loudly
       # if the stamp is missing so the site can never claim a clean state it cannot prove.
+      # ... and render the verdict here as well, so the served banner is the verdict for the tree
+      # being deployed rather than for whichever commit last remembered to carry a restamp. Exit 1
+      # is a BLOCKED verdict and must still publish (with a BLOCKED banner); exit 2 is "cannot
+      # evaluate" and stops the deploy, because no artifact-backed verdict exists to publish.
+      - name: Render the gate verdict for this deploy (fail closed on unreadable inputs)
+        run: |
+          set -euo pipefail
+          rc=0
+          python3 tools/gate_render.py --stamp || rc=$?
+          if [ "$rc" -gt 1 ]; then
+            echo "::error::gate_render could not evaluate this tree (exit $rc)"
+            exit "$rc"
+          fi
+          python3 -c "import json;print('render-time gate:', json.load(open('docs/gate_stamp.json'))['status'])"
+
       - name: Stamp the render-gate verdict onto the published pages
         run: |
           set -euo pipefail

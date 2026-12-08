@@ -127,6 +127,21 @@ jobs:
       # claim a page actually prints against the stamp. The verdict banner at the top of
       # index.html/overview.html is excluded on purpose: pages.yml restamps it from the
       # same stamp as a build step and fails closed (exit 2) if the stamp is missing.
+      # The stamp is committed, and Pages stamps the SERVED verdict banner and verdict spans from
+      # it - but until this step nothing checked that the stamp describes the commit it travels
+      # in. On 2026-12-08 a commit moved action_status.json and nine pages to CLEAN without
+      # carrying docs/gate_stamp.json, so the phrase gate below failed on eleven claims that were
+      # each individually correct: the stamp described a different commit. This renders the stamp
+      # from THIS commit's artifacts (a detached worktree of HEAD, so verify_action_plan's rewrite
+      # of the working copy cannot change the answer) and refuses a stamp that is not that render,
+      # naming the field that moved. The fix is one command, and it stages the stamp together with
+      # the pages that quote it, so the race cannot be fixed half-way:
+      #   python tools/commit_gate_stamp.py --write
+      - name: Gate stamp is the render of this commit's artifacts
+        run: |
+          python tools/commit_gate_stamp.py --check
+          python tests/test_commit_gate_stamp.py
+
       - name: Published gate claims match the gate stamp
         if: always()
         run: |
