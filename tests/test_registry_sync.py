@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""Acceptance cases for tools/registry_sync.py.
+
+The defect these pin is directional: the mirror was compared against a sha
+recorded in an earlier run (or against a local checkout that could lag), so it
+kept reporting "in sync" while the source of record moved ahead. The check now
+re-reads both copies every run and measures content, not raw bytes.
+
+Cases
+  A line endings   -- the same registry with CRLF is not drift (raw hashes differ,
+                      content hashes agree)
+  B moved fields   -- a field added on the source is named, by test id
+  C sync           -- the mirror is rewritten to the source's normalised bytes, and
+                      a source that lost the KYT-05R provenance is refused
+  D provenance     -- KYT-05R must carry re_registration_of/counts_as_new_trial/reason,
+                      KYT-05 must carry measurement_void_reason
+  E not cached     -- changing the mirror between two compares flips the verdict
+"""
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import os
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+
+import registry_sync as R  # noqa: E402
+
+
+REREG_REASON = ("KYT-05's filed universe spelling never resolved on yfinance, so the "
+                "executable copy is filed as a NEW trial.")
+
+
+def _registry(**overrides):
+    """A minimal registry carrying the two rows whose provenance is pinned."""
+    doc = {
+        "schema": "strategy-hub-prereg/v1",
+        "registered_at": "2026-12-03T20:30:00Z",
+        "tests": [
+            {"id": "KYT-05", "family": "z_fade", "registered_at": "2026-06-19T12:00:00Z",
+             "universe": ["EURUSD", "GBPUSD"],
+             "measurement_void_reason": "no =X suffix; yfinance 404 on every symbol"},
+            {"id": "KYT-05R", "family": "z_fade", "registered_at": "2026-12-07T14:07:45Z",
+             "universe": ["EURUSD=X", "GBPUSD=X"], "re_registration_of": "KYT-05",
+             "counts_as_new_trial": True, "re_registration_reason": REREG_REASON},
+            {"id": "KYT-06", "family": "z_fade", "registered_at": "2026-12-07T14:53:51Z",
+             "universe": ["BTC-USD"], "in_sample": {"t": 2.88}},
+        ],
+    }
+    for path, value in overrides.items():
+        node = doc
+        keys = path.split(".")
+        for k in keys[:-1]:
+            node = node[int(k)] if isinstance(node, list) else node[k]
+        if value is None:
+            del node[keys[-1]]
+        else:
+            node[keys[-1]] = value
+    return doc
+
+
+def _write(path, obj, newline="\n"):
+    with open(path, "w", encoding="utf-8", newline=newline) as fh:
+        json.dump(obj, fh, indent=2, ensure_ascii=False)
+        fh.write("\n")
+
+
+def _tmpdir():
+    return tempfile.mkdtemp(prefix="registry-sync-test-")
+
+
+def _source(path, kind="local_file"):
+    return {"bytes": open(path, "rb").read(), "kind": kind, "location": path,
+            "ref": None, "commit": None}
+
+
+def test_crlf_checkout_is_not_drift():
+    """A: identity is content; a Windows checkout must not read as a new registry."""
+    d = _tmpdir()
+    doc = _registry()
+    lf = os.path.join(d, "mirror_lf.json")
+    crlf = os.path.join(d, "mirror_crlf.json")
+    _write(lf, doc, newline="\n")
+    _write(crlf, doc, newline="\r\n")
+    lf_raw, crlf_raw = open(lf, "rb").read(), open(crlf, "rb").read()
+    assert lf_raw != crlf_raw and len(crlf_raw) > len(lf_raw)
+    assert R.raw_sha(lf_raw) != R.raw_sha(crlf_raw)
+    assert R.content_sha(lf_raw) == R.content_sha(crlf_raw)
+    result = R.compare(crlf, _source(lf))
+    assert result["in_sync"] is True, result["moved_fields"]
+    assert result["mirror"]["sha256_raw"] != result["mirror"]["sha256"]
+
+
+def test_moved_field_is_named_by_test_id():
+    """B: the field that moved is reported, addressed by test id not list index."""
+    d = _tmpdir()
+    source_doc = _registry()
+    mirror_doc = _registry(**{"tests.2.in_sample.t": None})
+    mirror = os.path.join(d, "mirror.json")
+    fte = os.path.join(d, "fte.json")
+    _write(mirror, mirror_doc)
+    _write(fte, source_doc)
+    result = R.compare(mirror, _source(fte))
+    assert result["in_sync"] is False
+    moved = {(x["path"], x["test_id"]) for x in result["moved_fields"]}
+    assert ("tests.KYT-06.in_sample.t", "KYT-06") in moved, moved
+    entry = [x for x in result["moved_fields"] if x["path"] == "tests.KYT-06.in_sample.t"][0]
+    assert entry["mirror"] is None and entry["fte"] == 2.88
+
+
+def test_sync_writes_source_bytes_and_refuses_lost_provenance():
+    """C: sync copies the source of record; a source missing KYT-05R is refused."""
+    d = _tmpdir()
+    mirror = os.path.join(d, "mirror.json")
+    fte = os.path.join(d, "fte.json")
+    _write(mirror, _registry(**{"tests.2.in_sample.t": None}))
+    _write(fte, _registry())
+    written = R.sync_mirror(mirror, _source(fte))
+    assert written["sha256"] == R.content_sha(open(fte, "rb").read())
+    assert R.compare(mirror, _source(fte))["in_sync"] is True
+
+    broken = os.path.join(d, "broken.json")
+    _write(broken, _registry(**{"tests.1.re_registration_reason": None}))
+    try:
+        R.sync_mirror(mirror, _source(broken))
+    except R.SourceUnavailable as exc:
+        assert "re_registration_reason" in str(exc), exc
+    else:
+        raise AssertionError("a source without the re-registration reason was synced")
+
+
+def test_re_registration_provenance_is_pinned():
+    """D: the two rows that make the re-registration honest are checked by field."""
+    assert R.reregistration_invariants(_registry())["ok"] is True
+
+    missing_flag = _registry(**{"tests.1.counts_as_new_trial": None})
+    inv = R.reregistration_invariants(missing_flag)
+    assert inv["ok"] is False
+    assert any("counts_as_new_trial" in f for f in inv["failures"]), inv["failures"]
+
+    missing_reason = _registry(**{"tests.1.re_registration_reason": None})
+    assert any("re_registration_reason" in f
+               for f in R.reregistration_invariants(missing_reason)["failures"])
+
+    unspelled = _registry(**{"tests.1.universe": ["EURUSD", "GBPUSD"]})
+    assert any("resolve on yfinance" in f
+               for f in R.reregistration_invariants(unspelled)["failures"])
+
+    void_gone = _registry(**{"tests.0.measurement_void_reason": None})
+    assert any("measurement_void_reason" in f
+               for f in R.reregistration_invariants(void_gone)["failures"])
+
+
+def test_check_measures_the_files_it_is_given():
+    """E: no cached sha - the second run sees the mirror that exists now."""
+    d = _tmpdir()
+    mirror = os.path.join(d, "mirror.json")
+    fte = os.path.join(d, "fte.json")
+    _write(mirror, _registry())
+    _write(fte, _registry())
+    assert R.compare(mirror, _source(fte))["in_sync"] is True
+    _write(mirror, _registry(**{"tests.2.in_sample.t": None}))
+    result = R.compare(mirror, _source(fte))
+    assert result["in_sync"] is False
+    assert result["moved_fields"], "drift was not detected on the second read"
+
+
+def test_cli_check_gates_and_sync_repairs():
+    """F: the CI entry point exits 1 on drift, 0 after the sync, and names the field."""
+    d = _tmpdir()
+    mirror = os.path.join(d, "mirror.json")
+    fte = os.path.join(d, "fte.json")
+    _write(mirror, _registry(**{"tests.2.in_sample.t": None}))
+    _write(fte, _registry())
+
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        rc = R.main(["--check", "--registry", mirror, "--fte-registry", fte])
+    text = out.getvalue()
+    assert rc == 1, (rc, text)
+    assert "tests.KYT-06.in_sample.t" in text
+    assert "DRIFT" in text
+
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = R.main(["--sync", "--registry", mirror, "--fte-registry", fte])
+    assert rc == 0
+    with contextlib.redirect_stdout(io.StringIO()):
+        rc = R.main(["--check", "--registry", mirror, "--fte-registry", fte])
+    assert rc == 0
+
+
+def main():
+    cases = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_")]
+    failed = 0
+    for name, fn in cases:
+        try:
+            fn()
+            print("PASS %s" % name)
+        except Exception as exc:  # noqa: BLE001 - this is the case runner
+            failed += 1
+            print("FAIL %s: %s" % (name, exc))
+    print("%d/%d registry-sync cases passed" % (len(cases) - failed, len(cases)))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
