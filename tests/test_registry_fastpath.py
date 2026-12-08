@@ -281,6 +281,41 @@ def test_watchdog_calls_a_change_the_last_dispatch_did_not_answer_absent():
         assert "after that change" in " ".join(state["reasons"])
 
 
+def test_watchdog_counts_the_running_dispatch_run_as_its_own_evidence():
+    """A recovery dispatch must clear the page in the run that recovers it.
+
+    The runs API cannot report the current run (conclusion=null until it ends),
+    so without this every recovery attempt reads as "the newest completed
+    dispatch failed" - the page could only clear an hour later, on a run that
+    changes nothing.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        runs = _runs((1, "repository_dispatch", "failure", "2026-12-08T11:43:39Z"))
+        commits = [_commit("a" * 40, "2026-12-08T06:39:06Z")]
+        out = os.path.join(tmp, "wd.json")
+        result = _watchdog(tmp, runs, commits,
+                           extra=["--json", out, "--event-name", "repository_dispatch",
+                                  "--this-run-id", "999", "--this-run-status", "success"])
+        assert result.returncode == 0, result.stdout
+        state = json.load(open(out, encoding="utf-8"))
+        assert state["state"] == "dispatch_live", state["state"]
+        assert state["this_run"]["counted_as_evidence"] is True
+
+
+def test_watchdog_pages_when_this_dispatch_run_failed():
+    with tempfile.TemporaryDirectory() as tmp:
+        runs = _runs((3, "schedule", "success", "2026-12-08T12:43:27Z"))
+        commits = [_commit("a" * 40, "2026-12-08T06:39:06Z")]
+        out = os.path.join(tmp, "wd.json")
+        result = _watchdog(tmp, runs, commits,
+                           extra=["--json", out, "--event-name", "repository_dispatch",
+                                  "--this-run-id", "998", "--this-run-status", "failure"])
+        assert result.returncode == 1, result.stdout
+        state = json.load(open(out, encoding="utf-8"))
+        assert state["state"] == "dispatch_failed", state["state"]
+        assert "999" in json.dumps(state) or state["this_run"]["status"] == "failure"
+
+
 def test_watchdog_replays_the_pre_fast_path_world():
     """At 06:00Z on 2026-12-08 the registry had moved and no dispatch existed yet.
 
@@ -320,6 +355,8 @@ def test_the_sync_job_publishes_provenance_and_runs_the_watchdog():
         "the sync job does not alert on an absent dispatch"
     assert "--contract-json" in workflow, \
         "the failing dispatch run cannot see its own failure without this"
+    assert "THIS_RUN_STATUS" in workflow and "job.status" in workflow, \
+        "the running dispatch cannot be judged without its own status"
     assert "actions: read" in workflow, \
         "the runs API needs actions: read once permissions are narrowed"
     assert "issues: write" in workflow, "the page cannot be opened without issues: write"

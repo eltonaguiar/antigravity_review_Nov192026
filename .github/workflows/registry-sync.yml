@@ -302,6 +302,10 @@ jobs:
         if: always()
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # This run is not in the runs API yet (it is in flight), so it is told
+          # its own status: a dispatch run that reached this step successfully IS
+          # the newest dispatch-sourced evidence and must close the page on it.
+          THIS_RUN_STATUS: ${{ job.status }}
         run: |
           set +e
           python tools/registry_fastpath_watchdog.py \

@@ -117,6 +117,29 @@ def measure(args, as_of, since, token, repo):
         state["unavailable_reason"] = "fte commits: %s" % exc
         return state
 
+    # The run this step lives in is the newest evidence there is, and the runs
+    # API cannot report it: it is still in flight (conclusion=null). Its own job
+    # status can, so a dispatch run that got all the way here pages/clears on what
+    # it just did instead of on whatever the previous run happened to leave behind.
+    if args.event_name == rp.DISPATCH and args.this_run_status in ("success", "failure"):
+        mine = {
+            "id": args.this_run_id or "this-run",
+            "event": rp.DISPATCH,
+            "source": "dispatch",
+            "conclusion": args.this_run_status,
+            "status": "completed",
+            "created_at": rp.iso(as_of),
+            "head_sha": None,
+            "html_url": args.run_url,
+            "run_attempt": None,
+            "this_run": True,
+        }
+        runs = [mine] + [r for r in runs if str(r.get("id")) != str(mine["id"])]
+    state["this_run"] = {"id": args.this_run_id, "event": args.event_name,
+                        "status": args.this_run_status,
+                        "counted_as_evidence": bool(args.event_name == rp.DISPATCH
+                                                    and args.this_run_status in ("success", "failure"))}
+
     counts, failed, last = rp.summarise(runs)
     dispatch_runs = [r for r in runs if r["source"] == "dispatch"]
     failed_dispatch = [r for r in dispatch_runs if r.get("conclusion") == "failure"]
@@ -390,6 +413,12 @@ def main(argv=None):
     parser.add_argument("--runs-json", default=None)
     parser.add_argument("--fte-json", default=None)
     parser.add_argument("--sender-runs-json", default=None)
+    parser.add_argument("--event-name", default=os.environ.get("GITHUB_EVENT_NAME"),
+                        help="this run's event (default $GITHUB_EVENT_NAME)")
+    parser.add_argument("--this-run-id", default=os.environ.get("GITHUB_RUN_ID"))
+    parser.add_argument("--this-run-status", default=os.environ.get("THIS_RUN_STATUS"),
+                        help="this job's own status (${{ job.status }}): the run cannot "
+                             "see itself in the runs API, so it is told")
     parser.add_argument("--contract-json", default=None,
                         help="this run's tools/registry_dispatch_contract.py verdict, when it ran")
     args = parser.parse_args(argv)
