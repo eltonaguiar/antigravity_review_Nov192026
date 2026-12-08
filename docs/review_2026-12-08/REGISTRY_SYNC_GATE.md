@@ -61,11 +61,65 @@ Two more weaknesses in the old check, both fixed here:
   `counts_as_new_trial: true`, reason text + its sha256) and `KYT-05`
   (`measurement_void_reason` + its sha256). `--require-sync` exits non-zero on
   drift, an unreadable source, or lost provenance.
-- `.github/workflows/gates.yml` runs `registry_sync.py --check` and
+- `.github/workflows/gates.yml` runs `tools/registry_sync_gate.py` and then
   `prereg_forward_audit.py --require-sync` as a fail-closed step placed before
-  the DSR/PBO gates, so a red gate further down cannot starve it.
+  the DSR/PBO gates, so a red gate further down cannot starve it. The step
+  captures the exit code instead of letting `bash -e` abort it (see below).
 - `tests/test_registry_sync.py` pins the behaviours: CRLF is not drift, a moved
   field is named, sync refuses lost provenance, and no sha is cached between runs.
+- `tests/test_registry_sync_gate.py` stubs exit 0/1/2 through the gate, parses
+  this workflow step, and executes its real bash with the codes stubbed, so the
+  exit-code distinction cannot be flattened again.
+
+## Exit 0 / 1 / 2: the caller used to flatten the verdict
+
+`registry_sync.py --check` already separated three outcomes. The workflow did
+not. GitHub runs `run: |` under `bash -e`, so any non-zero exit aborted the step
+and **2 (source unavailable) and 1 (drift) both read as "failed"**; the step
+placed first to stay visible was then the step that starved every later one, and
+`--require-sync` never ran.
+
+`tools/registry_sync_gate.py` owns the policy now:
+
+| checker exit | gate action | published state |
+|---|---|---|
+| 0 | continue to `--require-sync` | `registry_in_sync: true` |
+| 1 | fail closed, moved fields printed, **no retry** | `registry_in_sync: false` |
+| 2 | retry: 3 attempts total, 20 s then 60 s | not published until read |
+| 2 after retries | exit 2, distinct verdict, pinned fallback labelled stale | `registry_in_sync: null` |
+| anything else | exit 3, GATE ERROR | `registry_in_sync: null` |
+
+**Unknown is a third state.** The original defect published `true` while the
+state was unknown; publishing `false` would be just as wrong, because drift was
+not observed either. The gate writes `null` into
+`docs/prereg_forward_audit.json` and keeps the last measurement as
+`registry_last_measured_in_sync` / `_at` / `_fte_commit`, so a reader can still
+see what was true when it was last read.
+
+When the current ref is unreadable the gate compares once against the
+`registry_fte_commit` recorded by the last audit, prints that the comparison is
+**STALE**, records it as `registry_pinned_comparison`, and still exits 2: a
+green run that measured nothing current is the defect, not the fix.
+
+Measured: bad ref -> 3 attempts at 20 s and 60 s (81.8 s total), exit **2**,
+`registry_in_sync: null`, pinned comparison against `95fbf8113ef1` matched and
+was labelled stale. Drift -> one attempt, exit **1**, moved fields named.
+
+## 2026-12-08T05:11Z: the source of record was rewritten in place
+
+While this policy was being added, FTE commit `d04ad904bf` ("correct KYT-05's FX
+universe spelling and retire the duplicate KYT-05R") changed the record itself:
+`KYT-05.universe` was rewritten to the `=X` spellings **in place**,
+`KYT-05.measurement_void_reason` was removed, and `KYT-05R` moved from `tests`
+to `superseded_entries`. The mirror still carries the filed row and the
+re-registration, so the gate reports **DRIFT** (7 moved fields) on every run.
+
+That is the gate working. `registry_sync.reregistration_invariants()` now fails
+on the **source** (`KYT-05R is missing`, `KYT-05.measurement_void_reason is
+missing`), so `--sync` refuses and the mirror cannot be brought back in line
+without a decision to accept the in-place rewrite of a filed test and relax the
+invariant. That decision belongs to the owner, not to this change; the evidence
+is in `registry_sync_gate_exit_code_policy.json`.
 
 ## Repair
 

@@ -1,0 +1,158 @@
+{
+  "schema": "registry-sync-gate-exit-policy/v1",
+  "task": "t_db671414",
+  "generated_utc": "2026-12-08T05:17:42Z",
+  "defect": "GitHub runs `run: |` under `bash -e`, so registry_sync.py's exit 2 (source of record unreadable) and exit 1 (drift) both aborted the step: the moved fields of a drift and the `--require-sync` provenance check were never reached, and a foreign repo's transient 404 redded the step that is placed first.",
+  "fix": {
+    "tool": "tools/registry_sync_gate.py",
+    "policy": {
+      "0": "in sync, continue",
+      "1": "drift / lost provenance, fail closed",
+      "2": "source unavailable: retry 3 attempts, 20 s then 60 s; if still unreadable exit 2 with a distinct verdict and publish registry_in_sync: null",
+      "other": "gate error (exit 3): never reported as drift"
+    },
+    "workflow": ".github/workflows/gates.yml captures the exit code (`set +e` ... `rc=$?`) and branches 1/2/other before `prereg_forward_audit.py --require-sync`, which stays second",
+    "pinned_fallback": "when the current ref is unreadable, the last audit's registry_fte_commit is compared once and labelled STALE; the step still exits 2 and still publishes null",
+    "tests": "tests/test_registry_sync_gate.py"
+  },
+  "verified_runs": {
+    "source_unavailable": {
+      "command": "python tools/registry_sync_gate.py --audit <tmp audit> --json <tmp> --fte-ref ref-does-not-exist-20261208T0516Z --timeout 15",
+      "exit_code": 2,
+      "verdict": "SOURCE UNAVAILABLE",
+      "registry_in_sync": null,
+      "attempts": [
+        {
+          "attempt": 1,
+          "exit": 2,
+          "at": "2026-12-08T05:15:56Z",
+          "retry_after_seconds": 20
+        },
+        {
+          "attempt": 2,
+          "exit": 2,
+          "at": "2026-12-08T05:16:17Z",
+          "retry_after_seconds": 60
+        },
+        {
+          "attempt": 3,
+          "exit": 2,
+          "at": "2026-12-08T05:17:17Z"
+        }
+      ],
+      "elapsed_seconds": 81.8,
+      "audit_published": {
+        "registry_in_sync": null,
+        "registry_source_verdict": "SOURCE UNAVAILABLE",
+        "registry_last_measured_in_sync": true,
+        "registry_last_measured_at": "2026-12-08T05:04:13Z",
+        "registry_last_measured_fte_commit": "95fbf8113ef1d81289c96dab2b07396e4cecb977"
+      },
+      "pinned_comparison": {
+        "commit": "95fbf8113ef1d81289c96dab2b07396e4cecb977",
+        "audited_at": "2026-12-08T05:04:13Z",
+        "exit": 0,
+        "in_sync_at_pinned_commit": true,
+        "note": "stale comparison against the last audit's commit; not the current sync state"
+      },
+      "observed": "3 attempts at (05:15:56Z, 05:16:17Z, 05:17:17Z); 20 s then 60 s between them; the pinned comparison against 95fbf8113ef1 MATCHED the mirror, and the run still exited 2"
+    },
+    "drift": {
+      "command": "python tools/registry_sync_gate.py --audit <tmp audit> --json <tmp> --timeout 20",
+      "exit_code": 1,
+      "verdict": "DRIFT",
+      "registry_in_sync": false,
+      "attempts": [
+        {
+          "attempt": 1,
+          "exit": 1,
+          "at": "2026-12-08T05:17:26Z"
+        }
+      ],
+      "elapsed_seconds": 0.7,
+      "observed": "one attempt, exit 1, no retry; the moved fields are printed above the verdict"
+    },
+    "unit": {
+      "suite": "tests/test_registry_sync_gate.py",
+      "cases": 10,
+      "passed": 10,
+      "covers": [
+        "0 continues",
+        "1 fails closed with moved fields and no retry",
+        "2 retried 20 s then 60 s to 0",
+        "2 exhausted -> distinct exit + null state",
+        "2 then 1 -> drift",
+        "unexpected exit -> gate error",
+        "pinned fallback labelled stale and still exit 2",
+        "second unavailable run keeps last measurement",
+        "workflow text branches on the exit code and keeps --require-sync second",
+        "workflow bash executed with 0/1/2/3 stubbed (0 runs --require-sync, 1/2/3 stop before it)"
+      ],
+      "mutations_caught": {
+        "no retry on exit 2": "6/10 (retry, exhausted, pinned cases fail)",
+        "exit 2 mapped to drift": "8/10 (null-state and pinned cases fail)",
+        "workflow runs bare registry_sync.py --check again": "8/10 (workflow text and shell cases fail)"
+      }
+    }
+  },
+  "state_at_measurement": {
+    "note": "the source of record moved while this card was worked; this is the comparison the gate printed",
+    "compared_utc": "2026-12-08T05:17:32Z",
+    "source_commit": "74f85fb6f1df7c66658dfbd0da325116fb79ff9f",
+    "mirror": {
+      "sha256": "7b758f46a6fef749ae9c38b9835bafc7d4957c0793852c918ac4db59e9bdca71",
+      "bytes": 16927,
+      "tests": 9
+    },
+    "source": {
+      "sha256": "d213004d08ba9b4a2fd8b4d3801d15c0ed55e6bce9692d0e958e18aac5d4bd1e",
+      "bytes": 19099,
+      "tests": 8
+    },
+    "in_sync": false,
+    "moved_fields": [
+      {
+        "path": "note",
+        "kind": "value_changed"
+      },
+      {
+        "path": "superseded_entries",
+        "kind": "only_in_fte"
+      },
+      {
+        "path": "tests.KYT-05.measurement_void_reason",
+        "kind": "only_in_mirror"
+      },
+      {
+        "path": "tests.KYT-05.universe",
+        "kind": "list_changed"
+      },
+      {
+        "path": "tests.KYT-05.universe_correction",
+        "kind": "only_in_fte"
+      },
+      {
+        "path": "tests.KYT-05R",
+        "kind": "only_in_mirror"
+      },
+      {
+        "path": "tests",
+        "kind": "order_changed"
+      }
+    ],
+    "mirror_invariants_ok": true
+  },
+  "open_finding": {
+    "subject": "FTE rewrote its own filed registry in place at 2026-12-08T05:11Z",
+    "commit": "d04ad904bf",
+    "message": "fix(prereg): correct KYT-05's FX universe spelling and retire the duplicate KYT-05R",
+    "facts": [
+      "KYT-05.universe changed in place from EURUSD..USDCHF to EURUSD=X..USDCHF=X",
+      "KYT-05.measurement_void_reason was removed",
+      "KYT-05R moved from tests to superseded_entries",
+      "a new tests.KYT-05.universe_correction field records the rewrite as a symbol-spelling correction"
+    ],
+    "consequence": "registry_sync reregistration_invariants() now fails on the SOURCE (KYT-05R is missing; KYT-05.measurement_void_reason is missing), so `--sync` refuses and the mirror cannot be brought back in line without a policy decision. The gate is therefore red with VERDICT: DRIFT on every run, naming the fields above. Not caused by this change; the previous merge (6b00efc) left the step green at 05:06Z.",
+    "not_done_here": "no re-sync and no invariant relaxation: absorbing a post-hoc rewrite of a filed test is an owner decision, and card t_358063fe explicitly forbade editing KYT-05's universe"
+  }
+}
