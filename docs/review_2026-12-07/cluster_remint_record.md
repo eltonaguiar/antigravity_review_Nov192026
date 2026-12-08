@@ -27,8 +27,11 @@ marks agree to four decimals and the ratio is arithmetic, not evidence.
 `t_source`, `n_clusters`, `distinct_entry_dates`, `design_effect` (plus the
 stale-overlap block when a ledger stops having that shape, and a
 `falsifier_state_stale` note on 5 rows whose
-published kill-switch text said the clustered t was untestable). **Every other
-byte of every row is identical** - status, benchmarks, DSR, price coverage,
+published kill-switch text said the clustered t was untestable; that marker
+also rides into the page's `data-detail` payload, because the render has no
+visible slot for it and the page would otherwise publish "t clause NOT TESTABLE
+(single entry-date cluster)" beside a real clustered t with no disclosure).
+**Every other byte of every row is identical** - status, benchmarks, DSR, price coverage,
 quarantine stamps, the review cost basis. `--apply` re-reads the written hub and
 refuses if any of those moved.
 

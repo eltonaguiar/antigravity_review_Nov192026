@@ -81,7 +81,12 @@ ARTIFACT = os.path.join(DOCS, "review_2026-12-07", "cluster_remint.json")
 #: Page fields that restate the minted block. The render carries these five
 #: inside `data-detail` (it does not print `distinct_entry_dates`,
 #: `t_iid_suppressed` or the overlap block), plus `data-t` and the t cell.
-PAGE_KEYS = ("t", "t_iid", "t_source", "n_clusters", "design_effect")
+#: `falsifier_state_stale` rides along when the hub marks a row whose published
+#: kill-switch text blamed the missing clustered t: the render has no visible
+#: slot for it, so the page would otherwise publish "t clause NOT TESTABLE
+#: (single entry-date cluster)" beside a real clustered t with no disclosure.
+PAGE_KEYS = ("t", "t_iid", "t_source", "n_clusters", "design_effect",
+             "falsifier_state_stale")
 
 ROW_RE = re.compile(r"<tr class='row'[\s\S]*?</tr>")
 DETAIL_RE = re.compile(r" data-detail='([\s\S]*?)' data-q='")
@@ -644,15 +649,16 @@ def main(argv=None):
               "page_sha256": sha(a.page)}
     changed_rows, changed_summary, page_changes, page_problems = [], [], [], []
 
-    # The render is computed from the values this run is about to publish, BEFORE
-    # anything is written: a page this tool cannot reproduce must abort the whole
-    # change, never leave a re-minted hub beside a stale page.
-    desired = {rid: {"evidence": dict((hub_by_id.get(rid) or {}).get("evidence") or {},
-                                      **{k: rec["minted"].get(k)
-                                         for k in CM.PUBLISHED_KEYS})}
-               for rid, rec in ((r["id"], r) for r in records)}
+    # Everything is computed in memory from the values this run is about to
+    # publish, and written only once every stage has passed: a page this tool
+    # cannot reproduce must abort the whole change, never leave a re-minted hub
+    # beside a stale page. `apply_hub` mutates each row's evidence in place, so
+    # `hub_by_id` already carries the post-apply state for the render.
+    if a.apply:
+        changed_rows = apply_hub(hub, records)
+        changed_summary = apply_summary(summary, hub_by_id)
     if not a.no_page:
-        page_text, page_changes, page_problems = rewrite_page(page_text, desired)
+        page_text, page_changes, page_problems = rewrite_page(page_text, hub_by_id)
         if page_problems:
             print("REFUSING TO WRITE: %d page row(s) could not be reproduced from "
                   "the hub" % len(page_problems))
@@ -661,17 +667,12 @@ def main(argv=None):
             return 1
 
     if a.apply:
-        changed_rows = apply_hub(hub, records)
         if changed_rows:
             write_shaped(a.hub, hub)
-        hub = json.load(open(a.hub, encoding="utf-8"))
-        hub_by_id = {r.get("id"): r for r in hub.get("strategies") or []}
-        summary = json.load(open(a.summary, encoding="utf-8"))
-        changed_summary = apply_summary(summary, hub_by_id)
         if changed_summary:
             write_shaped(a.summary, summary)
-        if page_changes:
-            _write_atomic(a.page, page_text)
+    if page_changes and not a.no_page:
+        _write_atomic(a.page, page_text)
 
     after = {"hub_sha256": sha(a.hub), "summary_sha256": sha(a.summary),
              "page_sha256": sha(a.page)}
