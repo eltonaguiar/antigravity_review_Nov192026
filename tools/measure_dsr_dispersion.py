@@ -78,12 +78,27 @@ CONSTRUCTION_TEXT = ("SR0(N) = SD_cs * [(1 - g) * PhiInv(1 - 1/N) + g * PhiInv(1
                      "denom = sqrt(1 - skew*sr + (kurt - 1)/4 * sr^2)")
 
 
-def sha256_file(path):
-    h = hashlib.sha256()
+def normalized_bytes(path):
+    """The file's content with line endings normalised to LF.
+
+    The ledgers are stored with LF in git, but a Windows checkout with
+    core.autocrlf=true materialises CRLF.  Hashing the raw working-tree bytes
+    would bake a platform-specific sha into the artifact and make --check report
+    drift on the other platform for a file whose content never changed (this is
+    how the 2026-12-08 CI run flagged dsr_cluster_neff.json: same sd, different
+    sha).  Fingerprint the normalised content instead, so the recorded input sha
+    is the sha of the bytes git ships and both platforms agree.
+    """
     with open(path, "rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+        return fh.read().replace(b"\r\n", b"\n")
+
+
+def sha256_file(path):
+    return hashlib.sha256(normalized_bytes(path)).hexdigest()
+
+
+def byte_count(path):
+    return len(normalized_bytes(path))
 
 
 def per_trade_sharpe(path, require_dates):
@@ -154,7 +169,7 @@ def row_variance_median(path):
         "inputs": {
             "path": os.path.relpath(path, REPO).replace("\\", "/"),
             "sha256": sha256_file(path),
-            "bytes": os.path.getsize(path),
+            "bytes": byte_count(path),
             "trades": len(trades),
             "undated_trades_skipped": skipped_undated,
         },
@@ -181,7 +196,7 @@ def measure(path, require_dates, label):
         "inputs": {
             "path": os.path.relpath(path, REPO).replace("\\", "/"),
             "sha256": sha256_file(path),
-            "bytes": os.path.getsize(path),
+            "bytes": byte_count(path),
             "trades": n_trades,
             "undated_trades_skipped": skipped,
         },
@@ -229,7 +244,7 @@ def published_sr0_backsolved(path):
         "inputs": {
             "path": os.path.relpath(path, REPO).replace("\\", "/"),
             "sha256": sha256_file(path),
-            "bytes": os.path.getsize(path),
+            "bytes": byte_count(path),
             "rows": len(rows),
             "row_artifact_of": "docs/strategies_hub.json (evidence.dsr / .dsr_sr0 / .dsr_trials)",
         },
@@ -268,7 +283,7 @@ def pooled_cluster_hurdle(path):
         "inputs": {
             "path": os.path.relpath(path, REPO).replace("\\", "/"),
             "sha256": sha256_file(path),
-            "bytes": os.path.getsize(path),
+            "bytes": byte_count(path),
             "rows": len(rows),
             "row_artifact_of": "docs/strategies_hub.json (entry-month clustered per-trade Sharpe)",
         },
