@@ -54,11 +54,15 @@ def test_every_stored_benchmark_recomputes_from_the_committed_panels():
     assert summary["benchmarked_rows"] > 200
 
 
-def test_pc09_is_iwc_10_7_beats():
+def test_pc09_is_iwc_price_only_9_4_beats():
+    # AUTHORITY_CHANGED 2026-12-09: the IWC panel is PRICE-ONLY, so the anchor is
+    # 9.4 BEATS (the dividend-adjusted panel read 10.7). fte 4ff59832ed06 moved it;
+    # this test pins the review mirror to the same number.
     rows = {s["id"]: s for s in load_hub()["strategies"]}
     b = rows["PC-09"]["benchmark"]
     assert b["bench_series"] == "IWC"
-    assert b["bench_ann_pct"] == 10.7
+    assert b["bench_ann_pct"] == 9.4
+    assert b["excess_ann_pct"] == 1.8
     assert b["verdict"] == "BEATS_BENCHMARK"
     assert b["strat_ann_pct"] >= b["bench_ann_pct"]
 
