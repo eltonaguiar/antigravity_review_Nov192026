@@ -59,7 +59,11 @@ jobs:
 
       # 2026-12-09: close live_picks_tracker.json ownership gap (re-mark yfinance closes,
       # re-derive book, commit) so the state page never reads a 27h+ stale mark.
+      # Runs even when the pipeline step above fails (observed 2026-12-09T06:41Z: a
+      # pre-open market_survey failure left the tracker unmarked for 5.8 h). The job
+      # still reports the failure, so the red-run alert is preserved.
       - name: Re-mark live picks tracker + re-derive book
+        if: always()
         run: |
           set -euo pipefail
           python tools/re-mark-live-picks.py
