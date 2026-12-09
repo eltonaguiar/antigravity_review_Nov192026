@@ -33,9 +33,11 @@ import tempfile
 
 EXPECTED = {
     "HERMES-N07": (8.6, "LAGS_BENCHMARK"),
-    # 2026-12-08: IWC micro-cap, not the SPY proxy. 10.7193%/yr over the row's
-    # own 2009-12-28..2026-01-30 window; strat 11.2 -> BEATS.
-    "PC-09": (10.7, "BEATS_BENCHMARK"),
+    # 2026-12-08: IWC micro-cap, not the SPY proxy.
+    # 2026-12-09 (AUTHORITY_CHANGED): the IWC panel is PRICE-ONLY now, 9.405%/yr over the
+    # row's own 2009-12-28..2026-01-30 window (the adjusted basis read 10.7193 before);
+    # strat 11.2 -> BEATS by +1.8.
+    "PC-09": (9.4, "BEATS_BENCHMARK"),
     # 2026-12-06: -0.1 BEATS, not 8.7 LAGS (TLT panel restored; hand-checked
     # -0.09%/yr over its own 2004-2026 window).
     "BOND_TLT_TREND": (-0.1, "BEATS_BENCHMARK"),

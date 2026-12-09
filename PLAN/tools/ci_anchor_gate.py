@@ -9,7 +9,10 @@ stored values against fixed constants within a 0.10 pp tolerance.
 
 Canonical values (from origin/main's fixed generator, full-history SPY cache):
   HERMES-N07: 8.6 LAGS_BENCHMARK
-  PC-09:      10.7 BEATS_BENCHMARK  (IWC micro-cap baseline; SPY before 2026-12-08)
+  PC-09:      9.4 BEATS_BENCHMARK  (IWC micro-cap, PRICE-ONLY close; SPY before 2026-12-08)
+      A dividend-adjusted IWC panel read 10.7 until 2026-12-09; the panel is price-only now
+      because every other published class panel is, and the adjusted basis was unreachable
+      by the fetch pipeline (tools/cron_explore_strategies.py uses auto_adjust=False).
   BOND_TLT_TREND: -0.1 BEATS_BENCHMARK  (TLT price baseline over 2004-01-23..2026-05-07)
       Until 2026-12-06 this read 8.7 LAGS: the TLT panel was missing from the cache, so the
       benchmark silently fell back to SPY. The panel cache was repaired at 2026-12-06 23:00Z and
@@ -28,13 +31,14 @@ import sys
 
 CANONICAL = {
     "HERMES-N07": {"bench": 8.6, "verdict": "LAGS_BENCHMARK"},
-    # 2026-12-08: 10.7 BEATS, not 11.9 LAGS. PC-09 is a PENNY row and PENNY now
-    # benchmarks against IWC (micro-cap buy-and-hold) instead of SPY: the equity
-    # panel docs/strategy_hub/class_benchmarks/IWC_1d.csv over 2009-12-28..2026-01-30
-    # is 10.72%/yr, so the row's own 11.2%/yr BEATS by +0.5. A regression to the SPY
-    # fallback reads ~11.9 LAGS and fails here, which is the point of the anchor.
-    # AUTHORITY_CHANGED 2026-12-08.
-    "PC-09": {"bench": 10.7, "verdict": "BEATS_BENCHMARK"},
+    # 2026-12-08: PC-09 is a PENNY row and PENNY now benchmarks against IWC
+    # (micro-cap buy-and-hold) instead of SPY, so 11.9 LAGS became 10.7 BEATS.
+    # 2026-12-09 (AUTHORITY_CHANGED): 9.4 BEATS. IWC_1d.csv was re-published PRICE-ONLY
+    # (2005-08-16 close 49.84, not the dividend-adjusted 39.4678) because every other
+    # published class panel is price-only and the fetch pipeline uses auto_adjust=False;
+    # over 2009-12-28..2026-01-30 the price-only series is 9.405%/yr, so the row's own
+    # 11.2%/yr BEATS by +1.8. A regression to the SPY fallback still reads ~11.9 LAGS.
+    "PC-09": {"bench": 9.4, "verdict": "BEATS_BENCHMARK"},
     # 2026-12-06: -0.1 BEATS, not 8.7 LAGS. 8.7 was the SPY fallback mistakenly used for the
     # TLT baseline while the TLT panel was absent; with the panel restored the row benchmarks
     # against TLT itself (hand-checked -0.09%/yr over its own 2004-2026 window).
