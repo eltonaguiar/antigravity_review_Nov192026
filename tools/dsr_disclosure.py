@@ -298,7 +298,7 @@ def citation_agrees_with_named_artifact(basis, named, repo_root):
            % (basis.get("v"), basis.get("sd"), ", ".join(named)))
     if closest:
         _, rel, where, b = closest
-        msg += ("; %s:%s publishes V = %.10g, SD = %.10g -- restate from the artifact, do not "
+        msg += ("; %s:%s publishes V = %.6g, SD = %.10g -- restate from the artifact, do not "
                 "re-round a superseded one" % (rel, where, _num(b.get("v")), _num(b.get("sd"))))
     elif checked:
         msg += "; " + "; ".join(checked)
