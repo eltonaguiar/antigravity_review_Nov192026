@@ -345,9 +345,42 @@ def paper_book_clause():
         f"{beta.get('legs', 0)} of {s.get('positions', 0)} legs ({beta.get('share_of_legs_pct', 0):.1f}%) are broad-index "
         f"beta averaging {beta.get('beta_mean_pnl_pct', 0):.3f}%, so the ex-beta line "
         f"({beta.get('ex_beta_mean_pnl_pct', 0):.3f}%) is the only one describing strategy behaviour. "
-        "T-CONTROL-SPY is carried as CLOSED_STOP_ASSUMED and FOREX-F3 is schema-invalid (SCHEMA_VIOLATION: "
-        "null entry, stop and target). "
+        + _book_defect_clause(tr)
     )
+
+
+def _book_defect_clause(tr):
+    """Rows excluded from the book and rows carrying a bracket-defect note, read from the tracker.
+
+    These were typed ("T-CONTROL-SPY ... FOREX-F3 is schema-invalid") and went false when the peer
+    re-mark (86e37fea, 2026-12-09T01:49Z) renamed that row to a null-entry USD basket and cleared
+    schema_violations. Derive them so the page cannot outlive its artifact.
+    """
+    excl = tr.get("excluded") or []
+    sv = tr.get("schema_violations") or []
+    notes = [p for p in (tr.get("picks") or []) if p.get("status_note")]
+
+    def _n(count, singular, plural):
+        return f"{count} {singular if count == 1 else plural}"
+
+    parts = []
+    if excl:
+        parts.append(
+            f"{_n(len(excl), 'row is', 'rows are')} excluded rather than priced ("
+            + "; ".join(f"{e.get('symbol', '?')}: {e.get('reason', 'no reason recorded')}" for e in excl)
+            + ")"
+        )
+    if sv:
+        parts.append(f"{_n(len(sv), 'schema violation is', 'schema violations are')} recorded")
+    if notes:
+        parts.append(
+            f"{_n(len(notes), 'row carries', 'rows carry')} a recorded bracket defect ("
+            + "; ".join(f"{n.get('symbol', '?')} {n.get('strategy', '')}".strip() for n in notes)
+            + ")"
+        )
+    if not parts:
+        return "No row is excluded and no schema violation or bracket defect is recorded. "
+    return ". ".join(parts) + ". "
 
 
 def hub_board_clause(d):
