@@ -396,6 +396,51 @@ def merge_records(up_records, rev_records, keyfn, same_fields, moved_index):
     return out, stats
 
 
+def carry_review_attribution(out_trades, rev_trades):
+    """Carry review-side instrument attribution onto an adopted upstream fill.
+
+    Upstream's copy of a price-attributed row names no instrument at all (the
+    review side resolved it with tools/symbol_engine_attribution.py), so adopting
+    that copy silently drops ``symbol``/``symbol_role``/``symbol_source`` and the
+    fill stops being joinable. A fill is the same fill when row, side and both
+    dates agree and neither price moved; on that identity the reviewed fields are
+    copied over. A re-marked fill (prices moved) is left alone rather than guessed.
+    """
+    index = {}
+    for t in rev_trades:
+        ident = (str(t.get("side") or "").upper(),
+                 str(t.get("entry_ts") or t.get("entry_date") or t.get("entry_utc") or "")[:10],
+                 str(t.get("exit_ts") or t.get("exit_date") or t.get("exit_utc") or "")[:10],
+                 _round_px(t.get("entry_px")), _round_px(t.get("exit_px")))
+        index.setdefault(ident, []).append(t)
+    carried = 0
+    for t in out_trades:
+        if t.get("symbol"):
+            continue
+        ident = (str(t.get("side") or "").upper(),
+                 str(t.get("entry_ts") or t.get("entry_date") or t.get("entry_utc") or "")[:10],
+                 str(t.get("exit_ts") or t.get("exit_date") or t.get("exit_utc") or "")[:10],
+                 _round_px(t.get("entry_px")), _round_px(t.get("exit_px")))
+        group = index.get(ident) or []
+        if len(group) != 1:
+            continue            # absent or ambiguous: never invent an instrument
+        src = group[0]
+        if not src.get("symbol"):
+            continue
+        for f in REVIEW_TRADE_FIELDS:
+            if src.get(f) is not None:
+                t[f] = src[f]
+        carried += 1
+    return carried
+
+
+def _round_px(v):
+    try:
+        return None if v is None else round(float(v), 6)
+    except (TypeError, ValueError):
+        return None
+
+
 def merge_trades(up_trades, rev_trades, remarks=()):
     """Merge a row's ledger, with adjudicated re-marks adopted in place."""
     if remarks:
@@ -404,6 +449,7 @@ def merge_trades(up_trades, rev_trades, remarks=()):
         replaced = 0
     out, stats = merge_records(up_trades, list(rev_trades), trade_key, (0, 1, 2, 3), 4)
     stats["re_marked"] = replaced
+    stats["attribution_carried"] = carry_review_attribution(out, list(rev_trades))
     return out, stats
 
 
