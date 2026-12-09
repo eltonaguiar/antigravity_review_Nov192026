@@ -57,6 +57,19 @@ jobs:
           set -euo pipefail
           python tools/refresh_pipeline.py --render-page --commit --commit-pages
 
+      # 2026-12-09: close live_picks_tracker.json ownership gap (re-mark yfinance closes,
+      # re-derive book, commit) so the state page never reads a 27h+ stale mark.
+      - name: Re-mark live picks tracker + re-derive book
+        run: |
+          set -euo pipefail
+          python tools/re-mark-live-picks.py
+          python tools/check_picks.py
+          git add docs/data/live_picks_tracker.json
+          if ! git diff --cached --quiet; then
+            git commit -m "re-mark live picks tracker (yfinance closes) [skip ci]"
+            git push origin main
+          fi
+
       - name: Upload heartbeat
         if: always()
         uses: actions/upload-artifact@v4
