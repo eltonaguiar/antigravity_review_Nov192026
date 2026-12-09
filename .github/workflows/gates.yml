@@ -141,6 +141,18 @@ jobs:
         if: always()
         run: python tools/check_dsr_disclosure.py --strict
 
+      # The hub mints its per-row DSR at the board's own variant count (237 at the
+      # 2026-12-08 regen) while the promotion decision of record binds N=110 and N=296,
+      # and every status_source quotes those two. Nothing compared them, so two rows
+      # (KYT-04, HEN-TAC-CRY-VOLBRK - one strategy filed twice) published a passing
+      # headline DSR (0.9519) beside status OBSERVE, where the gate read 0.9422 at
+      # N=296. Measured survivor counts on the published hub: 35 at N=110, 33 at the
+      # 237 headline, 31 at the binding N=296. This gate recomputes all three from each
+      # row's own ledger and refuses to let a passing headline go undisclosed.
+      - name: Published DSR agrees with the denominator its status was judged on
+        if: always()
+        run: python tools/dsr_denominator_contract.py --check
+
       - name: DSR disclosure gate acceptance tests
         if: always()
         run: |

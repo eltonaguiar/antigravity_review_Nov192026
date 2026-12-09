@@ -98,3 +98,44 @@ python tools/check_dsr_disclosure.py --strict
 - No row status changes: CANDIDATE still requires PBO <= 0.05 **and** DSR >= 0.95 at N=110 and N=296.
 - No page was re-rendered by this decision; pages citing the cross-sectional sensitivity table stay correct as
   sensitivity, provided they say so.
+
+## Addendum 2026-12-08 - the published headline denominator (237) had no contract
+
+The decision above fixes the **gate** denominators (N=110 and N=296). The hub's per-row
+`evidence.dsr` is minted at a third number, `evidence.dsr_trials` = the board's own variant
+count at regen time (**237** on the 2026-12-08 13:21Z hub), and nothing compared the two.
+Measured on that hub (`tools/dsr_denominator_contract.py`, 224 rows carrying a DSR, all
+reproducing from their own ledgers):
+
+| denominator | basis | rows at DSR >= 0.95 |
+|---|---|---|
+| N=110 | evidence payloads (gate, permitting leg) | 35 |
+| N=237 | the published headline (`evidence.dsr_trials`) | 33 |
+| N=296 | published hub rows (gate, **binding** leg) | 31 |
+
+Two rows fell in the gap: **KYT-04** and **HEN-TAC-CRY-VOLBRK** (one strategy filed twice -
+157 shared fills) published `evidence.dsr = 0.9519` ("pass") beside status **OBSERVE**,
+because the gate read 0.9422 at N=296. Every row already carried `evidence.dsr_at_n[110/296]`,
+so the gate value was present but undisclosed as a contradiction, and no gate noticed.
+
+Contract now enforced (`tools/dsr_denominator_contract.py`, wired into `gates.yml`):
+
+1. every published `evidence.dsr` reproduces from the row's own ledger at its published
+   `dsr_trials` (the mint's own reproduction test);
+2. DSR is monotone non-increasing in the denominator: `dsr@110 >= dsr@237 >= dsr@296`;
+3. a CANDIDATE / FORWARD / PROVEN row must clear 0.95 at the **binding** N=296;
+4. a row whose headline DSR clears 0.95 while its N=296 gate value does not MUST carry
+   `evidence.dsr_gate` naming the gate value and the verdict.
+
+Applied: `evidence.dsr_gate` stamped on KYT-04 and HEN-TAC-CRY-VOLBRK (headline 0.9519,
+gate 0.942198 at N=296, `passes: false`). No published DSR, status, ledger or other field was
+changed - the hub diff is 16 insertions / 2 deletions on those two rows only.
+
+Not changed: the headline stays at 237 (re-minting all 224 rows at 296 would move 191
+published numbers and invalidate page claims that name the 237 basis). The gate's job is to
+make the difference visible and to stop a passing headline being published alone.
+
+Follow-up: upstream's row-detail whitelist in `tools/strategy_hub.py` does not carry
+`dsr_gate`, so `docs/strategies.html` will print the disclosure only after that key is added
+and the next hourly regen runs. Until then the disclosure is machine-readable in the hub and
+in `docs/dsr_denominator_contract.json`.
