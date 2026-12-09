@@ -24,17 +24,22 @@
 5. **Commit** — `consensus_output.json`, `master_picks_tracker.json`,
    `master_picks_history.json`, `last_sent_cache.json` (dedup cache), with `[skip ci]`.
 
-## Downstream consumer (why it cannot simply be deleted)
+## Downstream consumers (corrected after peer review)
 
-`audit_trail/dashboard_generator.py` defines:
+- `signal_aggregator/data/consensus_output.json` → `signal_aggregator/deploy_vetted_picks.py:70`
+  (invoked by `.github/workflows/deploy-vetted-picks.yml`, every 4 h) and fallback at
+  `signal_aggregator/audit_push.py:29,50` (invoked by `cross-aggregator.yml`).
+- `signal_aggregator/data/master_picks_tracker.json` → `audit_trail/dashboard_generator.py:3874`,
+  `audit_trail/universal_pick_resolver.py:279`, `genome/audit_ensemble_evolver.py:75`.
 
-```python
-CONSENSUS_PATH = os.path.join(os.path.dirname(__file__), "data", "consensus_output.json")
-```
+**Correction:** the dashboard does **not** read `consensus_output.json`. It reads the tracker.
+The tracker has not changed since `2026-03-03T15:56`, and rows older than 168 h are auto-expired
+(`quality_gates.py:1372`, `dashboard_generator.py:9784-9861`), so the /audit impact of freezing
+it today is ~zero. The consensus file is still live-consumed by the deploy pipeline.
 
-and uses it as a **supplement** for active picks, especially when
-`signal_aggregator/data/master_picks_tracker.json` yields no picks. That payload becomes the
-/audit page.
+Note the subtlety: `master_picks_tracker.add_pick` is called from the Discord send path
+(`picks_router.py:741-745`, only when the POST returns 204). Removing the send step therefore
+stops tracker updates — no regression today, but add a tracker-only step if that feed should live on.
 
 So the removal should be: **drop step 4 (Discord post), keep steps 1–3 and 5.**
 

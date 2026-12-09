@@ -34,15 +34,22 @@ so the selection is not just thresholding.
 
 ## Downstream consumer (why it cannot simply be deleted)
 
-`audit_trail/dashboard_generator.py` registers it as a JSON pick source:
+`audit_trail/dashboard_generator.py:4043` registers it as a JSON pick source:
 
 ```python
 ("conviction_picks", "cross_aggregation/data/conviction_picks.json", None),
 ```
 
-Those picks appear on the /audit page.
+parsed via the `"picks"` key at `:8928` and aggregated at `:9111-9140`; the generator is
+invoked by `audit-dashboard.yml:669`. Currently `picks: []`, so no pick passes all nine gates.
 
-So the removal should be: **drop the Discord post, keep the scanner, the JSON write and the commit.**
+**Peer-review correction:** the Discord half is already a no-op in CI. `conviction_sent.json`
+does not exist on `main`, and `conviction_picks.py:515-520` returns before `_save_dedup` when
+the webhook env is empty. So removing the two webhook env lines is a workflow-only change;
+no Python edit is needed.
+
+The removal should be: **drop the webhook env (and the `conviction_sent.json` commit entry),
+keep the scanner, the JSON write and the `conviction_picks.json` commit.**
 
 ## Review questions
 

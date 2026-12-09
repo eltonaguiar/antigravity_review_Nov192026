@@ -15,11 +15,19 @@ their merits.
 
 Both workflows do more than post to Discord:
 
-- `hourly-master-picks` writes `signal_aggregator/data/consensus_output.json` (plus the
-  picks tracker/history), and `audit_trail/dashboard_generator.py` reads that file as a
-  fallback source of active picks. **The /audit page depends on it.**
-- `conviction-picks` writes `cross_aggregation/data/conviction_picks.json`, which
-  `audit_trail/dashboard_generator.py` registers as a JSON pick source. **/audit depends on it too.**
+- `hourly-master-picks` is the sole writer of `signal_aggregator/data/consensus_output.json`
+  and `signal_aggregator/data/master_picks_tracker.json`. The consensus file is consumed by
+  `signal_aggregator/deploy_vetted_picks.py` (via `deploy-vetted-picks.yml`, every 4 h) and
+  as a fallback by `signal_aggregator/audit_push.py` (via `cross-aggregator.yml`). The
+  tracker is read by `audit_trail/dashboard_generator.py`.
+  **Correction from peer review:** the dashboard reads the *tracker*, not
+  `consensus_output.json`; the tracker has been dormant since 2026-03-03 and its rows are
+  auto-expired after 168 h, so today's /audit impact is ~zero — but the deploy pipeline still
+  consumes the consensus file.
+- `conviction-picks` is the sole writer of `cross_aggregation/data/conviction_picks.json`,
+  registered at `audit_trail/dashboard_generator.py:4043` as a JSON pick source. Currently
+  `picks: []` (no pick passes all gates), and its Discord half is already a no-op in CI
+  because the webhook env is empty (`conviction_picks.py:515-520` returns before the POST).
 
 So the safe change is to remove only the Discord *send* step and keep the data generation
 and commits. That is the proposal recorded here.
