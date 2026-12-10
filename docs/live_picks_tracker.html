@@ -186,6 +186,31 @@
     });
     document.getElementById('legbody').innerHTML = legHtml || '<tr><td colspan="8" class="flat">No legs in the artifact.</td></tr>';
 
+    // 2026-12-10 (hermes-deepseek-flash): the effective book is a 2026-12-07T21:30Z snapshot while
+    // live_picks_tracker.json carries marks refreshed 2026-12-10T06:43Z. Without this the page shows the
+    // older basis and never mentions stop breaches.
+    fetch('data/live_picks_tracker.json', { cache: 'no-store' }).then(function (r) { return r.json(); })
+      .then(function (mk) {
+        var picks = (mk && mk.picks) || [];
+        var breached = picks.filter(function (x) { return x.status === 'STOP_BREACHED'; }).map(function (x) { return x.symbol; });
+        var near = picks.filter(function (x) {
+          return x.status === 'ACTIVE' && typeof x.mark_px === 'number' && typeof x.stop_px === 'number' && x.mark_px
+            && (x.mark_px - x.stop_px) / x.mark_px < 0.005;
+        }).map(function (x) { return x.symbol + ' ' + (((x.mark_px - x.stop_px) / x.mark_px) * 100).toFixed(2) + '%'; });
+        var s = (mk && mk.summary) || {};
+        var el = document.getElementById('info');
+        if (!el) return;
+        el.innerHTML += '<div style="margin-top:8px;padding:8px;border-left:3px solid #d29922;background:rgba(210,153,34,.08);">'
+          + '<b>Marks moved after this book was built.</b> Book snapshot ' + esc(mk.as_of_utc || 'earlier')
+          + '; marks refreshed ' + esc(mk.checked_utc || '?') + '. Re-marked book: ' + esc(String(s.positions))
+          + ' positions, mean ' + esc(String(s.mean_pnl_pct)) + '%, '
+          + (s.winners === 0 ? '<b>0 winners / ' + esc(String(s.losers)) + ' losers</b>' : esc(String(s.winners)) + ' winners') + '. '
+          + (breached.length ? '<b>Stop breached:</b> ' + esc(breached.join(', ')) + '. ' : '')
+          + (near.length ? '<b>Within 0.5% of stop:</b> ' + esc(near.join(', ')) + '.' : '')
+          + '</div>';
+      })
+      .catch(function () { /* marks input unavailable */ });
+
     document.getElementById('src').innerHTML =
       'Source of truth: <b>docs/data/live_picks_effective.json</b> (' + esc(a.schema || 'live-picks-effective/v2') +
       ', source ' + esc(ref) + ') · marks as of ' + esc(basis) +

@@ -476,7 +476,7 @@ tr.detail-row td { background: #0d1117; border-top: 2px solid var(--accent); }
     <div class="card">
       <h4>Quick Export</h4>
       <div class="metric"><span class="label">Strategies</span><span class="value" id="export-count">0</span></div>
-      <div class="metric"><span class="label">Total Trades</span><span class="value" id="export-trades">0</span></div>
+      <div class="metric"><span class="label">Total Trades</span><span class="value" id="export-trades-count">0</span></div>
       <div class="metric"><span class="label">Agents</span><span class="value" id="export-agents">0</span></div>
     </div>
     <div class="card">
@@ -599,6 +599,14 @@ async function init() {
     if (!allStrategies.length) {
       throw new Error('strategies_hub.json loaded 0 strategies (hub count=' + (window.hubCount ?? '?') + '). Refusing to render an empty audit — check that the hub file is served beside this page and still carries a strategies[] array.');
     }
+    (function fillExportMetrics() {
+      var set = function (id, v) { var n = document.getElementById(id); if (n) n.textContent = v; };
+      set('export-count', (typeof allStrategies !== 'undefined' && allStrategies.length) ? allStrategies.length : 0);
+      set('export-trades-count', (typeof allTrades !== 'undefined' && allTrades.length) ? allTrades.length : 0);
+      var ag = {};
+      if (typeof allStrategies !== 'undefined') allStrategies.forEach(function (s) { if (s && s.agent) ag[s.agent] = 1; });
+      set('export-agents', Object.keys(ag).length);
+    })();
     renderSummaryCards();
     populateFilters();
     renderOverview();
