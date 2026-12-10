@@ -24,7 +24,11 @@ The rule (pre-registered in the audit, stated before this was built):
   directly: that is the value of the existing ``after_cost_net_per_trade`` field.
 
 Costs come from ``tools/data/transaction_costs.json`` (the same file
-``tools/forward_edge_audit.py`` uses) — no new cost model invented here.
+``tools/forward_edge_audit.py`` uses) — no new cost model invented here. That
+file is required: when it is missing, unreadable, or has a ``null`` cost for a
+class, this gate refuses to guess (see ``load_costs``). The old code silently
+charged ``UNKNOWN`` 0.20 for any class it did not find, which let a missing cost
+model look like a passing gate.
 
 Policy (changed 2026-11-19 — external review v2/v3): this gate used to fail OPEN,
 so a missing index, a stale index, or an unmeasured class all emitted freely. The
@@ -75,19 +79,69 @@ def _strict() -> bool:
     if raw is None:
         return STRICT_DEFAULT
     return raw.strip().lower() in ("1", "true", "yes", "on")
-#: Below this many closed trades a class mean is not usable — fail open.
+#: Below this many closed trades a class mean is not usable -> blocked as
+#: ``insufficient_sample`` (strict mode is the default; see the policy note).
 MIN_SAMPLE = 30
 #: Index older than this is not trusted for a blocking decision.
 MAX_INDEX_AGE_HOURS = 25.0
 
 
-def load_costs() -> Dict[str, float]:
-    """{CLASS: cost_pct} from the shared transaction-cost file."""
-    if not COSTS_FILE.exists():
-        return {}
-    with open(COSTS_FILE, encoding="utf-8") as fh:
-        data = json.load(fh)
-    return {str(k).upper(): float(v["cost_pct"]) for k, v in data.get("costs", {}).items()}
+class CostDataError(RuntimeError):
+    """The transaction-cost file is missing, unreadable, or incomplete."""
+
+
+def _costs_candidates() -> List[Path]:
+    """Where the shared cost file may live.
+
+    ``COSTS_FILE`` is the canonical location next to this module's tree. The
+    parent walk keeps a nested copy (``tools/hc_parity_work/mirror/tools/``)
+    reading the same repository-root file instead of needing a duplicate.
+    """
+    out = [COSTS_FILE]
+    for parent in REPO_ROOT.parents:
+        out.append(parent / "tools" / "data" / "transaction_costs.json")
+    return out
+
+
+def load_costs() -> Dict[str, Optional[float]]:
+    """{CLASS: cost_pct or None} from the shared transaction-cost file.
+
+    Fail closed: a missing/unreadable file raises ``CostDataError`` instead of
+    returning ``{}``. A class whose entry is ``null`` maps to ``None`` so the
+    caller marks it BLOCKED_ON_DATA rather than substituting a guessed cost.
+    """
+    env = os.environ.get("TRANSACTION_COSTS_FILE")
+    if env:
+        path: Optional[Path] = Path(env)
+    else:
+        path = next((p for p in _costs_candidates() if p.exists()), None)
+    if path is None or not path.exists():
+        raise CostDataError(
+            "no transaction-cost data at %s (or any parent tools/data/). "
+            "Refusing to run the per-class cost gate without a cost model."
+            % COSTS_FILE)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except (OSError, ValueError) as exc:
+        raise CostDataError("cannot read transaction-cost data %s: %s" % (path, exc))
+    raw = data.get("costs") if isinstance(data, dict) else None
+    if not isinstance(raw, dict) or not raw:
+        raise CostDataError("%s has no 'costs' object" % path)
+
+    costs: Dict[str, Optional[float]] = {}
+    for key, entry in raw.items():
+        cls = str(key).upper()
+        if not isinstance(entry, dict):
+            raise CostDataError("%s: costs.%s is not an object" % (path, cls))
+        cost = _f(entry.get("cost_pct"))
+        if entry.get("cost_pct") is not None and cost is None:
+            raise CostDataError("%s: costs.%s.cost_pct is not a number" % (path, cls))
+        if cost is not None and not (cost > 0):
+            raise CostDataError("%s: costs.%s.cost_pct must be > 0, got %r"
+                                % (path, cls, cost))
+        costs[cls] = cost
+    return costs
 
 
 def _f(v: Any) -> Optional[float]:
@@ -116,7 +170,8 @@ def load_closed_rows(path: str) -> List[Dict[str, Any]]:
     return []
 
 
-def build_index(rows: Iterable[Dict[str, Any]], costs: Dict[str, float]) -> Dict[str, Any]:
+def build_index(rows: Iterable[Dict[str, Any]],
+                costs: Dict[str, Optional[float]]) -> Dict[str, Any]:
     """Compute the per-class gate index from closed rows."""
     acc: Dict[str, Dict[str, Any]] = {}
     for row in rows:
@@ -136,7 +191,24 @@ def build_index(rows: Iterable[Dict[str, Any]], costs: Dict[str, float]) -> Dict
         if n == 0:
             continue
         mean_pnl = a["sum"] / n
-        cost = costs.get(ac, costs.get("UNKNOWN", 0.20))
+        cost = costs.get(ac)
+        if cost is None:
+            # No documented cost is not permission: block the class loudly
+            # instead of charging an invented default.
+            classes[ac] = {
+                "n": n,
+                "mean_pnl_pct": round(mean_pnl, 4),
+                "cost_pct": None,
+                "required_mean_pnl_pct": None,
+                "cost_multiple": None,
+                "after_cost_net_per_trade": None,
+                "sample_sufficient": n >= MIN_SAMPLE,
+                "allowed": False,
+                "reason": "blocked_on_data",
+                "data_status": "BLOCKED_ON_DATA",
+                "note": "no documented transaction cost for %s; refusing to guess" % ac,
+            }
+            continue
         required = REQUIRED_COST_MULTIPLE * cost
         ratio = (mean_pnl / cost) if cost else None
         enough = n >= MIN_SAMPLE
@@ -156,6 +228,7 @@ def build_index(rows: Iterable[Dict[str, Any]], costs: Dict[str, float]) -> Dict
                 else "insufficient_sample" if not enough
                 else "below_3x_cost"
             ),
+            "data_status": "MEASURED",
         }
     return {
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -170,7 +243,10 @@ _INDEX_CACHE: Dict[str, Any] = {"path": None, "mtime": None, "data": {}}
 
 
 def load_index(path: Optional[str] = None) -> Dict[str, Any]:
-    """Load the gate index; returns {} when missing or stale (callers fail open).
+    """Load the gate index; returns {} when missing or stale.
+
+    An empty return is not permission: ``gate_pick`` blocks under the default
+    strict mode (reason ``gate_index_missing_strict``).
 
     Cached on (path, mtime): dashboard_generator stamps this per pick, so an
     uncached re-read would mean tens of thousands of file opens per build.
@@ -208,7 +284,9 @@ def gate_pick(pick: Dict[str, Any], index: Optional[Dict[str, Any]] = None) -> D
     """Decide whether one pick may be emitted.
 
     Returns ``{"allowed": bool, "class": str, "reason": str, ...}``.
-    Unknown class / missing index / thin sample → allowed (fail open).
+    Unknown class / missing index / thin sample -> blocked in strict mode
+    (the default). Set PER_CLASS_COST_GATE_STRICT=0 for the old fail-open
+    behaviour on a backfill run.
     """
     idx = index if index is not None else load_index()
     ac = str((pick or {}).get("asset_class") or "UNKNOWN").upper()
@@ -234,6 +312,7 @@ def gate_pick(pick: Dict[str, Any], index: Optional[Dict[str, Any]] = None) -> D
         "cost_pct": row.get("cost_pct"),
         "required_mean_pnl_pct": row.get("required_mean_pnl_pct"),
         "after_cost_net_per_trade": row.get("after_cost_net_per_trade"),
+        "data_status": row.get("data_status"),
     }
 
 
@@ -261,7 +340,8 @@ def stamp_class_after_cost(pick: Dict[str, Any], index: Optional[Dict[str, Any]]
 def _print_report(index: Dict[str, Any]) -> None:
     classes = index.get("classes") or {}
     if not classes:
-        print("No index (missing or stale) — gate fails open, nothing blocked.")
+        print("No index (missing or stale) - strict mode BLOCKS every pick "
+              "(gate_index_missing_strict).")
         return
     print(f"rule: {index.get('rule')}  (min sample {index.get('min_sample')})")
     print(f"generated: {index.get('generated_at')}\n")
@@ -270,14 +350,23 @@ def _print_report(index: Dict[str, Any]) -> None:
     print("-" * (len(hdr) + 9))
     for ac, r in sorted(classes.items()):
         mult = r.get("cost_multiple")
+        cost = r.get("cost_pct")
+        req = r.get("required_mean_pnl_pct")
+        net = r.get("after_cost_net_per_trade")
         print(
-            f"{ac:<11}{r['n']:>6}{r['mean_pnl_pct']:>9.3f}{r['cost_pct']:>8.3f}"
-            f"{r['required_mean_pnl_pct']:>10.3f}{(mult if mult is not None else 0):>7.2f}"
-            f"{r['after_cost_net_per_trade']:>9.3f}  "
+            f"{ac:<11}{r['n']:>6}{r['mean_pnl_pct']:>9.3f}"
+            f"{(cost if cost is not None else float('nan')):>8.3f}"
+            f"{(req if req is not None else float('nan')):>10.3f}"
+            f"{(mult if mult is not None else float('nan')):>7.2f}"
+            f"{(net if net is not None else float('nan')):>9.3f}  "
             f"{'ALLOW' if r['allowed'] else 'BLOCK'} ({r['reason']})"
         )
     blocked = [a for a, r in classes.items() if not r["allowed"] and r["sample_sufficient"]]
     print(f"\nblocked by 3x-cost rule: {', '.join(blocked) if blocked else 'none'}")
+    no_data = [a for a, r in classes.items() if r.get("data_status") == "BLOCKED_ON_DATA"]
+    if no_data:
+        print("BLOCKED_ON_DATA (no documented cost, not a pass): "
+              + ", ".join(no_data), file=sys.stderr)
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -297,13 +386,25 @@ def main(argv: Optional[List[str]] = None) -> int:
         if not rows:
             print(f"No closed rows in {args.input}", file=sys.stderr)
             return 2
-        index = build_index(rows, load_costs())
+        try:
+            costs = load_costs()
+        except CostDataError as exc:
+            print(f"per-class cost gate: {exc}", file=sys.stderr)
+            return 2
+        index = build_index(rows, costs)
         out = Path(args.out)
         out.parent.mkdir(parents=True, exist_ok=True)
         with open(out, "w", encoding="utf-8") as fh:
             json.dump(index, fh, indent=2, sort_keys=True)
         _print_report(index)
         print(f"\nwrote {out} (from {len(rows)} closed rows)")
+        blocked = sorted(a for a, r in (index.get("classes") or {}).items()
+                         if r.get("data_status") == "BLOCKED_ON_DATA")
+        if blocked:
+            print("per-class cost gate: BLOCKED_ON_DATA for %s - refusing to "
+                  "certify a gate with missing costs" % ", ".join(blocked),
+                  file=sys.stderr)
+            return 2
         return 0
 
     if args.check:
