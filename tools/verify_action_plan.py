@@ -54,7 +54,7 @@ def text(rel):
     with open(p, encoding="utf-8", errors="ignore") as fh:
         return fh.read()
 
-    def _open_legs(t):
+def _open_legs(t):
     """Open legs on one test. New artifacts carry the leg list; older ones carry only a count."""
     op = (t.get("realized") or {}).get("open_positions")
     if isinstance(op, list):
@@ -108,7 +108,10 @@ def _t1_opened_at(tests):
     """
     days = []
     for t in tests or []:
-        for p in ((t.get("realized") or {}).get("open_positions") or []):
+        op = ((t.get("realized") or {}).get("open_positions") or [])
+        if not isinstance(op, list):
+            continue  # older artifacts carry only a count; no entries, no opened date
+        for p in op:
             d = _day(p.get("entry_ts"))
             if d:
                 days.append(d)
