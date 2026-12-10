@@ -336,6 +336,19 @@ jobs:
           python tools/class_benchmark_flip_audit.py --check
           python tests/test_class_benchmark_regeneration.py
 
+      # The anchor canon exists in ONE file and every module shared with FTE is
+      # pinned with its authority named (tools/shared_modules_authority.json).
+      # The defect this closes: PLAN/tools/ci_anchor_gate.py held a second copy
+      # that kept PC-09 11.9 LAGS after the 2026-12-08 correction, and two
+      # sys.path.insert(0, ...) calls made it the copy that ran - so the gate
+      # failed the correct 10.7 BEATS hub and passed the regression. The step
+      # also proves the import order and that the PLAN path is a canon-free shim.
+      - name: One anchor canon, pinned shared-module inventory
+        if: always()
+        run: |
+          python tools/check_shared_module_authority.py
+          python tests/test_shared_module_authority.py
+
       # A hub whose content is newer than its only top-level date cannot be told
       # apart from a stale one. a84cb76 rewrote every verdict at 06:53Z while
       # generated_at stayed at 00:26Z, so consumers sorted a current hub as the

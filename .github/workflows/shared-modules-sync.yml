@@ -1,0 +1,49 @@
+name: Shared modules - authority drift
+
+# The anchor canon lives in one file per repo and the two copies are vendored +
+# pinned (tools/shared_modules_authority.json). Pins can only be checked against
+# the real upstream by fetching it, and a unit test must not depend on the
+# network - so the cross-repo half runs here: shallow-clone FTE main and compare
+# every pin, plus the shared-name sweep for modules nobody inventoried.
+#
+# Red here means one side of a shared module moved alone. The fix is the
+# procedure in docs/review_2026-12-08/SHARED_MODULES_AUTHORITY.md: change the FTE
+# authority, bump FTE's tools/anchor_canon.pin.json, re-vendor here, re-pin.
+
+on:
+  schedule:
+    - cron: '17 5 * * *'   # daily, after the nightly gates
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shared-modules-sync
+  cancel-in-progress: false
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout this repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Shallow-clone the FTE authority
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --filter=blob:none --sparse \
+            https://github.com/eltonaguiar/findtorontoevents_antigravity.ca.git /tmp/fte
+          git -C /tmp/fte sparse-checkout set tools tests
+          test -f /tmp/fte/tools/ci_anchor_gate.py
+
+      - name: Pins, anchor table, and the shared-name sweep
+        run: |
+          set -euo pipefail
+          python3 tools/check_shared_module_authority.py --upstream-root /tmp/fte
+          python3 tests/test_shared_module_authority.py
+        env:
+          SHARED_MODULE_UPSTREAM: /tmp/fte

@@ -208,8 +208,14 @@ jobs:
       - name: Verify hub freshness and benchmark identity
         run: python3 tools/check_hub_freshness.py
 
+      # The canon lives in exactly one file: tools/ci_anchor_gate.py, a
+      # byte-for-byte vendored copy of FTE's authority (pinned in
+      # tools/shared_modules_authority.json). PLAN/tools/ci_anchor_gate.py used
+      # to hold a second table, went stale at PC-09 11.9 LAGS, and inverted this
+      # gate; it is now a shim with no canon. Guarded by
+      # tests/test_shared_module_authority.py.
       - name: Verify hub anchor-stamp parity
-        run: python3 PLAN/tools/ci_anchor_gate.py docs/strategies_hub.json --check-ann-method --check-bench-method
+        run: python3 tools/ci_anchor_gate.py docs/strategies_hub.json --check-ann-method --check-bench-method
 
       # t_03784b0c: ci_anchor_gate exists in two repos (FTE tools/ is the source of
       # record; PLAN/tools/ is this copy). Nothing compared them, so this copy could

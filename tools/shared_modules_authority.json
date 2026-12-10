@@ -1,0 +1,107 @@
+{
+  "schema": 1,
+  "purpose": "The single inventory of modules this repository shares with the FTE repo (eltonaguiar/findtorontoevents_antigravity.ca), naming the authority and the guard for each. A shared module that is not listed here is a duplicate nobody owns.",
+  "generated_utc": "2026-12-10T16:22:15Z",
+  "upstream": {
+    "name": "FTE",
+    "repo": "eltonaguiar/findtorontoevents_antigravity.ca",
+    "pinned_commit": "4ff59832ed0683615e8d0acea13fcbf8567137ef",
+    "pinned_commit_subject": "fix(hub): unpin PC-09 from the one dividend-adjusted class panel (hub was frozen 12h)"
+  },
+  "guard": {
+    "local": "tests/test_shared_module_authority.py",
+    "checker": "tools/check_shared_module_authority.py",
+    "upstream_sync": ".github/workflows/shared-modules-sync.yml (daily: shallow-clones FTE and re-checks every pin)",
+    "reroute": "A canon move is one change: edit the authority (FTE tools/ci_anchor_gate.py), bump FTE's tools/anchor_canon.pin.json, then copy the file here byte-for-byte and update this manifest (sha256 + anchor_canon + pinned_commit) in the same PR. The daily sync turns red until both sides agree.",
+    "measurement": "sha256 over LF-normalised bytes (platform-independent; core.autocrlf is not part of the comparison)"
+  },
+  "modules": [
+    {
+      "review_path": "tools/ci_anchor_gate.py",
+      "upstream_path": "tools/ci_anchor_gate.py",
+      "authority": "FTE",
+      "relationship": "vendored",
+      "sha256_review": "aa0bde99ab12c8890fdcfcc943dfe1a06748c0f8470698529b70f280350783ca",
+      "sha256_upstream_at_pin": "aa0bde99ab12c8890fdcfcc943dfe1a06748c0f8470698529b70f280350783ca",
+      "note": "Byte-for-byte copy of the FTE authority. The anchor canon lives here and nowhere else in this repo.",
+      "guard": "tests/test_shared_module_authority.py::test_vendored_copy_matches_its_pin + ::test_anchor_table_equals_the_authority"
+    },
+    {
+      "review_path": "tools/check_benchmark_windows.py",
+      "upstream_path": "tools/check_benchmark_windows.py",
+      "authority": "FTE",
+      "relationship": "vendored",
+      "sha256_review": "93b084829df0a358bb7091476ebea8b93420b6fa3048e75b966fa3c5ff7ed625",
+      "sha256_upstream_at_pin": "93b084829df0a358bb7091476ebea8b93420b6fa3048e75b966fa3c5ff7ed625",
+      "note": "Identical to the upstream copy at the pinned commit.",
+      "guard": "tests/test_shared_module_authority.py::test_vendored_copy_matches_its_pin"
+    },
+    {
+      "review_path": "tools/__init__.py",
+      "upstream_path": "tools/__init__.py",
+      "authority": "FTE",
+      "relationship": "vendored",
+      "sha256_review": "1653c391f32a2a13fb0775a4278db171b8d3b13e1c40cd3f8dee3f60fc4df9bc",
+      "sha256_upstream_at_pin": "1653c391f32a2a13fb0775a4278db171b8d3b13e1c40cd3f8dee3f60fc4df9bc",
+      "note": "Empty package marker; identical upstream.",
+      "guard": "tests/test_shared_module_authority.py::test_vendored_copy_matches_its_pin"
+    },
+    {
+      "review_path": "tools/check_class_benchmarks.py",
+      "upstream_path": "tools/check_class_benchmarks.py",
+      "authority": "FTE",
+      "relationship": "forked-superset",
+      "sha256_review": "345a470ff41a1446255bba10188d10b77ff5711cd516a38945f03a991badfae0",
+      "sha256_upstream_at_pin": "7971c8f2bca877db8e6ede23617e0d5fe2d193bd0eeebd5cf2d9e1d2475c92bc",
+      "note": "Review copy = upstream + (a) hub-path precedence (docs/strategy_hub/... then docs/strategies_hub.json) and (b) panel_file provenance checks (absolute/escaping path, published_panel equality). Both changes are safe upstream; until they land in FTE the copies differ, so both digests are pinned.",
+      "guard": "tests/test_shared_module_authority.py::test_forked_copies_are_pinned_on_both_sides + daily shared-modules-sync (upstream hash)"
+    },
+    {
+      "review_path": "tools/hc_gates_python.py",
+      "upstream_path": "tools/hc_gates_python.py",
+      "authority": "per-repo dashboard config",
+      "relationship": "forked",
+      "sha256_review": "23fb0256add1a2ca868aea9f5ba483754b987343612228e4e565891b48c8f78b",
+      "sha256_upstream_at_pin": "8454694cdf0323caa4b8a620d92d49e19167f767ee08ae425e278ebe2ac569ca",
+      "note": "The port is governed by each repo's audit_dashboard/hc_filter.js + config/hc_gate_params.json, so the copies are not interchangeable: FTE's carries the later COMMODITY-floor fix (config-driven commodityConfidenceMin, lazy per-class-cost import); this copy hardcodes 0.55 and defaults trustScoreMinOther to 6 (config overrides to 5). Both digests are pinned; the daily sync flags either side moving.",
+      "guard": "tests/test_shared_module_authority.py::test_forked_copies_are_pinned_on_both_sides + daily shared-modules-sync (upstream hash)"
+    }
+  ],
+  "compatibility_shims": [
+    {
+      "path": "PLAN/tools/ci_anchor_gate.py",
+      "forwards_to": "tools/ci_anchor_gate.py",
+      "note": "Legacy CLI path used by pages.yml before 2026-12-08. It holds no CANONICAL table; it loads the authority by file path and re-exports it. Guarded by test_plan_shim_carries_no_canon."
+    }
+  ],
+  "anchor_canon": {
+    "authority_repo": "eltonaguiar/findtorontoevents_antigravity.ca",
+    "authority_path": "tools/ci_anchor_gate.py",
+    "authority_commit": "4ff59832ed0683615e8d0acea13fcbf8567137ef",
+    "authority_changed": "2026-12-09",
+    "tolerance_pp": 0.1,
+    "anchors": {
+      "HERMES-N07": {
+        "bench": 8.6,
+        "verdict": "LAGS_BENCHMARK"
+      },
+      "PC-09": {
+        "bench": 9.4,
+        "verdict": "BEATS_BENCHMARK"
+      },
+      "BOND_TLT_TREND": {
+        "bench": -0.1,
+        "verdict": "BEATS_BENCHMARK"
+      },
+      "ETF-SWEEP-1": {
+        "bench": 9.0,
+        "verdict": "BEATS_BENCHMARK"
+      }
+    },
+    "guards": [
+      "tests/test_shared_module_authority.py::test_anchor_table_equals_the_authority",
+      "tests/test_shared_module_authority.py::test_gate_bites_when_pc09_reverts_to_the_spy_proxy",
+      "FTE tests/test_anchor_canon_is_pinned.py (authority-side ratchet on the same table)"
+    ]
+  }
+}
