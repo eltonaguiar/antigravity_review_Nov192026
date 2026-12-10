@@ -162,6 +162,57 @@ Reason to keep pressing anyway: the reconciler's own `gates` list still fails
 overlapped, published 401.6%/yr against a full-capital CAGR of 497.4%/yr but a fractional-capital
 CAGR of 166.0%).
 
+## Full-ledger re-measure (2026-12-08): the `matched` floor is met, `within` is not
+
+The first measurement on the every-trade default (`--sample 0`) with a price panel built on the
+measuring machine instead of inherited. `tools/build_price_panel.py --panel adj` was run over the
+310 spellings `docs/all_trades.json` actually names, fetched in three passes: **281 series written**,
+29 names with no market series (leveraged-note labels such as `NVDA10`/`TSLA20`, composites and
+`n/a`) recorded as failures by the builder's own manifest.
+
+Input: the tracked `docs/all_trades.json` (106,779 rows; sha256 and path are stamped in the
+artifact). Provenance matters here: this clone carries no `docs/all_trades_canonical.json`, so the
+report reads `rows.source = raw` and its `rows`/`gates` blocks are **not** comparable to the
+published canonical-sourced report. The price block is the part that is comparable, because it is
+computed from whichever ledger was read and states which one.
+
+| leg | value | T4 needs | verdict |
+|---|---|---|---|
+| within 25 bps | **19.1%** (12,628 of 66,229) | >= 80% | fail |
+| matched | **66,229** | >= 400 | pass, by 165x |
+| median implied cost | **13.6 bps** | <= 26 | pass |
+| fill convention documented | yes | yes | pass |
+
+So the coverage fix in `tools/ledger_reconcile.py` did what it claimed: the 400-trade floor no
+longer binds, and the gate's remaining failure is the one honest number — only 19.1% of the
+tradeable book reproduces within 25 bps of a next-open fill. The 600-trade sample (17.6%) was not
+misleading; the full population is 1.5 pp better and still 61 pp short of the requirement.
+
+Convention sweep on the same population, same ordering as the 600-trade sweep:
+
+| convention | within 25 bps | median abs gap | median signed gap |
+|---|---|---|---|
+| tradeable_next_open (the gate convention) | 19.1% | 78.0 bps | +13.6 bps |
+| next_open_close | 14.4% | 120.8 bps | +8.5 bps |
+| same_bar_close | 35.7% | 45.1 bps | +4.4 bps |
+| same_bar_open | 48.2% | 29.5 bps | +8.0 bps |
+
+Fill containment on this panel: 66,904 of 68,102 fills are inside the stamped day's range
+(98.24%), but 17,565 are excluded as `price_basis_mismatch` because only the adjusted panel was
+built here (`basis panel fit: adj 73 symbols, raw 0, neither 16`). Those exclusions are a
+missing-input artifact, not a ledger finding — build the raw panel before quoting containment
+from this run.
+
+Provenance is kept as a separate artifact, `docs/ledger_reconciliation_t4_2026-12-08_full_raw.json`,
+and `docs/ledger_reconciliation.json` is deliberately left on its canonical-source measurement
+(352 of 600). Overwriting the published report from a raw-source run would have flipped the
+`accounting identity`, `no undated trades`, `no duplicate rows` and `no identical-timestamp` gates
+for a reason that says nothing about the ledger. Re-run on a box that has the canonical export:
+
+    python tools/ledger_reconcile.py --json docs/ledger_reconciliation.json
+
+expect `matched` in the tens of thousands and `within_pct` near 19%, not near 80%.
+
 ## Consequence for every other number
 
 Any statistic computed from `docs/all_trades.json` inherits convention A. That includes the

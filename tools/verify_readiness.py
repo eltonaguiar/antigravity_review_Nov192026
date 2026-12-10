@@ -10,6 +10,10 @@ cell against the artifact that owns it:
         action_status.json (T1), gate_stamp.json (blocking) and forward_progress.json
         (registered tests, closed trades) support.  The page status must EQUAL the
         derived status, so a stale PASS and a stale "NOT WIRED" both fail.
+        T1 may be PENDING as well as PASS/FAIL (docs/adr/0001-zero-closed-forward-trades.md):
+        a fresh registry with runnable tests, an open position and no closed trade yet.  It
+        derives row 1 = FAIL on purpose -- PENDING still blocks -- and the renderer carries the
+        state, its opened_at and its deadline in the page's T1-state cell and row 1 evidence.
   RD-2  Every G8 "worse than -50%" figure must equal regime_drawdown.json
         (80 of 197 rows, worst CM-12 at -182.2%).  The stale 109 / -322.9% pair is
         named explicitly, and the page may not state both 109 and 80 for the same

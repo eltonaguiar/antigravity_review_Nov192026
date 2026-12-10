@@ -2,7 +2,9 @@
 """Verify the 14-task action plan against artifacts on disk.
 
 Each check answers one question with the artifact it names; nothing is inferred.
-Exit 0 = report only; --strict exits 1 if any check FAILs (MANUAL never fails).
+Exit 0 = report only; --strict exits 1 if any check FAILs, 3 if the only non-pass is a
+PENDING check (MANUAL never fails). PENDING is a bounded wait, never a pass -- see
+"docs/adr/0001-zero-closed-forward-trades.md".
     python tools/verify_action_plan.py [--strict]
 """
 from __future__ import annotations
@@ -70,6 +72,51 @@ def _unserved(t):
     days = (t.get("progress") or {}).get("days_open")
     return str(t.get("id", "?")) + ("(%sd)" % days if isinstance(days, int) else "")
 
+T1_DEADLINE_DAYS = 45   # ADR 0001: a PENDING window older than this is a FAIL, not a wait
+
+
+def _day(value):
+    """First ten characters as a date, or None when that is not a date."""
+    try:
+        return datetime.date.fromisoformat(str(value or "")[:10])
+    except Exception:
+        return None
+
+
+def _as_int(value):
+    """Integer from an artifact field, 0 when it is not one.
+
+    A registry audit that carries runnable="n/a" must make the gate report FAIL, not
+    raise ValueError inside the check: a traceback kills the whole 14-row report instead
+    of scoring the one row whose input is malformed. Found by a local-model review of
+    this function; the rest of the reviewers' crash claims did not survive checking
+    (jload swallows its own errors and the timestamp parse is already guarded).
+    """
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _t1_opened_at(tests):
+    """Earliest date the forward book held a position that could still close.
+
+    The clock starts when a position exists, not when the registry row was written: before
+    any position is open nothing can close, so there is no waiting window to bound. A test
+    that never opened (KYT-05 has been registered since June with no position) therefore
+    cannot grant PENDING to the whole gate. Returns None when nothing is open anywhere.
+    """
+    days = []
+    for t in tests or []:
+        op = ((t.get("realized") or {}).get("open_positions") or [])
+        if not isinstance(op, list):
+            continue  # older artifacts carry only a count; no entries, no opened date
+        for p in op:
+            d = _day(p.get("entry_ts"))
+            if d:
+                days.append(d)
+    return min(days) if days else None
+
 
 def check_T1():
     """A fresh progress file is not enough: the registry must be runnable at all.
@@ -81,15 +128,20 @@ def check_T1():
     universe never resolved - had served zero bars in 171 days. open_legs= and unserved= are
     APPENDED after the fields downstream parsers require (tools/gen_readiness.py,
     tools/verify_readiness.py read closed_tests=N and runnable=A/B blocked=C).
+    ADR 0001 adds a third REPORTED state: PENDING - predicate false merely because nothing has
+    closed yet (fresh, at least one runnable test, at least one open position, wait inside the
+    deadline). PENDING is not a pass and never softens the predicate: ok is still False and
+    `--strict` exits 3. `closed == 0` on a stale file, on a metadata-only registry, or with
+    no open position is FAIL -- "no data" must not cover for a defect.
     """
     audit = jload("docs/prereg_forward_audit.json") or {}
     summ = audit.get("summary") or {}
     if summ and summ.get("runnable") == 0:
         return False, ("registry metadata-only: %s/%s rows lack family+params, %s strategy_ids absent from hub"
-                       % (summ.get("blocked"), summ.get("tests"), summ.get("rows_with_unknown_strategy_id")))
+                       % (summ.get("blocked"), summ.get("tests"), summ.get("rows_with_unknown_strategy_id"))), "FAIL"
     d = jload("docs/forward_progress.json")
     if not d:
-        return False, "docs/forward_progress.json missing"
+        return False, "docs/forward_progress.json missing", "FAIL"
     gen = d.get("generated_at") or ""
     fresh = False
     try:
@@ -104,6 +156,20 @@ def check_T1():
     reg = ""
     if summ:
         reg = "; registry runnable=%s/%s blocked=%s" % (summ.get("runnable"), summ.get("tests"), summ.get("blocked"))
+    if fresh and closed > 0:
+        return True, (f"fresh={fresh} closed_tests={closed} open_legs={open_legs} "
+                      f"unserved={','.join(unserved) or 'none'}{reg}")
+    runnable = _as_int(summ.get("runnable")) if summ else 0
+    opened = _t1_opened_at(tests)
+    if fresh and closed == 0 and runnable > 0 and opened is not None:
+        today = datetime.datetime.now(datetime.timezone.utc).date()
+        elapsed = (today - opened).days
+        base = (f"fresh={fresh} closed_tests=0 open_legs={open_legs} "
+                f"unserved={','.join(unserved) or 'none'} closes_required=1 opened_at={opened.isoformat()} "
+                f"deadline_days={T1_DEADLINE_DAYS} days_elapsed={elapsed}")
+        if elapsed > T1_DEADLINE_DAYS:
+            return False, base + reg + "; reason=no_close_within_deadline"
+        return False, "PENDING " + base + reg + "; reason=no_closed_forward_trades"
     return (fresh and closed > 0), (f"fresh={fresh} closed_tests={closed} open_legs={open_legs} "
                                    f"unserved={','.join(unserved) or 'none'}{reg}")
 
@@ -535,23 +601,37 @@ def main():
     print("-" * 78)
     for t in plan["tasks"]:
         fn = CHECKS.get(t["id"])
-        ok, ev = (None, "no check implemented") if fn is None else fn()
+        res = (None, "no check implemented") if fn is None else fn()
+        ok, ev = res[0], res[1]
+        # A check may name its own non-PASS state (ADR 0001: T1 PENDING). `ok` still decides
+        # PASS/FAIL, so a stated state can only replace FAIL -- never turn it into a pass.
+        declared = str(res[2]).upper() if len(res) > 2 and res[2] else None
+        if declared is not None and ok:
+            declared = None
         state = "MANUAL" if ok is None else ("PASS" if ok else "FAIL")
+        if declared in ("FAIL", "PENDING"):
+            state = declared
         out.append({"id": t["id"], "priority": t["priority"], "state": state, "evidence": ev})
-        print("%-4s %-7s %-6s %s" % (t["id"], t["priority"], state, ev[:80]))
+        print("%-4s %-7s %-7s %s" % (t["id"], t["priority"], state, ev[:80]))
     fails = sum(1 for o in out if o["state"] == "FAIL")
     passes = sum(1 for o in out if o["state"] == "PASS")
     manual = sum(1 for o in out if o["state"] == "MANUAL")
+    pending = sum(1 for o in out if o["state"] == "PENDING")
     print("-" * 78)
-    print("PASS %d | FAIL %d | MANUAL %d" % (passes, fails, manual))
+    print("PASS %d | FAIL %d | MANUAL %d | PENDING %d" % (passes, fails, manual, pending))
     if args.json:
         th_rev, th_sha = thresholds_stamp()
         json.dump({"generated_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
                    "thresholds_revision": th_rev, "thresholds_sha256": th_sha,
-                   "summary": {"pass": passes, "fail": fails, "manual": manual}, "checks": out},
+                   "summary": {"pass": passes, "fail": fails, "manual": manual, "pending": pending}, "checks": out},
                   open(os.path.join(ROOT, args.json), "w", encoding="utf-8"), indent=1)
         print("wrote", args.json)
-    return 1 if (args.strict and fails) else 0
+    # Strict exit: a defect (1) outranks a bounded wait (3). PENDING never exits 0.
+    if args.strict and fails:
+        return 1
+    if args.strict and pending:
+        return 3
+    return 0
 
 if __name__ == "__main__":
     sys.exit(main())
