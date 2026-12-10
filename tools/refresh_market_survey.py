@@ -141,7 +141,9 @@ def option_metrics(yf, symbol: str) -> dict:
             break
         log("  %s %s skipped: degenerate ATM IV call=%.6f put=%.6f" % (symbol, exp, atm_c_iv, atm_p_iv))
     if chain is None:
-        raise RuntimeError("%s: no expiry with a sane two-sided chain in %s" % (symbol, expiries[:10]))
+        log("%s: no expiry with a sane two-sided chain in %s; marking unavailable" % (symbol, expiries[:10]))
+        return {"underlying": round(spot, 2), "expiry": None, "status": "unavailable",
+                "reason": "no_expiry_sane_two_sided_chain"}
 
     def nearest(df, target):
         df = df.copy()
@@ -339,6 +341,8 @@ def build_payload(previous: dict) -> dict:
 def validate(payload: dict) -> list:
     problems = []
     for sym, o in payload["options"].items():
+        if o.get("status") == "unavailable":
+            continue
         for key in ("underlying", "atm_iv_call", "atm_iv_put", "expected_move_pct"):
             v = o.get(key)
             if v is None or not isinstance(v, (int, float)) or not math.isfinite(float(v)):
@@ -392,6 +396,12 @@ def page_regions(payload: dict) -> dict:
     opt_rows = []
     for sym in OPTION_SYMBOLS:
         r = o[sym]
+        if r.get("status") == "unavailable":
+            opt_rows.append(
+                "<tr><td><b>%s</b></td><td class='num' colspan='7'>unavailable (%s)</td></tr>"
+                % (sym, r.get("reason", "no_chain"))
+            )
+            continue
         opt_rows.append(
             "<tr><td><b>%s</b></td><td class='num'>$%s</td><td>%s</td>"
             "<td class='num'>%.1f%%</td><td class='num'>%.1f%%</td><td class='num'>%.0f%%</td>"
@@ -547,7 +557,7 @@ def main(argv=None) -> int:
         "generated_at": payload["generated_at"],
         "futures_top": payload["futures_rough_rank"][0]["symbol"],
         "futures_bottom": payload["futures_rough_rank"][-1]["symbol"],
-        "spy_em_pct": round(payload["options"]["SPY"]["expected_move_pct"], 2),
+        "spy_em_pct": round(payload["options"]["SPY"]["expected_move_pct"], 2) if payload["options"].get("SPY", {}).get("status") != "unavailable" else None,
     }))
     return 0
 
