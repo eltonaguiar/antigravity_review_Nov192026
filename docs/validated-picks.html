@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Validated picks — live marks &amp; paper fills · 2026-12-10</title>
+<meta name="description" content="Only the picks backed by a system with a closed-trade record, marked against live market prices, with round-trip costs applied.">
+<style>
+:root{--bg:#0b0d10;--panel:#14181d;--panel2:#1a1f26;--line:#262d36;--ink:#e8edf2;--dim:#9aa7b4;--dim2:#6f7d8c;
+--green:#3ddc97;--red:#ff6b6b;--amber:#ffb454;--blue:#6cb6ff;--violet:#b98cff;
+--mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+nav{position:sticky;top:0;z-index:9;background:rgba(11,13,16,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line);
+padding:10px 18px;display:flex;gap:16px;flex-wrap:wrap;font-size:14px}
+nav a{color:var(--dim);text-decoration:none}nav a:hover{color:var(--ink)}
+main{max-width:1100px;margin:0 auto;padding:26px 18px 70px}
+h1{font-size:30px;margin:6px 0 4px}h2{font-size:20px;margin:34px 0 10px;border-bottom:1px solid var(--line);padding-bottom:6px}
+p{color:var(--dim)}.lede{font-size:17px;color:var(--ink);max-width:80ch}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:18px 0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card .k{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--dim2)}
+.card .v{font-size:22px;font-family:var(--mono);margin-top:4px}
+table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:14px}
+th,td{padding:9px 10px;text-align:right;border-bottom:1px solid var(--line);font-family:var(--mono)}
+th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}
+th{background:var(--panel2);color:var(--dim);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.04em}
+tr:last-child td{border-bottom:0}
+.pos{color:var(--green)}.neg{color:var(--red)}.warn{color:var(--amber)}
+.tag{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;border:1px solid var(--line);color:var(--dim)}
+.tag.exit{color:var(--red);border-color:#5a2b2b}.tag.hold{color:var(--green);border-color:#264a3a}
+.note{background:var(--panel2);border:1px solid var(--line);border-left:3px solid var(--amber);border-radius:8px;padding:12px 14px;margin:16px 0;color:var(--dim)}
+code{font-family:var(--mono);font-size:.92em;color:var(--blue)}
+footer{margin-top:44px;border-top:1px solid var(--line);padding-top:14px;color:var(--dim2);font-size:13px}
+</style></head><body>
+<nav>
+  <a href="index.html" style="font-weight:700;color:#3fb950">Picks &amp; Accountability &rarr;</a>
+  <a href="all-pages.html">All pages</a>
+  <a href="best-picks.html">Best picks (contest)</a>
+  <a href="live_picks_tracker.html">Live book</a>
+  <a href="overview.html">Overview</a>
+  <a href="evidence.html">Evidence</a>
+</nav>
+<main>
+<h1>Validated picks</h1>
+<p class="lede">Only picks whose generating system has a <b>closed-trade record</b>, marked against live market prices, with round-trip costs applied. Everything else is listed as rejected with the reason.</p>
+
+<div class="cards" id="cards"></div>
+
+<h2>Paper positions — filled at live market prices</h2>
+<p>Entry is the real ask at fill time plus 2&nbsp;bps slippage; 0.60% taker fee per side. $1,000 notional each, so the percentages are directly comparable.</p>
+<table><thead><tr><th>Symbol</th><th>Side</th><th>Fill</th><th>Qty</th><th>TP</th><th>SL</th><th>Live mark</th><th>P&amp;L</th><th>System record</th></tr></thead>
+<tbody id="paper-rows"><tr><td colspan="9">Loading…</td></tr></tbody></table>
+
+<h2>Live book — every leg, marked on today's close</h2>
+<p>Marks are yfinance daily closes; the action rule is <code>EXIT iff daily close &le; stop</code>. This is the book the tracker page renders, shown here so the picks and the accountability numbers sit on one page.</p>
+<table><thead><tr><th>Symbol</th><th>Side</th><th>Entry</th><th>Stop</th><th>Mark</th><th>P&amp;L %</th><th>Action</th></tr></thead>
+<tbody id="book-rows"><tr><td colspan="7">Loading…</td></tr></tbody></table>
+
+<h2>What was rejected, and why</h2>
+<div class="note" id="rejected"></div>
+<p>The screen pulled 16 concrete trade proposals out of the review repo's harvest and pick files. Every one carries a sample size (n&nbsp;=&nbsp;48–8,760), but <b>none states a profit factor or a round-trip cost</b> for the specific trade. Two rules are therefore unmeetable — profit factor above 1.2 net of costs, and a stated cost — so all 16 are published as rejected rather than dressed up as validated.</p>
+
+<h2>Method</h2>
+<p>1. Source: <code>docs/data/live_picks_tracker.json</code> for the book; Coinbase spot tickers for the crypto fills; the <code>systems</code> block of the published dashboard for each system's closed-trade record (n, profit factor, cumulative P&amp;L).<br>
+2. A pick is admissible only if its system has n&nbsp;&ge;&nbsp;30 closed trades and profit factor&nbsp;&gt;&nbsp;1.2. In the current active set exactly one system clears that (<code>mega_mutation</code>, n&nbsp;=&nbsp;1,395, PF&nbsp;2.09); every other active pick comes from a system with zero closed trades.<br>
+3. Cost model: 0.60% taker per side plus 2&nbsp;bps slippage = <b>1.22% round trip</b>. Against a ~4.4% target that is 28% of the profit, so a pick at this horizon has to clear 1.22% before it earns anything.</p>
+
+<div class="note">Direction conflict on <code>DOTUSDT</code>: <code>mega_mutation</code> is long, <code>forward_signals</code> is short (elite 18, zero closed trades). The long was taken because it is the only side with a record; if the short wins this is a signal-quality finding, not bad luck.</div>
+
+<footer>Generated <span id="gen">—</span> · data <code>docs/data/validated_picks.json</code> · not investment advice · paper only</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const fmt=(v,d=2)=>v==null?'—':Number(v).toFixed(d);
+const pct=v=>v==null?'—':(v>0?'+':'')+Number(v).toFixed(2)+'%';
+const cls=v=>v==null?'':(v>0?'pos':v<0?'neg':'');
+fetch('data/validated_picks.json',{cache:'no-store'}).then(r=>r.json()).then(d=>{
+  $('gen').textContent=d.generated_utc||'—';
+  const b=d.book||{};
+  $('cards').innerHTML=[
+    ['Positions',b.positions],['Instruments',b.instruments],
+    ['Mean P&L',pct(b.mean_pnl_pct)],['vs cash hurdle',b.excess_vs_cash_pp==null?'—':b.excess_vs_cash_pp.toFixed(2)+' pp'],
+    ['EXIT / HOLD',(b.n_exit??'—')+' / '+(b.n_hold??'—')],['Winners',b.winners]
+  ].map(([k,v])=>`<div class="card"><div class="k">${k}</div><div class="v">${v==null?'—':v}</div></div>`).join('');
+  $('paper-rows').innerHTML=(d.paper_positions||[]).map(p=>`<tr>
+    <td>${p.symbol}</td><td>${p.side}</td><td>${fmt(p.fill_price,6)}</td><td>${fmt(p.qty,3)}</td>
+    <td>${fmt(p.take_profit,6)}</td><td>${fmt(p.stop_loss,6)}</td><td>${fmt(p.live_mark,6)}</td>
+    <td class="${cls(p.live_pnl_pct)}">${pct(p.live_pnl_pct)}</td><td style="text-align:left;font-size:12px;color:#9aa7b4">${p.record||''}</td></tr>`).join('')
+    || '<tr><td colspan="9">No paper positions.</td></tr>';
+  $('book-rows').innerHTML=(d.book_legs||[]).map(l=>`<tr>
+    <td>${l.symbol}</td><td>${l.side||''}</td><td>${fmt(l.entry_px)}</td><td>${fmt(l.stop_px)}</td><td>${fmt(l.mark_px)}</td>
+    <td class="${cls(l.pnl_pct)}">${pct(l.pnl_pct)}</td>
+    <td><span class="tag ${(l.action||'').toLowerCase()}">${l.action||l.status||'—'}</span></td></tr>`).join('')
+    || '<tr><td colspan="7">No legs.</td></tr>';
+  const r=d.rejected_screen||{};
+  $('rejected').innerHTML=`<b>Rejected screen:</b> ${r.candidates??0} candidates, ${r.passed??0} passed. ${r.why||''}`;
+}).catch(e=>{
+  document.querySelectorAll('#paper-rows,#book-rows').forEach(t=>t.innerHTML='<tr><td colspan="9">Data failed to load: '+e.message+'</td></tr>');
+  $('rejected').textContent='Data failed to load.';
+});
+</script></body></html>
