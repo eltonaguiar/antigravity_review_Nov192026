@@ -1,0 +1,118 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Validation — purged CV, PBO, DSR, Kelly</title>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--line:#30363d;--tx:#e6edf3;--dim:#8b949e;--up:#3fb950;--dn:#f85149;--acc:#58a6ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+header{padding:22px 24px 10px;border-bottom:1px solid var(--line)}h1{margin:0 0 4px;font-size:20px}
+.sub{color:var(--dim);font-size:13px}.wrap{padding:18px 24px 70px;max-width:1200px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:16px 0 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+.card .k{color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+.card .v{font-size:26px;font-weight:600;margin-top:2px}.card .d{color:var(--dim);font-size:12px;margin-top:2px}
+.note{background:#1c2128;border-left:3px solid var(--acc);padding:11px 14px;border-radius:0 6px 6px 0;margin:14px 0;font-size:13px;color:#c9d1d9}
+.note.warn{border-left-color:#d29922}.note.bad{border-left-color:#f85149}
+h2{font-size:15px;margin:26px 0 4px}table{width:100%;border-collapse:collapse;font-size:13px;margin:10px 0 8px}
+th,td{padding:7px 9px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--dim);font-weight:600}th.l,td.l{text-align:left}thead th{position:sticky;top:0;background:var(--bg)}
+.up{color:var(--up)}.dn{color:var(--dn)}a{color:var(--acc)}code{background:#1c2128;padding:1px 5px;border-radius:4px}
+</style></head><body>
+<header><h1>Validation — is any of it real?</h1>
+<div class="sub">Purged k-fold CV, PBO by CSCV, deflated Sharpe and Kelly sizing · generated 2026-12-10T20:25:45+00:00Z · 3,530 portfolios · 1,824 daily bars · <a href="index.html">arena</a> · <a href="repeat.html">repeat winners</a></div></header>
+<div class="wrap">
+
+<div class="cards">
+ <div class="card"><div class="k">deflated Sharpe</div><div class="v dn">16.4%</div><div class="d">probability the best config's true Sharpe beats zero, after 667 effective trials</div></div>
+ <div class="card"><div class="k">PBO</div><div class="v">30.0%</div><div class="d">IS-best underperforms the OOS median in 70 CSCV splits</div></div>
+ <div class="card"><div class="k">all 6 purged folds positive</div><div class="v">200</div><div class="d">of 3,530 configs (5.7%)</div></div>
+ <div class="card"><div class="k">median worst fold</div><div class="v dn">-0.83</div><div class="d">Sharpe in a config's worst of 6 folds</div></div>
+</div>
+
+<div class="note bad"><b>The answer is no.</b> The single best portfolio in the arena has a Sharpe of 1.20 — but the standard error of that estimate is &plusmn;0.37, and with 667 effective trials the best you would expect from pure luck is <b>1.57</b>. Its deflated Sharpe is 16.4%: a coin flip would look better. Nothing here clears the bar for capital.</div>
+
+<h2>1. Purged k-fold cross-validation</h2>
+<p class="sub">Six contiguous folds, 10-bar embargo either side of each test block, so nothing adjacent leaks across the boundary. Each fold's Sharpe is measured out-of-sample on the held-out block only.</p>
+<div class="cards">
+ <div class="card"><div class="k">positive in all 6</div><div class="v">200</div></div>
+ <div class="card"><div class="k">positive in 5+</div><div class="v">738</div><div class="d">20.9% of the arena</div></div>
+ <div class="card"><div class="k">positive in 2 or fewer</div><div class="v">835</div></div>
+ <div class="card"><div class="k">median fold-mean Sharpe</div><div class="v">0.28</div></div>
+</div>
+<div class="note">Only 20.9% of configs make money in at least five of six held-out blocks. The median config has one fold with a -0.8 Sharpe — that is what a strategy looks like when the regime turns.</div>
+
+<h2>2. PBO &mdash; probability of backtest overfitting</h2>
+<p class="sub">Combinatorially symmetric CV: the 7 years are cut into 8 blocks; for each of the 70 ways to pick 4 as in-sample and 4 as out-of-sample, the IS-best config is scored OOS and its rank recorded.</p>
+<div class="cards">
+ <div class="card"><div class="k">PBO</div><div class="v">30.0%</div><div class="d">below 50% = better than coin-flip selection</div></div>
+ <div class="card"><div class="k">OOS Sharpe of the IS-best</div><div class="v">0.42</div><div class="d">median across 70 splits</div></div>
+</div>
+<div class="note warn">A PBO of 30.0% means the winner of an in-sample contest lands <b>below the out-of-sample median nearly a third of the time</b>. Selection is not worthless, but it is a long way from reliable.</div>
+
+<h2>3. Deflated Sharpe ratio</h2>
+<p class="sub">Bailey &amp; L&oacute;pez de Prado: the observed Sharpe is compared with the maximum a researcher would expect to find across 667 effectively independent trials, using the strategy's own skew (EQ-Tren-0005).</p>
+<table><thead><tr><th class="l">quantity</th><th>value</th><th class="l">meaning</th></tr></thead><tbody>
+<tr><td class="l">best config</td><td>EQ-Tren-0005</td><td class="l">highest in-sample Sharpe in the arena</td></tr>
+<tr><td class="l">observed Sharpe</td><td>1.202</td><td class="l">annualised, net of 5 bps per side</td></tr>
+<tr><td class="l">standard error</td><td>&plusmn;0.372</td><td class="l">sampling noise on that one number</td></tr>
+<tr><td class="l">expected max under the null</td><td>1.570</td><td class="l">what luck alone produces across 667 trials</td></tr>
+<tr><td class="l">deflated z</td><td class="dn">-0.98</td><td class="l">negative = below the luck bar</td></tr>
+<tr><td class="l">DSR</td><td class="dn">16.4%</td><td class="l">probability the true Sharpe exceeds zero</td></tr>
+</tbody></table>
+
+<h2>4. Kelly sizing</h2>
+<p class="sub">Continuous Kelly, <code>f* = mean / variance</code> of daily returns, computed per config. Growth and drawdown at 1&times;, 2&times; and 3&times; that position, never levering past f*.</p>
+<table><thead><tr><th class="l">id</th><th class="l">class</th><th class="l">family</th><th>Sharpe</th><th>vol</th><th>f*</th>
+<th>CAGR / maxDD at 1&times;</th><th>at 2&times;</th><th>at 3&times;</th></tr></thead><tbody><tr><td class="l">EQ-Tren-0005</td><td class="l">EQUITY</td><td class="l">Trend</td>
+<td>1.20</td><td>10.8%</td><td>11.1&times;</td>
+<td class="up">13.3% / <span class="dn">-13.9%</span></td>
+<td class="up">26.8% / <span class="dn">-26.4%</span></td>
+<td class="up">40.2% / <span class="dn">-37.7%</span></td></tr><tr><td class="l">EQ-Tren-0023</td><td class="l">EQUITY</td><td class="l">Trend</td>
+<td>1.20</td><td>10.8%</td><td>11.0&times;</td>
+<td class="up">13.2% / <span class="dn">-14.3%</span></td>
+<td class="up">26.6% / <span class="dn">-27.1%</span></td>
+<td class="up">39.9% / <span class="dn">-38.4%</span></td></tr><tr><td class="l">EQ-Tren-0011</td><td class="l">EQUITY</td><td class="l">Trend</td>
+<td>1.18</td><td>10.9%</td><td>10.8&times;</td>
+<td class="up">13.1% / <span class="dn">-14.4%</span></td>
+<td class="up">26.4% / <span class="dn">-27.3%</span></td>
+<td class="up">39.5% / <span class="dn">-38.7%</span></td></tr><tr><td class="l">EQ-MomR-0012</td><td class="l">EQUITY</td><td class="l">MomentumRotation</td>
+<td>1.16</td><td>3.1%</td><td>37.6&times;</td>
+<td class="up">3.6% / <span class="dn">-5.2%</span></td>
+<td class="up">7.2% / <span class="dn">-10.1%</span></td>
+<td class="up">10.9% / <span class="dn">-14.9%</span></td></tr><tr><td class="l">EQ-Tren-0012</td><td class="l">EQUITY</td><td class="l">Trend</td>
+<td>1.15</td><td>10.9%</td><td>10.5&times;</td>
+<td class="up">12.7% / <span class="dn">-13.8%</span></td>
+<td class="up">25.4% / <span class="dn">-26.3%</span></td>
+<td class="up">38.0% / <span class="dn">-37.8%</span></td></tr><tr><td class="l">EQ-Tren-0029</td><td class="l">EQUITY</td><td class="l">Trend</td>
+<td>1.12</td><td>11.4%</td><td>9.9&times;</td>
+<td class="up">12.9% / <span class="dn">-15.2%</span></td>
+<td class="up">25.8% / <span class="dn">-28.9%</span></td>
+<td class="up">38.3% / <span class="dn">-40.9%</span></td></tr><tr><td class="l">EQ-Tren-0017</td><td class="l">EQUITY</td><td class="l">Trend</td>
+<td>1.10</td><td>10.9%</td><td>10.1&times;</td>
+<td class="up">12.0% / <span class="dn">-14.1%</span></td>
+<td class="up">24.0% / <span class="dn">-26.8%</span></td>
+<td class="up">35.7% / <span class="dn">-38.2%</span></td></tr><tr><td class="l">CO-Mean-0090</td><td class="l">COMMODITY</td><td class="l">MeanReversion</td>
+<td>1.09</td><td>5.7%</td><td>19.2&times;</td>
+<td class="up">6.2% / <span class="dn">-6.6%</span></td>
+<td class="up">12.4% / <span class="dn">-12.9%</span></td>
+<td class="up">18.5% / <span class="dn">-19.0%</span></td></tr><tr><td class="l">EQ-AbsM-0042</td><td class="l">EQUITY</td><td class="l">AbsMom</td>
+<td>1.08</td><td>5.2%</td><td>20.9&times;</td>
+<td class="up">5.6% / <span class="dn">-7.4%</span></td>
+<td class="up">11.3% / <span class="dn">-14.5%</span></td>
+<td class="up">17.0% / <span class="dn">-21.2%</span></td></tr><tr><td class="l">EQ-Tren-0006</td><td class="l">EQUITY</td><td class="l">Trend</td>
+<td>1.08</td><td>11.1%</td><td>9.7&times;</td>
+<td class="up">12.1% / <span class="dn">-19.6%</span></td>
+<td class="up">24.0% / <span class="dn">-36.2%</span></td>
+<td class="up">35.6% / <span class="dn">-49.9%</span></td></tr><tr><td class="l">EQ-MomR-0015</td><td class="l">EQUITY</td><td class="l">MomentumRotation</td>
+<td>1.08</td><td>3.0%</td><td>36.2&times;</td>
+<td class="up">3.2% / <span class="dn">-5.5%</span></td>
+<td class="up">6.5% / <span class="dn">-10.8%</span></td>
+<td class="up">9.7% / <span class="dn">-15.9%</span></td></tr><tr><td class="l">EQ-Tren-0018</td><td class="l">EQUITY</td><td class="l">Trend</td>
+<td>1.08</td><td>11.1%</td><td>9.7&times;</td>
+<td class="up">12.0% / <span class="dn">-17.0%</span></td>
+<td class="up">24.0% / <span class="dn">-31.9%</span></td>
+<td class="up">35.5% / <span class="dn">-44.8%</span></td></tr></tbody></table>
+<div class="note warn"><b>Kelly says lever 10&times; or more — ignore it.</b> f* is estimated from the same sample that chose the portfolio, so it is an upper bound built on a flattering mean. The honest reading: these are 10% vol portfolios, and the 2&times; and 3&times; columns show drawdowns of 26&ndash;41%, which is what leverage does to a strategy that is already unproven.</div>
+
+<h2>What this changes</h2>
+<div class="note">Three gates are now part of the daily build: a config must be positive in at least 5 of 6 purged folds, show PBO below 50%, and clear the deflation bar before it is promoted out of the exploration pool. On the current data <b>nothing clears all three</b>, so the arena stays a research sandbox and the paper book stays small. That is the correct outcome, not a failure of the test.</div>
+<p class="sub">f* is fitted on the same sample that selected the config, so it is an upper bound. f*&gt;1 means Kelly wants leverage; it is not a recommendation.</p>
+</div></body></html>
