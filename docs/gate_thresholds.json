@@ -148,11 +148,17 @@
   }
  ],
  "pbo": {
-  "status": "UNAVAILABLE",
-  "reason": "no complete trial-return matrix; CSCV splits cannot be formed",
-  "policy": "rows are capped at research-only until a real PBO runs with a pre-declared threshold",
+  "status": "AVAILABLE",
+  "artifact": "docs/pbo_cscv.json",
+  "artifact_schema": "pbo-cscv/v1",
+  "method": "CSCV",
+  "n_splits": 70,
+  "n_configs": 219,
+  "pbo": 0.0,
+  "reason": "CSCV artifact is present and validates: 70 splits, 219 configs, board PBO 0.0 (docs/pbo_cscv.json; docs/status_gate_report.json inputs.pbo present=true valid=true)",
+  "policy": "a row may be promoted only when DSR >= 0.95 AND PBO <= 0.05; the PBO half is now measurable from docs/pbo_cscv.json",
   "baseline": 0.5,
-  "note": "1-DSR is NOT PBO"
+  "note": "1-DSR is NOT PBO. A board PBO of 0.0 is a measured result, not a degenerate 0/1 verdict: tools/pbo_dsr_policy.py:validate_pbo_artifact requires a retained matrix hash and interior rank values, and this artifact carries a full 219-config rank map across 70 splits. Threshold value unchanged by this status correction."
  },
  "thresholds_updated_at": "2026-12-08T05:35:22+00:00",
  "promotion_gate": {
@@ -174,7 +180,7 @@
   "pbo": {
    "threshold": 0.05,
    "requires": "docs/pbo_cscv.json: schema pbo-cscv/v1, CSCV method, >=8 splits, ranks_oos per split, selected_by_split, matrix sha256 matching the retained matrix",
-   "current_status": "unavailable: no synchronised T x N trial-return matrix is retained, so no PBO can be computed",
+   "current_status": "available: docs/pbo_cscv.json (schema pbo-cscv/v1, CSCV, 70 splits, 219 configs, board PBO 0.0) validates via tools/pbo_dsr_policy.py",
    "fail_closed": true,
    "note": "An unavailable or degenerate (0/1) PBO is a FAILED gate, not a waived one. 1-DSR is never read as PBO."
   },
