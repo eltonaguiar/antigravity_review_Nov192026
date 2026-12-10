@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import os
 import re
 import sys
 import urllib.error
@@ -37,15 +38,125 @@ DEFAULT_UPSTREAM = ("https://raw.githubusercontent.com/"
                     "eltonaguiar/findtorontoevents_antigravity.ca/main/tools/ci_anchor_gate.py")
 
 
-def extract_canonical(source: str) -> dict:
-    """Pull the CANONICAL mapping out of a gate file without importing it."""
+_SAFE_OS_FUNCS = {
+    "join": os.path.join,
+    "dirname": os.path.dirname,
+    "abspath": os.path.abspath,
+    "normpath": os.path.normpath,
+    "realpath": os.path.realpath,
+}
+
+
+def _safe_eval(node: ast.AST, env: dict) -> str:
+    """Evaluate the tiny subset of Python the shim uses to build a path.
+
+    Understands string constants, names already bound in ``env``, and the
+    ``os.path`` calls ``join``/``dirname``/``abspath``/``normpath``/``realpath``.
+    Anything else raises ``ValueError`` so the caller treats the file as
+    unparseable rather than guessing.
+    """
+    if isinstance(node, ast.Constant):
+        if isinstance(node.value, str):
+            return node.value
+        raise ValueError(f"unsupported constant {node.value!r}")
+    if isinstance(node, ast.Name):
+        if node.id in env:
+            return env[node.id]
+        raise ValueError(f"unresolved name {node.id!r}")
+    if isinstance(node, ast.Call):
+        func = node.func
+        if (isinstance(func, ast.Attribute)
+                and isinstance(func.value, ast.Attribute)
+                and isinstance(func.value.value, ast.Name)
+                and func.value.value.id == "os"
+                and func.value.attr == "path"
+                and func.attr in _SAFE_OS_FUNCS):
+            args = [_safe_eval(a, env) for a in node.args]
+            return _SAFE_OS_FUNCS[func.attr](*args)
+        raise ValueError(f"unsupported call {ast.dump(node.func)}")
+    raise ValueError(f"unsupported expression {ast.dump(node)}")
+
+
+def _resolve_indirect_canonical(source: str, path: str | None, value_node: ast.AST) -> dict | None:
+    """Resolve ``CANONICAL = _gate.CANONICAL`` without importing the shim.
+
+    The review copy (``PLAN/tools/ci_anchor_gate.py``) is a shim that loads the
+    authority through ``importlib.util.spec_from_file_location(..., AUTHORITY)``
+    with ``AUTHORITY = os.path.join(ROOT, "tools", "ci_anchor_gate.py")`` and
+    then re-exports ``CANONICAL = _gate.CANONICAL``. ``ast.literal_eval`` cannot
+    turn that ``Attribute`` into a dict, so here we statically re-derive the
+    module path (``ROOT`` is three ``dirname`` hops up from the shim) and parse
+    the referenced file's literal ``CANONICAL`` instead.
+
+    Returns ``None`` when the indirection cannot be resolved statically; the
+    caller turns that into a ``ValueError`` so the input stays unparseable and
+    the checker can never report agreement (exit 0) it did not verify.
+    """
+    if path is None or not isinstance(value_node, ast.Attribute):
+        return None
+    if not isinstance(value_node.value, ast.Name):
+        return None
+
+    tree = ast.parse(source)
+    env = {"__file__": os.path.abspath(path)}
+    # Bind the module-level names the shim derives from __file__ (ROOT, then
+    # AUTHORITY). Unsupported statements are skipped.
+    for node in tree.body:
+        if not isinstance(node, ast.Assign):
+            continue
+        for tgt in node.targets:
+            if not isinstance(tgt, ast.Name):
+                continue
+            try:
+                env[tgt.id] = _safe_eval(node.value, env)
+            except ValueError:
+                continue
+
+    authority: str | None = None
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            continue
+        if (isinstance(node.func.value, ast.Attribute)
+                and isinstance(node.func.value.value, ast.Name)
+                and node.func.value.value.id == "importlib"
+                and node.func.value.attr == "util"
+                and node.func.attr == "spec_from_file_location"
+                and len(node.args) >= 2):
+            try:
+                authority = _safe_eval(node.args[1], env)
+            except ValueError:
+                continue
+            break
+    if authority is None:
+        return None
+    try:
+        with open(authority, encoding="utf-8") as fh:
+            return extract_canonical(fh.read(), authority)
+    except OSError:
+        return None
+
+
+def extract_canonical(source: str, path: str | None = None) -> dict:
+    """Pull the CANONICAL mapping out of a gate file without importing it.
+
+    Most gate files assign a literal dict. The review copy is a shim that
+    re-exports the authority with ``CANONICAL = _gate.CANONICAL``; when ``path``
+    is given and the value is that attribute indirection, the referenced module
+    file is resolved statically and its literal CANONICAL is parsed instead.
+    """
     tree = ast.parse(source)
     for node in tree.body:
         if not isinstance(node, ast.Assign):
             continue
         for tgt in node.targets:
             if isinstance(tgt, ast.Name) and tgt.id == "CANONICAL":
-                return ast.literal_eval(node.value)
+                try:
+                    return ast.literal_eval(node.value)
+                except (ValueError, TypeError) as exc:
+                    resolved = _resolve_indirect_canonical(source, path, node.value)
+                    if resolved is not None:
+                        return resolved
+                    raise ValueError(f"cannot parse CANONICAL: {exc}") from exc
     raise ValueError("no module-level CANONICAL = {...} assignment found")
 
 
@@ -81,7 +192,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"::error::anchor-gate-parity::cannot read local copy {args.local}: {exc}")
         return 2
     try:
-        local = extract_canonical(local_src)
+        local = extract_canonical(local_src, args.local)
     except (SyntaxError, ValueError) as exc:
         print(f"::error file={args.local}::cannot parse CANONICAL: {exc}")
         return 1
@@ -98,7 +209,7 @@ def main(argv: list[str] | None = None) -> int:
         print("::warning::anchor-gate-parity::upstream copy unreadable - UNVERIFIABLE (not a pass)")
         return 2
     try:
-        upstream = extract_canonical(upstream_src)
+        upstream = extract_canonical(upstream_src, args.upstream_file or None)
     except (SyntaxError, ValueError) as exc:
         print(f"::error::anchor-gate-parity::cannot parse upstream CANONICAL: {exc}")
         return 2
