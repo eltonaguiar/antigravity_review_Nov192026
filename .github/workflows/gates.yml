@@ -320,6 +320,24 @@ jobs:
           # published with its reason, and the reason must survive the next publish.
           python tests/test_preregistry_retired_attribution.py
 
+      # The C3 holdout diagnosis (docs/review_2026-12-08/C3_HOLDOUT_REGIME_DIAGNOSIS.md)
+      # is a set of arithmetic claims about the same class panels: that the published
+      # screen's 224 trades / t 3.607 / DSR 0.98255 reproduce from SPY_1d.csv, that the
+      # holdout cut is the data's own 157th exit date and was not moved, that the DSR is
+      # cited with the N at which it fails, and that "60 percent more holdout trades" is
+      # the wrong arithmetic. The test re-runs the tool and refuses a stale artifact, so
+      # a panel refresh or a rule edit cannot leave the page quoting yesterday's numbers.
+      #
+      # Placed BEFORE the class-benchmark gate on purpose: that gate currently dies on a
+      # missing pytest (tests/test_class_benchmark_regeneration.py imports it and the job
+      # never installs it), which starves every step after it - this one included. It
+      # needs nothing but the stdlib and the panels, so it has no reason to sit behind it.
+      - name: C3 holdout diagnosis reproduces and its artifacts are current
+        if: always()
+        run: python tests/test_c3_regime_diagnosis.py
+
+
+
       # Every class is judged against the buy-and-hold series a holder of that
       # class could actually buy. On 2026-12-08T00:26Z the review hub was
       # regenerated without the class panels, so 223 rows fell back to a 10-year
