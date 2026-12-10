@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Top valid picks - derived from all_trades.json</title>
+<style>
+:root{--bg:#0d1117;--panel:#161b22;--panel2:#1c2330;--ink:#e6edf3;--muted:#8b949e;--line:#30363d;--accent:#6cb6ff;--good:#3fb950;--bad:#f85149;--warn:#d29922;--purple:#b98cff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Arial}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.wrap{max-width:1100px;margin:0 auto;padding:0 18px}
+header{border-bottom:1px solid var(--line);padding:26px 0 14px;background:linear-gradient(180deg,rgba(185,140,255,.10),transparent)}
+h1{margin:.2rem 0;font-size:1.7rem}
+.sub{color:var(--muted);max-width:85ch}
+.rule{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:10px 0;font:13px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--ink)}
+.counts{color:var(--muted);font-size:.88rem;margin-top:6px}
+main{padding:20px 0 60px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;overflow-x:auto}
+.notice{border-radius:10px;padding:10px 14px;margin:12px 0;font-size:.9rem;background:rgba(210,153,34,.12);border:1px solid rgba(210,153,34,.35);color:#e3b341}
+.notice b{color:#f0c64a}
+table{width:100%;border-collapse:collapse;font-size:.9rem}
+th,td{border-bottom:1px solid var(--line);padding:7px;text-align:left;vertical-align:top;white-space:nowrap}
+th{color:var(--muted);font-size:.74rem;text-transform:uppercase;letter-spacing:.05em;cursor:pointer}
+tr:hover{background:var(--panel2)}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+.pos{color:var(--good)}.neg{color:var(--bad)}
+.dir{display:inline-block;font-size:.68rem;font-weight:700;letter-spacing:.05em;border-radius:999px;padding:2px 8px}
+.long{background:rgba(63,185,80,.14);color:#7ee787;border:1px solid rgba(63,185,80,.4)}
+.short{background:rgba(248,81,73,.12);color:#ff9c9c;border:1px solid rgba(248,81,73,.35)}
+.muted{color:var(--muted);font-size:.82rem}
+.sym{font-weight:700}
+footer{border-top:1px solid var(--line);padding:16px 0 40px;color:var(--muted);font-size:.85rem}
+</style>
+</head>
+<body>
+<header>
+<div class="wrap">
+  <div class="muted"><a href="index.html">&larr; main review</a> &middot; <a href="best-picks.html">Best picks</a></div>
+  <h1>Top valid picks</h1>
+  <p class="sub">Top 50 closed trades from the in-repo ledger <a href="all_trades.json">docs/all_trades.json</a>, ranked by realized net PnL after applying the R1-R8 validity rule. This is a ranking of recorded rows - <b>derived data, not a money-ready verdict</b>.</p>
+  <div class="rule" id="rule">R1-R8: real symbol, side LONG/SHORT, entry_px&gt;0, exit_px&gt;0, numeric net_pct, entry_ts&lt;=exit_ts, |net_pct|&lt;=100*max(1,lev), first occurrence per (symbol,side,entry_ts,exit_ts,entry_px,exit_px)</div>
+  <div class="counts" id="counts">Loading counts&hellip;</div>
+</div>
+</header>
+<main class="wrap">
+  <div class="notice"><b>Not a recommendation.</b> This page is derived from a backtest ledger. Recorded rows can repeat the same market leg under several strategy variants, and some strategies are quarantined elsewhere for price identity. Treat the list as a ranking of recorded rows, not as investable picks.</div>
+  <div class="card">
+    <table>
+      <thead>
+        <tr>
+          <th data-k="symbol">Symbol</th>
+          <th data-k="direction">Direction</th>
+          <th data-k="entry_ts">Entry</th>
+          <th data-k="exit_ts">Exit</th>
+          <th data-k="pnl_pct">Net PnL %</th>
+          <th data-k="strategy">Strategy</th>
+          <th data-k="source_index">Row</th>
+        </tr>
+      </thead>
+      <tbody id="rows"><tr><td colspan="7" class="muted">Loading&hellip;</td></tr></tbody>
+    </table>
+  </div>
+</main>
+<footer><div class="wrap">
+  Derived data from <a href="all_trades.json">all_trades.json</a> via the R1-R8 rule. Generated at <span id="gen">-</span>. Not investment advice.
+</div></footer>
+<script>
+(function () {
+  var state = { picks: [], sort: 'pnl_pct', dir: -1 };
+
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function fmtPct(v) {
+    var n = Number(v);
+    if (!isFinite(n)) return '-';
+    return (n > 0 ? '+' : '') + n.toFixed(2) + '%';
+  }
+  function fmtDate(v) {
+    return String(v == null ? '-' : v).replace('T00:00:00', '').replace(/T.*/, '');
+  }
+
+  function render() {
+    var rows = state.picks.slice().sort(function (a, b) {
+      var x = a[state.sort], y = b[state.sort];
+      if (typeof x === 'string' || typeof y === 'string') return String(x).localeCompare(String(y)) * state.dir;
+      return (x - y) * state.dir;
+    });
+    document.getElementById('rows').innerHTML = rows.map(function (p) {
+      var cls = Number(p.pnl_pct) >= 0 ? 'pos' : 'neg';
+      var d = String(p.direction || '').toLowerCase();
+      return '<tr>' +
+        '<td class="sym">' + esc(p.symbol) + '</td>' +
+        '<td><span class="dir ' + (d === 'short' ? 'short' : 'long') + '">' + esc(p.direction) + '</span></td>' +
+        '<td class="muted">' + esc(fmtDate(p.entry_ts)) + '</td>' +
+        '<td class="muted">' + esc(fmtDate(p.exit_ts)) + '</td>' +
+        '<td class="num ' + cls + '">' + esc(fmtPct(p.pnl_pct)) + '</td>' +
+        '<td class="muted">' + esc(p.strategy || '-') + '</td>' +
+        '<td class="muted">' + esc(p.source_index) + '</td>' +
+        '</tr>';
+    }).join('') || '<tr><td colspan="7" class="muted">No picks.</td></tr>';
+  }
+
+  document.querySelectorAll('th[data-k]').forEach(function (th) {
+    th.onclick = function () {
+      var k = th.getAttribute('data-k');
+      if (state.sort === k) state.dir *= -1; else { state.sort = k; state.dir = (k === 'symbol' || k === 'strategy') ? 1 : -1; }
+      render();
+    };
+  });
+
+  fetch('data/top_valid_picks.json', { cache: 'no-store' })
+    .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .then(function (doc) {
+      state.picks = doc.picks || [];
+      if (doc.rule) document.getElementById('rule').textContent = doc.rule;
+      var counts = (doc.count != null ? doc.count : state.picks.length) + ' top picks';
+      if (doc.valid_total != null) counts += ' &middot; ' + doc.valid_total.toLocaleString() + ' rows pass R1-R8';
+      counts += ' &middot; source: ' + esc(doc.source || 'all_trades.json');
+      document.getElementById('counts').innerHTML = counts;
+      document.getElementById('gen').textContent = doc.generated_at || '-';
+      render();
+    })
+    .catch(function (e) {
+      document.getElementById('counts').textContent = 'Failed to load data: ' + e.message;
+      document.getElementById('rows').innerHTML = '<tr><td colspan="7" class="muted">Could not load data/top_valid_picks.json.</td></tr>';
+    });
+})();
+</script>
+</body>
+</html>
