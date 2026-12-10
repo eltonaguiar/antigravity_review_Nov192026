@@ -202,7 +202,10 @@ def check(texts: dict, facts: dict):
         # unreadable (None) - with an empty set every reference looks undefined, which
         # turned one unverified class into 774 fabricated findings and 634 "new" ones.
         for line in text.splitlines() if secret_names_raw is not None else []:
-            for m in re.finditer(r"secrets\.([A-Za-z_][A-Za-z0-9_]*)", line):
+            # Negative lookbehind: a path or identifier must not be read as a secret
+            # reference. `tools/check_literal_secrets.py` in literal-secret-ratchet.yml
+            # matched `secrets.py` and produced 4 fabricated findings on 2026-12-10.
+            for m in re.finditer(r"(?<![A-Za-z0-9_])secrets\.([A-Za-z_][A-Za-z0-9_]*)", line):
                 name = m.group(1)
                 if name in secret_names or name in BUILTIN_SECRETS:
                     continue
