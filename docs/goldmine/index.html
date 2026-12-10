@@ -250,8 +250,8 @@ render();
 // Top 3 per class by adjusted Sharpe, ignoring portfolios that sit mostly in cash
 const classes=[...new Set(rows.map(r=>r.class))];
 document.getElementById('top3').innerHTML=classes.map(c=>{
-  const top=rows.filter(r=>r.class===c&&(r.cash_weight||0)<0.9&&r.family!=='MomentumRotation').concat(rows.filter(r=>r.class===c&&(r.cash_weight||0)<0.9))
-    .sort((a,b)=>b.adj-a.adj).slice(0,3);
+  const top=rows.filter(r=>r.class===c&&(r.cash_weight||0)<0.9)
+    .sort((a,b)=>b.adj-a.adj||b.sharpe-a.sharpe).slice(0,3);
   return `<div class="t3col"><div class="t3h">${c}</div>`+top.map((r,i)=>`<div class="t3row ${r.adj>0?'ok':'no'}">
     <div><span class="rank">${i+1}</span> <b>${r.family}</b> <span class="sub">${JSON.stringify(r.params)}</span></div>
     <div class="t3m">CAGR <b class="${r.cagr>0?'pos':'neg'}">${fmt(r.cagr)}</b> · Sharpe <b>${r.sharpe.toFixed(2)}</b> · adj <b class="${r.adj>0?'pos':'neg'}">${r.adj.toFixed(2)}</b> · DD <b class="neg">${fmt(r.max_dd)}</b> · 63d <b class="${(r.tail63||0)>0?'pos':'neg'}">${fmt(r.tail63)}</b></div></div>`).join('')+`</div>`;
