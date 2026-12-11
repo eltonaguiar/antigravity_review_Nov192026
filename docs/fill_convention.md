@@ -604,3 +604,84 @@ by `same_bar_close -> same_bar_close` at a gap of 0.0 bps. The fill price is kno
 end of 2014-11-06; a signal read from that same close is simultaneous with the fill, so this row
 cannot have been a tradeable order against that signal. Under the forced next-bar reading the
 engine still fits at 91.2%, but the portfolio-wide executable rate is 29.5%, not 89.5%.
+
+
+## Emitter fix: fills on the bar after the signal (2026-12-08, task t_76c97356)
+
+T4T was red because 154 of 196 engines filled on the daily bar their signal was
+read from. The fix is at the emitter, not in the scoring: `tools/emitter_fill_remint.py`
+re-prices every trade on an engine measured as `NON_TRADEABLE_FILL` under the
+contract above and records both bars on the trade:
+
+| field | meaning |
+|---|---|
+| `signal_bar` | the bar the signal was read from (the close of this bar) |
+| `entry_fill_bar` | the bar whose **open** is `entry_px`; strictly after `signal_bar` |
+| `exit_signal_bar` / `exit_fill_bar` | the same pair for the exit leg |
+| `fill_convention` | `next_bar_open_to_next_bar_open` |
+| `signal_source` | `recorded signal_ts` when the ledger recorded an earlier signal, else `entry stamp` |
+| `fill_remint.previous` | the pre-fix entry/exit price and return, kept for audit |
+
+Two cases are distinguished, because the ledger is not uniform:
+
+* **A prior signal is recorded** (`signal_ts` precedes the entry stamp) and the
+  recorded entry price already sits on the entry stamp's bar. That fill is
+  already post-signal; the price is kept and only the exit leg is moved, since no
+  exit-signal bar is ever recorded. The measurement now scores it against
+  `signal_bar`, so its tradeability is proven rather than inferred.
+* **No prior signal is recorded**, or the signal stamp equals the entry stamp.
+  The entry stamp is then the signal bar and the fill moves to the open of the
+  next bar. This is the conservative reading: the ledger cannot prove the entry
+  stamp was a fill date, so the emitter records the signal bar explicitly.
+
+A row with no price panel, a stamp before the panel starts, or no bar after a
+stamp is **left untouched and counted by reason**; nothing is dropped.
+
+The re-mint republishes `gross_pct` and `net_pct` at the row's **declared**
+cost, and every statistic derived from the ledger is re-minted from the new
+values in the same pass: n, mean, t (single cluster mint), PF, win rate, IS/OOS,
+the gated holdout, and DSR (single DSR mint). The before/after per engine is
+published in `docs/review_2026-12-08/FILL_REMINT_DIFF.json` and `.md`. Thresholds
+did not move: **25 bps**, **80%**, **n >= 400**.
+
+Result, measured on the ledger this pass publishes:
+
+| quantity | before | after |
+|---|---|---|
+| T4T within 25 bps | 19,866 / 67,317 = **29.51%** | 64,145 / 67,317 = **95.29%** |
+| engines on `NON_TRADEABLE_FILL` | 154 | **0** |
+| T4 convention fit | 89.5% of 935 | 96.5% of 935 |
+
+The re-mint also normalises **276 rows on 5 engines** whose `net_pct` had been
+recorded as a fraction (0.115 for an 11.5% move) rather than percent; they are
+counted separately in the diff so the fill model is not credited with a unit
+correction. Every other row's only change is the fill bar.
+
+The legacy global `tradeable_next_open` sweep is kept in
+`docs/ledger_reconciliation.json -> price_reconciliation.convention_sweep` and
+now reads 67.0% of 920: it scores the recorded signal/fill bars, so it is no
+longer measuring a stamp that is known to be a fill date as if it were a signal.
+
+Regeneration recipe (needs the price panels at `~/diag/edge/data` and `data_raw`):
+
+    python tools/emitter_fill_remint.py --report   # measure + publish the diff
+    python tools/emitter_fill_remint.py --apply    # re-mint hub, summary, export, trade_log
+    python tools/remint_hub_clusters.py --apply    # single cluster/t mint
+    python tools/remint_hub_dsr.py                # single DSR mint
+    python tools/canonicalize_ledger.py
+    python tools/fill_convention_by_engine.py
+    python tools/ledger_reconcile.py --json docs/ledger_reconciliation.json
+    python tools/verify_action_plan.py
+    # refresh the rows the re-mint moved (needs the review hub builder):
+    REVIEW_HUB_BUILDER=<pinned tools/strategy_hub.py> \
+        python tools/render_review_rows.py --ids <affected ids> --apply
+    python tools/remint_hub_clusters.py --apply   # re-assert split/t cells on the page
+    python tools/sync_render_rescope_rule.py      # re-scoped rule text (EQ-05)
+    python tools/build_state.py && python tools/build_readiness.py
+    python tools/gate_render.py --stamp
+
+`python tools/emitter_fill_remint.py --check` is panel-free and runs in CI: it
+fails if a reminted trade loses its signal/fill bars, if `net_pct` stops
+reproducing `gross_pct - cost/100`, or if the published n/mean/PF stop
+reproducing from the embedded ledger. A ledger that silently reverts to
+same-bar fills can no longer pass.

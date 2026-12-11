@@ -65,10 +65,10 @@ def test_every_same_bar_engine_is_labelled():
     rows_bad = sum(r["n_priced"] for r in eng.values()
                    if r.get("fills_at_own_bar") and not r.get("tradeable_fill"))
     assert sb["rows_priced_on_same_bar_not_intraday_stamped"] == rows_bad
-    # the big ones specifically: a 99% fit on 0% intraday data must be visible as such
-    big = [r for r in eng.values() if r.get("fills_at_own_bar") and r["n_priced"] >= 1000]
-    assert big and all(r["fill_basis"] == "NON_TRADEABLE_FILL" for r in big
-                       if (r.get("intraday_timestamp_share_pct") or 0) == 0)
+    # After the emitter fix no engine may remain on a non-tradeable fill; the
+    # pre-fix case that pinned the big same-bar engines is now the acceptance in
+    # test_no_daily_bar_engine_fills_on_its_own_bar.
+    assert all(r["fill_basis"] != "NON_TRADEABLE_FILL" for r in eng.values())
 
 
 def test_gate_sample_floor_is_published_and_applied():
@@ -101,17 +101,35 @@ def test_tradeable_reading_is_published_beside_the_gate():
     assert "same_bar_open" in names
 
 
-def test_worked_example_shows_when_the_fill_was_knowable():
+def test_worked_example_shows_the_signal_and_fill_bars():
+    """After the emitter fix the worked example is a RE-MINTED row: the fill price is
+    the OPEN of the bar after the signal bar, knowable before that bar trades."""
     we = ART["worked_example"]
     assert we, "no worked example published"
-    assert we["convention"].startswith("same_bar")
-    bar = we["entry_bar"]
-    # the claim is measured: the recorded fill IS the stamped bar's close
-    assert abs(float(we["entry_px"]) - float(bar["close"])) <= abs(float(bar["close"])) * 1e-4, we
+    assert we["convention"].startswith("next_bar"), we["convention"]
+    assert we.get("signal_bar") and we.get("entry_fill_bar")
+    assert str(we["signal_bar"]) < str(we["entry_fill_bar"]), (
+        "the fill bar must be strictly after the signal bar", we)
+    bar = we["fill_bar"]
+    assert abs(float(we["entry_px"]) - float(bar["open"])) <= abs(float(bar["open"])) * 1e-4, we
     said = we["when_the_fill_price_is_knowable"]
-    assert "only known when that bar ends" in said and bar["date"] in said, said
-    assert we["when_the_signal_is_read"]
+    assert "OPEN" in said and bar["date"] in said and "knowable before that bar trades" in said, said
+    assert we["when_the_signal_is_read"] and we["signal_bar"] in we["when_the_signal_is_read"]
     assert we["tradeable_reading"]
+
+
+def test_no_daily_bar_engine_fills_on_its_own_bar():
+    """The acceptance for the emitter fix: no engine is published as a non-tradeable
+    fill, and the executable reading clears the unchanged 80% / n>=400 bar."""
+    bad = [sid for sid, r in ART["engines"].items()
+           if r.get("fill_basis") == "NON_TRADEABLE_FILL" or r.get("tradeable_fill") is False]
+    assert not bad, "engines still filling on their own daily bar: %s" % bad[:5]
+    tr = ART["totals"]["tradeable_fill_reconciliation"]
+    assert (tr.get("within_25bps_pct") or 0) >= 80.0, tr
+    assert (tr.get("rows_scored") or 0) >= 400, tr
+    recon = RECON["price_reconciliation"]["tradeable_fill_reconciliation"]
+    assert (recon.get("within_25bps_pct") or 0) >= 80.0, recon
+    assert (recon.get("rows_scored") or 0) >= 400, recon
 
 
 def test_thresholds_state_the_split():

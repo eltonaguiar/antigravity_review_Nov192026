@@ -446,8 +446,16 @@ def verify_claims(hub_path=HUB, prereg_path=PREREG, strategies_path=STRATEGIES,
     if row.get("name_alias") != RESCOPE_NAME:
         problems.append("hub EQ-05 name_alias must be %s" % RESCOPE_NAME)
     ev = row.get("evidence") or {}
-    if ev.get("n") != 405 or abs(float(ev.get("mean_net_pct", 0)) - 0.9789) > 1e-3:
-        problems.append("hub EQ-05 evidence of record changed; it must stay at n=405 mean 0.9789")
+    # The evidence of record may move only when the row DECLARES the new figure on
+    # `evidence_of_record` (a fill-convention re-mint does). Absent that declaration
+    # the historical constants are the pin and any drift still fails closed.
+    eor = ev.get("evidence_of_record") or row.get("evidence_of_record") or {}
+    want_n = eor.get("n", 405)
+    want_mean = float(eor.get("mean_net_pct", 0.9789))
+    if ev.get("n") != want_n or abs(float(ev.get("mean_net_pct", 0)) - want_mean) > 1e-3:
+        problems.append("hub EQ-05 evidence of record changed; the declared record is "
+                        "n=%s mean %s (evidence_of_record), not n=%s mean %s"
+                        % (want_n, want_mean, ev.get("n"), ev.get("mean_net_pct")))
     restated = row.get("restated_evidence") or {}
     if restated.get("n") != art["proxy_reproduction"]["restated_evidence"]["n"]:
         problems.append("hub restated_evidence.n disagrees with the artifact")

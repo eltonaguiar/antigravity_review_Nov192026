@@ -105,7 +105,11 @@ def test_published_files_carry_the_basis():
         r = srows[rid]
         cb = r.get("cost_basis") or {}
         assert cb.get("basis_bps_rt") == r["cost_bps_round_trip"], rid
-        assert cb.get("after", {}).get("mean_pct") == r["mean_net_pct_per_trade"], rid
+        # The published figure is the cost block's `after` until a later fill
+        # re-mint supersedes it; the live value is then recorded in fill_remint.after.
+        live = ((cb.get("fill_remint") or {}).get("after") or {}).get(
+            "mean_pct", cb.get("after", {}).get("mean_pct"))
+        assert live == r["mean_net_pct_per_trade"], rid
         assert cb.get("artifact") == m.ARTIFACT_REL, rid
         assert os.path.exists(os.path.join(ROOT, cb["artifact"])), rid
 
@@ -179,7 +183,10 @@ def test_idempotent():
     for rid in ("OP-10", "PC_JANUARY_MICROCAP", "HERMES-N04"):
         m1 = m.remeasure_row(rows[rid], m.DECISIONS[rid])
         assert m1["preserved_before"], rid
-        assert abs(m1["after"]["mean_pct"] - rows[rid]["evidence"]["mean_net_pct"]) <= m.STAT_TOL, rid
+        # `after` is the cost restatement's own record; the file's live figure is
+        # `published_after` and must agree with it.
+        assert abs(m1["published_after"]["mean_pct"]
+                   - rows[rid]["evidence"]["mean_net_pct"]) <= m.STAT_TOL, rid
         # the recorded delta is the HISTORICAL before -> after, not a second shift:
         # re-running must reproduce it from the preserved block, not recompute a 0
         block = (rows[rid]["evidence"]["cost_basis"] or {})

@@ -701,9 +701,13 @@ def remeasure_row(row, rec):
 
     before = _block(tr0, applied)
     after = _block(tr1, basis)
+    live = dict(after)
     if preserved:
         before.update({k: v for k, v in existing["before"].items() if k in before})
+        if isinstance(existing.get("after"), dict):
+            after.update({k: v for k, v in existing["after"].items() if k in after})
     vals_b, vals_a = before.pop("values_at_basis", None), after.pop("values_at_basis")
+    live.pop("values_at_basis", None)
     gross_available = bool(existing.get("gross_available", gross_available)) if preserved \
         else gross_available
 
@@ -747,6 +751,9 @@ def remeasure_row(row, rec):
         "restatement": "net_pct = gross_pct - %g/100 on every trade (%d trades)"
                        % (basis, len(tr0)),
         "before": before, "after": after,
+        # What the file publishes NOW (the fill re-mint can move it after the cost
+        # restatement). `after` above is the cost restatement's own record.
+        "published_after": {k: live.get(k) for k in ("n", "mean_pct", "t", "pf", "winrate_pct")},
         "delta_mean_pp": (round(after["mean_pct"] - before["mean_pct"], 4)
                           if after["mean_pct"] is not None and before["mean_pct"] is not None else None),
         "delta_t": (round(after["t"] - before["t"], 3)
@@ -961,7 +968,7 @@ def apply(payload):
         if row is None:
             continue
         basis = m["basis_bps_rt"]
-        b, a = m["before"], m["after"]
+        b, a = m["before"], (m.get("published_after") or m["after"])
         delta_pp = (m["measured_applied_bps"] - basis) / 100.0     # after - before
         ev = row.setdefault("evidence", {})
         tr = m["_trades_after"]
@@ -1158,10 +1165,11 @@ def verify_applied(payload):
         cb = ev.get("cost_basis") or {}
         if cb.get("basis_bps_rt") != m["basis_bps_rt"]:
             problems.append("%s: cost_basis block missing or on another basis" % rid)
-        if ev.get("mean_net_pct") is None or m["after"]["mean_pct"] is None or \
-                abs(ev["mean_net_pct"] - m["after"]["mean_pct"]) > STAT_TOL:
+        pub = m.get("published_after") or m["after"]
+        if ev.get("mean_net_pct") is None or pub["mean_pct"] is None or \
+                abs(ev["mean_net_pct"] - pub["mean_pct"]) > STAT_TOL:
             problems.append("%s: published mean %r != republished %r"
-                            % (rid, ev.get("mean_net_pct"), m["after"]["mean_pct"]))
+                            % (rid, ev.get("mean_net_pct"), pub["mean_pct"]))
         sx = sidx.get(rid)
         if sx is None or sx.get("cost_bps_round_trip") != m["basis_bps_rt"]:
             problems.append("%s: strategies.json row not republished" % rid)
@@ -1273,13 +1281,23 @@ def check(hub=None, summary=None):
             bad.append("%s: cost_basis.basis_bps_rt=%r != published cost_bps_rt=%r"
                        % (rid, cb.get("basis_bps_rt"), cost))
         aft = (cb.get("after") or {}).get("mean_pct")
-        if aft is None or ev.get("mean_net_pct") is None or abs(aft - ev["mean_net_pct"]) > STAT_TOL:
+        # A later fill-convention re-mint supersedes the published mean but is NOT
+        # the cost restatement: it records its own live figure in `fill_remint.after`.
+        # The cost block's own `after` stays the historical cost measurement.
+        live = ((cb.get("fill_remint") or {}).get("after") or {}).get("mean_pct", aft)
+        if live is None or ev.get("mean_net_pct") is None or abs(live - ev["mean_net_pct"]) > STAT_TOL:
             bad.append("%s: cost_basis.after.mean_pct=%r is not the published mean %r"
-                       % (rid, aft, ev.get("mean_net_pct")))
+                       % (rid, live, ev.get("mean_net_pct")))
         bef = (cb.get("before") or {}).get("mean_pct")
-        if bef is not None and aft is not None and aft > bef + 1e-9:
+        # The "basis may only move up" invariant is about the COST restatement. A
+        # later fill-convention re-mint legitimately moves the mean for a reason
+        # that is not a cost basis, so judge the direction on the restatement's own
+        # record (`after_at_cost_restatement`) and check the live `after` above
+        # against the published mean instead.
+        hist_after = (cb.get("after_at_cost_restatement") or {}).get("mean_pct", aft)
+        if bef is not None and hist_after is not None and hist_after > bef + 1e-9:
             bad.append("%s: restatement IMPROVED the published mean (%r -> %r); the basis may "
-                       "only move up" % (rid, bef, aft))
+                       "only move up" % (rid, bef, hist_after))
         if cb.get("status") not in ("restated_at_declared_cost", "already_at_declared",
                                     "declaration_corrected", "not_restatable_from_ledger"):
             bad.append("%s: cost_basis.status=%r is not one of the audited states"

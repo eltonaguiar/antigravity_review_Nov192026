@@ -257,6 +257,19 @@ jobs:
           python tests/test_cluster_remint.py
           python tests/test_reconcile_cluster_guard.py
 
+      # The fills must be stamped on the bar AFTER the signal bar. T4T was red at
+      # 29.51% because 154 of 196 engines filled on the daily bar their signal was
+      # read from; the emitter fix re-prices them and records signal_bar /
+      # entry_fill_bar on every row. This check is panel-free: it validates the
+      # committed ledger (signal bar strictly before fill bar, net = gross - declared
+      # cost, published n/mean/PF reproduce from the embedded trades) so a silent
+      # revert to same-bar fills cannot pass CI.
+      - name: Fills are stamped on the bar after the signal (emitter contract)
+        if: always()
+        run: |
+          python tools/emitter_fill_remint.py --check
+          python tests/test_emitter_fill_remint.py
+
       # `docs/drilldown_v4.html` is a SECOND render of the same rows, copied by the
       # mirror and never re-checked: its BD-02 card still said BLOCKED_ON_DATA
       # (side BOTH, yfinance, the pre-restore rule) while the hub row was
