@@ -442,15 +442,30 @@ def page_regions(payload: dict) -> dict:
         }
     )
     spy, aapl = o["SPY"], o["AAPL"]
+    # status="unavailable" means no expiry had a sane two-sided chain; that branch
+    # carries no expected_move_pct/put_skew_iv, and indexing them raised KeyError and
+    # killed the whole refresh before anything was published. main() already guards
+    # this shape at the spy_em_pct line, so only the render path assumed success.
+    spy_ok = spy.get("status") != "unavailable" and "expected_move_pct" in spy
+    aapl_ok = aapl.get("status") != "unavailable" and "expected_move_pct" in aapl
     top = payload["futures_rough_rank"][0]
     bottom = payload["futures_rough_rank"][-1]
-    options_notes = (
-        "<p>SPY expected move \u2248%.2f%% to the nearest expiry; AAPL \u2248%.2f%%. The very high "
-        "\u201c10%% OTM put IV\u201d (%.0f%% SPY) reflects thin, wide quotes, not a tradable edge. "
-        "<b>Verdict:</b> no options strategy is evaluated or endorsed; we lack IV history, greeks by "
-        "strike, fills, and assignment modelling.</p>"
-        % (spy["expected_move_pct"], aapl["expected_move_pct"], 100 * spy["put_skew_iv"])
-    )
+    if spy_ok and aapl_ok:
+        options_notes = (
+            "<p>SPY expected move ≈%.2f%% to the nearest expiry; AAPL ≈%.2f%%. The very high "
+            "“10%% OTM put IV” (%.0f%% SPY) reflects thin, wide quotes, not a tradable edge. "
+            "<b>Verdict:</b> no options strategy is evaluated or endorsed; we lack IV history, greeks by "
+            "strike, fills, and assignment modelling.</p>"
+            % (spy["expected_move_pct"], aapl["expected_move_pct"], 100 * spy["put_skew_iv"])
+        )
+    else:
+        _gone = ", ".join(n for n, ok in (("SPY", spy_ok), ("AAPL", aapl_ok)) if not ok)
+        _why = spy.get("reason") or aapl.get("reason") or "no expiry with a sane two-sided chain"
+        options_notes = (
+            "<p>Options snapshot <b>unavailable</b> this run for %s (%s). No implied-vol "
+            "reading is published rather than a stale one. <b>Verdict:</b> no options "
+            "strategy is evaluated or endorsed.</p>" % (_gone, _why)
+        )
     fut_led = led.get("FUTURES", {})
     futures_notes = (
         "<p>Ledger **FUTURES** class: %d resolved, WR **%.1f%%**, PF **%.4f** \u2014 no class edge. "
@@ -467,10 +482,16 @@ def page_regions(payload: dict) -> dict:
            ("%+.2f%%" % rev["mean_net_pct"]) if rev["mean_net_pct"] is not None else "n/a", rev["n"],
            meme_led.get("pf"), meme_led.get("n", 0))
     )
-    playbook_options = (
-        "<td>Snapshot only (SPY ATM IV %.1f%%, EM %.2f%%); no IV history, greeks or fills</td>"
-        % (100 * spy["atm_iv_call"], spy["expected_move_pct"])
-    )
+    if spy_ok and "atm_iv_call" in spy:
+        playbook_options = (
+            "<td>Snapshot only (SPY ATM IV %.1f%%, EM %.2f%%); no IV history, greeks or fills</td>"
+            % (100 * spy["atm_iv_call"], spy["expected_move_pct"])
+        )
+    else:
+        playbook_options = (
+            "<td>Snapshot unavailable this run (no sane two-sided chain); "
+            "no IV history, greeks or fills</td>"
+        )
     return {
         "options_rows": "\n".join(opt_rows),
         "options_notes": options_notes,
