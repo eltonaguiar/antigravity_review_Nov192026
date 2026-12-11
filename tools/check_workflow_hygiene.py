@@ -202,6 +202,12 @@ def check(texts: dict, facts: dict):
         # unreadable (None) - with an empty set every reference looks undefined, which
         # turned one unverified class into 774 fabricated findings and 634 "new" ones.
         for line in text.splitlines() if secret_names_raw is not None else []:
+            # A comment is documentation, not a reference. Two of the four names this
+            # check reported on 2026-12-11 existed only inside comment lines - including
+            # `# secrets.ALPHA_VANTAGE_KEY does not exist; the repo secret is ...`, i.e.
+            # the comment explaining the fix was itself counted as a defect.
+            if line.lstrip().startswith("#"):
+                continue
             # Negative lookbehind: a path or identifier must not be read as a secret
             # reference. `tools/check_literal_secrets.py` in literal-secret-ratchet.yml
             # matched `secrets.py` and produced 4 fabricated findings on 2026-12-10.
