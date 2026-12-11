@@ -1,0 +1,144 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Portfolio — goldmine arena</title>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--line:#30363d;--tx:#e6edf3;--dim:#8b949e;--up:#3fb950;--dn:#f85149;--acc:#58a6ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+header{padding:20px 24px 10px;border-bottom:1px solid var(--line)}
+h1{margin:0;font-size:20px}
+.sub{color:var(--dim);font-size:13px}
+.wrap{padding:16px 24px 60px;max-width:1500px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:12px 0 18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.card .k{color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+.card .v{font-size:21px;font-weight:600;margin-top:2px}
+.note{background:#1c2128;border-left:3px solid var(--acc);padding:10px 14px;border-radius:0 6px 6px 0;margin:12px 0;font-size:13px;color:#c9d1d9}
+table{width:100%;border-collapse:collapse;font-size:12.5px;margin:6px 0 18px}
+th,td{padding:5px 8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--dim);font-weight:600;cursor:pointer;position:sticky;top:0;background:var(--bg);user-select:none}
+th.l,td.l{text-align:left}
+tbody tr:hover{background:#1c2128}
+.up{color:var(--up)}.dn{color:var(--dn)}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+input,select,button{background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:5px 9px;font-size:13px}
+button{cursor:pointer}
+h2{font-size:15px;margin:22px 0 4px}
+.small{color:var(--dim);font-size:12px}
+a{color:var(--acc)}
+.scroll{max-height:520px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+</style></head><body>
+<header>
+  <h1 id="title">Portfolio</h1>
+  <div class="sub" id="sub">loading… · <a href="index.html">← arena</a></div>
+</header>
+<div class="wrap">
+  <div id="cards" class="cards"></div>
+  <div class="note" id="fillnote"></div>
+
+  <h2>Holdings now <span class="small" id="poscount"></span></h2>
+  <div class="scroll"><table id="postbl"><thead><tr>
+    <th class="l" data-k="sym">symbol</th><th data-k="w">weight</th><th class="l" data-k="entry">entry date</th>
+    <th data-k="ep">entry px</th><th data-k="last">last px</th><th data-k="un">unrealized</th><th data-k="usd">P/L on $10k</th>
+  </tr></thead><tbody></tbody></table></div>
+
+  <h2>Transaction log <span class="small" id="trcount"></span></h2>
+  <div class="bar">
+    <input id="q" placeholder="filter symbol…" size="14">
+    <select id="stat"><option value="">closed + open</option><option value="c">closed only</option><option value="o">open only</option></select>
+    <select id="sort"><option value="entry">sort: entry date ↓</option><option value="net">sort: net %</option><option value="bars">sort: bars held</option><option value="sym">sort: symbol</option></select>
+    <button id="csv">download CSV</button>
+  </div>
+  <div class="scroll"><table id="trtbl"><thead><tr>
+    <th class="l" data-k="sym">symbol</th><th class="l" data-k="entry">entry</th><th class="l" data-k="exit">exit</th>
+    <th data-k="bars">bars</th><th data-k="ep">entry px</th><th data-k="xp">exit px</th>
+    <th data-k="net">net %</th><th data-k="status">status</th>
+  </tr></thead><tbody></tbody></table></div>
+  <div class="small" id="foot"></div>
+</div>
+<script>
+const pct=(x,d=2)=>(x*100).toFixed(d)+"%";
+const sgn=x=>x>0?"up":x<0?"dn":"";
+const qs=new URLSearchParams(location.search);
+const ID=qs.get("id");
+let CAL={},ROWS=[],POS=[],META=null,SYMS=[];
+function card(k,v,cls){return `<div class="card"><div class="k">${k}</div><div class="v ${cls||""}">${v}</div></div>`}
+async function main(){
+  if(!ID){document.getElementById("title").textContent="No portfolio selected";
+    document.getElementById("sub").innerHTML='Add <code>?id=…</code> to the URL, or pick one in the <a href="index.html">arena</a>.';return;}
+  const idx=await (await fetch("data/index.json")).json();
+  META=idx.meta[ID];
+  document.getElementById("title").textContent=ID;
+  if(!META){document.getElementById("sub").textContent="unknown portfolio id";return;}
+  document.getElementById("sub").innerHTML=
+    `${META.c} · ${META.f} · ${Object.entries(META.pr).map(([k,v])=>k+"="+v).join(", ")} · <a href="index.html">← arena</a> · <a href="index.html#p=${ID}">open in arena</a>`;
+  const chunk=idx.chunk_of[ID];
+  const dat=await (await fetch("data/"+chunk+".json")).json();
+  const P=dat.p[ID]; CAL=idx.cal[META.c]; SYMS=P.s;
+  const cal=CAL, nSym=SYMS.length;
+  const now=cal.length-1;
+  // open holdings
+  POS=(P.pos||[]).map(([si,w,ed,ep,last,un])=>({sym:SYMS[si],w,entry:ed,ep,last,un,usd:10000*un}));
+  // trades
+  ROWS=(P.t||[]).map(([si,eb,xb,ep,xp,isOpen,w])=>{
+    const net=isOpen? (xp/ep-1-2*0.0005) : (xp/ep-1-2*0.0005);
+    return {sym:SYMS[si],entry:cal[eb],exit:isOpen?"— (open)":cal[xb],
+            bars:(isOpen?now:xb)-eb, ep,xp,net,status:isOpen?"open":"closed"};
+  });
+  const closed=ROWS.filter(r=>r.status==="closed");
+  const wins=closed.filter(r=>r.net>0).length;
+  const nets=closed.map(r=>r.net).sort((a,b)=>a-b);
+  const med=nets.length?(nets.length%2?nets[nets.length>>1]:(nets[(nets.length>>1)-1]+nets[nets.length>>1])/2):0;
+  document.getElementById("cards").innerHTML=
+    card("total return",pct(META.tot,1),sgn(META.tot))+
+    card("CAGR",pct(META.cagr,1),sgn(META.cagr))+
+    card("Sharpe",META.sh.toFixed(2),sgn(META.sh))+
+    card("max drawdown",pct(META.dd,1),"dn")+
+    card("round trips",ROWS.length.toLocaleString())+
+    card("closed",closed.length.toLocaleString())+
+    card("win rate",closed.length?pct(wins/closed.length,1):"—","")+
+    card("median trade",pct(med,2),sgn(med));
+  document.getElementById("poscount").textContent=`· ${POS.length} of ${nSym} symbols`;
+  document.getElementById("trcount").textContent=`· ${ROWS.length} round trips (${closed.length} closed, ${ROWS.length-closed.length} open)`;
+  document.getElementById("fillnote").innerHTML=
+    `<b>How these fills are made:</b> a signal is read on a <b>closed</b> daily bar and the trade fills at the <b>next bar's open</b>, 5 bps per side, both legs. `+
+    `Net % is after both costs. "P/L on $10k" is the same trade on a $10,000 notional, so it does not depend on position size.`;
+  document.getElementById("foot").textContent=
+    `bars are trading days in the ${META.c} calendar (${cal[0]} → ${cal[now]}). Portfolio return in the arena is compounded across all symbols, so individual trades do not sum to it.`;
+  POS.sort((a,b)=>b.un-a.un);
+  document.querySelector("#postbl tbody").innerHTML=POS.length?POS.map(r=>`<tr>
+     <td class="l">${r.sym}</td><td>${(r.w*100).toFixed(1)}%</td><td class="l">${r.entry}</td>
+     <td>${r.ep.toLocaleString()}</td><td>${r.last.toLocaleString()}</td>
+     <td class="${sgn(r.un)}">${pct(r.un)}</td><td class="${sgn(r.usd)}">${r.usd>=0?"+":"−"}$${Math.abs(r.usd).toFixed(2)}</td></tr>`).join("")
+     :`<tr><td class="l" colspan="7">Flat — no position open on the last closed bar.</td></tr>`;
+  render();
+}
+let sortKey="entry";
+function render(){
+  const q=document.getElementById("q").value.toLowerCase(), st=document.getElementById("stat").value;
+  let rows=ROWS.filter(r=>(!q||r.sym.toLowerCase().includes(q))&&(!st||(st==="c"?r.status==="closed":r.status==="open")));
+  rows.sort((a,b)=>{
+    if(sortKey==="entry"||sortKey==="exit") return a[sortKey]<b[sortKey]?-1:a[sortKey]>b[sortKey]?1:0;
+    if(sortKey==="sym") return a.sym<b.sym?-1:1;
+    if(sortKey==="net") return b.net-a.net;
+    return b.bars-a.bars;
+  });
+  if(sortKey==="entry") rows.reverse();
+  document.querySelector("#trtbl tbody").innerHTML=rows.slice(0,3000).map(r=>`<tr>
+    <td class="l">${r.sym}</td><td class="l">${r.entry}</td><td class="l">${r.exit}</td>
+    <td>${r.bars}</td><td>${r.ep.toLocaleString()}</td><td>${r.xp.toLocaleString()}</td>
+    <td class="${sgn(r.net)}">${pct(r.net)}</td><td>${r.status}</td></tr>`).join("");
+}
+document.getElementById("q").addEventListener("input",render);
+document.getElementById("stat").addEventListener("change",render);
+document.getElementById("sort").addEventListener("change",e=>{sortKey=e.target.value;render()});
+document.querySelectorAll("#trtbl th").forEach(th=>th.addEventListener("click",()=>{sortKey=th.dataset.k;render()}));
+document.getElementById("csv").addEventListener("click",()=>{
+  const head="symbol,entry,exit,bars,entry_px,exit_px,net_pct,status\n";
+  const body=ROWS.map(r=>[r.sym,r.entry,r.exit,r.bars,r.ep,r.xp,(r.net*100).toFixed(3),r.status].join(",")).join("\n");
+  const a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([head+body],{type:"text/csv"}));
+  a.download=(ID||"portfolio")+".csv"; a.click();
+});
+main();
+</script></body></html>
