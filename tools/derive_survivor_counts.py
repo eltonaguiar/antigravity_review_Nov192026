@@ -30,6 +30,8 @@ DS_PATH = "docs/dsr_sensitivity.json"
 OUT_PATH = "docs/audit_hardening_survivor_counts.json"
 VER_PATH = "docs/audit_hardening_verification.json"
 FROZEN_COMMIT = "a524b7f"  # commit whose blob carries frozen_at 2026-12-07T04:58:48+00:00
+#: dsr keys a re-freeze may never move; the freeze_log may correct prose keys only.
+PROTECTED_DSR_KEYS = ("threshold", "trial_count_sensitivity")
 
 
 def sha256_bytes(b):
@@ -61,6 +63,21 @@ def git_blob(repo, rev, path):
 def entry(N, survivors, source_key):
     """One ordered N -> count row, carrying the exact key it was copied from."""
     return {"N": N, "survivors": survivors, "source_key": source_key}
+
+
+def _freeze_note(dsr_identical, refreeze):
+    """Say what still matches the original freeze blob and what a reviewed re-freeze corrected."""
+    if dsr_identical:
+        return ("The working tree adds post-freeze blocks (thresholds_updated_at, promotion_gate) "
+                "on top of the frozen file; the dsr block compared above is byte-identical in JSON "
+                "terms to the %s blob, so dsr.threshold and dsr.trial_count_sensitivity are still "
+                "the frozen values." % FROZEN_COMMIT)
+    keys = ", ".join((refreeze or {}).get("values_changed_keys") or []) or "the keys named in freeze_log"
+    return ("The working tree carries a reviewed re-freeze (freeze_log entry at %s) that corrected %s. "
+            "dsr.threshold and dsr.trial_count_sensitivity are still byte-identical in JSON terms to "
+            "the %s blob, so the gate's numbers are unchanged; only the prose/number keys named in "
+            "freeze_log differ from the original freeze."
+            % ((refreeze or {}).get("at", "an unrecorded time"), keys, FROZEN_COMMIT))
 
 
 def build(repo):
@@ -155,8 +172,18 @@ def build(repo):
 
     frozen_bytes, frozen_sha, frozen_subject = git_blob(repo, FROZEN_COMMIT, GT_PATH)
     dsr_identical = None
+    protected_identical = None
     if frozen_bytes is not None:
-        dsr_identical = json.loads(frozen_bytes)["dsr"] == dsr
+        frozen_dsr = json.loads(frozen_bytes)["dsr"]
+        dsr_identical = frozen_dsr == dsr
+        # A reviewed re-freeze (freeze_log values_changed=true) may correct dsr.note or
+        # dsr.trial_counts_to_publish. The hurdle and the sensitivity table may not move, so
+        # record their identity separately from the whole-block comparison.
+        protected_identical = all(frozen_dsr.get(k) == dsr.get(k) for k in PROTECTED_DSR_KEYS)
+    refreeze = None
+    changed_entries = [e for e in gt.get("freeze_log", []) if e.get("values_changed")]
+    if changed_entries:
+        refreeze = changed_entries[-1]
 
     # --- the frozen DISPERSION basis the page's frozen citations print --------------------
     # The page's survivor table is the freeze-time record, so its V/SD are the freeze-time
@@ -248,7 +275,9 @@ def build(repo):
             "docs/gate_thresholds.json is the frozen record (frozen_at %s, dsr.threshold %s) and "
             "governs. docs/dsr_sensitivity.json is a later rebuild the frozen note cites; where it "
             "disagrees, the disagreement is recorded in cross_check.disagreements and the frozen "
-            "record is used." % (gt["frozen_at"], dsr["threshold"])
+            "record is used. A reviewed re-freeze (freeze_log values_changed=true) may correct prose "
+            "keys such as dsr.note and dsr.trial_counts_to_publish, but never dsr.threshold or "
+            "dsr.trial_count_sensitivity." % (gt["frozen_at"], dsr["threshold"])
         ),
         "frozen_source": {
             "path": GT_PATH,
@@ -266,10 +295,10 @@ def build(repo):
             "sha256_frozen_blob": sha256_bytes(frozen_bytes) if frozen_bytes else None,
             "sha256_working_tree": sha256_file(os.path.join(repo, GT_PATH)),
             "dsr_block_identical_since_freeze": dsr_identical,
-            "note": ("The working tree adds post-freeze blocks (thresholds_updated_at, "
-                     "promotion_gate) on top of the frozen file; the dsr block compared above is "
-                     "byte-identical in JSON terms to the frozen blob, so dsr.threshold and "
-                     "dsr.trial_count_sensitivity are still the frozen values."),
+            "dsr_protected_values": ["dsr." + k for k in PROTECTED_DSR_KEYS],
+            "dsr_protected_values_identical_since_freeze": protected_identical,
+            "refreeze": refreeze,
+            "note": _freeze_note(dsr_identical, refreeze),
         },
         "frozen_dispersion_basis": frozen_basis,
         "trial_count_sensitivity": {
@@ -314,6 +343,13 @@ def build(repo):
             ],
             "unspecified_gap": "101..295 (the frozen record samples 100 then 296; it states no count between them)",
             "is_a_range_test_not_a_point_series": True,
+            "construction": "cross-sectional",
+            "construction_source": "docs/dsr_sensitivity.json:rows",
+            "not_a_gate_verdict": ("This range is the cross-sectional sensitivity surface. The "
+                                   "promotion gate reads the row-variance basis "
+                                   "(docs/dsr_sensitivity.json:gate_basis.field = rows_row_basis); "
+                                   "measured per-population counts are in "
+                                   "docs/DSR_TRIAL_DENOMINATOR_DECISION.md."),
         },
         "headline": headline,
         "page_claim_being_corrected": {

@@ -115,7 +115,7 @@ promoted on a DSR-derived number alone.</div>
 {grid}
 {basis_html}
 <p class="sub">On this cross-sectional basis one row is left at N=296 and zero from N=522 upward, which spans the
-enumerated (522) and reported (48,577) counts. The conclusion does not hold below N=296, so any claim of
+enumerated (790) and reported (48,577) counts. The conclusion does not hold below N=296, so any claim of
 "zero survivors" must state its N and its basis; the promotion gate uses the row-variance table in
 <code>docs/dsr_sensitivity.json</code> (<code>gate_basis</code>), which leaves 31 of 224 rows at N=296.</p>
 <section>{md_to_html(d1)}</section>
