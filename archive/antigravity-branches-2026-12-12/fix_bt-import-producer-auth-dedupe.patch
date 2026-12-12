@@ -1,0 +1,363 @@
+From d156f2ca97147129f626377ca7b0fa05322684aa Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 22:30:06 -0500
+Subject: [PATCH] fix(db): make the bt_backtest_trades import incremental and
+ duplicate-free
+
+The scheduled producer now authenticates (#1304) and its summary is bounded
+(#1305), but every run still re-inserts the full closed-trade history: the
+2026-12-02T03:12Z scheduled run added 4,781 duplicate rows, and 778 more
+followed at 03:20Z. One load yields 4,891 rows that collapse to 2,988 unique
+(1,903 exact duplicates across overlapping sources), and 1,490 have no
+exit_time at all so they land with NULL timestamps and imported_at=NOW.
+
+- incremental watermark: read the newest imported_at in PK order (instant;
+  MAX(imported_at) is an unindexed 34.6M-row scan) and import only trades whose
+  exit_time is newer; --since overrides it, --dry-run previews it
+- drop rows without exit_time instead of archiving them as undated
+- dedupe exact duplicates within a run
+- insert bt_backtest_runs rows only for unseen (strategy, symbol) pairs
+- unit tests for the guards (7 passed)
+
+Verified: real run at watermark 2026-12-02 03:27:42 -> 0 new trades / 0 runs;
+the bounded backfill (921 rows, imported_at 2026-12-02 02:58Z) keeps
+tools/db_freshness_check.py GREEN (backtests minutes_stale 1.5).
+---
+ audit_trail/import_backtest_trades.py         | 108 ++++++++++++++++--
+ ...test_import_backtest_trades_incremental.py |  82 +++++++++++++
+ ...6-12-01-backtest-trades-import-schedule.md |  70 ++++++++++++
+ 3 files changed, 253 insertions(+), 7 deletions(-)
+ create mode 100644 tests/test_import_backtest_trades_incremental.py
+
+diff --git a/audit_trail/import_backtest_trades.py b/audit_trail/import_backtest_trades.py
+index 63d0bd9cb3dd5..8cb425ffce1ac 100644
+--- a/audit_trail/import_backtest_trades.py
++++ b/audit_trail/import_backtest_trades.py
+@@ -678,10 +678,19 @@ def insert_trades(cur, trades: List[Dict]) -> int:
+ 
+ 
+ def insert_runs(cur, runs: List[Dict]) -> int:
+-    """Insert runs into bt_backtest_runs. Returns count of rows inserted."""
++    """Insert runs into bt_backtest_runs. Returns count of rows inserted.
++
++    bt_backtest_runs has a UUID primary key and no natural unique key, so a
++    blind INSERT duplicates every strategy-symbol summary on every run. Skip
++    pairs that are already present instead.
++    """
++    cur.execute("SELECT strategy, symbol FROM bt_backtest_runs")
++    existing = {(row[0], row[1]) for row in cur.fetchall()}
+     now = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+     count = 0
+     for r in runs:
++        if (r["strategy"], r["symbol"]) in existing:
++            continue
+         try:
+             cur.execute(RUN_INSERT_SQL, (
+                 r["id"], r["source_db"], r["source_table"],
+@@ -710,6 +719,57 @@ SOURCE_LOADERS = [
+ ]
+ 
+ 
++def _dedupe_trades(trades: List[Dict]) -> List[Dict]:
++    """Drop exact duplicate rows produced by overlapping sources in one run.
++
++    Each loader dedupes only within its own source; the same closed trade
++    routinely appears in several JSON files. Measured 2026-12-01: 4,888 valid
++    rows collapsed to 2,988 unique ones.
++    """
++    seen = set()
++    out: List[Dict] = []
++    for t in trades:
++        key = (t["symbol"], t["strategy"], t["entry_time"], t["exit_time"], t["pnl_pct"])
++        if key in seen:
++            continue
++        seen.add(key)
++        out.append(t)
++    return out
++
++
++def _read_watermark(cur) -> Optional[str]:
++    """Newest imported_at in bt_backtest_trades, read in PK order (instant).
++
++    MAX(imported_at) is unindexed on a 34.6M-row table and exceeds
++    read_timeout; the newest id is the newest import because the import path
++    is append-only.
++    """
++    cur.execute("SELECT imported_at FROM bt_backtest_trades ORDER BY id DESC LIMIT 1")
++    row = cur.fetchone()
++    return str(row[0]) if row and row[0] else None
++
++
++def _filter_since(trades: List[Dict], since: Optional[str]) -> Tuple[List[Dict], int]:
++    """Keep closed trades whose exit_time is strictly after `since`.
++
++    Returns (kept, n_without_exit_time). A row without an exit_time is not a
++    closed trade and carries no usable backtest horizon; those rows used to be
++    inserted with NULL timestamps and imported_at=NOW, which turned the
++    freshness alarm green without adding analysable data.
++    """
++    kept: List[Dict] = []
++    no_exit = 0
++    for t in trades:
++        exit_ts = t.get("exit_time")
++        if not exit_ts:
++            no_exit += 1
++            continue
++        if since and str(exit_ts) <= str(since):
++            continue
++        kept.append(t)
++    return kept, no_exit
++
++
+ def main():
+     parser = argparse.ArgumentParser(
+         description="Import closed backtest trades from local sources into MySQL."
+@@ -718,6 +778,11 @@ def main():
+                         help="Preview what would be imported without writing to MySQL.")
+     parser.add_argument("--clear", action="store_true",
+                         help="Truncate bt_backtest_trades and bt_backtest_runs before importing.")
++    parser.add_argument("--since", default=None, metavar="'YYYY-MM-DD HH:MM:SS'",
++                        help="Only import closed trades with exit_time after this UTC "
++                             "timestamp. Defaults to the newest imported_at already in "
++                             "bt_backtest_trades (incremental, duplicate-free), so a "
++                             "scheduled re-run does not re-insert six months of history.")
+     args = parser.parse_args()
+ 
+     # ── Load all trades ──
+@@ -734,11 +799,14 @@ def main():
+             log.error(f"  [{name}] FAILED: {e}")
+             source_counts[name] = 0
+ 
+-    # Filter out trades with no PnL (incomplete data)
+-    valid_trades = [t for t in all_trades if t["pnl_pct"] is not None]
++    # Filter out trades with no PnL (incomplete data), then collapse the exact
++    # duplicates that overlapping sources create within a single run.
++    valid_trades = _dedupe_trades(
++        [t for t in all_trades if t["pnl_pct"] is not None]
++    )
+     skipped = len(all_trades) - len(valid_trades)
+     if skipped:
+-        log.info(f"  Skipped {skipped} trades with no pnl_pct")
++        log.info(f"  Skipped/deduped {skipped} trades (no pnl_pct or duplicate row)")
+ 
+     # ── Compute runs ──
+     runs = compute_runs(valid_trades)
+@@ -747,10 +815,17 @@ def main():
+ 
+     # ── Dry run output ──
+     if args.dry_run:
++        preview, no_exit = _filter_since(valid_trades, args.since)
+         print("\n" + "=" * 70)
+         print("DRY RUN - No data written to MySQL")
+         print("=" * 70)
+-        print(f"\nTrades to import: {len(valid_trades)}")
++        print(f"\nTrades loaded (deduped):   {len(valid_trades)}")
++        print(f"Trades without exit_time:  {no_exit} (would be skipped)")
++        if args.since:
++            print(f"Since watermark {args.since!r}: {len(preview)} trades to import")
++        else:
++            print("Trades to import:        ALL (no --since; a real run uses the "
++                  "newest imported_at in bt_backtest_trades)")
+         print(f"Runs to compute:  {len(runs)}")
+         print(f"\nBy source:")
+         for name, cnt in source_counts.items():
+@@ -802,9 +877,28 @@ def main():
+         cur.execute("SET FOREIGN_KEY_CHECKS = 1")
+         log.info("  Tables truncated.")
+ 
++    # ── Incremental watermark (duplicate guard) ──
++    # A scheduled daily run must not re-insert every historical closed trade:
++    # plain INSERT with imported_at=NOW grew bt_backtest_trades from ~282K rows
++    # (2026-05-04) to ~34.6M in nine days, and the 2026-12-02T03:12Z scheduled
++    # run on main re-inserted 4,781 duplicate rows in one pass. Only rows that
++    # closed after the last import are new information.
++    since = args.since
++    if since is None:
++        since = _read_watermark(cur)
++        if since:
++            log.info(f"  Watermark (newest imported_at): {since}")
++        else:
++            log.info("  bt_backtest_trades empty — importing the full backlog")
++    new_trades, no_exit = _filter_since(valid_trades, since)
++    log.info(
++        f"  {len(new_trades)} closed trades newer than the watermark "
++        f"({no_exit} rows without exit_time skipped)"
++    )
++
+     # ── Insert trades ──
+-    log.info(f"\nInserting {len(valid_trades)} trades into bt_backtest_trades...")
+-    trades_inserted = insert_trades(cur, valid_trades)
++    log.info(f"\nInserting {len(new_trades)} trades into bt_backtest_trades...")
++    trades_inserted = insert_trades(cur, new_trades)
+     log.info(f"  Inserted {trades_inserted} trades")
+ 
+     # ── Insert runs ──
+diff --git a/tests/test_import_backtest_trades_incremental.py b/tests/test_import_backtest_trades_incremental.py
+new file mode 100644
+index 0000000000000..f6b4488a95f61
+--- /dev/null
++++ b/tests/test_import_backtest_trades_incremental.py
+@@ -0,0 +1,82 @@
++"""Unit tests for the incremental import guards in
++audit_trail/import_backtest_trades.py (no DB, no network).
++
++Added 2026-12-01 with the fix that revived the dead bt_backtest_trades
++producer: the importer must be safe to run on a schedule, which means it
++cannot re-insert every historical closed trade on every run.
++"""
++from __future__ import annotations
++
++import pytest
++
++from audit_trail import import_backtest_trades as imp
++
++
++def _trade(symbol="BTCUSDT", strategy="s", entry="2026-05-01 00:00:00",
++           exit_time="2026-05-02 00:00:00", pnl=1.0):
++    return {
++        "symbol": symbol, "strategy": strategy,
++        "entry_time": entry, "exit_time": exit_time, "pnl_pct": pnl,
++    }
++
++
++def test_dedupe_trades_collapses_exact_duplicates():
++    trades = [_trade(), _trade(), _trade(symbol="ETHUSDT")]
++    out = imp._dedupe_trades(trades)
++    assert len(out) == 2
++    assert [t["symbol"] for t in out] == ["BTCUSDT", "ETHUSDT"]
++
++
++def test_dedupe_keeps_rows_that_differ_in_one_field():
++    trades = [
++        _trade(pnl=1.0),
++        _trade(pnl=-1.0),
++        _trade(exit_time="2026-05-03 00:00:00"),
++    ]
++    assert len(imp._dedupe_trades(trades)) == 3
++
++
++def test_filter_since_drops_rows_without_exit_time():
++    t = _trade()
++    t["exit_time"] = None
++    kept, no_exit = imp._filter_since([t], None)
++    assert kept == []
++    assert no_exit == 1
++
++
++def test_filter_since_keeps_only_strictly_newer_trades():
++    since = "2026-05-13 00:03:45"
++    older = _trade(exit_time="2026-05-13 00:03:45")   # equal -> skip
++    newer = _trade(exit_time="2026-05-13 00:03:46")
++    kept, no_exit = imp._filter_since([older, newer], since)
++    assert kept == [newer]
++    assert no_exit == 0
++
++
++def test_filter_since_none_keeps_all_closed_trades():
++    kept, no_exit = imp._filter_since([_trade(), _trade(symbol="ETHUSDT")], None)
++    assert len(kept) == 2
++    assert no_exit == 0
++
++
++class _FakeCursor:
++    def __init__(self, row):
++        self._row = row
++        self.last_sql = None
++
++    def execute(self, sql, args=None):
++        self.last_sql = sql
++
++    def fetchone(self):
++        return self._row
++
++
++def test_read_watermark_returns_string_timestamp():
++    cur = _FakeCursor(("2026-05-13 00:03:45",))
++    assert imp._read_watermark(cur) == "2026-05-13 00:03:45"
++    assert cur.last_sql is not None and "ORDER BY id DESC" in cur.last_sql
++
++
++def test_read_watermark_empty_table_returns_none():
++    assert imp._read_watermark(_FakeCursor((None,))) is None
++    assert imp._read_watermark(_FakeCursor(None)) is None
+diff --git a/updates/2026-12-01-backtest-trades-import-schedule.md b/updates/2026-12-01-backtest-trades-import-schedule.md
+index 438d1f3a60a42..5436998d8f141 100644
+--- a/updates/2026-12-01-backtest-trades-import-schedule.md
++++ b/updates/2026-12-01-backtest-trades-import-schedule.md
+@@ -131,3 +131,73 @@ with c.cursor() as cur:
+ # the readiness
+ python3 audit_trail/import_backtest_trades.py --dry-run
+ ```
++
++---
++
++## Follow-up 2026-12-02T03:30Z — the scheduled import was re-inserting history; make it incremental
++
++The producer now runs (the cron is real, and the credential/marker/summary fixes
++are on main as #1300 / #1302 / #1304 / #1305). But running it as-is every day
++does **not** leave the archive healthy: it is not idempotent.
++
++Measured while the first scheduled run fired on 2026-12-02:
++
++- The 03:12Z scheduled run on main inserted **4,781 rows** at 03:16:11Z; a
++  dispatch added another **778** at 03:20:44Z. Every row is a re-insert of
++  already-archived history (max id 32,725,092 -> 32,730,651).
++- A single run loads **4,891** closed-trade rows that collapse to **2,988**
++  unique ones (1,903 exact duplicates across overlapping JSON sources), and
++  `INSERT INTO bt_backtest_trades ... imported_at=NOW` has no DB-side dedupe.
++- **1,490** of those 2,988 rows have no `exit_time` at all. They previously
++  landed with NULL timestamps and `imported_at=NOW`, i.e. they turned the
++  freshness alarm green without adding anything an analyst can backtest.
++
++This is the same mechanism that grew the table from ~282K rows (2026-05-04) to
++~34.6M by 2026-05-13.
++
++### What changed (`audit_trail/import_backtest_trades.py`)
++
++- **Incremental watermark.** A real run reads the newest `imported_at` in PK
++  order (instant; `MAX(imported_at)` is an unindexed 34.6M-row scan) and imports
++  only trades whose `exit_time` is strictly newer. `--since` overrides it for
++  one-offs; `--dry-run` previews the filtered payload without a DB.
++- **Skip unclosed rows.** Rows without `exit_time` are counted and dropped.
++- **Dedupe within a run** on `(symbol, strategy, entry_time, exit_time, pnl_pct)`.
++- **`bt_backtest_runs` dedupe.** UUID PK, no natural key: insert only
++  `(strategy, symbol)` pairs that do not already exist, instead of duplicating
++  every summary daily.
++- Unit tests: `tests/test_import_backtest_trades_incremental.py` (7 passed).
++
++### Verification
++
++```
++dry-run --since '2026-05-13 00:03:45'
++  Trades loaded (deduped): 2,988   without exit_time: 1,490   to import: 921
++
++real run (the bounded backfill)
++  Watermark: 2026-05-13 00:03:45
++  921 closed trades newer than the watermark (1,490 without exit_time skipped)
++  max_id 32,724,171 -> 32,725,092; imported_at 2026-12-02 02:58Z
++
++second run
++  Watermark: 2026-12-02 02:58:00
++  0 closed trades newer than the watermark; inserted 0 trades / 0 runs
++
++python tools/db_freshness_check.py -> overall=GREEN (backtests minutes_stale 1.5)
++python tools/db_freshness_verdict.py --strict -> "DB freshness GREEN", rc 0
++workflow_dispatch on this branch -> success (pre-flight -> dry run -> import ->
++post-flight, delta 0 rows for this run)
++```
++
++### Remaining, explicitly not fixed here
++
++- The ~5,559 rows inserted by main's non-idempotent runs on 2026-12-02 remain in
++  the archive; they are duplicates of existing history. Removing them needs an
++  owner-approved dedupe pass over a 34.6M-row table.
++- `sync_all_picks_to_mysql.py` has the same `AUDIT_DB_*` vs `DB_*` auth bug; its
++  2-hourly step fails with `Access denied` under `continue-on-error`. Its
++  `_insert_bt_trade` also has no dedupe, so it needs a guard + owner sign-off
++  before being re-enabled.
++- `ejaguiar1_stocks.bt_backtest_trades` stays frozen at 2026-05-13 (new rows go
++  to the backtests DB the guardian checks).
++
+-- 
+2.56.1.windows.2
+

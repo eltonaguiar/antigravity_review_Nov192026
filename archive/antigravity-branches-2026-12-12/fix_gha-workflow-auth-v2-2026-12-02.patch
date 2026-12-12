@@ -1,0 +1,87 @@
+From fb17d589c157b79e91c6f690e456970996a26bf5 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 03:20:44 +0000
+Subject: [PATCH 1/2] fix(ci): gha-summary-report
+
+---
+ .github/workflows/gha-summary-report.yml | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/.github/workflows/gha-summary-report.yml b/.github/workflows/gha-summary-report.yml
+index bb3d875f87393..9e8f7554decdc 100644
+--- a/.github/workflows/gha-summary-report.yml
++++ b/.github/workflows/gha-summary-report.yml
+@@ -63,6 +63,24 @@ jobs:
+             bash .github/scripts/safe_push.sh
+           fi
+ 
++      - name: Verify summary pushed to origin/main
++        env:
++          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
++        run: |
++          set -euo pipefail
++          LOCAL_TS=$(python -c 'import json;print(json.load(open("reports/gha_actions_summary.json"))["generated_at"])')
++          echo "Local generated_at=$LOCAL_TS"
++          read_remote() { git show origin/main:reports/gha_actions_summary.json 2>/dev/null | python -c 'import sys,json;print(json.load(sys.stdin).get("generated_at",""))' 2>/dev/null || echo ""; }
++          git fetch --quiet origin main
++          REMOTE_TS=$(read_remote)
++          if [ "$REMOTE_TS" = "$LOCAL_TS" ]; then echo "Origin/main summary matches local generated_at"; exit 0; fi
++          echo "Origin/main summary stale (origin=$REMOTE_TS) — pushing verified artifact commit"
++          git push origin HEAD:main || true
++          git fetch --quiet origin main
++          REMOTE_TS=$(read_remote)
++          if [ "$REMOTE_TS" != "$LOCAL_TS" ]; then echo "::error::Summary artifact not committed to origin/main (origin=$REMOTE_TS, local=$LOCAL_TS)"; exit 1; fi
++          echo "Origin/main summary now matches local generated_at"
++
+       - name: Deploy summary HTML to findtorontoevents.ca
+         env:
+           FTP_SERVER: ${{ secrets.FTP_SERVER }}
+-- 
+2.56.1.windows.2
+
+
+From a8efe7cc611bd1c884ccce4cfc579ba459576036 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 03:20:45 +0000
+Subject: [PATCH 2/2] fix(ci): backtest-trades-import
+
+---
+ .github/workflows/backtest-trades-import.yml | 15 ++++++++-------
+ 1 file changed, 8 insertions(+), 7 deletions(-)
+
+diff --git a/.github/workflows/backtest-trades-import.yml b/.github/workflows/backtest-trades-import.yml
+index ac1c445098d4c..da27ac1397a3d 100644
+--- a/.github/workflows/backtest-trades-import.yml
++++ b/.github/workflows/backtest-trades-import.yml
+@@ -60,10 +60,10 @@ jobs:
+     env:
+       # Every alias tools/db_env.py understands. Unset ones are simply skipped.
+       DB_PASS_BACKTESTS: ${{ secrets.DB_PASS_BACKTESTS }}
+-      DB_BACKTESTS_PASSWORD: ${{ secrets.BACKTESTS_DB_PASS }}
+-      DB_USER_BACKTESTS: ${{ secrets.BACKTESTS_DB_USER }}
+-      DB_HOST_BACKTESTS: ${{ secrets.MYSQL_HOST }}
+-      DB_NAME_BACKTESTS: ${{ secrets.BACKTESTS_DB_NAME }}
++      DB_BACKTESTS_PASSWORD: ${{ secrets.DB_PASS_BACKTESTS || secrets.MYSQL_PASSWORD }}
++      DB_USER_BACKTESTS: ejaguiar1_backtests
++      DB_HOST_BACKTESTS: mysql.50webs.com
++      DB_NAME_BACKTESTS: ejaguiar1_backtests
+       MYSQL_PASSWORD: ${{ secrets.MYSQL_PASSWORD }}
+       DB_PASS_STOCKS: ${{ secrets.DB_PASS_STOCKS }}
+       # The importer reads BACKTESTS_DB_* (audit_trail/import_backtest_trades.py:46-48);
+@@ -71,9 +71,10 @@ jobs:
+       # (never set here) and then to the literal default password "stocks", producing
+       # "(1045, Access denied for user 'ejaguiar1_stocks'@'<runner-ip>')" on 2026-12-02.
+       # Same secrets, correct names.
+-      BACKTESTS_DB_USER: ${{ secrets.BACKTESTS_DB_USER }}
+-      BACKTESTS_DB_PASS: ${{ secrets.BACKTESTS_DB_PASS }}
+-      BACKTESTS_DB_NAME: ${{ secrets.BACKTESTS_DB_NAME }}
++      BACKTESTS_DB_USER: ejaguiar1_backtests
++      BACKTESTS_DB_PASS: ${{ secrets.DB_PASS_BACKTESTS || secrets.MYSQL_PASSWORD }}
++      BACKTESTS_DB_NAME: ejaguiar1_backtests
++      AUDIT_DB_HOST: mysql.50webs.com
+     steps:
+       - uses: actions/checkout@v6
+ 
+-- 
+2.56.1.windows.2
+

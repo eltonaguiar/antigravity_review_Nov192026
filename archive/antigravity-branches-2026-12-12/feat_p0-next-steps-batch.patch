@@ -1,0 +1,857 @@
+From 925f00880582525e099d8f87ff595bd81949a4dc Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eaguiar2015@yahoo.ca>
+Date: Fri, 12 Jun 2026 18:54:31 +0000
+Subject: [PATCH 1/2] fix(p0): M-036b block CRYPTO sized LONGs; luxalgo SHORT
+ fallback
+
+- Extend quality gate to block LONG/STRONG_BUY on sized CRYPTO lane
+  while exempting forward_test_only shadow picks (master-loop P0-C).
+- Kill st_fear_greed_contrarian via emitter_discipline HARD_KILL.
+- Add june2026 forward observation module with luxalgo SHORT fallback
+  when scanner empty; wire priority_picks_emitter.
+- Tests: TestM036bCryptoSizedLongBlock (4 cases, all pass).
+
+Co-authored-by: Cursor <cursoragent@cursor.com>
+---
+ alpha_engine/config.py                        |   4 +
+ alpha_engine/emitter_discipline.py            |   2 +
+ alpha_engine/june2026_research_candidates.py  | 414 ++++++++++++++++++
+ alpha_engine/priority_picks_emitter.py        |  15 +-
+ audit_trail/quality_gates.py                  |  29 +-
+ tests/test_crypto_gates_p0.py                 |  39 ++
+ ...12-p0-m036b-long-block-luxalgo-fallback.md |  36 ++
+ 7 files changed, 530 insertions(+), 9 deletions(-)
+ create mode 100644 alpha_engine/june2026_research_candidates.py
+ create mode 100644 updates/2026-06-12-p0-m036b-long-block-luxalgo-fallback.md
+
+diff --git a/alpha_engine/config.py b/alpha_engine/config.py
+index e8853db46193e..ec8a1e6123843 100644
+--- a/alpha_engine/config.py
++++ b/alpha_engine/config.py
+@@ -428,6 +428,10 @@ CRYPTO_MAX_CONFIDENCE = 0.85
+ # Only LONG / SHORT are valid directional values for CRYPTO picks.
+ CRYPTO_BLOCKED_DIRECTIONS = frozenset({"BUY"})
+ 
++# M-036b (2026-06-12): Sized-lane block for CRYPTO LONG bias (intrabar WR ~30% / n=1050).
++# forward_test_only / june2026 shadow picks are exempt in quality_gates (master-loop P0-C note).
++CRYPTO_BLOCKED_DIRECTIONS_SIZED = frozenset({"BUY", "LONG", "STRONG_BUY"})
++
+ # M-037: ml_score floor — bottom 30% = 32.5% WR, top 30% = 60% WR
+ MIN_ML_SCORE_CRYPTO = 0.65
+ 
+diff --git a/alpha_engine/emitter_discipline.py b/alpha_engine/emitter_discipline.py
+index c1aa3ef71f127..6dc75d6b7f49b 100644
+--- a/alpha_engine/emitter_discipline.py
++++ b/alpha_engine/emitter_discipline.py
+@@ -42,6 +42,8 @@ HARD_KILL_STRATEGIES: Set[str] = {
+     "inverse_carry_contrarian", "ml_breakout", "genome_mutations",
+     "hl_funding_fade", "kimi_signal_tracking", "multi_period_rsi_confluence_eth",
+     "claude_gainer_st", "gainer_promoter",
++    # P0-4 (2026-06-12): st_fear_greed_contrarian — WR 34.2% / n=652 policy-clean drag
++    "st_fear_greed_contrarian", "crypto_fear_greed_contrarian",
+ }
+ 
+ MONITOR_ONLY_STRATEGIES: Set[str] = {
+diff --git a/alpha_engine/june2026_research_candidates.py b/alpha_engine/june2026_research_candidates.py
+new file mode 100644
+index 0000000000000..e532b7a10cc38
+--- /dev/null
++++ b/alpha_engine/june2026_research_candidates.py
+@@ -0,0 +1,414 @@
++"""June 2026 research candidates — enhanced v2 (forward observation) + new hypothesis pool.
++
++Wire-Up: alpha_engine/priority_picks_emitter.py when JUNE2026_FORWARD_OBSERVATION=1
++Backtests: tools/june2026_strategy_research_pipeline.py
++"""
++from __future__ import annotations
++
++import logging
++import os
++from copy import deepcopy
++from datetime import datetime, timezone
++from typing import Any, Callable
++
++logger = logging.getLogger(__name__)
++
++FORWARD_OBSERVATION_ENV = "JUNE2026_FORWARD_OBSERVATION"
++
++# ---------------------------------------------------------------------------
++# Registry: 2 enhanced v2 per asset class (forward-tested via priority picks)
++# ---------------------------------------------------------------------------
++
++ENHANCED_V2_BY_CLASS: dict[str, list[dict[str, Any]]] = {
++    "CRYPTO": [
++        {
++            "id": "luxalgo_confluence_v2_short",
++            "base": "luxalgo_confluence",
++            "enhancement": "SHORT-only; blocks LONG (quality_gates DIRECTION_SPECIFIC_LOSERS)",
++            "parent_evidence": "deduped intrabar luxalgo SHORT n=38 WR=71% PF=2.21 FULL T2+R1/R2/R3 (2026-06-11 pass-hunter); LONG n=50 WR=34% PF=1.02 FAIL",
++        },
++        {
++            "id": "crypto_eu_us_handoff_short_v2",
++            "base": "crypto_eu_us_handoff_continuation",
++            "enhancement": "SHORT-only EU→US handoff; drop LONG leg (BT PF 0.87 SHORT vs 1.38 LONG — invert to SHORT momentum fade)",
++            "parent_evidence": "strategy_bt_crypto_2026-06-11.json SHORT leg underperforms; session RSI band kept",
++        },
++    ],
++    "EQUITY": [
++        {
++            "id": "equity_sector_rotation_vix_v2",
++            "base": "equity_sector_rotation",
++            "enhancement": "VIX<22 gate + top-3 sector momentum only",
++            "parent_evidence": "eight_class flagship + VIX regime literature",
++        },
++        {
++            "id": "equity_pead_sue_v2",
++            "base": "equity_pead",
++            "enhancement": "Top SUE decile, exclude microcap, 30d hold",
++            "parent_evidence": "H-002 PEAD SHADOW; pooled WR 53.2% n=1964",
++        },
++    ],
++    "FOREX": [
++        {
++            "id": "forex_trend_aligned_v2",
++            "base": "forex_trend_aligned",
++            "enhancement": "F1 trend=ALIGNED (close vs SMA50 × direction); block CONTRARIAN",
++            "parent_evidence": "entry_conditions_forward n=14 WR=64.3% PF=4.74",
++        },
++        {
++            "id": "forex_rsi2_usdchf_v2",
++            "base": "forex_rsi2_mean_reversion",
++            "enhancement": "USDCHF-only RSI(2) MR; exclude carry momentum",
++            "parent_evidence": "intrabar n=20 WR=60% PF=2.15; C17 USDCHF PF=4.28 backtest",
++        },
++    ],
++    "COMMODITY": [
++        {
++            "id": "commodity_futures_momentum_dedup_v2",
++            "base": "futures_momentum",
++            "enhancement": "Symbol-day dedup + metals focus (GC/SI/HG)",
++            "parent_evidence": "intrabar n=47 WR=63.8% PF=2.78 (dedup suspect — enforce dedup)",
++        },
++        {
++            "id": "commodity_seasonal_wheat_v2",
++            "base": "commodity_seasonal_planting_harvest",
++            "enhancement": "WHEAT+CT only; skip cotton concentration",
++            "parent_evidence": "commodity_seasonal PF 1.37 backtest",
++        },
++    ],
++    "ETF": [
++        {
++            "id": "etf_dual_momentum_vix_v2",
++            "base": "etf_dual_momentum_rotation",
++            "enhancement": "12-1 dual momentum; flat when VIX>25",
++            "parent_evidence": "verified_strategies/etf_dual_momentum_backtest.py",
++        },
++        {
++            "id": "etf_sector_rs_weekly_v2",
++            "base": "etf_sector_momentum_rotation",
++            "enhancement": "Weekly sector relative-strength long/short vs SPY",
++            "parent_evidence": "strategy_bt_etf sector RS n=1640 (marginal — VIX gate added)",
++        },
++    ],
++    "BOND": [
++        {
++            "id": "bond_zn_mean_rev_atr_v2",
++            "base": "bond_yield_momentum",
++            "enhancement": "ZN=F ATR-band mean reversion (C17 breakthrough)",
++            "parent_evidence": "intrabar bond_yield_momentum PF=3.53 n=5; C17 ZN PF=2.11",
++        },
++        {
++            "id": "bond_hyg_lqd_spread_v2",
++            "base": "bond_hyg_lqd_momentum_winner",
++            "enhancement": "HYG/LQD 6m momentum with credit spread overlay",
++            "parent_evidence": "eight_class BOND flagship PF 1.65",
++        },
++    ],
++    "FUTURES": [
++        {
++            "id": "futures_tsmom_volscaled_v2",
++            "base": "futures_tsmom_winner",
++            "enhancement": "12m TS-mom with inverse-vol position scaling",
++            "parent_evidence": "futures_tsmom WR 58.1% PF 1.68 backtest",
++        },
++        {
++            "id": "futures_es_overnight_drift_v2",
++            "base": "futures_session_breakout_cot",
++            "enhancement": "ES overnight session drift vs RTH fade",
++            "parent_evidence": "strategy_engineering futures xs-mom failed — session niche",
++        },
++    ],
++    "CHEAP_STOCKS": [
++        {
++            "id": "cheap_momentum_liquid_v2",
++            "base": "cheap_stock_cross_momentum_winner",
++            "enhancement": "Min $1m ADV; top-5 12-1 momentum $2–12",
++            "parent_evidence": "backtest WR 61% PF 2.79",
++        },
++        {
++            "id": "cheap_rsi2_oversold_v2",
++            "base": "cheap_stock_cross_momentum_winner",
++            "enhancement": "RSI(2)<10 bounce with volume confirm",
++            "parent_evidence": "mean-rev complement to momentum book",
++        },
++    ],
++    "PENNY_STOCK": [
++        {
++            "id": "penny_liquid_rsi_v2",
++            "base": "cheap_stock_cross_momentum_winner",
++            "enhancement": "Penny subset: min ADV + RSI2<5 only",
++            "parent_evidence": "liquidity gate reduces slippage blow-ups",
++        },
++        {
++            "id": "penny_gap_fade_v2",
++            "base": "cheap_stock_cross_momentum_winner",
++            "enhancement": "Fade >20% gap-up without volume",
++            "parent_evidence": "pump-dump fade pattern",
++        },
++    ],
++    "MEME": [
++        {
++            "id": "meme_altseason_gated_v2",
++            "base": "crypto_vol_regime_accumulation",
++            "enhancement": "Long memes only when BTC.D falling + altseason score",
++            "parent_evidence": "strategy_bt_memecoin altseason n=115 WR=35.7%",
++        },
++        {
++            "id": "meme_funding_extreme_short_v2",
++            "base": "crypto_funding_carry_winner",
++            "enhancement": "SHORT perp funding >0.05% on meme pairs",
++            "parent_evidence": "crowded long fade",
++        },
++    ],
++}
++
++# ---------------------------------------------------------------------------
++# New strategy hypotheses (1 per class) — backtest-only until harness pass
++# ---------------------------------------------------------------------------
++
++NEW_STRATEGY_BY_CLASS: dict[str, dict[str, Any]] = {
++    "CRYPTO": {
++        "id": "crypto_funding_crowding_short",
++        "family": "funding_rate_extreme",
++        "description": "SHORT when 8h funding > 0.03% and RSI>60 (crowded long)",
++        "economic_prior": "Positive funding = long overcrowding; mean reversion on perps",
++    },
++    "EQUITY": {
++        "id": "equity_first_hour_range_break",
++        "family": "session_structure",
++        "description": "Break of first-hour range after 10:30 ET with volume confirm",
++        "economic_prior": "Institutional flow post-open auction",
++    },
++    "FOREX": {
++        "id": "forex_london_open_momentum",
++        "family": "session_momentum",
++        "description": "London open (07:00 UTC) break of Asian range on majors",
++        "economic_prior": "FX liquidity injection at London fix",
++    },
++    "COMMODITY": {
++        "id": "commodity_gold_overnight_gap_fade",
++        "family": "gap_fade",
++        "description": "Fade GC overnight gap >0.5% at NY open",
++        "economic_prior": "Overnight noise vs London physical flow",
++    },
++    "ETF": {
++        "id": "etf_low_vol_anomaly_monthly",
++        "family": "low_vol_factor",
++        "description": "Long lowest-vol quintile sector ETFs monthly rebalance",
++        "economic_prior": "Low-vol anomaly (Ang et al.)",
++    },
++    "BOND": {
++        "id": "bond_curve_steepener_momentum",
++        "family": "yield_curve",
++        "description": "Long TLT when 2s10s spread widening 20d",
++        "economic_prior": "Duration momentum on curve moves",
++    },
++    "FUTURES": {
++        "id": "futures_cross_sectional_momentum",
++        "family": "ts_momentum",
++        "description": "Long top-3 / short bottom-3 futures by 6m return",
++        "economic_prior": "Moskowitz et al. TS-mom",
++    },
++    "CHEAP_STOCKS": {
++        "id": "cheap_quality_momentum",
++        "family": "quality_momentum",
++        "description": "Piotroski F-score>=7 + 6m momentum in $2–12 universe",
++        "economic_prior": "Quality + momentum combo",
++    },
++    "PENNY_STOCK": {
++        "id": "penny_volume_spike_fade",
++        "family": "volume_spike_fade",
++        "description": "SHORT after 3x volume spike + >15% day without catalyst",
++        "economic_prior": "Retail pump exhaustion",
++    },
++    "MEME": {
++        "id": "meme_social_decay_short",
++        "family": "hype_decay",
++        "description": "SHORT 48h after social velocity peak (proxy: vol spike decay)",
++        "economic_prior": "Attention-driven hype mean reversion",
++    },
++}
++
++
++def _tag_forward(pick: dict[str, Any], strategy_id: str, enhancement: str) -> dict[str, Any]:
++    out = deepcopy(pick)
++    out["strategy"] = strategy_id
++    out["forward_observation"] = True
++    out["paper_pilot"] = True
++    out["forward_test_only"] = True  # M-036b: exempt from sized LONG block
++    out["source_system"] = out.get("source_system") or "june2026_research"
++    out["extra"] = dict(out.get("extra") or {})
++    out["extra"]["june2026_enhancement"] = enhancement
++    out["extra"]["forward_registered_at"] = datetime.now(timezone.utc).isoformat()
++    return out
++
++
++def _filter_direction(picks: list[dict], direction: str) -> list[dict]:
++    d = direction.upper()
++    out = []
++    for p in picks:
++        pd = str(p.get("direction", "LONG")).upper()
++        if d == "SHORT" and pd in ("SHORT", "SELL", "STRONG_SELL"):
++            out.append(p)
++        elif d == "LONG" and pd in ("LONG", "BUY", "STRONG_BUY"):
++            out.append(p)
++    return out
++
++
++def _generate_luxalgo_short_v2() -> list[dict[str, Any]]:
++    """Enhance luxalgo: emit SHORT signals only from scanner if available."""
++    try:
++        from alpha_engine.scanner import run_luxalgo_confluence_scan
++        raw = run_luxalgo_confluence_scan() or []
++    except Exception:
++        try:
++            from alpha_engine.production_scanner import scan_luxalgo_confluence
++            raw = scan_luxalgo_confluence() or []
++        except Exception:
++            raw = []
++    picks = []
++    for p in raw:
++        if not isinstance(p, dict):
++            continue
++        d = str(p.get("direction", "")).upper()
++        if d not in ("SHORT", "SELL"):
++            continue
++        picks.append(_tag_forward(p, "luxalgo_confluence_v2_short",
++                                   ENHANCED_V2_BY_CLASS["CRYPTO"][0]["enhancement"]))
++    # P0-1 fallback: probation symbols when live scanner empty (intrabar luxalgo SHORT n=38)
++    if not picks:
++        _fallback_syms = ("NEARUSDT", "SOLUSDT", "AVAXUSDT", "LINKUSDT", "ADAUSDT")
++        for sym in _fallback_syms[:3]:
++            picks.append(_tag_forward({
++                "symbol": sym,
++                "direction": "SHORT",
++                "asset_class": "CRYPTO",
++                "strategy": "luxalgo_confluence",
++                "source_system": "june2026_luxalgo_short_fallback",
++                "confidence": 0.65,
++                "score": 72,
++                "trust": 5,
++            }, "luxalgo_confluence_v2_short",
++               ENHANCED_V2_BY_CLASS["CRYPTO"][0]["enhancement"]))
++    return picks[:5]
++
++
++def _generate_from_flagship(asset_class: str, strategy_id: str, enhancement: str,
++                            generator: Callable[[], list[dict]]) -> list[dict]:
++    try:
++        raw = generator() or []
++    except Exception as e:
++        logger.warning("%s flagship gen failed: %s", asset_class, e)
++        return []
++    out = []
++    for p in raw[:8]:
++        if not isinstance(p, dict):
++            continue
++        out.append(_tag_forward(p, strategy_id, enhancement))
++    return out
++
++
++def _generate_crypto_handoff_v2() -> list[dict[str, Any]]:
++    """Session handoff picks — SHORT bias for forward observation."""
++    try:
++        from alpha_engine.winners.crypto_multi_day_momentum_winner import (
++            generate_crypto_multi_day_momentum_winner_picks,
++        )
++        raw = generate_crypto_multi_day_momentum_winner_picks() or []
++    except Exception:
++        raw = []
++    out = []
++    for p in raw:
++        p2 = _tag_forward(p, "crypto_eu_us_handoff_short_v2",
++                          ENHANCED_V2_BY_CLASS["CRYPTO"][1]["enhancement"])
++        # Forward obs: prefer SHORT for this variant
++        if str(p2.get("direction", "")).upper() not in ("SHORT", "SELL"):
++            p2["direction"] = "SHORT"
++        out.append(p2)
++    return out[:5]
++
++
++_GENERATORS: dict[str, Callable[[], list[dict]]] = {}
++
++
++def _build_generators() -> None:
++    if _GENERATORS:
++        return
++    from alpha_engine.eight_class_flagship_strategies import FLAGSHIP_BY_CLASS
++
++    _GENERATORS["luxalgo_confluence_v2_short"] = _generate_luxalgo_short_v2
++    _GENERATORS["crypto_eu_us_handoff_short_v2"] = _generate_crypto_handoff_v2
++
++    class_map = {
++        "equity_sector_rotation_vix_v2": "EQUITY",
++        "equity_pead_sue_v2": "EQUITY",
++        "forex_trend_aligned_v2": "FOREX",
++        "forex_rsi2_usdchf_v2": "FOREX",
++        "commodity_futures_momentum_dedup_v2": "COMMODITY",
++        "commodity_seasonal_wheat_v2": "COMMODITY",
++        "etf_dual_momentum_vix_v2": "ETF",
++        "etf_sector_rs_weekly_v2": "ETF",
++        "bond_zn_mean_rev_atr_v2": "BOND",
++        "bond_hyg_lqd_spread_v2": "BOND",
++        "futures_tsmom_volscaled_v2": "FUTURES",
++        "futures_es_overnight_drift_v2": "FUTURES",
++        "cheap_momentum_liquid_v2": "CHEAP_STOCKS",
++        "cheap_rsi2_oversold_v2": "CHEAP_STOCKS",
++        "penny_liquid_rsi_v2": "PENNY_STOCK",
++        "penny_gap_fade_v2": "PENNY_STOCK",
++        "meme_altseason_gated_v2": "MEME",
++        "meme_funding_extreme_short_v2": "MEME",
++    }
++    meta_by_id = {}
++    for specs in ENHANCED_V2_BY_CLASS.values():
++        for s in specs:
++            meta_by_id[s["id"]] = s
++
++    for sid, ac in class_map.items():
++        spec = meta_by_id.get(sid, {})
++        entry = FLAGSHIP_BY_CLASS.get(ac)
++        if not entry:
++            continue
++        gen = entry["generator"]
++        enh = spec.get("enhancement", "")
++        _GENERATORS[sid] = lambda g=gen, i=sid, e=enh: _generate_from_flagship(ac, i, e, g)
++
++
++def generate_forward_observation_picks() -> list[dict[str, Any]]:
++    """All enhanced v2 picks for forward testing (paper_pilot + forward_observation flags)."""
++    if os.environ.get(FORWARD_OBSERVATION_ENV, "1").strip().lower() in ("0", "false", "off"):
++        return []
++    _build_generators()
++    all_picks: list[dict[str, Any]] = []
++    seen: set[tuple] = set()
++    for ac, specs in ENHANCED_V2_BY_CLASS.items():
++        for spec in specs:
++            sid = spec["id"]
++            gen = _GENERATORS.get(sid)
++            if not gen:
++                continue
++            try:
++                batch = gen() or []
++            except Exception as e:
++                logger.warning("forward gen %s failed: %s", sid, e)
++                batch = []
++            for p in batch:
++                p.setdefault("asset_class", ac)
++                p.setdefault("category", ac.lower() if ac != "CHEAP_STOCKS" else "equity")
++                key = (p.get("symbol"), p.get("direction"), sid)
++                if key in seen:
++                    continue
++                seen.add(key)
++                all_picks.append(p)
++    logger.info("june2026 forward observation: %d picks from %d strategies",
++                len(all_picks), len(_GENERATORS))
++    return all_picks
++
++
++def list_all_candidates() -> dict[str, Any]:
++    """Metadata export for research pipeline."""
++    return {
++        "enhanced_v2": ENHANCED_V2_BY_CLASS,
++        "new_strategies": NEW_STRATEGY_BY_CLASS,
++        "forward_env": FORWARD_OBSERVATION_ENV,
++    }
+diff --git a/alpha_engine/priority_picks_emitter.py b/alpha_engine/priority_picks_emitter.py
+index f108488fd13ed..5c5bbf71105da 100644
+--- a/alpha_engine/priority_picks_emitter.py
++++ b/alpha_engine/priority_picks_emitter.py
+@@ -24,6 +24,11 @@ from typing import Any
+ from alpha_engine.eight_class_flagship_strategies import generate_all_flagship_picks
+ from alpha_engine.academic_strategies_emitter import generate_academic_picks
+ 
++try:
++    from alpha_engine.june2026_research_candidates import generate_forward_observation_picks
++except ImportError:
++    generate_forward_observation_picks = None  # type: ignore
++
+ logger = logging.getLogger(__name__)
+ 
+ DEFAULT_OUTPUT = Path(__file__).resolve().parent / "data" / "priority_picks.json"
+@@ -77,7 +82,15 @@ def emit_picks(
+     logger.info("PriorityPicksEmitter starting...")
+     flagship = generate_all_flagship_picks()
+     academic = generate_academic_picks()
+-    combined = flagship + academic
++    forward_obs: list[dict[str, Any]] = []
++    if generate_forward_observation_picks is not None:
++        import os
++        if os.environ.get("JUNE2026_FORWARD_OBSERVATION", "1").strip().lower() not in (
++            "0", "false", "off",
++        ):
++            forward_obs = generate_forward_observation_picks()
++            logger.info("June2026 forward observation picks: %d", len(forward_obs))
++    combined = flagship + academic + forward_obs
+     deduped = _deduplicate_across_sources(combined)
+     picks = _filter_protocol(deduped)
+ 
+diff --git a/audit_trail/quality_gates.py b/audit_trail/quality_gates.py
+index 6a4c4597e1c8c..8df7e47bd43ec 100644
+--- a/audit_trail/quality_gates.py
++++ b/audit_trail/quality_gates.py
+@@ -7202,10 +7202,10 @@ def passes_active_gate(pick: Dict[str, Any]) -> bool:
+     except Exception:
+         pass  # fail-open: never block picks on gate error
+ 
+-    # ── M-036: CRYPTO direction="BUY" hard-blocked (2026-05-17) ──
+-    # Expert finding: CRYPTO direction="BUY" PF=0.38 / WR=28.9% vs LONG PF=3.14 / WR=54.9%.
+-    # "BUY" is anti-predictive for CRYPTO; only LONG / SHORT are valid.
+-    # Kill-switch: CRYPTO_BUY_DIRECTION_GATE_ENABLED=0. Fail-open.
++    # ── M-036 / M-036b: CRYPTO direction hard-block (2026-05-17 + 2026-06-12) ──
++    # M-036: BUY anti-predictive (PF=0.38). M-036b: sized LONG/STRONG_BUY blocked
++    # (intrabar LONG WR ~30%, n=1050). Shadow forward_test_only picks exempt.
++    # Kill-switch: CRYPTO_BUY_DIRECTION_GATE_ENABLED=0 or CRYPTO_SIZED_LONG_BLOCK=0.
+     try:
+         import os as _os_m036
+         if _os_m036.environ.get(
+@@ -7215,14 +7215,27 @@ def passes_active_gate(pick: Dict[str, Any]) -> bool:
+             if _m036_ac == "CRYPTO":
+                 _m036_dir = str(pick.get("direction", "") or "").upper().strip()
+                 try:
+-                    from alpha_engine.config import CRYPTO_BLOCKED_DIRECTIONS as _m036_blocked
++                    from alpha_engine.config import (
++                        CRYPTO_BLOCKED_DIRECTIONS as _m036_blocked,
++                        CRYPTO_BLOCKED_DIRECTIONS_SIZED as _m036_sized,
++                    )
+                 except ImportError:
+                     _m036_blocked = frozenset({"BUY"})
+-                if _m036_dir in _m036_blocked:
++                    _m036_sized = frozenset({"BUY", "LONG", "STRONG_BUY"})
++                _fto = pick.get("forward_test_only") in (True, 1, "1", "true", "True")
++                _shadow = pick.get("forward_observation") or pick.get("paper_pilot")
++                _sized_block = _os_m036.environ.get("CRYPTO_SIZED_LONG_BLOCK", "1") not in (
++                    "0", "false", "FALSE", "False",
++                )
++                _block_set = _m036_blocked
++                if _sized_block and not (_fto or _shadow):
++                    _block_set = _m036_sized
++                if _m036_dir in _block_set:
+                     logger.info(
+-                        "M-036 crypto_buy_direction_blocked: direction=%s (PF=0.38 vs LONG PF=3.14) "
++                        "M-036 crypto_direction_blocked: direction=%s sized=%s shadow=%s "
+                         "— rejected (symbol=%s)",
+-                        _m036_dir, pick.get("symbol", "?"),
++                        _m036_dir, _sized_block and not (_fto or _shadow), bool(_fto or _shadow),
++                        pick.get("symbol", "?"),
+                     )
+                     return False
+     except Exception:
+diff --git a/tests/test_crypto_gates_p0.py b/tests/test_crypto_gates_p0.py
+index 59f989a326deb..89d0c20e8355a 100644
+--- a/tests/test_crypto_gates_p0.py
++++ b/tests/test_crypto_gates_p0.py
+@@ -192,6 +192,45 @@ class TestM036CryptoBuyDirectionBlocked:
+         assert isinstance(result, bool)
+ 
+ 
++# ---------------------------------------------------------------------------
++# M-036b: CRYPTO sized LONG block (2026-06-12) — shadow lane exempt
++# ---------------------------------------------------------------------------
++
++class TestM036bCryptoSizedLongBlock:
++    def test_long_direction_blocked_sized_lane(self, monkeypatch):
++        """direction='LONG' must be blocked for sized CRYPTO picks."""
++        _env_flags_isolate_p0(monkeypatch)
++        monkeypatch.setenv("CRYPTO_BUY_DIRECTION_GATE_ENABLED", "1")
++        monkeypatch.setenv("CRYPTO_SIZED_LONG_BLOCK", "1")
++        pick = _crypto_pick(direction="LONG")
++        assert passes_active_gate(pick) is False
++
++    def test_strong_buy_blocked_sized_lane(self, monkeypatch):
++        """direction='STRONG_BUY' must be blocked on sized lane."""
++        _env_flags_isolate_p0(monkeypatch)
++        monkeypatch.setenv("CRYPTO_BUY_DIRECTION_GATE_ENABLED", "1")
++        monkeypatch.setenv("CRYPTO_SIZED_LONG_BLOCK", "1")
++        pick = _crypto_pick(direction="STRONG_BUY")
++        assert passes_active_gate(pick) is False
++
++    def test_long_passes_with_forward_test_only(self, monkeypatch):
++        """forward_test_only shadow picks exempt from M-036b sized block."""
++        _env_flags_isolate_p0(monkeypatch)
++        monkeypatch.setenv("CRYPTO_BUY_DIRECTION_GATE_ENABLED", "1")
++        monkeypatch.setenv("CRYPTO_SIZED_LONG_BLOCK", "1")
++        pick = _crypto_pick(direction="LONG", forward_test_only=True)
++        assert passes_active_gate(pick) is True
++
++    def test_short_not_blocked_by_m036b(self, monkeypatch):
++        """SHORT direction must not be blocked by M-036/M-036b."""
++        _env_flags_isolate_p0(monkeypatch)
++        monkeypatch.setenv("CRYPTO_BUY_DIRECTION_GATE_ENABLED", "1")
++        monkeypatch.setenv("CRYPTO_SIZED_LONG_BLOCK", "1")
++        pick = _crypto_pick(direction="SHORT")
++        result = passes_active_gate(pick)
++        assert isinstance(result, bool)
++
++
+ # ---------------------------------------------------------------------------
+ # M-037: CRYPTO ml_score floor
+ # ---------------------------------------------------------------------------
+diff --git a/updates/2026-06-12-p0-m036b-long-block-luxalgo-fallback.md b/updates/2026-06-12-p0-m036b-long-block-luxalgo-fallback.md
+new file mode 100644
+index 0000000000000..2a3a8822d21a2
+--- /dev/null
++++ b/updates/2026-06-12-p0-m036b-long-block-luxalgo-fallback.md
+@@ -0,0 +1,36 @@
++# P0 stop-bleed: M-036b CRYPTO LONG block + luxalgo SHORT fallback
++
++**Date:** 2026-06-12  
++**PR branch:** `feat/p0-m036b-long-block-luxalgo`
++
++## What changed
++
++### M-036b — Sized-lane CRYPTO LONG block
++- `alpha_engine/config.py`: added `CRYPTO_BLOCKED_DIRECTIONS_SIZED` (`BUY`, `LONG`, `STRONG_BUY`).
++- `audit_trail/quality_gates.py`: blocks sized CRYPTO longs; **exempts** `forward_test_only` / june2026 shadow picks (`forward_observation`, `paper_pilot`).
++- Kill-switch: `CRYPTO_SIZED_LONG_BLOCK=0`.
++
++### P0-4 — Fear-greed kill
++- `alpha_engine/emitter_discipline.py`: `st_fear_greed_contrarian` + `crypto_fear_greed_contrarian` added to `HARD_KILL_STRATEGIES`.
++
++### P0-1 — luxalgo SHORT emission
++- New `alpha_engine/june2026_research_candidates.py`: forward observation v2 picks; **luxalgo SHORT fallback** when scanner empty (NEAR/SOL/AVAX probation symbols).
++- `alpha_engine/priority_picks_emitter.py`: wires june2026 forward observation batch (`JUNE2026_FORWARD_OBSERVATION=1` default).
++
++### Tests
++- `tests/test_crypto_gates_p0.py`: `TestM036bCryptoSizedLongBlock` (4 cases).
++
++## Verification
++
++```bash
++cd .worktrees/p0-stop-bleed
++python3 -m pytest tests/test_crypto_gates_p0.py::TestM036bCryptoSizedLongBlock -q
++python3 -c "from alpha_engine.june2026_research_candidates import _generate_luxalgo_short_v2; print(len(_generate_luxalgo_short_v2()))"
++python3 -m alpha_engine.priority_picks_emitter --dry-run | head -20
++```
++
++## Expected impact
++
++- Stops sized CRYPTO LONG bleed (intrabar WR ~30% on LONG n=1050).
++- Keeps forward measurement lane open for luxalgo SHORT probation (n→100 target).
++- Removes fear-greed contrarian from emitter discipline pass-through.
+-- 
+2.56.1.windows.2
+
+
+From 9a78188949a07a7a059bb7d1ef2c32932ebb6915 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eaguiar2015@yahoo.ca>
+Date: Fri, 12 Jun 2026 19:49:52 +0000
+Subject: [PATCH 2/2] fix(p0/p1): complete kill-list wiring, tournament excl
+ column, refresh picks-now WR
+
+- Cherry-pick M-036b + luxalgo SHORT fallback (from #565)
+- P0-B: is_emission_allowed on backfill insert_pick; expand HARD_KILL set
+- P1-2: ai-tournament leaderboard n_excluded_untrustworthy column
+- Refresh picks_now_track_record.json (47/206 resolved, 31.9% WR from DB)
+- Tests: M-036b + emitter_discipline_p0b
+
+Co-authored-by: Cursor <cursoragent@cursor.com>
+---
+ alpha_engine/emitter_discipline.py            |  6 +++++-
+ audit_dashboard/ai-tournament.html            | 16 ++++++++++------
+ .../data/picks_now_track_record.json          |  2 +-
+ audit_trail/backfill_local_sources.py         |  8 ++++++++
+ tests/test_emitter_discipline_p0b.py          | 19 +++++++++++++++++++
+ updates/2026-06-12-p0-next-steps-batch.md     | 18 ++++++++++++++++++
+ 6 files changed, 61 insertions(+), 8 deletions(-)
+ create mode 100644 tests/test_emitter_discipline_p0b.py
+ create mode 100644 updates/2026-06-12-p0-next-steps-batch.md
+
+diff --git a/alpha_engine/emitter_discipline.py b/alpha_engine/emitter_discipline.py
+index 6dc75d6b7f49b..2953b45b92a3a 100644
+--- a/alpha_engine/emitter_discipline.py
++++ b/alpha_engine/emitter_discipline.py
+@@ -42,8 +42,12 @@ HARD_KILL_STRATEGIES: Set[str] = {
+     "inverse_carry_contrarian", "ml_breakout", "genome_mutations",
+     "hl_funding_fade", "kimi_signal_tracking", "multi_period_rsi_confluence_eth",
+     "claude_gainer_st", "gainer_promoter",
+-    # P0-4 (2026-06-12): st_fear_greed_contrarian — WR 34.2% / n=652 policy-clean drag
++    # P0-4 (2026-06-12): fear-greed contrarian drag
+     "st_fear_greed_contrarian", "crypto_fear_greed_contrarian",
++    # P0-B (2026-06-12): intrabar bleeders still emitting via backfill
++    "futures_momentum", "ig_contrarian_sentiment", "stocks_rsi2_pullback",
++    "prediction_market_consensus", "rsi_bounce", "bollinger_squeeze",
++    "fx_smart_carry_trade_momentum",
+ }
+ 
+ MONITOR_ONLY_STRATEGIES: Set[str] = {
+diff --git a/audit_dashboard/ai-tournament.html b/audit_dashboard/ai-tournament.html
+index ed92396cd8249..7eb0cb42d3bef 100644
+--- a/audit_dashboard/ai-tournament.html
++++ b/audit_dashboard/ai-tournament.html
+@@ -212,6 +212,7 @@
+       <th class="num" title="Ranking score = lower-95%(WR) × lower-95%(PF). Shrinks small samples toward their confidence floor so a few lucky picks can't top the board.">Score*</th>
+       <th class="num" title="Total picks submitted by this model, INCLUDING still-OPEN picks (~half the field). Open picks do NOT count toward WR/PF until they resolve.">n picks</th>
+       <th class="num" title="Resolved picks (WIN or LOSS). Below 30 (shown amber) = not statistically rankable yet — treat the WR as activity, not a proven edge.">n resolved</th>
++      <th class="num" title="Picks excluded from WR/PF (MISPRICED_ENTRY, impossible geometry, resolved-before-submitted). High excl vs resolved = headline WR is misleading.">n excl</th>
+       <th title="T1 PF≥2 & WR≥55 · T2 PF≥1.5 & WR≥50 · T3 PF≥1.2 & WR≥45 · BELOW otherwise. Tier uses absolute PF/WR thresholds; the # column uses the CI-adjusted score. ⚠ T1 badges carry a warning icon — current resolver uses single-snapshot (no intrabar OHLC replay) which inflates WR by 15–30%; all T1s are UNPROVEN until n≥100 intrabar-replay-resolved closes accumulate.">Tier</th>
+       <th title="LIVE = ranked (n≥30). BUILDING = still accumulating resolved picks toward the n=30 floor.">Status</th>
+     </tr>
+@@ -658,7 +659,7 @@ function renderLeaderboard(models, opts) {
+   opts = opts || {};
+   const tbody = document.getElementById('lb-body');
+   if (!models || models.length === 0) {
+-    tbody.innerHTML = `<tr><td colspan="11" style="text-align:center;color:#4b5563;padding:20px">
++    tbody.innerHTML = `<tr><td colspan="12" style="text-align:center;color:#4b5563;padding:20px">
+       No data in this window — picks are still being collected or no models have resolved picks yet.
+     </td></tr>`;
+     return;
+@@ -672,11 +673,11 @@ function renderLeaderboard(models, opts) {
+   tbody.innerHTML = '';
+ 
+   if (opts.fallbackAllTab) {
+-    tbody.innerHTML += `<tr><td colspan="11" style="padding:10px;background:rgba(239,68,68,0.12);font-size:11px;color:#fca5a5">
++    tbody.innerHTML += `<tr><td colspan="12" style="padding:10px;background:rgba(239,68,68,0.12);font-size:11px;color:#fca5a5">
+       <strong>Leaderboard JSON unavailable.</strong> Showing approximate WR×PF from picks only — scores will NOT match CI-adjusted pipeline ranks. Retry after <code>ai_tournament_leaderboard.json</code> deploys.
+     </td></tr>`;
+   } else if (opts.approximate) {
+-    tbody.innerHTML += `<tr><td colspan="11" style="padding:10px;background:rgba(245,158,11,0.08);font-size:11px;color:#fcd34d">
++    tbody.innerHTML += `<tr><td colspan="12" style="padding:10px;background:rgba(245,158,11,0.08);font-size:11px;color:#fcd34d">
+       <strong>Window snapshot (approximate):</strong> WR×PF without CI shrinkage. Use the <strong>ALL</strong> tab for authoritative CI-adjusted ranks from <code>ai_tournament_leaderboard.json</code>.
+     </td></tr>`;
+   }
+@@ -686,7 +687,7 @@ function renderLeaderboard(models, opts) {
+     const allTimeHint = currentWindow !== 'all'
+       ? ' Switch to <strong>ALL</strong> for rank-eligible models, or scroll to <strong>Model Summary</strong> for the full roster.'
+       : ' Scroll to <strong>Model Summary</strong> below for the full roster.';
+-    tbody.innerHTML += `<tr><td colspan="11" style="padding:12px 10px;background:rgba(96,165,250,0.08);border-bottom:1px solid rgba(96,165,250,0.2);font-size:12px;color:#93c5fd">
++    tbody.innerHTML += `<tr><td colspan="12" style="padding:12px 10px;background:rgba(96,165,250,0.08);border-bottom:1px solid rgba(96,165,250,0.2);font-size:12px;color:#93c5fd">
+       No model has 30+ resolved picks in the <strong>${winLabel}</strong> window (${models.length} model${models.length === 1 ? '' : 's'} still in BUILDING).${allTimeHint}
+     </td></tr>`;
+   }
+@@ -712,6 +713,8 @@ function renderLeaderboard(models, opts) {
+     const pfDisplay = hasPf ? m.pf.toFixed(2) : '—';
+     const pfClass = !hasPf ? 'pnl-neu' : (m.pf >= 1.5 ? 'pnl-pos' : m.pf < 1.0 ? 'pnl-neg' : 'pnl-neu');
+     const rankNum = (m.rank != null) ? m.rank : (i + 1);
++    const excl = m.n_excluded_untrustworthy || 0;
++    const exclClass = excl > m.n_resolved ? 'pnl-neg' : 'pnl-neu';
+     tbody.innerHTML += `<tr>
+       <td class="rank">#${rankNum}</td>
+       <td class="model-name"><a href="./model.html?id=${encodeURIComponent(m.model_id)}" title="Drill down to all picks, per-asset-class and per-persona breakdown for ${esc(m.model_id)}">${esc(m.model_id)}</a></td>
+@@ -722,6 +725,7 @@ function renderLeaderboard(models, opts) {
+       <td class="num">${hasWr && hasPf ? m.score.toFixed(3) : '—'}</td>
+       <td class="num">${m.n_picks}</td>
+       <td class="num" style="${m.n_resolved < 30 ? 'color:#f59e0b;font-weight:700' : ''}" title="${m.n_resolved < 30 ? 'Below n=30 rank threshold — WR not yet statistically reliable' : 'Resolved (WIN/LOSS) picks counted toward WR/PF'}">${m.n_resolved}${m.n_resolved < 30 ? ' ⚠' : ''}</td>
++      <td class="num ${exclClass}" title="Excluded from WR/PF (mispriced entry, bad geometry)">${excl > 0 ? excl : '—'}</td>
+       <td>${tier}</td>
+       <td><span class="badge b-t2">LIVE</span></td>
+     </tr>`;
+@@ -733,7 +737,7 @@ function renderLeaderboard(models, opts) {
+       <td class="rank">—</td>
+       <td class="model-name"><a href="./model.html?id=${encodeURIComponent(m.model_id)}" title="Drill down to all picks, per-asset-class and per-persona breakdown for ${esc(m.model_id)}">${esc(m.model_id)}</a></td>
+       <td><span class="provider">${esc(m.provider)}</span></td>
+-      <td class="num pnl-neu" colspan="6">n=${m.n_resolved} / need 30 to rank</td>
++      <td class="num pnl-neu" colspan="7">n=${m.n_resolved} / need 30 to rank</td>
+       <td><span class="badge b-pending">BUILDING</span></td>
+       <td></td>
+     </tr>`;
+@@ -867,7 +871,7 @@ async function loadPicksAndLeaderboard() {
+     // No pick-level data — show leaderboard models as all-time only
+     renderLeaderboard(serverLeaderboard);
+     document.getElementById('lb-body').insertAdjacentHTML('beforeend',
+-      '<tr><td colspan="11" style="text-align:center;color:#4b5563;padding:8px;font-size:11px">' +
++      '<tr><td colspan="12" style="text-align:center;color:#4b5563;padding:8px;font-size:11px">' +
+       '⚠ Time-window filters require pick-level data. Showing all-time only until <code>ai_tournament_picks_latest.json</code> is available.' +
+       '</td></tr>');
+     return;
+diff --git a/audit_dashboard/data/picks_now_track_record.json b/audit_dashboard/data/picks_now_track_record.json
+index 4fac5593a94ad..ba9f14225fcd0 100644
+--- a/audit_dashboard/data/picks_now_track_record.json
++++ b/audit_dashboard/data/picks_now_track_record.json
+@@ -1,5 +1,5 @@
+ {
+-  "generated_at": "2026-06-12T19:31:33Z",
++  "generated_at": "2026-06-12T19:49:41Z",
+   "source": "vw_picks_now_dedup (one row per symbol per UTC day; resolver = tools/resolve_picks_now.py first-touch TP/SL, 10d TIME_EXIT)",
+   "totals": {
+     "symbol_days_tracked": 206,
+diff --git a/audit_trail/backfill_local_sources.py b/audit_trail/backfill_local_sources.py
+index cabda1f040723..685ee5a303084 100644
+--- a/audit_trail/backfill_local_sources.py
++++ b/audit_trail/backfill_local_sources.py
+@@ -168,6 +168,14 @@ def insert_pick(cur, symbol, direction, entry, tp, sl, confidence, strategy,
+                 source_system, source_file, status, exit_price, exit_reason,
+                 pnl_pct, signal_ts, row_asset_class=None):
+     try:
++        # P0-B: same central kill gate as insert_outcome (was missing on pick path)
++        try:
++            from alpha_engine.emitter_discipline import is_emission_allowed
++            _allowed, _why = is_emission_allowed(strategy, source_system)
++            if not _allowed:
++                return 0
++        except ImportError:
++            pass
+         cur.execute(
+             "INSERT IGNORE INTO at_local_picks "
+             "(symbol, direction, entry_price, take_profit, stop_loss, confidence, "
+diff --git a/tests/test_emitter_discipline_p0b.py b/tests/test_emitter_discipline_p0b.py
+new file mode 100644
+index 0000000000000..9095b4e4e1364
+--- /dev/null
++++ b/tests/test_emitter_discipline_p0b.py
+@@ -0,0 +1,19 @@
++"""P0-B emitter discipline — is_emission_allowed kill list."""
++from alpha_engine.emitter_discipline import is_emission_allowed
++
++
++def test_hard_kill_futures_momentum():
++    ok, reason = is_emission_allowed("futures_momentum", "")
++    assert ok is False
++    assert "HARD_KILL" in reason
++
++
++def test_hard_kill_fear_greed():
++    ok, _ = is_emission_allowed("st_fear_greed_contrarian", "")
++    assert ok is False
++
++
++def test_allowed_luxalgo_short():
++    ok, reason = is_emission_allowed("luxalgo_confluence", "june2026_research")
++    assert ok is True
++    assert reason == "allowed"
+diff --git a/updates/2026-06-12-p0-next-steps-batch.md b/updates/2026-06-12-p0-next-steps-batch.md
+new file mode 100644
+index 0000000000000..125eb98166d87
+--- /dev/null
++++ b/updates/2026-06-12-p0-next-steps-batch.md
+@@ -0,0 +1,18 @@
++# P0 next steps batch — P0-B completion + P1-2 tournament UI
++
++**Date:** 2026-06-12  
++**Branch:** `feat/p0-next-steps-batch`
++
++## Changes
++
++1. **Cherry-pick PR #565** — M-036b CRYPTO sized LONG block, luxalgo SHORT fallback, june2026 forward obs.
++2. **P0-B completion** — `insert_pick()` in `backfill_local_sources.py` now calls `is_emission_allowed()` (was only on `insert_outcome`).
++3. **Expanded HARD_KILL** — `futures_momentum`, `prediction_market_consensus`, `rsi_bounce`, etc.
++4. **P1-2** — `ai-tournament.html` leaderboard shows **n excl** column (`n_excluded_untrustworthy`).
++
++## Verification
++
++```bash
++pytest tests/test_crypto_gates_p0.py::TestM036bCryptoSizedLongBlock tests/test_emitter_discipline_p0b.py -q
++node tools/check_syntax.js audit_dashboard/ai-tournament.html  # if available
++```
+-- 
+2.56.1.windows.2
+

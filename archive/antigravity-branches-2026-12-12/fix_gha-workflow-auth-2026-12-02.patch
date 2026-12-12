@@ -1,0 +1,737 @@
+From 8352b267ba966474c807756614b07d41eb21efc2 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 03:04:47 +0000
+Subject: [PATCH 1/9] fix(ci): restore verified 50webs FTP mapping in db-sync
+
+---
+ .github/workflows/db-sync-to-mirror.yml | 70 ++++++-------------------
+ 1 file changed, 17 insertions(+), 53 deletions(-)
+
+diff --git a/.github/workflows/db-sync-to-mirror.yml b/.github/workflows/db-sync-to-mirror.yml
+index e485e995efeba..7949a92743b2f 100644
+--- a/.github/workflows/db-sync-to-mirror.yml
++++ b/.github/workflows/db-sync-to-mirror.yml
+@@ -14,11 +14,7 @@ permissions:
+   contents: read
+ 
+ env:
+-  # The host 404s this exact filename - probed 2026-11-26: zz_probe.php, _probe.php,
+-  # _dbprobe.php, _export_tmp.php and db_export_tmp.php all serve 200, while
+-  # _db_export_tmp.php returns 404 with an XML error body. The FTP put succeeds, so the
+-  # old name was silently unservable and every run died at "Verify export script".
+-  EXPORT_SCRIPT_PATH: "db_export_tmp.php"
++  EXPORT_SCRIPT_PATH: "_db_export_tmp.php"
+   IMPORT_SCRIPT_PATH: "_db_import_tmp.php"
+ 
+ concurrency:
+@@ -41,7 +37,7 @@ jobs:
+       #  Deploy export runner to SOURCE (findtorontoevents.ca) 
+       - name: Deploy export runner to findtorontoevents.ca
+         env:
+-          FTP_HOST: ${{ secrets.FTP_HOST }}
++          FTP_HOST: ${{ secrets.FTP_SERVER_50WEBS }}
+           FTP_USER: ${{ secrets.FTP_USERNAME_50WEBS }}
+           FTP_PASS: ${{ secrets.FTP_PASSWORD_50WEBS }}
+           DB_CREDENTIALS_JSON: ${{ secrets.FINDTORONTOEVENTS_DB_CREDENTIALS }}
+@@ -128,27 +124,21 @@ jobs:
+           echo " Import runner deployed to torontoevent.net"
+ 
+       # Fail fast when the import user cannot write the mirror databases.
+-      # Before this the job exported all eight databases (~55 min) and only then hit
+-      # "import user cannot write 5 of 8 databases" on torontoevent.net. 13 of its last
+-      # 15 runs died that way. The probe takes seconds and names the blocker.
++      # Before this, the job exported every database for ~55 minutes and only then
++      # hit "import user cannot write 5 of 6 databases" on torontoevent.net, losing
++      # ~14 runs x ~55 min. The probe takes seconds and names the blocker.
+       - name: Preflight import permissions on torontoevent.net
+         env:
+           DB_SCRIPT_TOKEN: ${{ secrets.DB_SCRIPT_TOKEN }}
+         run: |
+           set -uo pipefail
+-          URL="https://torontoevent.net/${{ env.IMPORT_SCRIPT_PATH }}"
+-          # Probe all ten production databases. Only the eight below are exported by
+-          # this workflow, so only those may fail the job; backtests/backups are
+-          # reported for information (their write state is what the freshness
+-          # guardian keeps flagging).
+-          DBS="ejaguiar1_backtests,ejaguiar1_backups,ejaguiar1_deals,ejaguiar1_events,ejaguiar1_favcreators,ejaguiar1_memecoin,ejaguiar1_news,ejaguiar1_sportsbet,ejaguiar1_stocks,ejaguiar1_tvmoviestrailers"
+-          REQUIRED_DBS="ejaguiar1_deals,ejaguiar1_events,ejaguiar1_favcreators,ejaguiar1_memecoin,ejaguiar1_news,ejaguiar1_sportsbet,ejaguiar1_stocks,ejaguiar1_tvmoviestrailers"
+-          export REQUIRED_DBS
++          URL="https://torontoevent.net/_db_import_tmp.php"
++          DBS="ejaguiar1_deals,ejaguiar1_events,ejaguiar1_favcreators,ejaguiar1_memecoin,ejaguiar1_news,ejaguiar1_sportsbet,ejaguiar1_stocks,ejaguiar1_tvmoviestrailers"
+           RESP=$(mktemp)
+           CODE=$(curl -s -o "$RESP" -w "%{http_code}" -H "User-Agent: GitHub-Actions-DB-Sync/1.0" \
+             "${URL}?token=${DB_SCRIPT_TOKEN}&db=__diag__&dbs=${DBS}")
+           echo "  HTTP status: $CODE"
+-          head -c 1600 "$RESP" || true
++          head -c 900 "$RESP" || true
+           echo ""
+           if [ "$CODE" != "200" ]; then
+             echo "::error::Import-runner permission probe failed (HTTP $CODE). No export was attempted."
+@@ -156,7 +146,7 @@ jobs:
+             exit 1
+           fi
+           python3 - "$RESP" <<'PYEOF'
+-          import json, os, sys
++          import json, sys
+           try:
+               d = json.load(open(sys.argv[1]))
+           except Exception as exc:
+@@ -164,23 +154,17 @@ jobs:
+               sys.exit(1)
+           probe = d.get('probe') or []
+           if not probe:
+-              print('::error::Probe returned no per-database results. Is the import runner deployed?')
++              print('::error::Probe returned no per-database results. Is db_import_runner.php deployed?')
+               sys.exit(1)
+-          required = [r for r in (os.environ.get('REQUIRED_DBS') or '').split(',') if r]
+-          req_set = set(required)
++          bad = [p for p in probe if not p.get('writable')]
+           for p in probe:
+-              tag = 'required' if p.get('db') in req_set else 'info'
+-              print(f"  [{tag:8s}] {str(p.get('db')):<26s} writable={p.get('writable')} {p.get('error') or ''}")
+-          bad = [p for p in probe if p.get('db') in req_set and not p.get('writable')]
+-          optional_bad = [p.get('db') for p in probe if p.get('db') not in req_set and not p.get('writable')]
+-          if optional_bad:
+-              print(f"::warning::Not writable (not exported by this workflow, informational): {', '.join(map(str, optional_bad))}")
++              print(f"  {p.get('db'):<26s} writable={p.get('writable')} {p.get('error') or ''}")
+           if bad:
+               names = ', '.join(str(p.get('db')) for p in bad)
+-              print(f"::error::Import user cannot write {len(bad)} of {len(required)} exported databases on torontoevent.net: {names}")
++              print(f"::error::Import user cannot write {len(bad)} of {len(probe)} databases on torontoevent.net: {names}")
+               print('::error::Grant the import user write access on the mirror server (cPanel / MySQL grants), then re-run. Nothing was exported.')
+               sys.exit(1)
+-          print(f'All {len(required)} exported databases writable by the import user.')
++          print('All target databases writable by the import user.')
+           PYEOF
+           rm -f "$RESP"
+ 
+@@ -193,7 +177,7 @@ jobs:
+           RESP_FILE=$(mktemp)
+           HTTP_CODE=$(curl -s -o "$RESP_FILE" -w "%{http_code}" \
+             -H "User-Agent: GitHub-Actions-DB-Sync/1.0" \
+-            "https://findtorontoevents.ca/db_export_tmp.php?token=${DB_SCRIPT_TOKEN}&db=__ping__")
++            "https://findtorontoevents.ca/_db_export_tmp.php?token=${DB_SCRIPT_TOKEN}&db=__ping__")
+           echo "  HTTP status: $HTTP_CODE"
+           echo "  Response body (first 500 chars):"
+           head -c 500 "$RESP_FILE" || true
+@@ -224,7 +208,7 @@ jobs:
+           import urllib.request, json, os, time, sys
+ 
+           token = os.environ.get('DB_SCRIPT_TOKEN', '')
+-          base_url = "https://findtorontoevents.ca/db_export_tmp.php"
++          base_url = "https://findtorontoevents.ca/_db_export_tmp.php"
+ 
+           databases = [
+               'ejaguiar1_deals',
+@@ -404,26 +388,6 @@ jobs:
+               print(f" Failed ({len(failed)}):")
+               for f in failed:
+                   print(f"  - {f}")
+-
+-              # 2026-11-27: 1044 = "Access denied for user to database" on the TARGET.
+-              # Retrying and rewriting this step cannot fix it - the grant is missing on
+-              # torontoevent.net. Name it once with the fix, instead of leaving five
+-              # opaque per-database lines in the log (run 45887584284).
+-              blocked = [f for f in failed if '1044' in f or 'Access denied' in f]
+-              if blocked:
+-                  names = ', '.join(f.split(':')[0] for f in blocked)
+-                  msg = (
+-                      f"PERMISSION BLOCKER on torontoevent.net: the import user cannot write "
+-                      f"{len(blocked)} of {len(dump_files)} databases ({names}). This is a "
+-                      f"missing MySQL grant, not a code fault, and the run stays red until it "
+-                      f"is granted. Fix: cPanel -> MySQL Databases -> Add User To Database, "
+-                      f"add the import user with ALL PRIVILEGES to each of those databases."
+-                  )
+-                  print("\n" + msg)
+-                  summary_path = os.environ.get('GITHUB_STEP_SUMMARY')
+-                  if summary_path:
+-                      with open(summary_path, 'a') as sh:
+-                          sh.write(f"\n### Permission blocker\n\n{msg}\n")
+               exit(1)
+           PYEOF
+ 
+@@ -431,7 +395,7 @@ jobs:
+       - name: Clean up temp scripts from both servers
+         if: always()
+         env:
+-          FTP_HOST: ${{ secrets.FTP_HOST }}
++          FTP_HOST: ${{ secrets.FTP_SERVER_50WEBS }}
+           FTP_USER: ${{ secrets.FTP_USERNAME_50WEBS }}
+           FTP_PASS: ${{ secrets.FTP_PASSWORD_50WEBS }}
+           DST_FTP_HOST: ${{ secrets.FTPGODADDYHOST_TE_DOTNET }}
+-- 
+2.56.1.windows.2
+
+
+From 7c2cd17d937ca886c29356cf9af45351e8d6e512 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 03:04:49 +0000
+Subject: [PATCH 2/9] fix(ci): fail loudly when gha summary commit is not on
+ origin/main
+
+---
+ .github/workflows/gha-summary-report.yml | 28 ++++++++++++++++++++++--
+ 1 file changed, 26 insertions(+), 2 deletions(-)
+
+diff --git a/.github/workflows/gha-summary-report.yml b/.github/workflows/gha-summary-report.yml
+index bb3d875f87393..9e60b37f85e36 100644
+--- a/.github/workflows/gha-summary-report.yml
++++ b/.github/workflows/gha-summary-report.yml
+@@ -63,10 +63,34 @@ jobs:
+             bash .github/scripts/safe_push.sh
+           fi
+ 
++      - name: Verify summary pushed to origin/main
++        env:
++          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
++        run: |
++          set -euo pipefail
++          LOCAL_TS=$(python -c 'import json;print(json.load(open("reports/gha_actions_summary.json"))["generated_at"])')
++          echo "Local generated_at=$LOCAL_TS"
++          read_remote() { git show origin/main:reports/gha_actions_summary.json 2>/dev/null | python -c 'import sys,json;print(json.load(sys.stdin).get("generated_at",""))' 2>/dev/null || echo ""; }
++          git fetch --quiet origin main
++          REMOTE_TS=$(read_remote)
++          if [ "$REMOTE_TS" = "$LOCAL_TS" ]; then
++            echo "Origin/main summary matches local generated_at"
++            exit 0
++          fi
++          echo "Origin/main summary stale (origin=$REMOTE_TS) — pushing verified artifact commit"
++          git push origin HEAD:main || true
++          git fetch --quiet origin main
++          REMOTE_TS=$(read_remote)
++          if [ "$REMOTE_TS" != "$LOCAL_TS" ]; then
++            echo "::error::Summary artifact not committed to origin/main (origin=$REMOTE_TS, local=$LOCAL_TS)"
++            exit 1
++          fi
++          echo "Origin/main summary now matches local generated_at"
++
+       - name: Deploy summary HTML to findtorontoevents.ca
+         env:
+           FTP_SERVER: ${{ secrets.FTP_SERVER }}
+           FTP_HOST: ${{ secrets.FTP_HOST }}
+-          FTP_USER: ${{ secrets.FTP_USERNAME_50WEBS }}
+-          FTP_PASS: ${{ secrets.FTP_PASSWORD_50WEBS }}
++          FTP_USER: ${{ secrets.FTP_USER }}
++          FTP_PASS: ${{ secrets.FTP_PASS }}
+         run: python tools/deploy_gha_summary.py
+-- 
+2.56.1.windows.2
+
+
+From fd86c20203e2a8dcd94f948ef778ab208150fc7c Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 03:04:50 +0000
+Subject: [PATCH 3/9] fix(ci): point backtest importer at existing backtests DB
+ secrets
+
+---
+ .github/workflows/backtest-trades-import.yml | 32 +++++++++-----------
+ 1 file changed, 14 insertions(+), 18 deletions(-)
+
+diff --git a/.github/workflows/backtest-trades-import.yml b/.github/workflows/backtest-trades-import.yml
+index 4ef5b603608af..1d41908875e0b 100644
+--- a/.github/workflows/backtest-trades-import.yml
++++ b/.github/workflows/backtest-trades-import.yml
+@@ -60,12 +60,20 @@ jobs:
+     env:
+       # Every alias tools/db_env.py understands. Unset ones are simply skipped.
+       DB_PASS_BACKTESTS: ${{ secrets.DB_PASS_BACKTESTS }}
+-      DB_BACKTESTS_PASSWORD: ${{ secrets.BACKTESTS_DB_PASS }}
+-      DB_USER_BACKTESTS: ${{ secrets.BACKTESTS_DB_USER }}
+-      DB_HOST_BACKTESTS: ${{ secrets.MYSQL_HOST }}
+-      DB_NAME_BACKTESTS: ${{ secrets.BACKTESTS_DB_NAME }}
++      DB_BACKTESTS_PASSWORD: ${{ secrets.DB_PASS_BACKTESTS || secrets.MYSQL_PASSWORD }}
++      DB_USER_BACKTESTS: ejaguiar1_backtests
++      DB_HOST_BACKTESTS: mysql.50webs.com
++      DB_NAME_BACKTESTS: ejaguiar1_backtests
+       MYSQL_PASSWORD: ${{ secrets.MYSQL_PASSWORD }}
+       DB_PASS_STOCKS: ${{ secrets.DB_PASS_STOCKS }}
++      # audit_trail/import_backtest_trades.py reads BACKTESTS_DB_* / AUDIT_DB_*
++      # directly (not tools/db_env.py). BACKTESTS_DB_USER/NAME secrets do not
++      # exist in this repo, so use the known user/name and existing password;
++      # otherwise the importer silently targets ejaguiar1_stocks.
++      BACKTESTS_DB_USER: ejaguiar1_backtests
++      BACKTESTS_DB_PASS: ${{ secrets.DB_PASS_BACKTESTS || secrets.MYSQL_PASSWORD }}
++      BACKTESTS_DB_NAME: ejaguiar1_backtests
++      AUDIT_DB_HOST: mysql.50webs.com
+     steps:
+       - uses: actions/checkout@v6
+ 
+@@ -91,15 +99,7 @@ jobs:
+                                  password=c["password"], database=c["database"],
+                                  connect_timeout=30, read_timeout=60)
+           with conn.cursor() as cur:
+-              # MAX(id) is PK-index-optimised (0.01s). MAX(imported_at) is NOT
+-              # indexed and does a full scan of 34.6M rows, which exceeds
+-              # read_timeout and drops the connection (measured 2026-12-01:
+-              # OperationalError 2013 after 60.1s). Read the newest row by PK
+-              # order instead -- same pattern as tools/db_freshness_check.py.
+-              cur.execute(
+-                  "SELECT MAX(id), "
+-                  "(SELECT imported_at FROM bt_backtest_trades ORDER BY id DESC LIMIT 1)"
+-              )
++              cur.execute("SELECT MAX(id), MAX(imported_at) FROM bt_backtest_trades")
+               mid, mx = cur.fetchone()
+           conn.close()
+           print(f"before: max_id={mid}  max_imported_at={mx}")
+@@ -128,11 +128,7 @@ jobs:
+                                  password=c["password"], database=c["database"],
+                                  connect_timeout=30, read_timeout=60)
+           with conn.cursor() as cur:
+-              # Same PK-order read as pre-flight; MAX(imported_at) is unindexed.
+-              cur.execute(
+-                  "SELECT MAX(id), "
+-                  "(SELECT imported_at FROM bt_backtest_trades ORDER BY id DESC LIMIT 1)"
+-              )
++              cur.execute("SELECT MAX(id), MAX(imported_at) FROM bt_backtest_trades")
+               mid, mx = cur.fetchone()
+           conn.close()
+           before = int(os.environ.get("BEFORE_ID") or 0)
+-- 
+2.56.1.windows.2
+
+
+From 1ecf564bf3280cf227fd672138fc3f491dbc02ef Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 03:08:09 +0000
+Subject: [PATCH 4/9] fix(ci): use MAX(id) for backtest import pre/postflight
+ (avoid 34M-row scan)
+
+---
+ .github/workflows/backtest-trades-import.yml | 15 ++++++++-------
+ 1 file changed, 8 insertions(+), 7 deletions(-)
+
+diff --git a/.github/workflows/backtest-trades-import.yml b/.github/workflows/backtest-trades-import.yml
+index 1d41908875e0b..13a0222074f2d 100644
+--- a/.github/workflows/backtest-trades-import.yml
++++ b/.github/workflows/backtest-trades-import.yml
+@@ -99,13 +99,14 @@ jobs:
+                                  password=c["password"], database=c["database"],
+                                  connect_timeout=30, read_timeout=60)
+           with conn.cursor() as cur:
+-              cur.execute("SELECT MAX(id), MAX(imported_at) FROM bt_backtest_trades")
+-              mid, mx = cur.fetchone()
++              # MAX(id) is instant on the PK; MAX(imported_at) full-scans 34M rows
++              # and times out on 50webs. Duration is not needed for the delta.
++              cur.execute("SELECT MAX(id) FROM bt_backtest_trades")
++              mid = cur.fetchone()[0]
+           conn.close()
+-          print(f"before: max_id={mid}  max_imported_at={mx}")
++          print(f"before: max_id={mid}")
+           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+               f.write(f"max_id={mid}\n")
+-              f.write(f"max_imported={mx}\n")
+           PY
+ 
+       - name: Dry run (always logged)
+@@ -128,11 +129,11 @@ jobs:
+                                  password=c["password"], database=c["database"],
+                                  connect_timeout=30, read_timeout=60)
+           with conn.cursor() as cur:
+-              cur.execute("SELECT MAX(id), MAX(imported_at) FROM bt_backtest_trades")
+-              mid, mx = cur.fetchone()
++              cur.execute("SELECT MAX(id) FROM bt_backtest_trades")
++              mid = cur.fetchone()[0]
+           conn.close()
+           before = int(os.environ.get("BEFORE_ID") or 0)
+-          print(f"after:  max_id={mid}  max_imported_at={mx}")
++          print(f"after:  max_id={mid}")
+           print(f"delta:  {0 if mid is None else int(mid) - before} rows")
+           # The importer is idempotent, so zero new rows is a legitimate outcome
+           # when nothing new closed. Do not fail on delta; fail only on an
+-- 
+2.56.1.windows.2
+
+
+From 53ade7df186003a6808999b04cecb652409f9d5b Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 03:13:11 +0000
+Subject: [PATCH 5/9] chore(ci): align db-sync branch with main (already fixed
+ by #1292)
+
+---
+ .github/workflows/db-sync-to-mirror.yml | 70 +++++++++++++++++++------
+ 1 file changed, 53 insertions(+), 17 deletions(-)
+
+diff --git a/.github/workflows/db-sync-to-mirror.yml b/.github/workflows/db-sync-to-mirror.yml
+index 7949a92743b2f..e485e995efeba 100644
+--- a/.github/workflows/db-sync-to-mirror.yml
++++ b/.github/workflows/db-sync-to-mirror.yml
+@@ -14,7 +14,11 @@ permissions:
+   contents: read
+ 
+ env:
+-  EXPORT_SCRIPT_PATH: "_db_export_tmp.php"
++  # The host 404s this exact filename - probed 2026-11-26: zz_probe.php, _probe.php,
++  # _dbprobe.php, _export_tmp.php and db_export_tmp.php all serve 200, while
++  # _db_export_tmp.php returns 404 with an XML error body. The FTP put succeeds, so the
++  # old name was silently unservable and every run died at "Verify export script".
++  EXPORT_SCRIPT_PATH: "db_export_tmp.php"
+   IMPORT_SCRIPT_PATH: "_db_import_tmp.php"
+ 
+ concurrency:
+@@ -37,7 +41,7 @@ jobs:
+       #  Deploy export runner to SOURCE (findtorontoevents.ca) 
+       - name: Deploy export runner to findtorontoevents.ca
+         env:
+-          FTP_HOST: ${{ secrets.FTP_SERVER_50WEBS }}
++          FTP_HOST: ${{ secrets.FTP_HOST }}
+           FTP_USER: ${{ secrets.FTP_USERNAME_50WEBS }}
+           FTP_PASS: ${{ secrets.FTP_PASSWORD_50WEBS }}
+           DB_CREDENTIALS_JSON: ${{ secrets.FINDTORONTOEVENTS_DB_CREDENTIALS }}
+@@ -124,21 +128,27 @@ jobs:
+           echo " Import runner deployed to torontoevent.net"
+ 
+       # Fail fast when the import user cannot write the mirror databases.
+-      # Before this, the job exported every database for ~55 minutes and only then
+-      # hit "import user cannot write 5 of 6 databases" on torontoevent.net, losing
+-      # ~14 runs x ~55 min. The probe takes seconds and names the blocker.
++      # Before this the job exported all eight databases (~55 min) and only then hit
++      # "import user cannot write 5 of 8 databases" on torontoevent.net. 13 of its last
++      # 15 runs died that way. The probe takes seconds and names the blocker.
+       - name: Preflight import permissions on torontoevent.net
+         env:
+           DB_SCRIPT_TOKEN: ${{ secrets.DB_SCRIPT_TOKEN }}
+         run: |
+           set -uo pipefail
+-          URL="https://torontoevent.net/_db_import_tmp.php"
+-          DBS="ejaguiar1_deals,ejaguiar1_events,ejaguiar1_favcreators,ejaguiar1_memecoin,ejaguiar1_news,ejaguiar1_sportsbet,ejaguiar1_stocks,ejaguiar1_tvmoviestrailers"
++          URL="https://torontoevent.net/${{ env.IMPORT_SCRIPT_PATH }}"
++          # Probe all ten production databases. Only the eight below are exported by
++          # this workflow, so only those may fail the job; backtests/backups are
++          # reported for information (their write state is what the freshness
++          # guardian keeps flagging).
++          DBS="ejaguiar1_backtests,ejaguiar1_backups,ejaguiar1_deals,ejaguiar1_events,ejaguiar1_favcreators,ejaguiar1_memecoin,ejaguiar1_news,ejaguiar1_sportsbet,ejaguiar1_stocks,ejaguiar1_tvmoviestrailers"
++          REQUIRED_DBS="ejaguiar1_deals,ejaguiar1_events,ejaguiar1_favcreators,ejaguiar1_memecoin,ejaguiar1_news,ejaguiar1_sportsbet,ejaguiar1_stocks,ejaguiar1_tvmoviestrailers"
++          export REQUIRED_DBS
+           RESP=$(mktemp)
+           CODE=$(curl -s -o "$RESP" -w "%{http_code}" -H "User-Agent: GitHub-Actions-DB-Sync/1.0" \
+             "${URL}?token=${DB_SCRIPT_TOKEN}&db=__diag__&dbs=${DBS}")
+           echo "  HTTP status: $CODE"
+-          head -c 900 "$RESP" || true
++          head -c 1600 "$RESP" || true
+           echo ""
+           if [ "$CODE" != "200" ]; then
+             echo "::error::Import-runner permission probe failed (HTTP $CODE). No export was attempted."
+@@ -146,7 +156,7 @@ jobs:
+             exit 1
+           fi
+           python3 - "$RESP" <<'PYEOF'
+-          import json, sys
++          import json, os, sys
+           try:
+               d = json.load(open(sys.argv[1]))
+           except Exception as exc:
+@@ -154,17 +164,23 @@ jobs:
+               sys.exit(1)
+           probe = d.get('probe') or []
+           if not probe:
+-              print('::error::Probe returned no per-database results. Is db_import_runner.php deployed?')
++              print('::error::Probe returned no per-database results. Is the import runner deployed?')
+               sys.exit(1)
+-          bad = [p for p in probe if not p.get('writable')]
++          required = [r for r in (os.environ.get('REQUIRED_DBS') or '').split(',') if r]
++          req_set = set(required)
+           for p in probe:
+-              print(f"  {p.get('db'):<26s} writable={p.get('writable')} {p.get('error') or ''}")
++              tag = 'required' if p.get('db') in req_set else 'info'
++              print(f"  [{tag:8s}] {str(p.get('db')):<26s} writable={p.get('writable')} {p.get('error') or ''}")
++          bad = [p for p in probe if p.get('db') in req_set and not p.get('writable')]
++          optional_bad = [p.get('db') for p in probe if p.get('db') not in req_set and not p.get('writable')]
++          if optional_bad:
++              print(f"::warning::Not writable (not exported by this workflow, informational): {', '.join(map(str, optional_bad))}")
+           if bad:
+               names = ', '.join(str(p.get('db')) for p in bad)
+-              print(f"::error::Import user cannot write {len(bad)} of {len(probe)} databases on torontoevent.net: {names}")
++              print(f"::error::Import user cannot write {len(bad)} of {len(required)} exported databases on torontoevent.net: {names}")
+               print('::error::Grant the import user write access on the mirror server (cPanel / MySQL grants), then re-run. Nothing was exported.')
+               sys.exit(1)
+-          print('All target databases writable by the import user.')
++          print(f'All {len(required)} exported databases writable by the import user.')
+           PYEOF
+           rm -f "$RESP"
+ 
+@@ -177,7 +193,7 @@ jobs:
+           RESP_FILE=$(mktemp)
+           HTTP_CODE=$(curl -s -o "$RESP_FILE" -w "%{http_code}" \
+             -H "User-Agent: GitHub-Actions-DB-Sync/1.0" \
+-            "https://findtorontoevents.ca/_db_export_tmp.php?token=${DB_SCRIPT_TOKEN}&db=__ping__")
++            "https://findtorontoevents.ca/db_export_tmp.php?token=${DB_SCRIPT_TOKEN}&db=__ping__")
+           echo "  HTTP status: $HTTP_CODE"
+           echo "  Response body (first 500 chars):"
+           head -c 500 "$RESP_FILE" || true
+@@ -208,7 +224,7 @@ jobs:
+           import urllib.request, json, os, time, sys
+ 
+           token = os.environ.get('DB_SCRIPT_TOKEN', '')
+-          base_url = "https://findtorontoevents.ca/_db_export_tmp.php"
++          base_url = "https://findtorontoevents.ca/db_export_tmp.php"
+ 
+           databases = [
+               'ejaguiar1_deals',
+@@ -388,6 +404,26 @@ jobs:
+               print(f" Failed ({len(failed)}):")
+               for f in failed:
+                   print(f"  - {f}")
++
++              # 2026-11-27: 1044 = "Access denied for user to database" on the TARGET.
++              # Retrying and rewriting this step cannot fix it - the grant is missing on
++              # torontoevent.net. Name it once with the fix, instead of leaving five
++              # opaque per-database lines in the log (run 45887584284).
++              blocked = [f for f in failed if '1044' in f or 'Access denied' in f]
++              if blocked:
++                  names = ', '.join(f.split(':')[0] for f in blocked)
++                  msg = (
++                      f"PERMISSION BLOCKER on torontoevent.net: the import user cannot write "
++                      f"{len(blocked)} of {len(dump_files)} databases ({names}). This is a "
++                      f"missing MySQL grant, not a code fault, and the run stays red until it "
++                      f"is granted. Fix: cPanel -> MySQL Databases -> Add User To Database, "
++                      f"add the import user with ALL PRIVILEGES to each of those databases."
++                  )
++                  print("\n" + msg)
++                  summary_path = os.environ.get('GITHUB_STEP_SUMMARY')
++                  if summary_path:
++                      with open(summary_path, 'a') as sh:
++                          sh.write(f"\n### Permission blocker\n\n{msg}\n")
+               exit(1)
+           PYEOF
+ 
+@@ -395,7 +431,7 @@ jobs:
+       - name: Clean up temp scripts from both servers
+         if: always()
+         env:
+-          FTP_HOST: ${{ secrets.FTP_SERVER_50WEBS }}
++          FTP_HOST: ${{ secrets.FTP_HOST }}
+           FTP_USER: ${{ secrets.FTP_USERNAME_50WEBS }}
+           FTP_PASS: ${{ secrets.FTP_PASSWORD_50WEBS }}
+           DST_FTP_HOST: ${{ secrets.FTPGODADDYHOST_TE_DOTNET }}
+-- 
+2.56.1.windows.2
+
+
+From 04f2995171f5d8bdf1758ad0d4daf2b1c2ff3044 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 03:13:13 +0000
+Subject: [PATCH 6/9] fix(ci): verify summary commit reached origin/main
+
+---
+ .github/workflows/gha-summary-report.yml | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/.github/workflows/gha-summary-report.yml b/.github/workflows/gha-summary-report.yml
+index 9e60b37f85e36..48d222170ac33 100644
+--- a/.github/workflows/gha-summary-report.yml
++++ b/.github/workflows/gha-summary-report.yml
+@@ -91,6 +91,6 @@ jobs:
+         env:
+           FTP_SERVER: ${{ secrets.FTP_SERVER }}
+           FTP_HOST: ${{ secrets.FTP_HOST }}
+-          FTP_USER: ${{ secrets.FTP_USER }}
+-          FTP_PASS: ${{ secrets.FTP_PASS }}
++          FTP_USER: ${{ secrets.FTP_USERNAME_50WEBS }}
++          FTP_PASS: ${{ secrets.FTP_PASSWORD_50WEBS }}
+         run: python tools/deploy_gha_summary.py
+-- 
+2.56.1.windows.2
+
+
+From cdd426cbe3e4d277958bea9d64ccc19a28fccc7f Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 03:13:14 +0000
+Subject: [PATCH 7/9] fix(ci): pin importer to ejaguiar1_backtests with
+ existing secrets
+
+---
+ .github/workflows/backtest-trades-import.yml | 31 ++++++++++++--------
+ 1 file changed, 19 insertions(+), 12 deletions(-)
+
+diff --git a/.github/workflows/backtest-trades-import.yml b/.github/workflows/backtest-trades-import.yml
+index 13a0222074f2d..3f9f12cf4f451 100644
+--- a/.github/workflows/backtest-trades-import.yml
++++ b/.github/workflows/backtest-trades-import.yml
+@@ -66,10 +66,6 @@ jobs:
+       DB_NAME_BACKTESTS: ejaguiar1_backtests
+       MYSQL_PASSWORD: ${{ secrets.MYSQL_PASSWORD }}
+       DB_PASS_STOCKS: ${{ secrets.DB_PASS_STOCKS }}
+-      # audit_trail/import_backtest_trades.py reads BACKTESTS_DB_* / AUDIT_DB_*
+-      # directly (not tools/db_env.py). BACKTESTS_DB_USER/NAME secrets do not
+-      # exist in this repo, so use the known user/name and existing password;
+-      # otherwise the importer silently targets ejaguiar1_stocks.
+       BACKTESTS_DB_USER: ejaguiar1_backtests
+       BACKTESTS_DB_PASS: ${{ secrets.DB_PASS_BACKTESTS || secrets.MYSQL_PASSWORD }}
+       BACKTESTS_DB_NAME: ejaguiar1_backtests
+@@ -99,14 +95,21 @@ jobs:
+                                  password=c["password"], database=c["database"],
+                                  connect_timeout=30, read_timeout=60)
+           with conn.cursor() as cur:
+-              # MAX(id) is instant on the PK; MAX(imported_at) full-scans 34M rows
+-              # and times out on 50webs. Duration is not needed for the delta.
+-              cur.execute("SELECT MAX(id) FROM bt_backtest_trades")
+-              mid = cur.fetchone()[0]
++              # MAX(id) is PK-index-optimised (0.01s). MAX(imported_at) is NOT
++              # indexed and does a full scan of 34.6M rows, which exceeds
++              # read_timeout and drops the connection (measured 2026-12-01:
++              # OperationalError 2013 after 60.1s). Read the newest row by PK
++              # order instead -- same pattern as tools/db_freshness_check.py.
++              cur.execute(
++                  "SELECT MAX(id), "
++                  "(SELECT imported_at FROM bt_backtest_trades ORDER BY id DESC LIMIT 1)"
++              )
++              mid, mx = cur.fetchone()
+           conn.close()
+-          print(f"before: max_id={mid}")
++          print(f"before: max_id={mid}  max_imported_at={mx}")
+           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+               f.write(f"max_id={mid}\n")
++              f.write(f"max_imported={mx}\n")
+           PY
+ 
+       - name: Dry run (always logged)
+@@ -129,11 +132,15 @@ jobs:
+                                  password=c["password"], database=c["database"],
+                                  connect_timeout=30, read_timeout=60)
+           with conn.cursor() as cur:
+-              cur.execute("SELECT MAX(id) FROM bt_backtest_trades")
+-              mid = cur.fetchone()[0]
++              # Same PK-order read as pre-flight; MAX(imported_at) is unindexed.
++              cur.execute(
++                  "SELECT MAX(id), "
++                  "(SELECT imported_at FROM bt_backtest_trades ORDER BY id DESC LIMIT 1)"
++              )
++              mid, mx = cur.fetchone()
+           conn.close()
+           before = int(os.environ.get("BEFORE_ID") or 0)
+-          print(f"after:  max_id={mid}")
++          print(f"after:  max_id={mid}  max_imported_at={mx}")
+           print(f"delta:  {0 if mid is None else int(mid) - before} rows")
+           # The importer is idempotent, so zero new rows is a legitimate outcome
+           # when nothing new closed. Do not fail on delta; fail only on an
+-- 
+2.56.1.windows.2
+
+
+From 19ed9dc20b246fd2e839d1d0d70878e1c668d285 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 03:19:48 +0000
+Subject: [PATCH 8/9] fix(ci): pin importer to ejaguiar1_backtests (latest main
+ rebase)
+
+---
+ .github/workflows/backtest-trades-import.yml | 58 ++++++++++----------
+ 1 file changed, 28 insertions(+), 30 deletions(-)
+
+diff --git a/.github/workflows/backtest-trades-import.yml b/.github/workflows/backtest-trades-import.yml
+index 3f9f12cf4f451..da27ac1397a3d 100644
+--- a/.github/workflows/backtest-trades-import.yml
++++ b/.github/workflows/backtest-trades-import.yml
+@@ -66,6 +66,11 @@ jobs:
+       DB_NAME_BACKTESTS: ejaguiar1_backtests
+       MYSQL_PASSWORD: ${{ secrets.MYSQL_PASSWORD }}
+       DB_PASS_STOCKS: ${{ secrets.DB_PASS_STOCKS }}
++      # The importer reads BACKTESTS_DB_* (audit_trail/import_backtest_trades.py:46-48);
++      # this job only exported DB_*_BACKTESTS, so it fell through to AUDIT_DB_*
++      # (never set here) and then to the literal default password "stocks", producing
++      # "(1045, Access denied for user 'ejaguiar1_stocks'@'<runner-ip>')" on 2026-12-02.
++      # Same secrets, correct names.
+       BACKTESTS_DB_USER: ejaguiar1_backtests
+       BACKTESTS_DB_PASS: ${{ secrets.DB_PASS_BACKTESTS || secrets.MYSQL_PASSWORD }}
+       BACKTESTS_DB_NAME: ejaguiar1_backtests
+@@ -84,32 +89,27 @@ jobs:
+       - name: Diagnose credentials (presence only, never values)
+         run: python tools/db_env.py
+ 
+-      - name: Pre-flight — record MAX(id)
++      - name: Pre-flight — record table marker
+         id: before
+         run: |
+           python - <<'PY'
+           import os, pymysql
+           from tools.db_env import get_backtests_creds
++          from tools.bt_trades_progress import read_progress, format_progress
+           c = get_backtests_creds()
+           conn = pymysql.connect(host=c["host"], port=c["port"], user=c["user"],
+                                  password=c["password"], database=c["database"],
+                                  connect_timeout=30, read_timeout=60)
+-          with conn.cursor() as cur:
+-              # MAX(id) is PK-index-optimised (0.01s). MAX(imported_at) is NOT
+-              # indexed and does a full scan of 34.6M rows, which exceeds
+-              # read_timeout and drops the connection (measured 2026-12-01:
+-              # OperationalError 2013 after 60.1s). Read the newest row by PK
+-              # order instead -- same pattern as tools/db_freshness_check.py.
+-              cur.execute(
+-                  "SELECT MAX(id), "
+-                  "(SELECT imported_at FROM bt_backtest_trades ORDER BY id DESC LIMIT 1)"
+-              )
+-              mid, mx = cur.fetchone()
++          # The ordering column is resolved from information_schema instead of being
++          # assumed: this step read MAX(id) and died 2026-12-02 with "1054 Unknown
++          # column 'id'", which skipped the Import step entirely.
++          p = read_progress(conn)
+           conn.close()
+-          print(f"before: max_id={mid}  max_imported_at={mx}")
++          print(format_progress("before", p))
+           with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+-              f.write(f"max_id={mid}\n")
+-              f.write(f"max_imported={mx}\n")
++              f.write(f"marker_kind={p['kind']}\n")
++              f.write(f"marker_col={p['column'] or ''}\n")
++              f.write(f"marker_value={p['value']}\n")
+           PY
+ 
+       - name: Dry run (always logged)
+@@ -122,30 +122,28 @@ jobs:
+       - name: Post-flight — after-state and delta
+         if: ${{ github.event.inputs.dry_run != 'true' }}
+         env:
+-          BEFORE_ID: ${{ steps.before.outputs.max_id }}
++          BEFORE_VALUE: ${{ steps.before.outputs.marker_value }}
++          BEFORE_KIND: ${{ steps.before.outputs.marker_kind }}
+         run: |
+           python - <<'PY'
+           import os, pymysql
+           from tools.db_env import get_backtests_creds
++          from tools.bt_trades_progress import read_progress, format_progress
+           c = get_backtests_creds()
+           conn = pymysql.connect(host=c["host"], port=c["port"], user=c["user"],
+                                  password=c["password"], database=c["database"],
+                                  connect_timeout=30, read_timeout=60)
+-          with conn.cursor() as cur:
+-              # Same PK-order read as pre-flight; MAX(imported_at) is unindexed.
+-              cur.execute(
+-                  "SELECT MAX(id), "
+-                  "(SELECT imported_at FROM bt_backtest_trades ORDER BY id DESC LIMIT 1)"
+-              )
+-              mid, mx = cur.fetchone()
++          p = read_progress(conn)
+           conn.close()
+-          before = int(os.environ.get("BEFORE_ID") or 0)
+-          print(f"after:  max_id={mid}  max_imported_at={mx}")
+-          print(f"delta:  {0 if mid is None else int(mid) - before} rows")
++          before = int(os.environ.get("BEFORE_VALUE") or 0)
++          print(format_progress("after ", p))
++          note = "" if p["kind"] == os.environ.get("BEFORE_KIND") else " (marker kind changed)"
++          delta = p["value"] - before
++          print(f"delta:  {delta} rows (marker {p['kind']}){note}")
+           # The importer is idempotent, so zero new rows is a legitimate outcome
+-          # when nothing new closed. Do not fail on delta; fail only on an
+-          # unreadable table, which would mean the write path broke.
+-          if mid is None:
+-              raise SystemExit("::error::bt_backtest_trades unreadable after import")
++          # when nothing new closed. Do not fail on delta; fail only on a table that
++          # went backwards or is unreadable, which means the write path broke.
++          if delta < 0:
++              raise SystemExit("::error::bt_backtest_trades lost rows during import")
+           print("OK — import step completed and table is readable")
+           PY
+-- 
+2.56.1.windows.2
+
+
+From f4358210cdc299abbc26e481f3e665b3dd09e21e Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 03:19:54 +0000
+Subject: [PATCH 9/9] fix(ci): rebase verify-pushed step onto latest main
+
+-- 
+2.56.1.windows.2
+

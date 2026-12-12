@@ -1,0 +1,268 @@
+From 9e6e2bc2c64761912dac0bab6721c8836a735647 Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <github-actions[bot]@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 04:30:45 +0000
+Subject: [PATCH 1/4] fix(portfolios): import atexit + stop soft-green masking
+
+prices.py registered an atexit flush without importing atexit (NameError).
+ai-model-portfolios-daily continue-on-error hid that crash as GREEN
+(run 47222754193). Fail the engine hard; annotate export/FTP failures.
+
+Co-authored-by: Cursor <cursoragent@cursor.com>
+---
+ .../workflows/ai-model-portfolios-daily.yml   | 26 +++++++++++----
+ tests/test_portfolios_prices_atexit.py        | 20 +++++++++++
+ tools/portfolios/prices.py                    |  1 +
+ .../2026-12-04-gha-ai-portfolios-atexit.md    | 33 +++++++++++++++++++
+ 4 files changed, 74 insertions(+), 6 deletions(-)
+ create mode 100644 tests/test_portfolios_prices_atexit.py
+ create mode 100644 updates/2026-12-04-gha-ai-portfolios-atexit.md
+
+diff --git a/.github/workflows/ai-model-portfolios-daily.yml b/.github/workflows/ai-model-portfolios-daily.yml
+index 00a32c69ca97a..6d635277c5d2d 100644
+--- a/.github/workflows/ai-model-portfolios-daily.yml
++++ b/.github/workflows/ai-model-portfolios-daily.yml
+@@ -39,11 +39,11 @@ jobs:
+       - name: Install deps
+         run: pip install pymysql yfinance requests
+ 
+-      # Per-symbol price failures are soft (logged ::warning inside prices.py);
+-      # continue-on-error guards against a single dead source aborting the book.
+-      # Create the PF_* tables if they don't exist yet (idempotent
+-      # CREATE TABLE IF NOT EXISTS). Without this the very first cron run
+-      # fails — the migration was never applied out-of-band.
++      # Per-symbol price failures are soft (logged ::warning inside prices.py).
++      # Soft-mask honesty (2026-12-04 / #1389): do NOT continue-on-error the
++      # engine step — a hard crash (NameError: atexit on run 47222754193) was
++      # soft-greened while portfolios never updated. Create the PF_* tables if
++      # they don't exist yet (idempotent CREATE TABLE IF NOT EXISTS).
+       - name: Initialize PF_* tables (idempotent)
+         if: ${{ !inputs.dry_run }}
+         env:
+@@ -54,8 +54,8 @@ jobs:
+         run: python tools/portfolios/init_db.py --apply
+ 
+       - name: Run daily portfolio engine
++        id: engine
+         if: ${{ !inputs.dry_run }}
+-        continue-on-error: true
+         env:
+           DB_PASS_STOCKS: ${{ secrets.DB_PASS_STOCKS || secrets.MYSQL_PASSWORD }}
+           DB_HOST_STOCKS: ${{ secrets.DB_HOST_STOCKS || 'mysql.50webs.com' }}
+@@ -69,6 +69,7 @@ jobs:
+         run: python tools/portfolios/run_daily.py --dry-run
+ 
+       - name: Export PF JSON snapshots
++        id: export
+         if: ${{ !inputs.dry_run }}
+         continue-on-error: true
+         env:
+@@ -78,10 +79,17 @@ jobs:
+           DB_USER_STOCKS: ${{ secrets.DB_USER_STOCKS || 'ejaguiar1_stocks' }}
+         run: python tools/portfolios/export_json.py --write
+ 
++      - name: Surface export failure honestly
++        if: ${{ !inputs.dry_run && steps.export.outcome == 'failure' }}
++        run: |
++          echo "::error title=ai-model-portfolios::export_json.py failed — pf_*.json not refreshed this run"
++          exit 1
++
+       # deploy_audit_files.py has no entry for pf_*.json yet, so FTP-upload the
+       # new snapshots directly (the CLAUDE.md pattern for new audit/ files).
+       # 50webs has no shell — git push alone does NOT update the live site.
+       - name: FTP upload PF JSON to findtorontoevents.ca
++        id: ftp
+         if: ${{ !inputs.dry_run }}
+         continue-on-error: true
+         env:
+@@ -116,6 +124,12 @@ jobs:
+           ftp.quit()
+           PY
+ 
++      - name: Surface FTP failure honestly
++        if: ${{ !inputs.dry_run && steps.ftp.outcome == 'failure' }}
++        run: |
++          echo "::error title=ai-model-portfolios::FTP upload of pf_*.json failed — live audit/data stale until next success"
++          exit 1
++
+       - name: Commit PF JSON snapshots
+         if: ${{ !inputs.dry_run }}
+         run: |
+diff --git a/tests/test_portfolios_prices_atexit.py b/tests/test_portfolios_prices_atexit.py
+new file mode 100644
+index 0000000000000..ec054a3a1e59b
+--- /dev/null
++++ b/tests/test_portfolios_prices_atexit.py
+@@ -0,0 +1,20 @@
++"""Regression: prices.py must import cleanly (atexit used for 451 summary).
++
++Soft-green false signal: ai-model-portfolios-daily run 47222754193 was GREEN
++while ``NameError: name 'atexit' is not defined`` aborted the engine under
++``continue-on-error: true``. This test fails if ``import atexit`` is dropped.
++"""
++import atexit
++
++from tools.portfolios import prices
++
++
++def test_prices_module_imports_without_atexit_nameerror():
++    # The bug was module-level ``atexit.register(...)`` with no import — any
++    # successful import of tools.portfolios.prices proves the NameError is gone.
++    assert callable(prices._flush_451_summary)
++    assert callable(atexit.register)
++    # Round-trip: unregister then re-register so we know the name resolves and
++    # the callback is the real flush helper (not a stub).
++    atexit.unregister(prices._flush_451_summary)
++    atexit.register(prices._flush_451_summary)
+diff --git a/tools/portfolios/prices.py b/tools/portfolios/prices.py
+index 6103a142f90e8..a28ccadc4109f 100644
+--- a/tools/portfolios/prices.py
++++ b/tools/portfolios/prices.py
+@@ -24,6 +24,7 @@ dry-run path tolerates missing prices).
+ """
+ from __future__ import annotations
+ 
++import atexit
+ import sys
+ import time
+ 
+diff --git a/updates/2026-12-04-gha-ai-portfolios-atexit.md b/updates/2026-12-04-gha-ai-portfolios-atexit.md
+new file mode 100644
+index 0000000000000..798ddf6045806
+--- /dev/null
++++ b/updates/2026-12-04-gha-ai-portfolios-atexit.md
+@@ -0,0 +1,33 @@
++# GHA vet — AI-model portfolios soft-green `atexit` (2026-12-04)
++
++**Lane:** theorylab · **Related:** [#1389](https://github.com/eltonaguiar/findtorontoevents_antigravity.ca/issues/1389)  
++**Evidence run:** [47222754193](https://github.com/eltonaguiar/findtorontoevents_antigravity.ca/actions/runs/47222754193) (`ai-model-portfolios-daily.yml`, conclusion GREEN)  
++**Also seen:** 46765133011, 46990130424
++
++## Problem
++
++1. **Missing import.** `tools/portfolios/prices.py` called `atexit.register(_flush_451_summary)` without `import atexit`. Importing the module raises `NameError: name 'atexit' is not defined`.
++2. **Soft-green false signal.** `.github/workflows/ai-model-portfolios-daily.yml` set `continue-on-error: true` on the engine step. The job stayed GREEN while the book never updated — Copilot flagged run 47222754193.
++
++Per-symbol price source failures are already soft (`::warning` inside `prices.py`). Step-level `continue-on-error` on the whole engine was the wrong place for that softness and hid hard crashes.
++
++## Change
++
++| File | Fix |
++|---|---|
++| `tools/portfolios/prices.py` | Add `import atexit` |
++| `.github/workflows/ai-model-portfolios-daily.yml` | Drop `continue-on-error` on the engine step (hard fail on crash). Keep it on export/FTP but follow with `::error` + `exit 1` so failures cannot soft-green. |
++| `tests/test_portfolios_prices_atexit.py` | Tiny import + atexit-registration regression test |
++
++## Verify
++
++```bash
++python3 -c "from tools.portfolios import prices; print('ok', prices._flush_451_summary)"
++python3 -m pytest tests/test_portfolios_prices_atexit.py -q
++python3 -c "import yaml; yaml.safe_load(open('.github/workflows/ai-model-portfolios-daily.yml'))"
++# After merge: workflow_dispatch dry_run=true, then full apply; engine step must go red on crash
++```
++
++## Diagnostic (for #1389)
++
++`log_reviewed: YES` — engine soft-masked under `continue-on-error`; root cause `NameError: atexit` in `tools/portfolios/prices.py` (module import aborts before any book write).
+-- 
+2.56.1.windows.2
+
+
+From 6877403fcfb45e7b63b64150eaaee986e7e5ec6e Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <github-actions[bot]@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 04:47:34 +0000
+Subject: [PATCH 2/4] docs: record atexit NameError proof from run 47222754193
+
+Co-authored-by: Cursor <cursoragent@cursor.com>
+---
+ updates/2026-12-04-gha-ai-portfolios-atexit.md | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/updates/2026-12-04-gha-ai-portfolios-atexit.md b/updates/2026-12-04-gha-ai-portfolios-atexit.md
+index 798ddf6045806..01bfba0da8932 100644
+--- a/updates/2026-12-04-gha-ai-portfolios-atexit.md
++++ b/updates/2026-12-04-gha-ai-portfolios-atexit.md
+@@ -30,4 +30,4 @@ python3 -c "import yaml; yaml.safe_load(open('.github/workflows/ai-model-portfol
+ 
+ ## Diagnostic (for #1389)
+ 
+-`log_reviewed: YES` — engine soft-masked under `continue-on-error`; root cause `NameError: atexit` in `tools/portfolios/prices.py` (module import aborts before any book write).
++`log_reviewed: YES` — job log 47222754193: `NameError: name 'atexit' is not defined` at `prices.py:64` during `run_daily` import; `##[error]Process completed with exit code 1` on engine + export; job conclusion still `success` via `continue-on-error`.
+-- 
+2.56.1.windows.2
+
+
+From 04488bf5debe662c3dcf8abf5879d4ca91200335 Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <github-actions[bot]@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 05:04:15 +0000
+Subject: [PATCH 3/4] =?UTF-8?q?fix(tests):=20bump=20PARSED=5FARTIFACT=5FCO?=
+ =?UTF-8?q?UNT=20386=E2=86=92387=20for=20sign=5Fcoherence=20artifact?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-authored-by: Cursor <cursoragent@cursor.com>
+---
+ tests/test_reports_json_parseable.py | 10 ++++------
+ 1 file changed, 4 insertions(+), 6 deletions(-)
+
+diff --git a/tests/test_reports_json_parseable.py b/tests/test_reports_json_parseable.py
+index 9f93cd0feda5b..99e11d36f2c01 100644
+--- a/tests/test_reports_json_parseable.py
++++ b/tests/test_reports_json_parseable.py
+@@ -115,12 +115,10 @@ REPORTS = REPO / "reports"
+ # count over a directory other tests can write into is order-dependent, so the
+ # pin has to be over the committed inventory to mean anything.
+ #
+-# Re-measured 2026-12-04 on the hourly-edge-lab branch: 386. That branch adds
+-# exactly one committed artifact -- reports/cross_book_compare_2026-12-02.json,
+-# the lab's cross-book comparison output. Main had already moved this pin
+-# 383 -> 385 in c6822e408a9d; 386 is that pin plus the one artifact only this
+-# branch carries. Nothing was removed.
+-PARSED_ARTIFACT_COUNT = 386
++# Re-measured 2026-12-04: 387. Main grew by reports/sign_coherence_2026-12-04.json
++# (sign-coherence nightly snapshot) after the hourly-edge-lab pin of 386; bump
++# so CI Tests stop failing every PR that touches tests/** or tools/**.
++PARSED_ARTIFACT_COUNT = 387
+ 
+ QUARANTINE = REPORTS / "quant_top_notch_ui_data_2026-06-06.json.txt"
+ 
+-- 
+2.56.1.windows.2
+
+
+From d742f7020ab6a5961dd76ff0061df21743672444 Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <github-actions[bot]@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 05:17:08 +0000
+Subject: [PATCH 4/4] chore(provenance): chain n=0 head=none [skip ci]
+
+---
+ reports/provenance/resolved_status.json | 2 +-
+ reports/provenance/status.json          | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/reports/provenance/resolved_status.json b/reports/provenance/resolved_status.json
+index 213f0d7890233..9f6286c91394b 100644
+--- a/reports/provenance/resolved_status.json
++++ b/reports/provenance/resolved_status.json
+@@ -1,5 +1,5 @@
+ {
+- "generated_utc": "2026-12-04T05:06:53+00:00",
++ "generated_utc": "2026-12-04T05:17:06+00:00",
+  "n_emitted": 0,
+  "n_resolved": 0,
+  "n_open": 0,
+diff --git a/reports/provenance/status.json b/reports/provenance/status.json
+index 15f2ad69ea9db..c4d082a1db95e 100644
+--- a/reports/provenance/status.json
++++ b/reports/provenance/status.json
+@@ -1,5 +1,5 @@
+ {
+- "generated_utc": "2026-12-04T05:06:40.396968+00:00",
++ "generated_utc": "2026-12-04T05:16:53.357187+00:00",
+  "chain_ok": true,
+  "fail_index": null,
+  "fail_reason": "empty ledger (nothing to verify)",
+-- 
+2.56.1.windows.2
+

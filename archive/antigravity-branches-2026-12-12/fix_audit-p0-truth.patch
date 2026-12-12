@@ -1,0 +1,110 @@
+From d1c1db68280003425d9027b9bf0357dfb97e524b Mon Sep 17 00:00:00 2001
+From: eltonaguiar <elton@findtorontoevents.ca>
+Date: Sat, 14 Nov 2026 17:49:25 +0000
+Subject: [PATCH] =?UTF-8?q?fix(audit):=20P0=20truth=20fixes=20=E2=80=94=20?=
+ =?UTF-8?q?FX=20direction=20KeyError=20guard,=20summary=5Fpicks=20WR<=3D10?=
+ =?UTF-8?q?0%,=20stop=20None->0.0=20coercion?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ alpha_engine/prediction_market_consensus.py |  6 +++---
+ alpha_engine/scanner.py                     |  4 +++-
+ tools/sync_summary_picks_json.py            | 10 +++++++---
+ updates/2026-11-14-p0-truth-fixes.md        | 21 +++++++++++++++++++++
+ 4 files changed, 34 insertions(+), 7 deletions(-)
+ create mode 100644 updates/2026-11-14-p0-truth-fixes.md
+
+diff --git a/alpha_engine/prediction_market_consensus.py b/alpha_engine/prediction_market_consensus.py
+index cc3ff6ca3f517..32cc3c9295fed 100644
+--- a/alpha_engine/prediction_market_consensus.py
++++ b/alpha_engine/prediction_market_consensus.py
+@@ -586,9 +586,9 @@ def merge_into_active_picks(consensus_picks: list[dict[str, Any]]) -> int:
+ 
+         merged_pick = dict(pick)
+         merged_pick["status"] = "ACTIVE" if _float(merged_pick.get("entry_price")) > 0 else "SIGNAL"
+-        merged_pick["entry_price"] = merged_pick.get("entry_price") or 0
+-        merged_pick["take_profit"] = merged_pick.get("take_profit") or 0
+-        merged_pick["stop_loss"] = merged_pick.get("stop_loss") or 0
++        merged_pick["entry_price"] = merged_pick.get("entry_price")
++        merged_pick["take_profit"] = merged_pick.get("take_profit")
++        merged_pick["stop_loss"] = merged_pick.get("stop_loss")
+ 
+         active_picks.append(merged_pick)
+         existing_keys.add(key)
+diff --git a/alpha_engine/scanner.py b/alpha_engine/scanner.py
+index 9cc6f89dda87a..674a054c3af69 100644
+--- a/alpha_engine/scanner.py
++++ b/alpha_engine/scanner.py
+@@ -2936,9 +2936,11 @@ def rank_and_filter_signals(signals: list[dict], ranker: MLSignalRanker,
+     from collections import defaultdict as _dd
+     _forex_by_sym = _dd(lambda: {"BUY": [], "SELL": []})
+     _non_forex = []
++    _forex_dir_map = {"LONG": "BUY", "SHORT": "SELL", "BUY": "BUY", "SELL": "SELL"}
+     for s in signals:
+         if s.get("category") == "forex":
+-            sig_type = s.get("signal_type", "BUY")
++            raw_dir = str(s.get("signal_type", "BUY")).strip().upper()
++            sig_type = _forex_dir_map.get(raw_dir, "BUY")
+             _forex_by_sym[s["symbol"]][sig_type].append(s)
+         else:
+             _non_forex.append(s)
+diff --git a/tools/sync_summary_picks_json.py b/tools/sync_summary_picks_json.py
+index 3593fcf2885b6..ccbf41420e898 100644
+--- a/tools/sync_summary_picks_json.py
++++ b/tools/sync_summary_picks_json.py
+@@ -61,8 +61,12 @@ def _from_mysql() -> dict | None:
+             SELECT category,
+                    COUNT(*) AS total_picks,
+                    SUM(CASE WHEN status IN ('WON','LOST','CLOSED','EXPIRED','TP_HIT','SL_HIT') THEN 1 ELSE 0 END) AS resolved,
+-                   SUM(CASE WHEN status = 'WON' OR (pnl_pct IS NOT NULL AND pnl_pct > 0 AND status NOT IN ('LOST','ACTIVE','OPEN')) THEN 1 ELSE 0 END) AS wins,
+-                   SUM(CASE WHEN status = 'LOST' OR (pnl_pct IS NOT NULL AND pnl_pct < 0) THEN 1 ELSE 0 END) AS losses,
++                   SUM(CASE WHEN status IN ('WON','TP_HIT') THEN 1
++                            WHEN status IN ('CLOSED','EXPIRED') AND pnl_pct IS NOT NULL AND pnl_pct > 0 THEN 1
++                            ELSE 0 END) AS wins,
++                   SUM(CASE WHEN status IN ('LOST','SL_HIT') THEN 1
++                            WHEN status IN ('CLOSED','EXPIRED') AND pnl_pct IS NOT NULL AND pnl_pct < 0 THEN 1
++                            ELSE 0 END) AS losses,
+                    AVG(CASE WHEN pnl_pct IS NOT NULL THEN pnl_pct ELSE NULL END) AS avg_pnl_pct,
+                    MAX(COALESCE(created_at, updated_at)) AS last_pick
+             FROM trading_picks
+@@ -158,7 +162,7 @@ def _format_payload(stats: dict, source: str) -> dict:
+             "resolved": resolved,
+             "wins": wins,
+             "losses": s["losses"],
+-            "win_rate_pct": round(100.0 * wins / resolved, 1) if resolved else None,
++            "win_rate_pct": round(100.0 * min(wins, resolved) / resolved, 1) if resolved else None,
+             "avg_pnl_pct": round(s["pnl_sum"] / s["pnl_n"], 2) if s["pnl_n"] else None,
+             "last_pick": s["last_pick"] or None,
+         })
+diff --git a/updates/2026-11-14-p0-truth-fixes.md b/updates/2026-11-14-p0-truth-fixes.md
+new file mode 100644
+index 0000000000000..1b5f9f5819ee9
+--- /dev/null
++++ b/updates/2026-11-14-p0-truth-fixes.md
+@@ -0,0 +1,21 @@
++# 2026-11-14 — P0 truth fixes: FX KeyError, summary_picks WR>100%, None→0.0 coercion
++
++Branch `fix/audit-p0-truth` (from `origin/main`). Three self-contained, low-risk, pure-Python fixes from the 2026-11-14 prediction-system audit (5-peer consolidated master plan `2026-11-14/finpredict/2026-11-14T160004Z/master-plan/PLAN.md`).
++
++## What was broken
++
++1. **FX direction bucket `KeyError: 'LONG'`** — `alpha_engine/scanner.py:2937-2942` built a `defaultdict` whose inner value was a plain dict with only `BUY`/`SELL` keys. Any forex signal carrying `signal_type="LONG"`/`"SHORT"` raised `KeyError: 'LONG'` and killed the whole scan — the dominant CI failure cluster (93 failed ALPHA runs/24h).
++2. **`summary_picks.json` reported win-rate >100%** — `tools/sync_summary_picks_json.py:63-65` counted `wins`/`losses` over *all* rows (including `OPEN`/`FORCE_CLOSED`/`TIME_EXIT`) while `resolved` counted only terminal statuses, so 7 classes published impossible WR (INDEX 1141.2%, FUTURES 363.9%, …).
++3. **`None → 0.0` entry coercion** — `alpha_engine/prediction_market_consensus.py:589-591` forced missing `entry_price`/`take_profit`/`stop_loss` to `0.0`, producing phantom `entry=0.0` picks (e.g. `XRPUSDT SHORT entry 0.0`).
++
++## What was changed
++
++1. `alpha_engine/scanner.py` — normalize forex direction via `_forex_dir_map` (`LONG→BUY`, `SHORT→SELL`, unknown→`BUY`) before bucketing. No behavior change for `BUY`/`SELL`; a malformed emitter can no longer crash the scan.
++2. `tools/sync_summary_picks_json.py` — `wins`/`losses` are now a strict subset of `resolved` (terminal-status predicate only); added `min(wins, resolved)` clamp in `win_rate_pct`.
++3. `alpha_engine/prediction_market_consensus.py` — removed `or 0` coercion so missing prices stay `None` (status already degrades to `SIGNAL` on the preceding line).
++
++## Verification
++
++- `py_compile` clean on all 3 files.
++- Functional smoke test: FX bucket no longer raises on `LONG`/`SHORT`/unknown; PM merge keeps `entry_price=None`; `wins+losses <= resolved` invariant holds across sampled statuses.
++- Post-merge acceptance: `summary_picks.json` must contain no `win_rate_pct > 100`; `alpha_engine/scanner.py` forex path must not raise `KeyError` on `LONG`/`SHORT` signals; no new `entry_price=0.0` rows from `prediction_market_consensus`.
+-- 
+2.56.1.windows.2
+

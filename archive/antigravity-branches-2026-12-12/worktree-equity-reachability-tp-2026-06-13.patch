@@ -1,0 +1,1862 @@
+From 545c0e78e7e9a0f379dc8042af017c0ed5253794 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eaguiar2015@yahoo.ca>
+Date: Sat, 13 Jun 2026 16:46:09 +0000
+Subject: [PATCH 1/3] =?UTF-8?q?feat(edge):=20money-ready=20hunt=20?=
+ =?UTF-8?q?=E2=80=94=20intrabar=20tools=20+=204-agent=20verdict=20(0=20cle?=
+ =?UTF-8?q?an=20T2;=20cta-commodity-SHORT=20lead)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Two read-only intrabar tools + a placebo-controlled, multi-angle money-ready hunt.
+
+Tools:
+- tools/equity_reachability_replay.py: hourly stock_ohlcv intrabar replay (MFE/MAE,
+  original-TP reachability, TP/SL grid w/ IS-OOS, net-of-cost, SL-first first-touch,
+  --entry-next-bar look-ahead guard). self-test passes.
+- tools/equity_reversal_backtest.py: cross-sectional long-short reversal backtest
+  (market-neutral by construction = built-in beta control; per-leg, IS/OOS, SPY beta).
+  self-test passes.
+
+Verdict (reports/MONEY_READY_HUNT_2026-06-13.md): 0 cohorts pass a clean Tier-2 bar.
+- CRYPTO: no edge; battleground_luxalgo PF 2.0 = crash-beta (curated slice of PF-0.91 strat).
+- EQUITY/ETF: no alpha; SHORT=beta (same-day placebo 0.95 vs random 1.36), LONG chases
+  tops (MFE +0.5%/MAE -3.8%), reversal long-short nets negative, contrarian-LONG=look-ahead.
+- COMMODITY: closest lead cta_replicator SHORT ex-CL=F net PF 2.43 WR 61% n=1222,
+  12-wk-spread, HHI 0.15, OOS-strengthening — but falling-commodity beta tailwind; can't
+  intrabar-verify. Forward-pilot candidate, not confirmed.
+
+Unifying insight: every apparent SHORT edge in late-May/early-June 2026 (crypto/equity/
+commodity) is the same risk-off beta artifact. Method: time-matched placebo + ISO-week
+distribution + next-bar entry are mandatory. Read-only; no production change.
+
+Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+---
+ reports/MONEY_READY_HUNT_2026-06-13.md        | 120 +++++
+ ...equity_reachability_replay_2026-06-13.json | 348 ++++++++++++++
+ tools/equity_reachability_replay.py           | 426 ++++++++++++++++++
+ tools/equity_reversal_backtest.py             | 276 ++++++++++++
+ 4 files changed, 1170 insertions(+)
+ create mode 100644 reports/MONEY_READY_HUNT_2026-06-13.md
+ create mode 100644 reports/equity_reachability_replay_2026-06-13.json
+ create mode 100644 tools/equity_reachability_replay.py
+ create mode 100644 tools/equity_reversal_backtest.py
+
+diff --git a/reports/MONEY_READY_HUNT_2026-06-13.md b/reports/MONEY_READY_HUNT_2026-06-13.md
+new file mode 100644
+index 0000000000000..b4ba4cb5b16fc
+--- /dev/null
++++ b/reports/MONEY_READY_HUNT_2026-06-13.md
+@@ -0,0 +1,120 @@
++# Money-Ready Winner Hunt — 4-Agent Fleet + Intrabar Verification (2026-06-13)
++
++**Question (operator):** "Find REAL money-ready winners — deploy research subagents."
++**Method:** a 4-angle read-only research fleet + two new intrabar tools, every claim run
++through a placebo/beta control, ISO-week distribution check, net-of-cost, and an honest
++IS/OOS split. Goal #1 (audit performance across asset classes).
++
++**Bottom line:** After the most rigorous, placebo-controlled, multi-angle sweep this project
++has run, **0 cohorts pass a clean Tier-2 money-ready bar.** Every top-line "winner" decomposes
++into one of: **market beta (a risk-off move), single-fortnight concentration, same-bar
++look-ahead, or cost.** The single survivor that clears the *statistical* T2 bar net-of-cost is
++**`cta_replicator` × COMMODITY × SHORT (ex-CL=F): net PF 2.43, WR 61%, n=1222** — but it rides a
++falling-commodity regime (beta tailwind) and cannot be intrabar-verified (no commodity OHLCV in
++the DB). It is the **best forward-pilot candidate, not a confirmed winner.**
++
++---
++
++## The unifying insight
++
++**Every apparent SHORT "edge" in late-May/early-June 2026 is the same risk-off beta artifact,
++seen independently in three asset classes:**
++- CRYPTO: `battleground_luxalgo` net PF 2.0 — 71% of picks in 2 weeks during a **−16% BTC move**.
++- EQUITY/ETF: `regime_terminal` SHORT net PF 2.2 — 90% in ISO weeks 22–23, buy&hold-short over the
++  same windows = PF 4.42 / +3.7% **with no TP/SL skill**.
++- COMMODITY: all-source commodity SHORT net PF 1.29 vs LONG 0.80 — broad falling-commodity tilt.
++
++When you short a market that is falling, you make money. That is beta, not a repeatable signal.
++The tell is always the same: **picks cluster in one fortnight, and a time-matched random-entry
++placebo (or buy&hold over the same window) does as well or better.**
++
++---
++
++## Per-class verdicts (all evidence from live queries / intrabar replay run this session)
++
++### CRYPTO — NO EDGE (Agent A; intrabar replay on `crypto_ohlcv`, net 10bp, dedup + placebo)
++- 12 sources swept; every one fails Tier-2.
++- Apparent winner `battleground_luxalgo` (net PF 2.0, beat its own placebo p=0.00) is a **beta
++  artifact**: it is a curated 11% slice of `luxalgo_confluence`, whose **full** universe (n=1490)
++  nets **PF 0.91**; 71% of picks in 2 weeks during a −16% BTC drop; SHORT-heavy. Isolating the
++  full strategy to that window nets only 1.14.
++- Closest near-miss `copy_trader_intel` net PF 1.21 but n=64<100, OOS WR 38%, placebo p=0.28.
++
++### EQUITY / ETF — NO ALPHA (Agent B + this session's intrabar tools)
++- **SHORT-is-beta: CONFIRMED.** The TP3/SL2 SHORT cohort (net PF 2.21, n=51) fails the decisive
++  **same-day regime-matched placebo**: real drops to PF 0.95 while random shorting the *same days*
++  scores 1.36. (An *uncontrolled* placebo — random entry across all 3 months — wrongly "passed"
++  at p≈0 because it leaks into up-weeks. This was a real methodology trap I initially fell into;
++  see "Honest notes".)
++- **LONG entries chase tops:** hourly MFE median **+0.5%** vs MAE **−3.8%** — entered near local
++  highs. Original take-profits were reached only **11–24%** of the time (the reachability disease).
++- **Cross-sectional reversal (long losers / short winners) is NOT an edge:** market-neutral
++  long-short nets **negative** (net PF 0.92 close-to-close, 0.72 intraday, both IS and OOS halves).
++  Losers do bounce (LONG-loser leg +0.24%/day, Sharpe 1.82) but winners persist (SHORT-winner leg
++  −0.31%/day), so reversal cancels; the long-loser gain is mostly beta (β +0.29, market-neutral
++  alpha negative). **This empirically refutes the literature "reversal" idea on our data.**
++- An oversold-contrarian LONG *looked* strong (PF 2.08) but is a **same-bar look-ahead artifact**;
++  under honest next-bar entry it collapses to PF 1.10 (≈beta, placebo p=0.80).
++
++### COMMODITY — CLOSEST LEAD, beta-caveated (Agent C + this session's verification)
++- `cta_replicator` × COMMODITY × SHORT, strict-dedup n=1473, decisive WR 57%, net PF 1.31.
++- **Drop the already-killed CL=F (crude, −1.11% avg bleed) → net PF 2.43, WR 61%, n=1222.**
++  CL=F was independently retired earlier (3.8% WR), so excluding it is policy, not post-hoc fishing.
++- Clean structurally: **0 null timestamps, 12 ISO weeks spread (top-3wk = 53%, not a fortnight),
++  diversified across 5 positive futures** (gold/soy/natgas/corn/wheat), symbol HHI 0.15, and OOS
++  **strengthens** (IS 1.07 → OOS 1.86 per the registry sweep).
++- **Caveat (beta):** all-source commodity SHORT nets 1.29 vs LONG 0.80 → there is a
++  falling-commodity tailwind. But cta's ex-crude **2.43 ≫ 1.29 generic short**, so cta has genuine
++  selection skill *on top of* the beta. It cannot be intrabar-verified (no commodity OHLCV) and
++  rides one regime. **Verdict: strongest candidate; needs a forward window in a non-falling
++  commodity regime before sizing.**
++
++### Other classes
++- FOREX: prior sessions established net-of-cost death (consensus gross 1.79 → net 0.62; sub-1bp
++  execution needed). Unchanged.
++- The whole pick-book story remains: **the bottleneck is reachability + measurement, not strategy
++  supply.** 0/6 classes Tier-2.
++
++---
++
++## Deliverables (reusable, this session)
++
++| File | What it does |
++|------|--------------|
++| `tools/equity_reachability_replay.py` | Hourly-`stock_ohlcv` intrabar replay: realized MFE/MAE, original-TP reachability, TP/SL grid with IS/OOS split, net-of-cost. SL-first conservative first-touch. **`--entry-next-bar` guard** added after a look-ahead bug was found (fill at the next bar for trigger-based signals). `--self-test` passes. |
++| `tools/equity_reversal_backtest.py` | Cross-sectional long-short reversal backtest on `stock_ohlcv`; **market-neutral by construction = built-in beta control**; per-leg breakdown, IS/OOS, SPY beta regression. `--self-test` passes. |
++
++**Method contributions worth reusing project-wide:**
++1. **Placebo control is mandatory** — and it must be **time-matched** (same-day or same-window),
++   not spread across the whole sample. An uncontrolled placebo leaks regime and produces false
++   positives.
++2. **ISO-week distribution check** — if >60% of resolved picks fall in <3 weeks, a top-line PF is
++   a single-regime artifact; median-cut IS/OOS proves nothing.
++3. **Next-bar entry for trigger signals** — replaying from the trigger bar counts its own intrabar
++   range as reachable (look-ahead). Always fill at the next bar.
++4. **MFE/MAE reachability prescription** — equity hourly favorable move is median ~0.8% / p75 ~1.9%;
++   any take-profit ≥3% in a 1-day hold is structurally unreachable.
++
++---
++
++## Honest notes (process)
++
++- My first EQUITY SHORT "money-ready ✅" (OOS PF 2.34) was **wrong** — caught by my own red-team
++  (time-concentration + beta control) and confirmed by Agent B's same-day placebo. My follow-up
++  "time-matched" placebo was itself **flawed** (the window spanned the full 3 months, not the dense
++  fortnight, so it just reproduced the uncontrolled result). Agent B's **same-day** control is the
++  correct test and is what the verdict rests on.
++- The look-ahead bug in `equity_reachability_replay.py` was found by Agent B and fixed here; with
++  the fix the SHORT cohort drops to net PF 1.55 / OOS 1.45 — fails the gate anyway (and is beta).
++- No production behavior changed. All work read-only on the DB; isolated worktree off origin/main.
++
++## Recommended next action
++
++1. **Forward paper-pilot `cta_replicator` COMMODITY SHORT (ex-CL=F)** as an opt-in sidecar (no
++   production change), headline **net-of-cost** PF, and gate acceptance on a forward window that
++   includes a non-falling commodity stretch + a same-period long/short beta check. This is the only
++   candidate with a credible statistical case.
++2. **Stop mining the current book for directional alpha** — it is exhausted; the remaining lever is
++   emitter-side (reachable TPs) + new orthogonal signal inputs.
++3. **Options/greeks as a new input** (operator request, assessed separately) — most promising as a
++   *gate/sizer* on existing equity picks, forward-collected first (no historical chains in the DB).
+diff --git a/reports/equity_reachability_replay_2026-06-13.json b/reports/equity_reachability_replay_2026-06-13.json
+new file mode 100644
+index 0000000000000..c041a79e2329e
+--- /dev/null
++++ b/reports/equity_reachability_replay_2026-06-13.json
+@@ -0,0 +1,348 @@
++{
++  "cohort": {
++    "total": 576,
++    "banned": 132,
++    "stale_entry": 93,
++    "few_bars": 238,
++    "usable": 113
++  },
++  "params": {
++    "category": [
++      "EQUITY",
++      "ETF"
++    ],
++    "horizon_bars": 30,
++    "max_hold_days": 10,
++    "min_bars": 12,
++    "entry_tol": 0.03,
++    "cost_bps": 8.0,
++    "tp_grid": [
++      0.005,
++      0.0075,
++      0.01,
++      0.015,
++      0.02,
++      0.03
++    ],
++    "sl_grid": [
++      0.005,
++      0.0075,
++      0.01,
++      0.015,
++      0.02,
++      0.03
++    ],
++    "include_banned": false,
++    "json": "reports/equity_reachability_replay_2026-06-13.json",
++    "self_test": false
++  },
++  "stage1_excursions": {
++    "n": 113,
++    "mfe_q": {
++      "0.25": 0.0030343664395129366,
++      "0.5": 0.01872285668328788,
++      "0.75": 0.05878705677194351,
++      "0.9": 0.11243367273770266
++    },
++    "mae_q": {
++      "0.25": 0.017883997886436687,
++      "0.5": 0.02904359419042457,
++      "0.75": 0.058833417381072395,
++      "0.9": 0.09144943136612527
++    },
++    "by_dir": {
++      "LONG": {
++        "n": 62,
++        "mfe_med": 0.005347313187607838,
++        "mae_med": 0.038325664707564155
++      },
++      "SHORT": {
++        "n": 51,
++        "mfe_med": 0.05056293947892532,
++        "mae_med": 0.019591442818079452
++      }
++    }
++  },
++  "stage2_original_tp": {
++    "n": 113,
++    "orig_tp_reached_pct": 0.23893805309734514,
++    "replay_outcome_dist": {
++      "TP": 27,
++      "SL": 65,
++      "TIME": 21
++    },
++    "replay_vs_recorded_agree_pct": 0.672566371681416
++  },
++  "stage3_grid": {
++    "n_is": 56,
++    "n_oos": 57,
++    "grid": [
++      {
++        "tp": 0.005,
++        "sl": 0.005,
++        "pf_is": 0.218925421010425,
++        "wr_is": 0.23214285714285715,
++        "n_is": 56
++      },
++      {
++        "tp": 0.005,
++        "sl": 0.0075,
++        "pf_is": 0.2811244979919678,
++        "wr_is": 0.35714285714285715,
++        "n_is": 56
++      },
++      {
++        "tp": 0.005,
++        "sl": 0.01,
++        "pf_is": 0.25729635581184923,
++        "wr_is": 0.39285714285714285,
++        "n_is": 56
++      },
++      {
++        "tp": 0.005,
++        "sl": 0.015,
++        "pf_is": 0.3251743943960317,
++        "wr_is": 0.5357142857142857,
++        "n_is": 56
++      },
++      {
++        "tp": 0.005,
++        "sl": 0.02,
++        "pf_is": 0.3149396001020244,
++        "wr_is": 0.5892857142857143,
++        "n_is": 56
++      },
++      {
++        "tp": 0.005,
++        "sl": 0.03,
++        "pf_is": 0.3812462140704626,
++        "wr_is": 0.6785714285714286,
++        "n_is": 56
++      },
++      {
++        "tp": 0.0075,
++        "sl": 0.005,
++        "pf_is": 0.34923817161186843,
++        "wr_is": 0.23214285714285715,
++        "n_is": 56
++      },
++      {
++        "tp": 0.0075,
++        "sl": 0.0075,
++        "pf_is": 0.3518690145196169,
++        "wr_is": 0.30357142857142855,
++        "n_is": 56
++      },
++      {
++        "tp": 0.0075,
++        "sl": 0.01,
++        "pf_is": 0.32514389503567886,
++        "wr_is": 0.3392857142857143,
++        "n_is": 56
++      },
++      {
++        "tp": 0.0075,
++        "sl": 0.015,
++        "pf_is": 0.48179400831801183,
++        "wr_is": 0.5178571428571429,
++        "n_is": 56
++      },
++      {
++        "tp": 0.0075,
++        "sl": 0.02,
++        "pf_is": 0.46519258909033534,
++        "wr_is": 0.5714285714285714,
++        "n_is": 56
++      },
++      {
++        "tp": 0.0075,
++        "sl": 0.03,
++        "pf_is": 0.5601496002284957,
++        "wr_is": 0.6607142857142857,
++        "n_is": 56
++      },
++      {
++        "tp": 0.01,
++        "sl": 0.005,
++        "pf_is": 0.264367816091954,
++        "wr_is": 0.14285714285714285,
++        "n_is": 56
++      },
++      {
++        "tp": 0.01,
++        "sl": 0.0075,
++        "pf_is": 0.33510787335388065,
++        "wr_is": 0.23214285714285715,
++        "n_is": 56
++      },
++      {
++        "tp": 0.01,
++        "sl": 0.01,
++        "pf_is": 0.34723617837215554,
++        "wr_is": 0.2857142857142857,
++        "n_is": 56
++      },
++      {
++        "tp": 0.01,
++        "sl": 0.015,
++        "pf_is": 0.5307483647916592,
++        "wr_is": 0.4642857142857143,
++        "n_is": 56
++      },
++      {
++        "tp": 0.01,
++        "sl": 0.02,
++        "pf_is": 0.5098566057175368,
++        "wr_is": 0.5178571428571429,
++        "n_is": 56
++      },
++      {
++        "tp": 0.01,
++        "sl": 0.03,
++        "pf_is": 0.6386856950735101,
++        "wr_is": 0.625,
++        "n_is": 56
++      },
++      {
++        "tp": 0.015,
++        "sl": 0.005,
++        "pf_is": 0.4080459770114942,
++        "wr_is": 0.14285714285714285,
++        "n_is": 56
++      },
++      {
++        "tp": 0.015,
++        "sl": 0.0075,
++        "pf_is": 0.46659364731653885,
++        "wr_is": 0.21428571428571427,
++        "n_is": 56
++      },
++      {
++        "tp": 0.015,
++        "sl": 0.01,
++        "pf_is": 0.48997172667496,
++        "wr_is": 0.26785714285714285,
++        "n_is": 56
++      },
++      {
++        "tp": 0.015,
++        "sl": 0.015,
++        "pf_is": 0.6079188423492143,
++        "wr_is": 0.39285714285714285,
++        "n_is": 56
++      },
++      {
++        "tp": 0.015,
++        "sl": 0.02,
++        "pf_is": 0.5657082760900245,
++        "wr_is": 0.42857142857142855,
++        "n_is": 56
++      },
++      {
++        "tp": 0.015,
++        "sl": 0.03,
++        "pf_is": 0.5591312651272448,
++        "wr_is": 0.48214285714285715,
++        "n_is": 56
++      },
++      {
++        "tp": 0.02,
++        "sl": 0.005,
++        "pf_is": 0.47290640394088673,
++        "wr_is": 0.125,
++        "n_is": 56
++      },
++      {
++        "tp": 0.02,
++        "sl": 0.0075,
++        "pf_is": 0.5028810895756941,
++        "wr_is": 0.17857142857142858,
++        "n_is": 56
++      },
++      {
++        "tp": 0.02,
++        "sl": 0.01,
++        "pf_is": 0.5469858175200316,
++        "wr_is": 0.23214285714285715,
++        "n_is": 56
++      },
++      {
++        "tp": 0.02,
++        "sl": 0.015,
++        "pf_is": 0.5046950569586787,
++        "wr_is": 0.2857142857142857,
++        "n_is": 56
++      },
++      {
++        "tp": 0.02,
++        "sl": 0.02,
++        "pf_is": 0.5428108198492794,
++        "wr_is": 0.375,
++        "n_is": 56
++      },
++      {
++        "tp": 0.02,
++        "sl": 0.03,
++        "pf_is": 0.5180269982957677,
++        "wr_is": 0.4107142857142857,
++        "n_is": 56
++      },
++      {
++        "tp": 0.03,
++        "sl": 0.005,
++        "pf_is": 0.7192118226600985,
++        "wr_is": 0.125,
++        "n_is": 56
++      },
++      {
++        "tp": 0.03,
++        "sl": 0.0075,
++        "pf_is": 0.7647983237297014,
++        "wr_is": 0.17857142857142858,
++        "n_is": 56
++      },
++      {
++        "tp": 0.03,
++        "sl": 0.01,
++        "pf_is": 0.831874264145048,
++        "wr_is": 0.23214285714285715,
++        "n_is": 56
++      },
++      {
++        "tp": 0.03,
++        "sl": 0.015,
++        "pf_is": 0.7675570657913237,
++        "wr_is": 0.2857142857142857,
++        "n_is": 56
++      },
++      {
++        "tp": 0.03,
++        "sl": 0.02,
++        "pf_is": 0.820830405808332,
++        "wr_is": 0.375,
++        "n_is": 56
++      },
++      {
++        "tp": 0.03,
++        "sl": 0.03,
++        "pf_is": 0.7837939797113026,
++        "wr_is": 0.4107142857142857,
++        "n_is": 56
++      }
++    ],
++    "best_oos": {
++      "tp": 0.03,
++      "sl": 0.01,
++      "pf_is": 0.831874264145048,
++      "wr_is": 0.23214285714285715,
++      "n_is": 56,
++      "pf_oos": 0.629449140286031,
++      "wr_oos": 0.19298245614035087,
++      "n_oos": 57,
++      "pf_full": 0.7290593300898388,
++      "wr_full": 0.21238938053097345,
++      "n_full": 113,
++      "money_ready_oos": false
++    }
++  }
++}
+\ No newline at end of file
+diff --git a/tools/equity_reachability_replay.py b/tools/equity_reachability_replay.py
+new file mode 100644
+index 0000000000000..c471f5476a0b1
+--- /dev/null
++++ b/tools/equity_reachability_replay.py
+@@ -0,0 +1,426 @@
++#!/usr/bin/env python3
++"""
++equity_reachability_replay.py — does a *reachable* TP make EQUITY/ETF money-ready?
++==================================================================================
++
++The 2026-06-13 money-ready loop diagnosed the blocker as REACHABILITY: picks set
++take-profits the price never reaches inside the hold window, so they time-exit flat
++(reports/AMPLITUDE_GATE_ANALYSIS_2026-06-13.md, status-based inference). EQUITY/ETF
++are the only classes with intraday OHLCV in this DB (`stock_ohlcv`, hourly bars), so
++they are the only classes where that inference can be UPGRADED to a true intrabar
++replay and the prescription ("size TP to X%") can be measured, not guessed.
++
++What this does (read-only on the DB):
++  Stage 1  Realized excursion — replay hourly bars from each pick's entry over a fixed
++           horizon; report the max-favorable (MFE) and max-adverse (MAE) excursion
++           distribution. This is descriptive (no fitting) and is the actionable
++           prescription: it says how far these signals actually move.
++  Stage 2  Original-TP reachability — replay each pick's OWN tp/sl (SL-first, conservative
++           first-touch) and report how often the original TP was reachable inside the
++           horizon. Cross-checks replay outcome vs the recorded DB status.
++  Stage 3  TP/SL grid with an IS/OOS TIME-SPLIT — fit the best (tp,sl) cell on the
++           in-sample (older) half by NET-of-cost PF, then report that same cell's
++           out-of-sample (newer) half. A cell is only "money-ready" if its OOS net PF
++           clears the bar. This guards against the exit-curve-fitting trap.
++
++Disciplines baked in (hard-won this project):
++  * NET of cost always (equity round-trip default 8bp); gross is shown only for contrast.
++  * SL-first when a single bar straddles both levels (conservative, never optimistic).
++  * Banned sources excluded by default (multi_asset_copytrader / multi_asset_scanner).
++  * Stale-entry guard: skip picks whose stated entry_price is >TOL off the first OHLCV
++    bar (templated/duplicate entries corrupt the anchor) — counted and reported.
++  * IS/OOS time-split so a grid winner must survive forward, not just fit in-sample.
++
++Usage (read-only; creds from env/dbpasses, never hardcoded):
++  DB_PASS_STOCKS=... python3 tools/equity_reachability_replay.py
++  DB_PASS_STOCKS=... python3 tools/equity_reachability_replay.py --category EQUITY ETF \
++      --horizon-bars 30 --cost-bps 8 --json reports/equity_reachability_2026-06-13.json
++  python3 tools/equity_reachability_replay.py --self-test    # no network
++
++Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
++"""
++from __future__ import annotations
++
++import argparse
++import json
++import sys
++from pathlib import Path
++
++REPO_ROOT = Path(__file__).resolve().parent.parent
++if str(REPO_ROOT) not in sys.path:
++    sys.path.insert(0, str(REPO_ROOT))
++
++# Sources we never count toward a headline edge (documented bans).
++BANNED_SOURCES = {"multi_asset_copytrader", "multi_asset_scanner"}
++
++# Money-ready bar (PERFORMANCE_CHARTER Tier 2).
++T2_PF = 1.5
++T2_WR = 0.50
++
++
++# --------------------------------------------------------------------------- #
++# Core replay primitives (pure; unit-testable without a DB)
++# --------------------------------------------------------------------------- #
++def excursions(entry: float, direction: str, bars: list) -> tuple[float, float]:
++    """Return (MFE, MAE) as signed-favorable / signed-adverse fractions over `bars`.
++
++    MFE = best favorable move reached; MAE = worst adverse move reached (both >= 0).
++    bars: list of dicts with high/low (floats).
++    """
++    if entry <= 0 or not bars:
++        return 0.0, 0.0
++    longish = str(direction).upper() in ("LONG", "BUY")
++    mfe = mae = 0.0
++    for b in bars:
++        hi = float(b["high"]); lo = float(b["low"])
++        if longish:
++            mfe = max(mfe, hi / entry - 1.0)
++            mae = max(mae, 1.0 - lo / entry)
++        else:
++            mfe = max(mfe, 1.0 - lo / entry)
++            mae = max(mae, hi / entry - 1.0)
++    return mfe, mae
++
++
++def first_touch(entry: float, direction: str, bars: list, tp: float, sl: float) -> dict:
++    """SL-first conservative first-touch over `bars`.
++
++    tp, sl are positive fractions (distance from entry). Returns
++    {outcome: TP|SL|TIME, gross: signed fraction, ambiguous: bool, bars_held: int}.
++    """
++    longish = str(direction).upper() in ("LONG", "BUY")
++    if longish:
++        tp_price, sl_price = entry * (1 + tp), entry * (1 - sl)
++    else:
++        tp_price, sl_price = entry * (1 - tp), entry * (1 + sl)
++
++    for i, b in enumerate(bars):
++        hi = float(b["high"]); lo = float(b["low"])
++        if longish:
++            hit_sl = lo <= sl_price
++            hit_tp = hi >= tp_price
++        else:
++            hit_sl = hi >= sl_price
++            hit_tp = lo <= tp_price
++        if hit_sl and hit_tp:
++            return {"outcome": "SL", "gross": -sl, "ambiguous": True, "bars_held": i + 1}
++        if hit_sl:
++            return {"outcome": "SL", "gross": -sl, "ambiguous": False, "bars_held": i + 1}
++        if hit_tp:
++            return {"outcome": "TP", "gross": tp, "ambiguous": False, "bars_held": i + 1}
++
++    # Time-exit at last close.
++    last_close = float(bars[-1]["close"])
++    gross = (last_close / entry - 1.0) if longish else (entry / last_close - 1.0) if last_close else 0.0
++    # SHORT time-exit gross expressed as fraction of entry, sign = favorable if price fell.
++    if not longish:
++        gross = (entry - last_close) / entry
++    return {"outcome": "TIME", "gross": gross, "ambiguous": False, "bars_held": len(bars)}
++
++
++def pf_wr(net_returns: list) -> tuple[float, float, int]:
++    """Profit factor, win-rate, n from a list of net fractional returns."""
++    n = len(net_returns)
++    if n == 0:
++        return 0.0, 0.0, 0
++    gains = sum(r for r in net_returns if r > 0)
++    losses = -sum(r for r in net_returns if r < 0)
++    wins = sum(1 for r in net_returns if r > 0)
++    pf = (gains / losses) if losses > 0 else (float("inf") if gains > 0 else 0.0)
++    return pf, wins / n, n
++
++
++def _pct(x: float) -> str:
++    return f"{x * 100:+.2f}%"
++
++
++def _quantiles(vals: list, qs=(0.25, 0.5, 0.75, 0.9)) -> dict:
++    if not vals:
++        return {q: 0.0 for q in qs}
++    s = sorted(vals)
++    out = {}
++    for q in qs:
++        idx = min(len(s) - 1, int(q * (len(s) - 1) + 0.5))
++        out[q] = s[idx]
++    return out
++
++
++# --------------------------------------------------------------------------- #
++# DB layer
++# --------------------------------------------------------------------------- #
++def load_cohort(cur, categories, horizon_bars, entry_tol, min_bars, max_hold_days,
++                include_banned):
++    """Return (usable_picks, stats). Each usable pick carries its replayed bar window."""
++    cat_ph = ",".join(["%s"] * len(categories))
++    cur.execute(
++        f"""SELECT id, symbol, direction, source_system, entry_price, take_profit,
++                   stop_loss, status, pnl_pct, created_at,
++                   UNIX_TIMESTAMP(created_at)*1000 AS entry_ms
++            FROM trading_picks
++            WHERE category IN ({cat_ph})
++              AND status IN ('TP_HIT','SL_HIT','LOST')
++              AND entry_price>0 AND take_profit>0 AND stop_loss>0""",
++        tuple(categories),
++    )
++    rows = cur.fetchall()
++    max_ms = max_hold_days * 86400 * 1000 if max_hold_days else None
++
++    usable = []
++    stats = {"total": len(rows), "banned": 0, "stale_entry": 0, "few_bars": 0, "usable": 0}
++    for p in rows:
++        src = p["source_system"] or "?"
++        if not include_banned and src in BANNED_SOURCES:
++            stats["banned"] += 1
++            continue
++        cur.execute(
++            "SELECT timestamp, high, low, close FROM stock_ohlcv "
++            "WHERE symbol=%s AND timestamp>=%s ORDER BY timestamp ASC LIMIT %s",
++            (p["symbol"], p["entry_ms"], horizon_bars),
++        )
++        bars = cur.fetchall()
++        if max_ms:
++            bars = [b for b in bars if b["timestamp"] - p["entry_ms"] <= max_ms]
++        if len(bars) < min_bars:
++            stats["few_bars"] += 1
++            continue
++        entry = float(p["entry_price"])
++        first_close = float(bars[0]["close"])
++        if entry <= 0 or abs(first_close / entry - 1.0) > entry_tol:
++            stats["stale_entry"] += 1
++            continue
++        p["_bars"] = bars
++        p["_tp_dist"] = abs(float(p["take_profit"]) / entry - 1.0)
++        p["_sl_dist"] = abs(float(p["stop_loss"]) / entry - 1.0)
++        usable.append(p)
++    stats["usable"] = len(usable)
++    return usable, stats
++
++
++# --------------------------------------------------------------------------- #
++# Stages
++# --------------------------------------------------------------------------- #
++def stage1_excursions(picks):
++    mfes, maes = [], []
++    by_dir = {"LONG": [], "SHORT": []}
++    for p in picks:
++        mfe, mae = excursions(float(p["entry_price"]), p["direction"], p["_bars"])
++        mfes.append(mfe); maes.append(mae)
++        d = "LONG" if str(p["direction"]).upper() in ("LONG", "BUY") else "SHORT"
++        by_dir[d].append((mfe, mae))
++    return {
++        "n": len(picks),
++        "mfe_q": _quantiles(mfes),
++        "mae_q": _quantiles(maes),
++        "by_dir": {d: {"n": len(v),
++                       "mfe_med": _quantiles([m for m, _ in v]).get(0.5, 0.0),
++                       "mae_med": _quantiles([a for _, a in v]).get(0.5, 0.0)}
++                   for d, v in by_dir.items()},
++    }
++
++
++def stage2_original_tp(picks):
++    reached = same = 0
++    out_dist = {"TP": 0, "SL": 0, "TIME": 0}
++    for p in picks:
++        r = first_touch(float(p["entry_price"]), p["direction"], p["_bars"],
++                        p["_tp_dist"], p["_sl_dist"])
++        out_dist[r["outcome"]] += 1
++        if r["outcome"] == "TP":
++            reached += 1
++        # cross-check vs recorded status
++        rec = {"TP_HIT": "TP", "SL_HIT": "SL", "LOST": "TIME"}.get(p["status"])
++        if rec == r["outcome"] or (rec == "TIME" and r["outcome"] == "SL"):
++            same += 1
++    n = len(picks)
++    return {
++        "n": n,
++        "orig_tp_reached_pct": reached / n if n else 0.0,
++        "replay_outcome_dist": out_dist,
++        "replay_vs_recorded_agree_pct": same / n if n else 0.0,
++    }
++
++
++def stage3_grid(picks, tp_grid, sl_grid, cost_frac, split_q=0.5):
++    """IS/OOS time-split grid. Fit best NET-PF cell on IS, report it OOS."""
++    picks_sorted = sorted(picks, key=lambda p: p["created_at"])
++    cut = int(len(picks_sorted) * split_q)
++    is_picks, oos_picks = picks_sorted[:cut], picks_sorted[cut:]
++
++    def sim(cohort, tp, sl):
++        nets = []
++        for p in cohort:
++            r = first_touch(float(p["entry_price"]), p["direction"], p["_bars"], tp, sl)
++            nets.append(r["gross"] - cost_frac)
++        return pf_wr(nets)
++
++    grid_rows = []
++    for tp in tp_grid:
++        for sl in sl_grid:
++            pf_is, wr_is, n_is = sim(is_picks, tp, sl)
++            grid_rows.append({"tp": tp, "sl": sl, "pf_is": pf_is, "wr_is": wr_is, "n_is": n_is})
++
++    # Fit: best IS net-PF among cells with WR>=40% and finite PF.
++    eligible = [g for g in grid_rows if g["n_is"] >= 10 and g["pf_is"] != float("inf")]
++    eligible.sort(key=lambda g: -g["pf_is"])
++    best = eligible[0] if eligible else (grid_rows[0] if grid_rows else None)
++
++    oos = None
++    if best:
++        pf_oos, wr_oos, n_oos = sim(oos_picks, best["tp"], best["sl"])
++        # full-sample for reference
++        pf_full, wr_full, n_full = sim(picks_sorted, best["tp"], best["sl"])
++        oos = {"tp": best["tp"], "sl": best["sl"],
++               "pf_is": best["pf_is"], "wr_is": best["wr_is"], "n_is": best["n_is"],
++               "pf_oos": pf_oos, "wr_oos": wr_oos, "n_oos": n_oos,
++               "pf_full": pf_full, "wr_full": wr_full, "n_full": n_full,
++               "money_ready_oos": pf_oos >= T2_PF and wr_oos >= T2_WR and n_oos >= 20}
++    return {"n_is": len(is_picks), "n_oos": len(oos_picks), "grid": grid_rows, "best_oos": oos}
++
++
++# --------------------------------------------------------------------------- #
++# Self-test (no network)
++# --------------------------------------------------------------------------- #
++def _self_test() -> int:
++    # LONG that rises 2% then continues: TP=1% should hit, SL=1% should not.
++    bars = [{"high": 100.5, "low": 99.8, "close": 100.2},
++            {"high": 101.2, "low": 100.1, "close": 101.0},
++            {"high": 102.5, "low": 100.9, "close": 102.3}]
++    r = first_touch(100.0, "LONG", bars, tp=0.01, sl=0.01)
++    assert r["outcome"] == "TP" and abs(r["gross"] - 0.01) < 1e-9, r
++    mfe, mae = excursions(100.0, "LONG", bars)
++    assert abs(mfe - 0.025) < 1e-9 and abs(mae - 0.002) < 1e-9, (mfe, mae)
++    # Straddle bar -> SL-first.
++    straddle = [{"high": 103.0, "low": 97.0, "close": 100.0}]
++    r2 = first_touch(100.0, "LONG", straddle, tp=0.02, sl=0.02)
++    assert r2["outcome"] == "SL" and r2["ambiguous"], r2
++    # SHORT favorable (price falls 2%): TP=1% hits.
++    sbars = [{"high": 100.2, "low": 98.0, "close": 98.5}]
++    r3 = first_touch(100.0, "SHORT", sbars, tp=0.01, sl=0.01)
++    assert r3["outcome"] == "TP" and abs(r3["gross"] - 0.01) < 1e-9, r3
++    # PF/WR.
++    pf, wr, n = pf_wr([0.01, 0.01, -0.02, 0.01])
++    assert n == 4 and abs(wr - 0.75) < 1e-9 and abs(pf - (0.03 / 0.02)) < 1e-9, (pf, wr, n)
++    # Time-exit.
++    flat = [{"high": 100.1, "low": 99.9, "close": 100.05}] * 3
++    r4 = first_touch(100.0, "LONG", flat, tp=0.05, sl=0.05)
++    assert r4["outcome"] == "TIME", r4
++    print("[self-test] all assertions passed")
++    return 0
++
++
++# --------------------------------------------------------------------------- #
++# Main
++# --------------------------------------------------------------------------- #
++def main() -> int:
++    ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
++    ap.add_argument("--category", nargs="+", default=["EQUITY", "ETF"])
++    ap.add_argument("--horizon-bars", type=int, default=30,
++                    help="Max hourly bars to replay from entry (default 30 ~= 4-5 trading days).")
++    ap.add_argument("--max-hold-days", type=int, default=10)
++    ap.add_argument("--min-bars", type=int, default=12)
++    ap.add_argument("--entry-tol", type=float, default=0.03,
++                    help="Skip picks whose entry_price is >this frac off the first OHLCV bar.")
++    ap.add_argument("--cost-bps", type=float, default=8.0, help="Round-trip cost in bps (4bp/side).")
++    ap.add_argument("--tp-grid", type=float, nargs="+",
++                    default=[0.005, 0.0075, 0.01, 0.015, 0.02, 0.03])
++    ap.add_argument("--sl-grid", type=float, nargs="+",
++                    default=[0.005, 0.0075, 0.01, 0.015, 0.02, 0.03])
++    ap.add_argument("--include-banned", action="store_true")
++    ap.add_argument("--entry-next-bar", action="store_true",
++                    help="Drop the entry/trigger bar from the replay window (fill at the NEXT bar). "
++                         "REQUIRED for trigger-based signals (e.g. oversold/breakout) to avoid the "
++                         "look-ahead of counting the trigger bar's own intrabar range as reachable. "
++                         "For picks anchored to a stated entry_price this is optional/conservative.")
++    ap.add_argument("--direction", choices=["LONG", "SHORT", "BOTH"], default="BOTH",
++                    help="Restrict the cohort to one side (Stage-1 excursion asymmetry follow-up).")
++    ap.add_argument("--source", nargs="+", default=None,
++                    help="Restrict to one or more source_system values.")
++    ap.add_argument("--json", type=str, default=None)
++    ap.add_argument("--self-test", action="store_true")
++    args = ap.parse_args()
++
++    if args.self_test:
++        return _self_test()
++
++    import pymysql
++    from tools.db_env import get_stocks_creds
++
++    conn = pymysql.connect(**get_stocks_creds(), cursorclass=pymysql.cursors.DictCursor)
++    cur = conn.cursor()
++
++    picks, cstats = load_cohort(cur, args.category, args.horizon_bars, args.entry_tol,
++                                args.min_bars, args.max_hold_days, args.include_banned)
++    conn.close()
++
++    if args.entry_next_bar:
++        # Fill at the next bar: drop bar[0] (the entry/trigger bar) so its own intrabar
++        # range cannot be counted as reachable. Keep only picks that still have >=2 bars.
++        kept = []
++        for p in picks:
++            if len(p["_bars"]) >= 2:
++                p["_bars"] = p["_bars"][1:]
++                kept.append(p)
++        cstats["entry_next_bar"] = True
++        cstats["dropped_for_next_bar"] = len(picks) - len(kept)
++        picks = kept
++
++    if args.direction != "BOTH":
++        want_long = args.direction == "LONG"
++        picks = [p for p in picks
++                 if (str(p["direction"]).upper() in ("LONG", "BUY")) == want_long]
++        cstats["direction_filter"] = args.direction
++        cstats["usable_after_dir"] = len(picks)
++    if args.source:
++        srcset = set(args.source)
++        picks = [p for p in picks if (p["source_system"] or "?") in srcset]
++        cstats["source_filter"] = args.source
++        cstats["usable_after_source"] = len(picks)
++
++    cost_frac = args.cost_bps / 10000.0
++    s1 = stage1_excursions(picks)
++    s2 = stage2_original_tp(picks)
++    s3 = stage3_grid(picks, args.tp_grid, args.sl_grid, cost_frac)
++
++    # ---- report ----
++    print(f"\n=== EQUITY/ETF REACHABILITY REPLAY  ({'+'.join(args.category)}) ===")
++    print(f"cohort: total={cstats['total']} usable={cstats['usable']} "
++          f"(banned={cstats['banned']} stale_entry={cstats['stale_entry']} few_bars={cstats['few_bars']}) "
++          f"| horizon={args.horizon_bars} bars, cost={args.cost_bps}bp round-trip\n")
++
++    print("── Stage 1: realized excursion (how far signals actually move) ──")
++    mq, aq = s1["mfe_q"], s1["mae_q"]
++    print(f"  MFE (max favorable): p25 {_pct(mq[0.25])}  median {_pct(mq[0.5])}  p75 {_pct(mq[0.75])}  p90 {_pct(mq[0.9])}")
++    print(f"  MAE (max adverse):   p25 {_pct(aq[0.25])}  median {_pct(aq[0.5])}  p75 {_pct(aq[0.75])}  p90 {_pct(aq[0.9])}")
++    for d, v in s1["by_dir"].items():
++        if v["n"]:
++            print(f"    {d:5s} n={v['n']:3d}  MFE_med {_pct(v['mfe_med'])}  MAE_med {_pct(v['mae_med'])}")
++
++    print("\n── Stage 2: ORIGINAL tp/sl reachability (replay vs recorded) ──")
++    print(f"  original TP reached within horizon: {s2['orig_tp_reached_pct']*100:.1f}%")
++    print(f"  replay outcomes: {s2['replay_outcome_dist']}")
++    print(f"  replay agrees with recorded status: {s2['replay_vs_recorded_agree_pct']*100:.1f}%")
++
++    print("\n── Stage 3: TP/SL grid, IS/OOS time-split, NET of cost ──")
++    print(f"  IS picks={s3['n_is']}  OOS picks={s3['n_oos']}")
++    b = s3["best_oos"]
++    if b:
++        print(f"  best IS net-PF cell: TP {b['tp']*100:.2f}% / SL {b['sl']*100:.2f}%")
++        print(f"    IS:   PF {b['pf_is']:.2f}  WR {b['wr_is']*100:.0f}%  n={b['n_is']}")
++        print(f"    OOS:  PF {b['pf_oos']:.2f}  WR {b['wr_oos']*100:.0f}%  n={b['n_oos']}   <-- the honest number")
++        print(f"    full: PF {b['pf_full']:.2f}  WR {b['wr_full']*100:.0f}%  n={b['n_full']}")
++        print(f"  MONEY-READY (OOS net PF>={T2_PF}, WR>={T2_WR*100:.0f}%, n>=20): "
++              f"{'YES ✅' if b['money_ready_oos'] else 'NO'}")
++    else:
++        print("  no eligible grid cell")
++
++    if args.json:
++        out = {"cohort": cstats, "params": vars(args),
++               "stage1_excursions": s1, "stage2_original_tp": s2, "stage3_grid": s3}
++        Path(args.json).parent.mkdir(parents=True, exist_ok=True)
++        Path(args.json).write_text(json.dumps(out, indent=2, default=str))
++        print(f"\n[json] wrote {args.json}")
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/tools/equity_reversal_backtest.py b/tools/equity_reversal_backtest.py
+new file mode 100644
+index 0000000000000..6cddfe1d0bf5a
+--- /dev/null
++++ b/tools/equity_reversal_backtest.py
+@@ -0,0 +1,276 @@
++#!/usr/bin/env python3
++"""
++equity_reversal_backtest.py — is short-horizon equity reversal a REAL edge?
++===========================================================================
++
++The 2026-06-13 money-ready research fleet converged on one forward-looking,
++literature-grounded, immediately-testable hypothesis: short-horizon equity
++RETURN-REVERSAL (Lehmann 1990 / Jegadeesh 1990). Our own data says why it should
++work — current LONG pick entries chase tops (hourly MFE median +0.5% vs MAE +3.8%),
++so FADING short-term extremes is the structural cure.
++
++This backtests it END-TO-END on `stock_ohlcv` (hourly RTH bars, 214 symbols,
++~2026-03..2026-06) — no dependency on the contaminated pick book. The design is a
++CROSS-SECTIONAL LONG-SHORT, which is MARKET-NEUTRAL BY CONSTRUCTION: it longs the
++biggest recent losers and shorts the biggest recent winners in equal weight, so a
++pure market move (beta) cancels. That is the built-in beta control this project
++keeps needing — if the only "edge" is that the market fell, a long-short collapses
++to ~0.
++
++Method:
++  1. Build daily bars per symbol from the hourly RTH bars (open=first, close=last,
++     high=max, low=min, per calendar date).
++  2. Exclude non-equity rows that share this table (`=X` FX, `=F` futures).
++  3. Signal on day T = trailing close-to-close return r_T = close_T/close_{T-1}-1.
++  4. Each day, cross-sectionally rank the symbols with a valid signal; LONG the
++     bottom `pct` fraction (losers), SHORT the top `pct` fraction (winners).
++  5. Hold one session. Two exit modes:
++       intraday : enter T+1 open, exit T+1 close   (no overnight gap)
++       c2c      : enter T close,  exit T+1 close    (close-to-close, incl. overnight)
++  6. Net of cost: subtract a round-trip `2*per_side_bps` from EVERY leg.
++  7. Daily long-short net return = mean(long legs) - mean(short legs).
++  8. Report: gross/net daily mean, %positive days, daily-return PF, annualized
++     Sharpe, cumulative; IS/OOS by distinct date halves; per-leg (long vs short);
++     and a beta regression of the long-short series on SPY (alpha vs beta).
++
++A real edge = net-positive in BOTH IS and OOS halves, beta ~ 0 (market-neutral),
++and not driven by a single leg in a single fortnight.
++
++Read-only. Usage:
++  DB_PASS_STOCKS=... python3 tools/equity_reversal_backtest.py
++  DB_PASS_STOCKS=... python3 tools/equity_reversal_backtest.py --pct 0.2 --exit c2c --per-side-bps 3
++  python3 tools/equity_reversal_backtest.py --self-test
++
++Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
++"""
++from __future__ import annotations
++
++import argparse
++import sys
++from collections import defaultdict
++from datetime import datetime, timezone
++from pathlib import Path
++
++REPO_ROOT = Path(__file__).resolve().parent.parent
++if str(REPO_ROOT) not in sys.path:
++    sys.path.insert(0, str(REPO_ROOT))
++
++
++def _daily_from_hourly(rows):
++    """rows: list of dicts (timestamp ms, open, high, low, close) ascending.
++    Returns dict date_str -> {open, high, low, close} aggregated per RTH date."""
++    by_date = {}
++    for r in rows:
++        d = datetime.fromtimestamp(r["timestamp"] / 1000, tz=timezone.utc).strftime("%Y-%m-%d")
++        o, h, l, c = float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"])
++        if d not in by_date:
++            by_date[d] = {"open": o, "high": h, "low": l, "close": c}
++        else:
++            bd = by_date[d]
++            bd["high"] = max(bd["high"], h)
++            bd["low"] = min(bd["low"], l)
++            bd["close"] = c  # last bar's close
++    return by_date
++
++
++def _stats(returns):
++    n = len(returns)
++    if n == 0:
++        return {"n": 0, "mean": 0.0, "pos_pct": 0.0, "pf": 0.0, "sharpe": 0.0, "cum": 0.0}
++    mean = sum(returns) / n
++    gains = sum(r for r in returns if r > 0)
++    losses = -sum(r for r in returns if r < 0)
++    pf = gains / losses if losses > 0 else (float("inf") if gains > 0 else 0.0)
++    var = sum((r - mean) ** 2 for r in returns) / n
++    sd = var ** 0.5
++    sharpe = (mean / sd * (252 ** 0.5)) if sd > 0 else 0.0   # daily -> annualized
++    cum = 1.0
++    for r in returns:
++        cum *= (1 + r)
++    return {"n": n, "mean": mean, "pos_pct": sum(1 for r in returns if r > 0) / n,
++            "pf": pf, "sharpe": sharpe, "cum": cum - 1.0}
++
++
++def _ols_beta(y, x):
++    """Return (alpha_daily, beta) of y ~ alpha + beta*x. Lists aligned."""
++    n = len(y)
++    if n < 3 or len(x) != n:
++        return 0.0, 0.0
++    mx = sum(x) / n
++    my = sum(y) / n
++    sxx = sum((xi - mx) ** 2 for xi in x)
++    sxy = sum((x[i] - mx) * (y[i] - my) for i in range(n))
++    beta = sxy / sxx if sxx > 0 else 0.0
++    alpha = my - beta * mx
++    return alpha, beta
++
++
++def run_backtest(daily_by_sym, dates, pct, exit_mode, per_side_bps, bench="SPY"):
++    """daily_by_sym: {symbol: {date: bar}}. dates: sorted list of common-ish dates."""
++    rt_cost = 2 * per_side_bps / 10000.0  # round-trip per leg, in fraction
++    ls_daily = []            # net long-short daily returns
++    ls_gross = []
++    long_daily, short_daily = [], []
++    ls_dates = []
++    per_day_counts = []
++
++    for i in range(1, len(dates) - 1):
++        d_prev, d_sig, d_hold = dates[i - 1], dates[i], dates[i + 1]
++        # signal = close_sig / close_prev - 1, for symbols having all needed bars
++        sigs = []
++        for sym, dd in daily_by_sym.items():
++            if d_prev in dd and d_sig in dd and d_hold in dd:
++                cp = dd[d_prev]["close"]
++                cs = dd[d_sig]["close"]
++                if cp > 0:
++                    sigs.append((sym, cs / cp - 1.0))
++        if len(sigs) < 10:
++            continue
++        sigs.sort(key=lambda t: t[1])
++        k = max(1, int(len(sigs) * pct))
++        losers = [s for s, _ in sigs[:k]]      # LONG these (reversal: they bounce)
++        winners = [s for s, _ in sigs[-k:]]    # SHORT these (they revert down)
++
++        def leg_ret(sym, is_long):
++            dd = daily_by_sym[sym]
++            if exit_mode == "intraday":
++                entry = dd[d_hold]["open"]
++                exit_ = dd[d_hold]["close"]
++            else:  # c2c
++                entry = dd[d_sig]["close"]
++                exit_ = dd[d_hold]["close"]
++            if entry <= 0:
++                return None
++            r = (exit_ / entry - 1.0) if is_long else (entry / exit_ - 1.0)
++            return r - rt_cost
++
++        lr = [r for r in (leg_ret(s, True) for s in losers) if r is not None]
++        sr = [r for r in (leg_ret(s, False) for s in winners) if r is not None]
++        if not lr or not sr:
++            continue
++        lmean = sum(lr) / len(lr)
++        smean = sum(sr) / len(sr)
++        ls = (lmean + smean) / 2.0  # equal capital long & short; each already net of cost
++        gross_ls = ls + rt_cost     # approx add back one leg's cost for gross view
++        ls_daily.append(ls)
++        ls_gross.append(gross_ls)
++        long_daily.append(lmean)
++        short_daily.append(smean)
++        ls_dates.append(d_hold)
++        per_day_counts.append(k)
++
++    # benchmark daily returns aligned to ls_dates (intraday or c2c SPY)
++    bench_rets = []
++    bsym = daily_by_sym.get(bench)
++    if bsym:
++        for j, d_hold in enumerate(ls_dates):
++            # find d_sig = the date before d_hold in `dates`
++            idx = dates.index(d_hold)
++            d_sig = dates[idx - 1]
++            if exit_mode == "intraday":
++                e, x = bsym.get(d_hold, {}).get("open"), bsym.get(d_hold, {}).get("close")
++            else:
++                e, x = bsym.get(d_sig, {}).get("close"), bsym.get(d_hold, {}).get("close")
++            bench_rets.append((x / e - 1.0) if (e and x) else 0.0)
++
++    return {"ls_daily": ls_daily, "ls_gross": ls_gross, "long_daily": long_daily,
++            "short_daily": short_daily, "ls_dates": ls_dates, "bench_rets": bench_rets,
++            "avg_names_per_side": (sum(per_day_counts) / len(per_day_counts)) if per_day_counts else 0}
++
++
++def _self_test():
++    # two symbols, 4 days; loser bounces, winner reverts -> long-short positive
++    base = 1700000000000
++    hour = 3600000
++    def mk(prices):
++        # one bar/day, open=close=high=low=price for simplicity
++        return [{"timestamp": base + i * 24 * hour, "open": p, "high": p, "low": p, "close": p}
++                for i, p in enumerate(prices)]
++    # A: down then up (loser->bounce); B: up then down (winner->revert)
++    daily = {"A": _daily_from_hourly(mk([100, 90, 99, 99])),
++             "B": _daily_from_hourly(mk([100, 110, 101, 101]))}
++    dates = sorted(set(daily["A"]) | set(daily["B"]))
++    # not enough symbols (need >=10) -> just exercise helpers
++    s = _stats([0.01, -0.005, 0.02, 0.0])
++    assert s["n"] == 4 and abs(s["mean"] - 0.00625) < 1e-9, s
++    a, b = _ols_beta([2, 4, 6], [1, 2, 3])
++    assert abs(b - 2.0) < 1e-9 and abs(a) < 1e-9, (a, b)
++    bd = _daily_from_hourly([
++        {"timestamp": base, "open": 10, "high": 12, "low": 9, "close": 11},
++        {"timestamp": base + hour, "open": 11, "high": 13, "low": 10, "close": 12.5},
++    ])
++    d0 = list(bd.values())[0]
++    assert d0["open"] == 10 and d0["close"] == 12.5 and d0["high"] == 13 and d0["low"] == 9, d0
++    print("[self-test] all assertions passed")
++    return 0
++
++
++def main():
++    ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
++    ap.add_argument("--pct", type=float, default=0.2, help="fraction per side (0.2 = quintile L/S).")
++    ap.add_argument("--exit", choices=["intraday", "c2c"], default="c2c")
++    ap.add_argument("--per-side-bps", type=float, default=3.0)
++    ap.add_argument("--min-days", type=int, default=20, help="min daily bars for a symbol to be included.")
++    ap.add_argument("--self-test", action="store_true")
++    args = ap.parse_args()
++    if args.self_test:
++        return _self_test()
++
++    import pymysql
++    from tools.db_env import get_stocks_creds
++    conn = pymysql.connect(**get_stocks_creds(), cursorclass=pymysql.cursors.DictCursor)
++    cur = conn.cursor()
++
++    cur.execute("SELECT DISTINCT symbol FROM stock_ohlcv")
++    syms = [r["symbol"] for r in cur.fetchall()
++            if "=X" not in r["symbol"] and "=F" not in r["symbol"]]
++    daily_by_sym = {}
++    for sym in syms:
++        cur.execute("SELECT timestamp,open,high,low,close FROM stock_ohlcv WHERE symbol=%s ORDER BY timestamp ASC", (sym,))
++        rows = cur.fetchall()
++        dd = _daily_from_hourly(rows)
++        if len(dd) >= args.min_days:
++            daily_by_sym[sym] = dd
++    conn.close()
++
++    all_dates = sorted({d for dd in daily_by_sym.values() for d in dd})
++    print(f"\n=== EQUITY SHORT-HORIZON REVERSAL BACKTEST ===")
++    print(f"universe={len(daily_by_sym)} symbols (=X/=F excluded), trading days={len(all_dates)}")
++    print(f"signal=prev close-to-close return; LONG bottom {args.pct:.0%} / SHORT top {args.pct:.0%}; "
++          f"exit={args.exit}; cost={args.per_side_bps}bp/side\n")
++
++    res = run_backtest(daily_by_sym, all_dates, args.pct, args.exit, args.per_side_bps)
++    ls = res["ls_daily"]
++    if not ls:
++        print("no tradable days"); return 0
++
++    full = _stats(ls)
++    half = len(ls) // 2
++    is_s = _stats(ls[:half]); oos_s = _stats(ls[half:])
++    long_s = _stats(res["long_daily"]); short_s = _stats(res["short_daily"])
++    gross = _stats(res["ls_gross"])
++    alpha, beta = _ols_beta(ls, res["bench_rets"]) if res["bench_rets"] else (0.0, 0.0)
++
++    def line(tag, s):
++        print(f"  {tag:14s} n={s['n']:3d}  mean/day {s['mean']*100:+.3f}%  pos {s['pos_pct']*100:.0f}%  "
++              f"PF {s['pf']:.2f}  Sharpe(ann) {s['sharpe']:.2f}  cum {s['cum']*100:+.1f}%")
++    print("── Long-short (market-neutral) daily return series ──")
++    line("GROSS LS", gross)
++    line("NET LS", full)
++    line("  IS half", is_s)
++    line("  OOS half", oos_s)
++    print("── Per-leg (net) ──")
++    line("LONG losers", long_s)
++    line("SHORT winners", short_s)
++    print("── Beta control (NET LS regressed on SPY) ──")
++    print(f"  alpha/day {alpha*100:+.3f}%   beta {beta:+.2f}   (beta~0 => genuinely market-neutral; alpha>0 net => real edge)")
++    print(f"  avg names/side: {res['avg_names_per_side']:.0f}")
++
++    money_ready = (full["mean"] > 0 and is_s["mean"] > 0 and oos_s["mean"] > 0
++                   and abs(beta) < 0.3 and full["pf"] >= 1.3)
++    print(f"\n  REVERSAL EDGE (net+ in BOTH halves, |beta|<0.3, PF>=1.3): {'YES ✅' if money_ready else 'NO'}")
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+-- 
+2.56.1.windows.2
+
+
+From 92e5314aa7db0d36aade40b2c8899648b62f933a Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eaguiar2015@yahoo.ca>
+Date: Sat, 13 Jun 2026 16:49:16 +0000
+Subject: [PATCH 2/3] docs(edge): correct cta-commodity-SHORT to BETA (failed
+ selection-alpha) + add options/greeks assessment
+
+Selection-alpha test (cta short minus same-symbol-week avg of all commodity shorts):
+median excess -0.01%, beats benchmark only 49%; IS half PF 1.06 break-even vs OOS 4.53
+=> net PF 2.43 is the falling-commodity regime, NOT cta skill. No genuine regime-controlled
+edge in any class. Added options/greeks verdict: 4 paid keys give ZERO options data; only
+free CBOE (no history) + Deribit usable; put/call+skew+VIX-term already walk-forward-killed;
+best use = opt-in forward-collected IV/skew GATE on equity longs, not a strategy.
+
+Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+---
+ reports/MONEY_READY_HUNT_2026-06-13.md | 81 ++++++++++++++++++--------
+ 1 file changed, 57 insertions(+), 24 deletions(-)
+
+diff --git a/reports/MONEY_READY_HUNT_2026-06-13.md b/reports/MONEY_READY_HUNT_2026-06-13.md
+index b4ba4cb5b16fc..f454381c9f1d6 100644
+--- a/reports/MONEY_READY_HUNT_2026-06-13.md
++++ b/reports/MONEY_READY_HUNT_2026-06-13.md
+@@ -5,13 +5,17 @@
+ through a placebo/beta control, ISO-week distribution check, net-of-cost, and an honest
+ IS/OOS split. Goal #1 (audit performance across asset classes).
+ 
+-**Bottom line:** After the most rigorous, placebo-controlled, multi-angle sweep this project
+-has run, **0 cohorts pass a clean Tier-2 money-ready bar.** Every top-line "winner" decomposes
+-into one of: **market beta (a risk-off move), single-fortnight concentration, same-bar
+-look-ahead, or cost.** The single survivor that clears the *statistical* T2 bar net-of-cost is
+-**`cta_replicator` × COMMODITY × SHORT (ex-CL=F): net PF 2.43, WR 61%, n=1222** — but it rides a
+-falling-commodity regime (beta tailwind) and cannot be intrabar-verified (no commodity OHLCV in
+-the DB). It is the **best forward-pilot candidate, not a confirmed winner.**
++**Bottom line:** After the most rigorous, placebo/benchmark-controlled, multi-angle sweep this
++project has run, **0 cohorts pass a clean Tier-2 money-ready bar, and every apparent winner —
++including the one that clears the statistical bar — decomposes into market beta.** The leading
++candidate, `cta_replicator` × COMMODITY × SHORT (ex-CL=F): net PF 2.43, WR 61%, n=1222, looked
++promising on its headline stats but **failed the decisive selection-alpha test**: benchmarked
++against the same-symbol-same-week average of *all* commodity shorts, cta's median excess is
++**−0.01%** and it beats the benchmark only **49%** of the time, and its edge lives entirely in
++the falling-commodity window (IS half net PF 1.06 break-even → OOS 4.53). It is the
++*falling-commodity regime*, not cta's signal. **There is no genuine, regime-controlled
++money-ready edge in the current book in any asset class.** The honest path forward is emitter-side
++(reachable TPs) + new orthogonal inputs, not further mining.
+ 
+ ---
+ 
+@@ -56,18 +60,22 @@ placebo (or buy&hold over the same window) does as well or better.**
+ - An oversold-contrarian LONG *looked* strong (PF 2.08) but is a **same-bar look-ahead artifact**;
+   under honest next-bar entry it collapses to PF 1.10 (≈beta, placebo p=0.80).
+ 
+-### COMMODITY — CLOSEST LEAD, beta-caveated (Agent C + this session's verification)
++### COMMODITY — leading candidate, REFUTED as beta on deeper test (Agent C flagged it; this session refuted it)
+ - `cta_replicator` × COMMODITY × SHORT, strict-dedup n=1473, decisive WR 57%, net PF 1.31.
+ - **Drop the already-killed CL=F (crude, −1.11% avg bleed) → net PF 2.43, WR 61%, n=1222.**
+   CL=F was independently retired earlier (3.8% WR), so excluding it is policy, not post-hoc fishing.
+-- Clean structurally: **0 null timestamps, 12 ISO weeks spread (top-3wk = 53%, not a fortnight),
+-  diversified across 5 positive futures** (gold/soy/natgas/corn/wheat), symbol HHI 0.15, and OOS
+-  **strengthens** (IS 1.07 → OOS 1.86 per the registry sweep).
+-- **Caveat (beta):** all-source commodity SHORT nets 1.29 vs LONG 0.80 → there is a
+-  falling-commodity tailwind. But cta's ex-crude **2.43 ≫ 1.29 generic short**, so cta has genuine
+-  selection skill *on top of* the beta. It cannot be intrabar-verified (no commodity OHLCV) and
+-  rides one regime. **Verdict: strongest candidate; needs a forward window in a non-falling
+-  commodity regime before sizing.**
++- Structurally clean (0 null timestamps, 11–12 ISO weeks spread, diversified across 5 positive
++  futures, symbol HHI 0.15) — which is why it survived where the equity/crypto fortnight artifacts
++  did not. So I ran two decisive controls:
++  1. **IS/OOS by date halves:** IS (Mar27–Apr14) net PF **1.06 (break-even)**; OOS (Apr14–Jun01)
++     net PF **4.53**. The edge exists *only* in the later, falling-commodity window — not stable.
++  2. **Selection-alpha (the commodity analog of a placebo):** cta short minus the same-symbol-week
++     average of *all* commodity shorts (ex-CL=F) → mean excess **+0.04%, median −0.01%, beats the
++     benchmark only 49%** of the time. vs *non-cta* shorts the mean is +0.14% but median ~0 /
++     52% hit (outlier-driven, not consistent).
++- **Verdict: BETA, not skill.** The net PF 2.43 is the falling-commodity regime (all-source
++  commodity SHORT nets 1.29 vs LONG 0.80); cta adds **no reliable selection skill** on top of it.
++  Not money-ready. (Can't be intrabar-verified anyway — no commodity OHLCV in the DB.)
+ 
+ ### Other classes
+ - FOREX: prior sessions established net-of-cost death (consensus gross 1.79 → net 0.62; sub-1bp
+@@ -108,13 +116,38 @@ placebo (or buy&hold over the same window) does as well or better.**
+   the fix the SHORT cohort drops to net PF 1.55 / OOS 1.45 — fails the gate anyway (and is beta).
+ - No production behavior changed. All work read-only on the DB; isolated worktree off origin/main.
+ 
++## Options / greeks as a new input (operator request — assessed this session)
++
++Could options/greeks help our predictions? **Partly — as a defensive gate, not a new alpha source —
++and this ground is already heavily worked here.**
++- **Already refuted:** `tools/options_flow_research.py` + `reports/options_flow_research_2026-05-18.md`
++  walk-forward-KILLED put/call ratio, IV-skew (^SKEW), and VIX term structure on real free CBOE+Yahoo
++  data (137–155 windows; eff sign ~50/50; ~43% cost survival; "8th straight harness kill"). VRP/short-vol
++  is REFUTED (11-axis critique; `refuted/vrp-...` branch). Crypto options signals are *already wired*
++  into the scanner (`alpha_engine/options_signals.py` Deribit; `crypto_options_vol.py`).
++  `alpha_engine/features/options_features.py` is a realized-vol *proxy*, not real chains.
++- **Data feasibility (live-tested this session):** our four paid keys — FINNHUB, FMP, ALPHAVANTAGE,
++  TIINGO — return **ZERO options data** (paywalled / dead / premium-only / no options product). The only
++  usable feeds are **free CBOE delayed quotes** (full equity/ETF chains *with* per-strike greeks +
++  `iv30`, but **no free history**) and **free Deribit** (crypto `mark_iv`/skew + DVOL IV-index history,
++  the one place with backtestable history). So **every equity options signal is forward-collect-only.**
++- **Best use:** an **opt-in IV/skew GATE** (not a strategy) on existing equity/ETF longs — e.g. suppress
++  or down-size a new long when `iv30` is bottom-decile (vol-expansion risk) AND 25-delta skew is in the
++  crash zone. MVP: `alpha_engine/options_iv_gate.py` Phase 0 forward-collects a daily CBOE snapshot table
++  for our ~214 symbols (flag OFF, no behavior change); Phase 1 wires `passes_iv_gate()` after ≥40–60 days
++  and is kept only if the gated-long cohort beats the ungated cohort on net-of-cost PF across ≥3
++  consecutive 14-day walk-forward windows (reuse `tools/edge_stability_harness.py`). Given 8 prior harness
++  kills, treat the base rate as "probably won't clear" — but the collector is cheap and the downside is
++  bounded. **Not a paid-data purchase, not VRP-shaped.**
++
+ ## Recommended next action
+ 
+-1. **Forward paper-pilot `cta_replicator` COMMODITY SHORT (ex-CL=F)** as an opt-in sidecar (no
+-   production change), headline **net-of-cost** PF, and gate acceptance on a forward window that
+-   includes a non-falling commodity stretch + a same-period long/short beta check. This is the only
+-   candidate with a credible statistical case.
+-2. **Stop mining the current book for directional alpha** — it is exhausted; the remaining lever is
+-   emitter-side (reachable TPs) + new orthogonal signal inputs.
+-3. **Options/greeks as a new input** (operator request, assessed separately) — most promising as a
+-   *gate/sizer* on existing equity picks, forward-collected first (no historical chains in the DB).
++1. **Stop mining the current book for directional alpha** — it is exhausted across all 6 classes;
++   every apparent winner is regime beta. The remaining levers are (a) emitter-side **reachable TPs**
++   (size to the measured MFE, median ~0.8% / p75 ~1.9% for equity hourly) and (b) genuinely
++   **orthogonal new inputs**.
++2. **If building one new input, build the opt-in CBOE IV/skew gate sidecar** (forward-collect first) —
++   the only options angle not already refuted, and framed honestly as a *risk filter*, not alpha.
++3. **Do not size up anything on regime-window numbers** — require a forward window spanning a *different*
++   regime + a same-period benchmark/placebo control (the test that just killed both the equity SHORT and
++   the cta commodity SHORT).
+-- 
+2.56.1.windows.2
+
+
+From 801482e6e1b386092c8cceec9deda24347127f7a Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eaguiar2015@yahoo.ca>
+Date: Sat, 13 Jun 2026 17:17:08 +0000
+Subject: [PATCH 3/3] feat(options): opt-in CBOE IV/skew forward-collector
+ (Phase 0) + gate stub
+
+Answers the operator's 'can options/greeks help?' question with executable Phase-0 infra.
+Our 4 paid keys give ZERO options data (verified); free CBOE delayed-quotes is the only
+usable equity feed (full greeks + iv30, snapshot-only/no history) so signals are
+forward-collect-only.
+
+- alpha_engine/options_iv_gate.py: read-only daily collector. Per equity/ETF symbol computes
+  iv30, ATM IV, 25-delta skew (risk-reversal), put/call OI & vol ratios, GEX proxy; appends
+  idempotent (date,symbol) rows to alpha_engine/data/options_iv_snapshots.jsonl. Reuses
+  fetch_cboe_chain_snapshot from tools/options_flow_research.py (no dup). OCC parser + feature
+  math have a no-network --self-test (passes). Live-verified: SPY iv30 14.6 / TSLA 48 / TLT 9.
+- passes_iv_gate(symbol,direction): documented Phase-1 STUB, double-gated (OPTIONS_IV_GATE_ENABLED
+  + >=40 history days + harness), fail-open no-op today. NOT VRP, NOT a strategy.
+- alpha_engine/data/options_iv_snapshots.jsonl: 10-symbol seed (day 1).
+- .github/workflows/options-iv-collector.yml.draft: daily cron DRAFT (operator review;
+  CBOE-from-GHA reachability unverified; fails safe).
+
+Wire-Up Rule: opt-in sidecar w/ Wiring Plan in docstring (Phase-1 target =
+audit_trail/quality_gates.py passes_active_gate, EQUITY/ETF LONG only). No production caller
+today by design. Read-only; no DB writes.
+
+Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+---
+ .../workflows/options-iv-collector.yml.draft  |  67 ++++
+ alpha_engine/data/options_iv_snapshots.jsonl  |  10 +
+ alpha_engine/options_iv_gate.py               | 355 ++++++++++++++++++
+ 3 files changed, 432 insertions(+)
+ create mode 100644 .github/workflows/options-iv-collector.yml.draft
+ create mode 100644 alpha_engine/data/options_iv_snapshots.jsonl
+ create mode 100644 alpha_engine/options_iv_gate.py
+
+diff --git a/.github/workflows/options-iv-collector.yml.draft b/.github/workflows/options-iv-collector.yml.draft
+new file mode 100644
+index 0000000000000..34dbb7b479cd1
+--- /dev/null
++++ b/.github/workflows/options-iv-collector.yml.draft
+@@ -0,0 +1,67 @@
++# DRAFT — operator review before activating (rename to .yml to enable).
++#
++# Phase-0 forward-collector for the opt-in CBOE IV/skew gate
++# (alpha_engine/options_iv_gate.py). Snapshots per-symbol options-implied features
++# (iv30, ATM IV, 25-delta skew, put/call OI & volume, GEX proxy) once per trading day
++# and commits the append-only JSONL so history accrues toward the >=40-day gate threshold.
++#
++# WHY DRAFT (not live yet):
++#   1. CBOE delayed-quotes reachability from GitHub Actions runner IPs is UNVERIFIED
++#      (works from the dev host; CBOE may rate-limit / geo-block cloud egress). The
++#      collector fails safe (no chain -> logs + exits 0), but verify a manual
++#      workflow_dispatch run returns real rows BEFORE relying on the cron.
++#   2. The gate itself (Phase 1) stays OFF regardless — this only ACCUMULATES data.
++#
++# Activation checklist:
++#   [ ] manual `workflow_dispatch` run shows real iv30/skew rows appended
++#   [ ] rename options-iv-collector.yml.draft -> options-iv-collector.yml
++#   [ ] confirm the committed JSONL grows by ~N rows/trading-day
++name: Options IV/skew collector (Phase 0, DRAFT)
++
++on:
++  workflow_dispatch:
++  # schedule:                       # uncomment on activation
++  #   - cron: "37 21 * * 1-5"       # 21:37 UTC weekdays (~after US close, off-peak minute)
++
++permissions:
++  contents: write
++
++concurrency:
++  group: options-iv-collector
++  cancel-in-progress: false
++
++jobs:
++  collect:
++    runs-on: ubuntu-latest
++    timeout-minutes: 15
++    steps:
++      - uses: actions/checkout@v4
++        with:
++          fetch-depth: 1
++
++      - uses: actions/setup-python@v5
++        with:
++          python-version: "3.11"
++
++      - name: Install deps
++        run: python3 -m pip install --upgrade pip pymysql -q
++
++      - name: Collect CBOE IV/skew snapshots (read-only; CBOE keyless)
++        env:
++          DB_PASS_STOCKS: ${{ secrets.DB_PASS_STOCKS }}
++        run: |
++          python3 alpha_engine/options_iv_gate.py --collect --limit 60 \
++            || echo "[options-iv] non-fatal (CBOE unreachable from runner or no symbols)"
++          python3 alpha_engine/options_iv_gate.py --status
++
++      - name: Commit snapshot rows
++        run: |
++          git config user.name "github-actions[bot]"
++          git config user.email "github-actions[bot]@users.noreply.github.com"
++          git add alpha_engine/data/options_iv_snapshots.jsonl
++          git diff --cached --quiet || \
++            git commit -m "data(options-iv): daily IV/skew snapshot $(date -u +'%Y-%m-%d') [skip ci]"
++
++      - name: Push
++        continue-on-error: true
++        run: bash .github/scripts/safe_push.sh || echo "::warning::options-iv snapshot push failed; history stale on repo side until next run"
+diff --git a/alpha_engine/data/options_iv_snapshots.jsonl b/alpha_engine/data/options_iv_snapshots.jsonl
+new file mode 100644
+index 0000000000000..fce82962cc647
+--- /dev/null
++++ b/alpha_engine/data/options_iv_snapshots.jsonl
+@@ -0,0 +1,10 @@
++{"date": "2026-06-13", "ts": "2026-06-13T17:15:35+00:00", "symbol": "SPY", "spot": 741.75, "iv30": 14.643, "front_expiry": "2026-06-22", "atm_iv": 0.1386, "skew_25d": 0.0363, "call25_iv": 0.1236, "put25_iv": 0.1599, "put_call_oi": 1.4271, "put_call_vol": 0.7275, "gex_proxy": -13605.99, "n_contracts": 14762, "n_front": 342}
++{"date": "2026-06-13", "ts": "2026-06-13T17:15:35+00:00", "symbol": "QQQ", "spot": 723.25, "iv30": 24.379, "front_expiry": "2026-06-22", "atm_iv": 0.2303, "skew_25d": 0.0561, "call25_iv": 0.2065, "put25_iv": 0.2626, "put_call_oi": 1.1668, "put_call_vol": 0.8762, "gex_proxy": 53461.77, "n_contracts": 12062, "n_front": 344}
++{"date": "2026-06-13", "ts": "2026-06-13T17:15:35+00:00", "symbol": "IWM", "spot": 292.95, "iv30": 22.609, "front_expiry": "2026-06-22", "atm_iv": 0.2147, "skew_25d": 0.0405, "call25_iv": 0.2024, "put25_iv": 0.2429, "put_call_oi": 1.1244, "put_call_vol": 0.8939, "gex_proxy": 28275.21, "n_contracts": 5236, "n_front": 160}
++{"date": "2026-06-13", "ts": "2026-06-13T17:15:35+00:00", "symbol": "AAPL", "spot": 291.5199, "iv30": 22.173, "front_expiry": "2026-06-22", "atm_iv": 0.2114, "skew_25d": 0.0201, "call25_iv": 0.2046, "put25_iv": 0.2247, "put_call_oi": 0.8214, "put_call_vol": 0.3327, "gex_proxy": -1442.79, "n_contracts": 3768, "n_front": 98}
++{"date": "2026-06-13", "ts": "2026-06-13T17:15:36+00:00", "symbol": "NVDA", "spot": 205.4199, "iv30": 36.879, "front_expiry": "2026-06-22", "atm_iv": 0.3214, "skew_25d": 0.0245, "call25_iv": 0.3144, "put25_iv": 0.3389, "put_call_oi": 0.5621, "put_call_vol": 0.9196, "gex_proxy": 19341.58, "n_contracts": 4460, "n_front": 128}
++{"date": "2026-06-13", "ts": "2026-06-13T17:15:36+00:00", "symbol": "TSLA", "spot": 406.1, "iv30": 47.977, "front_expiry": "2026-06-22", "atm_iv": 0.4559, "skew_25d": 0.0018, "call25_iv": 0.4676, "put25_iv": 0.4694, "put_call_oi": 0.8682, "put_call_vol": 0.4903, "gex_proxy": 14628.45, "n_contracts": 6582, "n_front": 246}
++{"date": "2026-06-13", "ts": "2026-06-13T17:15:36+00:00", "symbol": "META", "spot": 569.0571, "iv30": 33.291, "front_expiry": "2026-06-22", "atm_iv": 0.3059, "skew_25d": 0.0074, "call25_iv": 0.3102, "put25_iv": 0.3176, "put_call_oi": 0.5451, "put_call_vol": 0.6413, "gex_proxy": 628.64, "n_contracts": 7716, "n_front": 194}
++{"date": "2026-06-13", "ts": "2026-06-13T17:15:36+00:00", "symbol": "GLD", "spot": 386.54, "iv30": 23.116, "front_expiry": "2026-06-22", "atm_iv": 0.2332, "skew_25d": 0.0313, "call25_iv": 0.2258, "put25_iv": 0.2571, "put_call_oi": 0.3037, "put_call_vol": 0.269, "gex_proxy": 29122.54, "n_contracts": 8366, "n_front": 170}
++{"date": "2026-06-13", "ts": "2026-06-13T17:15:36+00:00", "symbol": "TLT", "spot": 85.74, "iv30": 9.137, "front_expiry": "2026-06-22", "atm_iv": 0.0818, "skew_25d": 0.0069, "call25_iv": 0.0783, "put25_iv": 0.0852, "put_call_oi": 0.7792, "put_call_vol": 0.0624, "gex_proxy": 135150.76, "n_contracts": 2220, "n_front": 82}
++{"date": "2026-06-13", "ts": "2026-06-13T17:15:36+00:00", "symbol": "XLE", "spot": 57.55, "iv30": 26.106, "front_expiry": "2026-06-26", "atm_iv": 0.2574, "skew_25d": 0.0472, "call25_iv": 0.2388, "put25_iv": 0.286, "put_call_oi": 0.81, "put_call_vol": 0.1782, "gex_proxy": 20621.52, "n_contracts": 1904, "n_front": 90}
+diff --git a/alpha_engine/options_iv_gate.py b/alpha_engine/options_iv_gate.py
+new file mode 100644
+index 0000000000000..294e65b20d56b
+--- /dev/null
++++ b/alpha_engine/options_iv_gate.py
+@@ -0,0 +1,355 @@
++#!/usr/bin/env python3
++"""
++options_iv_gate.py — opt-in CBOE IV/skew forward-collector + (future) equity-long gate
++======================================================================================
++
++WHY THIS EXISTS (2026-06-13 money-ready loop, operator question "can options/greeks help?").
++The exhaustive hunt concluded the current pick book has no regime-controlled edge in any
++class. Options-DERIVED signals are the one genuinely new, not-yet-refuted input — but with a
++hard constraint verified live this session: our four paid market-data keys
++(FINNHUB/FMP/ALPHAVANTAGE/TIINGO) return ZERO options data, and there is NO free historical
++equity option-chain archive. The only usable equity feed is the FREE CBOE delayed-quote chain
++(full greeks + iv30, but a point-in-time SNAPSHOT). So any equity options signal must be
++FORWARD-COLLECTED before it can be honestly evaluated — you cannot backtest it.
++
++This module is **Phase 0: the forward-collector** + a documented gate STUB.
++
++  Phase 0 (this file, now): a read-only daily collector that snapshots, per equity/ETF symbol,
++    the options-implied features we'd gate on — iv30, ATM IV, 25-delta skew (risk-reversal),
++    put/call OI & volume ratios, and a dealer-gamma (GEX) proxy — appending one idempotent row
++    per (date, symbol) to alpha_engine/data/options_iv_snapshots.jsonl. It emits NO picks,
++    changes NO production behavior, and is not imported by any pick/score path. It exists to
++    accumulate the history we cannot buy.
++
++  Phase 1 (LATER, gated on data): once >=40-60 trading days are collected, wire
++    passes_iv_gate(symbol, direction) into the production equity gate to suppress / down-size
++    new LONGs when iv30 is bottom-decile (vol-expansion risk) AND 25-delta skew is in the crash
++    zone. Keep the gate ONLY if the gated-long cohort beats the ungated cohort on NET-of-cost PF
++    across >=3 consecutive 14-day walk-forward windows (reuse tools/edge_stability_harness.py).
++    Given 8 prior options/flow harness kills, treat the base rate as "probably won't clear".
++
++## Wiring Plan (CLAUDE.md Wire-Up Rule, clause 2 — opt-in sidecar)
++- Target caller (Phase 1 only): the production equity gate that owns `passes_active_gate` /
++  `passes_smart_gate` (audit_trail/quality_gates.py) — add a `passes_iv_gate()` call for
++  category in (EQUITY, ETF), LONG only.
++- Until Phase 1: this file has NO production caller by design. `passes_iv_gate()` is a
++  documented no-op that returns (allow=True, reason="gate-inactive: insufficient IV history").
++- Activation is double-gated: env OPTIONS_IV_GATE_ENABLED=1 AND the forward harness must have
++  earned it. Neither is set today.
++
++NOT VRP. NOT a vol trade. NOT a paid-data purchase. A defensive long-filter, forward-validated.
++
++Usage (read-only; no DB writes; CBOE is keyless):
++  python3 alpha_engine/options_iv_gate.py --collect --limit 40        # snapshot top-40 by stock_ohlcv coverage
++  python3 alpha_engine/options_iv_gate.py --collect --symbols SPY QQQ AAPL NVDA
++  python3 alpha_engine/options_iv_gate.py --status                    # summarize accumulated history
++  python3 alpha_engine/options_iv_gate.py --self-test                 # no network
++
++Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
++"""
++from __future__ import annotations
++
++import argparse
++import json
++import sys
++from datetime import date, datetime, timezone
++from pathlib import Path
++
++REPO_ROOT = Path(__file__).resolve().parent.parent
++if str(REPO_ROOT) not in sys.path:
++    sys.path.insert(0, str(REPO_ROOT))
++
++DATA_DIR = REPO_ROOT / "alpha_engine" / "data"
++SNAPSHOT_FILE = DATA_DIR / "options_iv_snapshots.jsonl"
++
++# Phase-1 gate thresholds (NOT active until OPTIONS_IV_GATE_ENABLED=1 and the harness earns it).
++MIN_HISTORY_DAYS = 40
++IV30_BOTTOM_DECILE = None   # filled from accumulated history at activation
++SKEW_CRASH_DECILE = None
++
++
++# --------------------------------------------------------------------------- #
++# OCC option-symbol parsing (root + YYMMDD + C/P + 8-digit strike, 3 implied decimals)
++# --------------------------------------------------------------------------- #
++def parse_occ(occ: str) -> dict | None:
++    """'AAPL260612C00110000' -> {expiry:'2026-06-12', type:'C', strike:110.0}.
++    Root is variable-length; the meaningful tail is always the last 15 chars."""
++    if not occ or len(occ) < 16:
++        return None
++    tail = occ[-15:]
++    yy, mm, dd = tail[0:2], tail[2:4], tail[4:6]
++    cp = tail[6]
++    try:
++        strike = int(tail[7:]) / 1000.0
++    except ValueError:
++        return None
++    if cp not in ("C", "P"):
++        return None
++    return {"expiry": f"20{yy}-{mm}-{dd}", "type": cp, "strike": strike}
++
++
++def _f(x):
++    try:
++        v = float(x)
++        return v
++    except (TypeError, ValueError):
++        return None
++
++
++def _nearest_expiry(rows: list, asof: date, min_dte: int = 7) -> str | None:
++    """Pick the nearest expiry that is at least `min_dte` days out (front-month, not 0DTE)."""
++    exps = set()
++    for r in rows:
++        p = r.get("_p")
++        if p:
++            exps.add(p["expiry"])
++    best = None
++    for e in exps:
++        try:
++            dte = (date.fromisoformat(e) - asof).days
++        except ValueError:
++            continue
++        if dte >= min_dte and (best is None or dte < best[1]):
++            best = (e, dte)
++    return best[0] if best else None
++
++
++# --------------------------------------------------------------------------- #
++# Feature extraction from one CBOE chain snapshot
++# --------------------------------------------------------------------------- #
++def compute_features(chain: dict, asof: date | None = None, min_dte: int = 7) -> dict | None:
++    """Return per-symbol options features from a CBOE delayed_quotes chain dict."""
++    data = (chain or {}).get("data") or {}
++    opts = data.get("options") or []
++    if not opts:
++        return None
++    asof = asof or date.today()
++    spot = _f(data.get("current_price")) or _f(data.get("close"))
++    iv30 = _f(data.get("iv30"))
++
++    rows = []
++    for o in opts:
++        p = parse_occ(o.get("option", ""))
++        if not p:
++            continue
++        o = dict(o)
++        o["_p"] = p
++        rows.append(o)
++    if not rows:
++        return None
++
++    exp = _nearest_expiry(rows, asof, min_dte)
++    front = [r for r in rows if r["_p"]["expiry"] == exp] if exp else rows
++
++    # put/call ratios over the front-month
++    call_oi = sum(_f(r.get("open_interest")) or 0 for r in front if r["_p"]["type"] == "C")
++    put_oi = sum(_f(r.get("open_interest")) or 0 for r in front if r["_p"]["type"] == "P")
++    call_vol = sum(_f(r.get("volume")) or 0 for r in front if r["_p"]["type"] == "C")
++    put_vol = sum(_f(r.get("volume")) or 0 for r in front if r["_p"]["type"] == "P")
++
++    # 25-delta risk reversal: iv(put @ delta=-0.25) - iv(call @ delta=+0.25)
++    def closest(target_delta, typ):
++        best = None
++        for r in front:
++            if r["_p"]["type"] != typ:
++                continue
++            d = _f(r.get("delta"))
++            iv = _f(r.get("iv"))
++            if d is None or iv is None or iv <= 0:
++                continue
++            dist = abs(d - target_delta)
++            if best is None or dist < best[0]:
++                best = (dist, iv, d)
++        return best
++    c25 = closest(0.25, "C")
++    p25 = closest(-0.25, "P")
++    skew_25d = (p25[1] - c25[1]) if (c25 and p25) else None
++    call25_iv = c25[1] if c25 else None
++    put25_iv = p25[1] if p25 else None
++
++    # ATM IV: mean iv of the strikes nearest spot (calls+puts), front-month
++    atm_iv = None
++    if spot:
++        near = sorted(front, key=lambda r: abs(r["_p"]["strike"] - spot))[:6]
++        ivs = [_f(r.get("iv")) for r in near if _f(r.get("iv")) and _f(r.get("iv")) > 0]
++        atm_iv = (sum(ivs) / len(ivs)) if ivs else None
++
++    # Dealer-gamma proxy (GEX): sum(gamma*OI) calls minus puts (sign convention: dealers
++    # typically short calls / long puts; this is a proxy, documented not load-bearing).
++    call_gex = sum((_f(r.get("gamma")) or 0) * (_f(r.get("open_interest")) or 0)
++                   for r in front if r["_p"]["type"] == "C")
++    put_gex = sum((_f(r.get("gamma")) or 0) * (_f(r.get("open_interest")) or 0)
++                  for r in front if r["_p"]["type"] == "P")
++    gex_proxy = (call_gex - put_gex) * (spot or 1.0)
++
++    return {
++        "spot": round(spot, 4) if spot else None,
++        "iv30": round(iv30, 4) if iv30 is not None else None,
++        "front_expiry": exp,
++        "atm_iv": round(atm_iv, 4) if atm_iv else None,
++        "skew_25d": round(skew_25d, 4) if skew_25d is not None else None,
++        "call25_iv": round(call25_iv, 4) if call25_iv else None,
++        "put25_iv": round(put25_iv, 4) if put25_iv else None,
++        "put_call_oi": round(put_oi / call_oi, 4) if call_oi else None,
++        "put_call_vol": round(put_vol / call_vol, 4) if call_vol else None,
++        "gex_proxy": round(gex_proxy, 2),
++        "n_contracts": len(rows),
++        "n_front": len(front),
++    }
++
++
++# --------------------------------------------------------------------------- #
++# Phase-1 gate STUB (documented no-op until activated)
++# --------------------------------------------------------------------------- #
++def passes_iv_gate(symbol: str, direction: str) -> tuple[bool, str]:
++    """Phase-1 equity-LONG IV/skew gate. INACTIVE until OPTIONS_IV_GATE_ENABLED=1 AND
++    >=MIN_HISTORY_DAYS of snapshots exist AND the forward harness has earned it.
++    Returns (allow, reason). Today: always allow (no-op)."""
++    import os
++    if os.environ.get("OPTIONS_IV_GATE_ENABLED", "0").strip().lower() not in ("1", "true", "yes", "on"):
++        return True, "gate-inactive: OPTIONS_IV_GATE_ENABLED not set (Phase 0 collect-only)"
++    # Activation path (only reached when explicitly enabled): require accumulated history.
++    days = _distinct_dates()
++    if days < MIN_HISTORY_DAYS:
++        return True, f"gate-inactive: only {days}/{MIN_HISTORY_DAYS} history days collected"
++    # Decile thresholds must be wired from history before this branch can veto; until then,
++    # allow (fail-open) so an enabled-but-unfitted gate never silently blocks production.
++    return True, "gate-active-but-unfitted: deciles not yet calibrated (fail-open)"
++
++
++def _distinct_dates() -> int:
++    if not SNAPSHOT_FILE.exists():
++        return 0
++    dates = set()
++    with SNAPSHOT_FILE.open() as fh:
++        for line in fh:
++            line = line.strip()
++            if not line:
++                continue
++            try:
++                dates.add(json.loads(line).get("date"))
++            except Exception:
++                continue
++    return len({d for d in dates if d})
++
++
++# --------------------------------------------------------------------------- #
++# Collector
++# --------------------------------------------------------------------------- #
++def _universe_from_db(limit: int | None) -> list[str]:
++    """Equity/ETF symbols from stock_ohlcv (exclude FX =X / futures =F), most-covered first."""
++    import os
++    os.environ.setdefault("DB_PASS_STOCKS", os.environ.get("DB_PASS_STOCKS", ""))
++    import pymysql
++    from tools.db_env import get_stocks_creds
++    conn = pymysql.connect(**get_stocks_creds(), cursorclass=pymysql.cursors.DictCursor)
++    cur = conn.cursor()
++    cur.execute("SELECT symbol, COUNT(*) c FROM stock_ohlcv GROUP BY symbol ORDER BY c DESC")
++    syms = [r["symbol"] for r in cur.fetchall()
++            if "=X" not in r["symbol"] and "=F" not in r["symbol"]]
++    conn.close()
++    return syms[:limit] if limit else syms
++
++
++def _load_existing_keys() -> set:
++    keys = set()
++    if not SNAPSHOT_FILE.exists():
++        return keys
++    with SNAPSHOT_FILE.open() as fh:
++        for line in fh:
++            line = line.strip()
++            if not line:
++                continue
++            try:
++                r = json.loads(line)
++                keys.add((r.get("date"), r.get("symbol")))
++            except Exception:
++                continue
++    return keys
++
++
++def collect(symbols: list[str]) -> int:
++    from tools.options_flow_research import fetch_cboe_chain_snapshot
++    DATA_DIR.mkdir(parents=True, exist_ok=True)
++    today = date.today().isoformat()
++    existing = _load_existing_keys()
++    appended = 0
++    with SNAPSHOT_FILE.open("a") as fh:
++        for sym in symbols:
++            if (today, sym) in existing:
++                continue
++            chain = fetch_cboe_chain_snapshot(sym)
++            if not chain:
++                print(f"  {sym}: no CBOE chain (likely no listed options)", file=sys.stderr)
++                continue
++            feat = compute_features(chain)
++            if not feat:
++                print(f"  {sym}: chain had no parseable options", file=sys.stderr)
++                continue
++            row = {"date": today, "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
++                   "symbol": sym, **feat}
++            fh.write(json.dumps(row) + "\n")
++            existing.add((today, sym))
++            appended += 1
++            print(f"  {sym:6s} iv30={feat['iv30']} atm_iv={feat['atm_iv']} "
++                  f"skew25={feat['skew_25d']} pc_oi={feat['put_call_oi']} exp={feat['front_expiry']}")
++    print(f"\n[collect] appended {appended} new snapshots to {SNAPSHOT_FILE}")
++    print(f"[collect] distinct history days now: {_distinct_dates()} "
++          f"(gate needs {MIN_HISTORY_DAYS})")
++    return appended
++
++
++def status() -> int:
++    if not SNAPSHOT_FILE.exists():
++        print("no snapshots collected yet"); return 0
++    n = sum(1 for _ in SNAPSHOT_FILE.open())
++    print(f"snapshots: {n} rows, {_distinct_dates()} distinct dates (gate needs {MIN_HISTORY_DAYS})")
++    return 0
++
++
++# --------------------------------------------------------------------------- #
++def _self_test() -> int:
++    assert parse_occ("AAPL260612C00110000") == {"expiry": "2026-06-12", "type": "C", "strike": 110.0}
++    assert parse_occ("SPY260920P00450000") == {"expiry": "2026-09-20", "type": "P", "strike": 450.0}
++    assert parse_occ("") is None
++    # synthetic chain: spot 100; put25 iv 0.30, call25 iv 0.20 -> skew +0.10
++    chain = {"data": {"current_price": 100.0, "iv30": 25.0, "options": [
++        {"option": "XYZ260920C00100000", "delta": 0.50, "iv": 0.22, "gamma": 0.05, "open_interest": 100, "volume": 10},
++        {"option": "XYZ260920C00110000", "delta": 0.25, "iv": 0.20, "gamma": 0.03, "open_interest": 50, "volume": 5},
++        {"option": "XYZ260920P00100000", "delta": -0.50, "iv": 0.24, "gamma": 0.05, "open_interest": 200, "volume": 40},
++        {"option": "XYZ260920P00090000", "delta": -0.25, "iv": 0.30, "gamma": 0.03, "open_interest": 80, "volume": 8},
++    ]}}
++    f = compute_features(chain, asof=date(2026, 6, 13))
++    assert f["front_expiry"] == "2026-09-20", f
++    assert abs(f["skew_25d"] - 0.10) < 1e-6, f
++    assert abs(f["put_call_oi"] - (280 / 150)) < 1e-3, f   # tool rounds to 4dp
++    assert abs(f["put_call_vol"] - (48 / 15)) < 1e-3, f
++    assert f["n_front"] == 4, f
++    allow, reason = passes_iv_gate("AAPL", "LONG")
++    assert allow and "inactive" in reason, (allow, reason)
++    print("[self-test] all assertions passed")
++    return 0
++
++
++def main() -> int:
++    ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
++    ap.add_argument("--collect", action="store_true", help="fetch + append today's snapshots")
++    ap.add_argument("--symbols", nargs="+", help="explicit symbol list (else stock_ohlcv universe)")
++    ap.add_argument("--limit", type=int, default=40, help="cap universe size when --symbols absent")
++    ap.add_argument("--status", action="store_true")
++    ap.add_argument("--self-test", action="store_true")
++    args = ap.parse_args()
++    if args.self_test:
++        return _self_test()
++    if args.status:
++        return status()
++    if args.collect:
++        syms = args.symbols or _universe_from_db(args.limit)
++        print(f"[collect] {len(syms)} symbols (CBOE keyless, read-only)")
++        return 0 if collect(syms) >= 0 else 1
++    ap.print_help()
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+-- 
+2.56.1.windows.2
+

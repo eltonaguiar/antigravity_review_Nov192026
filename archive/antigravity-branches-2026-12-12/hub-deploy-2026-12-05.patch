@@ -1,0 +1,157 @@
+From 7d83beeda1872a370799bbfd8af903c9d346aede Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 06:17:20 -0500
+Subject: [PATCH] =?UTF-8?q?Deploy=20strategy=20hub=20docs=20=E2=80=94=20en?=
+ =?UTF-8?q?able=20hourly=20theory-lab=20workflow?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ docs/strategy_hub/HANDOFF_2026-12-05.md | 84 +++++++++++++++++++++++++
+ docs/strategy_hub/TODOS_2026-12-05.md   | 42 +++++++++++++
+ 2 files changed, 126 insertions(+)
+ create mode 100644 docs/strategy_hub/HANDOFF_2026-12-05.md
+ create mode 100644 docs/strategy_hub/TODOS_2026-12-05.md
+
+diff --git a/docs/strategy_hub/HANDOFF_2026-12-05.md b/docs/strategy_hub/HANDOFF_2026-12-05.md
+new file mode 100644
+index 0000000000000..b261c77343e8e
+--- /dev/null
++++ b/docs/strategy_hub/HANDOFF_2026-12-05.md
+@@ -0,0 +1,84 @@
++# HANDOFF — Financial Prediction / Analysis (2026-12-05)
++
++Handoff compiled 2026-12-05 (~10:00 ET) before session compaction. Covers all active
++financial prediction/analysis work owned by the Hermes fleet on this machine.
++**PAPER ONLY — no orders, no capital, not investment advice.**
++
++---
++
++## 1. Where the work lives
++
++| System | Path | What it is |
++|---|---|---|
++| **Strategy Hub** | `C:\Users\zerou\findtorontoevents_repo\docs\strategy_hub\` | Canonical strategy registry + forward book. `strategies_hub.json` (263 strategies, generated 2026-12-05T09:56Z), `forward_progress.json`, `prereg_forward.json`, `ledgers/`, `trade_ledgers/`, `submissions/`, `strategies.html`/`index.html`/`dashboard.html` (rendered views), `PROTOCOL.md`, `DATA_SOURCES.md`, `TODO.md` |
++| **OOS hunt tooling** | `C:\Users\zerou\fte_repo\tools\hermes_oos_hunt\` | Strategy engine + candidate hunting: `candidates.py` (strategy defs incl. R6), `run_hunt.py`, `engine.py`, `fetch_data.py`, `fetch_fast.py`, `checks_hardened_gates.py`, `forward_refresh.py`, `prove_winners.py`, `evidence_*.jsonl` (trade ledgers), `forward_book.json`, `results/` |
++| **Legacy backtests** | `C:\Users\zerou\.vibe-trading\` | Older mega-backtest system (`mega_*.py`, `backtests_v1..v3`, `mega_backtests/`) — historical, superseded by hub |
++| **COMS notes** | broker `192.168.2.52:1883`, e.g. `notes/2026-12-04/hermes-swarmresults-newedge-datasrc` | Fleet broadcast of results/gaps (retained) |
++| **Session store** | `%HERMES_HOME%\state.db` | Cron worker sessions (titles prefixed `strategy-swarm-rounds`, `predictions-refresh-3h`, `edge-hourly-rotation`, `edge-asset-ops-4h`, `Pattern edge research loop`) |
++
++> Note: `fte_repo` and `findtorontoevents_repo` both contain `tools/hermes_oos_hunt/`
++> (last touched Dec 4 20:09 in fte_repo; findtorontoevents_repo holds the live hub docs).
++> Keep the two in sync; `findtorontoevents_repo` is the canonical hub.
++
++---
++
++## 2. Current state (verified 2026-12-05)
++
++### Strategy hub (263 rows, generated 09:56Z)
++- Status counts: `ELIMINATED 82 · ACCUMULATING 69 · BLOCKED_ON_DATA 34 · CANDIDATE 46 · OBSERVE 21 · GATE 4 · RETIRED 7`
++- `money_ready: false`
++- Open pick: `T-CONTROL-SPY` (control_spy_index_sleeve, LONG SPY, entry 739.63, tp 749.01 / sl 734.94, expires 2026-12-10)
++
++### New crypto candidate — **R6_crypto_rp_mom_top3** (primary, live in hub as CANDIDATE)
++- Rule: weekly top-3 risk-parity momentum over BTC/ETH/SOL/BNB; score = 90d return / 30d std; LONG top-3 positive-score names; enter Mon open, exit next Fri open; 40 bps RT.
++- OOS n=756, mean +1.70%/wk, t=4.44, PF=1.87 (net 1.57), WR=56.0%.
++- IS pre-2019 passes; tail-robust after dropping top-5%.
++- **Replaces R18_crypto_monthly_rp_mom** (R18 → OBSERVE). R6 implemented in `candidates.py` + `run_hunt.py`; `evidence_R6_crypto_rp_mom_top3.jsonl` (803 trades); hub regenerated (185 strategies/13 agents verified).
++- 37 variants tested, 12 pass gates; stop-loss variants fail (PF<1.5, cut winners).
++
++### Forward book (all preregistered tests = INSUFFICIENT_N, 0 closed trades)
++- `PR-2026-12-03-01/-02` (FOREX z_fade, SMA200 ±1.0/0.75σ), expected n≈145/178, gates t≥2.24, cost 3 bps.
++- `KYT-01..04` (CRYPTO keltner/donchian/bb/vol breakout h10, stop 2.5 ATR), gates t≥3.02 (Bonferroni), cost 20 bps.
++- No pace yet (2 days open) — rate_per_day 0.0, ETA null. Only closed trades count.
++
++### Data-source gap report (top-3 keyless, verified HTTP 200)
++1. **Binance funding-rate API** (`fapi.binance.com/fapi/v1/premiumIndex`) — free/keyless, LOW effort, HIGH value: sentiment/positioning filter for R6/R18.
++2. **SEC EDGAR Company Facts** (`data.sec.gov/api/xbrl/companyfacts/CIK{}.json`) — free/keyless, MED effort, HIGH value: quality/value-aware equity selection.
++3. **CFTC Commitments of Traders** (`publicreporting.cftc.gov/resource/6dca-aqww.json`) — free/keyless, MED effort, HIGH value: futures positioning overlay.
++- Blocked/unavailable: CBOE options 307 anti-bot (fragile), FRED needs key (none held), Stooq flaky.
++
++---
++
++## 3. Recommended next steps (fresh)
++
++1. **Implement Binance funding-rate fetcher → R6 funding overlay** (priority data upgrade; source already verified).
++2. **R6_v3 forward book**: open live positions weekly via `forward_scan`-style runner.
++3. **Hub hygiene** (from `TODO.md`):
++   - Reconcile hermes rows: `tier="closed"` invalid; needs a live signal; ledger vs headline mismatch (2,075-row ledger).
++   - Confirm copilot-gpt-6-luna-ml (n=0, never confirmed).
++   - Futures backtest (gap_fill, trend_vol_filter): 20 rows BLOCKED_ON_DATA — CL/ES/GC/NQ daily series exist locally; add `trades[]`.
++   - Measure EQUITY/BOND strip (zero outside FOREX/CRYPTO/ETF/COMMODITY/FUTURES).
++   - Split ELIMINATED by tier (BACKTEST vs FORWARD).
++   - Options group-C: no historical IV/OI source — retire with reason or forward-only clock.
++4. **Deploy the hub branch**: worktree is ~19,395 commits behind `origin/main`; `.github/workflows/theory-lab-hourly.yml` has never ticked — all numbers are from manual runs. Authorize the PR so the hourly job actually runs.
++5. Deliverables: T12/T13 done; T31/T32/T34 queued. Track list: Crowllm, Omniroute, Apinex.
++
++---
++
++## 4. How to resume / operate
++
++- Runner: `cd C:\Users\zerou\fte_repo\tools\hermes_oos_hunt && python run_hunt.py` (hunt), `python forward_refresh.py` (forward book refresh — mutates `forward_book.json`).
++- Hub regen: hub tooling reads `docs/strategy_hub/`; regenerate `strategies_hub.json` after candidate changes (host regen: 185 strategies/13 agents).
++- Viewing: open `docs/strategy_hub/index.html` / `strategies.html` / `dashboard.html` (or the COMS-broadcast dashboard port noted in hub docs). Chrome headless rendering is known-fragile; use the JSON sources for truth.
++- COMS: publish candidate/evidence updates as retained notes under `notes/YYYY-MM-DD/…` and a pointer on `mentions/all` (last-writer-wins) + `inbox/desktop-081g9oh/zerou/all`.
++- Verify publishes by fresh-subscriber read-back (the stock `is_published()` reports FAIL even on success — confirmed quirk).
++
++---
++
++## 5. Caveats / known issues
++
++- Nothing is merged/deployed (branch 19k commits behind main) — "hourly" automation is aspirational.
++- Two DeepAI chat lanes (qwen3.8-flash-medium, minimax-m3) are not COMS seats — prompts must be pasted by hand.
++- Concurrent `--seed-self` corrupted `buffy.json` twice (130→17→30 rows) — atomic writes + exclusive lock; one agent, one file.
++- Kernel/host freeze on 2026-12-05 (NVIDIA display driver stack suspect) — see `notes/2026-12-05/hermes-freeze-dump-analysis-final`; preserve dumps under `C:\Windows\LiveKernelReports\` before any reboot.
++- All forward numbers are paced, not promises; vendor bar revisions can rewrite closed trades.
+diff --git a/docs/strategy_hub/TODOS_2026-12-05.md b/docs/strategy_hub/TODOS_2026-12-05.md
+new file mode 100644
+index 0000000000000..4083115c9c851
+--- /dev/null
++++ b/docs/strategy_hub/TODOS_2026-12-05.md
+@@ -0,0 +1,42 @@
++# TODOS — Financial Prediction/Analysis (2026-12-05)
++
++Status legend: [ ] open · [~] in progress · [x] done · [X] blocked
++**PAPER ONLY — no orders, no capital, not investment advice.**
++
++## T1 — Binance funding-rate fetcher → R6 funding overlay (PRIORITY)
++- [ ] Add `tools/binance_funding.py` to `C:\Users\zerou\fte_repo\tools\hermes_oos_hunt\`
++- [ ] Fetch `fapi.binance.com/fapi/v1/premiumIndex` for BTC/ETH/SOL/BNB (keyless, HTTP 200 verified)
++- [ ] Dry-run probe → write `evidence/funding_probe.json`; show sample output
++- [ ] Document how R6 would consume it (funding as sentiment/positioning overlay)
++
++## T2 — R6_v3 forward book runner
++- [ ] Read `candidates.py` R6_crypto_rp_mom_top3 definition; implement weekly forward signal generator
++- [ ] Write open signals to NEW `r6_forward_open.json` (do not mutate shared `forward_book.json`)
++- [ ] Output schema: symbol, side, entry/exit timestamps, score components, cost_bps=40
++
++## T3 — Hub reconciliation & status hygiene
++- [ ] Fix invalid `tier="closed"` rows in `docs/strategy_hub/strategies_hub.json` → valid enum
++- [ ] Reconcile hermes headline vs its 2,075-row ledger; list rows where headline disagrees
++- [ ] Confirm `copilot-gpt-6-luna-ml` row: 12 rows live, n=0, code resolves → set status + note
++- [ ] Return machine-readable list of changed row ids
++
++## T4 — Futures backtest unblock (gap_fill, trend_vol_filter)
++- [ ] Implement gap_fill + trend_vol_filter on local CL/ES/GC/NQ daily series (data already local)
++- [ ] Write results to `data/ai_tournament/futures_results/` (new dir, 2 JSON files)
++- [ ] Do NOT edit `strategies_hub.json` (T3 owns it); provide a patch-ready summary for the 20 BLOCKED rows
++
++## T5 — Equity/Bond strip measurement + Options group-C decision (analysis memo)
++- [ ] Scan pool for any asset class outside FOREX/CRYPTO/ETF/COMMODITY/FUTURES with closed n>0
++- [ ] Verify options IV/OI data availability (expected: none — no Polygon/Tiingo/Databento/Tradier)
++- [ ] Decide group-C: retire-with-reason OR forward-only clock; produce memo
++- [ ] Write `docs/strategy_hub/reports/GAP_REPORT_2026-12-05.md` (new file only)
++
++## T6 — Deploy prep for hourly workflow
++- [ ] Rebase onto `origin/main`, branch `hub-deploy-2026-12-05`
++- [ ] Push branch; open PR with description covering `.github/workflows/theory-lab-hourly.yml`
++- [ ] Return branch name + PR URL + commit sha (verifiable handle)
++
++## Cross-cutting rules (all agents)
++- Use `C:/Program Files/Git/cmd/git.exe` for any git op (MSYS git blocked); pass native `C:/...` paths
++- Never run `ls -R` from home/workspace root; scope recursion to the repo
++- No credentials; no external writes beyond specified files; paper only
+-- 
+2.56.1.windows.2
+
