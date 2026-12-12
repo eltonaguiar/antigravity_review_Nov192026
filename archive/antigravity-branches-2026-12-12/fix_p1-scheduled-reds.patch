@@ -1,0 +1,300 @@
+From 4dfbac0a7e26a8a8f82fe99c7a5dd391d00f177c Mon Sep 17 00:00:00 2001
+From: subq-savant-1-4 <subq-savant-1-4@local>
+Date: Tue, 8 Dec 2026 17:03:56 -0500
+Subject: [PATCH] fix(p1): genome jobs on py3.12; describe non-canonical status
+ reds honestly
+
+Two of the three currently-red SCHEDULED workflows (priority tier P1).
+
+1) genome-daily-pipeline: genome/requirements.txt pins numpy>=2.5.5 (dependabot
+   bumps), which publishes no cp311 wheel, so all three jobs failed at 'Install
+   dependencies' (run 48168663555). Move them to python 3.12 together.
+
+2) db-freshness-guardian: the red is real - trading_picks holds non-canonical
+   statuses - but the verdict printed 'minutes_stale=None (last=None)' for it,
+   because that check has no timestamp. Describe each data red by its own evidence
+   so the log names the offending statuses and the fix (run 48168663358).
+
+eq-forward-tracker is deliberately NOT patched: EQ-04 mean/PF disagree with the
+hub at the same n and window, which needs a decision, not a relaxed gate.
+
+Doc: updates/2026-12-08-p1-scheduled-genome-and-freshness.md
+---
+ .github/workflows/genome-daily-pipeline.yml   |   9 +-
+ tests/test_db_freshness_verdict_message.py    |  72 ++++++++++++
+ tools/db_freshness_verdict.py                 |  30 ++++-
+ ...12-08-p1-scheduled-genome-and-freshness.md | 104 ++++++++++++++++++
+ 4 files changed, 207 insertions(+), 8 deletions(-)
+ create mode 100644 tests/test_db_freshness_verdict_message.py
+ create mode 100644 updates/2026-12-08-p1-scheduled-genome-and-freshness.md
+
+diff --git a/.github/workflows/genome-daily-pipeline.yml b/.github/workflows/genome-daily-pipeline.yml
+index 5efa9e4e151fa..487f1b8774a3e 100644
+--- a/.github/workflows/genome-daily-pipeline.yml
++++ b/.github/workflows/genome-daily-pipeline.yml
+@@ -37,7 +37,7 @@ jobs:
+         uses: actions/setup-python@v7
+         with:
+           update-environment: true
+-          python-version: '3.11'
++          python-version: '3.12'
+           cache: 'pip'
+           cache-dependency-path: requirements.txt
+ 
+@@ -136,11 +136,14 @@ jobs:
+         uses: actions/setup-python@v7
+         with:
+           update-environment: true
+-          python-version: '3.11'
++          python-version: '3.12'
+           cache: 'pip'
+           cache-dependency-path: requirements.txt
+ 
+       - name: Install dependencies
++        # genome/requirements.txt pins numpy>=2.5.5, which publishes no cp311 wheel
++        # ("Could not find a version that satisfies the requirement numpy>=2.5.5",
++        # run 48168663555). All three jobs run 3.12 so the artifacts stay compatible.
+         run: pip install -r genome/requirements.txt
+ 
+       - name: Create required directories
+@@ -190,7 +193,7 @@ jobs:
+         uses: actions/setup-python@v7
+         with:
+           update-environment: true
+-          python-version: '3.11'
++          python-version: '3.12'
+           cache: 'pip'
+           cache-dependency-path: requirements.txt
+ 
+diff --git a/tests/test_db_freshness_verdict_message.py b/tests/test_db_freshness_verdict_message.py
+new file mode 100644
+index 0000000000000..4a54d18834e5f
+--- /dev/null
++++ b/tests/test_db_freshness_verdict_message.py
+@@ -0,0 +1,72 @@
++"""The verdict must describe a non-canonical-status red in its own terms.
++
++status_standardization has no timestamp, so the old message printed
++"minutes_stale=None (last=None)" for it, which reads like a missing measurement
++rather than "trading_picks holds rows with non-canonical statuses" (run 48168663358).
++"""
++import io
++import json
++import os
++import sys
++import tempfile
++
++import pytest
++
++ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++if ROOT not in sys.path:
++    sys.path.insert(0, ROOT)
++TOOLS = os.path.join(ROOT, "tools")
++if TOOLS not in sys.path:
++    sys.path.insert(0, TOOLS)
++
++import db_freshness_verdict as dfv  # noqa: E402
++
++
++def _run(tmp_path, payload):
++    p = tmp_path / "db_freshness.json"
++    p.write_text(json.dumps(payload), encoding="utf-8")
++    out = io.StringIO()
++    old = sys.stdout
++    sys.stdout = out
++    try:
++        rc = dfv.main(["db_freshness_verdict.py", str(p), "--strict"])
++    finally:
++        sys.stdout = old
++    return rc, out.getvalue()
++
++
++def test_non_canonical_status_red_names_the_rows_not_a_missing_timestamp(tmp_path):
++    rc, out = _run(tmp_path, {"overall": "RED", "checks": [{
++        "check": "status_standardization",
++        "table": "trading_picks",
++        "status": "RED",
++        "non_canonical": {"WIN": 3, "closed": 1},
++        "n_non_canonical": 4,
++    }]})
++    assert rc == 1
++    assert "non-canonical status row" in out
++    assert "WIN=3" in out
++    assert "minutes_stale=None" not in out
++    assert "standardize_statuses.py" in out
++
++
++def test_staleness_red_still_reports_the_staleness_figure(tmp_path):
++    rc, out = _run(tmp_path, {"overall": "RED", "checks": [{
++        "check": "live_picks",
++        "table": "trading_picks",
++        "status": "RED",
++        "minutes_stale": 420,
++        "last_pick_at": "2026-12-08 14:00:00",
++    }]})
++    assert rc == 1
++    assert "minutes_stale=420" in out
++    assert "2026-12-08 14:00:00" in out
++
++
++def test_environment_red_does_not_fail_the_job(tmp_path):
++    rc, out = _run(tmp_path, {"overall": "RED", "checks": [{
++        "check": "live_picks", "table": "trading_picks", "status": "RED",
++        "error": "Access denied for user",
++    }]})
++    assert rc == 0
++    assert "ignored" in out
+diff --git a/tools/db_freshness_verdict.py b/tools/db_freshness_verdict.py
+index 73cdbd72adfd4..928141deab65d 100644
+--- a/tools/db_freshness_verdict.py
++++ b/tools/db_freshness_verdict.py
+@@ -151,11 +151,31 @@ def main(argv: List[str]) -> int:
+         return 0
+ 
+     if v["should_fail"]:
+-        detail = "; ".join(
+-            f"{c.get('check')}: minutes_stale={c.get('minutes_stale')} "
+-            f"(last={c.get('last_pick_at') or c.get('last_resolved_at') or c.get('last_trade_at') or c.get('last_intrabar_resolved_at')})"
+-            for c in v["data_reds"]
+-        )
++        def _detail(c: dict) -> str:
++            """One line per data red, in that check's own terms.
++
++            Not every RED is a staleness finding: status_standardization fails when
++            trading_picks holds non-canonical statuses, and it has no timestamp to
++            report. Printing "minutes_stale=None (last=None)" for it read like a
++            missing measurement instead of what it is - rows that need standardising
++            (run 48168663358). Describe the check by the evidence it actually carries.
++            """
++            name = c.get("check")
++            n_non_canonical = c.get("n_non_canonical")
++            if n_non_canonical:
++                sample = ", ".join(
++                    f"{k}={v}" for k, v in
++                    sorted((c.get("non_canonical") or {}).items())[:6])
++                return (f"{name}: {n_non_canonical} non-canonical status row(s) in "
++                        f"{c.get('table')} ({sample}) - run tools/standardize_statuses.py "
++                        f"--apply and find the writer that reintroduced them")
++            if c.get("minutes_stale") is None:
++                return f"{name}: {c.get('table')} is RED with no staleness figure - read the check's own evidence"
++            last = (c.get("last_pick_at") or c.get("last_resolved_at")
++                    or c.get("last_trade_at") or c.get("last_intrabar_resolved_at"))
++            return f"{name}: minutes_stale={c.get('minutes_stale')} (last={last})"
++
++        detail = "; ".join(_detail(c) for c in v["data_reds"])
+         _emit("error", f"DB freshness RED -- {v['reason']}. {detail}")
+         return 1
+ 
+diff --git a/updates/2026-12-08-p1-scheduled-genome-and-freshness.md b/updates/2026-12-08-p1-scheduled-genome-and-freshness.md
+new file mode 100644
+index 0000000000000..c5b1e87cb1076
+--- /dev/null
++++ b/updates/2026-12-08-p1-scheduled-genome-and-freshness.md
+@@ -0,0 +1,104 @@
++# P1 scheduled reds: genome interpreter mismatch, and a misleading freshness message
++
++**Date:** 2026-12-08
++**Priority tier:** P1 (scheduled cron) — the owner's stated first priority.
++
++Two of the three currently-red scheduled workflows are addressed here. The third
++(`eq-forward-tracker`) needs a data decision and is documented, not patched.
++
++---
++
++## 1. `genome-daily-pipeline.yml` — numpy 2.5.5 has no cp311 wheel
++
++**Run:** 48168663555 (2026-12-08T21:44Z), job `strategy-permutation`
++
++```
++Collecting pandas>=3.1.2 ... Using cached pandas-3.1.2-cp311-...whl
++ERROR: Could not find a version that satisfies the requirement numpy>=2.5.5
++       (from versions: ..., 2.4.1, 2.4.2, ... 2.6.0)
++ERROR: No matching distribution found for numpy>=2.5.5
++```
++
++`genome/requirements.txt` now pins `numpy>=2.5.5` (and `pandas>=3.1.2`,
++`scipy>=1.18.1`) after the dependabot genome bumps, but numpy 2.5.x publishes
++`Requires-Python >=3.12` wheels only. The three genome jobs pinned
++`python-version: '3.11'`, so the resolution is unsatisfiable — every run fails at
++"Install dependencies", before any work happens.
++
++**Fix:** all three jobs (`data-collection`, `strategy-permutation`,
++`quality-scoring`) move to `python-version: '3.12'`, with a comment naming the run.
++`deploy-to-ftp` does not install Python packages and is unchanged.
++
++**Verification:** workflow parses; the requirement set is satisfiable on 3.12
++(`numpy>=2.5.5`, `pandas>=3.1.2`, `scipy>=1.18.1` all publish cp312 wheels).
++
++**Regression risk:** none in the artifacts — every job handles JSON, and all three
++move together so no cross-job pickle is involved.
++
++---
++
++## 2. `db-freshness-guardian.yml` — the red is real, the message was not
++
++**Run:** 48168663358 (2026-12-08T21:44Z)
++
++```
++##[error]DB freshness RED -- genuine staleness in: status_standardization.
++         status_standardization: minutes_stale=None (last=None)
++```
++
++That message points at the wrong thing. `check_status_standardization` has **no
++timestamp** — it fails when `trading_picks` holds rows whose status is not one of
++`TP_HIT, SL_HIT, LOST, EXPIRED, TIME_EXIT, ACTIVE, OPEN`. The verdict's message
++template printed `minutes_stale=None (last=None)` for every data red, so a
++status-quality finding read like a missing measurement, and the useful evidence
++(`non_canonical`, `n_non_canonical`) never reached the log.
++
++**Fix:** `_detail()` in `tools/db_freshness_verdict.py` now describes each data red
++by the evidence that check actually carries:
++
++```
++status_standardization: 4 non-canonical status row(s) in trading_picks
++  (WIN=3, closed=1) - run tools/standardize_statuses.py --apply and find the writer
++  that reintroduced them
++```
++
++Staleness reds are unchanged (`minutes_stale=... (last=...)`), and connectivity
++reds still pass the job.
++
++**The underlying data finding stands and is the real work item:**
++`audit_dashboard/data/db_freshness.json` on main last recorded
++`status_standardization GREEN, non_canonical {}`, while the 21:44Z run found
++non-canonical rows. `mysql-trading-sync.yml` runs
++`tools/standardize_statuses.py --apply` hourly at `:54`, so something writes
++non-canonical statuses back after standardisation. That writer needs to be found;
++standardising again without it just re-reds the next hour. Handed to the owner in
++issue #1551.
++
++**Tests:** `tests/test_db_freshness_verdict_message.py` (3):
++non-canonical red names the rows; staleness red keeps its figure; an environment
++red still passes the job.
++
++---
++
++## 3. `eq-forward-tracker.yml` — not patched, by design
++
++**Run:** 47997149507
++
++```
++[REGRESSION-FAIL] EQ-04: replay n=218 vs hub n=218; end=2026-11-25 vs 2026-11-25;
++                  mean=1.3945 vs 1.3423; pf=1.58 vs 1.54. Refusing forward emit.
++```
++
++Sample size and window agree; mean and profit factor do not. Either the hub row is
++stale or the replay changed. Silently relaxing the gate would emit forward
++observations that contradict their own filed baseline, so this needs a decision
++(re-file the hub numbers, or fix the replay) rather than a patch from CI duty.
++
++---
++
++## Verification
++
++```
++python -c "import yaml; yaml.safe_load(open('.github/workflows/genome-daily-pipeline.yml'))"   # OK
++python -m pytest tests/test_db_freshness_verdict_message.py -q                                  # 3 passed
++```
+-- 
+2.56.1.windows.2
+

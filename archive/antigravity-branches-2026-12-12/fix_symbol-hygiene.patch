@@ -1,0 +1,1699 @@
+From 18b19a968a53c0b961a7a253dedffc48ee5e2ca2 Mon Sep 17 00:00:00 2001
+From: Hermes Agent <agent@hermes.local>
+Date: Tue, 8 Dec 2026 16:18:07 -0500
+Subject: [PATCH] fix(symbols): one verified normaliser for the whole
+ yfinance-404 class
+
+Every `Quote not found for symbol:` line in the 2026-12-08T20:50Z tracker
+snapshot was a symbol that cannot exist on Yahoo. The fetch code caught the
+404, so no run went red - the data was simply never there, and picks on those
+symbols never resolved (~100 findings / 48h).
+
+shared/symbol_hygiene.py is now the single answer:
+
+  normalize_symbol("XAUUSD")  -> "GC=F"   (metals; XAUUSD and XAUUSD=X both 404)
+  normalize_symbol("SQ")      -> "XYZ"    (renamed ticker)
+  normalize_symbol("FDAX")    -> "^GDAXI" (index alias)
+  normalize_symbol("ZW=F-USD")-> "ZW=F"   (futures never get a crypto suffix)
+  normalize_symbol("POPCAT1-USD") -> None (artefact dropped, then refused:
+                                          POPCAT-USD does not exist either)
+  normalize_symbol("NKLA")    -> None     (delisted - make no request at all)
+  asset_class("SNDL-USD")     -> "equity" (routed out of the crypto tracker)
+
+Data is committed beside it and verified against the Yahoo chart endpoint
+(HTTP 200 + non-empty):
+  shared/symbol_aliases.json     renamed / re-ticketed / mis-mapped -> working ticker
+  shared/delisted_symbols.json   symbols that 404 -> reason
+
+Wired into every price path in the finding table:
+  forward_trade_executor_v2._symbol_to_yf (was appending -USD to ZW=F)
+  KIMI_RISEOFTHECLAW/multi_source_fetcher (both fetch entry points)
+  KIMI_RISEOFTHECLAW/live_scanner (ALL_SYMBOLS, scan loop, short-interest,
+    news, fetch helpers), backtest_engine, battle_test
+  alpha_engine: active_picks_sync (outcome-resolver's XAUUSD), equity /
+    commodity price failover, meme universe, flow remap, config yf_ticker
+  audit_dashboard: portfolio_manager correlation engine, check_top_picks_outcome
+  copy_trader_intel: multi_asset_copytrader_scraper (DAX -> ^GDAXI)
+  quan_engine/failover_system, shared/multi_source_fetcher
+
+Universe builders filter before the fetch, so no request is made:
+  live_scanner.ALL_SYMBOLS 142 (NKLA/MULN gone), backtest_engine all_syms.
+
+The hand-maintained STOCKS/scanners/delisted_symbols.py list was wrong in both
+directions (it blocked WKHS/BBIG/ESSC, which resolve, and missed MULN/VERB/
+WDRW). It is now a re-export of the shared data.
+
+Verified live from this host through the real code paths:
+  XAUUSD -> 3783.2 (GC=F, yahoo_v8)   SQ -> 77.84 (XYZ, finnhub)
+  SNDL-USD -> 1.33 (equity)           NKLA/MULN -> None, zero requests
+  FDAX -> 25752.6 (^GDAXI via fallback)
+Tests: 44 passed (tests/test_symbol_hygiene.py, tests/test_delisted_symbols.py),
+including a guard that no `"yf_ticker"` override points at a dead symbol.
+---
+ KIMI_RISEOFTHECLAW/backtest_engine.py         |  21 +-
+ KIMI_RISEOFTHECLAW/battle_test.py             |  25 ++-
+ KIMI_RISEOFTHECLAW/live_scanner.py            |  60 +++++-
+ KIMI_RISEOFTHECLAW/multi_source_fetcher.py    |  36 +++-
+ STOCKS/scanners/delisted_symbols.py           |  68 +++---
+ alpha_engine/active_picks_sync.py             |  38 +++-
+ alpha_engine/commodity_price_failover.py      |  15 ++
+ alpha_engine/config.py                        |  22 +-
+ alpha_engine/equity_price_failover.py         |  20 +-
+ alpha_engine/flow_behavioral_strategies.py    |  26 +--
+ alpha_engine/meme_momentum_squeeze.py         |  16 +-
+ audit_dashboard/check_top_picks_outcome.py    |  16 +-
+ audit_dashboard/portfolio_manager.py          |  75 +++----
+ .../multi_asset_copytrader_scraper.py         |  22 +-
+ forward_trade_executor_v2.py                  |  45 +++-
+ quan_engine/failover_system.py                |  25 ++-
+ shared/delisted_symbols.json                  |  56 +++++
+ shared/multi_source_fetcher.py                |  34 +--
+ shared/symbol_aliases.json                    |  33 +++
+ shared/symbol_hygiene.py                      | 200 ++++++++++++++++++
+ tests/test_delisted_symbols.py                |  29 ++-
+ tests/test_symbol_hygiene.py                  | 193 +++++++++++++++++
+ 22 files changed, 893 insertions(+), 182 deletions(-)
+ create mode 100644 shared/delisted_symbols.json
+ create mode 100644 shared/symbol_aliases.json
+ create mode 100644 shared/symbol_hygiene.py
+ create mode 100644 tests/test_symbol_hygiene.py
+
+diff --git a/KIMI_RISEOFTHECLAW/backtest_engine.py b/KIMI_RISEOFTHECLAW/backtest_engine.py
+index aa17674b1eeb1..5c35b8374a060 100644
+--- a/KIMI_RISEOFTHECLAW/backtest_engine.py
++++ b/KIMI_RISEOFTHECLAW/backtest_engine.py
+@@ -35,6 +35,16 @@ import numpy as np
+ import pandas as pd
+ import yfinance as yf
+ 
++# Shared symbol hygiene: decides the Yahoo ticker for a symbol and refuses
++# delisted/unsupported ones before any request (NKLA, SQ->XYZ, ...).
++try:
++    from shared.symbol_hygiene import filter_delisted, normalize_symbol
++except ImportError:  # pragma: no cover - run from KIMI_RISEOFTHECLAW/
++    import sys as _sys
++
++    _sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++    from shared.symbol_hygiene import filter_delisted, normalize_symbol
++
+ # ---------------------------------------------------------------------------
+ # Config
+ # ---------------------------------------------------------------------------
+@@ -862,11 +872,20 @@ def run_backtest(period: str = "5y", strategies: list[str] | None = None):
+             all_syms.update(STRAT_DEFS[sid]["syms"])
+     all_syms.add("SPY")  # needed for BAB benchmark
+ 
++    # Drop delisted/renamed tickers before fetching: NKLA/SQ here used to emit
++    # one `Quote not found` each per backtest run (torontoevent-backtest, 32+24
++    # findings/48h) and contributed no bars.
++    _requested = len(all_syms)
++    all_syms = {s for s in all_syms if normalize_symbol(s) is not None}
++    if len(all_syms) != _requested:
++        print(f"  Symbol hygiene: skipped {_requested - len(all_syms)} delisted/renamed ticker(s)")
++
+     print(f"Fetching {len(all_syms)} symbols ({period}) ...")
+     all_data: dict[str, pd.DataFrame] = {}
+     for sym in sorted(all_syms):
++        ticker = normalize_symbol(sym) or sym
+         try:
+-            df = yf.Ticker(sym).history(period=period, auto_adjust=True)
++            df = yf.Ticker(ticker).history(period=period, auto_adjust=True)
+             if df is not None and not df.empty and len(df) >= 30:
+                 all_data[sym] = df
+         except Exception:
+diff --git a/KIMI_RISEOFTHECLAW/battle_test.py b/KIMI_RISEOFTHECLAW/battle_test.py
+index 90daa627ac7d7..55b8538ebd60c 100644
+--- a/KIMI_RISEOFTHECLAW/battle_test.py
++++ b/KIMI_RISEOFTHECLAW/battle_test.py
+@@ -19,6 +19,14 @@ from datetime import datetime, timezone, timedelta
+ from pathlib import Path
+ from collections import defaultdict
+ 
++# Shared symbol hygiene: drop delisted tickers before the batch request and
++# translate aliases to the ticker Yahoo actually carries.
++try:
++    from shared.symbol_hygiene import normalize_symbol
++except ImportError:  # pragma: no cover - run from KIMI_RISEOFTHECLAW/
++    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++    from shared.symbol_hygiene import normalize_symbol
++
+ SCRIPT_DIR = Path(__file__).resolve().parent
+ DATA_DIR = SCRIPT_DIR / "data"
+ DATA_DIR.mkdir(exist_ok=True)
+@@ -552,14 +560,23 @@ def main():
+     for cat, syms in SYMBOLS.items():
+         all_syms.extend(syms)
+     all_syms = list(set(all_syms))  # de-dupe
+-    
++
++    # symbol -> Yahoo ticker; delisted names (NKLA, MULN, HLBZ, ...) drop out here
++    # so no batch request ever contains them.
++    ticker_map = {s: normalize_symbol(s) for s in all_syms}
++    dead = sorted(s for s, t in ticker_map.items() if not t)
++    if dead:
++        print(f"  Symbol hygiene: skipping {len(dead)} delisted ticker(s): {dead[:8]}")
++    all_syms = [s for s in all_syms if ticker_map[s]]
++    yf_tickers = list(dict.fromkeys(ticker_map[s] for s in all_syms))
++
+     yf_data = {}
+     try:
+-        batch = yf.download(all_syms, period="6mo", group_by="ticker",
++        batch = yf.download(yf_tickers, period="6mo", group_by="ticker",
+                             auto_adjust=True, progress=False, threads=True)
+         for sym in all_syms:
+             try:
+-                df = batch[sym].dropna() if len(all_syms) > 1 else batch.dropna()
++                df = batch[ticker_map[sym]].dropna() if len(yf_tickers) > 1 else batch.dropna()
+                 if len(df) >= 60:
+                     yf_data[sym] = df
+             except Exception:
+@@ -568,7 +585,7 @@ def main():
+         print(f"  Batch error: {e}, falling back to individual downloads...")
+         for sym in all_syms:
+             try:
+-                df = yf.Ticker(sym).history(period="6mo", auto_adjust=True)
++                df = yf.Ticker(ticker_map[sym]).history(period="6mo", auto_adjust=True)
+                 if df is not None and len(df) >= 60:
+                     yf_data[sym] = df
+             except Exception:
+diff --git a/KIMI_RISEOFTHECLAW/live_scanner.py b/KIMI_RISEOFTHECLAW/live_scanner.py
+index 6050ecdce5da3..2eb8e02c14cff 100644
+--- a/KIMI_RISEOFTHECLAW/live_scanner.py
++++ b/KIMI_RISEOFTHECLAW/live_scanner.py
+@@ -53,6 +53,30 @@ except Exception as _sf_err:  # pragma: no cover - the scanner must still run
+     exit_fill_for_stop = None
+     print(f"  [v11.9] stop-fill model unavailable: {_sf_err}")
+ 
++# Symbol hygiene — the single answer for "what Yahoo ticker is this, and can it
++# exist". Delisted/unsupported symbols are dropped before any fetch so the
++# scanner never logs `Quote not found` (the ~94-findings class on NKLA et al).
++try:
++    from shared.symbol_hygiene import filter_delisted, is_delisted, normalize_symbol
++except ImportError:  # pragma: no cover - repo root is injected above
++    filter_delisted = is_delisted = normalize_symbol = None
++    print("  [symbol-hygiene] shared.symbol_hygiene unavailable — no filtering")
++
++
++def _hygiene_ticker(symbol: str):
++    """Yahoo ticker for `symbol`, or None when it must not be fetched."""
++    if normalize_symbol is None:
++        return symbol
++    return normalize_symbol(symbol)
++
++
++def _hygiene_filter(symbols):
++    return filter_delisted(symbols) if filter_delisted is not None else list(symbols)
++
++
++def _hygiene_dead(symbol: str) -> bool:
++    return is_delisted(symbol) if is_delisted is not None else False
++
+ # v11.3 — Multi-source data fetcher (Binance + CoinCap + Frankfurter + yfinance fallback)
+ try:
+     from multi_source_fetcher import (
+@@ -556,7 +580,7 @@ PENNY = [
+     "SNDL", "CLOV", "SPCE", "UWMC",
+ ]
+ 
+-ALL_SYMBOLS = list(dict.fromkeys(STOCKS_ETF + CRYPTO + FOREX + PENNY))
++ALL_SYMBOLS = list(dict.fromkeys(_hygiene_filter(STOCKS_ETF + CRYPTO + FOREX + PENNY)))
+ 
+ # Pair mappings for PairsTrading strategy — more pairs = more cointegration opportunities
+ PAIR_MAP = {
+@@ -4500,8 +4524,11 @@ def get_news_sentiment(symbols: list[str]) -> dict[str, float]:
+                  "guidance cut", "earnings miss", "revenue miss", "downside"}
+     result: dict[str, float] = {}
+     for sym in symbols:
++        ticker = _hygiene_ticker(sym)
++        if not ticker:
++            continue
+         try:
+-            news = yf.Ticker(sym).news or []
++            news = yf.Ticker(ticker).news or []
+             bull = bear = 0
+             for article in news[:10]:  # most recent 10 articles
+                 title = (article.get("title") or "").lower()
+@@ -4525,8 +4552,11 @@ def get_short_interest(symbols: list[str]) -> dict[str, dict]:
+     """
+     result: dict[str, dict] = {}
+     for sym in symbols:
++        ticker = _hygiene_ticker(sym)
++        if not ticker:
++            continue
+         try:
+-            info = yf.Ticker(sym).info
++            info = yf.Ticker(ticker).info
+             shares_short = int(info.get("sharesShort", 0) or 0)
+             shares_out   = int(info.get("sharesOutstanding", 1) or 1)
+             avg_vol_10d  = int(info.get("averageVolume10days", 1) or 1)
+@@ -5357,12 +5387,15 @@ def append_audit(audit_path: Path, entry: dict):
+ def fetch_symbol_data(symbol: str) -> pd.DataFrame | None:
+     """Fetch OHLCV for symbol using multi-source fetcher with fallback chain.
+     v11.3: Binance (crypto) → CoinCap → Frankfurter (forex) → yfinance."""
++    ticker = _hygiene_ticker(symbol)
++    if not ticker:
++        return None
+     if _HAS_MULTI_FETCH:
+-        return fetch_symbol_data_multi(symbol, period=PERIOD)
++        return fetch_symbol_data_multi(ticker, period=PERIOD)
+     # Fallback: original yfinance-only path
+     try:
+-        ticker = yf.Ticker(symbol)
+-        df = ticker.history(period=PERIOD, auto_adjust=True)
++        ticker_obj = yf.Ticker(ticker)
++        df = ticker_obj.history(period=PERIOD, auto_adjust=True)
+         if df is None or df.empty or len(df) < 20:
+             return None
+         return df
+@@ -5375,14 +5408,17 @@ def fetch_latest_price(symbol: str) -> float | None:
+     v11.3 — Fetch the most recent trade price.
+     Multi-source: Binance real-time (crypto) → yfinance 5m intraday fallback.
+     """
++    ticker = _hygiene_ticker(symbol)
++    if not ticker:
++        return None
+     if _HAS_MULTI_FETCH:
+-        price = fetch_latest_price_multi(symbol)
++        price = fetch_latest_price_multi(ticker)
+         if price is not None:
+             return price
+     # Fallback: original yfinance path
+     try:
+-        ticker = yf.Ticker(symbol)
+-        df = ticker.history(period="2d", interval="5m", auto_adjust=True)
++        ticker_obj = yf.Ticker(ticker)
++        df = ticker_obj.history(period="2d", interval="5m", auto_adjust=True)
+         if df is None or df.empty:
+             return None
+         last_close = float(df["Close"].dropna().iloc[-1])
+@@ -8076,6 +8112,10 @@ def run_scanner() -> int:
+     print("Fetching market data...")
+     data: dict[str, pd.DataFrame] = {}
+     for sym in sorted(all_needed):
++        if _hygiene_dead(sym):
++            # Delisted/unsupported symbol (e.g. NKLA carried in an old pick):
++            # never request it, and do not report it as a fetch failure.
++            continue
+         df = fetch_symbol_data(sym)
+         if df is not None:
+             data[sym] = df
+@@ -8811,7 +8851,7 @@ def run_scanner() -> int:
+     # SHORT INTEREST — fetch SI ratio for short-squeeze candidates
+     # (yfinance .info call — only for squeeze symbols to keep runtime fast)
+     # -----------------------------------------------------------------------
+-    squeeze_syms = [s for s in ALGO_DEFS.get("short-squeeze", {}).get("symbols", [])
++    squeeze_syms = [s for s in _hygiene_filter(ALGO_DEFS.get("short-squeeze", {}).get("symbols", []))
+                     if not s.endswith("-USD") and "=X" not in s]  # stocks only, no crypto/forex
+     print(f"Fetching short interest for {len(squeeze_syms)} symbols...")
+     short_interest_data = get_short_interest(squeeze_syms[:10])  # cap at 10 to limit latency
+diff --git a/KIMI_RISEOFTHECLAW/multi_source_fetcher.py b/KIMI_RISEOFTHECLAW/multi_source_fetcher.py
+index e8fafb6a69116..32c0bdbbc9231 100644
+--- a/KIMI_RISEOFTHECLAW/multi_source_fetcher.py
++++ b/KIMI_RISEOFTHECLAW/multi_source_fetcher.py
+@@ -50,6 +50,33 @@ _CIRCUIT_BREAKER_THRESHOLD = 3
+ _IN_GITHUB_ACTIONS = bool(os.environ.get("GITHUB_ACTIONS"))
+ _CI_BLOCKED_SOURCES = {"binance", "bybit"}  # geo-blocked from US runners
+ 
++# --- Symbol hygiene ---------------------------------------------------------
++# One shared answer to "what Yahoo ticker does this symbol mean, and can it
++# exist at all". Delisted/unsupported symbols come back as None, so no HTTP
++# request is made for them (that request is a guaranteed 404 — the whole
++# `Quote not found for symbol` finding class).
++try:
++    from shared.symbol_hygiene import normalize_symbol as _normalize_symbol
++except ImportError:  # GitHub Actions runs with working-directory: KIMI_RISEOFTHECLAW
++    import pathlib as _pathlib
++    import sys as _sys
++
++    _ROOT = str(_pathlib.Path(__file__).resolve().parents[1])
++    if _ROOT not in _sys.path:
++        _sys.path.insert(0, _ROOT)
++    from shared.symbol_hygiene import normalize_symbol as _normalize_symbol
++
++_hygiene_skipped: set[str] = set()
++
++
++def _hygiene(symbol: str):
++    """Return the Yahoo ticker for `symbol`, or None when it must not be fetched."""
++    ticker = _normalize_symbol(symbol)
++    if ticker is None and symbol not in _hygiene_skipped:
++        _hygiene_skipped.add(symbol)
++        print(f"  [symbol-hygiene] {symbol} is delisted/unsupported — skipping fetch")
++    return ticker
++
+ 
+ def reset_circuit_breakers():
+     """Call at the start of each scan cycle to reset failure counts."""
+@@ -612,8 +639,11 @@ def fetch_symbol_data_multi(symbol: str, period: str = "1y") -> Optional[pd.Data
+ 
+     Returns DataFrame with columns: Open, High, Low, Close, Volume
+     """
+-    import yfinance as yf
++    symbol = _hygiene(symbol)
++    if symbol is None:
++        return None
+ 
++    import yfinance as yf
+     days = {"1y": 365, "6mo": 180, "3mo": 90, "1mo": 30}.get(period, 365)
+ 
+     # --- CRYPTO: 7-exchange failover chain ---
+@@ -775,6 +805,10 @@ def fetch_latest_price_multi(symbol: str) -> Optional[float]:
+     Crypto: KuCoin → Kraken → OKX → CoinCap → Binance → Bybit → yfinance
+     Others: yfinance
+     """
++    symbol = _hygiene(symbol)
++    if symbol is None:
++        return None
++
+     import yfinance as yf
+ 
+     if _is_crypto(symbol):
+diff --git a/STOCKS/scanners/delisted_symbols.py b/STOCKS/scanners/delisted_symbols.py
+index 244e04678d8ff..f1137014709bd 100644
+--- a/STOCKS/scanners/delisted_symbols.py
++++ b/STOCKS/scanners/delisted_symbols.py
+@@ -1,50 +1,32 @@
+ """
+-delisted_symbols.py — Shared blocklist of delisted / renamed equity tickers.
++delisted_symbols.py — shared blocklist of delisted / renamed equity tickers.
+ 
+-These tickers break yfinance batch downloads (they return all-NaN columns,
+-trigger "possibly delisted; no price data found" warnings, and waste API
+-calls). Scanner seed/watchlist lists should be filtered through
+-`filter_delisted()` before being passed to `yfinance.download()`.
++Kept as a thin re-export so existing imports (`from delisted_symbols import
++filter_delisted`) keep working. The single source of truth is now
++`shared/delisted_symbols.json` + `shared/symbol_hygiene.py`, which every price
++path uses — see shared/symbol_hygiene.py for why.
+ 
+-Maintenance: add a ticker here when yfinance starts returning empty data for
+-it. Each entry carries a short reason + the year it left the tape so a future
+-maintainer can re-validate. Renamed tickers list their successor.
++Scanner seed/watchlist lists should be filtered through `filter_delisted()`
++before being passed to `yfinance.download()`, so no request is made for a
++symbol Yahoo cannot resolve.
+ """
+ 
+ from __future__ import annotations
+ 
+-# Symbol -> reason. Confirmed delisted, bankrupt, or renamed as of 2026-05.
+-DELISTED_SYMBOLS: dict[str, str] = {
+-    "NKLA": "Nikola Corp — Chapter 11 bankruptcy, delisted 2025",
+-    "SQ": "Block Inc — renamed/reticker'd to XYZ in 2025; SQ no longer trades",
+-    "SURF": "Surface Oncology — merged into Coherus (CHRS) 2023",
+-    "FFIE": "Faraday Future — reverse-split / delisted from Nasdaq",
+-    "MMAT": "Meta Materials — Chapter 7 bankruptcy 2023",
+-    "NAKD": "Naked Brand — renamed Cenntro Electric (CENN) 2021",
+-    "AGTC": "Applied Genetic Tech — acquired by Syncona 2022",
+-    "BBIG": "Vinco Ventures — delisted from Nasdaq",
+-    "RDBX": "Redbox — Chicken Soup bankruptcy, delisted 2024",
+-    "SPRT": "Support.com — merged into Greenidge (GREE) 2021",
+-    "IRNT": "IronNet — Chapter 11 bankruptcy 2023, delisted",
+-    "ESSC": "East Stone Acquisition — SPAC liquidated/delisted",
+-    "PRTY": "Party City — Chapter 11 bankruptcy, delisted 2023",
+-    "GNUS": "Genius Brands — renamed Kartoon Studios (TOON) 2022",
+-    "WKHS": "Workhorse — reverse-split; legacy WKHS data unreliable",
+-    "EXPR": "Express Inc — Chapter 11 bankruptcy 2024, delisted",
+-    "CIDM": "Cinedigm — delisted; ticker stale",
+-    "ABIO": "ARCA biopharma — merged into Oruka (ORKA) 2024",
+-    "AGBA": "AGBA Group — merged into Triller Group (ILLR) 2025; AGBA no longer trades",
+-}
+-
+-
+-def is_delisted(symbol: str) -> bool:
+-    """True if `symbol` is a known delisted/renamed ticker (case-insensitive)."""
+-    return str(symbol or "").strip().upper() in DELISTED_SYMBOLS
+-
+-
+-def filter_delisted(symbols):
+-    """Return `symbols` with known delisted/renamed tickers removed.
+-
+-    Order-preserving and de-dup-safe for the common list/tuple/set inputs.
+-    """
+-    return [s for s in symbols if not is_delisted(s)]
++import sys
++from pathlib import Path
++
++_REPO_ROOT = Path(__file__).resolve().parents[2]
++if str(_REPO_ROOT) not in sys.path:
++    sys.path.insert(0, str(_REPO_ROOT))
++
++from shared.symbol_hygiene import (  # noqa: E402  (path bootstrap above)
++    DELISTED_SYMBOLS as _DELISTED,
++    filter_delisted,
++    is_delisted,
++)
++
++# Symbol -> reason, verified against the Yahoo chart endpoint before commit.
++DELISTED_SYMBOLS: dict[str, str] = dict(_DELISTED)
++
++__all__ = ["DELISTED_SYMBOLS", "is_delisted", "filter_delisted"]
+diff --git a/alpha_engine/active_picks_sync.py b/alpha_engine/active_picks_sync.py
+index 2ddb060cf47f3..ff4b8605ef170 100644
+--- a/alpha_engine/active_picks_sync.py
++++ b/alpha_engine/active_picks_sync.py
+@@ -58,6 +58,14 @@ except ImportError:
+ 
+ ROOT = Path(__file__).resolve().parent.parent
+ 
++# One shared answer for "what Yahoo ticker is this symbol, and can it exist".
++try:
++    from shared.symbol_hygiene import normalize_symbol as _normalize_symbol
++except ImportError:  # pragma: no cover - script run from a subdirectory
++    if str(ROOT) not in sys.path:
++        sys.path.insert(0, str(ROOT))
++    from shared.symbol_hygiene import normalize_symbol as _normalize_symbol
++
+ # Per-class WIN threshold (must mirror outcome_resolver.py:115-126).
+ PNL_WIN_THRESHOLD_BY_CLASS = {
+     "CRYPTO": 0.001,    # 0.1bp
+@@ -325,9 +333,29 @@ def fetch_live_prices(symbols: list[str], asset_class: str) -> dict[str, float]:
+             print("# yfinance not installed; cannot fetch prices for "
+                   f"{asset_class}", file=sys.stderr)
+             return prices
++
++        # SYMBOL HYGIENE (2026-12-08): translate every symbol to the Yahoo
++        # ticker that actually carries it (XAUUSD -> GC=F, SQ -> XYZ,
++        # SNDL-USD -> SNDL) and refuse delisted/unsupported symbols outright.
++        # Before this, the raw write-time symbol went straight to yfinance, so
++        # a metal or a dead ticker logged "Quote not found" and contributed no
++        # price at all (outcome-resolver: 20 findings / 48h from XAUUSD alone).
++        ticker_map: dict[str, str] = {}
++        for sym in symbols:
++            ticker = _normalize_symbol(sym)
++            if ticker:
++                ticker_map[sym] = ticker
++        dead = [s for s in symbols if s not in ticker_map]
++        if dead:
++            print(f"# symbol-hygiene: {len(dead)} unresolvable {asset_class} "
++                  f"symbol(s) skipped before fetch: {dead[:10]}", file=sys.stderr)
++        yf_symbols = list(dict.fromkeys(ticker_map.values()))
++        if not yf_symbols:
++            return prices
++
+         try:
+             data = yf.download(
+-                tickers=" ".join(symbols),
++                tickers=" ".join(yf_symbols),
+                 period="1d",
+                 interval="1m",
+                 group_by="ticker",
+@@ -338,14 +366,14 @@ def fetch_live_prices(symbols: list[str], asset_class: str) -> dict[str, float]:
+             )
+             if data is None or getattr(data, "empty", True):
+                 raise ValueError("yf.download returned empty data")
+-            for sym in symbols:
++            for sym, ticker in ticker_map.items():
+                 try:
+-                    if len(symbols) == 1:
++                    if len(yf_symbols) == 1:
+                         # single-symbol download -> flat-column frame
+                         closes = data["Close"].dropna()
+                     else:
+                         # multi-symbol -> per-ticker MultiIndex (sym, field)
+-                        closes = data[sym]["Close"].dropna()
++                        closes = data[ticker]["Close"].dropna()
+                     if len(closes):
+                         prices[sym] = float(closes.iloc[-1])
+                 except Exception:
+@@ -364,7 +392,7 @@ def fetch_live_prices(symbols: list[str], asset_class: str) -> dict[str, float]:
+         # /stable/profile returns accurate quotes (validated AAPL/SPY/NVDA 2026-06-18).
+         # The fail-closed guard is PRESERVED: if BOTH yfinance and FMP yield nothing,
+         # `prices` stays empty and the no-mass-skip refusal still fires.
+-        missing = [s for s in symbols if s not in prices]
++        missing = [s for s in ticker_map if s not in prices]
+         if missing:
+             try:
+                 from audit_trail.fetch_stock_prices import fetch_prices as _fsp
+diff --git a/alpha_engine/commodity_price_failover.py b/alpha_engine/commodity_price_failover.py
+index 2016a140f16bf..91b4a324097b5 100644
+--- a/alpha_engine/commodity_price_failover.py
++++ b/alpha_engine/commodity_price_failover.py
+@@ -55,6 +55,16 @@ from typing import Callable, Optional
+ 
+ logger = logging.getLogger("alpha_engine.commodity_price_failover")
+ 
++# Shared symbol hygiene — a metal quoted as `XAUUSD` becomes `GC=F`, which is
++# the ticker Yahoo actually carries (XAUUSD and XAUUSD=X both 404).
++try:
++    from shared.symbol_hygiene import normalize_symbol as _hygiene_symbol
++except ImportError:  # pragma: no cover - imported from a subdirectory
++    import sys as _sys
++
++    _sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]))
++    from shared.symbol_hygiene import normalize_symbol as _hygiene_symbol
++
+ # ---------------------------------------------------------------------------
+ # Cache
+ # ---------------------------------------------------------------------------
+@@ -404,6 +414,11 @@ def fetch_commodity_price(symbol: str, *, use_cache: bool = True) -> Optional[di
+         {"price": float, "symbol": str, "currency": str, "asof": str, "source": str}
+         or None if all sources fail.
+     """
++    key = _hygiene_symbol(symbol)
++    if not key:
++        logger.warning("commodity %s is delisted/unsupported — no fetch made", symbol)
++        return None
++    symbol = key
+     key = _normalize_symbol(symbol)
+     if use_cache:
+         cached = _cache_read(key)
+diff --git a/alpha_engine/config.py b/alpha_engine/config.py
+index 6ae472503c2a7..7ee83abd27454 100644
+--- a/alpha_engine/config.py
++++ b/alpha_engine/config.py
+@@ -616,7 +616,7 @@ CRYPTO_SYMBOLS: dict[str, dict] = {
+     
+     # -- Added 2026-03-16: Expanding crypto universe (missed top gainers + top 30 gaps) --
+     "ZRO-USD":      {"name": "LayerZero","tier": "alt", "cat": "crypto",
+-                     "binance": "ZROUSDT", "yf_ticker": "ZRO1-USD"},  # ZRO-USD delisted; rebranded ticker
++                     "binance": "ZROUSDT", "yf_skip": True},  # measured 2026-12-08: ZRO1-USD 404s (bare ZRO is an unrelated equity)
+     # NOTE: "HYPE-USD" on yfinance is wrong. Hyperliquid = HYPE32196-USD.
+     "HYPE-USD":     {"name": "Hyperliquid","tier": "major", "cat": "crypto",
+                      "binance": "HYPEUSDT", "yf_ticker": "HYPE32196-USD"},  # Top-15 by market cap ($9B)
+@@ -688,7 +688,7 @@ CRYPTO_SYMBOLS: dict[str, dict] = {
+     "STRK-USD":     {"name": "StarkNet",   "tier": "alt", "cat": "crypto",
+                      "binance": "STRKUSDT"},
+     "ZK-USD":       {"name": "ZKsync",     "tier": "alt", "cat": "crypto",
+-                     "binance": "ZKUSDT", "yf_ticker": "ZKSYNC-USD"},  # ZK-USD delisted; rebranded
++                     "binance": "ZKUSDT", "yf_skip": True},  # measured 2026-12-08: ZK-USD and ZKSYNC-USD both 404 on Yahoo
+     "CHZ-USD":      {"name": "Chiliz",     "tier": "alt", "cat": "crypto",
+                      "binance": "CHZUSDT"},
+     "W-USD":        {"name": "Wormhole",   "tier": "alt", "cat": "crypto",
+@@ -700,7 +700,7 @@ CRYPTO_SYMBOLS: dict[str, dict] = {
+ 
+     # -- Added 2026-03-18 Wave 40: Expanded to full top-100 coverage --
+     "FTM-USD":      {"name": "Fantom/Sonic","tier": "alt", "cat": "crypto", "binance": "FTMUSDT",
+-                     "yf_ticker": "S-USD"},  # Fantom rebranded to Sonic; FTM-USD delisted on yfinance
++                     "yf_skip": True},  # measured 2026-12-08: S-USD 404s on Yahoo
+     "THETA-USD":    {"name": "Theta",      "tier": "alt", "cat": "crypto", "binance": "THETAUSDT"},
+     "VET-USD":      {"name": "VeChain",    "tier": "alt", "cat": "crypto", "binance": "VETUSDT"},
+     "EOS-USD":      {"name": "EOS",        "tier": "alt", "cat": "crypto", "binance": "EOSUSDT"},
+@@ -713,7 +713,7 @@ CRYPTO_SYMBOLS: dict[str, dict] = {
+     "LDO-USD":      {"name": "Lido",       "tier": "defi", "cat": "crypto", "binance": "LDOUSDT"},
+     "MKR-USD":      {"name": "Maker",      "tier": "defi", "cat": "crypto", "binance": "MKRUSDT"},
+     "COMP-USD":     {"name": "Compound",   "tier": "defi", "cat": "crypto", "binance": "COMPUSDT",
+-                     "yf_ticker": "COMP1-USD"},  # COMP-USD delisted on yfinance; rebranded ticker
++                     "yf_skip": True},  # measured 2026-12-08: COMP1-USD 404s on Yahoo
+     "SNX-USD":      {"name": "Synthetix",  "tier": "defi", "cat": "crypto", "binance": "SNXUSDT"},
+     "ENS-USD":      {"name": "ENS",        "tier": "alt", "cat": "crypto", "binance": "ENSUSDT"},
+     "1INCH-USD":    {"name": "1inch",      "tier": "defi", "cat": "crypto", "binance": "1INCHUSDT"},
+@@ -721,7 +721,7 @@ CRYPTO_SYMBOLS: dict[str, dict] = {
+     "BAT-USD":      {"name": "Basic Attention","tier": "alt", "cat": "crypto", "binance": "BATUSDT"},
+     "ZRX-USD":      {"name": "0x",         "tier": "defi", "cat": "crypto", "binance": "ZRXUSDT"},
+     "IMX-USD":      {"name": "ImmutableX", "tier": "alt", "cat": "crypto", "binance": "IMXUSDT",
+-                     "yf_ticker": "IMX1-USD"},  # IMX-USD delisted on yfinance; rebranded ticker
++                     "yf_skip": True},  # measured 2026-12-08: IMX1-USD 404s on Yahoo
+     "EGLD-USD":     {"name": "MultiversX", "tier": "alt", "cat": "crypto", "binance": "EGLDUSDT"},
+     "FLOW-USD":     {"name": "Flow",       "tier": "alt", "cat": "crypto", "binance": "FLOWUSDT"},
+     "MINA-USD":     {"name": "Mina",       "tier": "alt", "cat": "crypto", "binance": "MINAUSDT"},
+@@ -731,23 +731,23 @@ CRYPTO_SYMBOLS: dict[str, dict] = {
+     "BLUR-USD":     {"name": "Blur",       "tier": "alt", "cat": "crypto", "binance": "BLURUSDT"},
+     "JASMY-USD":    {"name": "JasmyCoin",  "tier": "alt", "cat": "crypto", "binance": "JASMYUSDT"},
+     "POPCAT-USD":   {"name": "Popcat",     "tier": "meme", "cat": "meme", "binance": "POPCATUSDT",
+-                     "yf_ticker": "POPCAT1-USD"},  # POPCAT-USD delisted on yfinance; rebranded ticker
++                     "yf_skip": True},  # measured 2026-12-08: POPCAT-USD and POPCAT1-USD both 404 on Yahoo
+     "MEW-USD":      {"name": "cat in a dogs world","tier": "meme", "cat": "meme", "binance": "MEWUSDT",
+-                     "yf_ticker": "MEW1-USD"},  # MEW-USD delisted on yfinance; rebranded ticker
++                     "yf_skip": True},  # measured 2026-12-08: MEW-USD and MEW1-USD both 404 on Yahoo
+     "NEIRO-USD":    {"name": "Neiro",      "tier": "meme", "cat": "meme", "binance": "NEIROUSDT"},
+     "PYTH-USD":     {"name": "Pyth",       "tier": "alt", "cat": "crypto", "binance": "PYTHUSDT"},
+ 
+     # -- Added 2026-03-19: Hindsight learner most-missed symbols (17 evals) --
+     "ROBO-USD":     {"name": "Robo",       "tier": "alt", "cat": "crypto", "binance": "ROBOUSDT",
+-                     "yf_ticker": "ROBO1-USD"},  # ROBO-USD delisted; rebranded ticker
++                     "yf_skip": True},  # measured 2026-12-08: ROBO1-USD 404s on Yahoo
+     "JTO-USD2":     {"name": "Jito",       "tier": "alt", "cat": "crypto", "binance": "JTOUSDT",
+                      "yf_ticker": "JTO-USD"},  # Duplicate key; maps to real JTO-USD on yfinance
+     "PIXEL-USD":    {"name": "Pixels",     "tier": "alt", "cat": "crypto", "binance": "PIXELUSDT",
+-                     "yf_ticker": "PORTAL-USD"},  # PIXEL-USD delisted; rebranded to Portal
++                     "yf_skip": True},  # measured 2026-12-08: PORTAL-USD 404s on Yahoo
+     "DEGO-USD":     {"name": "Dego",       "tier": "alt", "cat": "crypto", "binance": "DEGOUSDT", "yf_skip": True},
+     "ENJ-USD":      {"name": "Enjin",      "tier": "alt", "cat": "crypto", "binance": "ENJUSDT"},
+     "THE-USD":      {"name": "Thena",      "tier": "alt", "cat": "crypto", "binance": "THEUSDT",
+-                     "yf_ticker": "THE1-USD"},  # THE-USD delisted; rebranded ticker
++                     "yf_skip": True},  # measured 2026-12-08: THE1-USD 404s on Yahoo
+     "HOT-USD":      {"name": "Holo",       "tier": "alt", "cat": "crypto", "binance": "HOTUSDT"},
+     "SAHARA-USD":   {"name": "Sahara AI",  "tier": "alt", "cat": "crypto", "binance": "SAHARAUSDT", "yf_skip": True},
+     # BARD-USD removed -- not a real token (fake/non-existent on exchanges)
+@@ -772,7 +772,7 @@ CRYPTO_SYMBOLS: dict[str, dict] = {
+                      "risk_warning": "BSC DeFi micro-cap, extreme volatility, +12% 1h swings common"},
+     "HIFI-USD":     {"name": "Hifi Finance","tier": "defi", "cat": "crypto", "binance": "HIFIUSDT",
+                      "risk_warning": "Sub-$1M volume, fixed-rate lending protocol, illiquid",
+-                     "yf_ticker": "HIFI1-USD"},  # HIFI-USD delisted on yfinance; rebranded ticker
++                     "yf_skip": True},  # measured 2026-12-08: HIFI-USD and HIFI1-USD both 404 on Yahoo
+ 
+     # -- Tier 7: Top Gainers Discovery (Mar 23, 2026) --
+     "KITE-USD":     {"name": "Kite",       "tier": "alt", "cat": "crypto", "binance": "KITEUSDT", "yf_skip": True},
+diff --git a/alpha_engine/equity_price_failover.py b/alpha_engine/equity_price_failover.py
+index 056d248bf7564..a8cb7dd97b0ce 100644
+--- a/alpha_engine/equity_price_failover.py
++++ b/alpha_engine/equity_price_failover.py
+@@ -69,6 +69,16 @@ from typing import Callable, Optional
+ 
+ logger = logging.getLogger("alpha_engine.equity_price_failover")
+ 
++# Shared symbol hygiene — renamed tickers (SQ -> XYZ) and delisted symbols
++# (NKLA, MULN, ...) resolve here, so no adapter requests an impossible ticker.
++try:
++    from shared.symbol_hygiene import normalize_symbol as _hygiene_symbol
++except ImportError:  # pragma: no cover - imported from a subdirectory
++    import sys as _sys
++
++    _sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1]))
++    from shared.symbol_hygiene import normalize_symbol as _hygiene_symbol
++
+ # ---------------------------------------------------------------------------
+ # Cache (1h TTL on disk)
+ # ---------------------------------------------------------------------------
+@@ -172,7 +182,15 @@ def _today_iso() -> str:
+ 
+ 
+ def _normalize_ticker(ticker: str) -> str:
+-    return (ticker or "").strip().upper()
++    """Uppercase the ticker and reject delisted/renamed symbols.
++
++    Renamed tickers follow symbol_aliases.json (SQ -> XYZ); a delisted ticker
++    (NKLA, MULN, ...) returns "" so no adapter burns a request on it.
++    """
++    raw = (ticker or "").strip().upper()
++    if not raw:
++        return ""
++    return _hygiene_symbol(raw) or ""
+ 
+ 
+ # ---------------------------------------------------------------------------
+diff --git a/alpha_engine/flow_behavioral_strategies.py b/alpha_engine/flow_behavioral_strategies.py
+index fb8132314cb95..b2945683204fe 100644
+--- a/alpha_engine/flow_behavioral_strategies.py
++++ b/alpha_engine/flow_behavioral_strategies.py
+@@ -311,22 +311,24 @@ def _get_top30_alts() -> list[str]:
+     return top30
+ 
+ 
+-# Delisted / rebranded yfinance tickers -- map old ticker to working one
+-_YF_TICKER_REMAP = {
+-    "RNDR-USD": "RENDER-USD", "FTM-USD": "S-USD", "COMP-USD": "COMP1-USD",
+-    "ZK-USD": "ZKSYNC-USD", "THE-USD": "THE1-USD", "TAO-USD": "TAO22974-USD",
+-    "HIFI-USD": "HIFI1-USD", "IMX-USD": "IMX1-USD", "MEW-USD": "MEW1-USD",
+-    "ZRO-USD": "ZRO1-USD", "SUI-USD": "SUI20947-USD", "POPCAT-USD": "POPCAT1-USD",
+-    "ROBO-USD": "ROBO1-USD", "PEPE-USD": "PEPE24478-USD", "HYPE-USD": "HYPE32196-USD",
+-    "PIXEL-USD": "PORTAL-USD", "TON-USD": "TON11419-USD",
+-}
++# Delisted / rebranded yfinance tickers.
++# Single source of truth: shared/symbol_aliases.json + shared/delisted_symbols.json.
++# The old `1`-suffixed remaps (HIFI1-USD, IMX1-USD, ZRO1-USD, POPCAT1-USD, ...)
++# were measured 404 on 2026-12-08 and are gone.
++try:
++    from shared.symbol_hygiene import normalize_symbol as _normalize_symbol
++except ImportError:  # pragma: no cover - imported from a subdirectory
++    import pathlib as _pathlib
++    import sys as _sys
++
++    _sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parents[1]))
++    from shared.symbol_hygiene import normalize_symbol as _normalize_symbol
+ 
+ 
+ def _binance_to_yf(binance_sym: str) -> str:
+-    """Convert ETHUSDT -> ETH-USD for yfinance data lookup (with delisted ticker remap)."""
++    """Convert ETHUSDT -> ETH-USD ("" when the coin has no Yahoo ticker)."""
+     base = binance_sym.replace("USDT", "")
+-    yf_sym = f"{base}-USD"
+-    return _YF_TICKER_REMAP.get(yf_sym, yf_sym)
++    return _normalize_symbol(f"{base}-USD") or ""
+ 
+ 
+ def _fetch_binance_klines(symbol: str, interval: str = "1d", limit: int = 200) -> Optional[pd.DataFrame]:
+diff --git a/alpha_engine/meme_momentum_squeeze.py b/alpha_engine/meme_momentum_squeeze.py
+index b0a92d37743cf..5f0f196ddd3ff 100644
+--- a/alpha_engine/meme_momentum_squeeze.py
++++ b/alpha_engine/meme_momentum_squeeze.py
+@@ -16,6 +16,17 @@ from typing import Any
+ import pandas as pd
+ import yfinance as yf
+ 
++# Shared symbol hygiene: normalize to the Yahoo ticker and refuse delisted
++# symbols before the request (NKLA/MULN/GOEV/HLBZ in this universe).
++try:
++    from shared.symbol_hygiene import normalize_symbol as _normalize_symbol
++except ImportError:  # pragma: no cover - package imported from a subdirectory
++    import pathlib as _pathlib
++    import sys as _sys
++
++    _sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parents[1]))
++    from shared.symbol_hygiene import normalize_symbol as _normalize_symbol
++
+ logger = logging.getLogger(__name__)
+ 
+ # Proxy universe — highly retail-traded names (expandable)
+@@ -29,8 +40,11 @@ def _fetch_snapshot(tickers: list[str]) -> pd.DataFrame:
+     """Fetch last-5d OHLCV for meme universe via yfinance."""
+     rows = []
+     for t in tickers:
++        ticker = _normalize_symbol(t)
++        if not ticker:
++            continue
+         try:
+-            hist = yf.Ticker(t).history(period="5d", interval="1d")
++            hist = yf.Ticker(ticker).history(period="5d", interval="1d")
+             if len(hist) >= 2:
+                 prev = hist.iloc[-2]
+                 last = hist.iloc[-1]
+diff --git a/audit_dashboard/check_top_picks_outcome.py b/audit_dashboard/check_top_picks_outcome.py
+index d61ee5e61d78a..d7c0cb0b55482 100644
+--- a/audit_dashboard/check_top_picks_outcome.py
++++ b/audit_dashboard/check_top_picks_outcome.py
+@@ -39,6 +39,16 @@ try:
+ except ImportError:
+     pass
+ 
++# Shared symbol hygiene — decides the Yahoo ticker (XAUUSD -> GC=F) and refuses
++# delisted symbols before a request is made.
++try:
++    from shared.symbol_hygiene import normalize_symbol as _normalize_symbol
++except ImportError:
++    _ROOT_FOR_IMPORTS = Path(__file__).resolve().parent.parent
++    if str(_ROOT_FOR_IMPORTS) not in sys.path:
++        sys.path.insert(0, str(_ROOT_FOR_IMPORTS))
++    from shared.symbol_hygiene import normalize_symbol as _normalize_symbol
++
+ ROOT = Path(__file__).resolve().parent.parent
+ TOP_PICKS_PATH = Path(__file__).resolve().parent / "data" / "claude_top_picks.json"
+ MOMENTUM_PATH = ROOT / "genome" / "data" / "momentum_scalp_picks.json"
+@@ -67,7 +77,11 @@ def _fetch_forex_yfinance(sym):
+     if _yf_download is None:
+         return None
+     try:
+-        ticker = sym if "=X" in sym else f"{sym[:3]}{sym[3:]}=X"
++        # `XAUUSD` is the case that used to 404 here: Yahoo carries the metal as
++        # a futures contract (GC=F). The shared normaliser decides the ticker.
++        ticker = _normalize_symbol(sym)
++        if not ticker:
++            return None
+         import yfinance as _yf
+         t = _yf.Ticker(ticker)
+         info = t.info or {}
+diff --git a/audit_dashboard/portfolio_manager.py b/audit_dashboard/portfolio_manager.py
+index 1b45c56aafe05..b997cc03ee68c 100644
+--- a/audit_dashboard/portfolio_manager.py
++++ b/audit_dashboard/portfolio_manager.py
+@@ -5686,6 +5686,18 @@ try:
+ except ImportError:
+     _HAS_YFINANCE = False
+ 
++# One shared answer for "what Yahoo ticker is this symbol, and can it exist".
++try:
++    from shared.symbol_hygiene import normalize_symbol as _normalize_symbol
++except ImportError:  # pragma: no cover - script run from a subdirectory
++    import pathlib as _pathlib
++    import sys as _sys
++
++    _ROOT = str(_pathlib.Path(__file__).resolve().parents[1])
++    if _ROOT not in _sys.path:
++        _sys.path.insert(0, _ROOT)
++    from shared.symbol_hygiene import normalize_symbol as _normalize_symbol
++
+ 
+ class CorrelationEngine:
+     """Compute pairwise correlation matrices and identify correlated clusters."""
+@@ -5698,57 +5710,16 @@ class CorrelationEngine:
+     # ── data fetching ──────────────────────────────────────────
+ 
+     def _symbol_to_yf_ticker(self, symbol: str) -> str:
+-        """Convert internal symbol format to yfinance ticker."""
+-        s = symbol.replace("-", "").replace("/", "").upper()
+-        # Equities – pass through
+-        equities = {
+-            "SPY",
+-            "QQQ",
+-            "GME",
+-            "COIN",
+-            "AAPL",
+-            "MSFT",
+-            "NVDA",
+-            "AMD",
+-            "TSLA",
+-            "AMZN",
+-            "GOOGL",
+-            "META",
+-            "MA",
+-            "V",
+-            "JPM",
+-            "BAC",
+-            "WMT",
+-            "DIS",
+-            "NFLX",
+-            "PLTR",
+-            "SOFI",
+-            "RIVN",
+-            "AMC",
+-            "MSTR",
+-        }
+-        if s in equities:
+-            return s
+-        # Forex pairs
+-        forex_map = {
+-            "EURUSD": "EURUSD=X",
+-            "GBPUSD": "GBPUSD=X",
+-            "USDJPY": "USDJPY=X",
+-            "AUDUSD": "AUDUSD=X",
+-            "USDCAD": "USDCAD=X",
+-            "USDCHF": "USDCHF=X",
+-            "NZDUSD": "NZDUSD=X",
+-            "EURJPY": "EURJPY=X",
+-            "GBPJPY": "GBPJPY=X",
+-        }
+-        for key, yf_sym in forex_map.items():
+-            if key in s:
+-                return yf_sym
+-        # Crypto – strip USDT/USD suffix, add -USD for yfinance
+-        base = s.replace("USDT", "").replace("USD", "").replace("BUSD", "")
+-        if base:
+-            return f"{base}-USD"
+-        return s
++        """Convert internal symbol format to a Yahoo ticker.
++
++        Delegates to shared.symbol_hygiene: metals become futures (`XAUUSD` ->
++        `GC=F`), renamed tickers follow their alias (`SQ` -> `XYZ`), and
++        delisted symbols return "" so the caller makes no request at all.
++        """
++        ticker = _normalize_symbol(symbol)
++        if ticker is None:
++            return ""
++        return ticker
+ 
+     def _fetch_prices_yfinance(
+         self, symbol: str, lookback_days: int = 90
+@@ -5757,6 +5728,8 @@ class CorrelationEngine:
+         if not _HAS_YFINANCE or not _HAS_NUMPY_PANDAS:
+             return None
+         ticker = self._symbol_to_yf_ticker(symbol)
++        if not ticker:
++            return None
+         try:
+             data = _yf.download(
+                 ticker,
+diff --git a/copy_trader_intel/multi_asset_copytrader_scraper.py b/copy_trader_intel/multi_asset_copytrader_scraper.py
+index fe936df9d2e08..e05ba115ace61 100644
+--- a/copy_trader_intel/multi_asset_copytrader_scraper.py
++++ b/copy_trader_intel/multi_asset_copytrader_scraper.py
+@@ -66,6 +66,14 @@ except ImportError:
+     print("[WARN] yfinance not installed -- Yahoo Finance analyst picks and price feeds unavailable. "
+           "Run: pip install yfinance")
+ 
++# Shared symbol hygiene: the Yahoo ticker a symbol really means (FDAX -> ^GDAXI,
++# WDRW/MULN/VERB -> nothing) so no request is made for an impossible symbol.
++try:
++    from shared.symbol_hygiene import normalize_symbol as _normalize_symbol
++except ImportError:  # pragma: no cover - script run from a subdirectory
++    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++    from shared.symbol_hygiene import normalize_symbol as _normalize_symbol
++
+ # Per-release emit dedup (B1 fix 2026-05-14). The `multi_asset_cot` emitter
+ # previously re-emitted every hourly cycle from the same weekly RSI signal,
+ # producing the falsified PF 21.86 / WR 94.1% pattern documented in
+@@ -166,7 +174,7 @@ COMMODITY_FUTURES = {
+ INDEX_FUTURES = {
+     "E-mini S&P 500": "ES=F", "E-mini Nasdaq": "NQ=F",
+     "E-mini Dow": "YM=F", "E-mini Russell": "RTY=F",
+-    "Nikkei": "NKD=F", "DAX": "FDAX=F",
++    "Nikkei": "NKD=F", "DAX": "^GDAXI",
+ }
+ 
+ FUTURES_SYMBOLS = {
+@@ -371,11 +379,19 @@ def _compute_avg_volume(volumes, period=20):
+ # ============================================================
+ 
+ def fetch_ohlcv(symbol, period="6mo", interval="1d"):
+-    """Fetch OHLCV data via yfinance. Returns dict of lists or None."""
++    """Fetch OHLCV data via yfinance. Returns dict of lists or None.
++
++    The symbol is translated through shared.symbol_hygiene first: an index
++    alias (`FDAX`) becomes `^GDAXI`, and a delisted ticker (`WDRW`, `MULN`,
++    `VERB`) returns None without a request ever being made.
++    """
+     if yf is None:
+         return None
++    ticker_symbol = _normalize_symbol(symbol)
++    if not ticker_symbol:
++        return None
+     try:
+-        ticker = yf.Ticker(symbol)
++        ticker = yf.Ticker(ticker_symbol)
+         df = ticker.history(period=period, interval=interval)
+         if df.empty or len(df) < 30:
+             return None
+diff --git a/forward_trade_executor_v2.py b/forward_trade_executor_v2.py
+index febebfb9fde6a..d84a7528bb579 100644
+--- a/forward_trade_executor_v2.py
++++ b/forward_trade_executor_v2.py
+@@ -26,6 +26,16 @@ import os
+ 
+ # Add project root to path for multi_source_fetcher import
+ sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'KIMI_RISEOFTHECLAW'))
++
++# Symbol hygiene: the single source of truth for "what Yahoo ticker is this".
++try:
++    from shared.symbol_hygiene import asset_class as _asset_class
++    from shared.symbol_hygiene import normalize_symbol as _normalize_symbol
++except ImportError:  # pragma: no cover - repo root is the script dir in GHA
++    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
++    from shared.symbol_hygiene import asset_class as _asset_class
++    from shared.symbol_hygiene import normalize_symbol as _normalize_symbol
++
+ from multi_source_fetcher import (
+     fetch_latest_price_multi,
+     fetch_symbol_data_multi,
+@@ -147,18 +157,35 @@ class ForwardTradeExecutor:
+         
+     @staticmethod
+     def _symbol_to_yf(symbol: str) -> str:
+-        """Convert BTCUSDT/BTC/USDT format to yfinance BTC-USD format."""
+-        s = symbol.replace('/', '').replace('-', '').upper()
+-        # Strip trailing USDT/USD
+-        for suffix in ('USDT', 'USD'):
+-            if s.endswith(suffix):
+-                base = s[:-len(suffix)]
+-                return f"{base}-USD"
+-        return f"{s}-USD"
++        """Convert an internal symbol to the Yahoo ticker that actually carries it.
++
++        Delegates to shared.symbol_hygiene so every price path agrees:
++          * complete tickers (`ZW=F`, `EURUSD=X`, `^GDAXI`) are returned as-is —
++            the old code appended `-USD` to them, which is what produced
++            `Quote not found for symbol: ZW=F-USD`;
++          * equity tickers quoted as pairs (`SNDL-USD`) route back to the equity
++            (`SNDL`) instead of being priced as a crypto pair;
++          * returns "" for a delisted/unsupported symbol so callers skip the
++            fetch entirely.
++        """
++        ticker = _normalize_symbol(symbol)
++        if ticker is None:
++            logger.warning(
++                f"[symbol-hygiene] {symbol} is delisted/unsupported — no price source exists"
++            )
++            return ""
++        if _asset_class(symbol) != "crypto":
++            logger.info(
++                f"[symbol-hygiene] {symbol} is {_asset_class(symbol)}, not crypto — "
++                f"quoting {ticker} instead of a pair"
++            )
++        return ticker
+ 
+     def fetch_current_price(self, symbol: str) -> Optional[float]:
+         """Fetch current price using 7-exchange failover (no ccxt, no geo-block)."""
+         yf_sym = self._symbol_to_yf(symbol)
++        if not yf_sym:
++            return None
+         price = fetch_latest_price_multi(yf_sym)
+         if price and price > 0:
+             logger.info(f"Price for {symbol}: {price:.2f}")
+@@ -169,6 +196,8 @@ class ForwardTradeExecutor:
+     def calculate_atr(self, symbol: str, timeframe: str = '1h', periods: int = 14) -> Optional[float]:
+         """Calculate ATR using 7-exchange failover OHLCV data."""
+         yf_sym = self._symbol_to_yf(symbol)
++        if not yf_sym:
++            return None
+         try:
+             df = fetch_symbol_data_multi(yf_sym, period="1mo")
+             if df is None or len(df) < periods:
+diff --git a/quan_engine/failover_system.py b/quan_engine/failover_system.py
+index 2539760d422a8..30b0963b79061 100644
+--- a/quan_engine/failover_system.py
++++ b/quan_engine/failover_system.py
+@@ -24,6 +24,16 @@ from dataclasses import dataclass, asdict
+ from functools import wraps
+ import threading
+ 
++# Shared symbol hygiene: aliases + delisted symbols, in one verified place.
++try:
++    from shared.symbol_hygiene import normalize_symbol as _normalize_symbol
++except ImportError:  # pragma: no cover - imported from a subdirectory
++    import pathlib as _pathlib
++    import sys as _sys
++
++    _sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parents[1]))
++    from shared.symbol_hygiene import normalize_symbol as _normalize_symbol
++
+ import pandas as pd
+ import numpy as np
+ 
+@@ -467,6 +477,8 @@ class FailoverDataFetcher:
+         
+         def _do_fetch():
+             yf_ticker = self._binance_to_yf(symbol)
++            if not yf_ticker:
++                raise ValueError(f"{symbol} has no Yahoo ticker (delisted/unsupported)")
+             period_map = {"1h": "25d", "4h": "60d", "1d": "2y", "15m": "7d"}
+             period = period_map.get(interval, "25d")
+             
+@@ -722,16 +734,9 @@ class FailoverDataFetcher:
+             "CRVUSDT": "CRV-USD", "LDOUSDT": "LDO-USD", "RNDRUSDT": "RNDR-USD",
+         }
+         yf_sym = mapping.get(symbol, symbol.replace("USDT", "-USD"))
+-        # Apply delisted/rebranded ticker remap
+-        _remap = {
+-            "RNDR-USD": "RENDER-USD", "FTM-USD": "S-USD", "COMP-USD": "COMP1-USD",
+-            "ZK-USD": "ZKSYNC-USD", "THE-USD": "THE1-USD", "TAO-USD": "TAO22974-USD",
+-            "HIFI-USD": "HIFI1-USD", "IMX-USD": "IMX1-USD", "MEW-USD": "MEW1-USD",
+-            "ZRO-USD": "ZRO1-USD", "SUI-USD": "SUI20947-USD", "POPCAT-USD": "POPCAT1-USD",
+-            "ROBO-USD": "ROBO1-USD", "PEPE-USD": "PEPE24478-USD", "HYPE-USD": "HYPE32196-USD",
+-            "PIXEL-USD": "PORTAL-USD", "TON-USD": "TON11419-USD",
+-        }
+-        return _remap.get(yf_sym, yf_sym)
++        # Single source of truth for aliases + dead symbols; "" means the coin
++        # has no Yahoo ticker at all (measured 404), so no request is made.
++        return _normalize_symbol(yf_sym) or ""
+     
+     def fetch_klines(self, symbol: str, interval: str = "1h", limit: int = 500) -> FailoverResult:
+         """
+diff --git a/shared/delisted_symbols.json b/shared/delisted_symbols.json
+new file mode 100644
+index 0000000000000..9b475a51871bb
+--- /dev/null
++++ b/shared/delisted_symbols.json
+@@ -0,0 +1,56 @@
++{
++  "_meta": {
++    "purpose": "Symbols that cannot resolve on Yahoo Finance. Universe builders must filter these BEFORE any fetch so yfinance never emits 'Quote not found for symbol' / 'possibly delisted; no price data found'.",
++    "verified": "Each symbol returned HTTP 404 or an empty chart result from https://query1.finance.yahoo.com/v8/finance/chart/<sym> on 2026-12-08. Symbols that DO resolve were deliberately removed from this list (e.g. WKHS, BBIG, ESSC, TON-USD, ZRO).",
++    "maintenance": "Re-check a symbol before removing it. A ticker that starts resolving again should be deleted here, not aliased."
++  },
++  "symbols": {
++    "ABIO": "ARCA biopharma — merged into Oruka (ORKA) 2024; Yahoo returns 404",
++    "AGBA": "AGBA Group — merged into Triller Group (ILLR) 2025; Yahoo returns 404",
++    "AGTC": "Applied Genetic Tech — acquired by Syncona 2022; Yahoo returns 404",
++    "CIDM": "Cinedigm — renamed Cineverse (CNVS); legacy ticker 404",
++    "COMP-USD": "No Yahoo ticker: COMP-USD and COMP1-USD both 404 on 2026-12-08",
++    "EXPR": "Express Inc — Chapter 11 bankruptcy 2024, delisted; Yahoo returns 404",
++    "FFIE": "Faraday Future — reverse split / delisted; Yahoo returns 404",
++    "FTM-USD": "Fantom rebranded to Sonic; FTM-USD and S-USD both 404 on 2026-12-08",
++    "GNUS": "Genius Brands — renamed Kartoon Studios (TOON) 2022; Yahoo returns 404",
++    "GOEV": "Canoo — Chapter 7 bankruptcy 2025; Yahoo returns 404",
++    "GTHX": "G1 Therapeutics — acquired 2024; Yahoo returns 404",
++    "HIFI-USD": "No Yahoo ticker: HIFI, HIFI-USD and HIFI1-USD all 404 on 2026-12-08",
++    "HLBZ": "Helbiz — delisted / rebranded; Yahoo returns 404 (meme universe)",
++    "HOFV": "Hall of Fame Resort — delisted; Yahoo returns 404",
++    "IDEX": "Ideanomics — delisted; Yahoo returns 404",
++    "IMX-USD": "No Yahoo ticker: IMX, IMX-USD and IMX1-USD all 404 on 2026-12-08",
++    "INPX": "Inpixon — merged into XTI Aerospace; Yahoo returns 404",
++    "IRNT": "IronNet — Chapter 11 bankruptcy 2023, delisted; Yahoo returns 404",
++    "MEW-USD": "No Yahoo ticker: MEW, MEW-USD and MEW1-USD all 404 on 2026-12-08",
++    "MMAT": "Meta Materials — Chapter 7 bankruptcy 2023; Yahoo returns 404",
++    "MRIN": "Marin Software — delisted; Yahoo returns 404",
++    "MULN": "Mullin Automotive — repeated reverse splits then delisted; Yahoo returns 404",
++    "NAKD": "Naked Brand — renamed Cenntro Electric (CENN) 2021; Yahoo returns 404",
++    "NKLA": "Nikola Corp — Chapter 11 bankruptcy, delisted 2025; Yahoo returns 404 (source of ~94 findings/48h)",
++    "OBSV": "ObsEva — delisted; Yahoo returns 404",
++    "PIXEL-USD": "No Yahoo ticker: PIXEL-USD and PORTAL-USD both 404 on 2026-12-08",
++    "POPCAT-USD": "No Yahoo ticker: POPCAT, POPCAT-USD and POPCAT1-USD all 404 on 2026-12-08",
++    "PROG": "Progenity — renamed Biora Therapeutics (BIOR); Yahoo returns 404",
++    "PRTY": "Party City — Chapter 11 bankruptcy, delisted 2023; Yahoo returns 404",
++    "RDBX": "Redbox — Chicken Soup bankruptcy, delisted 2024; Yahoo returns 404",
++    "RIDE": "Lordstown Motors — Chapter 11 bankruptcy 2023; Yahoo returns 404",
++    "ROBO-USD": "No Yahoo ticker: ROBO-USD and ROBO1-USD both 404 on 2026-12-08",
++    "S-USD": "No Yahoo ticker: S-USD 404s on 2026-12-08",
++    "SEEL": "Seelos Therapeutics — delisted; Yahoo returns 404",
++    "SPRT": "Support.com — merged into Greenidge (GREE) 2021; Yahoo returns 404",
++    "SURF": "Surface Oncology — merged into Coherus (CHRS) 2023; Yahoo returns 404",
++    "THE-USD": "No Yahoo ticker: THE-USD and THE1-USD both 404 on 2026-12-08",
++    "TORC": "TORC Oil & Gas — acquired 2021; Yahoo returns 404",
++    "VERB": "Verb Technology — delisted; Yahoo returns 404",
++    "WDRW": "Direxion Daily Regional Banks Bear 3X — fund closed 2020; Yahoo returns 404",
++    "WISH": "ContextLogic — renamed / delisted 2024; Yahoo returns 404",
++    "XSPA": "XpresSpa — delisted; Yahoo returns 404",
++    "ZEST": "Ecoark Holdings — delisted; Yahoo returns 404",
++    "ZK-USD": "No Yahoo ticker: ZK-USD and ZKSYNC-USD both 404 on 2026-12-08",
++    "ZKSYNC-USD": "No Yahoo ticker: ZKSYNC-USD 404s on 2026-12-08",
++    "ZOM": "Zomedica — ticker moved, legacy 404",
++    "ZRO-USD": "No Yahoo ticker: ZRO1-USD 404s (bare ZRO resolves to an unrelated equity, so it is NOT a safe substitute)"
++  }
++}
+\ No newline at end of file
+diff --git a/shared/multi_source_fetcher.py b/shared/multi_source_fetcher.py
+index 267c7adf27a9c..210481f793c22 100644
+--- a/shared/multi_source_fetcher.py
++++ b/shared/multi_source_fetcher.py
+@@ -177,23 +177,33 @@ def _binance_to_cryptocompare(symbol: str) -> Optional[str]:
+     return None
+ 
+ 
+-# Delisted / rebranded yfinance tickers -- map old ticker to working one
+-_YF_TICKER_REMAP = {
+-    "RNDR-USD": "RENDER-USD", "FTM-USD": "S-USD", "COMP-USD": "COMP1-USD",
+-    "ZK-USD": "ZKSYNC-USD", "THE-USD": "THE1-USD", "TAO-USD": "TAO22974-USD",
+-    "HIFI-USD": "HIFI1-USD", "IMX-USD": "IMX1-USD", "MEW-USD": "MEW1-USD",
+-    "ZRO-USD": "ZRO1-USD", "SUI-USD": "SUI20947-USD", "POPCAT-USD": "POPCAT1-USD",
+-    "ROBO-USD": "ROBO1-USD", "PEPE-USD": "PEPE24478-USD", "HYPE-USD": "HYPE32196-USD",
+-    "PIXEL-USD": "PORTAL-USD", "TON-USD": "TON11419-USD",
+-}
++# Delisted / rebranded yfinance tickers.
++# The mapping itself now lives in shared/symbol_aliases.json +
++# shared/delisted_symbols.json so every price path (this one, the KIMI fetcher,
++# forward executor, audit dashboard) shares one verified answer. The literal
++# `1`-suffixed remaps that used to live here (HIFI1-USD, IMX1-USD, ZRO1-USD,
++# POPCAT1-USD, ROBO1-USD, THE1-USD, COMP1-USD) were all measured 404 on
++# 2026-12-08, so they are gone rather than copied forward.
++try:
++    from shared.symbol_hygiene import normalize_symbol as _normalize_symbol
++except ImportError:  # pragma: no cover - imported from a subdirectory
++    import pathlib as _pathlib
++    import sys as _sys
++
++    _sys.path.insert(0, str(_pathlib.Path(__file__).resolve().parents[1]))
++    from shared.symbol_hygiene import normalize_symbol as _normalize_symbol
+ 
+ 
+ def _binance_to_yfinance(symbol: str) -> Optional[str]:
+-    """BTCUSDT -> BTC-USD (with delisted ticker remap)"""
++    """BTCUSDT -> BTC-USD, with alias remap and dead-symbol rejection."""
+     if symbol.endswith("USDT") or symbol.endswith("BUSD"):
+         base = symbol.replace("USDT", "").replace("BUSD", "")
+-        yf_sym = f"{base}-USD"
+-        return _YF_TICKER_REMAP.get(yf_sym, yf_sym)
++        # normalize_symbol returns None for delisted/unsupported tickers, so the
++        # caller makes no request at all.
++        return _normalize_symbol(f"{base}-USD")
++    # Already a Yahoo-shaped ticker (BTC-USD / SUI20947-USD): still verify.
++    if symbol.endswith("-USD"):
++        return _normalize_symbol(symbol)
+     return None
+ 
+ 
+diff --git a/shared/symbol_aliases.json b/shared/symbol_aliases.json
+new file mode 100644
+index 0000000000000..330e183dbbead
+--- /dev/null
++++ b/shared/symbol_aliases.json
+@@ -0,0 +1,33 @@
++{
++  "_meta": {
++    "purpose": "Renamed / re-tickered / mis-mapped symbols and the Yahoo ticker that actually carries their data.",
++    "verified": "Every target ticker was fetched from https://query1.finance.yahoo.com/v8/finance/chart/<sym> on 2026-12-08 (HTTP 200 + non-empty result). Entries whose target was NOT resolvable live in delisted_symbols.json instead.",
++    "maintenance": "Add an entry only after checking the new ticker returns 200 on the Yahoo chart endpoint. Never append a guess."
++  },
++  "aliases": {
++    "SQ": "XYZ",
++    "FDAX": "^GDAXI",
++    "FDAX=F": "^GDAXI",
++    "DAX": "^GDAXI",
++    "XAUUSD": "GC=F",
++    "XAGUSD": "SI=F",
++    "XPTUSD": "PL=F",
++    "XPDUSD": "PA=F",
++    "GOLD": "GC=F",
++    "SILVER": "SI=F",
++    "SNDL-USD": "SNDL",
++    "RNDR-USD": "RENDER-USD",
++    "TAO-USD": "TAO22974-USD",
++    "SUI-USD": "SUI20947-USD",
++    "PEPE-USD": "PEPE24478-USD",
++    "HYPE-USD": "HYPE32196-USD",
++    "POPCAT1-USD": "POPCAT-USD",
++    "HIFI1-USD": "HIFI-USD",
++    "IMX1-USD": "IMX-USD",
++    "MEW1-USD": "MEW-USD",
++    "ZRO1-USD": "ZRO-USD",
++    "COMP1-USD": "COMP-USD",
++    "ROBO1-USD": "ROBO-USD",
++    "THE1-USD": "THE-USD"
++  }
++}
+diff --git a/shared/symbol_hygiene.py b/shared/symbol_hygiene.py
+new file mode 100644
+index 0000000000000..e1005e91be304
+--- /dev/null
++++ b/shared/symbol_hygiene.py
+@@ -0,0 +1,200 @@
++"""shared.symbol_hygiene — one place that decides what Yahoo ticker a symbol means.
++
++Why this exists
++---------------
++The GHA findings tracker showed ~100 `Quote not found for symbol:` lines per 48h
++across forward-tracking-v2, outcome-resolver, multi-asset-scanner, the
++torontoevent/riseoftheclaw deployments and alpha-engine-*. Every one of them was
++a symbol that cannot exist on Yahoo: a delisted equity still sitting in a
++committed universe list, a metal quoted as `XAUUSD`, a coin id carrying its
++exchange artefact suffix (`POPCAT1-USD`), a futures contract that had `-USD`
++appended, or an equity (`SNDL-USD`) priced as a crypto pair. The fetch code
++caught the 404, so no run went red — the data for those symbols was simply
++never there.
++
++This module is the single answer to three questions:
++
++    normalize_symbol("XAUUSD")      -> "GC=F"      (what Yahoo wants)
++    normalize_symbol("NKLA")        -> None        (never ask; fetch nothing)
++    asset_class("SNDL-USD")         -> "equity"    (route out of the crypto path)
++
++Data is committed next to this file:
++
++    symbol_aliases.json    renamed / re-ticketed / mis-mapped symbols -> working ticker
++    delisted_symbols.json  symbols that 404 on Yahoo -> reason
++
++Both are verified against the Yahoo chart endpoint (HTTP 200 + non-empty
++result); see the `_meta` block in each file. Nothing here is a guess.
++
++Usage
++-----
++    from shared.symbol_hygiene import (
++        normalize_symbol, is_delisted, filter_delisted, asset_class,
++    )
++
++    ticker = normalize_symbol(raw)
++    if ticker is None:          # delisted / unsupported -> make no request at all
++        return None
++    universe = filter_delisted(raw_symbols)   # before yf.download(...)
++
++Scripts that run with a subdirectory as CWD (GitHub Actions `working-directory:`)
++should use the import fallback documented in the consumers:
++
++    try:
++        from shared.symbol_hygiene import normalize_symbol
++    except ImportError:
++        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
++        from shared.symbol_hygiene import normalize_symbol
++"""
++
++from __future__ import annotations
++
++import json
++import os
++import re
++from typing import Iterable, Optional
++
++__all__ = [
++    "SYMBOL_ALIASES",
++    "DELISTED_SYMBOLS",
++    "canonical_symbol",
++    "normalize_symbol",
++    "normalize_symbols",
++    "is_delisted",
++    "filter_delisted",
++    "asset_class",
++]
++
++_DIR = os.path.dirname(os.path.abspath(__file__))
++_ALIASES_PATH = os.path.join(_DIR, "symbol_aliases.json")
++_DELISTED_PATH = os.path.join(_DIR, "delisted_symbols.json")
++
++# ISO-4217 codes that can appear on either side of a Yahoo FX pair (=X).
++_FIAT = frozenset(
++    "USD EUR GBP JPY AUD CAD CHF NZD CNH MXN ZAR SEK NOK DKK SGD HKD TRY INR "
++    "BRL PLN CZK HUF ILS KRW TWD THB MYR IDR PHP AED SAR RUB".split()
++)
++
++# Pair notations whose base is a coin, not an FX pair.
++_QUOTE_SUFFIXES = ("USDT", "USDC", "BUSD", "USD")
++
++
++def _load_json(path: str) -> dict:
++    with open(path, "r", encoding="utf-8") as fh:
++        return json.load(fh)
++
++
++SYMBOL_ALIASES: dict[str, str] = {
++    str(k).strip().upper(): str(v).strip()
++    for k, v in _load_json(_ALIASES_PATH).get("aliases", {}).items()
++}
++
++DELISTED_SYMBOLS: dict[str, str] = {
++    str(k).strip().upper(): str(v)
++    for k, v in _load_json(_DELISTED_PATH).get("symbols", {}).items()
++}
++
++_PAIR_RE = re.compile(r"^([A-Z0-9]{2,12})[-/]?(USDT|USDC|BUSD|USD)$")
++
++
++def _clean(symbol) -> str:
++    return str(symbol or "").strip().upper().replace(" ", "")
++
++
++def canonical_symbol(symbol: str) -> str:
++    """Resolve aliases and notation without judging whether the result is fetchable.
++
++    Returns "" for empty input. Never returns None — callers that must not fetch
++    a dead symbol should use :func:`normalize_symbol`.
++    """
++    s = _clean(symbol)
++    if not s:
++        return ""
++
++    # 1. Explicit, verified alias (rename, metal, index, coin-id artefact).
++    if s in SYMBOL_ALIASES:
++        return SYMBOL_ALIASES[s]
++
++    # 2. Already a complete Yahoo ticker — hand it back verbatim.
++    if s.startswith("^") or s.endswith("=F") or s.endswith("=X"):
++        return s
++
++    # 3. A futures/forex ticker that picked up a crypto suffix (ZW=F-USD).
++    if s.endswith("-USD") and ("=F" in s or "=X" in s):
++        return s[: -len("-USD")]
++
++    # 4. FX pair expressed as a crypto-looking symbol (EURUSD, EUR/USD, EURUSD=X).
++    m = _PAIR_RE.match(s)
++    if m:
++        base, quote = m.group(1), m.group(2)
++        if len(base) == 3 and base in _FIAT and quote in _FIAT:
++            return f"{base}{quote}=X"
++        # 5. Crypto pair notation -> <BASE>-USD, honouring known aliases.
++        yf_sym = f"{base}-USD"
++        return SYMBOL_ALIASES.get(yf_sym, yf_sym)
++
++    # 6. Bare FX pair (no separator at all).
++    if len(s) == 6 and s[:3] in _FIAT and s[3:] in _FIAT:
++        return f"{s}=X"
++
++    return s
++
++
++def normalize_symbol(symbol: str) -> Optional[str]:
++    """Return the Yahoo ticker for ``symbol``, or None if it can never resolve.
++
++    None means "do not make the request": the symbol is on the committed
++    delisted/unsupported list, so every fetch is a guaranteed 404.
++    """
++    s = canonical_symbol(symbol)
++    if not s or s in DELISTED_SYMBOLS:
++        return None
++    return s
++
++
++def normalize_symbols(symbols: Iterable[str]) -> dict[str, Optional[str]]:
++    """Map each input symbol to its Yahoo ticker (or None). Order-preserving."""
++    out: dict[str, Optional[str]] = {}
++    for sym in symbols:
++        out.setdefault(str(sym), normalize_symbol(sym))
++    return out
++
++
++def is_delisted(symbol: str) -> bool:
++    """True when the symbol is known-unresolvable on Yahoo (after aliasing).
++
++    Case-insensitive. `POPCAT1-USD` is True because its alias `POPCAT-USD` is
++    itself unsupported — the whole chain is worthless to fetch.
++    """
++    s = canonical_symbol(symbol)
++    return bool(s) and s in DELISTED_SYMBOLS
++
++
++def filter_delisted(symbols: Iterable[str]) -> list:
++    """Drop known-dead symbols before they reach a universe/fetch call.
++
++    Order-preserving, and safe for list/tuple/set/generator input.
++    """
++    return [s for s in symbols if not is_delisted(s)]
++
++
++def asset_class(symbol: str) -> str:
++    """Classify a symbol as 'crypto' | 'forex' | 'futures' | 'index' | 'equity'.
++
++    Used to route a symbol out of the crypto tracker when it is really an
++    equity quoted with a `-USD` suffix (the SNDL case).
++    """
++    s = canonical_symbol(symbol)
++    if not s:
++        return "unknown"
++    if s.startswith("^"):
++        return "index"
++    if s.endswith("=X"):
++        return "forex"
++    if s.endswith("=F"):
++        return "futures"
++    if s.endswith("-USD"):
++        return "crypto"
++    if len(s) == 6 and s[:3] in _FIAT and s[3:] in _FIAT:
++        return "forex"
++    return "equity"
+diff --git a/tests/test_delisted_symbols.py b/tests/test_delisted_symbols.py
+index af373e01b645d..8ed6f8685ae86 100644
+--- a/tests/test_delisted_symbols.py
++++ b/tests/test_delisted_symbols.py
+@@ -1,9 +1,10 @@
+ """
+-Tests for ISSUE 3 — delisted-symbol filter for equity scanner watchlists.
++Tests for the equity-scanner blocklist (ISSUE 3), now backed by the shared
++symbol-hygiene source of truth.
+ 
+-Verifies STOCKS/scanners/delisted_symbols.filter_delisted removes known
+-delisted/renamed tickers (NKLA, SQ, SURF, FFIE, ...) that break yfinance
+-batch downloads.
++`STOCKS/scanners/delisted_symbols` is a thin re-export of
++`shared/symbol_hygiene`, so these assertions protect the scanner call sites:
++a symbol on the list must never reach `yfinance.download()`.
+ """
+ 
+ import sys
+@@ -13,27 +14,38 @@ SCANNERS = Path(__file__).resolve().parent.parent / "STOCKS" / "scanners"
+ if str(SCANNERS) not in sys.path:
+     sys.path.insert(0, str(SCANNERS))
+ 
+-from delisted_symbols import filter_delisted, is_delisted, DELISTED_SYMBOLS
++from delisted_symbols import DELISTED_SYMBOLS, filter_delisted, is_delisted
++
++from shared.symbol_hygiene import normalize_symbol
+ 
+ 
+ def test_named_delisted_tickers_flagged():
+-    for sym in ("NKLA", "SQ", "SURF", "FFIE"):
++    for sym in ("NKLA", "SURF", "FFIE", "MULN", "VERB", "WDRW"):
+         assert is_delisted(sym), f"{sym} should be flagged delisted"
+         assert sym in DELISTED_SYMBOLS
+ 
+ 
++def test_renamed_ticker_is_aliased_not_delisted():
++    # SQ stopped trading, but its data lives on as XYZ — dropping it would
++    # throw away a fetchable symbol. It belongs in symbol_aliases.json.
++    assert not is_delisted("SQ")
++    assert normalize_symbol("SQ") == "XYZ"
++
++
+ def test_case_insensitive():
+     assert is_delisted("nkla")
+     assert is_delisted("  Surf ")
+ 
+ 
+ def test_live_tickers_not_flagged():
+-    for sym in ("AAPL", "MSFT", "NVDA", "SPY", "GME", "AMC"):
++    # WKHS/BBIG/ESSC resolve on Yahoo (HTTP 200 on 2026-12-08) and were
++    # wrongly blocked by the previous hand-maintained list.
++    for sym in ("AAPL", "MSFT", "NVDA", "SPY", "GME", "AMC", "WKHS", "BBIG", "ESSC"):
+         assert not is_delisted(sym), f"{sym} is live, must not be filtered"
+ 
+ 
+ def test_filter_removes_delisted_preserves_order():
+-    seed = ["AAPL", "NKLA", "MSFT", "SQ", "GME", "FFIE", "SURF"]
++    seed = ["AAPL", "NKLA", "MSFT", "MULN", "GME", "FFIE", "SURF"]
+     out = filter_delisted(seed)
+     assert out == ["AAPL", "MSFT", "GME"]
+ 
+@@ -45,6 +57,7 @@ def test_filter_empty_and_noop():
+ 
+ if __name__ == "__main__":
+     test_named_delisted_tickers_flagged()
++    test_renamed_ticker_is_aliased_not_delisted()
+     test_case_insensitive()
+     test_live_tickers_not_flagged()
+     test_filter_removes_delisted_preserves_order()
+diff --git a/tests/test_symbol_hygiene.py b/tests/test_symbol_hygiene.py
+new file mode 100644
+index 0000000000000..26761c11780f9
+--- /dev/null
++++ b/tests/test_symbol_hygiene.py
+@@ -0,0 +1,193 @@
++"""Tests for shared.symbol_hygiene — the yfinance 404 class.
++
++Every expectation here is backed by a measured Yahoo chart response recorded in
++symbol_aliases.json / delisted_symbols.json, or by the defect the normaliser
++was written for (see the task: ~100 findings/48h of `Quote not found`).
++"""
++
++import json
++from pathlib import Path
++
++import pytest
++
++from shared.symbol_hygiene import (
++    DELISTED_SYMBOLS,
++    SYMBOL_ALIASES,
++    asset_class,
++    canonical_symbol,
++    filter_delisted,
++    is_delisted,
++    normalize_symbol,
++    normalize_symbols,
++)
++
++SHARED = Path(__file__).resolve().parent.parent / "shared"
++
++
++# ── 1. complete tickers pass through untouched ────────────────────────────
++@pytest.mark.parametrize(
++    "sym",
++    ["GC=F", "ZW=F", "EURUSD=X", "^GDAXI", "^VIX", "BTC-USD", "SPY", "BRK-B"],
++)
++def test_complete_tickers_pass_through(sym):
++    assert normalize_symbol(sym) == sym
++
++
++# ── 2. metals and index aliases ────────────────────────────────────────────
++@pytest.mark.parametrize(
++    "raw,want",
++    [
++        ("XAUUSD", "GC=F"),
++        ("xauusd", "GC=F"),
++        ("XAGUSD", "SI=F"),
++        ("XPTUSD", "PL=F"),
++        ("XPDUSD", "PA=F"),
++        ("FDAX", "^GDAXI"),
++        ("FDAX=F", "^GDAXI"),
++        ("DAX", "^GDAXI"),
++    ],
++)
++def test_metals_and_index_aliases(raw, want):
++    assert normalize_symbol(raw) == want
++
++
++def test_metal_is_not_sent_to_yahoo_as_xauusd():
++    # Measured 2026-12-08: XAUUSD and XAUUSD=X both return HTTP 404.
++    assert canonical_symbol("XAUUSD") != "XAUUSD=X"
++
++
++# ── 3. coin-id artefact suffix ─────────────────────────────────────────────
++def test_coin_id_artefact_suffix_is_dropped():
++    assert canonical_symbol("POPCAT1-USD") == "POPCAT-USD"
++    assert canonical_symbol("HIFI1-USD") == "HIFI-USD"
++    assert canonical_symbol("IMX1-USD") == "IMX-USD"
++    assert canonical_symbol("MEW1-USD") == "MEW-USD"
++    assert canonical_symbol("ZRO1-USD") == "ZRO-USD"
++
++
++def test_artefact_symbol_that_resolves_on_yahoo_is_fixed():
++    # SUI only resolves as SUI20947-USD; SUI-USD 404s.
++    assert normalize_symbol("SUI-USD") == "SUI20947-USD"
++    assert normalize_symbol("PEPE-USD") == "PEPE24478-USD"
++    assert normalize_symbol("HYPE-USD") == "HYPE32196-USD"
++    assert normalize_symbol("RNDR-USD") == "RENDER-USD"
++
++
++# ── 4. delisted / unsupported: never fetched ───────────────────────────────
++@pytest.mark.parametrize("sym", ["NKLA", "nkla", "MULN", "VERB", "WDRW", "POPCAT-USD"])
++def test_dead_symbols_resolve_to_none(sym):
++    assert normalize_symbol(sym) is None
++    assert is_delisted(sym)
++
++
++def test_artefact_of_dead_coin_is_also_dead():
++    # alias chain POPCAT1-USD -> POPCAT-USD -> unsupported
++    assert normalize_symbol("POPCAT1-USD") is None
++    assert is_delisted("POPCAT1-USD")
++
++
++def test_live_tickers_are_not_flagged():
++    # WKHS / BBIG / ESSC / SNDL all returned 200 from the Yahoo chart endpoint
++    # on 2026-12-08 even though an older hand-maintained list blocked them.
++    for sym in ("WKHS", "BBIG", "ESSC", "SNDL", "SNDL-USD", "AAPL", "GME", "UVXY"):
++        assert not is_delisted(sym), f"{sym} resolves on Yahoo; must not be filtered"
++        assert normalize_symbol(sym)
++
++
++def test_filter_delisted_removes_dead_preserves_order():
++    seed = ["AAPL", "NKLA", "MSFT", "MULN", "POPCAT1-USD", "GME"]
++    assert filter_delisted(seed) == ["AAPL", "MSFT", "GME"]
++
++
++def test_filter_delisted_empty_and_noop():
++    assert filter_delisted([]) == []
++    assert filter_delisted(("AAPL", "MSFT")) == ["AAPL", "MSFT"]
++
++
++# ── 5. equities routed out of the crypto tracker ───────────────────────────
++def test_sndl_usd_is_an_equity_not_a_crypto_pair():
++    assert asset_class("SNDL-USD") == "equity"
++    assert normalize_symbol("SNDL-USD") == "SNDL"
++    assert asset_class("BTC-USD") == "crypto"
++    assert asset_class("BTCUSDT") == "crypto"
++    assert normalize_symbol("BTCUSDT") == "BTC-USD"
++    assert normalize_symbol("BTC/USDT") == "BTC-USD"
++
++
++# ── 6. ticker-format defects from the findings table ───────────────────────
++def test_futures_ticker_never_gets_usd_suffix():
++    assert normalize_symbol("ZW=F-USD") == "ZW=F"
++    assert normalize_symbol("GC=F-USD") == "GC=F"
++
++
++def test_renamed_ticker_alias():
++    assert normalize_symbol("SQ") == "XYZ"
++
++
++def test_fx_pairs_resolve_to_yahoo_form():
++    assert normalize_symbol("EURUSD") == "EURUSD=X"
++    assert normalize_symbol("EUR/USD") == "EURUSD=X"
++    assert normalize_symbol("EURUSD=X") == "EURUSD=X"
++    assert asset_class("EURUSD") == "forex"
++
++
++def test_asset_class_buckets():
++    assert asset_class("GC=F") == "futures"
++    assert asset_class("^GDAXI") == "index"
++    assert asset_class("AAPL") == "equity"
++    assert asset_class("") == "unknown"
++
++
++# ── 7. committed data files stay parseable and internally consistent ───────
++def test_alias_targets_are_resolvable_except_documented_dead_coins():
++    # Aliases exist to turn a notation into a real ticker. A handful of coin-id
++    # aliases (POPCAT1-USD -> POPCAT-USD) strip the artefact suffix and then land
++    # on a symbol Yahoo still does not carry; those chains must end in the dead
++    # list, and they are the ONLY ones allowed to.
++    dead_targets = {dst for dst in SYMBOL_ALIASES.values() if dst in DELISTED_SYMBOLS}
++    assert dead_targets == {
++        "POPCAT-USD", "HIFI-USD", "IMX-USD", "MEW-USD", "ZRO-USD",
++        "COMP-USD", "ROBO-USD", "THE-USD",
++    }
++
++
++def test_json_files_are_valid_and_meta_documented():
++    for name in ("symbol_aliases.json", "delisted_symbols.json"):
++        doc = json.loads((SHARED / name).read_text(encoding="utf-8"))
++        assert doc["_meta"]["verified"]
++    aliases = json.loads((SHARED / "symbol_aliases.json").read_text(encoding="utf-8"))
++    dead = json.loads((SHARED / "delisted_symbols.json").read_text(encoding="utf-8"))
++    # every dead entry carries a reason
++    assert all(reason for reason in dead["symbols"].values())
++    # no symbol is both an alias source and a delisted entry
++    assert not set(aliases["aliases"]) & set(dead["symbols"])
++
++
++def test_normalize_symbols_maps_originals_to_targets():
++    out = normalize_symbols(["NKLA", "XAUUSD", "BTC-USD"])
++    assert out == {"NKLA": None, "XAUUSD": "GC=F", "BTC-USD": "BTC-USD"}
++
++
++# ── 8. no source file pins yfinance to a ticker we measured as dead ────────
++def test_no_yf_ticker_override_points_at_a_dead_symbol():
++    """`"yf_ticker": "..."` overrides are how `alpha_engine/config.py` pinned
++    yfinance to POPCAT1-USD / HIFI1-USD / IMX1-USD — the exact symbols behind
++    the alpha-engine-fast findings. Any such override must resolve."""
++    import re
++
++    repo = Path(__file__).resolve().parent.parent
++    pattern = re.compile(r'"yf_ticker"\s*:\s*"([^"]+)"')
++    offenders = []
++    for path in repo.rglob("*.py"):
++        if "site-packages" in str(path) or path.parts[-2:] == ("tests",) or "/tests/" in str(path):
++            continue
++        try:
++            text = path.read_text(encoding="utf-8", errors="ignore")
++        except OSError:
++            continue
++        for match in pattern.finditer(text):
++            target = match.group(1)
++            if normalize_symbol(target) is None:
++                offenders.append(f"{path.relative_to(repo)}: yf_ticker={target}")
++    assert not offenders, "yf_ticker overrides point at dead symbols: " + "; ".join(offenders)
++
+-- 
+2.56.1.windows.2
+

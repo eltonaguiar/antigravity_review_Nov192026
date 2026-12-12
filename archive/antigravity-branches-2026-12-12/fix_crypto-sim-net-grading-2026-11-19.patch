@@ -1,0 +1,71 @@
+From 1ef4df5dbeec8bf43ef3b5d04491abca9a59edf4 Mon Sep 17 00:00:00 2001
+From: "Buffy (Freebuff)" <buffy@freebuff.local>
+Date: Thu, 19 Nov 2026 20:31:04 +0000
+Subject: [PATCH] fix(crypto-sim): grade CLOSE rows net of the 16bps cost, not
+ gross
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The runner already refuses entries whose expected move is under 4x round trip
+(ROUND_TRIP_COST_PCT=0.16, COST_FLOOR_MULT=4.0), but the exit side wrote gross pnl and graded
+WIN/LOSS on it, so at 16bps every trade finishing inside +/-0.16% was graded with the wrong sign
+and the slot guardrails (trailing DD, daily pause, consistency) accumulated gross P&L.
+
+CLOSE rows now carry gross_pct / cost_pct / net_pct, pnl_pct is net so guardrails see net, and
+outcome is graded on net. OPEN rows record expected_move_pct / cost_floor_pct /
+assumed_round_trip_pct so refusals are auditable, and CLOSE rows stamp intrabar_first_touch so the
+two close-only pods (vwap_reversion, bollinger_mr) cannot be mistaken for intrabar-resolved rows.
+
+Tests: pytest tests/test_crypto_intraday_sim.py -> 17 passed.
+
+🤖 Generated with Codebuff
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ .../paper_pilot/crypto_intraday_sim.py             | 14 ++++++++++++--
+ 1 file changed, 12 insertions(+), 2 deletions(-)
+
+diff --git a/verified_strategies/paper_pilot/crypto_intraday_sim.py b/verified_strategies/paper_pilot/crypto_intraday_sim.py
+index d67708adb01c8..a7442b524b362 100644
+--- a/verified_strategies/paper_pilot/crypto_intraday_sim.py
++++ b/verified_strategies/paper_pilot/crypto_intraday_sim.py
+@@ -380,10 +380,14 @@ def run_one_shot(bars_by_symbol: dict[str, list[dict]] | None = None) -> dict:
+             "exit_price": exit_px,
+             "exit_ts": _iso(exit_ms),
+             "exit_reason": reason,
++            "intrabar_first_touch": reason in ("TP", "SL"),
+             "stop_loss": pos.get("stop_loss"),
+             "take_profit": pos.get("take_profit"),
+-            "pnl_pct": pnl_pct,
+-            "outcome": "WIN" if pnl_pct > 0 else "LOSS",
++            "gross_pct": pnl_pct,
++            "cost_pct": ROUND_TRIP_COST_PCT,
++            "net_pct": round(pnl_pct - ROUND_TRIP_COST_PCT, 4),
++            "pnl_pct": round(pnl_pct - ROUND_TRIP_COST_PCT, 4),
++            "outcome": "WIN" if (pnl_pct - ROUND_TRIP_COST_PCT) > 0 else "LOSS",
+         }
+         _append_log(close_row)
+         closed.append(close_row)
+@@ -416,6 +420,9 @@ def run_one_shot(bars_by_symbol: dict[str, list[dict]] | None = None) -> dict:
+                 "entry_price": entry_px,
+                 "entry_ts_ms": int(last_bar["timestamp"]),
+                 "take_profit": sig.get("take_profit"),
++                "expected_move_pct": sig.get("expected_move_pct"),
++                "cost_floor_pct": COST_FLOOR_MULT * ROUND_TRIP_COST_PCT,
++                "assumed_round_trip_pct": ROUND_TRIP_COST_PCT,
+                 "stop_loss": sig.get("stop_loss"),
+                 "reason": sig.get("reason"),
+                 "status": "OPEN",
+@@ -428,6 +435,9 @@ def run_one_shot(bars_by_symbol: dict[str, list[dict]] | None = None) -> dict:
+                 "symbol": sym, "direction": "LONG", "entry_price": entry_px,
+                 "entry_ts": _iso(int(last_bar["timestamp"])),
+                 "take_profit": sig.get("take_profit"),
++                "expected_move_pct": sig.get("expected_move_pct"),
++                "cost_floor_pct": COST_FLOOR_MULT * ROUND_TRIP_COST_PCT,
++                "assumed_round_trip_pct": ROUND_TRIP_COST_PCT,
+                 "stop_loss": sig.get("stop_loss"), "reason": sig.get("reason"),
+             })
+ 
+-- 
+2.56.1.windows.2
+

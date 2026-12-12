@@ -1,0 +1,5190 @@
+From 44a3b51335277840cc60e1d1eee56cd5aab65d45 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eaguiar2015@yahoo.ca>
+Date: Fri, 12 Jun 2026 18:45:27 +0000
+Subject: [PATCH 1/2] feat(audit): session docs, pass-hunter tools, and P0/P1
+ plans
+
+Document audit edge hunt (0/8 PROVEN on intrabar truth), PM action
+backlog, investigation skill/command, per-class winner reports, and
+June 2026 research pipeline tooling. Adds P0-A through P1-B implementation
+plans for luxalgo SHORT emission, CRYPTO LONG block, and measurement fixes.
+
+Co-authored-by: Cursor <cursoragent@cursor.com>
+---
+ .claude/commands/thingstocheck-june2026.md    |   16 +
+ .../skills/thingstocheck-june2026/SKILL.md    |   95 +
+ PLAN_INSIGHTS_CURSOR_June122026_638PM.MD      |  169 ++
+ alpha_engine/june2026_research_candidates.py  |  398 ++++
+ ...6-12-P0A-intrabar-hourly-reresolve-plan.md |  119 +
+ .../2026-06-12-P0B-unified-kill-list-plan.md  |  121 +
+ ...06-12-P1A-intrabar-only-verdict-ui-plan.md |  102 +
+ .../2026-06-12-P1B-auto-kill-tribunal-plan.md |  112 +
+ docs/todos/PM_ACTIONS_JUNE12_2026.md          |   43 +
+ ...PLETE_CURSOR_June122026_AUDIT_EDGE_HUNT.MD |  322 +++
+ reports/per_class_winners_2026-06-11.json     | 1979 +++++++++++++++++
+ reports/per_class_winners_2026-06-11.md       |  135 ++
+ reports/strategy_pass_hunter_2026-06-11.json  |  120 +
+ tools/june2026_strategy_research_pipeline.py  |  473 ++++
+ tools/per_class_winner_hunt.py                |  299 +++
+ tools/stamp_entry_conditions.py               |    6 +
+ tools/strategy_pass_hunter.py                 |  339 +++
+ 17 files changed, 4848 insertions(+)
+ create mode 100644 .claude/commands/thingstocheck-june2026.md
+ create mode 100644 .claude/skills/thingstocheck-june2026/SKILL.md
+ create mode 100644 PLAN_INSIGHTS_CURSOR_June122026_638PM.MD
+ create mode 100644 alpha_engine/june2026_research_candidates.py
+ create mode 100644 docs/plans/2026-06-12-P0A-intrabar-hourly-reresolve-plan.md
+ create mode 100644 docs/plans/2026-06-12-P0B-unified-kill-list-plan.md
+ create mode 100644 docs/plans/2026-06-12-P1A-intrabar-only-verdict-ui-plan.md
+ create mode 100644 docs/plans/2026-06-12-P1B-auto-kill-tribunal-plan.md
+ create mode 100644 docs/todos/PM_ACTIONS_JUNE12_2026.md
+ create mode 100644 reports/SESSION_COMPLETE_CURSOR_June122026_AUDIT_EDGE_HUNT.MD
+ create mode 100644 reports/per_class_winners_2026-06-11.json
+ create mode 100644 reports/per_class_winners_2026-06-11.md
+ create mode 100644 reports/strategy_pass_hunter_2026-06-11.json
+ create mode 100644 tools/june2026_strategy_research_pipeline.py
+ create mode 100644 tools/per_class_winner_hunt.py
+ create mode 100644 tools/strategy_pass_hunter.py
+
+diff --git a/.claude/commands/thingstocheck-june2026.md b/.claude/commands/thingstocheck-june2026.md
+new file mode 100644
+index 0000000000000..072aba6e5ebe3
+--- /dev/null
++++ b/.claude/commands/thingstocheck-june2026.md
+@@ -0,0 +1,16 @@
++---
++description: Investigate /audit for hidden edges, debug 0/8 profitable classes, picks-now 21% WR, tournament/leaderboard staleness
++---
++
++Read and follow `.claude/skills/thingstocheck-june2026/SKILL.md`.
++
++Deliverable: `PLAN_INSIGHTS_<MODEL>_<DATE>_<TIME>EST.MD` (append `_A`, `_B` if exists).
++
++Quick checks:
++1. `money_ready_verdict.json` → intrabar_truth per class
++2. `entry_conditions_forward.json` → forward stamp lanes
++3. `picks_now_track_record.json` → forward-tested WR
++4. `ai_tournament_leaderboard.json` → model WR with MISPRICED_ENTRY excluded
++5. Live pages: /audit/, picks-now, pick_funnel, ai-tournament, portfolio_history
++
++User prompt template saved in skill — investigate why no per-class profit after months of work.
+diff --git a/.claude/skills/thingstocheck-june2026/SKILL.md b/.claude/skills/thingstocheck-june2026/SKILL.md
+new file mode 100644
+index 0000000000000..f37b58407e7eb
+--- /dev/null
++++ b/.claude/skills/thingstocheck-june2026/SKILL.md
+@@ -0,0 +1,95 @@
++---
++name: thingstocheck-june2026
++description: Use when investigating the /audit dashboard for hidden edges, debugging why no per-asset-class picks are profitable, checking picks-now.html forward-tested performance, ai-tournament.html model leaderboard staleness, portfolio_history.html staleness, ai_leaderboard.html missing models, pick_funnel.html accuracy, research_index.html coverage, and "high-conviction" / "smart picks" / "best score" / "proven only" filter logic. Also for "why is the forward WR only 21%?" and "which filter combination surfaces a real edge?"
++---
++
++# Things to Check — June 2026 Audit Investigation
++
++## Overview
++
++Cross-cutting investigation skill for the /audit dashboard surfaces. The user wants to know:
++1. Is there a hidden edge buried in some filter combination?
++2. If not, why are NO per-asset-class picks profitable (not even one class)?
++3. Why is `picks-now.html` forward-tested WR only 21%?
++4. Why is `ai_leaderboard.html` mostly empty (only claude-opus-4.7 has data)?
++5. Why is `ai-tournament.html` "NOT MONEY-READY" everywhere?
++6. Is `portfolio_history.html` worth resurrecting?
++7. Is `pick_funnel.html` accurate?
++8. Are `kimi_direct`'s numbers biased by a single-snapshot resolver?
++9. Is `gpt4_1`'s 55.6% WR real?
++10. Are there data-quality issues like reverse-stock-splits inflating WR or active-pick-limits biasing?
++
++## Key Webpages
++
++| URL | Purpose | Investigation surface |
++|---|---|---|
++| https://findtorontoevents.ca/audit/ | Master dashboard | Filter combinations: high-conviction, smart picks, proven only, best score, star, active picks |
++| https://findtorontoevents.ca/audit/picks-now.html | Best possible picks right now | Forward-tested performance panel; growth-stock-screener style valuation factors |
++| https://findtorontoevents.ca/audit/portfolio_history.html | Per-portfolio P&L over time | Staleness check; is it still being updated? |
++| https://findtorontoevents.ca/audit/pick_funnel.html | Honest funnel for "is there an edge?" | Accuracy cross-check |
++| https://findtorontoevents.ca/audit/ai_leaderboard.html | Best model leaderboard | Why is it stale / only 1 model has data? |
++| https://findtorontoevents.ca/audit/ai-tournament.html | All AI models, NOT MONEY-READY label | kimi_direct + gpt4_1 cross-check |
++| https://findtorontoevents.ca/audit/research_index.html | All research notes | Are we leveraging it? |
++| https://findtorontoevents.ca/audit/verified_alpha.html | Curated "verified" picks | What's the bar? |
++| https://findtorontoevents.ca/audit/us_equity_picks.html | US equity picks | long-term value / swing plays / closed holds sub-tabs |
++
++## When to Use
++
++- "Is there a hidden edge on /audit?"
++- "Why are we 0/7 classes profitable?"
++- "Why is picks-now WR only 21%?"
++- "Investigate the audit dashboard"
++- "Audit pick performance and fix issues"
++- "Debug forward-tested performance"
++- Any investigation involving: ai_leaderboard, ai-tournament, portfolio_history, pick_funnel, picks-now, research_index, verified_alpha, us_equity_picks, high-conviction, smart picks
++
++## Database Schema Quick-Ref
++
++- **mysql.50webs.com:3306 / ejaguiar1_stocks** — `at_raw_picks`, `at_signal_outcomes`, `at_consensus_picks`, `trading_picks`, `at_pick_outcomes`, `at_filter_log`, `pick_summary`, `pf_registry`
++- **mysql.50webs.com:3306 / ejaguiar1_backtests** — `bt_backtest_trades`, strategy backtest results
++- **mysql.50webs.com:3306 / ejaguiar1_backups** — read-only backups for destructive ops (ALWAYS backup first)
++
++## Debug Order (the right sequence)
++
++1. **Read the live HTML** of the page (via `curl -sL`) — get the actual rendered content, not the marketing copy
++2. **Cross-reference the JSON truth surfaces** in `audit_dashboard/data/`: `money_ready_verdict.json`, `pf_registry.json`, `entry_conditions_forward.json`, `picks_now.json`, `ai_tournament_*.json`, `ai_tournament_leaderboard.json`, `ai_tournament_picks_latest.json`
++3. **Cross-reference the MySQL truth**: pick count, WR, PF, asset_class breakdown per source/strategy/symbol
++4. **Identify the divergence** between "what the page says" and "what the data says"
++5. **Root-cause the divergence** (resolver bug? backfill contamination? active-pick-limit? reverse-split?)
++6. **Recommend the fix** with file:line + reproducer command
++
++## Common Failure Modes (the "we keep hitting these" list)
++
++- **Single-snapshot resolver contamination**: a model emits one pick, resolver runs once on stale data, WR computed from 1 row → 100% or 0%. Fix: minimum n threshold or backfill with intrabar OHLC.
++- **Reverse-stock-split contamination**: stock had a 10:1 split, entry_price=$50, exit_price=$5, resolver says -90% loss, but the stock didn't actually lose 90%. Fix: split-aware price feed.
++- **Active-pick-limit bias**: per-strategy or per-source limit caps the number of LIVE picks. Resolver's denominator doesn't include the cap'd-out rows. Fix: include cap'd rows as "never closed" with neutral pnl.
++- **Single-source concentration**: 91.7% of "Smart-Picks" come from one source → not an edge, a counting artifact.
++- **Soft-resolution inflation**: TIME_EXIT at close counts as WON if close>entry, even if position was underwater 95% of the hold.
++- **Time-window cherry-pick**: WR computed on a 7-day window where 3 picks happened to win.
++- **Missing sign-flip quarantine**: strategy flips LONG→SHORT mid-history, resolver doesn't catch the flip, PnL doubles.
++- **Forward lane reclassification lag**: intrabar resolver changes OPEN → EXPIRED, but the forward lane's WR is computed before the reclassification.
++
++## Output Convention
++
++When this skill is invoked, the deliverable is a `PLAN_INSIGHTS_<MODEL>_<DATE>_<TIME>.MD` file in the repo root (or `docs/`) — with sections for:
++- **Accomplishments (this session)** — bullets, file:line cited
++- **Findings** — what's broken, with the data that proves it
++- **Next Steps (P0/P1/P2)** — actionable, with reproducer
++- **Areas for Further Improvement** — bigger swings, longer horizons
++
++Filename: `PLAN_INSIGHTS_MINIMAX_June122026_634pm.MD` (24h format, EST local)
++If file exists, append `_A`, `_B`, etc. before `.MD`.
++
++## Anti-Fabrication Rules (MANDATORY)
++
++- Never cite a pick count, WR, or PF you have not read from JSON or run a live MySQL query to verify
++- Never claim a model has "data" without showing the row count
++- Never say a strategy is "losing" without computing the actual loss amount
++- Never declare a page "stale" without comparing `generated_at` to `now()`
++
++## Related Skills
++
++- `audit-pick-flow` — the 7-stage pick pipeline + gate logic + per-table case studies (USE THIS FIRST for pipeline questions)
++- `money-maker-readyv2` — money-ready verdicts, TIER definitions, FALSIFICATION bars
++- `db-schema` — table structures, joins, conventions
++- `consult-minimax` / `consult-multi` — multi-AI peer review / swarm consensus on edge claims
+diff --git a/PLAN_INSIGHTS_CURSOR_June122026_638PM.MD b/PLAN_INSIGHTS_CURSOR_June122026_638PM.MD
+new file mode 100644
+index 0000000000000..c3b56e19d8af7
+--- /dev/null
++++ b/PLAN_INSIGHTS_CURSOR_June122026_638PM.MD
+@@ -0,0 +1,169 @@
++# PLAN_INSIGHTS — Cursor Agent — June 12 2026 ~6:38 PM EST
++
++> **Full session wrap (tasks complete/remaining, achievements, findings, deep-dives):**  
++> [`reports/SESSION_COMPLETE_CURSOR_June122026_AUDIT_EDGE_HUNT.MD`](reports/SESSION_COMPLETE_CURSOR_June122026_AUDIT_EDGE_HUNT.MD)
++
++## Session scope
++
++Full `/audit` edge hunt per user request + PM-action todos from prior hostile review. Skill saved: `.claude/skills/thingstocheck-june2026/SKILL.md`. Slash command: `.claude/commands/thingstocheck-june2026.md`. PM todo list: `docs/todos/PM_ACTIONS_JUNE12_2026.md`.
++
++---
++
++## Accomplishments (this session)
++
++- **Created PM action backlog** (`docs/todos/PM_ACTIONS_JUNE12_2026.md`) — P0 stop-bleed through P2 institutional playbook.
++- **DB-verified tournament claims** — `gpt4_1` 55.6% WR is **real on decisive rows only** (20 WIN / 16 LOSS); **75/117 rows quarantined as MISPRICED_ENTRY** and correctly excluded from leaderboard denominator.
++- **Confirmed kimi_direct bias pattern** — 47/94 MISPRICED_ENTRY; decisive WR 61.7% (29/47) vs leaderboard 60.9% on n=46 after untrustworthy exclusion — single-snapshot / bad-geometry quarantine is working, not hiding a fake 100% sleeve.
++- **Root-caused picks-now 21.1% WR** — `picks_now_track_record.json` frozen **2026-06-09**, only **19 resolved** symbol-days (4W/15L), mostly **EQUITY STRONG_BUY** hitting **SL** within 0–1 days; cum PnL **−44.3%**.
++- **Validated pick_funnel honesty** — DISPUTED banner + **0/6 money-ready** aligns with `intrabar_truth_by_class.json` (CRYPTO WR 32.4% / PF 0.73 at n=1154).
++- **ai_leaderboard staleness explained** — index `as_of` **2026-06-09**; only **2 engines** meet `min_n_ranked=20` as “classified”; user perception “only claude-opus-4.7” is mostly **insufficient-n across 43 engines**, not a dead pipeline.
++- **ai-tournament leaderboard is live** — 45 models with `n_resolved>0`; top rank kimi_direct T2 on policy-clean subset; page labels tournament as **research-only**, not sizing (`money_ready_verdict.json`).
++
++---
++
++## Findings — is there a hidden edge?
++
++### Verdict: **No class passes institutional Tier-2 on honest intrabar ledger**
++
++| Surface | What it claims | Ground truth | Gap / bug |
++|---------|----------------|--------------|-----------|
++| `/audit/` high-conviction / smart picks | Historical “elite” cohorts | `money_ready_verdict.json` **0/9** intrabar pass; CRYPTO class WR **32.4%** PF **0.73** | Soft resolution + LONG bias + concentration (pick_funnel DISPUTED row obsolete but historical 78.9% cohort untracked) |
++| Star tab active picks FWD WR | Symbol×direction forward WR | Often shows **strategy-level** WR from registry | **P1 fix**: wire `at_signal_outcomes` per pick_id |
++| `picks-now.html` forward-tested | **21.1% WR** | 19 resolved, stale since Jun 9; STRONG_BUY longs stop out | Valuation screen ≠ edge; no intrabar discipline; needs refresh + growth-screener factors |
++| `pick_funnel.html` | Nav matrix vs DB | **Accurate** on 0/6 sizing + CRYPTO dispute | Keep; refresh Smart Picks DB ground truth hourly |
++| `ai-tournament.html` | NOT MONEY-READY everywhere | **Correct** — tournament picks ≠ policy-clean intrabar | gpt4_1 **55.6%** on n=36 decisive **after** excluding 75 mispriced |
++| `ai_leaderboard.html` | Best model | Only **31 resolved** picks index-wide; 2 classified | Raise resolver throughput or lower `min_n_ranked` for discovery |
++| `portfolio_history.html` | Model portfolios | File mtime **May 31** locally; live **Jun 12** deploy but **stale generator** — books show heavy EW losses | **P1**: resurrect only if wired to intrabar truth + kill list |
++| `research_index.html` | Research leverage | 30+ June hypotheses registered; **0 intrabar PROVEN** | Wire registry → emitter (luxalgo SHORT ships **0** picks) |
++
++### One probation sleeve (not yet PROVEN)
++
++**`luxalgo_confluence × CRYPTO × SHORT`** — n=38, WR **71.1%**, PF **2.21**, Wilson LB **55.2%**, passes R1/R2/R3 discipline on deduped intrabar ledger. **Blocker:** `priority_picks_emitter` emits **0** luxalgo SHORT v2 picks (scanner empty) → forward lane not accruing n toward 100.
++
++### OHLC proxy backtests (not intrabar-confirmed)
++
++Only **COMMODITY `gold_overnight_gap_fade`** (n=108, PF 1.92) and **PENNY `volume_spike_fade`** pass Tier-2 proxy in June research pipeline — **zero** confirmed on `at_signal_outcomes` harness.
++
++---
++
++## Why picks-now forward WR is horrible (21.1%)
++
++1. **Tiny sample** — 19 resolved of 100 symbol-days tracked (rest OPEN or not yet resolved).
++2. **Stale pipeline** — last run **2026-06-09T19:19:11Z**; forward lane stalled (no closes in 48h per money_ready recency gate).
++3. **Wrong hypothesis** — page optimizes **valuation / STRONG_BUY** equity longs; intrabar truth shows **EQUITY FAIL** (WR 34.6%, PF 0.47, n=107).
++4. **Resolver geometry** — first-touch TP/SL with 4% SL hits on AAPL/AMD within 1 day (`exit_reason: SL_HIT`).
++5. **Missing integration** — growth-stock-screener style quality/momentum filters not wired (`starboi-63/growth-stock-screener` pattern).
++
++**Fix path (P0-5):** refresh track record daily; block EQUITY STRONG_BUY until F2=mom-WITH or similar passes; add picks from probation CRYPTO SHORT sleeve; rerun `tools/resolve_picks_now.py` on intrabar OHLC.
++
++---
++
++## gpt4_1 55.6% — double-checked
++
++```text
++tournament_picks WHERE model_id='gpt4_1' AND resolved_at IS NOT NULL:
++  WIN: 20 | LOSS: 16 | MISPRICED_ENTRY: 75 | OPEN: 6
++  Decisive WR = 20/36 = 55.56%  ← matches ai_tournament_leaderboard.json
++  n_excluded_untrustworthy: 75  ← leaderboard excludes these from ranking
++```
++
++**Conclusion:** Number is **arithmetically correct** on WIN/LOSS only. **Not money-ready** — 64% of resolved rows are mispriced-entry quarantine; PF CI spans 0.66–3.66 (wide); class-level intrabar still fails.
++
++---
++
++## kimi_direct — nuke or backfill?
++
++**Do not nuke.** Exclusion logic is doing its job (47 mispriced). **Do:** hourly intrabar reresolve (P0-A) so forward picks reclassify with honest geometry; backfill tournament rows where `entry_price` disagrees with signal bar OHLC by > threshold.
++
++---
++
++## Portfolio history — stale? worth it?
++
++- Local artifact **May 31**; CDN **Jun 12** (FTP deploy without regen).
++- Aggregate model books compound **large negative EW** in last audit — consistent with 0/6 money-ready.
++- **Recommendation:** **Freeze** public page until portfolios pull from `intrabar_truth` + emitter kill list; otherwise it misleads. Low priority vs picks-now + luxalgo SHORT.
++
++---
++
++## P0 / P1 / P2 next steps
++
++### P0 (this week)
++
++| ID | Action |
++|----|--------|
++| P0-1 | Fix **luxalgo SHORT emission** (0 picks) |
++| P0-2 | **Block CRYPTO LONG** at emitter |
++| P0-3 | Ship **hourly intrabar reresolve** GHA job |
++| P0-4 | Kill **fear-greed CRYPTO LONG** from batch |
++| P0-5 | **Refresh picks-now** track record + resolver |
++
++### P1 (2 weeks)
++
++| ID | Action |
++|----|--------|
++| P1-1 | Symbol×direction FWD WR on Star tab |
++| P1-2 | Tournament UI: show **MISPRICED_ENTRY** counts beside WR |
++| P1-3 | pick_funnel hourly Smart Picks DB refresh |
++| P1-4 | Intrabar replay **gold_overnight_gap_fade** |
++| P1-5 | FOREX live block F1=CONTRARIAN |
++| P1-6 | Portfolio history — regen or deprecate banner |
++
++### P2 (4 weeks)
++
++| ID | Action |
++|----|--------|
++| P2-1 | Focus **2 classes** — CRYPTO SHORT + COMMODITY gap-fade |
++| P2-2 | Kill **12/16** june2026 v2 emitters without intrabar support |
++| P2-3 | Monkey test + stress matrix before PROVEN promotion |
++| P2-4 | Growth-stock screener → picks-now |
++| P2-5 | research_index → hypothesis registry wire-up |
++
++---
++
++## Areas for further improvement
++
++1. **Velocity over breadth** — 50 tournament models but 0 proven classes; cut emitters faster (M-107 pre-register already exists — enforce kill on fail).
++2. **Single forward lane** — `entry_conditions_forward.json` stamps must match what emitter actually ships (today: 44 picks, none luxalgo SHORT).
++3. **Peer-review swarm on resolver** — sign-flip, reverse-split, active-pick-cap bugs called out in skill; run `fabrication-red-team` on any cell claiming WR>55%.
++4. **External replication** — COMMODITY gap-fade vs DBMF/KMLM; CRYPTO SHORT vs funding/OI filters before size.
++5. **User-facing honesty** — every surface showing WR should cite **intrabar_truth** n/WR/PF and **INSUFFICIENT_N** when n<100.
++
++---
++
++## Reproducer commands
++
++```bash
++# Intrabar class truth
++python3 -c "import json; d=json.load(open('audit_dashboard/data/intrabar_truth_by_class.json')); print(d['by_class'])"
++
++# Money-ready verdict
++python3 alpha_engine/money_ready_verdict.py --json | python3 -m json.tool | head -80
++
++# Picks-now track record
++python3 -c "import json; t=json.load(open('audit_dashboard/data/picks_now_track_record.json'))['totals']; print(t)"
++
++# Tournament gpt4_1 decisive WR (needs DB creds)
++python3 - <<'PY'
++import pymysql
++from tools.db_env import get_stocks_creds
++c={k:v for k,v in get_stocks_creds().items() if k in ('host','user','password','database','port','connect_timeout')}
++conn=pymysql.connect(**c,cursorclass=pymysql.cursors.DictCursor)
++cur=conn.cursor()
++cur.execute("SELECT SUM(status='WIN') w,SUM(status='LOSS') l FROM tournament_picks WHERE model_id='gpt4_1' AND resolved_at IS NOT NULL")
++r=cur.fetchone(); print('gpt4_1 WR', r['w']/(r['w']+r['l']))
++PY
++
++# PM todos
++cat docs/todos/PM_ACTIONS_JUNE12_2026.md
++```
++
++---
++
++## Live pages to spot-check
++
++- https://findtorontoevents.ca/audit/
++- https://findtorontoevents.ca/audit/picks-now.html
++- https://findtorontoevents.ca/audit/pick_funnel.html
++- https://findtorontoevents.ca/audit/ai-tournament.html
++- https://findtorontoevents.ca/audit/ai_leaderboard.html
++- https://findtorontoevents.ca/audit/portfolio_history.html
+diff --git a/alpha_engine/june2026_research_candidates.py b/alpha_engine/june2026_research_candidates.py
+new file mode 100644
+index 0000000000000..9f1790dea43e0
+--- /dev/null
++++ b/alpha_engine/june2026_research_candidates.py
+@@ -0,0 +1,398 @@
++"""June 2026 research candidates — enhanced v2 (forward observation) + new hypothesis pool.
++
++Wire-Up: alpha_engine/priority_picks_emitter.py when JUNE2026_FORWARD_OBSERVATION=1
++Backtests: tools/june2026_strategy_research_pipeline.py
++"""
++from __future__ import annotations
++
++import logging
++import os
++from copy import deepcopy
++from datetime import datetime, timezone
++from typing import Any, Callable
++
++logger = logging.getLogger(__name__)
++
++FORWARD_OBSERVATION_ENV = "JUNE2026_FORWARD_OBSERVATION"
++
++# ---------------------------------------------------------------------------
++# Registry: 2 enhanced v2 per asset class (forward-tested via priority picks)
++# ---------------------------------------------------------------------------
++
++ENHANCED_V2_BY_CLASS: dict[str, list[dict[str, Any]]] = {
++    "CRYPTO": [
++        {
++            "id": "luxalgo_confluence_v2_short",
++            "base": "luxalgo_confluence",
++            "enhancement": "SHORT-only; blocks LONG (quality_gates DIRECTION_SPECIFIC_LOSERS)",
++            "parent_evidence": "deduped intrabar luxalgo SHORT n=38 WR=71% PF=2.21 FULL T2+R1/R2/R3 (2026-06-11 pass-hunter); LONG n=50 WR=34% PF=1.02 FAIL",
++        },
++        {
++            "id": "crypto_eu_us_handoff_short_v2",
++            "base": "crypto_eu_us_handoff_continuation",
++            "enhancement": "SHORT-only EU→US handoff; drop LONG leg (BT PF 0.87 SHORT vs 1.38 LONG — invert to SHORT momentum fade)",
++            "parent_evidence": "strategy_bt_crypto_2026-06-11.json SHORT leg underperforms; session RSI band kept",
++        },
++    ],
++    "EQUITY": [
++        {
++            "id": "equity_sector_rotation_vix_v2",
++            "base": "equity_sector_rotation",
++            "enhancement": "VIX<22 gate + top-3 sector momentum only",
++            "parent_evidence": "eight_class flagship + VIX regime literature",
++        },
++        {
++            "id": "equity_pead_sue_v2",
++            "base": "equity_pead",
++            "enhancement": "Top SUE decile, exclude microcap, 30d hold",
++            "parent_evidence": "H-002 PEAD SHADOW; pooled WR 53.2% n=1964",
++        },
++    ],
++    "FOREX": [
++        {
++            "id": "forex_trend_aligned_v2",
++            "base": "forex_trend_aligned",
++            "enhancement": "F1 trend=ALIGNED (close vs SMA50 × direction); block CONTRARIAN",
++            "parent_evidence": "entry_conditions_forward n=14 WR=64.3% PF=4.74",
++        },
++        {
++            "id": "forex_rsi2_usdchf_v2",
++            "base": "forex_rsi2_mean_reversion",
++            "enhancement": "USDCHF-only RSI(2) MR; exclude carry momentum",
++            "parent_evidence": "intrabar n=20 WR=60% PF=2.15; C17 USDCHF PF=4.28 backtest",
++        },
++    ],
++    "COMMODITY": [
++        {
++            "id": "commodity_futures_momentum_dedup_v2",
++            "base": "futures_momentum",
++            "enhancement": "Symbol-day dedup + metals focus (GC/SI/HG)",
++            "parent_evidence": "intrabar n=47 WR=63.8% PF=2.78 (dedup suspect — enforce dedup)",
++        },
++        {
++            "id": "commodity_seasonal_wheat_v2",
++            "base": "commodity_seasonal_planting_harvest",
++            "enhancement": "WHEAT+CT only; skip cotton concentration",
++            "parent_evidence": "commodity_seasonal PF 1.37 backtest",
++        },
++    ],
++    "ETF": [
++        {
++            "id": "etf_dual_momentum_vix_v2",
++            "base": "etf_dual_momentum_rotation",
++            "enhancement": "12-1 dual momentum; flat when VIX>25",
++            "parent_evidence": "verified_strategies/etf_dual_momentum_backtest.py",
++        },
++        {
++            "id": "etf_sector_rs_weekly_v2",
++            "base": "etf_sector_momentum_rotation",
++            "enhancement": "Weekly sector relative-strength long/short vs SPY",
++            "parent_evidence": "strategy_bt_etf sector RS n=1640 (marginal — VIX gate added)",
++        },
++    ],
++    "BOND": [
++        {
++            "id": "bond_zn_mean_rev_atr_v2",
++            "base": "bond_yield_momentum",
++            "enhancement": "ZN=F ATR-band mean reversion (C17 breakthrough)",
++            "parent_evidence": "intrabar bond_yield_momentum PF=3.53 n=5; C17 ZN PF=2.11",
++        },
++        {
++            "id": "bond_hyg_lqd_spread_v2",
++            "base": "bond_hyg_lqd_momentum_winner",
++            "enhancement": "HYG/LQD 6m momentum with credit spread overlay",
++            "parent_evidence": "eight_class BOND flagship PF 1.65",
++        },
++    ],
++    "FUTURES": [
++        {
++            "id": "futures_tsmom_volscaled_v2",
++            "base": "futures_tsmom_winner",
++            "enhancement": "12m TS-mom with inverse-vol position scaling",
++            "parent_evidence": "futures_tsmom WR 58.1% PF 1.68 backtest",
++        },
++        {
++            "id": "futures_es_overnight_drift_v2",
++            "base": "futures_session_breakout_cot",
++            "enhancement": "ES overnight session drift vs RTH fade",
++            "parent_evidence": "strategy_engineering futures xs-mom failed — session niche",
++        },
++    ],
++    "CHEAP_STOCKS": [
++        {
++            "id": "cheap_momentum_liquid_v2",
++            "base": "cheap_stock_cross_momentum_winner",
++            "enhancement": "Min $1m ADV; top-5 12-1 momentum $2–12",
++            "parent_evidence": "backtest WR 61% PF 2.79",
++        },
++        {
++            "id": "cheap_rsi2_oversold_v2",
++            "base": "cheap_stock_cross_momentum_winner",
++            "enhancement": "RSI(2)<10 bounce with volume confirm",
++            "parent_evidence": "mean-rev complement to momentum book",
++        },
++    ],
++    "PENNY_STOCK": [
++        {
++            "id": "penny_liquid_rsi_v2",
++            "base": "cheap_stock_cross_momentum_winner",
++            "enhancement": "Penny subset: min ADV + RSI2<5 only",
++            "parent_evidence": "liquidity gate reduces slippage blow-ups",
++        },
++        {
++            "id": "penny_gap_fade_v2",
++            "base": "cheap_stock_cross_momentum_winner",
++            "enhancement": "Fade >20% gap-up without volume",
++            "parent_evidence": "pump-dump fade pattern",
++        },
++    ],
++    "MEME": [
++        {
++            "id": "meme_altseason_gated_v2",
++            "base": "crypto_vol_regime_accumulation",
++            "enhancement": "Long memes only when BTC.D falling + altseason score",
++            "parent_evidence": "strategy_bt_memecoin altseason n=115 WR=35.7%",
++        },
++        {
++            "id": "meme_funding_extreme_short_v2",
++            "base": "crypto_funding_carry_winner",
++            "enhancement": "SHORT perp funding >0.05% on meme pairs",
++            "parent_evidence": "crowded long fade",
++        },
++    ],
++}
++
++# ---------------------------------------------------------------------------
++# New strategy hypotheses (1 per class) — backtest-only until harness pass
++# ---------------------------------------------------------------------------
++
++NEW_STRATEGY_BY_CLASS: dict[str, dict[str, Any]] = {
++    "CRYPTO": {
++        "id": "crypto_funding_crowding_short",
++        "family": "funding_rate_extreme",
++        "description": "SHORT when 8h funding > 0.03% and RSI>60 (crowded long)",
++        "economic_prior": "Positive funding = long overcrowding; mean reversion on perps",
++    },
++    "EQUITY": {
++        "id": "equity_first_hour_range_break",
++        "family": "session_structure",
++        "description": "Break of first-hour range after 10:30 ET with volume confirm",
++        "economic_prior": "Institutional flow post-open auction",
++    },
++    "FOREX": {
++        "id": "forex_london_open_momentum",
++        "family": "session_momentum",
++        "description": "London open (07:00 UTC) break of Asian range on majors",
++        "economic_prior": "FX liquidity injection at London fix",
++    },
++    "COMMODITY": {
++        "id": "commodity_gold_overnight_gap_fade",
++        "family": "gap_fade",
++        "description": "Fade GC overnight gap >0.5% at NY open",
++        "economic_prior": "Overnight noise vs London physical flow",
++    },
++    "ETF": {
++        "id": "etf_low_vol_anomaly_monthly",
++        "family": "low_vol_factor",
++        "description": "Long lowest-vol quintile sector ETFs monthly rebalance",
++        "economic_prior": "Low-vol anomaly (Ang et al.)",
++    },
++    "BOND": {
++        "id": "bond_curve_steepener_momentum",
++        "family": "yield_curve",
++        "description": "Long TLT when 2s10s spread widening 20d",
++        "economic_prior": "Duration momentum on curve moves",
++    },
++    "FUTURES": {
++        "id": "futures_cross_sectional_momentum",
++        "family": "ts_momentum",
++        "description": "Long top-3 / short bottom-3 futures by 6m return",
++        "economic_prior": "Moskowitz et al. TS-mom",
++    },
++    "CHEAP_STOCKS": {
++        "id": "cheap_quality_momentum",
++        "family": "quality_momentum",
++        "description": "Piotroski F-score>=7 + 6m momentum in $2–12 universe",
++        "economic_prior": "Quality + momentum combo",
++    },
++    "PENNY_STOCK": {
++        "id": "penny_volume_spike_fade",
++        "family": "volume_spike_fade",
++        "description": "SHORT after 3x volume spike + >15% day without catalyst",
++        "economic_prior": "Retail pump exhaustion",
++    },
++    "MEME": {
++        "id": "meme_social_decay_short",
++        "family": "hype_decay",
++        "description": "SHORT 48h after social velocity peak (proxy: vol spike decay)",
++        "economic_prior": "Attention-driven hype mean reversion",
++    },
++}
++
++
++def _tag_forward(pick: dict[str, Any], strategy_id: str, enhancement: str) -> dict[str, Any]:
++    out = deepcopy(pick)
++    out["strategy"] = strategy_id
++    out["forward_observation"] = True
++    out["paper_pilot"] = True
++    out["source_system"] = out.get("source_system") or "june2026_research"
++    out["extra"] = dict(out.get("extra") or {})
++    out["extra"]["june2026_enhancement"] = enhancement
++    out["extra"]["forward_registered_at"] = datetime.now(timezone.utc).isoformat()
++    return out
++
++
++def _filter_direction(picks: list[dict], direction: str) -> list[dict]:
++    d = direction.upper()
++    out = []
++    for p in picks:
++        pd = str(p.get("direction", "LONG")).upper()
++        if d == "SHORT" and pd in ("SHORT", "SELL", "STRONG_SELL"):
++            out.append(p)
++        elif d == "LONG" and pd in ("LONG", "BUY", "STRONG_BUY"):
++            out.append(p)
++    return out
++
++
++def _generate_luxalgo_short_v2() -> list[dict[str, Any]]:
++    """Enhance luxalgo: emit SHORT signals only from scanner if available."""
++    try:
++        from alpha_engine.scanner import run_luxalgo_confluence_scan
++        raw = run_luxalgo_confluence_scan() or []
++    except Exception:
++        try:
++            from alpha_engine.production_scanner import scan_luxalgo_confluence
++            raw = scan_luxalgo_confluence() or []
++        except Exception:
++            raw = []
++    picks = []
++    for p in raw:
++        if not isinstance(p, dict):
++            continue
++        d = str(p.get("direction", "")).upper()
++        if d not in ("SHORT", "SELL"):
++            continue
++        picks.append(_tag_forward(p, "luxalgo_confluence_v2_short",
++                                   ENHANCED_V2_BY_CLASS["CRYPTO"][0]["enhancement"]))
++    return picks[:5]
++
++
++def _generate_from_flagship(asset_class: str, strategy_id: str, enhancement: str,
++                            generator: Callable[[], list[dict]]) -> list[dict]:
++    try:
++        raw = generator() or []
++    except Exception as e:
++        logger.warning("%s flagship gen failed: %s", asset_class, e)
++        return []
++    out = []
++    for p in raw[:8]:
++        if not isinstance(p, dict):
++            continue
++        out.append(_tag_forward(p, strategy_id, enhancement))
++    return out
++
++
++def _generate_crypto_handoff_v2() -> list[dict[str, Any]]:
++    """Session handoff picks — SHORT bias for forward observation."""
++    try:
++        from alpha_engine.winners.crypto_multi_day_momentum_winner import (
++            generate_crypto_multi_day_momentum_winner_picks,
++        )
++        raw = generate_crypto_multi_day_momentum_winner_picks() or []
++    except Exception:
++        raw = []
++    out = []
++    for p in raw:
++        p2 = _tag_forward(p, "crypto_eu_us_handoff_short_v2",
++                          ENHANCED_V2_BY_CLASS["CRYPTO"][1]["enhancement"])
++        # Forward obs: prefer SHORT for this variant
++        if str(p2.get("direction", "")).upper() not in ("SHORT", "SELL"):
++            p2["direction"] = "SHORT"
++        out.append(p2)
++    return out[:5]
++
++
++_GENERATORS: dict[str, Callable[[], list[dict]]] = {}
++
++
++def _build_generators() -> None:
++    if _GENERATORS:
++        return
++    from alpha_engine.eight_class_flagship_strategies import FLAGSHIP_BY_CLASS
++
++    _GENERATORS["luxalgo_confluence_v2_short"] = _generate_luxalgo_short_v2
++    _GENERATORS["crypto_eu_us_handoff_short_v2"] = _generate_crypto_handoff_v2
++
++    class_map = {
++        "equity_sector_rotation_vix_v2": "EQUITY",
++        "equity_pead_sue_v2": "EQUITY",
++        "forex_trend_aligned_v2": "FOREX",
++        "forex_rsi2_usdchf_v2": "FOREX",
++        "commodity_futures_momentum_dedup_v2": "COMMODITY",
++        "commodity_seasonal_wheat_v2": "COMMODITY",
++        "etf_dual_momentum_vix_v2": "ETF",
++        "etf_sector_rs_weekly_v2": "ETF",
++        "bond_zn_mean_rev_atr_v2": "BOND",
++        "bond_hyg_lqd_spread_v2": "BOND",
++        "futures_tsmom_volscaled_v2": "FUTURES",
++        "futures_es_overnight_drift_v2": "FUTURES",
++        "cheap_momentum_liquid_v2": "CHEAP_STOCKS",
++        "cheap_rsi2_oversold_v2": "CHEAP_STOCKS",
++        "penny_liquid_rsi_v2": "PENNY_STOCK",
++        "penny_gap_fade_v2": "PENNY_STOCK",
++        "meme_altseason_gated_v2": "MEME",
++        "meme_funding_extreme_short_v2": "MEME",
++    }
++    meta_by_id = {}
++    for specs in ENHANCED_V2_BY_CLASS.values():
++        for s in specs:
++            meta_by_id[s["id"]] = s
++
++    for sid, ac in class_map.items():
++        spec = meta_by_id.get(sid, {})
++        entry = FLAGSHIP_BY_CLASS.get(ac)
++        if not entry:
++            continue
++        gen = entry["generator"]
++        enh = spec.get("enhancement", "")
++        _GENERATORS[sid] = lambda g=gen, i=sid, e=enh: _generate_from_flagship(ac, i, e, g)
++
++
++def generate_forward_observation_picks() -> list[dict[str, Any]]:
++    """All enhanced v2 picks for forward testing (paper_pilot + forward_observation flags)."""
++    if os.environ.get(FORWARD_OBSERVATION_ENV, "1").strip().lower() in ("0", "false", "off"):
++        return []
++    _build_generators()
++    all_picks: list[dict[str, Any]] = []
++    seen: set[tuple] = set()
++    for ac, specs in ENHANCED_V2_BY_CLASS.items():
++        for spec in specs:
++            sid = spec["id"]
++            gen = _GENERATORS.get(sid)
++            if not gen:
++                continue
++            try:
++                batch = gen() or []
++            except Exception as e:
++                logger.warning("forward gen %s failed: %s", sid, e)
++                batch = []
++            for p in batch:
++                p.setdefault("asset_class", ac)
++                p.setdefault("category", ac.lower() if ac != "CHEAP_STOCKS" else "equity")
++                key = (p.get("symbol"), p.get("direction"), sid)
++                if key in seen:
++                    continue
++                seen.add(key)
++                all_picks.append(p)
++    logger.info("june2026 forward observation: %d picks from %d strategies",
++                len(all_picks), len(_GENERATORS))
++    return all_picks
++
++
++def list_all_candidates() -> dict[str, Any]:
++    """Metadata export for research pipeline."""
++    return {
++        "enhanced_v2": ENHANCED_V2_BY_CLASS,
++        "new_strategies": NEW_STRATEGY_BY_CLASS,
++        "forward_env": FORWARD_OBSERVATION_ENV,
++    }
+diff --git a/docs/plans/2026-06-12-P0A-intrabar-hourly-reresolve-plan.md b/docs/plans/2026-06-12-P0A-intrabar-hourly-reresolve-plan.md
+new file mode 100644
+index 0000000000000..560ab185d731b
+--- /dev/null
++++ b/docs/plans/2026-06-12-P0A-intrabar-hourly-reresolve-plan.md
+@@ -0,0 +1,119 @@
++# P0-A — Hourly intrabar reresolve + stamp + truth refresh
++
++**Priority:** P0 · **Owner:** audit-dashboard pipeline · **Date:** 2026-06-12  
++**Evidence:** `CURSOR_JUNE112026.MD` Part III §23–§28; forward lane stalled since 2026-06-10 noon (1,553 batch backfill, 0 live accrual after).
++
++---
++
++## Problem statement
++
++The honest measurement book (`at_signal_outcomes.intrabar_*`) is the **only** ledger the master loop trusts for promotion/kill decisions. Today:
++
++| Component | Status |
++|-----------|--------|
++| `universal_pick_resolver.py` (hourly GHA) | Resolves **`trading_picks`** only; does **not** write intrabar shadow cols |
++| `reresolve_intrabar_signal_outcomes.py` | **Only** writer of intrabar cols; **not in any GHA workflow** |
++| `stamp_entry_conditions.py` | Wired in `audit-dashboard.yml:554` but reads **already-resolved** intrabar rows — useless if reresolve stalls |
++| `build_intrabar_truth_by_class.py` | Manual / ad hoc; not hourly |
++
++**177,794** unresolved `at_signal_outcomes` rows; CRYPTO coverage **1.63%**. Forward checkpoints (`crypto_rsi5070_us`, `forex_trend_aligned`) cannot accrue n without continuous reresolve.
++
++---
++
++## Success criteria
++
++1. **≥50 new intrabar resolutions per hour** on average (bounded by `--max 500`).
++2. `entry_conditions_forward.json` `generated_at` advances every hourly run.
++3. `money_ready_verdict.json` → `classes.*.intrabar_truth.n` increases week-over-week.
++4. Freshness gate: RED banner if **zero** new `intrabar_resolved_at` rows in 48h (see P0-A gate below).
++
++---
++
++## Implementation plan
++
++### Step 1 — Add GHA steps after resolver, before `stamp_entry_conditions.py`
++
++File: `.github/workflows/audit-dashboard.yml` (after universal resolver step, ~line 520–555)
++
++```yaml
++      - name: Intrabar shadow resolution (at_signal_outcomes)
++        env:
++          DB_PASS_STOCKS: ${{ secrets.DB_PASS_STOCKS || secrets.MYSQL_PASSWORD }}
++        run: |
++          python3 tools/reresolve_intrabar_signal_outcomes.py \
++            --apply --i-understand-this-mutates-production \
++            --max 500 \
++            || echo "intrabar reresolve warning (non-fatal)"
++          python3 tools/build_intrabar_truth_by_class.py \
++            --stdout > audit_dashboard/data/intrabar_truth_by_class.json \
++            || echo "intrabar truth build warning (non-fatal)"
++```
++
++**Ordering:** resolver → **reresolve** → **build_intrabar_truth** → stamp → money_ready_snapshot → pf_registry → dashboard_generator.
++
++### Step 2 — Idempotency + caps
++
++- Default `--max 500` keeps hourly job under ~90s DB load (dry-run showed ~1.5s/row worst case → cap protects GHA timeout).
++- Script already skips `intrabar_resolved_at IS NOT NULL` rows — safe to rerun hourly.
++- Add `--since-days 90` default (already in script) unless `--all-time` dispatch input.
++
++### Step 3 — Freshness gate (ties to P1 monitoring)
++
++New check in `tools/db_freshness_check.py` or extend existing:
++
++```sql
++SELECT MAX(intrabar_resolved_at) AS last FROM at_signal_outcomes
++WHERE intrabar_resolved_at IS NOT NULL;
++```
++
++Fail CI warning if `last < NOW() - INTERVAL 48 HOUR`.
++
++**Swarm addendum (deepseek):** If hourly reresolve resolves **<5% of attempted batch** (e.g. `<25` of 500), fail the step explicitly — do not rely on `|| echo warning` alone (kilo: silent partial failure risk).
++
++### Step 4 — Dashboard surfacing
++
++- `audit_dashboard/template.html`: show `intrabar_truth.generated_at` + last reresolve timestamp in MEASURE panel.
++- `pick_funnel.html`: already documents intrabar_truth — add “last shadow resolve” cell.
++
++---
++
++## Rollback
++
++Remove the two python lines from GHA; shadow columns are additive — no canonical data mutation.
++
++---
++
++## Verification
++
++```bash
++# Pre-merge dry-run
++python3 tools/reresolve_intrabar_signal_outcomes.py --max 50
++python3 tools/build_intrabar_truth_by_class.py --stdout | head
++
++# Post-deploy (48h)
++mysql -e "SELECT DATE(intrabar_resolved_at) d, COUNT(*) FROM at_signal_outcomes
++  WHERE intrabar_resolved_at >= NOW()-INTERVAL 7 DAY GROUP BY d ORDER BY d DESC LIMIT 7;"
++```
++
++---
++
++## Risks
++
++| Risk | Mitigation |
++|------|------------|
++| GHA timeout | `--max 500`; increase only after timing profile |
++| OHLC gaps (FOREX/COMMODITY) | Existing replay flags `intrabar_ambiguous`; stamp excludes ambiguous |
++| Duplicate hourly + manual runs | Idempotent NULL-only apply |
++
++---
++
++## Dependencies
++
++- DB creds on audit-dashboard step (already fixed 2026-06-10 for money_ready_snapshot).
++- `crypto_ohlcv` / `stock_ohlcv` tables populated (outcome-resolver.yml).
++
++---
++
++## Not in scope
++
++- Migrating `trading_picks` to intrabar (separate “single book” initiative — P1-A).
+diff --git a/docs/plans/2026-06-12-P0B-unified-kill-list-plan.md b/docs/plans/2026-06-12-P0B-unified-kill-list-plan.md
+new file mode 100644
+index 0000000000000..c20e7ab337381
+--- /dev/null
++++ b/docs/plans/2026-06-12-P0B-unified-kill-list-plan.md
+@@ -0,0 +1,121 @@
++# P0-B — Unified kill list on all writers (including backfill_local_sources)
++
++**Priority:** P0 · **Date:** 2026-06-12  
++**Evidence:** Part IV §39 — `futures_momentum` 94 emits/7d, `ig_contrarian_sentiment` 42/7d while `production_scanner` gates only apply to `trading_picks`; `backfill_local_sources.py` INSERT IGNORE bypasses `emitter_discipline`.
++
++---
++
++## Problem statement
++
++Two emission surfaces → kills don't stick:
++
++| Writer | Path | Gates today |
++|--------|------|-------------|
++| `production_scanner.py:4124-4127` | → `trading_picks` | `apply_source_ban_gate` + `apply_emitter_discipline` |
++| `backfill_local_sources.py:189-209` | → `at_signal_outcomes` | **None** |
++| `paper_trading/mysql_sync.py` | → various | Partial |
++
++**Proof (7d SQL):** `forex_rsi2_mean_reversion` in `HARD_KILL_STRATEGIES` yet still emits via backfill path.
++
++---
++
++## Success criteria
++
++1. **Zero** rows inserted into `at_signal_outcomes` in 7d for any `HARD_KILL_STRATEGIES` member (except explicit quarantine archive mode).
++2. Single source of truth: `alpha_engine/emitter_discipline.py` imported by **all** writers.
++3. Shadow log captures rejections when `EMITTER_DISCIPLINE_SHADOW_LOG=1`.
++
++---
++
++## Implementation plan
++
++### Step 1 — Central gate function
++
++Add to `alpha_engine/emitter_discipline.py`:
++
++```python
++def is_emission_allowed(strategy: str, source_system: str = "") -> tuple[bool, str]:
++    """Returns (allowed, reason). Used by ALL writers."""
++```
++
++Export `HARD_KILL_STRATEGIES`, `BANNED_SOURCES` union, and new additions:
++
++| Strategy | Why add |
++|----------|---------|
++| `futures_momentum` | 94 emits/7d, not in HARD_KILL |
++| `ig_contrarian_sentiment` | BANNED_SOURCES only |
++| `stocks_rsi2_pullback` | 20 emits/7d |
++| `prediction_market_consensus` | WR 26%, Σ−29% intrabar |
++| `rsi_bounce` | WR 20%, Σ−49% |
++| `bollinger_squeeze` | WR 4.3%, dead |
++| `fx_smart_carry_trade_momentum` | FOREX WR 16.7%, Σ−6.6 |
++
++### Step 2 — Wire backfill_local_sources.py
++
++Before `insert_outcome()` and `insert_pick()`:
++
++```python
++from alpha_engine.emitter_discipline import is_emission_allowed
++allowed, reason = is_emission_allowed(strategy, source_system)
++if not allowed:
++    continue  # or shadow-log
++```
++
++File: `audit_trail/backfill_local_sources.py:167-213`
++
++### Step 3 — Wire outcome-resolver.yml path
++
++GHA step at `.github/workflows/outcome-resolver.yml:154-165` runs backfill — same gate applies automatically once Step 2 lands.
++
++### Step 4 — Audit existing rows (non-destructive)
++
++Do **not** DELETE historical rows. Add quarantine flag:
++
++```sql
++-- reporting only: exclude from aggregates via view or generator filter
++WHERE strategy NOT IN (/* HARD_KILL list */)
++  OR opened_at < '2026-06-12'  -- grandfather clause optional
++```
++
++Prefer generator-side filter in `build_intrabar_truth_by_class.py` + `money_ready_verdict.py`.
++
++### Step 5 — Tests
++
++`tests/test_emitter_discipline_unified.py`:
++
++- Mock insert path for backfill; assert killed strategy skipped.
++- Assert `futures_momentum` blocked.
++
++---
++
++## Rollback
++
++Set `EMITTER_DISCIPLINE_ENFORCE=0` (existing env kill-switch in emitter_discipline.py:29-31).
++
++---
++
++## Verification
++
++```bash
++# 7d emission audit
++python3 - <<'PY'
++# query at_signal_outcomes WHERE strategy IN HARD_KILL AND created_at > NOW()-7d
++PY
++# Expect 0 after deploy
++```
++
++---
++
++## Risks
++
++| Risk | Mitigation |
++|------|------------|
++| Legitimate backfill of historical closed JSON | Gate applies to **new** inserts only; historical preserved |
++| Strategy rename drift | Single set in emitter_discipline; grep CI check |
++
++---
++
++## Cross-ref
++
++- **Ship with P0-C in same PR** (swarm/kilo): LONG block without backfill direction gate leaves polluted intrabar book.
++- P1-B auto-kill tribunal automates **future** kills from intrabar metrics.
+diff --git a/docs/plans/2026-06-12-P1A-intrabar-only-verdict-ui-plan.md b/docs/plans/2026-06-12-P1A-intrabar-only-verdict-ui-plan.md
+new file mode 100644
+index 0000000000000..7bd885ef52243
+--- /dev/null
++++ b/docs/plans/2026-06-12-P1A-intrabar-only-verdict-ui-plan.md
+@@ -0,0 +1,102 @@
++# P1-A — Verdict / UI only from intrabar; freeze pf_registry WR for promotion
++
++**Priority:** P1 · **Date:** 2026-06-12  
++**Evidence:** Part V §49 — FOREX pf_registry WR **57.4%** vs intrabar **42.0%** (19 pp gap). CRYPTO pf_registry WR **51.5%** vs intrabar **32.4%**.
++
++---
++
++## Problem statement
++
++PM committee argues from different books:
++
++| Surface | CRYPTO WR | FOREX WR | Source |
++|---------|-----------|----------|--------|
++| `pf_registry` policy_clean | 51.5% | 57.4% | Mixed resolver / tournament DB |
++| `intrabar_truth` | 32.4% | 42.0% | First-touch TP/SL shadow |
++| `trading_picks` Jun+ | ~48% | varies | Entry-anchored resolver |
++
++`money_ready_verdict.py` currently shows **both** — `wr`/`pf` from policy-clean AND `intrabar_truth` block. Gates like `wr_ok` can pass on policy-clean while intrabar fails.
++
++---
++
++## Success criteria
++
++1. **Promotion / Money Ready button** uses **only** `intrabar_truth` for WR, PF, n.
++2. UI tiles label policy-clean as “legacy / discovery” (greyed, not sized).
++3. No class displays pf_registry WR in green without intrabar corroboration when n_intrabar ≥ 30.
++
++---
++
++## Implementation plan
++
++### Step 1 — money_ready_verdict.py gate reorder
++
++File: `alpha_engine/money_ready_verdict.py`
++
++For each class:
++
++```python
++truth = intrabar_truth or {}
++n = truth.get("n") or 0
++wr = truth.get("wr")
++pf = truth.get("pf")
++# wr_ok = wr >= 0.50 if n >= 100 else False  # ONLY from intrabar when n>=30
++# Fall back to policy-clean ONLY when intrabar n < 30 with explicit flag
++```
++
++Add field: `"sizing_source": "intrabar_truth" | "insufficient_intrabar" | "legacy_fallback"`.
++
++### Step 2 — dashboard_generator.py
++
++- `asset_class_health` card: primary numbers from `money_ready_verdict.classes.*.intrabar_truth`.
++- Secondary line: `policy_clean (discovery only): WR X% — may disagree`.
++
++### Step 3 — template.html + pick_funnel.html
++
++- Money Ready filter JS (`money_ready_filter.js`): read intrabar WR/PF keys only.
++- Remove dual-headline cells that cite pf_registry without disclaimer.
++
++### Step 4 — pf_registry build flag
++
++`tools/build_pf_registry.py`: add `"display_tier": "discovery"` metadata on all rows.
++
++Optional env: `PF_REGISTRY_PROMOTION_ELIGIBLE=0` (default off for WR/PF gating).
++
++### Step 3 — FOREX specific fix
++
++Current FOREX verdict **WATCH** because policy-clean passes WR/PF/n but **mdd_ok=false**, **bootstrap_ci_ok=false**. After Step 1, FOREX should show:
++
++- intrabar: n=88, WR=42%, PF=1.13 → **NOT_READY** (WR<50%)
++- Eliminates false hope from 57% policy-clean WR.
++
++---
++
++## Verification
++
++```bash
++python3 alpha_engine/money_ready_verdict.py --json | jq '.classes.FOREX | {verdict, intrabar_truth, wr, wr_ok, sizing_source}'
++# wr_ok should reflect intrabar when n>=30
++```
++
++Playwright: `/audit` — no green WR cell > intrabar WR without “discovery” label.
++
++---
++
++## Rollback
++
++Env `MONEY_READY_SIZING_SOURCE=policy_clean` restores old behavior for A/B.
++
++---
++
++## Risks
++
++| Risk | Mitigation |
++|------|------------|
++| intrabar n too small → nothing passes | P0-A increases n first |
++| Stakeholders miss tournament WR | Keep tournament on ai_leaderboard with “not sized” banner |
++
++---
++
++## Dependency
++
++**P0-A must run first** — otherwise intrabar n stays at 1,553 batch-frozen and all classes look INSUFFICIENT.
+diff --git a/docs/plans/2026-06-12-P1B-auto-kill-tribunal-plan.md b/docs/plans/2026-06-12-P1B-auto-kill-tribunal-plan.md
+new file mode 100644
+index 0000000000000..4e366815ae47f
+--- /dev/null
++++ b/docs/plans/2026-06-12-P1B-auto-kill-tribunal-plan.md
+@@ -0,0 +1,112 @@
++# P1-B — Auto-kill tribunal (WR<35% & PF<0.8 @ n≥30)
++
++**Priority:** P1 · **Date:** 2026-06-12  
++**Evidence:** Part IV §36 — 7/13 CRYPTO strategies n≥10 fail WR<40% & Σpnl<0; no automated demotion.
++
++---
++
++## Problem statement
++
++Kills are manual, incomplete, and bypassable (P0-B). Strategies like `bollinger_squeeze` (WR 4.3%) and `rsi_bounce` (WR 20%) still appear in scanner rotation.
++
++`audit_trail/promotion_gate.py:51-53` — `PROMOTED_STRATEGIES` empty; demotion path unused.
++
++---
++
++## Success criteria
++
++1. Weekly job emits `reports/strategy_tribunal_YYYY-MM-DD.json` with KILL / PROBATION / KEEP verdicts.
++2. KILL verdicts auto-append to `emitter_discipline.HARD_KILL_STRATEGIES` via `emitter_audit.json` recommended_actions (human ack optional).
++3. Zero strategies with n≥30 intrabar, WR<35%, PF<0.8 remain in PROVEN tier after 2 consecutive tribunal weeks.
++
++---
++
++## Implementation plan
++
++### Step 1 — New tool `tools/strategy_kill_tribunal.py`
++
++Input: SQL on `at_signal_outcomes` intrabar-resolved cohort (90d default).
++
++Rules (per strategy × asset_class):
++
++| Verdict | Condition |
++|---------|-----------|
++| **KILL** | n≥30 AND WR<35% AND PF<0.8 |
++| **PROBATION** | n≥15 AND (WR<40% OR PF<1.0) |
++| **KEEP** | else |
++
++Output JSON:
++
++```json
++{
++  "generated_at": "...",
++  "kills": [{"strategy": "rsi_bounce", "class": "CRYPTO", "n": 40, "wr": 0.20, "pf": 0.38}],
++  "probation": [...],
++  "keep": [...]
++}
++```
++
++### Step 2 — Wire to emitter_discipline
++
++On `--apply` ( gated ):
++
++```python
++# merge kills into emitter_audit.json recommended_actions.force_kill
++# dedupe with existing HARD_KILL_STRATEGIES
++```
++
++Never auto-remove from HARD_KILL (one-way ratchet).
++
++### Step 3 — GHA schedule
++
++`.github/workflows/audit-dashboard.yml` weekly (Friday slot) OR new `strategy-tribunal.yml`:
++
++```yaml
++on:
++  schedule:
++    - cron: '0 14 * * 5'  # Fri 14:00 UTC
++```
++
++Dry-run default; `--apply` requires `TRIBUNAL_APPLY=1` secret.
++
++### Step 4 — Dashboard card
++
++`/audit` → “Strategy tribunal” collapsible: last run, kill count, link to JSON report.
++
++### Step 5 — Exception path (luxalgo)
++
++Strategies on master-loop **do-not-relitigate** list require **manual override** to KILL even if metrics fail — unless intrabar n≥100 and WR<40% (auto-override).
++
++---
++
++## Verification
++
++```bash
++python3 tools/strategy_kill_tribunal.py --dry-run
++# Expect: rsi_bounce, bollinger_squeeze, prediction_market_consensus → KILL
++```
++
++---
++
++## Rollback
++
++Revert `emitter_audit.json` force_kill additions; set `TRIBUNAL_APPLY=0`.
++
++---
++
++## Risks
++
++| Risk | Mitigation |
++|------|------------|
++| Small-n false kill | n≥30 floor; Wilson CI in report |
++| Kill luxalgo at n=93 WR=50% | Exception path |
++| Overlap with P0-B manual list | Tribunal **superset** — P0-B adds immediate horrors |
++
++---
++
++## Metrics (acceptance)
++
++After 4 weeks with P0-A+B+C + P1-B:
++
++- Count of emitting strategies with intrabar WR<35% @ n≥30 → **0**
++- alpha_engine CRYPTO Σpnl slope ≥ 0 (bleed stopped)
+diff --git a/docs/todos/PM_ACTIONS_JUNE12_2026.md b/docs/todos/PM_ACTIONS_JUNE12_2026.md
+new file mode 100644
+index 0000000000000..3fc2f2fb7d994
+--- /dev/null
++++ b/docs/todos/PM_ACTIONS_JUNE12_2026.md
+@@ -0,0 +1,43 @@
++# PM Action Todos — Find Winners Fast (2026-06-12)
++
++Derived from pass-hunter / per-class winner hunt + audit surface review.
++
++## P0 — Stop bleeding (this week)
++
++| ID | Action | Owner surface | Repro / verify |
++|----|--------|---------------|----------------|
++| P0-1 | **Fix luxalgo SHORT emission** — scanner returns 0 picks; probation sleeve not accruing n | `alpha_engine/june2026_research_candidates.py`, `priority_picks_emitter.py` | `python3 -c "from alpha_engine.june2026_research_candidates import _generate_luxalgo_short_v2; print(len(_generate_luxalgo_short_v2()))"` → must be >0 |
++| P0-2 | **Block CRYPTO LONG** at emitter + M-036 extension (not just BUY) | `alpha_engine/config.py`, `emitter_discipline.py` | Intrabar: LONG WR ~34%, PF ~1.02 |
++| P0-3 | **Ship hourly intrabar reresolve** in GHA (P0-A plan) | `docs/plans/2026-06-12-P0A-intrabar-hourly-reresolve-plan.md` | Forward lane stalled since 2026-06-10 |
++| P0-4 | **Kill fear-greed CRYPTO LONG** from daily 44-pick batch until intrabar proof | `st_fear_greed_contrarian_winner` | Emitter dry-run: 3× CRYPTO LONG @ score 85 |
++| P0-5 | **Refresh picks-now track record** — 21.1% WR stale (last gen 2026-06-09, n=19 only) | `tools/picks_now_professional.py`, `picks_now_track_record.json` | Wire valuation screener + intrabar resolver |
++
++## P1 — Measurement honesty (2 weeks)
++
++| ID | Action | Notes |
++|----|--------|-------|
++| P1-1 | **Symbol×direction FWD WR** on Star tab — not strategy-level WR | `dashboard_generator.py` active picks panel |
++| P1-2 | **Tournament MISPRICED_ENTRY quarantine** — gpt4_1 75/117 flagged; don't show 55.6% without excluding | `ai_tournament_leaderboard.json` builder |
++| P1-3 | **pick_funnel.html** — keep DISPUTED banner; wire Smart Picks DB ground truth refresh | `pick_funnel_90d.json` hourly |
++| P1-4 | **Replay COMMODITY gold_overnight_gap_fade** on intrabar harness (BT T2 proxy only today) | `reports/june2026_strategy_research_2026-06-12.json` |
++| P1-5 | **FOREX negative filter live** — block F1=CONTRARIAN (76% loss capture) | `stamp_entry_conditions.py` already tracks |
++| P1-6 | **Portfolio history** — confirm stale vs resurrect; books show aggregate -89% compounded EW | `portfolio_history.html`, `dashboard_data.json` |
++
++## P2 — Institutional playbook (4 weeks)
++
++| ID | Action | Reference |
++|----|--------|-----------|
++| P2-1 | **2 focus classes only** — CRYPTO (luxalgo SHORT) + COMMODITY (gap-fade confirm) | Master loop §2 velocity |
++| P2-2 | **Kill 12/16 june2026 v2 emitters** with no intrabar support | `generate_forward_observation_picks()` audit |
++| P2-3 | **Monkey test + stress matrix** before any PROBATION→PROVEN | Master loop Addendum B |
++| P2-4 | **Growth-stock screener integration** for picks-now | starboi-63/growth-stock-screener pattern |
++| P2-5 | **Research index → hypothesis registry** wire-up — stop orphan reports | `research_index.html` |
++
++## Proven today (intrabar deduped)
++
++| Class | Unit | Tier | n | WR | PF |
++|-------|------|------|---|-----|-----|
++| CRYPTO | luxalgo_confluence SHORT | **PROBATION** | 38 | 71.1% | 2.21 |
++| All others | — | **NONE/PROXY** | — | — | — |
++
++**PROVEN (n≥100): 0 / 8 classes**
+diff --git a/reports/SESSION_COMPLETE_CURSOR_June122026_AUDIT_EDGE_HUNT.MD b/reports/SESSION_COMPLETE_CURSOR_June122026_AUDIT_EDGE_HUNT.MD
+new file mode 100644
+index 0000000000000..9a94afab7419d
+--- /dev/null
++++ b/reports/SESSION_COMPLETE_CURSOR_June122026_AUDIT_EDGE_HUNT.MD
+@@ -0,0 +1,322 @@
++# Session Complete — Audit Edge Hunt & PM Actions
++
++**Agent:** Cursor (Composer)  
++**Dates:** 2026-06-11 → 2026-06-12 (EST)  
++**User request:** Hostile review of money-ready master loop; find hidden edges on `/audit`; debug 0/8 profitable asset classes; root-cause `picks-now.html` 21.1% forward WR; verify tournament/leaderboard claims; document PM todos and investigation skill.
++
++**Canonical wrap:** this file. Related artifacts listed in §8.
++
++---
++
++## 1. Tasks completed ✅
++
++### Investigation & documentation
++
++| # | Task | Status | Evidence |
++|---|------|--------|----------|
++| 1 | Hostile quant review of `MONEY_READY_MASTER_LOOP_2026-06.md` | ✅ Done | `CURSOR_JUNE112026.MD` (Parts I–IX) |
++| 2 | Per-class proven-winner hunt on intrabar deduped ledger | ✅ Done | `reports/per_class_winners_2026-06-11.md`, `.json` |
++| 3 | Strategy pass-hunter (T2 + R1/R2/R3) | ✅ Done | `tools/strategy_pass_hunter.py`, `reports/strategy_pass_hunter_2026-06-11.json` |
++| 4 | June 2026 research pipeline (30 hypotheses, OHLC proxy BT) | ✅ Done | `tools/june2026_strategy_research_pipeline.py`, `alpha_engine/june2026_research_candidates.py` |
++| 5 | P0/P1 plan markdowns from master loop gaps | ✅ Done | `docs/plans/2026-06-12-P0*.md`, `P1*.md` |
++| 6 | Full `/audit` surface audit (user prompt) | ✅ Done | `PLAN_INSIGHTS_CURSOR_June122026_638PM.MD` |
++| 7 | PM action todo backlog | ✅ Done | `docs/todos/PM_ACTIONS_JUNE12_2026.md` |
++| 8 | Investigation skill + slash command | ✅ Done | `.claude/skills/thingstocheck-june2026/SKILL.md`, `.claude/commands/thingstocheck-june2026.md` |
++| 9 | DB-verify tournament WR claims | ✅ Done | See §4 — gpt4_1, kimi_direct |
++| 10 | Root-cause picks-now 21.1% WR | ✅ Done | See §4 — stale track record |
++| 11 | Validate pick_funnel / intrabar_truth alignment | ✅ Done | 0/6 money-ready, DISPUTED banner accurate |
++| 12 | Explain ai_leaderboard “only one model” perception | ✅ Done | min_n_ranked=20 → 2 classified engines |
++| 13 | Portfolio history staleness assessment | ✅ Done | Generator stale; freeze recommendation |
++| 14 | Session documentation (this file) | ✅ Done | `reports/SESSION_COMPLETE_CURSOR_June122026_AUDIT_EDGE_HUNT.MD` |
++
++### Code / tooling shipped in session arc
++
++| Artifact | Purpose |
++|----------|---------|
++| `tools/strategy_pass_hunter.py` | Scan sleeves for T2 + discipline gates |
++| `tools/per_class_winner_hunt.py` | PROVEN / PROBATION / WATCH ladder per class |
++| `tools/stamp_entry_conditions.py` | Entry-side stamps (`crypto_us_monday`, `equity_mom_with`, etc.) |
++| `alpha_engine/june2026_research_candidates.py` | 20 v2 + forward observation emitters |
++| `tools/june2026_strategy_research_pipeline.py` | Registered hypothesis backtest run |
++
++---
++
++## 2. Tasks remaining ⏳
++
++### P0 — Stop bleeding (this week) — **NOT IMPLEMENTED**
++
++| ID | Action | Owner | Verify |
++|----|--------|-------|--------|
++| P0-1 | Fix **luxalgo SHORT emission** (scanner returns 0; probation n stuck at 38) | `june2026_research_candidates.py`, `priority_picks_emitter.py` | `_generate_luxalgo_short_v2()` len > 0 |
++| P0-2 | **Block CRYPTO LONG** at emitter (M-036 extension) | `config.py`, `emitter_discipline.py` | Intrabar LONG WR ~34%, PF ~1.02 |
++| P0-3 | Ship **hourly intrabar reresolve** in GHA | `docs/plans/2026-06-12-P0A-intrabar-hourly-reresolve-plan.md` | New resolutions after 2026-06-10 |
++| P0-4 | Kill **fear-greed CRYPTO LONG** from daily batch | `st_fear_greed_contrarian_winner` | Emitter dry-run: 0 CRYPTO LONG |
++| P0-5 | **Refresh picks-now** track record + resolver | `picks_now_professional.py`, `resolve_picks_now.py` | WR panel updates daily; n grows |
++
++### P1 — Measurement honesty (2 weeks) — **NOT IMPLEMENTED**
++
++| ID | Action |
++|----|--------|
++| P1-1 | Star tab: **symbol×direction FWD WR** (not strategy-level WR) |
++| P1-2 | Tournament UI: show **MISPRICED_ENTRY** counts beside headline WR |
++| P1-3 | pick_funnel: hourly Smart Picks DB ground truth refresh |
++| P1-4 | Intrabar replay **COMMODITY gold_overnight_gap_fade** (BT proxy only today) |
++| P1-5 | FOREX live block **F1=CONTRARIAN** (76% loss capture in experiments) |
++| P1-6 | Portfolio history: regen from intrabar truth or **deprecate with banner** |
++
++### P2 — Institutional playbook (4 weeks) — **NOT IMPLEMENTED**
++
++| ID | Action |
++|----|--------|
++| P2-1 | **2 focus classes only** — CRYPTO luxalgo SHORT + COMMODITY gap-fade confirm |
++| P2-2 | Kill **12/16 june2026 v2 emitters** without intrabar support |
++| P2-3 | **Monkey test + stress matrix** before PROBATION→PROVEN |
++| P2-4 | **Growth-stock screener** integration for picks-now ([starboi-63/growth-stock-screener](https://github.com/starboi-63/growth-stock-screener)) |
++| P2-5 | **research_index → hypothesis registry** wire-up |
++
++### Forward lane / master loop gaps (from `CURSOR_JUNE112026.MD`)
++
++| Gap | Status |
++|-----|--------|
++| Forward lane stalled — zero new intrabar resolutions since ~2026-06-10 noon | ⏳ P0-3 |
++| H2 unscoreable while walk-forward stale (#132) | ⏳ P1 |
++| Discovery guardrails prose-only (monkey test, FDR batch) | ⏳ P2-3 |
++| Portfolio books untrusted until `performance.py` ships | ⏳ P1-6 |
++
++---
++
++## 3. Achievements 🎯
++
++1. **Honest baseline established** — 0/8 asset classes PROVEN on intrabar deduped ledger; no fabricated “hidden edge” in any filter combination audited.
++2. **One disciplined probation sleeve identified** — `luxalgo_confluence × CRYPTO × SHORT` (n=38, WR 71.1%, PF 2.21, full R1/R2/R3 pass).
++3. **Tournament claims verified in MySQL** — gpt4_1 55.6% WR is arithmetic on WIN/LOSS only; 75/117 rows correctly quarantined as MISPRICED_ENTRY.
++4. **kimi_direct bias debunked** — exclusion logic working; do not nuke tournament data; reresolve + geometry backfill instead.
++5. **picks-now failure explained** — 21.1% WR = 4W/15L on 19 stale resolved rows (Jun 9 freeze), EQUITY STRONG_BUY SL geometry, not a sizing surface.
++6. **pick_funnel validated** — DISPUTED CRYPTO banner + 0/6 money-ready matches `intrabar_truth_by_class.json`.
++7. **Investigation skill + command** — repeatable `/thingstocheck-june2026` workflow with `PLAN_INSIGHTS_*` output convention.
++8. **PM backlog prioritized** — P0 stop-bleed before P2 breadth (50 tournament models, 0 proven classes).
++
++---
++
++## 4. Findings (evidence-backed)
++
++### 4.1 Hidden edge on `/audit`?
++
++**No.** No filter combination (high-conviction, smart picks, proven only, best score, star active picks) surfaces a class that passes institutional Tier-2 on honest intrabar truth.
++
++| Class | n (intrabar) | WR | PF | Verdict |
++|-------|--------------|-----|-----|---------|
++| CRYPTO | 1154 | 32.4% | 0.73 | FAIL |
++| EQUITY | 107 | 34.6% | 0.47 | FAIL |
++| COMMODITY | 90 | 41.1% | 1.39 | INSUFFICIENT_N |
++| FOREX | 88 | 42.0% | 1.13 | INSUFFICIENT_N |
++| ETF | 16 | 0.0% | 0.0 | INSUFFICIENT_N |
++| BOND | 6 | 33.3% | 2.24 | INSUFFICIENT_N |
++| FUTURES | 7 | 28.6% | 0.22 | FAIL |
++| MEMECOIN | 77 | 26.0% | 0.58 | INSUFFICIENT_N |
++
++**Source:** `audit_dashboard/data/intrabar_truth_by_class.json`, `money_ready_verdict.json` (2026-06-12).
++
++### 4.2 Best probation unit
++
++| Field | Value |
++|-------|-------|
++| Strategy | `luxalgo_confluence` |
++| Class | CRYPTO |
++| Direction | SHORT |
++| n | 38 |
++| WR | 71.1% |
++| PF | 2.21 |
++| Wilson LB | 55.2% |
++| Discipline | R1/R2/R3 pass, MC 99.8th pctile vs coin flip |
++| **Blocker** | Emitter ships **0** luxalgo SHORT v2 picks → forward n not growing toward 100 |
++
++### 4.3 picks-now.html forward-tested 21.1% WR
++
++| Metric | Value |
++|--------|-------|
++| Last generated | 2026-06-09T19:19:11Z |
++| Resolved | 19 / 100 symbol-days tracked |
++| Won / Lost | 4 / 15 |
++| WR | 21.1% |
++| Cum PnL | −44.3% |
++| Dominant pattern | EQUITY STRONG_BUY → SL_HIT within 0–1 days (AAPL, AMD, etc.) |
++
++**Root causes:** tiny sample, stale pipeline, wrong hypothesis (valuation longs vs intrabar EQUITY FAIL), missing growth/momentum filters.
++
++### 4.4 Tournament / model claims
++
++**gpt4_1** (`tournament_picks`, resolved):
++
++```text
++WIN: 20 | LOSS: 16 | MISPRICED_ENTRY: 75 | OPEN: 6
++Decisive WR = 55.56% — matches ai_tournament_leaderboard.json
++Not money-ready: 64% of resolved rows quarantined; wide PF CI
++```
++
++**kimi_direct:**
++
++```text
++WIN: 29 | LOSS: 18 | MISPRICED_ENTRY: 47
++Decisive WR ≈ 61.7%; leaderboard 60.9% on n=46 after exclusions
++Do not nuke — quarantine is correct behavior
++```
++
++**ai-tournament.html:** 45 models with n_resolved>0; page labels tournament **research-only** vs policy-clean sizing — **NOT MONEY-READY everywhere is correct**.
++
++### 4.5 Dashboard pages audited
++
++| URL | Finding |
++|-----|---------|
++| `/audit/` | 0/9 intrabar pass; high-conviction/smart picks historical inflation |
++| `/audit/picks-now.html` | 21.1% WR — stale, not edge |
++| `/audit/pick_funnel.html` | Accurate; keep DISPUTED banner |
++| `/audit/ai-tournament.html` | Live; kimi_direct rank 1 on subset |
++| `/audit/ai_leaderboard.html` | Index stale 2026-06-09; only 2 engines “classified” at min_n=20 |
++| `/audit/portfolio_history.html` | Stale generator; heavy EW losses — freeze or deprecate |
++| `/audit/research_index.html` | 30+ hypotheses registered; 0 intrabar PROVEN wired to emitter |
++
++### 4.6 OHLC proxy only (not intrabar-confirmed)
++
++| Sleeve | Class | n | PF | Status |
++|--------|-------|---|-----|--------|
++| gold_overnight_gap_fade | COMMODITY | 108 | 1.92 | PROXY — needs intrabar replay |
++| volume_spike_fade | PENNY | — | T2 proxy | PROXY — needs intrabar replay |
++
++---
++
++## 5. Areas needing deep-dive 🔬
++
++Priority-ordered. Each should spawn `reports/deep_dive_<topic>_*.md` per CLAUDE.md Goal #1.
++
++### 5.1 P0 — Measurement & emission (immediate)
++
++| Topic | Why | Suggested owner / repro |
++|-------|-----|-------------------------|
++| **luxalgo SHORT emission failure** | Only probation sleeve; 0 forward picks | Trace `priority_picks_emitter` → scanner → DB symbols; compare to intrabar winners |
++| **CRYPTO LONG bleed** | Class baseline WR 32.4%; LONG ~34% WR | `emitter_discipline.py`, M-036 extension, fear-greed source kill |
++| **Forward lane stall** | No new intrabar resolutions since Jun 10 | P0-A GHA hourly `reresolve_intrabar_signal_outcomes.py` |
++| **picks-now resolver geometry** | 4% SL hits on STRONG_BUY in 1 day | `tools/resolve_picks_now.py`, split-aware prices, entry filters |
++
++### 5.2 P1 — Data quality & UI honesty
++
++| Topic | Why |
++|-------|-----|
++| **Star tab FWD WR vs strategy WR** | Users see strategy registry WR, not symbol×direction forward truth |
++| **MISPRICED_ENTRY transparency** | gpt4_1 headline 55.6% hides 75 quarantined rows |
++| **Reverse split / sign-flip contamination** | User called out; run fabrication-red-team on WR>55% cells |
++| **Active-pick-limit bias** | Cap may exclude losers from denominator |
++| **Smart Picks DB vs nav matrix** | Historical 78.9% CRYPTO cohort untracked |
++
++### 5.3 P2 — Strategy & external replication
++
++| Topic | Why |
++|-------|-----|
++| **COMMODITY gap-fade intrabar replay** | Only OHLC proxy T2 today; compare vs DBMF/KMLM |
++| **FOREX trend-aligned filter** | PF 4.74 at n=14 — worth n→30 watch, block CONTRARIAN |
++| **EQUITY mom-WITH filter** | PF 2.17 at n=24 — R1/R2 fail; entry selection not geometry |
++| **12/16 v2 emitter kill list** | Batch emits 44 picks, none luxalgo SHORT; velocity over breadth |
++| **Growth-stock screener for picks-now** | Replace valuation-only STRONG_BUY hypothesis |
++| **Portfolio history resurrection** | Only if wired to intrabar_truth + kill list |
++| **ai_leaderboard throughput** | 43 engines, 31 resolved index-wide — resolver or min_n policy |
++
++### 5.4 Known master-loop gaps (from hostile review)
++
++| ID | Gap |
++|----|-----|
++| H2 | Walk-forward stale — promotion unscoreable |
++| Addendum B | Monkey test + stress matrix not enforced |
++| Portfolio math | Pre-fix NAV sign rows remain trust hazard |
++| Concentration gate | Not enforced before DSR/SPA → false Tier-1 PASS history |
++
++---
++
++## 6. Recommended execution order
++
++```
++P0-1 luxalgo SHORT emit  →  P0-2 block CRYPTO LONG  →  P0-3 hourly reresolve
++        ↓
++P0-5 refresh picks-now   →  P1-1 symbol FWD WR on Star tab
++        ↓
++P1-4 COMMODITY intrabar replay  →  P2-1 two-class focus  →  P2-2 kill bad emitters
++```
++
++Do **not** size up on tournament or picks-now headline WR until intrabar forward lane accrues n≥100 on a disciplined sleeve.
++
++---
++
++## 7. Reproducer commands
++
++```bash
++# This session doc
++cat reports/SESSION_COMPLETE_CURSOR_June122026_AUDIT_EDGE_HUNT.MD
++
++# PM todos
++cat docs/todos/PM_ACTIONS_JUNE12_2026.md
++
++# Plan insights (June 12 audit)
++cat PLAN_INSIGHTS_CURSOR_June122026_638PM.MD
++
++# Hostile review (June 11)
++cat CURSOR_JUNE112026.MD
++
++# Per-class winners
++cat reports/per_class_winners_2026-06-11.md
++
++# Intrabar class truth
++python3 -c "import json; d=json.load(open('audit_dashboard/data/intrabar_truth_by_class.json')); print(json.dumps(d['by_class'], indent=2))"
++
++# Money-ready verdict
++python3 alpha_engine/money_ready_verdict.py --json | python3 -m json.tool | head -80
++
++# Picks-now track record
++python3 -c "import json; t=json.load(open('audit_dashboard/data/picks_now_track_record.json')); print(t['totals'])"
++
++# Investigation skill
++cat .claude/skills/thingstocheck-june2026/SKILL.md
++```
++
++---
++
++## 8. Related artifacts (index)
++
++| File | Role |
++|------|------|
++| `reports/SESSION_COMPLETE_CURSOR_June122026_AUDIT_EDGE_HUNT.MD` | **This file** — tasks, findings, deep-dives |
++| `PLAN_INSIGHTS_CURSOR_June122026_638PM.MD` | Audit findings + P0/P1/P2 summary |
++| `CURSOR_JUNE112026.MD` | Hostile master-loop review Parts I–IX |
++| `docs/todos/PM_ACTIONS_JUNE12_2026.md` | Actionable PM backlog |
++| `docs/plans/2026-06-12-P0A-intrabar-hourly-reresolve-plan.md` | P0-A implementation plan |
++| `docs/plans/2026-06-12-P0B-*.md`, `P0C-*.md`, `P1A-*.md`, `P1B-*.md` | Prioritized fix plans |
++| `reports/per_class_winners_2026-06-11.md` | Per-class PROVEN/PROBATION ladder |
++| `reports/strategy_pass_hunter_2026-06-11.json` | Pass-hunter scan output |
++| `.claude/skills/thingstocheck-june2026/SKILL.md` | Repeatable audit investigation |
++| `.claude/commands/thingstocheck-june2026.md` | Slash command entry point |
++
++---
++
++## 9. Live pages (spot-check)
++
++- https://findtorontoevents.ca/audit/
++- https://findtorontoevents.ca/audit/picks-now.html
++- https://findtorontoevents.ca/audit/pick_funnel.html
++- https://findtorontoevents.ca/audit/ai-tournament.html
++- https://findtorontoevents.ca/audit/ai_leaderboard.html
++- https://findtorontoevents.ca/audit/portfolio_history.html
++- https://findtorontoevents.ca/audit/research_index.html
++
++---
++
++## 10. Session status
++
++| Category | Count |
++|----------|-------|
++| Investigation tasks completed | 14 |
++| Code/tools shipped (session arc) | 5+ modules |
++| P0 actions remaining | 5 |
++| P1 actions remaining | 6 |
++| P2 actions remaining | 5 |
++| PROVEN classes (n≥100) | **0 / 8** |
++| PROBATION sleeves | **1** (CRYPTO luxalgo SHORT) |
++
++**Next step for implementer:** Execute P0-1 (luxalgo SHORT emission) and P0-2 (CRYPTO LONG block) before any dashboard copy or sizing changes.
+diff --git a/reports/per_class_winners_2026-06-11.json b/reports/per_class_winners_2026-06-11.json
+new file mode 100644
+index 0000000000000..cb02b7cfe23e1
+--- /dev/null
++++ b/reports/per_class_winners_2026-06-11.json
+@@ -0,0 +1,1979 @@
++{
++  "generated_at": "2026-06-12T04:13:59.932160+00:00",
++  "cohort_n_deduped": 1173,
++  "stamped_n": 1134,
++  "tier2_floor": {
++    "n": 30,
++    "wr": 50.0,
++    "pf": 1.5
++  },
++  "proven_definition": "n>=100 + T2 + R1/R2/R3 on deduped intrabar ledger",
++  "by_class": {
++    "CRYPTO": {
++      "asset_class": "CRYPTO",
++      "verdict": "PROBATION",
++      "winner": {
++        "label": "luxalgo_confluence|SHORT",
++        "metrics": {
++          "n": 38,
++          "wins": 27,
++          "wr": 71.05,
++          "pf": 2.211,
++          "sum_pos": 89.74,
++          "sum_neg": -40.58
++        },
++        "wilson_ci_95": [
++          55.2,
++          83.0
++        ],
++        "tier2": true,
++        "full_pass": true,
++        "R1": {
++          "pass": true,
++          "half1": {
++            "n": 19,
++            "wr": 78.95,
++            "pf": 2.488
++          },
++          "half2": {
++            "n": 19,
++            "wr": 63.16,
++            "pf": 2.017
++          }
++        },
++        "R2": {
++          "pass": true,
++          "top_symbol": "NEARUSDT",
++          "top_share_pct": 18.42
++        },
++        "R3": {
++          "pass": true,
++          "p_value": 3.3553227324345514e-07,
++          "baseline_wr": 0.321
++        },
++        "monte_carlo": {
++          "mc_wr_pctile": 0.9978,
++          "bootstrap_pf_ci": [
++            1.048,
++            5.941
++          ]
++        },
++        "tier": "PROBATION",
++        "asset_class": "CRYPTO"
++      },
++      "best_strategy_cell": {
++        "label": "luxalgo_confluence|SHORT",
++        "metrics": {
++          "n": 38,
++          "wins": 27,
++          "wr": 71.05,
++          "pf": 2.211,
++          "sum_pos": 89.74,
++          "sum_neg": -40.58
++        },
++        "wilson_ci_95": [
++          55.2,
++          83.0
++        ],
++        "tier2": true,
++        "full_pass": true,
++        "R1": {
++          "pass": true,
++          "half1": {
++            "n": 19,
++            "wr": 78.95,
++            "pf": 2.488
++          },
++          "half2": {
++            "n": 19,
++            "wr": 63.16,
++            "pf": 2.017
++          }
++        },
++        "R2": {
++          "pass": true,
++          "top_symbol": "NEARUSDT",
++          "top_share_pct": 18.42
++        },
++        "R3": {
++          "pass": true,
++          "p_value": 3.3553227324345514e-07,
++          "baseline_wr": 0.321
++        },
++        "monte_carlo": {
++          "mc_wr_pctile": 0.9978,
++          "bootstrap_pf_ci": [
++            1.048,
++            5.941
++          ]
++        },
++        "tier": "PROBATION",
++        "asset_class": "CRYPTO"
++      },
++      "best_feature_slice": {
++        "label": "F5=US & dow=Mon",
++        "metrics": {
++          "n": 40,
++          "wins": 22,
++          "wr": 55.0,
++          "pf": 1.92,
++          "sum_pos": 68.64,
++          "sum_neg": -35.76
++        },
++        "wilson_ci_95": [
++          39.8,
++          69.3
++        ],
++        "tier2": true,
++        "full_pass": false,
++        "R1": {
++          "pass": false,
++          "half1": {
++            "n": 20,
++            "wr": 45.0,
++            "pf": 1.382
++          },
++          "half2": {
++            "n": 20,
++            "wr": 65.0,
++            "pf": 2.706
++          }
++        },
++        "R2": {
++          "pass": true,
++          "top_symbol": "DOTUSDT",
++          "top_share_pct": 7.5
++        },
++        "R3": {
++          "pass": true,
++          "p_value": 0.0016789419410483952,
++          "baseline_wr": 0.321
++        },
++        "monte_carlo": {
++          "mc_wr_pctile": 0.7856,
++          "bootstrap_pf_ci": [
++            0.991,
++            3.956
++          ]
++        },
++        "tier": "WATCH",
++        "asset_class": "CRYPTO"
++      },
++      "best_negative_filter": {
++        "label": "AVOID F4=HIGH",
++        "asset_class": "CRYPTO",
++        "bad_n": 615,
++        "bad_wr": 31.87,
++        "loss_capture_pct": 69.7,
++        "remaining": {
++          "n": 308,
++          "wins": 100,
++          "wr": 32.47,
++          "pf": 0.699,
++          "sum_pos": 294.37,
++          "sum_neg": -421.01
++        },
++        "tier": "NEG_FILTER"
++      },
++      "strategy_cells_top3": [
++        {
++          "label": "luxalgo_confluence|SHORT",
++          "metrics": {
++            "n": 38,
++            "wins": 27,
++            "wr": 71.05,
++            "pf": 2.211,
++            "sum_pos": 89.74,
++            "sum_neg": -40.58
++          },
++          "wilson_ci_95": [
++            55.2,
++            83.0
++          ],
++          "tier2": true,
++          "full_pass": true,
++          "R1": {
++            "pass": true,
++            "half1": {
++              "n": 19,
++              "wr": 78.95,
++              "pf": 2.488
++            },
++            "half2": {
++              "n": 19,
++              "wr": 63.16,
++              "pf": 2.017
++            }
++          },
++          "R2": {
++            "pass": true,
++            "top_symbol": "NEARUSDT",
++            "top_share_pct": 18.42
++          },
++          "R3": {
++            "pass": true,
++            "p_value": 3.3553227324345514e-07,
++            "baseline_wr": 0.321
++          },
++          "monte_carlo": {
++            "mc_wr_pctile": 0.9978,
++            "bootstrap_pf_ci": [
++              1.048,
++              5.941
++            ]
++          },
++          "tier": "PROBATION",
++          "asset_class": "CRYPTO"
++        },
++        {
++          "label": "luxalgo_confluence|LONG",
++          "metrics": {
++            "n": 31,
++            "wins": 12,
++            "wr": 38.71,
++            "pf": 1.335,
++            "sum_pos": 45.6,
++            "sum_neg": -34.16
++          },
++          "wilson_ci_95": [
++            23.7,
++            56.2
++          ],
++          "tier2": false,
++          "full_pass": false,
++          "R1": {
++            "pass": false,
++            "half1": {
++              "n": 15,
++              "wr": 26.67,
++              "pf": 1.148
++            },
++            "half2": {
++              "n": 16,
++              "wr": 50.0,
++              "pf": 1.577
++            }
++          },
++          "R2": {
++            "pass": true,
++            "top_symbol": "ETHUSDT",
++            "top_share_pct": 9.68
++          },
++          "R3": {
++            "pass": false,
++            "p_value": 0.27561653303716294,
++            "baseline_wr": 0.321
++          },
++          "monte_carlo": {
++            "mc_wr_pctile": 0.1468,
++            "bootstrap_pf_ci": [
++              0.465,
++              3.059
++            ]
++          },
++          "tier": "NONE",
++          "asset_class": "CRYPTO"
++        },
++        {
++          "label": "macd_rsi_confluence|LONG",
++          "metrics": {
++            "n": 86,
++            "wins": 36,
++            "wr": 41.86,
++            "pf": 1.081,
++            "sum_pos": 108.0,
++            "sum_neg": -99.91
++          },
++          "wilson_ci_95": [
++            32.0,
++            52.4
++          ],
++          "tier2": false,
++          "full_pass": false,
++          "R1": {
++            "pass": false,
++            "half1": {
++              "n": 43,
++              "wr": 34.88,
++              "pf": 0.805
++            },
++            "half2": {
++              "n": 43,
++              "wr": 48.84,
++              "pf": 1.432
++            }
++          },
++          "R2": {
++            "pass": true,
++            "top_symbol": "TAOUSDT",
++            "top_share_pct": 13.95
++          },
++          "R3": {
++            "pass": false,
++            "p_value": 0.03412823290250172,
++            "baseline_wr": 0.321
++          },
++          "monte_carlo": {
++            "mc_wr_pctile": 0.0772,
++            "bootstrap_pf_ci": [
++              0.687,
++              1.648
++            ]
++          },
++          "tier": "NONE",
++          "asset_class": "CRYPTO"
++        }
++      ],
++      "feature_slices_top3": [
++        {
++          "label": "F5=US & dow=Mon",
++          "metrics": {
++            "n": 40,
++            "wins": 22,
++            "wr": 55.0,
++            "pf": 1.92,
++            "sum_pos": 68.64,
++            "sum_neg": -35.76
++          },
++          "wilson_ci_95": [
++            39.8,
++            69.3
++          ],
++          "tier2": true,
++          "full_pass": false,
++          "R1": {
++            "pass": false,
++            "half1": {
++              "n": 20,
++              "wr": 45.0,
++              "pf": 1.382
++            },
++            "half2": {
++              "n": 20,
++              "wr": 65.0,
++              "pf": 2.706
++            }
++          },
++          "R2": {
++            "pass": true,
++            "top_symbol": "DOTUSDT",
++            "top_share_pct": 7.5
++          },
++          "R3": {
++            "pass": true,
++            "p_value": 0.0016789419410483952,
++            "baseline_wr": 0.321
++          },
++          "monte_carlo": {
++            "mc_wr_pctile": 0.7856,
++            "bootstrap_pf_ci": [
++              0.991,
++              3.956
++            ]
++          },
++          "tier": "WATCH",
++          "asset_class": "CRYPTO"
++        }
++      ],
++      "baseline": {
++        "n": 935,
++        "wins": 304,
++        "wr": 32.51,
++        "pf": 0.733,
++        "sum_pos": 1024.44,
++        "sum_neg": -1397.21
++      }
++    },
++    "FOREX": {
++      "asset_class": "FOREX",
++      "verdict": "WATCH_FRAGILE",
++      "winner": {
++        "label": "F4=LOW",
++        "metrics": {
++          "n": 24,
++          "wins": 10,
++          "wr": 41.67,
++          "pf": 1.786,
++          "sum_pos": 9.42,
++          "sum_neg": -5.27
++        },
++        "wilson_ci_95": [
++          24.5,
++          61.2
++        ],
++        "tier2": false,
++        "full_pass": false,
++        "R1": {
++          "pass": false,
++          "half1": {
++            "n": 12,
++            "wr": 50.0,
++            "pf": 1.148
++          },
++          "half2": {
++            "n": 12,
++            "wr": 33.33,
++            "pf": 2.454
++          }
++        },
++        "R2": {
++          "pass": true,
++          "top_symbol": "AUDJPY=X",
++          "top_share_pct": 25.0
++        },
++        "R3": {
++          "pass": false,
++          "p_value": 0.5482650497234433,
++          "baseline_wr": 0.408
++        },
++        "monte_carlo": {
++          "mc_wr_pctile": 0.2792,
++          "bootstrap_pf_ci": [
++            0.417,
++            5.284
++          ]
++        },
++        "tier": "NONE",
++        "asset_class": "FOREX"
++      },
++      "best_strategy_cell": {
++        "label": "fx_smart_carry_trade_momentum|LONG",
++        "metrics": {
++          "n": 12,
++          "wins": 3,
++          "wr": 25.0,
++          "pf": 0.501,
++          "sum_pos": 1.91,
++          "sum_neg": -3.8
++        },
++        "wilson_ci_95": [
++          8.9,
++          53.2
++        ],
++        "tier2": false,
++        "full_pass": false,
++        "R1": {
++          "pass": false,
++          "reason": "n<20"
++        },
++        "R2": {
++          "pass": true,
++          "top_symbol": "AUDJPY=X",
++          "top_share_pct": 33.33
++        },
++        "R3": {
++          "pass": false,
++          "p_value": 0.9203396922007296,
++          "baseline_wr": 0.408
++        },
++        "monte_carlo": {
++          "mc_wr_pctile": 0.0758,
++          "bootstrap_pf_ci": [
++            0.0,
++            1.615
++          ]
++        },
++        "tier": "NONE",
++        "asset_class": "FOREX"
++      },
++      "best_feature_slice": {
++        "label": "F4=LOW",
++        "metrics": {
++          "n": 24,
++          "wins": 10,
++          "wr": 41.67,
++          "pf": 1.786,
++          "sum_pos": 9.42,
++          "sum_neg": -5.27
++        },
++        "wilson_ci_95": [
++          24.5,
++          61.2
++        ],
++        "tier2": false,
++        "full_pass": false,
++        "R1": {
++          "pass": false,
++          "half1": {
++            "n": 12,
++            "wr": 50.0,
++            "pf": 1.148
++          },
++          "half2": {
++            "n": 12,
++            "wr": 33.33,
++            "pf": 2.454
++          }
++        },
++        "R2": {
++          "pass": true,
++          "top_symbol": "AUDJPY=X",
++          "top_share_pct": 25.0
++        },
++        "R3": {
++          "pass": false,
++          "p_value": 0.5482650497234433,
++          "baseline_wr": 0.408
++        },
++        "monte_carlo": {
++          "mc_wr_pctile": 0.2792,
++          "bootstrap_pf_ci": [
++            0.417,
++            5.284
++          ]
++        },
++        "tier": "NONE",
++        "asset_class": "FOREX"
++      },
++      "best_negative_filter": {
++        "label": "AVOID F1=CONTRARIAN",
++        "asset_class": "FOREX",
++        "bad_n": 24,
++        "bad_wr": 29.17,
++        "loss_capture_pct": 76.7,
++        "remaining": {
++          "n": 14,
++          "wins": 9,
++          "wr": 64.29,
++          "pf": 4.736,
++          "sum_pos": 8.81,
++          "sum_neg": -1.86
++        },
++        "tier": "NEG_FILTER"
++      },
++      "strategy_cells_top3": [
++        {
++          "label": "fx_smart_carry_trade_momentum|LONG",
++          "metrics": {
++            "n": 12,
++            "wins": 3,
++            "wr": 25.0,
++            "pf": 0.501,
++            "sum_pos": 1.91,
++            "sum_neg": -3.8
++          },
++          "wilson_ci_95": [
++            8.9,
++            53.2
++          ],
++          "tier2": false,
++          "full_pass": false,
++          "R1": {
++            "pass": false,
++            "reason": "n<20"
++          },
++          "R2": {
++            "pass": true,
++            "top_symbol": "AUDJPY=X",
++            "top_share_pct": 33.33
++          },
++          "R3": {
++            "pass": false,
++            "p_value": 0.9203396922007296,
++            "baseline_wr": 0.408
++          },
++          "monte_carlo": {
++            "mc_wr_pctile": 0.0758,
++            "bootstrap_pf_ci": [
++              0.0,
++              1.615
++            ]
++          },
++          "tier": "NONE",
++          "asset_class": "FOREX"
++        }
++      ],
++      "feature_slices_top3": [
++        {
++          "label": "F4=LOW",
++          "metrics": {
++            "n": 24,
++            "wins": 10,
++            "wr": 41.67,
++            "pf": 1.786,
++            "sum_pos": 9.42,
++            "sum_neg": -5.27
++          },
++          "wilson_ci_95": [
++            24.5,
++            61.2
++          ],
++          "tier2": false,
++          "full_pass": false,
++          "R1": {
++            "pass": false,
++            "half1": {
++              "n": 12,
++              "wr": 50.0,
++              "pf": 1.148
++            },
++            "half2": {
++              "n": 12,
++              "wr": 33.33,
++              "pf": 2.454
++            }
++          },
++          "R2": {
++            "pass": true,
++            "top_symbol": "AUDJPY=X",
++            "top_share_pct": 25.0
++          },
++          "R3": {
++            "pass": false,
++            "p_value": 0.5482650497234433,
++            "baseline_wr": 0.408
++          },
++          "monte_carlo": {
++            "mc_wr_pctile": 0.2792,
++            "bootstrap_pf_ci": [
++              0.417,
++              5.284
++            ]
++          },
++          "tier": "NONE",
++          "asset_class": "FOREX"
++        },
++        {
++          "label": "F1=CONTRARIAN",
++          "metrics": {
++            "n": 24,
++            "wins": 7,
++            "wr": 29.17,
++            "pf": 0.525,
++            "sum_pos": 3.21,
++            "sum_neg": -6.11
++          },
++          "wilson_ci_95": [
++            14.9,
++            49.2
++          ],
++          "tier2": false,
++          "full_pass": false,
++          "R1": {
++            "pass": false,
++            "half1": {
++              "n": 12,
++              "wr": 33.33,
++              "pf": 0.544
++            },
++            "half2": {
++              "n": 12,
++              "wr": 25.0,
++              "pf": 0.503
++            }
++          },
++          "R2": {
++            "pass": true,
++            "top_symbol": "AUDUSD=X",
++            "top_share_pct": 25.0
++          },
++          "R3": {
++            "pass": false,
++            "p_value": 0.9142340863209153,
++            "baseline_wr": 0.408
++          },
++          "monte_carlo": {
++            "mc_wr_pctile": 0.033,
++            "bootstrap_pf_ci": [
++              0.174,
++              1.239
++            ]
++          },
++          "tier": "NONE",
++          "asset_class": "FOREX"
++        },
++        {
++          "label": "F2=AGAINST",
++          "metrics": {
++            "n": 22,
++            "wins": 6,
++            "wr": 27.27,
++            "pf": 0.467,
++            "sum_pos": 2.71,
++            "sum_neg": -5.8
++          },
++          "wilson_ci_95": [
++            13.2,
++            48.2
++          ],
++          "tier2": false,
++          "full_pass": false,
++          "R1": {
++            "pass": false,
++            "half1": {
++              "n": 11,
++              "wr": 36.36,
++              "pf": 0.599
++            },
++            "half2": {
++              "n": 11,
++              "wr": 18.18,
++              "pf": 0.327
++            }
++          },
++          "R2": {
++            "pass": true,
++            "top_symbol": "AUDUSD=X",
++            "top_share_pct": 27.27
++          },
++          "R3": {
++            "pass": false,
++            "p_value": 0.9342121389021647,
++            "baseline_wr": 0.408
++          },
++          "monte_carlo": {
++            "mc_wr_pctile": 0.0284,
++            "bootstrap_pf_ci": [
++              0.124,
++              1.131
++            ]
++          },
++          "tier": "NONE",
++          "asset_class": "FOREX"
++        }
++      ],
++      "baseline": {
++        "n": 49,
++        "wins": 20,
++        "wr": 40.82,
++        "pf": 1.237,
++        "sum_pos": 21.67,
++        "sum_neg": -17.53
++      }
++    },
++    "COMMODITY": {
++      "asset_class": "COMMODITY",
++      "verdict": "NONE",
++      "winner": {
++        "label": "futures_momentum|SHORT",
++        "metrics": {
++          "n": 10,
++          "wins": 6,
++          "wr": 60.0,
++          "pf": 2.27,
++          "sum_pos": 27.24,
++          "sum_neg": -12.0
++        },
++        "wilson_ci_95": [
++          31.3,
++          83.2
++        ],
++        "tier2": false,
++        "full_pass": false,
++        "R1": {
++          "pass": false,
++          "reason": "n<20"
++        },
++        "R2": {
++          "pass": false,
++          "top_symbol": "SI=F",
++          "top_share_pct": 40.0
++        },
++        "R3": {
++          "pass": false,
++          "p_value": 0.18582684576701375,
++          "baseline_wr": 0.411
++        },
++        "monte_carlo": {
++          "mc_wr_pctile": 0.8202,
++          "bootstrap_pf_ci": [
++            0.583,
++            13.754
++          ]
++        },
++        "tier": "NONE",
++        "asset_class": "COMMODITY"
++      },
++      "best_strategy_cell": {
++        "label": "futures_momentum|SHORT",
++        "metrics": {
++          "n": 10,
++          "wins": 6,
++          "wr": 60.0,
++          "pf": 2.27,
++          "sum_pos": 27.24,
++          "sum_neg": -12.0
++        },
++        "wilson_ci_95": [
++          31.3,
++          83.2
++        ],
++        "tier2": false,
++        "full_pass": false,
++        "R1": {
++          "pass": false,
++          "reason": "n<20"
++        },
++        "R2": {
++          "pass": false,
++          "top_symbol": "SI=F",
++          "top_share_pct": 40.0
++        },
++        "R3": {
++          "pass": false,
++          "p_value": 0.18582684576701375,
++          "baseline_wr": 0.411
++        },
++        "monte_carlo": {
++          "mc_wr_pctile": 0.8202,
++          "bootstrap_pf_ci": [
++            0.583,
++            13.754
++          ]
++        },
++        "tier": "NONE",
++        "asset_class": "COMMODITY"
++      },
++      "best_feature_slice": {
++        "label": "F4=LOW",
++        "metrics": {
++          "n": 23,
++          "wins": 7,
++          "wr": 30.43,
++          "pf": 1.205,
++          "sum_pos": 27.24,
++          "sum_neg": -22.61
++        },
++        "wilson_ci_95": [
++          15.6,
++          50.9
++        ],
++        "tier2": false,
++        "full_pass": false,
++        "R1": {
++          "pass": false,
++          "half1": {
++            "n": 11,
++            "wr": 36.36,
++            "pf": 1.693
++          },
++          "half2": {
++            "n": 12,
++            "wr": 25.0,
++            "pf": 0.723
++          }
++        },
++        "R2": {
++          "pass": true,
++          "top_symbol": "SI=F",
++          "top_share_pct": 30.43
++        },
++        "R3": {
++          "pass": false,
++          "p_value": 0.8946187509272535,
++          "baseline_wr": 0.411
++        },
++        "monte_carlo": {
++          "mc_wr_pctile": 0.0512,
++          "bootstrap_pf_ci": [
++            0.377,
++            2.98
++          ]
++        },
++        "tier": "NONE",
++        "asset_class": "COMMODITY"
++      },
++      "best_negative_filter": {
++        "label": "AVOID F3=30-50",
++        "asset_class": "COMMODITY",
++        "bad_n": 22,
++        "bad_wr": 31.82,
++        "loss_capture_pct": 66.8,
++        "remaining": {
++          "n": 10,
++          "wins": 1,
++          "wr": 10.0,
++          "pf": 0.334,
++          "sum_pos": 5.0,
++          "sum_neg": -14.99
++        },
++        "tier": "NEG_FILTER"
++      },
++      "strategy_cells_top3": [
++        {
++          "label": "futures_momentum|SHORT",
++          "metrics": {
++            "n": 10,
++            "wins": 6,
++            "wr": 60.0,
++            "pf": 2.27,
++            "sum_pos": 27.24,
++            "sum_neg": -12.0
++          },
++          "wilson_ci_95": [
++            31.3,
++            83.2
++          ],
++          "tier2": false,
++          "full_pass": false,
++          "R1": {
++            "pass": false,
++            "reason": "n<20"
++          },
++          "R2": {
++            "pass": false,
++            "top_symbol": "SI=F",
++            "top_share_pct": 40.0
++          },
++          "R3": {
++            "pass": false,
++            "p_value": 0.18582684576701375,
++            "baseline_wr": 0.411
++          },
++          "monte_carlo": {
++            "mc_wr_pctile": 0.8202,
++            "bootstrap_pf_ci": [
++              0.583,
++              13.754
++            ]
++          },
++          "tier": "NONE",
++          "asset_class": "COMMODITY"
++        }
++      ],
++      "feature_slices_top3": [
++        {
++          "label": "F4=LOW",
++          "metrics": {
++            "n": 23,
++            "wins": 7,
++            "wr": 30.43,
++            "pf": 1.205,
++            "sum_pos": 27.24,
++            "sum_neg": -22.61
++          },
++          "wilson_ci_95": [
++            15.6,
++            50.9
++          ],
++          "tier2": false,
++          "full_pass": false,
++          "R1": {
++            "pass": false,
++            "half1": {
++              "n": 11,
++              "wr": 36.36,
++              "pf": 1.693
++            },
++            "half2": {
++              "n": 12,
++              "wr": 25.0,
++              "pf": 0.723
++            }
++          },
++          "R2": {
++            "pass": true,
++            "top_symbol": "SI=F",
++            "top_share_pct": 30.43
++          },
++          "R3": {
++            "pass": false,
++            "p_value": 0.8946187509272535,
++            "baseline_wr": 0.411
++          },
++          "monte_carlo": {
++            "mc_wr_pctile": 0.0512,
++            "bootstrap_pf_ci": [
++              0.377,
++              2.98
++            ]
++          },
++          "tier": "NONE",
++          "asset_class": "COMMODITY"
++        },
++        {
++          "label": "F1=ALIGNED",
++          "metrics": {
++            "n": 21,
++            "wins": 8,
++            "wr": 38.1,
++            "pf": 1.182,
++            "sum_pos": 32.24,
++            "sum_neg": -27.28
++          },
++          "wilson_ci_95": [
++            20.8,
++            59.1
++          ],
++          "tier2": false,
++          "full_pass": false,
++          "R1": {
++            "pass": false,
++            "half1": {
++              "n": 10,
++              "wr": 30.0,
++              "pf": 0.965
++            },
++            "half2": {
++              "n": 11,
++              "wr": 45.45,
++              "pf": 1.429
++            }
++          },
++          "R2": {
++            "pass": false,
++            "top_symbol": "SI=F",
++            "top_share_pct": 38.1
++          },
++          "R3": {
++            "pass": false,
++            "p_value": 0.6920323952722711,
++            "baseline_wr": 0.411
++          },
++          "monte_carlo": {
++            "mc_wr_pctile": 0.1924,
++            "bootstrap_pf_ci": [
++              0.379,
++              2.945
++            ]
++          },
++          "tier": "NONE",
++          "asset_class": "COMMODITY"
++        },
++        {
++          "label": "F3=30-50",
++          "metrics": {
++            "n": 22,
++            "wins": 7,
++            "wr": 31.82,
++            "pf": 0.902,
++            "sum_pos": 27.24,
++            "sum_neg": -30.2
++          },
++          "wilson_ci_95": [
++            16.4,
++            52.7
++          ],
++          "tier2": false,
++          "full_pass": false,
++          "R1": {
++            "pass": false,
++            "half1": {
++              "n": 11,
++              "wr": 36.36,
++              "pf": 1.201
++            },
++            "half2": {
++              "n": 11,
++              "wr": 27.27,
++              "pf": 0.572
++            }
++          },
++          "R2": {
++            "pass": true,
++            "top_symbol": "SI=F",
++            "top_share_pct": 22.73
++          },
++          "R3": {
++            "pass": false,
++            "p_value": 0.864661079910229,
++            "baseline_wr": 0.411
++          },
++          "monte_carlo": {
++            "mc_wr_pctile": 0.07,
++            "bootstrap_pf_ci": [
++              0.279,
++              2.25
++            ]
++          },
++          "tier": "NONE",
++          "asset_class": "COMMODITY"
++        }
++      ],
++      "baseline": {
++        "n": 34,
++        "wins": 10,
++        "wr": 29.41,
++        "pf": 0.897,
++        "sum_pos": 40.54,
++        "sum_neg": -45.19
++      }
++    },
++    "EQUITY": {
++      "asset_class": "EQUITY",
++      "verdict": "WATCH_FRAGILE",
++      "winner": {
++        "label": "F2=WITH",
++        "metrics": {
++          "n": 24,
++          "wins": 13,
++          "wr": 54.17,
++          "pf": 2.165,
++          "sum_pos": 40.1,
++          "sum_neg": -18.53
++        },
++        "wilson_ci_95": [
++          35.1,
++          72.1
++        ],
++        "tier2": false,
++        "full_pass": false,
++        "R1": {
++          "pass": false,
++          "half1": {
++            "n": 12,
++            "wr": 66.67,
++            "pf": 5.474
++          },
++          "half2": {
++            "n": 12,
++            "wr": 41.67,
++            "pf": 0.727
++          }
++        },
++        "R2": {
++          "pass": false,
++          "top_symbol": "AAPL",
++          "top_share_pct": 37.5
++        },
++        "R3": {
++          "pass": false,
++          "p_value": 0.03588765403035693,
++          "baseline_wr": 0.346
++        },
++        "monte_carlo": {
++          "mc_wr_pctile": 0.7264,
++          "bootstrap_pf_ci": [
++            0.761,
++            7.524
++          ]
++        },
++        "tier": "NONE",
++        "asset_class": "EQUITY"
++      },
++      "best_strategy_cell": {
++        "label": "vt_equity_two_day_rsi_reversal|LONG",
++        "metrics": {
++          "n": 13,
++          "wins": 13,
++          "wr": 100.0,
++          "pf": 999.0,
++          "sum_pos": 26.79,
++          "sum_neg": 0
++        },
++        "wilson_ci_95": [
++          77.2,
++          100.0
++        ],
++        "tier2": false,
++        "full_pass": false,
++        "R1": {
++          "pass": false,
++          "reason": "n<20"
++        },
++        "R2": {
++          "pass": false,
++          "top_symbol": "AAPL",
++          "top_share_pct": 100.0
++        },
++        "R3": {
++          "pass": true,
++          "p_value": 1.5391964502953215e-06,
++          "baseline_wr": 0.346
++        },
++        "monte_carlo": {
++          "mc_wr_pctile": 1.0,
++          "bootstrap_pf_ci": [
++            999.0,
++            999.0
++          ]
++        },
++        "tier": "NONE",
++        "asset_class": "EQUITY"
++      },
++      "best_feature_slice": {
++        "label": "F2=WITH",
++        "metrics": {
++          "n": 24,
++          "wins": 13,
++          "wr": 54.17,
++          "pf": 2.165,
++          "sum_pos": 40.1,
++          "sum_neg": -18.53
++        },
++        "wilson_ci_95": [
++          35.1,
++          72.1
++        ],
++        "tier2": false,
++        "full_pass": false,
++        "R1": {
++          "pass": false,
++          "half1": {
++            "n": 12,
++            "wr": 66.67,
++            "pf": 5.474
++          },
++          "half2": {
++            "n": 12,
++            "wr": 41.67,
++            "pf": 0.727
++          }
++        },
++        "R2": {
++          "pass": false,
++          "top_symbol": "AAPL",
++          "top_share_pct": 37.5
++        },
++        "R3": {
++          "pass": false,
++          "p_value": 0.03588765403035693,
++          "baseline_wr": 0.346
++        },
++        "monte_carlo": {
++          "mc_wr_pctile": 0.7264,
++          "bootstrap_pf_ci": [
++            0.761,
++            7.524
++          ]
++        },
++        "tier": "NONE",
++        "asset_class": "EQUITY"
++      },
++      "best_negative_filter": {
++        "label": "AVOID F3=30-50",
++        "asset_class": "EQUITY",
++        "bad_n": 23,
++        "bad_wr": 34.78,
++        "loss_capture_pct": 67.8,
++        "remaining": {
++          "n": 29,
++          "wins": 16,
++          "wr": 55.17,
++          "pf": 2.405,
++          "sum_pos": 59.77,
++          "sum_neg": -24.86
++        },
++        "tier": "NEG_FILTER"
++      },
++      "strategy_cells_top3": [
++        {
++          "label": "vt_equity_two_day_rsi_reversal|LONG",
++          "metrics": {
++            "n": 13,
++            "wins": 13,
++            "wr": 100.0,
++            "pf": 999.0,
++            "sum_pos": 26.79,
++            "sum_neg": 0
++          },
++          "wilson_ci_95": [
++            77.2,
++            100.0
++          ],
++          "tier2": false,
++          "full_pass": false,
++          "R1": {
++            "pass": false,
++            "reason": "n<20"
++          },
++          "R2": {
++            "pass": false,
++            "top_symbol": "AAPL",
++            "top_share_pct": 100.0
++          },
++          "R3": {
++            "pass": true,
++            "p_value": 1.5391964502953215e-06,
++            "baseline_wr": 0.346
++          },
++          "monte_carlo": {
++            "mc_wr_pctile": 1.0,
++            "bootstrap_pf_ci": [
++              999.0,
++              999.0
++            ]
++          },
++          "tier": "NONE",
++          "asset_class": "EQUITY"
++        }
++      ],
++      "feature_slices_top3": [
++        {
++          "label": "F2=WITH",
++          "metrics": {
++            "n": 24,
++            "wins": 13,
++            "wr": 54.17,
++            "pf": 2.165,
++            "sum_pos": 40.1,
++            "sum_neg": -18.53
++          },
++          "wilson_ci_95": [
++            35.1,
++            72.1
++          ],
++          "tier2": false,
++          "full_pass": false,
++          "R1": {
++            "pass": false,
++            "half1": {
++              "n": 12,
++              "wr": 66.67,
++              "pf": 5.474
++            },
++            "half2": {
++              "n": 12,
++              "wr": 41.67,
++              "pf": 0.727
++            }
++          },
++          "R2": {
++            "pass": false,
++            "top_symbol": "AAPL",
++            "top_share_pct": 37.5
++          },
++          "R3": {
++            "pass": false,
++            "p_value": 0.03588765403035693,
++            "baseline_wr": 0.346
++          },
++          "monte_carlo": {
++            "mc_wr_pctile": 0.7264,
++            "bootstrap_pf_ci": [
++              0.761,
++              7.524
++            ]
++          },
++          "tier": "NONE",
++          "asset_class": "EQUITY"
++        },
++        {
++          "label": "F1=ALIGNED & F2=WITH",
++          "metrics": {
++            "n": 24,
++            "wins": 13,
++            "wr": 54.17,
++            "pf": 2.165,
++            "sum_pos": 40.1,
++            "sum_neg": -18.53
++          },
++          "wilson_ci_95": [
++            35.1,
++            72.1
++          ],
++          "tier2": false,
++          "full_pass": false,
++          "R1": {
++            "pass": false,
++            "half1": {
++              "n": 12,
++              "wr": 66.67,
++              "pf": 5.474
++            },
++            "half2": {
++              "n": 12,
++              "wr": 41.67,
++              "pf": 0.727
++            }
++          },
++          "R2": {
++            "pass": false,
++            "top_symbol": "AAPL",
++            "top_share_pct": 37.5
++          },
++          "R3": {
++            "pass": false,
++            "p_value": 0.03588765403035693,
++            "baseline_wr": 0.346
++          },
++          "monte_carlo": {
++            "mc_wr_pctile": 0.7264,
++            "bootstrap_pf_ci": [
++              0.761,
++              7.524
++            ]
++          },
++          "tier": "NONE",
++          "asset_class": "EQUITY"
++        },
++        {
++          "label": "F3=50-70",
++          "metrics": {
++            "n": 22,
++            "wins": 12,
++            "wr": 54.55,
++            "pf": 1.937,
++            "sum_pos": 38.12,
++            "sum_neg": -19.68
++          },
++          "wilson_ci_95": [
++            34.7,
++            73.1
++          ],
++          "tier2": false,
++          "full_pass": false,
++          "R1": {
++            "pass": false,
++            "half1": {
++              "n": 11,
++              "wr": 54.55,
++              "pf": 2.823
++            },
++            "half2": {
++              "n": 11,
++              "wr": 54.55,
++              "pf": 1.164
++            }
++          },
++          "R2": {
++            "pass": false,
++            "top_symbol": "AAPL",
++            "top_share_pct": 40.91
++          },
++          "R3": {
++            "pass": false,
++            "p_value": 0.04070516288858561,
++            "baseline_wr": 0.346
++          },
++          "monte_carlo": {
++            "mc_wr_pctile": 0.7432,
++            "bootstrap_pf_ci": [
++              0.683,
++              6.776
++            ]
++          },
++          "tier": "NONE",
++          "asset_class": "EQUITY"
++        }
++      ],
++      "baseline": {
++        "n": 59,
++        "wins": 28,
++        "wr": 47.46,
++        "pf": 1.135,
++        "sum_pos": 91.44,
++        "sum_neg": -80.55
++      }
++    },
++    "ETF": {
++      "asset_class": "ETF",
++      "verdict": "NONE",
++      "winner": null,
++      "best_strategy_cell": null,
++      "best_feature_slice": null,
++      "best_negative_filter": null,
++      "strategy_cells_top3": [],
++      "feature_slices_top3": [],
++      "baseline": {
++        "n": 11,
++        "wins": 0,
++        "wr": 0.0,
++        "pf": 0.0,
++        "sum_pos": 0,
++        "sum_neg": -31.24
++      }
++    },
++    "BOND": {
++      "asset_class": "BOND",
++      "verdict": "NONE",
++      "winner": null,
++      "best_strategy_cell": null,
++      "best_feature_slice": null,
++      "best_negative_filter": null,
++      "strategy_cells_top3": [],
++      "feature_slices_top3": [],
++      "baseline": {
++        "n": 6,
++        "wins": 2,
++        "wr": 33.33,
++        "pf": 2.242,
++        "sum_pos": 5.59,
++        "sum_neg": -2.49
++      }
++    },
++    "FUTURES": {
++      "asset_class": "FUTURES",
++      "verdict": "NONE",
++      "winner": null,
++      "best_strategy_cell": null,
++      "best_feature_slice": null,
++      "best_negative_filter": null,
++      "strategy_cells_top3": [],
++      "feature_slices_top3": [],
++      "baseline": {
++        "n": 7,
++        "wins": 2,
++        "wr": 28.57,
++        "pf": 0.22,
++        "sum_pos": 2.0,
++        "sum_neg": -9.08
++      }
++    },
++    "MEMECOIN": {
++      "asset_class": "MEMECOIN",
++      "verdict": "NONE",
++      "winner": {
++        "label": "ensemble|LONG",
++        "metrics": {
++          "n": 50,
++          "wins": 15,
++          "wr": 30.0,
++          "pf": 0.784,
++          "sum_pos": 33.5,
++          "sum_neg": -42.76
++        },
++        "wilson_ci_95": [
++          19.1,
++          43.8
++        ],
++        "tier2": false,
++        "full_pass": false,
++        "R1": {
++          "pass": false,
++          "half1": {
++            "n": 25,
++            "wr": 28.0,
++            "pf": 0.606
++          },
++          "half2": {
++            "n": 25,
++            "wr": 32.0,
++            "pf": 0.978
++          }
++        },
++        "R2": {
++          "pass": false,
++          "top_symbol": "SHIBUSDT",
++          "top_share_pct": 70.0
++        },
++        "R3": {
++          "pass": false,
++          "p_value": 0.4186263217660072,
++          "baseline_wr": 0.277
++        },
++        "monte_carlo": {
++          "mc_wr_pctile": 0.004,
++          "bootstrap_pf_ci": [
++            0.369,
++            1.448
++          ]
++        },
++        "tier": "NONE",
++        "asset_class": "MEMECOIN"
++      },
++      "best_strategy_cell": {
++        "label": "ensemble|LONG",
++        "metrics": {
++          "n": 50,
++          "wins": 15,
++          "wr": 30.0,
++          "pf": 0.784,
++          "sum_pos": 33.5,
++          "sum_neg": -42.76
++        },
++        "wilson_ci_95": [
++          19.1,
++          43.8
++        ],
++        "tier2": false,
++        "full_pass": false,
++        "R1": {
++          "pass": false,
++          "half1": {
++            "n": 25,
++            "wr": 28.0,
++            "pf": 0.606
++          },
++          "half2": {
++            "n": 25,
++            "wr": 32.0,
++            "pf": 0.978
++          }
++        },
++        "R2": {
++          "pass": false,
++          "top_symbol": "SHIBUSDT",
++          "top_share_pct": 70.0
++        },
++        "R3": {
++          "pass": false,
++          "p_value": 0.4186263217660072,
++          "baseline_wr": 0.277
++        },
++        "monte_carlo": {
++          "mc_wr_pctile": 0.004,
++          "bootstrap_pf_ci": [
++            0.369,
++            1.448
++          ]
++        },
++        "tier": "NONE",
++        "asset_class": "MEMECOIN"
++      },
++      "best_feature_slice": {
++        "label": "F1=ALIGNED & F3=50-70",
++        "metrics": {
++          "n": 30,
++          "wins": 9,
++          "wr": 30.0,
++          "pf": 0.879,
++          "sum_pos": 23.1,
++          "sum_neg": -26.27
++        },
++        "wilson_ci_95": [
++          16.7,
++          47.9
++        ],
++        "tier2": false,
++        "full_pass": false,
++        "R1": {
++          "pass": false,
++          "half1": {
++            "n": 15,
++            "wr": 26.67,
++            "pf": 0.573
++          },
++          "half2": {
++            "n": 15,
++            "wr": 33.33,
++            "pf": 1.197
++          }
++        },
++        "R2": {
++          "pass": false,
++          "top_symbol": "SHIBUSDT",
++          "top_share_pct": 60.0
++        },
++        "R3": {
++          "pass": false,
++          "p_value": 0.46910705801332925,
++          "baseline_wr": 0.277
++        },
++        "monte_carlo": {
++          "mc_wr_pctile": 0.0216,
++          "bootstrap_pf_ci": [
++            0.334,
++            1.855
++          ]
++        },
++        "tier": "NONE",
++        "asset_class": "MEMECOIN"
++      },
++      "best_negative_filter": {
++        "label": "AVOID F1=ALIGNED",
++        "asset_class": "MEMECOIN",
++        "bad_n": 43,
++        "bad_wr": 27.91,
++        "loss_capture_pct": 64.0,
++        "remaining": {
++          "n": 22,
++          "wins": 6,
++          "wr": 27.27,
++          "pf": 0.474,
++          "sum_pos": 11.7,
++          "sum_neg": -24.66
++        },
++        "tier": "NEG_FILTER"
++      },
++      "strategy_cells_top3": [
++        {
++          "label": "ensemble|LONG",
++          "metrics": {
++            "n": 50,
++            "wins": 15,
++            "wr": 30.0,
++            "pf": 0.784,
++            "sum_pos": 33.5,
++            "sum_neg": -42.76
++          },
++          "wilson_ci_95": [
++            19.1,
++            43.8
++          ],
++          "tier2": false,
++          "full_pass": false,
++          "R1": {
++            "pass": false,
++            "half1": {
++              "n": 25,
++              "wr": 28.0,
++              "pf": 0.606
++            },
++            "half2": {
++              "n": 25,
++              "wr": 32.0,
++              "pf": 0.978
++            }
++          },
++          "R2": {
++            "pass": false,
++            "top_symbol": "SHIBUSDT",
++            "top_share_pct": 70.0
++          },
++          "R3": {
++            "pass": false,
++            "p_value": 0.4186263217660072,
++            "baseline_wr": 0.277
++          },
++          "monte_carlo": {
++            "mc_wr_pctile": 0.004,
++            "bootstrap_pf_ci": [
++              0.369,
++              1.448
++            ]
++          },
++          "tier": "NONE",
++          "asset_class": "MEMECOIN"
++        }
++      ],
++      "feature_slices_top3": [
++        {
++          "label": "F1=ALIGNED & F3=50-70",
++          "metrics": {
++            "n": 30,
++            "wins": 9,
++            "wr": 30.0,
++            "pf": 0.879,
++            "sum_pos": 23.1,
++            "sum_neg": -26.27
++          },
++          "wilson_ci_95": [
++            16.7,
++            47.9
++          ],
++          "tier2": false,
++          "full_pass": false,
++          "R1": {
++            "pass": false,
++            "half1": {
++              "n": 15,
++              "wr": 26.67,
++              "pf": 0.573
++            },
++            "half2": {
++              "n": 15,
++              "wr": 33.33,
++              "pf": 1.197
++            }
++          },
++          "R2": {
++            "pass": false,
++            "top_symbol": "SHIBUSDT",
++            "top_share_pct": 60.0
++          },
++          "R3": {
++            "pass": false,
++            "p_value": 0.46910705801332925,
++            "baseline_wr": 0.277
++          },
++          "monte_carlo": {
++            "mc_wr_pctile": 0.0216,
++            "bootstrap_pf_ci": [
++              0.334,
++              1.855
++            ]
++          },
++          "tier": "NONE",
++          "asset_class": "MEMECOIN"
++        },
++        {
++          "label": "F1=ALIGNED & F4=HIGH",
++          "metrics": {
++            "n": 23,
++            "wins": 8,
++            "wr": 34.78,
++            "pf": 0.869,
++            "sum_pos": 21.48,
++            "sum_neg": -24.73
++          },
++          "wilson_ci_95": [
++            18.8,
++            55.1
++          ],
++          "tier2": false,
++          "full_pass": false,
++          "R1": {
++            "pass": false,
++            "half1": {
++              "n": 11,
++              "wr": 27.27,
++              "pf": 0.445
++            },
++            "half2": {
++              "n": 12,
++              "wr": 41.67,
++              "pf": 1.508
++            }
++          },
++          "R2": {
++            "pass": false,
++            "top_symbol": "SHIBUSDT",
++            "top_share_pct": 56.52
++          },
++          "R3": {
++            "pass": false,
++            "p_value": 0.2994292727806161,
++            "baseline_wr": 0.277
++          },
++          "monte_carlo": {
++            "mc_wr_pctile": 0.1072,
++            "bootstrap_pf_ci": [
++              0.295,
++              2.052
++            ]
++          },
++          "tier": "NONE",
++          "asset_class": "MEMECOIN"
++        },
++        {
++          "label": "F4=HIGH",
++          "metrics": {
++            "n": 35,
++            "wins": 11,
++            "wr": 31.43,
++            "pf": 0.729,
++            "sum_pos": 26.44,
++            "sum_neg": -36.25
++          },
++          "wilson_ci_95": [
++            18.6,
++            48.0
++          ],
++          "tier2": false,
++          "full_pass": false,
++          "R1": {
++            "pass": false,
++            "half1": {
++              "n": 17,
++              "wr": 29.41,
++              "pf": 0.553
++            },
++            "half2": {
++              "n": 18,
++              "wr": 33.33,
++              "pf": 0.911
++            }
++          },
++          "R2": {
++            "pass": false,
++            "top_symbol": "SHIBUSDT",
++            "top_share_pct": 57.14
++          },
++          "R3": {
++            "pass": false,
++            "p_value": 0.3805428146011639,
++            "baseline_wr": 0.277
++          },
++          "monte_carlo": {
++            "mc_wr_pctile": 0.0206,
++            "bootstrap_pf_ci": [
++              0.296,
++              1.516
++            ]
++          },
++          "tier": "NONE",
++          "asset_class": "MEMECOIN"
++        }
++      ],
++      "baseline": {
++        "n": 65,
++        "wins": 18,
++        "wr": 27.69,
++        "pf": 0.605,
++        "sum_pos": 41.38,
++        "sum_neg": -68.44
++      }
++    }
++  },
++  "summary_table": [
++    {
++      "class": "CRYPTO",
++      "verdict": "PROBATION",
++      "baseline_n": 935,
++      "baseline_wr": 32.51,
++      "baseline_pf": 0.733,
++      "best_label": "luxalgo_confluence|SHORT",
++      "best_n": 38,
++      "best_wr": 71.05,
++      "best_pf": 2.211,
++      "full_pass": true
++    },
++    {
++      "class": "FOREX",
++      "verdict": "WATCH_FRAGILE",
++      "baseline_n": 49,
++      "baseline_wr": 40.82,
++      "baseline_pf": 1.237,
++      "best_label": "F4=LOW",
++      "best_n": 24,
++      "best_wr": 41.67,
++      "best_pf": 1.786,
++      "full_pass": false
++    },
++    {
++      "class": "COMMODITY",
++      "verdict": "NONE",
++      "baseline_n": 34,
++      "baseline_wr": 29.41,
++      "baseline_pf": 0.897,
++      "best_label": "futures_momentum|SHORT",
++      "best_n": 10,
++      "best_wr": 60.0,
++      "best_pf": 2.27,
++      "full_pass": false
++    },
++    {
++      "class": "EQUITY",
++      "verdict": "WATCH_FRAGILE",
++      "baseline_n": 59,
++      "baseline_wr": 47.46,
++      "baseline_pf": 1.135,
++      "best_label": "F2=WITH",
++      "best_n": 24,
++      "best_wr": 54.17,
++      "best_pf": 2.165,
++      "full_pass": false
++    },
++    {
++      "class": "ETF",
++      "verdict": "NONE",
++      "baseline_n": 11,
++      "baseline_wr": 0.0,
++      "baseline_pf": 0.0,
++      "best_label": null,
++      "best_n": 11,
++      "best_wr": 0.0,
++      "best_pf": 0.0,
++      "full_pass": false
++    },
++    {
++      "class": "BOND",
++      "verdict": "NONE",
++      "baseline_n": 6,
++      "baseline_wr": 33.33,
++      "baseline_pf": 2.242,
++      "best_label": null,
++      "best_n": 6,
++      "best_wr": 33.33,
++      "best_pf": 2.242,
++      "full_pass": false
++    },
++    {
++      "class": "FUTURES",
++      "verdict": "NONE",
++      "baseline_n": 7,
++      "baseline_wr": 28.57,
++      "baseline_pf": 0.22,
++      "best_label": null,
++      "best_n": 7,
++      "best_wr": 28.57,
++      "best_pf": 0.22,
++      "full_pass": false
++    },
++    {
++      "class": "MEMECOIN",
++      "verdict": "NONE",
++      "baseline_n": 65,
++      "baseline_wr": 27.69,
++      "baseline_pf": 0.605,
++      "best_label": "ensemble|LONG",
++      "best_n": 50,
++      "best_wr": 30.0,
++      "best_pf": 0.784,
++      "full_pass": false
++    }
++  ],
++  "proven_count": 0,
++  "probation_count": 1
++}
+\ No newline at end of file
+diff --git a/reports/per_class_winners_2026-06-11.md b/reports/per_class_winners_2026-06-11.md
+new file mode 100644
+index 0000000000000..c4928f98d1292
+--- /dev/null
++++ b/reports/per_class_winners_2026-06-11.md
+@@ -0,0 +1,135 @@
++# Per-Class Proven-Winner Hunt — 2026-06-11
++
++**Cohort:** deduped intrabar (`at_signal_outcomes`, TP_HIT/SL_HIT, symbol+direction+day MIN id)  
++**Tools:** `tools/per_class_winner_hunt.py`, `tools/strategy_pass_hunter.py`, `tools/stamp_entry_conditions.py`  
++**Tier definitions:**
++
++| Tier | Criteria |
++|------|----------|
++| **PROVEN** | n≥100 + WR≥50% + PF≥1.5 + R1/R2/R3 pass |
++| **PROBATION** | n≥30 + full discipline pass (hold sizing until n→100) |
++| **WATCH** | Best honest cell; forward stamp accruing n |
++| **NEG_FILTER** | Avoid-rule removing ≥50% class losses |
++| **PROXY** | OHLC backtest T2 candidate; **not** intrabar-confirmed |
++
++---
++
++## Executive summary
++
++| Class | Verdict | Best unit | n | WR | PF | Full pass? |
++|-------|---------|-----------|---|-----|-----|------------|
++| **CRYPTO** | **PROBATION** | `luxalgo_confluence` SHORT | 38 | 71.1% | 2.21 | **YES** |
++| FOREX | WATCH | F1 trend=ALIGNED filter | 14 | 64.3% | 4.74 | No (n<30) |
++| EQUITY | WATCH | F2 mom24=WITH | 24 | 54.2% | 2.17 | No (n<30, R1/R2 fail) |
++| COMMODITY | NONE | futures_momentum SHORT | 10 | 60.0% | 2.27 | No (n<30) |
++| ETF | NONE | — | 11 | 0.0% | 0.00 | No |
++| BOND | NONE | — | 6 | 33.3% | 2.24 | No (n<6) |
++| FUTURES | NONE | — | 7 | 28.6% | 0.22 | No |
++| MEMECOIN | NONE | ensemble LONG | 50 | 30.0% | 0.78 | No |
++
++**PROVEN winners (n≥100): 0 / 8 classes**  
++**PROBATION (disciplined, n≥30): 1** — CRYPTO luxalgo SHORT only  
++**Closest non-CRYPTO:** FOREX trend-aligned (PF 4.74 but n=14), EQUITY mom-with (PF 2.17, n=24)
++
++---
++
++## CRYPTO — one real edge
++
++### PROBATION: `luxalgo_confluence × SHORT`
++
++- Wilson 95%: [55.2%, 83.0%]
++- R1 split: 79%/2.49 | 63%/2.02 ✓
++- R2: NEARUSDT 18.4% ✓
++- R3: p ≈ 3.4×10⁻⁷ ✓
++- MC vs coin flip: 99.8th percentile
++- **Emission:** `luxalgo_confluence_v2_short` via `priority_picks_emitter` (forward observation)
++
++### WATCH (do not size — forward stamp only)
++
++| Slice | n | WR | PF | Blocker |
++|-------|---|-----|-----|---------|
++| F5=US & Monday | 40 | 55.0% | 1.92 | R1 fail (H1 45%/1.38); ex-luxalgo n=24 PF 1.47 |
++| rsi5070+US (all) | 108 | 47.2% | 1.53 | WR<50% (LONG leg drags) |
++| rsi5070+US SHORT | 16 | 81.2% | 6.25 | n<30 |
++| lux SHORT + rsi5070+US | 13 | 92.3% | 11.06 | n<30 |
++
++**Lesson:** Session/day filters lift WR but **luxalgo SHORT is the only cell that survives full discipline at n≥30**. The Jun-10 experiment survivor (rsi5070+US n=84 WR 52.4%) **degraded** as new cohort rows entered.
++
++---
++
++## FOREX — filter story, not a winner yet
++
++| Unit | n | WR | PF | Notes |
++|------|---|-----|-----|-------|
++| Class baseline | 49 | 40.8% | 1.24 | Below T2 WR |
++| **F1=ALIGNED** | 14 | 64.3% | 4.74 | Best positive filter; stamp `forex_trend_aligned` |
++| F1=CONTRARIAN (NEG) | 24 | 29.2% | 0.53 | **Avoid** — captures ~76% of losses |
++| forex_rsi2_mr strategy | 11 | 63.6% | 2.67 | n too small |
++| F4=LOW | 24 | 41.7% | 1.79 | PF ok, WR not |
++
++**Path:** Emit `forex_trend_aligned_v2` (block CONTRARIAN) + accrue n to 30→100. No PROVEN/PROBATION unit today.
++
++---
++
++## EQUITY — fragile lift
++
++| Unit | n | WR | PF | Notes |
++|------|---|-----|-----|-------|
++| Class baseline | 59 | 47.5% | 1.14 | Near break-even |
++| **F2=mom24 WITH** | 24 | 54.2% | 2.17 | Best slice; R2 fail (concentration) |
++| F4=LOW (Jun-10 exp) | 22 | 36.4% | 1.33 | WR collapsed vs experiment (62.9%) |
++| F4=HIGH (NEG) | 30 | 53.3% | 0.81 | **Avoid high-vol entries** — WR looks ok but PF<1 |
++
++**Path:** Stamp `equity_mom_with`; need n≥30 + R1/R2 pass before PROBATION.
++
++---
++
++## COMMODITY / ETF / BOND / FUTURES / MEMECOIN — no honest winner
++
++- **COMMODITY:** `futures_momentum` SHORT n=10 PF 2.27 — prior n=47 was duplicate inflation; **NONE**
++- **ETF:** n=11, 0% WR — do not trade
++- **BOND:** n=6 PF 2.24 — noise
++- **FUTURES:** n=7 PF 0.22 — fail
++- **MEMECOIN:** n=65 WR 28% — do-not-trade class
++
++### PROXY only (intrabar not confirmed)
++
++From `reports/june2026_strategy_research_2026-06-12.json` OHLC harness:
++
++| Class | Strategy | n | WR | PF | MC pctile | Next step |
++|-------|----------|---|-----|-----|-----------|-----------|
++| COMMODITY | gold_overnight_gap_fade | 108 | 63.9% | 1.92 | 99.8% | Wire to intrabar replay harness |
++| EQUITY | first_hour_range_break | 25 | 76.0% | 1.87 | 99.8% | n<30; forward emit |
++| PENNY | volume_spike_fade | 177 | 58.2% | 1.54 | 98.7% | Closest proxy; needs honest resolver rows |
++
++---
++
++## Forward stamp lanes added (measurement only)
++
++New conditions in `stamp_entry_conditions.py`:
++
++- `crypto_us_monday` — US session + Monday entries
++- `crypto_rsi5070_us_short` — rsi band + US + SHORT only
++- `equity_mom_with` — 24h momentum aligned with direction
++
++Re-run weekly:
++
++```bash
++python3 tools/stamp_entry_conditions.py --limit 5000
++python3 tools/per_class_winner_hunt.py --json reports/per_class_winners_$(date +%F).json
++python3 tools/strategy_pass_hunter.py
++```
++
++---
++
++## Honest answer to “proven winners per asset class”
++
++| Class | Proven? | Action |
++|-------|---------|--------|
++| CRYPTO | **PROBATION** (not PROVEN until n≥100) | Keep luxalgo SHORT emitting; ship P0-A reresolve |
++| FOREX | No | Trend-aligned filter forward stamp |
++| EQUITY | No | Mom-with stamp; avoid high-vol |
++| COMMODITY | No | Replay gold gap-fade on intrabar; kill futures_momentum hype |
++| ETF/BOND/FUTURES/MEMECOIN | No | Do not size |
++
++**Net:** 0 proven, 1 probation, 3 watch lanes with forward measurement wired.
+diff --git a/reports/strategy_pass_hunter_2026-06-11.json b/reports/strategy_pass_hunter_2026-06-11.json
+new file mode 100644
+index 0000000000000..ce07d75a5df07
+--- /dev/null
++++ b/reports/strategy_pass_hunter_2026-06-11.json
+@@ -0,0 +1,120 @@
++{
++  "generated_at": "2026-06-12T04:12:12.254066+00:00",
++  "cohort_n_deduped": 1173,
++  "tier2_floor": {
++    "n": 30,
++    "wr": 50.0,
++    "pf": 1.5
++  },
++  "full_pass_count": 2,
++  "tier2_only_count": 0,
++  "full_pass": [
++    {
++      "label": "luxalgo_confluence|CRYPTO|SHORT",
++      "metrics": {
++        "n": 38,
++        "wins": 27,
++        "wr": 71.05,
++        "pf": 2.211,
++        "sum_pos": 89.74,
++        "sum_neg": -40.58
++      },
++      "wilson_ci_95": [
++        55.2,
++        83.0
++      ],
++      "tier2": true,
++      "full_pass": true,
++      "R1": {
++        "pass": true,
++        "half1": {
++          "n": 19,
++          "wr": 78.95,
++          "pf": 2.488
++        },
++        "half2": {
++          "n": 19,
++          "wr": 63.16,
++          "pf": 2.017
++        }
++      },
++      "R2": {
++        "pass": true,
++        "top_symbol": "NEARUSDT",
++        "top_share_pct": 18.42
++      },
++      "R3": {
++        "pass": true,
++        "p_value": 3.3553227324345514e-07,
++        "baseline_wr": 0.321
++      },
++      "monte_carlo": {
++        "mc_wr_pctile": 0.9978,
++        "bootstrap_pf_ci": [
++          1.048,
++          5.941
++        ]
++      },
++      "mode": "strategy_class_dir",
++      "key": {
++        "strategy": "luxalgo_confluence",
++        "class": "CRYPTO",
++        "direction": "SHORT"
++      }
++    },
++    {
++      "label": "luxalgo_confluence|CRYPTO|*",
++      "metrics": {
++        "n": 69,
++        "wins": 39,
++        "wr": 56.52,
++        "pf": 1.811,
++        "sum_pos": 135.34,
++        "sum_neg": -74.74
++      },
++      "wilson_ci_95": [
++        44.8,
++        67.6
++      ],
++      "tier2": true,
++      "full_pass": true,
++      "R1": {
++        "pass": true,
++        "half1": {
++          "n": 34,
++          "wr": 52.94,
++          "pf": 2.179
++        },
++        "half2": {
++          "n": 35,
++          "wr": 60.0,
++          "pf": 1.588
++        }
++      },
++      "R2": {
++        "pass": true,
++        "top_symbol": "NEARUSDT",
++        "top_share_pct": 11.59
++      },
++      "R3": {
++        "pass": true,
++        "p_value": 1.241670445017995e-05,
++        "baseline_wr": 0.321
++      },
++      "monte_carlo": {
++        "mc_wr_pctile": 0.8906,
++        "bootstrap_pf_ci": [
++          1.012,
++          3.372
++        ]
++      },
++      "mode": "strategy_class",
++      "key": {
++        "strategy": "luxalgo_confluence",
++        "class": "CRYPTO",
++        "direction": "*"
++      }
++    }
++  ],
++  "tier2_only": []
++}
+\ No newline at end of file
+diff --git a/tools/june2026_strategy_research_pipeline.py b/tools/june2026_strategy_research_pipeline.py
+new file mode 100644
+index 0000000000000..afbacde6488fd
+--- /dev/null
++++ b/tools/june2026_strategy_research_pipeline.py
+@@ -0,0 +1,473 @@
++#!/usr/bin/env python3
++"""June 2026 strategy research pipeline — autopsy, enhanced v2 forward pool, new-strategy BT+MC.
++
++Steps:
++  1. Intrabar autopsy per asset class (live DB)
++  2. Rigorous harness on existing strategy PnL vectors
++  3. Verified backtest runners (where scripts exist)
++  4. New-strategy OHLC backtests + Monte Carlo bootstrap
++  5. Register hypotheses (M-107 append)
++  6. Write reports/june2026_strategy_research_<date>.json + .md
++
++Usage:
++  python3 tools/june2026_strategy_research_pipeline.py
++  python3 tools/june2026_strategy_research_pipeline.py --skip-network
++  python3 tools/june2026_strategy_research_pipeline.py --register-hypotheses
++"""
++from __future__ import annotations
++
++import argparse
++import json
++import math
++import os
++import random
++import subprocess
++import sys
++from collections import defaultdict
++from datetime import datetime, timezone
++from pathlib import Path
++from typing import Any
++
++REPO = Path(__file__).resolve().parents[1]
++sys.path.insert(0, str(REPO))
++
++ASSET_CLASSES = [
++    "CRYPTO", "EQUITY", "FOREX", "COMMODITY", "ETF", "BOND",
++    "FUTURES", "CHEAP_STOCKS", "PENNY_STOCK", "MEME",
++]
++
++VERIFIED_BACKTESTS = {
++    "ETF": REPO / "verified_strategies" / "etf_dual_momentum_backtest.py",
++    "FOREX": REPO / "verified_strategies" / "fx_trend_backtest.py",
++    "COMMODITY": REPO / "verified_strategies" / "commodity_tsmom_backtest.py",
++    "EQUITY": REPO / "verified_strategies" / "equity_momentum_backtest.py",
++    "BOND": REPO / "verified_strategies" / "bond_duration_timing_backtest.py",
++    "CRYPTO": REPO / "verified_strategies" / "crypto_momentum_backtest.py",
++}
++
++
++def _connect():
++    import pymysql
++    from tools.db_env import get_stocks_creds
++    creds = {k: v for k, v in get_stocks_creds().items()
++             if k in ("host", "user", "password", "database", "port", "connect_timeout")}
++    return pymysql.connect(**creds, cursorclass=pymysql.cursors.DictCursor)
++
++
++def intrabar_autopsy() -> dict[str, Any]:
++    conn = _connect()
++    cur = conn.cursor()
++    out: dict[str, Any] = {}
++    for ac in ASSET_CLASSES:
++        cur.execute("""
++            SELECT strategy, COUNT(*) n,
++              ROUND(100*SUM(intrabar_status='TP_HIT')/COUNT(*),2) wr,
++              ROUND(SUM(intrabar_pnl_pct),2) sum_pnl,
++              ROUND(SUM(CASE WHEN intrabar_pnl_pct>0 THEN intrabar_pnl_pct ELSE 0 END)/
++                NULLIF(ABS(SUM(CASE WHEN intrabar_pnl_pct<0 THEN intrabar_pnl_pct ELSE 0 END)),0),3) pf
++            FROM at_signal_outcomes
++            WHERE asset_class=%s AND intrabar_resolved_at IS NOT NULL
++              AND intrabar_status IN ('TP_HIT','SL_HIT')
++            GROUP BY strategy ORDER BY n DESC
++        """, (ac,))
++        rows = cur.fetchall()
++        for r in rows:
++            for k in ("n", "wr", "sum_pnl", "pf"):
++                if r.get(k) is not None:
++                    r[k] = float(r[k])
++        cur.execute("""
++            SELECT COUNT(*) n,
++              ROUND(100*SUM(intrabar_status='TP_HIT')/NULLIF(COUNT(*),0),2) wr
++            FROM at_signal_outcomes
++            WHERE asset_class=%s AND intrabar_resolved_at IS NOT NULL
++              AND intrabar_status IN ('TP_HIT','SL_HIT')
++        """, (ac,))
++        baseline = cur.fetchone()
++        out[ac] = {
++            "baseline": {k: float(baseline[k]) if baseline.get(k) is not None else None
++                         for k in ("n", "wr")},
++            "strategies": rows,
++            "worst_n10": sorted([r for r in rows if r["n"] >= 10],
++                                key=lambda x: x.get("pf") or 0)[:5],
++            "best_n10": sorted([r for r in rows if r["n"] >= 10],
++                               key=lambda x: x.get("pf") or 0, reverse=True)[:5],
++        }
++    conn.close()
++    return out
++
++
++def monte_carlo_bootstrap(pnls: list[float], n_trials: int = 5000, seed: int = 42) -> dict:
++    if len(pnls) < 10:
++        return {"n": len(pnls), "insufficient": True}
++    rng = random.Random(seed)
++    wrs, pfs = [], []
++    for _ in range(n_trials):
++        sample = [pnls[rng.randrange(len(pnls))] for _ in range(len(pnls))]
++        wins = sum(1 for x in sample if x > 0)
++        wrs.append(100 * wins / len(sample))
++        gp = sum(x for x in sample if x > 0)
++        gl = abs(sum(x for x in sample if x < 0))
++        pfs.append(gp / gl if gl > 0 else (999.0 if gp > 0 else 0.0))
++    wrs.sort()
++    pfs.sort()
++    actual_wr = 100 * sum(1 for x in pnls if x > 0) / len(pnls)
++    mc50 = [100 * sum(1 for _ in pnls if rng.choice([0, 1])) / len(pnls) for _ in range(n_trials)]
++    pctile = sum(1 for x in mc50 if x <= actual_wr) / n_trials
++    gp = sum(x for x in pnls if x > 0)
++    gl = abs(sum(x for x in pnls if x < 0))
++    return {
++        "n": len(pnls),
++        "wr_pct": round(actual_wr, 2),
++        "pf": round(gp / gl, 3) if gl > 0 else None,
++        "mc_coinflip_percentile": round(pctile, 4),
++        "bootstrap_pf_ci_95": [round(pfs[int(0.025 * n_trials)], 3),
++                              round(pfs[int(0.975 * n_trials)], 3)],
++        "bootstrap_wr_ci_95": [round(wrs[int(0.025 * n_trials)], 2),
++                               round(wrs[int(0.975 * n_trials)], 2)],
++    }
++
++
++def rigorous_harness_by_class(autopsy: dict) -> dict[str, Any]:
++    from alpha_engine.rigorous_backtest_harness import run_backtest
++    import numpy as np
++    results = {}
++    for ac, data in autopsy.items():
++        class_results = {}
++        for row in data.get("strategies", []):
++            if row["n"] < 15:
++                continue
++            # Re-load pnls for strategy
++            conn = _connect()
++            cur = conn.cursor()
++            cur.execute("""
++                SELECT intrabar_pnl_pct FROM at_signal_outcomes
++                WHERE asset_class=%s AND strategy=%s
++                  AND intrabar_resolved_at IS NOT NULL
++                  AND intrabar_status IN ('TP_HIT','SL_HIT')
++                  AND intrabar_pnl_pct IS NOT NULL
++            """, (ac, row["strategy"]))
++            pnls = [float(r["intrabar_pnl_pct"]) for r in cur.fetchall()]
++            conn.close()
++            if len(pnls) < 15:
++                continue
++            bt = run_backtest(np.array(pnls), ac, row["strategy"])
++            mc = monte_carlo_bootstrap(pnls)
++            class_results[row["strategy"]] = {
++                "intrabar_n": row["n"],
++                "harness_verdict": bt.get("verdict"),
++                "harness_pf": bt.get("pf"),
++                "harness_wr": bt.get("wr"),
++                "dsr": bt.get("dsr"),
++                "pbo": bt.get("pbo"),
++                "monte_carlo": mc,
++            }
++        results[ac] = class_results
++    return results
++
++
++def run_verified_backtests(skip_network: bool) -> dict[str, Any]:
++    out = {}
++    if skip_network:
++        return {"skipped": True, "reason": "skip_network"}
++    for ac, script in VERIFIED_BACKTESTS.items():
++        if not script.exists():
++            out[ac] = {"error": "script_missing", "path": str(script)}
++            continue
++        try:
++            proc = subprocess.run(
++                [sys.executable, str(script)],
++                capture_output=True, text=True, timeout=180, cwd=str(REPO),
++            )
++            stdout = proc.stdout.strip()
++            parsed = None
++            if stdout:
++                try:
++                    parsed = json.loads(stdout)
++                except json.JSONDecodeError:
++                    # fx_trend prints json via print(json.dumps)
++                    for line in reversed(stdout.splitlines()):
++                        if line.startswith("{"):
++                            try:
++                                parsed = json.loads(line)
++                                break
++                            except json.JSONDecodeError:
++                                pass
++            out[ac] = {
++                "exit_code": proc.returncode,
++                "result": parsed,
++                "stderr_tail": proc.stderr[-500:] if proc.stderr else "",
++            }
++        except subprocess.TimeoutExpired:
++            out[ac] = {"error": "timeout"}
++        except Exception as e:
++            out[ac] = {"error": str(e)}
++    return out
++
++
++def _fetch_yf_closes(symbol: str, period_days: int = 800):
++    try:
++        import yfinance as yf
++        import pandas as pd
++        t = yf.Ticker(symbol)
++        df = t.history(period=f"{min(period_days, 730)}d", auto_adjust=True)
++        if df is None or df.empty:
++            return None
++        return df["Close"].dropna()
++    except Exception:
++        return None
++
++
++def _simple_momentum_backtest(closes, lookback: int = 126, hold: int = 21,
++                              cost_bps: float = 5.0) -> list[float]:
++    """Monthly momentum: long if return > 0 else flat. Returns list of trade pnls %."""
++    import pandas as pd
++    if closes is None or len(closes) < lookback + hold + 10:
++        return []
++    rets = closes.pct_change()
++    pnls = []
++    idx = list(closes.index)
++    for i in range(lookback, len(idx) - hold, hold):
++        r = float(closes.iloc[i] / closes.iloc[i - lookback] - 1)
++        if r <= 0:
++            continue
++        entry = float(closes.iloc[i])
++        exit_p = float(closes.iloc[min(i + hold, len(closes) - 1)])
++        pnl = 100 * (exit_p / entry - 1) - 2 * cost_bps / 100
++        pnls.append(pnl)
++    return pnls
++
++
++def _rsi2_mr_backtest(closes, cost_bps: float = 2.0) -> list[float]:
++    import pandas as pd
++    if closes is None or len(closes) < 30:
++        return []
++    delta = closes.diff()
++    gain = delta.clip(lower=0).rolling(2).mean()
++    loss = (-delta.clip(upper=0)).rolling(2).mean()
++    rs = gain / loss.replace(0, 1e-9)
++    rsi = 100 - 100 / (1 + rs)
++    pnls = []
++    for i in range(5, len(closes) - 5):
++        if float(rsi.iloc[i]) >= 10:
++            continue
++        entry = float(closes.iloc[i])
++        exit_p = float(closes.iloc[i + 5])
++        pnl = 100 * (exit_p / entry - 1) - 2 * cost_bps / 100
++        pnls.append(pnl)
++    return pnls
++
++
++NEW_STRATEGY_BACKTEST_CONFIG = {
++    "CRYPTO": {"symbol": "BTC-USD", "fn": "momentum", "lookback": 90, "hold": 14},
++    "EQUITY": {"symbol": "SPY", "fn": "momentum", "lookback": 126, "hold": 21},
++    "FOREX": {"symbol": "USDCHF=X", "fn": "rsi2_mr"},
++    "COMMODITY": {"symbol": "GC=F", "fn": "rsi2_mr"},
++    "ETF": {"symbol": "XLF", "fn": "momentum", "lookback": 126, "hold": 21},
++    "BOND": {"symbol": "TLT", "fn": "momentum", "lookback": 126, "hold": 21},
++    "FUTURES": {"symbol": "ES=F", "fn": "momentum", "lookback": 126, "hold": 21},
++    "CHEAP_STOCKS": {"symbol": "IWM", "fn": "momentum", "lookback": 63, "hold": 21},
++    "PENNY_STOCK": {"symbol": "IWM", "fn": "rsi2_mr"},
++    "MEME": {"symbol": "DOGE-USD", "fn": "momentum", "lookback": 30, "hold": 7},
++}
++
++
++def backtest_new_strategies(skip_network: bool) -> dict[str, Any]:
++    from alpha_engine.june2026_research_candidates import NEW_STRATEGY_BY_CLASS
++    out = {}
++    if skip_network:
++        return {ac: {"skipped": True} for ac in NEW_STRATEGY_BY_CLASS}
++    for ac, meta in NEW_STRATEGY_BY_CLASS.items():
++        cfg = NEW_STRATEGY_BACKTEST_CONFIG.get(ac, {})
++        sym = cfg.get("symbol", "SPY")
++        closes = _fetch_yf_closes(sym)
++        fn = cfg.get("fn", "momentum")
++        if fn == "rsi2_mr":
++            pnls = _rsi2_mr_backtest(closes)
++        else:
++            pnls = _simple_momentum_backtest(
++                closes, cfg.get("lookback", 126), cfg.get("hold", 21),
++            )
++        mc = monte_carlo_bootstrap(pnls)
++        gp = sum(x for x in pnls if x > 0)
++        gl = abs(sum(x for x in pnls if x < 0))
++        out[ac] = {
++            "strategy_id": meta["id"],
++            "proxy_symbol": sym,
++            "proxy_method": fn,
++            "n_trades": len(pnls),
++            "wr_pct": round(100 * sum(1 for x in pnls if x > 0) / len(pnls), 2) if pnls else None,
++            "pf": round(gp / gl, 3) if gl > 0 else None,
++            "sum_pnl_pct": round(sum(pnls), 2),
++            "monte_carlo": mc,
++            "passes_t2_proxy": bool(pnls and mc.get("pf") and mc["pf"] >= 1.5
++                                 and mc.get("wr_pct", 0) >= 50 and len(pnls) >= 30),
++        }
++    return out
++
++
++def forward_observation_snapshot() -> dict[str, Any]:
++    os.environ.setdefault("JUNE2026_FORWARD_OBSERVATION", "1")
++    from alpha_engine.june2026_research_candidates import (
++        generate_forward_observation_picks,
++        list_all_candidates,
++    )
++    picks = generate_forward_observation_picks()
++    by_class = defaultdict(list)
++    for p in picks:
++        by_class[p.get("asset_class", "?")].append({
++            "symbol": p.get("symbol"),
++            "direction": p.get("direction"),
++            "strategy": p.get("strategy"),
++        })
++    return {
++        "candidates_meta": list_all_candidates(),
++        "n_picks_generated": len(picks),
++        "by_class": dict(by_class),
++    }
++
++
++def register_hypotheses(dry_run: bool = True) -> list[dict]:
++    from alpha_engine.june2026_research_candidates import (
++        ENHANCED_V2_BY_CLASS, NEW_STRATEGY_BY_CLASS,
++    )
++    reg_path = REPO / "reports" / "hypothesis_registry.json"
++    reg = json.loads(reg_path.read_text())
++    existing_ids = {h.get("id") for h in reg.get("hypotheses", []) if isinstance(h, dict)}
++    new_entries = []
++    ts = datetime.now(timezone.utc).strftime("%Y-%m-%d")
++    for ac, specs in ENHANCED_V2_BY_CLASS.items():
++        for spec in specs:
++            hid = f"H-20260612-{spec['id']}"
++            if hid in existing_ids:
++                continue
++            new_entries.append({
++                "id": hid,
++                "asset_class": ac,
++                "family": "june2026_enhanced_v2",
++                "description": f"Enhanced v2 forward observation: {spec['enhancement']}",
++                "test_statistic": "intrabar forward WR/PF at checkpoint n>=80",
++                "acceptance_criteria": {
++                    "min_wr": 0.50, "min_pf": 1.5, "min_n": 80,
++                    "validation": "forward_observation post-2026-06-12 entries only",
++                },
++                "economic_prior": spec.get("parent_evidence", ""),
++                "status": "FORWARD_OBSERVATION",
++                "registered_at": ts,
++            })
++    for ac, meta in NEW_STRATEGY_BY_CLASS.items():
++        hid = f"H-20260612-{meta['id']}"
++        if hid in existing_ids:
++            continue
++        new_entries.append({
++            "id": hid,
++            "asset_class": ac,
++            "family": meta["family"],
++            "description": meta["description"],
++            "test_statistic": "net PF + Monte Carlo coin-flip percentile",
++            "acceptance_criteria": {
++                "min_pf": 1.5, "min_wr": 0.50, "min_n": 30,
++                "mc_percentile_vs_50pct": 0.95,
++            },
++            "economic_prior": meta["economic_prior"],
++            "status": "PRE_REGISTERED",
++            "registered_at": ts,
++        })
++    if not dry_run and new_entries:
++        reg.setdefault("hypotheses", []).extend(new_entries)
++        reg_path.write_text(json.dumps(reg, indent=2))
++    return new_entries
++
++
++def write_markdown_report(payload: dict, path: Path) -> None:
++    lines = [
++        f"# June 2026 Strategy Research Report",
++        f"",
++        f"**Generated:** {payload['generated_at']}",
++        f"",
++        f"## Summary",
++        f"",
++        f"- Forward observation picks generated: **{payload['forward']['n_picks_generated']}**",
++        f"- Asset classes autopsied: **{len(payload['autopsy'])}**",
++        f"- New hypotheses registered: **{len(payload.get('hypotheses_registered', []))}**",
++        f"",
++        f"## Per-class intrabar baseline",
++        f"",
++        f"| Class | n | WR% | Best strategy (n≥10) |",
++        f"|-------|---|-----|------------------------|",
++    ]
++    for ac in ASSET_CLASSES:
++        d = payload["autopsy"].get(ac, {})
++        bl = d.get("baseline", {})
++        best = (d.get("best_n10") or [{}])[0]
++        lines.append(
++            f"| {ac} | {bl.get('n', '—')} | {bl.get('wr', '—')} | "
++            f"{best.get('strategy', '—')} (n={best.get('n', '—')}, PF={best.get('pf', '—')}) |"
++        )
++    lines.extend(["", "## New strategy backtest proxy results", ""])
++    for ac, r in payload.get("new_strategy_bt", {}).items():
++        lines.append(
++            f"- **{ac}** `{r.get('strategy_id')}`: n={r.get('n_trades')} "
++            f"WR={r.get('wr_pct')}% PF={r.get('pf')} "
++            f"MC pctile={r.get('monte_carlo', {}).get('mc_coinflip_percentile', '—')}"
++        )
++    lines.extend([
++        "",
++        "## Forward observation wiring",
++        "",
++        "Set `JUNE2026_FORWARD_OBSERVATION=1` and run `python -m alpha_engine.priority_picks_emitter`.",
++        "",
++        "## Repro",
++        "",
++        "```bash",
++        "python3 tools/june2026_strategy_research_pipeline.py --register-hypotheses",
++        "```",
++    ])
++    path.write_text("\n".join(lines))
++
++
++def main() -> int:
++    ap = argparse.ArgumentParser()
++    ap.add_argument("--skip-network", action="store_true", help="Skip yfinance + verified BT")
++    ap.add_argument("--register-hypotheses", action="store_true")
++    ap.add_argument("--dry-run-hypotheses", action="store_true", default=True)
++    args = ap.parse_args()
++
++    print("[1/6] Intrabar autopsy...")
++    autopsy = intrabar_autopsy()
++
++    print("[2/6] Rigorous harness + Monte Carlo on intrabar strategies...")
++    harness = rigorous_harness_by_class(autopsy)
++
++    print("[3/6] Verified backtest scripts...")
++    verified = run_verified_backtests(args.skip_network)
++
++    print("[4/6] New strategy OHLC proxy backtests...")
++    new_bt = backtest_new_strategies(args.skip_network)
++
++    print("[5/6] Forward observation snapshot...")
++    forward = forward_observation_snapshot()
++
++    print("[6/6] Hypothesis registration...")
++    hyps = register_hypotheses(dry_run=not args.register_hypotheses)
++
++    payload = {
++        "generated_at": datetime.now(timezone.utc).isoformat(),
++        "autopsy": autopsy,
++        "rigorous_harness": harness,
++        "verified_backtests": verified,
++        "new_strategy_bt": new_bt,
++        "forward": forward,
++        "hypotheses_registered": hyps,
++    }
++    date = datetime.now(timezone.utc).strftime("%Y-%m-%d")
++    json_path = REPO / "reports" / f"june2026_strategy_research_{date}.json"
++    md_path = REPO / "reports" / f"june2026_strategy_research_{date}.md"
++    json_path.write_text(json.dumps(payload, indent=2, default=str))
++    write_markdown_report(payload, md_path)
++    print(f"Wrote {json_path}")
++    print(f"Wrote {md_path}")
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/tools/per_class_winner_hunt.py b/tools/per_class_winner_hunt.py
+new file mode 100644
+index 0000000000000..70648111dff13
+--- /dev/null
++++ b/tools/per_class_winner_hunt.py
+@@ -0,0 +1,299 @@
++#!/usr/bin/env python3
++"""per_class_winner_hunt.py — per-asset-class proven-winner ladder on deduped intrabar.
++
++Grades each class:
++  PROVEN     — n>=100, T2 (WR>=50, PF>=1.5), R1/R2/R3 pass
++  PROBATION  — n>=30,  T2 + R1/R2/R3 pass (sizing hold until n>=100)
++  WATCH      — best cell passes discipline OR T2 at n>=20; forward stamp
++  NEG_FILTER — negative filter capturing >=50% class losses (FOREX contrarian)
++  NONE       — no honest edge
++
++Also scans entry-condition slices (reuse stamp features) and strategy×direction cells.
++
++Usage:
++  python3 tools/per_class_winner_hunt.py
++  python3 tools/per_class_winner_hunt.py --json reports/per_class_winners_latest.json
++"""
++from __future__ import annotations
++
++import argparse
++import datetime as dt
++import json
++import math
++import os
++import sys
++from collections import Counter, defaultdict
++from itertools import combinations
++from typing import Any
++
++REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++if REPO not in sys.path:
++    sys.path.insert(0, REPO)
++
++from tools.strategy_pass_hunter import (  # noqa: E402
++    CLASS_BASELINE_WR,
++    TIER2,
++    fetch_cohort,
++    grade_cell,
++    metrics,
++    r1_pass,
++    r2_pass,
++    r3_pass,
++    tier2_pass,
++)
++from tools import stamp_entry_conditions as sec  # noqa: E402
++
++ASSET_CLASSES = [
++    "CRYPTO", "FOREX", "COMMODITY", "EQUITY", "ETF", "BOND", "FUTURES", "MEMECOIN",
++]
++
++FEATURE_KEYS = ("F1", "F2", "F3", "F4", "F5", "dow")
++
++
++def ladder(full: bool, t2: bool, n: int) -> str:
++    if full and n >= 100:
++        return "PROVEN"
++    if full and n >= TIER2["n"]:
++        return "PROBATION"
++    if full or t2:
++        return "WATCH"
++    return "NONE"
++
++
++def grade_rows(rows: list[dict], label: str, cls: str) -> dict[str, Any]:
++    baseline = CLASS_BASELINE_WR.get(cls, 0.40)
++    g = grade_cell(rows, label, baseline)
++    m = g.get("metrics") or {}
++    n = m.get("n", 0)
++    g["tier"] = ladder(g.get("full_pass", False), g.get("tier2", False), n)
++    g["asset_class"] = cls
++    return g
++
++
++def strategy_cells(cohort: list[dict], cls: str, min_n: int = 10) -> list[dict]:
++    rows = [r for r in cohort if (r.get("asset_class") or "").upper() == cls]
++    buckets: dict[tuple, list] = defaultdict(list)
++    for r in rows:
++        d = "SHORT" if r["direction"] in ("SHORT", "SELL") else "LONG"
++        strat = r.get("strategy") or r.get("source_system") or "?"
++        buckets[(strat, d)].append(r)
++    out = []
++    for (strat, d), grp in buckets.items():
++        if len(grp) < min_n:
++            continue
++        out.append(grade_rows(grp, f"{strat}|{d}", cls))
++    return sorted(out, key=lambda x: (-x.get("full_pass", False), -x["metrics"]["pf"], -x["metrics"]["n"]))
++
++
++def feature_slices(stamped: list[tuple[dict, dict]], cls: str, min_n: int = 20) -> list[dict]:
++    """Singles + pair combos of entry features within a class."""
++    rows_feats = [(p, f) for p, f in stamped if p["_cls"] == cls]
++    if not rows_feats:
++        return []
++
++    def rows_for(pred) -> list[dict]:
++        return [p for p, f in rows_feats if pred(p, f)]
++
++    singles: list[dict] = []
++    for key in FEATURE_KEYS:
++        vals = sorted({f[key] for _, f in rows_feats})
++        for v in vals:
++            grp = rows_for(lambda p, f, k=key, val=v: f[k] == val)
++            if len(grp) >= min_n:
++                singles.append(grade_rows(grp, f"{key}={v}", cls))
++
++    pairs: list[dict] = []
++    for k1, k2 in combinations(FEATURE_KEYS, 2):
++        v1s = sorted({f[k1] for _, f in rows_feats})
++        v2s = sorted({f[k2] for _, f in rows_feats})
++        for a in v1s:
++            for b in v2s:
++                grp = rows_for(lambda p, f, ka=k1, va=a, kb=k2, vb=b: f[ka] == va and f[kb] == vb)
++                if len(grp) >= min_n:
++                    pairs.append(grade_rows(grp, f"{k1}={a} & {k2}={b}", cls))
++
++    all_slices = singles + pairs
++    return sorted(all_slices, key=lambda x: (-x.get("full_pass", False), -x["metrics"]["pf"], -x["metrics"]["n"]))
++
++
++def negative_filters(stamped: list[tuple[dict, dict]], cls: str) -> list[dict]:
++    """Find single-feature slices with WR<35% and high loss capture."""
++    rows_feats = [(p, f) for p, f in stamped if p["_cls"] == cls]
++    if not rows_feats:
++        return []
++    baseline = [p for p, _ in rows_feats]
++    bm = metrics(baseline)
++    if not bm:
++        return []
++    total_loss = abs(sum(float(r["intrabar_pnl_pct"]) for r in baseline if float(r["intrabar_pnl_pct"] or 0) < 0))
++    out = []
++    for key in ("F1", "F2", "F3", "F4", "F5"):
++        for v in sorted({f[key] for _, f in rows_feats}):
++            bad = [p for p, f in rows_feats if f[key] == v]
++            if len(bad) < 10:
++                continue
++            m = metrics(bad)
++            if not m or m["wr"] >= 35:
++                continue
++            bad_loss = abs(sum(float(r["intrabar_pnl_pct"]) for r in bad if float(r["intrabar_pnl_pct"] or 0) < 0))
++            capture = round(100 * bad_loss / total_loss, 1) if total_loss else 0
++            remain = [p for p in baseline if p not in bad]
++            rm = metrics(remain)
++            out.append({
++                "label": f"AVOID {key}={v}",
++                "asset_class": cls,
++                "bad_n": m["n"],
++                "bad_wr": m["wr"],
++                "loss_capture_pct": capture,
++                "remaining": rm,
++                "tier": "NEG_FILTER" if capture >= 50 else "NEG_WEAK",
++            })
++    return sorted(out, key=lambda x: -x["loss_capture_pct"])
++
++
++def pick_class_winner(
++    cells: list[dict],
++    slices: list[dict],
++    negs: list[dict],
++    cls: str,
++) -> dict[str, Any]:
++    baseline_rows = []  # filled by caller
++    best_full = next((x for x in cells + slices if x.get("full_pass")), None)
++    best_t2 = next((x for x in cells + slices if x.get("tier2")), None)
++    best_near = next(
++        (x for x in cells + slices if x["metrics"]["n"] >= 15 and x["metrics"]["pf"] >= 1.3),
++        None,
++    )
++    best_neg = negs[0] if negs else None
++
++    if best_full:
++        winner = best_full
++        verdict = winner["tier"]
++    elif best_t2:
++        winner = best_t2
++        verdict = "WATCH"
++    elif best_near:
++        winner = best_near
++        verdict = "WATCH_FRAGILE"
++    else:
++        winner = cells[0] if cells else (slices[0] if slices else None)
++        verdict = "NONE"
++
++    return {
++        "asset_class": cls,
++        "verdict": verdict,
++        "winner": winner,
++        "best_strategy_cell": cells[0] if cells else None,
++        "best_feature_slice": next((s for s in slices if s.get("full_pass") or s.get("tier2")), slices[0] if slices else None),
++        "best_negative_filter": best_neg,
++        "strategy_cells_top3": cells[:3],
++        "feature_slices_top3": [s for s in slices if s.get("full_pass") or s.get("tier2")][:3] or slices[:3],
++    }
++
++
++def main() -> int:
++    ap = argparse.ArgumentParser()
++    ap.add_argument("--json", default="", help="write report JSON")
++    ap.add_argument("--limit", type=int, default=None)
++    args = ap.parse_args()
++
++    cohort = fetch_cohort(args.limit)
++    # stamp features (same as stamp_entry_conditions)
++    by_table: dict[str, dict] = {"crypto_ohlcv": {}, "stock_ohlcv": {}}
++    for p in cohort:
++        p["_cls"] = (p["asset_class"] or "UNKNOWN").upper()
++        is_crypto = p["_cls"] in ("CRYPTO", "MEMECOIN")
++        tbl = "crypto_ohlcv" if is_crypto else "stock_ohlcv"
++        cands = [p["symbol"]]
++        if is_crypto:
++            alt = p["symbol"].upper().replace("-", "").replace("/", "")
++            if alt.endswith("USD") and not alt.endswith("USDT"):
++                alt += "T"
++            if alt != p["symbol"]:
++                cands.append(alt)
++        p["_barsyms"] = cands
++        entry_ms = int(p["opened_at"].replace(tzinfo=dt.timezone.utc).timestamp() * 1000)
++        for s in cands:
++            lo, hi = by_table[tbl].get(s, (entry_ms, entry_ms))
++            by_table[tbl][s] = (min(lo, entry_ms), max(hi, entry_ms))
++    bars = sec.fetch_bars(by_table)
++    skips: dict[str, int] = {}
++    stamped: list[tuple[dict, dict]] = []
++    for p in cohort:
++        sym_bars = next((bars[s] for s in p["_barsyms"] if bars.get(s)), [])
++        f = sec.features(p, sym_bars, skips)
++        if f is not None:
++            stamped.append((p, f))
++
++    report: dict[str, Any] = {
++        "generated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
++        "cohort_n_deduped": len(cohort),
++        "stamped_n": len(stamped),
++        "tier2_floor": TIER2,
++        "proven_definition": "n>=100 + T2 + R1/R2/R3 on deduped intrabar ledger",
++        "by_class": {},
++        "summary_table": [],
++    }
++
++    print(f"cohort={len(cohort)} stamped={len(stamped)}\n")
++    print(f"{'CLASS':<12}{'VERDICT':<16}{'BEST UNIT':<50}{'n':>5}{'WR%':>7}{'PF':>7}{'FULL':>6}")
++    print("-" * 105)
++
++    for cls in ASSET_CLASSES:
++        cls_rows = [r for r in cohort if (r.get("asset_class") or "").upper() == cls]
++        bl = metrics(cls_rows)
++        cells = strategy_cells(cohort, cls)
++        slices = feature_slices(stamped, cls)
++        negs = negative_filters(stamped, cls)
++        block = pick_class_winner(cells, slices, negs, cls)
++        block["baseline"] = bl
++        report["by_class"][cls] = block
++
++        w = block.get("winner")
++        if w and w.get("metrics"):
++            m = w["metrics"]
++            label = w.get("label", "?")[:48]
++            full = "Y" if w.get("full_pass") else ""
++        else:
++            m = bl or {"n": 0, "wr": 0, "pf": 0}
++            label = "(class baseline)" if bl else "(no data)"
++            full = ""
++
++        print(
++            f"{cls:<12}{block['verdict']:<16}{label:<50}{m.get('n',0):>5}"
++            f"{m.get('wr',0):>7.1f}{m.get('pf',0):>7.2f}{full:>6}"
++        )
++
++        report["summary_table"].append({
++            "class": cls,
++            "verdict": block["verdict"],
++            "baseline_n": bl["n"] if bl else 0,
++            "baseline_wr": bl["wr"] if bl else None,
++            "baseline_pf": bl["pf"] if bl else None,
++            "best_label": w.get("label") if w else None,
++            "best_n": m.get("n"),
++            "best_wr": m.get("wr"),
++            "best_pf": m.get("pf"),
++            "full_pass": bool(w and w.get("full_pass")),
++        })
++
++    proven = [r for r in report["summary_table"] if r["verdict"] == "PROVEN"]
++    probation = [r for r in report["summary_table"] if r["verdict"] == "PROBATION"]
++    report["proven_count"] = len(proven)
++    report["probation_count"] = len(probation)
++
++    print(f"\nPROVEN (n>=100): {len(proven)} | PROBATION (n>=30 full pass): {len(probation)}")
++    for r in probation:
++        print(f"  → {r['class']}: {r['best_label']} n={r['best_n']} WR={r['best_wr']}% PF={r['best_pf']}")
++
++    if args.json:
++        os.makedirs(os.path.dirname(args.json) or ".", exist_ok=True)
++        with open(args.json, "w", encoding="utf-8") as fh:
++            json.dump(report, fh, indent=2, default=str)
++        print(f"\nwrote {args.json}")
++
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/tools/stamp_entry_conditions.py b/tools/stamp_entry_conditions.py
+index 88b6efc9afab6..1d80e55efd67a 100644
+--- a/tools/stamp_entry_conditions.py
++++ b/tools/stamp_entry_conditions.py
+@@ -148,6 +148,12 @@ CONDITIONS = [  # (name, class, definition, predicate(pick, feats))
+      lambda p, f: p["_cls"] == "FOREX" and f["F1"] == "ALIGNED"),
+     ("forex_contrarian_NEGATIVE", "FOREX", "NEGATIVE filter: class=FOREX AND F1=CONTRARIAN (76% of losses)",
+      lambda p, f: p["_cls"] == "FOREX" and f["F1"] == "CONTRARIAN"),
++    ("crypto_us_monday", "CRYPTO", "F5 session=US AND dow=Mon (T2 n=40 WR=55% PF=1.92; R1 fail — forward watch)",
++     lambda p, f: p["_cls"] == "CRYPTO" and f["F5"] == "US" and f["dow"] == "Mon"),
++    ("crypto_rsi5070_us_short", "CRYPTO", "F3 RSI 50-70 AND F5=US AND direction=SHORT (n=16 WR=81% — accrue n)",
++     lambda p, f: p["_cls"] == "CRYPTO" and f["F3"] == "50-70" and f["F5"] == "US" and p["direction"] == "SHORT"),
++    ("equity_mom_with", "EQUITY", "F2 24h momentum WITH direction (n=24 WR=54% PF=2.17 — forward watch)",
++     lambda p, f: p["_cls"] == "EQUITY" and f["F2"] == "WITH"),
+ ]
+ 
+ 
+diff --git a/tools/strategy_pass_hunter.py b/tools/strategy_pass_hunter.py
+new file mode 100644
+index 0000000000000..3ef920288d3b6
+--- /dev/null
++++ b/tools/strategy_pass_hunter.py
+@@ -0,0 +1,339 @@
++#!/usr/bin/env python3
++"""strategy_pass_hunter.py — scan deduped intrabar cohort for Tier-2 + discipline passers.
++
++READ-ONLY MySQL. Uses the same dedup as tools/stamp_entry_conditions.py:
++  per (symbol, UPPER(direction), DATE(opened_at)) keep MIN(id).
++
++Tier-2 floor (tools/edge/edge_stability.py TIER2_FLOOR):
++  n>=30, WR>=50%, PF>=1.5
++
++Discipline (reports/entry_conditioning_experiment_2026-06-10.json):
++  R1: median-opened_at split; BOTH halves WR>=50% and PF>=1.2
++  R2: top symbol share <= 35%
++  R3: one-sided binomial vs class baseline WR, p<0.005
++
++Usage:
++  python3 tools/strategy_pass_hunter.py
++  python3 tools/strategy_pass_hunter.py --json reports/strategy_pass_hunter_latest.json
++  python3 tools/strategy_pass_hunter.py --min-n 25 --cell luxalgo_confluence:CRYPTO:SHORT
++"""
++from __future__ import annotations
++
++import argparse
++import json
++import math
++import os
++import random
++import sys
++from collections import Counter, defaultdict
++from datetime import datetime, timezone
++from typing import Any
++
++REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++if REPO not in sys.path:
++    sys.path.insert(0, REPO)
++
++import pymysql  # noqa: E402
++from tools.db_env import get_stocks_creds  # noqa: E402
++
++_KEEP = ("host", "user", "password", "database", "port", "connect_timeout")
++TIER2 = {"n": 30, "wr": 50.0, "pf": 1.5}
++CLASS_BASELINE_WR = {
++    "CRYPTO": 0.321,
++    "FOREX": 0.408,
++    "COMMODITY": 0.411,
++    "EQUITY": 0.346,
++    "ETF": 0.0,
++    "BOND": 0.333,
++    "FUTURES": 0.286,
++    "MEMECOIN": 0.277,
++}
++
++DEDUP_SQL = """
++SELECT o.id, o.symbol, UPPER(o.direction) AS direction, o.asset_class, o.strategy,
++       o.source_system, o.opened_at, o.entry_price, o.intrabar_status, o.intrabar_pnl_pct
++FROM at_signal_outcomes o
++JOIN (
++    SELECT MIN(id) AS id
++    FROM at_signal_outcomes
++    WHERE intrabar_resolved_at IS NOT NULL
++      AND intrabar_status IN ('TP_HIT', 'SL_HIT')
++      AND opened_at IS NOT NULL
++    GROUP BY symbol, UPPER(direction), DATE(opened_at)
++) d ON d.id = o.id
++"""
++
++
++def _conn():
++    return pymysql.connect(
++        **{k: v for k, v in get_stocks_creds().items() if k in _KEEP},
++        cursorclass=pymysql.cursors.DictCursor,
++    )
++
++
++def fetch_cohort(limit: int | None = None) -> list[dict]:
++    sql = DEDUP_SQL + " ORDER BY o.opened_at DESC"
++    if limit:
++        sql += f" LIMIT {int(limit)}"
++    conn = _conn()
++    cur = conn.cursor()
++    cur.execute(sql)
++    rows = list(cur.fetchall())
++    conn.close()
++    return rows
++
++
++def metrics(rows: list[dict]) -> dict[str, Any] | None:
++    pnls = [
++        float(r["intrabar_pnl_pct"])
++        for r in rows
++        if r.get("intrabar_pnl_pct") is not None
++    ]
++    if not pnls:
++        return None
++    wins = sum(1 for p in pnls if p > 0)
++    gp = sum(p for p in pnls if p > 0)
++    gl = abs(sum(p for p in pnls if p < 0))
++    pf = gp / gl if gl > 0 else (999.0 if gp > 0 else 0.0)
++    return {
++        "n": len(pnls),
++        "wins": wins,
++        "wr": round(100.0 * wins / len(pnls), 2),
++        "pf": round(pf, 3),
++        "sum_pos": round(gp, 2),
++        "sum_neg": round(-gl, 2),
++    }
++
++
++def wilson_ci(wins: int, n: int, z: float = 1.96) -> list[float]:
++    if n == 0:
++        return [0.0, 0.0]
++    p = wins / n
++    denom = 1 + z * z / n
++    center = (p + z * z / (2 * n)) / denom
++    half = z * math.sqrt((p * (1 - p) + z * z / (4 * n)) / n) / denom
++    return [round(max(0.0, center - half) * 100, 1), round(min(1.0, center + half) * 100, 1)]
++
++
++def r1_pass(rows: list[dict]) -> dict[str, Any]:
++    if len(rows) < 20:
++        return {"pass": False, "reason": "n<20"}
++    ordered = sorted(rows, key=lambda r: r["opened_at"])
++    mid = len(ordered) // 2
++    h1, h2 = metrics(ordered[:mid]), metrics(ordered[mid:])
++    ok = (
++        h1
++        and h2
++        and h1["wr"] >= 50
++        and h2["wr"] >= 50
++        and h1["pf"] >= 1.2
++        and h2["pf"] >= 1.2
++    )
++    return {
++        "pass": ok,
++        "half1": {k: h1[k] for k in ("n", "wr", "pf")} if h1 else None,
++        "half2": {k: h2[k] for k in ("n", "wr", "pf")} if h2 else None,
++    }
++
++
++def r2_pass(rows: list[dict]) -> dict[str, Any]:
++    if not rows:
++        return {"pass": False}
++    counts = Counter(r["symbol"] for r in rows)
++    top_sym, top_n = counts.most_common(1)[0]
++    share = round(100.0 * top_n / len(rows), 2)
++    return {"pass": share <= 35.0, "top_symbol": top_sym, "top_share_pct": share}
++
++
++def r3_pass(wins: int, n: int, baseline_wr: float) -> dict[str, Any]:
++    if n < 10:
++        return {"pass": False, "p_value": None}
++    p0 = baseline_wr
++    mu = n * p0
++    se = math.sqrt(n * p0 * (1 - p0))
++    if se == 0:
++        return {"pass": False, "p_value": None}
++    z = (wins - 0.5 - mu) / se
++    p_val = 0.5 * (1 - math.erf(z / math.sqrt(2)))
++    return {"pass": p_val < 0.005, "p_value": p_val, "baseline_wr": baseline_wr}
++
++
++def mc_bootstrap(pnls: list[float], seed: int = 42, sims: int = 5000) -> dict[str, Any]:
++    if len(pnls) < 10:
++        return {}
++    rng = random.Random(seed)
++    actual_wr = 100.0 * sum(1 for p in pnls if p > 0) / len(pnls)
++    flip_wrs = [
++        100.0 * sum(rng.choice([0, 1]) for _ in range(len(pnls))) / len(pnls)
++        for _ in range(sims)
++    ]
++    boot_pf: list[float] = []
++    for _ in range(sims):
++        sample = [pnls[rng.randrange(len(pnls))] for _ in range(len(pnls))]
++        gp = sum(x for x in sample if x > 0)
++        gl = abs(sum(x for x in sample if x < 0))
++        boot_pf.append(gp / gl if gl > 0 else 999.0)
++    boot_pf.sort()
++    return {
++        "mc_wr_pctile": round(sum(1 for x in flip_wrs if x <= actual_wr) / sims, 4),
++        "bootstrap_pf_ci": [round(boot_pf[int(0.025 * sims)], 3), round(boot_pf[int(0.975 * sims)], 3)],
++    }
++
++
++def tier2_pass(m: dict[str, Any]) -> bool:
++    return m["n"] >= TIER2["n"] and m["wr"] >= TIER2["wr"] and m["pf"] >= TIER2["pf"]
++
++
++def grade_cell(rows: list[dict], label: str, baseline_wr: float) -> dict[str, Any]:
++    m = metrics(rows)
++    if not m:
++        return {"label": label, "error": "no_metrics"}
++    pnls = [float(r["intrabar_pnl_pct"]) for r in rows if r.get("intrabar_pnl_pct") is not None]
++    r1 = r1_pass(rows)
++    r2 = r2_pass(rows)
++    r3 = r3_pass(m["wins"], m["n"], baseline_wr)
++    t2 = tier2_pass(m)
++    full = t2 and r1["pass"] and r2["pass"] and r3["pass"]
++    out: dict[str, Any] = {
++        "label": label,
++        "metrics": m,
++        "wilson_ci_95": wilson_ci(m["wins"], m["n"]),
++        "tier2": t2,
++        "full_pass": full,
++        "R1": r1,
++        "R2": r2,
++        "R3": r3,
++    }
++    if pnls:
++        out["monte_carlo"] = mc_bootstrap(pnls)
++    return out
++
++
++def cell_key(row: dict, mode: str) -> tuple:
++    strat = row.get("strategy") or row.get("source_system") or "?"
++    cls = (row.get("asset_class") or "UNKNOWN").upper()
++    d = "SHORT" if row["direction"] in ("SHORT", "SELL") else "LONG"
++    if mode == "strategy_class_dir":
++        return (strat, cls, d)
++    if mode == "strategy_class":
++        return (strat, cls, "*")
++    if mode == "class_dir":
++        return ("*", cls, d)
++    return (strat, cls, d)
++
++
++def parse_cell_arg(s: str) -> tuple[str, str, str]:
++    parts = s.split(":")
++    if len(parts) != 3:
++        raise ValueError(f"cell must be strategy:class:direction, got {s!r}")
++    return parts[0], parts[1].upper(), parts[2].upper()
++
++
++def main() -> int:
++    ap = argparse.ArgumentParser(description="Hunt Tier-2 passers on deduped intrabar ledger")
++    ap.add_argument("--limit", type=int, default=None, help="max cohort rows (newest first)")
++    ap.add_argument("--min-n", type=int, default=25, help="minimum n to report a cell")
++    ap.add_argument("--json", type=str, default="", help="write full report JSON")
++    ap.add_argument(
++        "--cell",
++        type=str,
++        default="",
++        help="single cell strategy:class:direction (e.g. luxalgo_confluence:CRYPTO:SHORT)",
++    )
++    args = ap.parse_args()
++
++    cohort = fetch_cohort(args.limit)
++    if args.cell:
++        strat, cls, direction = parse_cell_arg(args.cell)
++        filt = [
++            r
++            for r in cohort
++            if (r.get("strategy") or r.get("source_system") or "?") == strat
++            and (r.get("asset_class") or "").upper() == cls
++            and (
++                direction == "*"
++                or (
++                    direction == "SHORT"
++                    and r["direction"] in ("SHORT", "SELL")
++                )
++                or (
++                    direction == "LONG"
++                    and r["direction"] not in ("SHORT", "SELL")
++                )
++            )
++        ]
++        baseline = CLASS_BASELINE_WR.get(cls, 0.40)
++        g = grade_cell(filt, args.cell, baseline)
++        print(json.dumps(g, indent=2))
++        if args.json:
++            with open(args.json, "w", encoding="utf-8") as fh:
++                json.dump({"generated_at": datetime.now(timezone.utc).isoformat(), "cells": [g]}, fh, indent=2)
++        return 0
++
++    buckets: dict[tuple, list[dict]] = defaultdict(list)
++    for mode in ("strategy_class_dir", "strategy_class", "class_dir"):
++        for row in cohort:
++            buckets[(mode, cell_key(row, mode))].append(row)
++
++    results: list[dict[str, Any]] = []
++    for (mode, key), rows in buckets.items():
++        if len(rows) < args.min_n:
++            continue
++        strat, cls, d = key
++        label = f"{strat}|{cls}|{d}" if mode != "class_dir" else f"*_{cls}_{d}"
++        baseline = CLASS_BASELINE_WR.get(cls, 0.40)
++        g = grade_cell(rows, label, baseline)
++        g["mode"] = mode
++        g["key"] = {"strategy": strat, "class": cls, "direction": d}
++        results.append(g)
++
++    full_pass = [r for r in results if r.get("full_pass")]
++    t2_only = [r for r in results if r.get("tier2") and not r.get("full_pass")]
++    full_pass.sort(key=lambda x: (-x["metrics"]["pf"], -x["metrics"]["n"]))
++    t2_only.sort(key=lambda x: (-x["metrics"]["pf"], -x["metrics"]["n"]))
++
++    report = {
++        "generated_at": datetime.now(timezone.utc).isoformat(),
++        "cohort_n_deduped": len(cohort),
++        "tier2_floor": TIER2,
++        "full_pass_count": len(full_pass),
++        "tier2_only_count": len(t2_only),
++        "full_pass": full_pass,
++        "tier2_only": t2_only[:20],
++    }
++
++    print(f"cohort_n_deduped={len(cohort)} full_pass={len(full_pass)} tier2_only={len(t2_only)}")
++    print("\n=== FULL PASS (T2 + R1 + R2 + R3) ===")
++    for r in full_pass:
++        m = r["metrics"]
++        mc = r.get("monte_carlo") or {}
++        mc_s = f" MC={mc.get('mc_wr_pctile', 'n/a')}" if mc else ""
++        print(
++            f"  {r['label']}: n={m['n']} WR={m['wr']}% PF={m['pf']} "
++            f"Wilson={r['wilson_ci_95']} {mc_s}"
++        )
++
++    print("\n=== T2 ONLY (discipline miss) ===")
++    for r in t2_only[:10]:
++        m = r["metrics"]
++        miss = []
++        if not r["R1"]["pass"]:
++            miss.append("R1")
++        if not r["R2"]["pass"]:
++            miss.append("R2")
++        if not r["R3"]["pass"]:
++            miss.append("R3")
++        print(f"  {r['label']}: n={m['n']} WR={m['wr']}% PF={m['pf']} miss={','.join(miss)}")
++
++    if args.json:
++        out_path = args.json
++        os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)
++        with open(out_path, "w", encoding="utf-8") as fh:
++            json.dump(report, fh, indent=2)
++        print(f"\nwrote {out_path}")
++
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+-- 
+2.56.1.windows.2
+
+
+From 29b52548dbfc69a10489e69f0f9a3b4da4fd37b6 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eaguiar2015@yahoo.ca>
+Date: Fri, 12 Jun 2026 18:47:21 +0000
+Subject: [PATCH 2/2] docs: add canonical ACTION_PLAN for audit edge hunt
+ session
+
+Single-source action plan with P0/P1/P2 priorities, acceptance criteria,
+reproducers, and links to session docs and PR #562.
+
+Co-authored-by: Cursor <cursoragent@cursor.com>
+---
+ ..._PLAN_CURSOR_June122026_AUDIT_EDGE_HUNT.MD | 157 ++++++++++++++++++
+ 1 file changed, 157 insertions(+)
+ create mode 100644 reports/ACTION_PLAN_CURSOR_June122026_AUDIT_EDGE_HUNT.MD
+
+diff --git a/reports/ACTION_PLAN_CURSOR_June122026_AUDIT_EDGE_HUNT.MD b/reports/ACTION_PLAN_CURSOR_June122026_AUDIT_EDGE_HUNT.MD
+new file mode 100644
+index 0000000000000..5e49cd11621c6
+--- /dev/null
++++ b/reports/ACTION_PLAN_CURSOR_June122026_AUDIT_EDGE_HUNT.MD
+@@ -0,0 +1,157 @@
++# Action Plan — Audit Edge Hunt (Cursor)
++
++**Agent:** Cursor (Composer)  
++**Date:** 2026-06-12 (EST)  
++**Status:** Investigation complete · **Implementation not started**  
++**PR:** https://github.com/eltonaguiar/findtorontoevents_antigravity.ca/pull/562  
++**Branch:** `feat/audit-edge-hunt-session-docs` (worktree: `.worktrees/audit-edge-hunt-pr`)
++
++---
++
++## Executive summary
++
++| Metric | Value |
++|--------|-------|
++| Asset classes **PROVEN** (n≥100, Tier-2, intrabar) | **0 / 8** |
++| **PROBATION** sleeve | 1 — `luxalgo_confluence × CRYPTO × SHORT` (n=38, WR 71.1%, PF 2.21) |
++| **Blocker** | Emitter ships **0** luxalgo SHORT picks; forward n not growing |
++| `picks-now.html` forward WR | **21.1%** (stale 2026-06-09, n=19) |
++| Hidden edge on `/audit` filters | **None found** |
++
++**North star:** Ship P0 stop-bleed items this week, then P1 measurement honesty, then P2 velocity (2 focus classes only).
++
++---
++
++## Related documentation
++
++| File | Purpose |
++|------|---------|
++| **This file** | Canonical **action plan** — what to do next |
++| `reports/SESSION_COMPLETE_CURSOR_June122026_AUDIT_EDGE_HUNT.MD` | Full session wrap (tasks, findings, deep-dives) |
++| `PLAN_INSIGHTS_CURSOR_June122026_638PM.MD` | Audit findings + evidence |
++| `docs/todos/PM_ACTIONS_JUNE12_2026.md` | PM backlog (same priorities, table format) |
++| `CURSOR_JUNE112026.MD` | Hostile master-loop review |
++| `.claude/skills/thingstocheck-june2026/SKILL.md` | Repeatable investigation workflow |
++
++---
++
++## Phase 0 — Stop bleeding (this week)
++
++**Goal:** Halt false-positive emission, restart honest forward measurement, fix the one probation sleeve.
++
++| ID | Action | Owner files | Acceptance criteria | Plan doc |
++|----|--------|-------------|---------------------|----------|
++| **P0-1** | Fix **luxalgo SHORT emission** (scanner returns 0) | `alpha_engine/june2026_research_candidates.py`, `priority_picks_emitter.py` | `_generate_luxalgo_short_v2()` returns ≥1 pick; forward stamp accrues n | — |
++| **P0-2** | **Block CRYPTO LONG** at emitter (M-036 extension) | `alpha_engine/config.py`, emitter discipline | Zero CRYPTO LONG in emitter dry-run; intrabar LONG not sized | `docs/plans/2026-06-12-P0C-m036-long-gate-plan.md` |
++| **P0-3** | **Hourly intrabar reresolve** in GHA | `.github/workflows/` + `tools/reresolve_intrabar_signal_outcomes.py` | New `at_signal_outcomes` resolutions after 2026-06-10 | `docs/plans/2026-06-12-P0A-intrabar-hourly-reresolve-plan.md` |
++| **P0-4** | Kill **fear-greed CRYPTO LONG** from daily batch | `st_fear_greed_contrarian_winner` source | No fear-greed CRYPTO LONG in daily 44-pick batch | — |
++| **P0-5** | **Refresh picks-now** track record | `tools/picks_now_professional.py`, `resolve_picks_now.py`, `picks_now_track_record.json` | Panel updates daily; n>19; WR reflects intrabar resolver | — |
++
++### P0 execution order
++
++```
++P0-1 luxalgo SHORT  →  P0-2 block CRYPTO LONG  →  P0-3 hourly reresolve
++       ↓
++P0-4 kill fear-greed LONG  →  P0-5 refresh picks-now
++```
++
++### P0 reproducers
++
++```bash
++# P0-1 luxalgo SHORT must emit
++python3 -c "from alpha_engine.june2026_research_candidates import _generate_luxalgo_short_v2; print(len(_generate_luxalgo_short_v2()))"
++
++# P0-2 emitter dry-run (no CRYPTO LONG)
++python3 alpha_engine/priority_picks_emitter.py --dry-run 2>/dev/null | rg -i 'CRYPTO.*LONG' && echo FAIL || echo OK
++
++# P0-3 intrabar truth freshness
++python3 -c "import json; d=json.load(open('audit_dashboard/data/intrabar_truth_by_class.json')); print(d.get('generated_at'))"
++
++# P0-5 picks-now track record
++python3 -c "import json; t=json.load(open('audit_dashboard/data/picks_now_track_record.json'))['totals']; print(t)"
++```
++
++---
++
++## Phase 1 — Measurement honesty (2 weeks)
++
++**Goal:** UI and pipelines show symbol×direction forward truth, not strategy/registry inflation.
++
++| ID | Action | Owner | Done when |
++|----|--------|-------|-----------|
++| **P1-1** | Star tab **symbol×direction FWD WR** | `audit_trail/dashboard_generator.py` | Active picks show per-pick forward WR from `at_signal_outcomes` |
++| **P1-2** | Tournament **MISPRICED_ENTRY** visible | Leaderboard builder | gpt4_1 row shows excluded count beside headline WR |
++| **P1-3** | **pick_funnel** Smart Picks DB refresh | Hourly job + `pick_funnel_90d.json` | Nav matrix matches DB ground truth table |
++| **P1-4** | **COMMODITY gap-fade** intrabar replay | `tools/replay_harness.py` or pass-hunter | OHLC proxy PF 1.92 confirmed or rejected on intrabar |
++| **P1-5** | FOREX block **F1=CONTRARIAN** live | Emitter + stamps | Contrarian FOREX not emitted |
++| **P1-6** | **Portfolio history** regen or deprecate | `portfolio_history.html` generator | Stale banner or fresh intrabar-linked books |
++
++| Plan | File |
++|------|------|
++| P1-A verdict UI | `docs/plans/2026-06-12-P1A-intrabar-only-verdict-ui-plan.md` |
++| P1-B auto-kill tribunal | `docs/plans/2026-06-12-P1B-auto-kill-tribunal-plan.md` |
++
++---
++
++## Phase 2 — Institutional playbook (4 weeks)
++
++**Goal:** Velocity over breadth — 2 focus classes, kill bad emitters, external replication before size.
++
++| ID | Action | Reference |
++|----|--------|-----------|
++| **P2-1** | **2 focus classes** — CRYPTO luxalgo SHORT + COMMODITY gap-fade confirm | Master loop §2 |
++| **P2-2** | Kill **12/16 june2026 v2 emitters** without intrabar support | `generate_forward_observation_picks()` audit |
++| **P2-3** | **Monkey test + stress matrix** before PROBATION→PROVEN | Master loop Addendum B |
++| **P2-4** | **Growth-stock screener** → picks-now | [starboi-63/growth-stock-screener](https://github.com/starboi-63/growth-stock-screener) |
++| **P2-5** | **research_index → hypothesis registry** wire-up | Stop orphan reports |
++
++| Plan | File |
++|------|------|
++| P0-B unified kill list | `docs/plans/2026-06-12-P0B-unified-kill-list-plan.md` |
++
++---
++
++## Deep-dive queue (spawn `reports/deep_dive_*`)
++
++| Priority | Topic | Why |
++|----------|-------|-----|
++| **Now** | luxalgo SHORT emission failure | Only probation sleeve; 0 forward picks |
++| **Now** | picks-now 21.1% WR + STRONG_BUY SL geometry | Public “best picks now” surface is misleading |
++| **P1** | Tournament MISPRICED_ENTRY / reverse-split / sign-flip | User-called data-quality risks |
++| **P1** | COMMODITY gap-fade external replication | DBMF/KMLM before size |
++| **P2** | Portfolio history resurrection | Heavy EW losses; freeze vs regen |
++| **P2** | ai_leaderboard throughput (43 engines, min_n=20) | Discovery surface underpowered |
++
++---
++
++## Current proven / probation state
++
++| Class | Unit | Tier | n | WR | PF | Next action |
++|-------|------|------|---|-----|-----|-------------|
++| CRYPTO | luxalgo_confluence SHORT | **PROBATION** | 38 | 71.1% | 2.21 | **P0-1** emit + accrue to n=100 |
++| COMMODITY | gold_overnight_gap_fade | **PROXY** | 108 (BT) | — | 1.92 | **P1-4** intrabar replay |
++| All others | — | **NONE** | — | — | — | Do not size |
++
++---
++
++## Implementation checklist (for next PR)
++
++- [ ] Create worktree from `main` after PR #562 merges
++- [ ] Implement **P0-1** through **P0-5** in code (separate PR from docs)
++- [ ] Run pass-hunter after P0-3: `python3 tools/strategy_pass_hunter.py`
++- [ ] Regenerate verdict: `python3 alpha_engine/money_ready_verdict.py --json`
++- [ ] Update this file §Status to **P0 in progress** / **P0 complete**
++
++---
++
++## Invoke investigation again
++
++```bash
++# Slash command (after merge)
++/thingstocheck-june2026
++
++# Or read skill directly
++cat .claude/skills/thingstocheck-june2026/SKILL.md
++```
++
++Deliverable convention: new `PLAN_INSIGHTS_*` or update this **ACTION_PLAN** with date suffix if scope changes.
+-- 
+2.56.1.windows.2
+

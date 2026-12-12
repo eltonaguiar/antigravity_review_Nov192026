@@ -1,0 +1,237 @@
+From d7f3bdbe5193a8c07a0858f01a7100747e12c13c Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 15:16:10 -0500
+Subject: [PATCH 1/2] Fix alpha-engine daily picks: MultiIndex columns,
+ tz-aware earnings dates, missing config keys, squeeze DataFrames
+
+---
+ alpha_engine/api_bridge.py                 |  2 +-
+ alpha_engine/config.py                     | 38 +++++++++++++++++
+ alpha_engine/data/earnings.py              |  5 +++
+ alpha_engine/data/price_loader.py          | 49 ++++++++++++++++++++--
+ alpha_engine/reporting/report_generator.py |  2 +-
+ 5 files changed, 90 insertions(+), 6 deletions(-)
+
+diff --git a/alpha_engine/api_bridge.py b/alpha_engine/api_bridge.py
+index 0d9acdaf80b81..9ee5216c50312 100644
+--- a/alpha_engine/api_bridge.py
++++ b/alpha_engine/api_bridge.py
+@@ -26,7 +26,7 @@ class APIBridge:
+ 
+     def __init__(self, output_dir: Optional[Path] = None):
+         from . import config
+-        self.output_dir = output_dir or config.OUTPUT_DIR
++        self.output_dir = Path(output_dir) if output_dir is not None else Path(config.OUTPUT_DIR)
+         self.output_dir.mkdir(parents=True, exist_ok=True)
+ 
+     def export_picks(self, picks: pd.DataFrame, filename: str = "alpha_picks.json") -> Path:
+diff --git a/alpha_engine/config.py b/alpha_engine/config.py
+index 4b2b9e70c65cb..6ae472503c2a7 100644
+--- a/alpha_engine/config.py
++++ b/alpha_engine/config.py
+@@ -2415,3 +2415,41 @@ def hybrid_score(ml_score, regime_factor=1.0, freshness=1.0, forward_wr_30=0.5):
+ EARNINGS_BEAT_THRESHOLD: float = 0.02      # min EPS surprise to count as a beat (2%)
+ CONSECUTIVE_BEATS_REQUIRED: int = 2        # quarters in a row to flag a PEAD candidate
+ PEAD_DRIFT_WINDOW: int = 20                # trading days to measure post-earnings drift
++# ── Insider ────────────────────────────────────────────────────────────────
++# insider.py reads these at import time; were referenced but not defined.
++INSIDER_CLUSTER_THRESHOLD: int = 3        # min distinct insiders for a cluster buy
++INSIDER_LOOKBACK_DAYS: int = 90           # lookback window for cluster detection
++INSIDER_SCORE_MULTIPLIER: float = 1.5     # score boost for cluster buy
++
++# ── Output ──────────────────────────────────────────────────────────────────
++# main.py, api_bridge.py, report_generator.py reference OUTPUT_DIR for writing picks.
++OUTPUT_DIR: str = "alpha_engine/output"
++
++# ── Position Sizing / Risk ──────────────────────────────────────────────────
++# backtest/position_sizing.py reads these at import time.
++KELLY_FRACTION: float = 0.25              # quarter-Kelly (conservative)
++MAX_POSITION_PCT: float = 0.08            # max single position (% of capital)
++MIN_POSITION_PCT: float = 0.01            # min single position (% of capital)
++MAX_SECTOR_PCT: float = 0.20              # max sector concentration (% of capital)
++MOMENTUM_MAX_RISK: float = 0.01           # max risk per momentum trade (1%)
++SAFE_BET_MAX_RISK: float = 0.01           # max risk for safe bet trades (1%)
++
++# ── Feature Factory ─────────────────────────────────────────────────────────
++# features/factory.py reads FEATURE_FAMILIES at import time.
++FEATURE_FAMILIES: dict[str, bool] = {
++    "momentum": True,
++    "cross_sectional": True,
++    "volatility": True,
++    "volume": True,
++    "mean_reversion": True,
++    "regime": True,
++    "fundamental": True,
++    "growth": True,
++    "valuation": True,
++    "earnings": True,
++    "seasonality": True,
++    "options": True,
++    "sentiment": True,
++    "flow": True,
++}
++
+diff --git a/alpha_engine/data/earnings.py b/alpha_engine/data/earnings.py
+index da02e1df95c20..e32ba1cdb591e 100644
+--- a/alpha_engine/data/earnings.py
++++ b/alpha_engine/data/earnings.py
+@@ -205,6 +205,11 @@ class EarningsLoader:
+ 
+             for _, row in earnings.iterrows():
+                 earn_date = pd.to_datetime(row["date"])
++                # yfinance earnings dates can be tz-aware (e.g. 2021-01-27 16:00:00-05:00)
++                # while the price index is tz-naive (daily dates). Mixing the two raises
++                # InvalidComparison on pandas 3.x, so strip tz to make both naive.
++                if getattr(earn_date, "tzinfo", None) is not None:
++                    earn_date = earn_date.tz_localize(None)
+                 surprise = row.get("surprise_pct", 0)
+ 
+                 if pd.isna(surprise) or pd.isna(earn_date):
+diff --git a/alpha_engine/data/price_loader.py b/alpha_engine/data/price_loader.py
+index 30a59d6ae347c..af6ffa525269a 100644
+--- a/alpha_engine/data/price_loader.py
++++ b/alpha_engine/data/price_loader.py
+@@ -26,6 +26,24 @@ class PriceLoader:
+         self.cache_dir.mkdir(parents=True, exist_ok=True)
+         self._price_cache: Dict[str, pd.DataFrame] = {}
+ 
++    @staticmethod
++    def _collapse_multiindex_columns(df: pd.DataFrame) -> pd.DataFrame:
++        """
++        Flatten MultiIndex columns to plain field names (Open/High/Low/Close/Adj Close/Volume).
++        yfinance returns MultiIndex with level 0 = field, level 1 = ticker.
++        We detect the level containing the canonical OHLCV field names and promote it.
++        """
++        if isinstance(df.columns, pd.MultiIndex):
++            target_fields = {"Open", "High", "Low", "Close", "Adj Close", "Volume"}
++            for lvl in range(df.columns.nlevels):
++                lvl_vals = set(df.columns.get_level_values(lvl))
++                if target_fields.issubset(lvl_vals):
++                    df.columns = df.columns.get_level_values(lvl)
++                    break
++            else:
++                df.columns = df.columns.get_level_values(0)
++        return df
++
+     def load(
+         self,
+         tickers: List[str],
+@@ -76,6 +94,7 @@ class PriceLoader:
+                     ticker = to_download[0]
+                     if not data.empty:
+                         df = data[fields].copy() if all(f in data.columns for f in fields) else data.copy()
++                        df = self._collapse_multiindex_columns(df)
+                         df.index = pd.to_datetime(df.index)
+                         df = df.dropna(how="all")
+                         result[ticker] = df
+@@ -87,6 +106,7 @@ class PriceLoader:
+                                 df = data.xs(ticker, level=1, axis=1).copy()
+                             else:
+                                 df = data.copy()
++                            df = self._collapse_multiindex_columns(df)
+                             df = df.dropna(how="all")
+                             if not df.empty:
+                                 df.index = pd.to_datetime(df.index)
+@@ -101,6 +121,7 @@ class PriceLoader:
+                 for ticker in to_download:
+                     try:
+                         df = yf.download(ticker, start=start, end=end, auto_adjust=False, progress=False)
++                        df = self._collapse_multiindex_columns(df)
+                         if not df.empty:
+                             df.index = pd.to_datetime(df.index)
+                             result[ticker] = df
+@@ -126,15 +147,30 @@ class PriceLoader:
+         closes = {}
+         for ticker, df in data.items():
+             if "Adj Close" in df.columns:
+-                closes[ticker] = df["Adj Close"]
++                val = df["Adj Close"]
+             elif "Close" in df.columns:
+-                closes[ticker] = df["Close"]
++                val = df["Close"]
++            else:
++                continue
++            if isinstance(val, pd.DataFrame):
++                val = val.iloc[:, 0]
++            elif hasattr(val, "values") and val.ndim == 2:
++                val = val.ravel()
++            closes[ticker] = val
+         return pd.DataFrame(closes)
+ 
+     def get_volume(self, tickers: List[str], start: str = "2015-01-01", end: Optional[str] = None) -> pd.DataFrame:
+         """Get volume as a wide DataFrame."""
+         data = self.load(tickers, start=start, end=end)
+-        volumes = {t: df["Volume"] for t, df in data.items() if "Volume" in df.columns}
++        volumes = {}
++        for t, df in data.items():
++            if "Volume" in df.columns:
++                val = df["Volume"]
++                if isinstance(val, pd.DataFrame):
++                    val = val.iloc[:, 0]
++                elif hasattr(val, "values") and val.ndim == 2:
++                    val = val.ravel()
++                volumes[t] = val
+         return pd.DataFrame(volumes)
+ 
+     def get_ohlcv_panel(self, tickers: List[str], start: str = "2015-01-01", end: Optional[str] = None) -> Dict[str, pd.DataFrame]:
+@@ -149,7 +185,12 @@ class PriceLoader:
+             series = {}
+             for t, df in data.items():
+                 if field in df.columns:
+-                    series[t] = df[field]
++                    val = df[field]
++                    if isinstance(val, pd.DataFrame):
++                        val = val.iloc[:, 0]
++                    elif hasattr(val, "values") and val.ndim == 2:
++                        val = val.ravel()
++                    series[t] = val
+             panel[field] = pd.DataFrame(series)
+         return panel
+ 
+diff --git a/alpha_engine/reporting/report_generator.py b/alpha_engine/reporting/report_generator.py
+index ca275b05dca1b..91ebd3c42779b 100644
+--- a/alpha_engine/reporting/report_generator.py
++++ b/alpha_engine/reporting/report_generator.py
+@@ -24,7 +24,7 @@ class ReportGenerator:
+ 
+     def __init__(self, output_dir: Optional[Path] = None):
+         from .. import config
+-        self.output_dir = output_dir or config.OUTPUT_DIR
++        self.output_dir = Path(output_dir) if output_dir is not None else Path(config.OUTPUT_DIR)
+         self.output_dir.mkdir(parents=True, exist_ok=True)
+ 
+     def generate_daily_report(
+-- 
+2.56.1.windows.2
+
+
+From 789e519191587aaf944d03b11805dfd450620994 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 15:29:48 -0500
+Subject: [PATCH 2/2] Fix display pick summary NoneType format crash in
+ workflow
+
+---
+ .github/workflows/alpha-engine-daily-picks.yml | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/.github/workflows/alpha-engine-daily-picks.yml b/.github/workflows/alpha-engine-daily-picks.yml
+index e62439a160213..efaffb483d96c 100644
+--- a/.github/workflows/alpha-engine-daily-picks.yml
++++ b/.github/workflows/alpha-engine-daily-picks.yml
+@@ -157,7 +157,11 @@ jobs:
+             print(f"{'Rank':<5} {'Ticker':<8} {'Score':<8} {'Conviction':<14} {'Category':<18} {'Horizon'}")
+             print("-" * 80)
+             for p in picks[:30]:
+-                print(f"{p.get('rank',''):<5} {p.get('ticker',''):<8} {p.get('score',0):<8.3f} {p.get('conviction',''):<14} {p.get('category',''):<18} {p.get('expected_horizon','')}")
++                score = float(p.get('score') or 0.0)
++                conv = str(p.get('conviction') or '')
++                cat = str(p.get('category') or '')
++                eh = str(p.get('expected_horizon') or '')
++                print(f"{p.get('rank') or 0:<5} {p.get('ticker') or '':<8} {score:<8.3f} {conv:<14} {cat:<18} {eh}")
+             print(f"\nTotal picks: {len(picks)}")
+             total_value = sum(p.get('position_value', 0) for p in picks)
+             total_risk = sum(p.get('risk_amount', 0) for p in picks)
+-- 
+2.56.1.windows.2
+

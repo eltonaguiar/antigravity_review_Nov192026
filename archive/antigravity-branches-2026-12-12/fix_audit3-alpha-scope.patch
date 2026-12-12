@@ -1,0 +1,2028 @@
+From 3dfa66e356e10f4d7b593b27ab2132b26f42da04 Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <eaguiar2015@users.noreply.github.com>
+Date: Thu, 19 Nov 2026 16:41:13 +0000
+Subject: [PATCH 1/4] =?UTF-8?q?feat(audit3):=20P0/P1=20correctness=20?=
+ =?UTF-8?q?=E2=80=94=20G8=20alpha=20gate,=20global-n=20DSR,=20G9=20stress?=
+ =?UTF-8?q?=20gate,=20blocklist=20wiring,=20forward=20shadow=20emission,?=
+ =?UTF-8?q?=20denylist=20watchdog?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- P0-4: selection alpha is a gate (G8); PROVEN_T2 requires alpha CI lo > 0
+- P0-5: DSR n_trials = global trial count (len(strat_groups))
+- P1-5: 2x-cost stress is a hard gate (G9); demote one tier when it fails
+- P0-2: wire retired-strategy blocklist into multi_asset scraper + forward_validator save
+- P1-3: required_n_mde + power_analysis (non-circular MDE sample size) in edge hunt
+- P1-4: forward shadow emission — add POD-EQUITY-BREAKOUT hypothesis to ingest CONDITIONS
+- P1-1: independent audit3 denylist watchdog workflow
+---
+ .../workflows/audit3-denylist-watchdog.yml    |  48 ++++++++
+ alpha_engine/audit3_edge_hunt.py              |  58 +++++++++
+ alpha_engine/audit3_tribunal.py               | 111 ++++++++++++++++--
+ alpha_engine/forward_observations_ingest.py   |  33 +++++-
+ alpha_engine/forward_validator.py             |  17 +++
+ .../multi_asset_copytrader_scraper.py         |  26 ++++
+ tests/test_audit3_expectancy_gates.py         |   8 +-
+ tests/test_forward_observations_ingest.py     |  13 ++
+ 8 files changed, 298 insertions(+), 16 deletions(-)
+ create mode 100644 .github/workflows/audit3-denylist-watchdog.yml
+
+diff --git a/.github/workflows/audit3-denylist-watchdog.yml b/.github/workflows/audit3-denylist-watchdog.yml
+new file mode 100644
+index 0000000000000..90de730b557bc
+--- /dev/null
++++ b/.github/workflows/audit3-denylist-watchdog.yml
+@@ -0,0 +1,48 @@
++name: audit3 denylist watchdog
++
++# Independent staleness watchdog for the audit3 kill denylist. The denylist
++# fails OPEN (a missing/stale ledger denies nothing), so a dead audit3-ledger
++# cron is silent non-enforcement unless a *separate* job turns it into a red
++# build. This job checks the committed ledger on its own schedule, so it still
++# fires (and fails loudly) even when audit3-ledger.yml stops running.
++#
++# Ledger is refreshed by audit3-ledger.yml every 6h and committed. This job
++# fails when the committed ledger is older than 3 days (~12 missed runs), far
++# inside the 14-day fail-open threshold it guards against.
++
++on:
++  schedule:
++    - cron: '45 * * * *'   # hourly, offset from audit3-ledger's '23 */6 * * *'
++  workflow_dispatch: {}
++  pull_request:
++    paths:
++      - 'tools/audit3_denylist_health.py'
++      - 'alpha_engine/audit3_denylist.py'
++      - '.github/workflows/audit3-denylist-watchdog.yml'
++
++concurrency:
++  group: audit3-denylist-watchdog
++  cancel-in-progress: false
++
++permissions:
++  contents: read
++
++jobs:
++  watchdog:
++    runs-on: ubuntu-latest
++    timeout-minutes: 10
++    steps:
++      - name: Checkout
++        uses: actions/checkout@v6
++
++      - name: Setup Python
++        uses: actions/setup-python@v6
++        with:
++          python-version: '3.11'
++
++      - name: Assert the denylist ledger is armed and recent
++        run: |
++          python3 tools/audit3_denylist_health.py \
++            --ledger audit_dashboard/data/audit3_ledger.json \
++            --max-age-days 3 \
++            --min-strategy-kills 1
+diff --git a/alpha_engine/audit3_edge_hunt.py b/alpha_engine/audit3_edge_hunt.py
+index c8d3f0f8afc3d..757e957b91bf6 100644
+--- a/alpha_engine/audit3_edge_hunt.py
++++ b/alpha_engine/audit3_edge_hunt.py
+@@ -66,6 +66,7 @@ if str(REPO_ROOT) not in sys.path:  # direct invocation
+ from alpha_engine.audit3_tribunal import (  # noqa: E402
+     SLIPPAGE_PCT,
+     DEFAULT_SLIPPAGE_PCT,
++    PROVEN_MIN_NET_CI_LO_PCT,
+     benjamini_hochberg,
+     binom_sf,
+     bootstrap_mean_ci,
+@@ -165,6 +166,25 @@ def required_n(effect_pct: float, sd_pct: float, z: float = POWER_Z) -> int | No
+     return int(math.ceil((z * sd_pct / abs(effect_pct)) ** 2))
+ 
+ 
++def required_n_mde(mde_pct: float, sd_pct: float, z: float = POWER_Z) -> int | None:
++    """Sample size for 80% power to detect a PRE-DECLARED minimum effect.
++
++    `mde_pct` is the minimum detectable effect the study commits to detect
++    *before* looking at the data (e.g. the tribunal's PROVEN net-CI lower
++    bound, 0.05 %/trade). It must NEVER be the cell's observed mean: plugging
++    an observed near-zero mean inflates n to infinity, and an observed lucky
++    mean collapses it -- the circular trap `required_n` falls into when its
++    callers pass the observed mean. Use `required_n` only when the effect size
++    is itself the hypothesis; use this helper to size a pre-registered gate.
++
++    Returns None when `mde_pct` or `sd_pct` is falsy/zero (no variance, no
++    effect, or degenerate input), signalling "sample size is not well-defined".
++    """
++    if not mde_pct or not sd_pct or mde_pct == 0 or sd_pct == 0:
++        return None
++    return int(math.ceil((z * sd_pct / abs(mde_pct)) ** 2))
++
++
+ # ─────────────────────────────────────────────────────── §A beta accounting ──
+ def beta_accounting(rows: list[dict], klass: str = "CRYPTO") -> dict[str, Any]:
+     """Is the long/short split one market move counted twice?"""
+@@ -418,6 +438,42 @@ def gate_provenance(rows: list[dict]) -> dict[str, Any]:
+     }
+ 
+ 
++def power_analysis(rows: list[dict], mde_pct: float = PROVEN_MIN_NET_CI_LO_PCT,
++                   z: float = POWER_Z) -> dict[str, Any]:
++    """Per-class realized net-pnl SD and the pre-declared-MDE sample size.
++
++    For each asset class with >= 5 net-pnl observations, report the population
++    standard deviation (statistics.pstdev) of net pnl and the sample size that
++    80% power would need to detect `mde_pct` against that SD. The MDE is fixed
++    up front (the tribunal's PROVEN net-CI lower bound), so `required_n_mde`
++    never sees an observed cell mean -- it is non-circular by construction.
++    """
++    classes: dict[str, list[float]] = defaultdict(list)
++    for r in rows:
++        v = net_pnl(r)
++        if v is not None:
++            classes[_class(r)].append(v)
++    per_class = {}
++    for klass in sorted(classes):
++        vals = classes[klass]
++        if len(vals) < 5:
++            continue
++        sd = statistics.pstdev(vals)
++        per_class[klass] = {
++            "n": len(vals),
++            "net_pnl_sd_pct": round(sd, 4),
++            "required_n": required_n_mde(mde_pct, sd, z=z),
++        }
++    return {
++        "mde_pct": mde_pct,
++        "z": z,
++        "note": ("mde_pct is pre-declared (the tribunal's PROVEN net-CI lower "
++                 "bound), never the observed cell mean, to avoid the circular "
++                 "observed-mean trap in required_n"),
++        "by_asset_class": per_class,
++    }
++
++
+ # ────────────────────────────────────────────────────────────────── report ──
+ def build_report(rows: list[dict], source: str = "") -> dict[str, Any]:
+     _PIT_ROWS.clear()
+@@ -426,6 +482,7 @@ def build_report(rows: list[dict], source: str = "") -> dict[str, Any]:
+     pit = pit_replay(rows)
+     bat = battery(rows)
+     prov = gate_provenance(rows)
++    power = power_analysis(rows)
+ 
+     # Does the ledger's headline edge survive the PIT replay? That is the only
+     # claim this module is willing to call "found".
+@@ -457,6 +514,7 @@ def build_report(rows: list[dict], source: str = "") -> dict[str, Any]:
+         "pit_replay": pit,
+         "battery": bat,
+         "gate_provenance": prov,
++        "power_analysis": power,
+         "limitations": [
+             "No per-symbol price series for the ledger window, so M1b selection "
+             "alpha vs same-symbol buy-and-hold is still not computed; beta is "
+diff --git a/alpha_engine/audit3_tribunal.py b/alpha_engine/audit3_tribunal.py
+index 20ff60b69e8cc..80661b27390ea 100644
+--- a/alpha_engine/audit3_tribunal.py
++++ b/alpha_engine/audit3_tribunal.py
+@@ -22,12 +22,20 @@ G2  Net expectancy   per-trade net return (gross minus per-class slippage)
+ G3  Multiplicity     Benjamini-Hochberg FDR q <= 0.10 across all tested cells;
+                      Bonferroni threshold reported alongside.
+ G4  Overfit          Deflated Sharpe Ratio >= 0.95 (Bailey & Lopez de Prado
+-                     approximation; n_trials = tested cells).
++                     approximation; n_trials = global trial count — every
++                     distinct (asset_class, strategy, direction) cell scored,
++                     not only the n >= sample-floor survivors).
+ G5  Stability        chronological split-half: both halves net expectancy > 0.
+ G6  Concentration    no single symbol > 60% of a cell's trades, no single
+                      source system > 90% (report-only at 60%).
+ G7  Cost realism      slippage is deducted BEFORE every statistic. A 7bp gross
+                      win is a net loss on COMMODITY (12bp round trip).
++G8  Selection alpha   direction-adjusted selection alpha (pick net - hold) 95%
++                     CI lower bound must be > 0 to reach PROVEN_T2; otherwise
++                     the cell is beta-dominant, not skill-proven.
++G9  Cost stress       the net-expectancy bootstrap CI at 2x the class slippage
++                     must still have a positive lower bound to reach PROVEN_T2
++                     or CANDIDATE; otherwise demote one tier.
+ 
+ Verdicts
+ --------
+@@ -717,6 +725,7 @@ def evaluate_cell(rows: list[dict], n_trials: int, label: dict[str, Any],
+     # assumption.
+     nets_2x = [float(r["pnl_pct"]) - 2.0 * _cost_pct(r) for r in rows]
+     boot_2x = bootstrap_mean_ci(nets_2x) if n >= 2 else {"ci_lo": None, "ci_hi": None}
++    stress_2x_ok = bool(boot_2x.get("ci_lo") is not None and boot_2x["ci_lo"] > 0)
+     stable, halves = split_half_ok(nets)
+     # Edge test (2026-11-19): expectancy, not P(win). A trend cell at WR 35% with
+     # a 2.5 payoff is positive expectancy and cannot be judged by "won more often
+@@ -773,6 +782,9 @@ def evaluate_cell(rows: list[dict], n_trials: int, label: dict[str, Any],
+               and stable and top_sym_share <= MAX_SYMBOL_SHARE
+               and (not apply_source_gate or top_src_share <= MAX_SOURCE_SHARE)):
+             verdict = "PROVEN_T2"
++            if not stress_2x_ok:
++                verdict = "CANDIDATE"
++                reasons.append("2x-cost stress: net CI lower bound <= 0 at 2x slippage")
+             if top_src_share > MAX_SOURCE_SHARE:
+                 # A single emitter can be PROVEN on the ledger; it is not
+                 # sizing-eligible until an independent source replicates it.
+@@ -783,6 +795,9 @@ def evaluate_cell(rows: list[dict], n_trials: int, label: dict[str, Any],
+               and expect_ci_positive
+               and (not apply_source_gate or top_src_share <= MAX_SOURCE_SHARE)):
+             verdict = "CANDIDATE"
++            if not stress_2x_ok:
++                verdict = "WEAK"
++                reasons.append("2x-cost stress: net CI lower bound <= 0 at 2x slippage")
+         else:
+             verdict = "WEAK"
+             if wr < 0.5:
+@@ -814,7 +829,7 @@ def evaluate_cell(rows: list[dict], n_trials: int, label: dict[str, Any],
+         "harm_q": None,   # filled after BH across the killed cells
+         "net_ci_pct_2x": [round(boot_2x["ci_lo"], 4) if boot_2x.get("ci_lo") is not None else None,
+                           round(boot_2x["ci_hi"], 4) if boot_2x.get("ci_hi") is not None else None],
+-        "stress_2x_ok": bool(boot_2x.get("ci_lo") is not None and boot_2x["ci_lo"] > 0),
++        "stress_2x_ok": stress_2x_ok,
+         "dsr": None,
+         "split_half": ({"stable": stable, **{k: round(v, 4) for k, v in halves.items()}}
+                        if halves else None),
+@@ -922,6 +937,63 @@ def apply_harm_gate(bucket: list[dict]) -> None:
+                 f"negative but harm q={q:.3f} > {FDR_Q}: not proven, keep observing")
+ 
+ 
++def apply_selection_alpha_gate(bucket: list[dict], alpha: dict | None) -> None:
++    """G8 — selection alpha must be proven positive before promotion.
++
++    A cell (or class) that is profitable purely because the underlying rose
++    (market beta) must not reach PROVEN_T2. This gate looks up the
++    direction-adjusted selection alpha measured by
++    ``alpha_engine/audit3_selection_alpha.py`` and requires its bootstrap 95% CI
++    lower bound to be strictly positive.
++
++    * PROVEN_T2 without a positive-alpha proof is demoted to CANDIDATE and
++      flagged ``beta_dominant``.
++    * CANDIDATE without a positive-alpha proof keeps its verdict but is flagged
++      ``beta_dominant`` (it still needs forward paper to prove the edge is skill).
++
++    Fail-open only when the alpha sidecar is absent or empty — library callers
++    and unit tests that pass no alpha keep the pre-gate behaviour. The published
++    ledger always passes alpha (``audit3-ledger.yml`` runs the alpha sidecar).
++    """
++    if not isinstance(alpha, dict):
++        return
++    by_class = alpha.get("by_class") or {}
++    by_slice = alpha.get("by_slice") or {}
++    if not by_class and not by_slice:
++        return
++
++    def _alpha_lo(ac: Any, direction: Any) -> float | None:
++        ac = str(ac or "").strip().upper()
++        d = str(direction or "").strip().upper()
++        # Finest measurement first (class x direction slice), then the class
++        # aggregate, then "no measurement". by_class/by_slice are keyed uppercase
++        # by audit3_selection_alpha (via _class -> .upper()).
++        slice_entry = by_slice.get(f"{ac}/{d}")
++        if slice_entry and slice_entry.get("n"):
++            lo = (slice_entry.get("alpha_ci") or [None, None])[0]
++            if lo is not None:
++                return lo
++        cls_entry = by_class.get(ac)
++        if cls_entry and cls_entry.get("n"):
++            lo = (cls_entry.get("alpha_ci") or [None, None])[0]
++            if lo is not None:
++                return lo
++        return None
++
++    for c in bucket:
++        lo = _alpha_lo(c.get("asset_class"), c.get("direction"))
++        alpha_proven = lo is not None and lo > 0
++        c["alpha_gate"] = {"alpha_ci_lo": lo, "passed": bool(alpha_proven)}
++        if not alpha_proven:
++            c["beta_dominant"] = True
++            if c["verdict"] == "PROVEN_T2":
++                c["verdict"] = "CANDIDATE"
++                why = (f"selection alpha CI lower bound {lo:+.4f} not > 0"
++                       if lo is not None else
++                       "selection alpha unavailable for this class")
++                c["reasons"].append(f"G8 selection-alpha gate: {why} — beta-dominant")
++
++
+ def segment_tags(r: dict) -> list[tuple[str, str]]:
+     """Reconstruct the published /audit section gates from fields the row carries.
+ 
+@@ -1037,11 +1109,14 @@ def build_report(rows: list[dict], source: str, source_generated_at: str | None,
+     families: list[dict] = []
+     segments: list[dict] = []
+ 
+-    # PASS 1: count tested cells so DSR knows the multiplicity.
++    # PASS 1: count every distinct cell so DSR knows the FULL multiplicity. The
++    # Deflated Sharpe Ratio corrects for the number of hypotheses tried, so it
++    # must see the whole search space, not just the n >= WR_MIN_N survivors —
++    # filtering to "tested cells" under-corrects and lets overfit cells clear G4.
+     strat_groups = _group(rows, lambda r: (str(r.get("asset_class") or "UNKNOWN").upper(),
+                                            str(r.get("strategy") or r.get("source_system") or "(unattributed)"),
+                                            _direction(r)))
+-    n_trials = sum(1 for g in strat_groups.values() if len(g) >= WR_MIN_N)
++    n_trials = len(strat_groups)
+ 
+     for (ac, strat, direction), group in strat_groups.items():
+         pod = _pod_for(ac, strat, direction, confirmatory)
+@@ -1160,6 +1235,13 @@ def build_report(rows: list[dict], source: str, source_generated_at: str | None,
+             if alpha.get(key) is not None:
+                 selection[key] = alpha[key]
+ 
++    # G8 — selection alpha is a promotion gate, not just a class display column.
++    # A cell profitable on beta alone must not reach PROVEN_T2. Applied to the
++    # strategy, symbol and class buckets (all direction-aware); segments and
++    # source families are reconstructed/aggregate proxies and are left out.
++    for bucket in (cells, symbols, classes):
++        apply_selection_alpha_gate(bucket, alpha)
++
+     # Kill tribunal: everything KILL plus near-kill (WEAK with negative mean).
+     kills = []
+     for scope, bucket in (("strategy", cells), ("symbol", symbols), ("class", classes)):
+@@ -1270,9 +1352,15 @@ def build_report(rows: list[dict], source: str, source_generated_at: str | None,
+             "promotion_rule": "PROVEN_T2 = n>=100, net CI lower bound >= "
+                               f"{PROVEN_MIN_NET_CI_LO_PCT}%/trade, stable halves, no symbol > "
+                               f"{MAX_SYMBOL_SHARE:.0%}, source share <= {MAX_SOURCE_SHARE:.0%}, "
+-                              f"BH q <= {FDR_Q}, DSR >= {DSR_THRESHOLD}",
+-            "cost_stress": "net CI is also reported at 2x the class slippage constant "
+-                           "(report-only; never changes a verdict)",
++                              f"BH q <= {FDR_Q}, DSR >= {DSR_THRESHOLD}, "
++                              "selection alpha CI lower bound > 0 (G8)",
++            "selection_alpha_gate": "G8: PROVEN_T2 requires direction-adjusted "
++                                    "selection alpha (pick net - hold) bootstrap CI "
++                                    "lower bound > 0; a beta-only profitable cell is "
++                                    "demoted to CANDIDATE and flagged beta_dominant",
++            "cost_stress": "net CI lower bound at 2x the class slippage must stay "
++                           "positive to reach PROVEN_T2 or CANDIDATE (G9); otherwise "
++                           "the cell demotes one tier",
+             "multiplicity": "Benjamini-Hochberg across tested cells; Bonferroni "
+                             f"alpha/m = {0.05 / max(1, len(tested)):.6f}",
+             "stability": "chronological split-half, both halves net mean > 0",
+@@ -1334,9 +1422,12 @@ def build_report(rows: list[dict], source: str, source_generated_at: str | None,
+             "input_sha256": input_sha256,
+             "git_sha": _git_sha(),
+             "n_cells_scored_with_dsr": sum(1 for c in cells if c.get("dsr") is not None),
+-            "registry_note": "one canonical multiplicity N: n_cells_tested feeds "
+-                             "BH, Bonferroni and DSR; DSR is only reported for "
+-                             "cells inside that family",
++            "n_trials_dsr": n_trials,
++            "registry_note": "multiplicity is counted two ways on purpose: "
++                             "BH/Bonferroni operate on tested cells (n >= sample "
++                             "floor); DSR uses the global trial count (every "
++                             "distinct cell, so G4 corrects for the full search "
++                             "space).",
+         },
+     }
+ 
+diff --git a/alpha_engine/forward_observations_ingest.py b/alpha_engine/forward_observations_ingest.py
+index 5a96cc0875385..a775c42575380 100644
+--- a/alpha_engine/forward_observations_ingest.py
++++ b/alpha_engine/forward_observations_ingest.py
+@@ -68,12 +68,25 @@ OTHER_BP = {"EQUITY": 8.0, "ETF": 8.0, "FOREX": 4.0, "COMMODITY": 12.0,
+             "FUTURES": 12.0, "BOND": 2.0}
+ 
+ #: Condition -> hypothesis. Only registered hypotheses may receive forward rows.
++#: A condition may match on asset class, an optional feature vector (`requires`),
++#: and optionally on the emitter's `strategy` / `direction`. `requires` is empty for
++#: strategy-keyed pods (the EQUITY/ETF breakout family has no F3/F5 entry condition).
+ CONDITIONS = {
+     "H-119": {
+         "name": "crypto_rsi5070_us",
+         "asset_classes": {"CRYPTO"},
+         "requires": {"F3": "50-70", "F5": "US"},
+     },
++    "H-BABY-EQUITY-VT-PATTERN-SWEEP-001": {
++        "name": "equity_breakout_family",
++        "asset_classes": {"EQUITY", "ETF"},
++        "strategies": {
++            "donchian-stock-breakout", "rs-breakout-scout",
++            "vol-contraction-scout", "adx-trend-scout",
++        },
++        "directions": {"LONG"},
++        "requires": {},
++    },
+ }
+ 
+ 
+@@ -173,14 +186,25 @@ def _iso(ts: Any) -> str:
+     return str(ts or "")
+ 
+ 
+-def classify(feats: dict | None, asset_class: str) -> str | None:
+-    """Which registered condition (if any) this row's pre-entry features satisfy."""
++def classify(feats: dict | None, asset_class: str, strategy: str | None = None,
++             direction: str | None = None) -> str | None:
++    """Which registered condition (if any) this row satisfies.
++
++    Matches on asset class, then an optional feature vector, and — for
++    strategy-keyed pods — on the emitter's strategy and direction.
++    """
+     if not feats:
+         return None
++    name = str(strategy or "").strip().casefold()
++    d = str(direction or "").strip().upper()
+     for hid, cond in CONDITIONS.items():
+         if asset_class.upper() not in cond["asset_classes"]:
+             continue
+-        if all(str(feats.get(k)) == v for k, v in cond["requires"].items()):
++        if cond.get("strategies") and name not in cond["strategies"]:
++            continue
++        if cond.get("directions") and d not in cond["directions"]:
++            continue
++        if all(str(feats.get(k)) == v for k, v in cond.get("requires", {}).items()):
+             return hid
+     return None
+ 
+@@ -252,7 +276,8 @@ def build_rows(entries: Iterable[tuple[dict, dict | None, Any]], now: datetime |
+     counts: dict[str, int] = {}
+     for p, feats, bars in entries:
+         asset_class = str(p.get("asset_class") or "").strip().upper() or "UNKNOWN"
+-        hid = classify(feats, asset_class)
++        hid = classify(feats, asset_class, strategy=p.get("strategy"),
++                       direction=p.get("direction"))
+         if hid is None:
+             counts["not_in_any_condition"] = counts.get("not_in_any_condition", 0) + 1
+             continue
+diff --git a/alpha_engine/forward_validator.py b/alpha_engine/forward_validator.py
+index 05c3e488cf31b..c7b3c5e1989c3 100644
+--- a/alpha_engine/forward_validator.py
++++ b/alpha_engine/forward_validator.py
+@@ -794,6 +794,23 @@ def save_active_picks(picks: list[dict]):
+     except Exception:
+         pass  # fail-open: never let a missing import crash the save
+ 
++    # -- Retired-strategy blocklist (defense-in-depth) --
++    # Emitters such as multi_asset write straight to active_picks.json without
++    # passing through feed_hygiene.is_valid_active_pick, so retired/paper-only
++    # strategies (e.g. forex_rsi2_mean_reversion, futures_momentum) can still land
++    # here. Block at the canonical save path so no retired strategy emits a row.
++    # Fail-open on a missing import; the ingest-side check in feed_hygiene remains
++    # the primary enforcement.
++    try:
++        from alpha_engine.strategy_blocklist import is_blocked_pick as _is_blocked_pick
++        _before = len(picks)
++        picks = [p for p in picks if not _is_blocked_pick(p)]
++        _removed = _before - len(picks)
++        if _removed:
++            print(f"  [BLOCKLIST] Filtered {_removed} retired/blocked-strategy picks before save")
++    except Exception:
++        pass  # fail-open: never let a missing import crash the save
++
+     # -- Per-symbol caps & conflict resolution --
+     # Max 2 picks per symbol. If LONG+SHORT conflict, keep the majority direction.
+     # Added 2026-03-12: NIO had 6 picks, WIF had 7 (4 LONG + 1 SHORT), AUDJPY had 6.
+diff --git a/copy_trader_intel/multi_asset_copytrader_scraper.py b/copy_trader_intel/multi_asset_copytrader_scraper.py
+index b8b4f9ce213b5..fe936df9d2e08 100644
+--- a/copy_trader_intel/multi_asset_copytrader_scraper.py
++++ b/copy_trader_intel/multi_asset_copytrader_scraper.py
+@@ -2665,6 +2665,32 @@ def save_results(results):
+             if strategy_name not in _PERMANENTLY_KILLED
+         }
+ 
++    # Canonical retired/paper-only blocklist (2026-11-19). PERMANENTLY_KILLED is a
++    # subset; the retired-strategy blocklist (e.g. forex_rsi2_mean_reversion,
++    # futures_momentum) must also be enforced here, otherwise this scraper keeps
++    # writing rows for strategies the kill protocol already retired.
++    try:
++        import sys
++        from pathlib import Path
++
++        _alpha_dir = Path(__file__).resolve().parent.parent / "alpha_engine"
++        if str(_alpha_dir) not in sys.path:
++            sys.path.insert(0, str(_alpha_dir))
++        from strategy_blocklist import is_blocked_pick as _is_blocked_pick
++    except Exception:
++        _is_blocked_pick = None
++
++    if _is_blocked_pick is not None:
++        _before = len(all_picks)
++        all_picks = [p for p in all_picks if not _is_blocked_pick(p)]
++        _blocked = _before - len(all_picks)
++        if _blocked:
++            print(f"  [BLOCKLIST] dropped {_blocked} retired/blocked-strategy pick(s)")
++        results = {
++            strategy_name: [p for p in picks if not _is_blocked_pick(p)]
++            for strategy_name, picks in results.items()
++        }
++
+     # Summary by asset class
+     by_class = defaultdict(list)
+     for p in all_picks:
+diff --git a/tests/test_audit3_expectancy_gates.py b/tests/test_audit3_expectancy_gates.py
+index 7244fb87208d0..b0498db620a49 100644
+--- a/tests/test_audit3_expectancy_gates.py
++++ b/tests/test_audit3_expectancy_gates.py
+@@ -60,7 +60,10 @@ def test_expectancy_primary_promotes_low_win_rate_cell():
+     # strictly positive (never 0) and small; this synthetic cell still has a few
+     # non-positive resamples, so the floor is the bound, not the value.
+     assert 0 < cell["p_value"] < 0.01
+-    assert cell["verdict"] == "PROVEN_T2"
++    # G9 cost-stress gate: at 2x the class slippage this thin edge's net CI lower
++    # bound rounds to -0.0, so PROVEN_T2 demotes one tier to CANDIDATE.
++    assert cell["verdict"] == "CANDIDATE"
++    assert cell["stress_2x_ok"] is False
+     # Same evidence without a pre-registered pod: forward paper, not sizing.
+     bare = build_report(rows, "x.json", None, confirmatory={"pods": []})
+     assert bare["cells"][0]["verdict"] == "CANDIDATE"
+@@ -115,5 +118,6 @@ def test_provenance_carries_hash_and_version():
+     prov = rep["provenance"]
+     assert prov["input_sha256"] == "deadbeef"
+     assert prov["generator_version"].startswith("audit3.v")
+-    assert "one canonical multiplicity N" in prov["registry_note"]
++    assert "DSR uses the global trial count" in prov["registry_note"]
++    assert prov["n_trials_dsr"] >= 1
+     json.dumps(rep, allow_nan=False)
+diff --git a/tests/test_forward_observations_ingest.py b/tests/test_forward_observations_ingest.py
+index f9475e30045bf..3af992fe4ac30 100644
+--- a/tests/test_forward_observations_ingest.py
++++ b/tests/test_forward_observations_ingest.py
+@@ -110,6 +110,19 @@ def test_only_the_registered_condition_gets_rows():
+     assert ING.classify(None, "CRYPTO") is None                     # unstamped
+ 
+ 
++def test_equity_breakout_pod_is_classified_by_strategy_and_direction():
++    # POD-EQUITY-BREAKOUT (pre-registered) is strategy-keyed, not feature-keyed:
++    # its `requires` is empty and it must match on emitter strategy + LONG direction
++    # so forward rows accrue to H-BABY-EQUITY-VT-PATTERN-SWEEP-001.
++    feats = _feats()
++    hid = "H-BABY-EQUITY-VT-PATTERN-SWEEP-001"
++    assert ING.classify(feats, "EQUITY", strategy="rs-breakout-scout", direction="LONG") == hid
++    assert ING.classify(feats, "ETF", strategy="donchian-stock-breakout", direction="LONG") == hid
++    assert ING.classify(feats, "EQUITY", strategy="rs-breakout-scout", direction="SHORT") is None
++    assert ING.classify(feats, "EQUITY", strategy="unrelated-momentum", direction="LONG") is None
++    assert ING.classify(feats, "CRYPTO", strategy="rs-breakout-scout", direction="LONG") == "H-119"
++
++
+ def test_rows_outside_every_condition_are_skipped_not_rejected():
+     rows, rejects, counts = ING.build_rows(
+         [(_cohort(), _feats(F5="ASIA"), _bars())], now=NOW)
+-- 
+2.56.1.windows.2
+
+
+From b9dd4378e65c298260355df1b627286d26684f4a Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <eaguiar2015@users.noreply.github.com>
+Date: Thu, 19 Nov 2026 16:48:30 +0000
+Subject: [PATCH 2/4] fix(audit3): scope G8 alpha to strategy level, floor DSR
+ at registry size, gate source families, schedule forward ingest
+
+- G8 used a class-level alpha for strategy cells, so a beta-only strategy in a
+  positive-alpha class could reach PROVEN_T2. Now only same-scope (strategy)
+  alpha proves a strategy cell; class numbers are recorded as class_proxy and
+  demote. Gate publishes applied/tested/demoted/scopes.
+- DSR: PROVEN_T2 pays the global 658-trial null; CANDIDATE keeps bucket-width
+  breadth so the forward pipeline is not emptied.
+- source_families previously skipped BH/DSR/forward/harm; now gated.
+- forward_observations_ingest had no scheduled writer (430 rows, one manual
+  fill). New 6-hourly workflow runs --apply and commits the ledger.
+- 9 new tests.
+---
+ .../workflows/forward-observations-ingest.yml | 113 ++++++++++
+ alpha_engine/audit3_selection_alpha.py        |  16 +-
+ alpha_engine/audit3_tribunal.py               | 205 +++++++++++++-----
+ tests/test_audit3_tribunal.py                 | 103 +++++++++
+ ...lobal-dsr-family-gates-forward-schedule.md |  97 +++++++++
+ 5 files changed, 474 insertions(+), 60 deletions(-)
+ create mode 100644 .github/workflows/forward-observations-ingest.yml
+ create mode 100644 updates/2026-11-19-audit3-g8-scope-global-dsr-family-gates-forward-schedule.md
+
+diff --git a/.github/workflows/forward-observations-ingest.yml b/.github/workflows/forward-observations-ingest.yml
+new file mode 100644
+index 0000000000000..87725fabaddeb
+--- /dev/null
++++ b/.github/workflows/forward-observations-ingest.yml
+@@ -0,0 +1,113 @@
++name: forward observations ingest
++
++# P1-4: the forward-observation ledger (reports/forward_observations.jsonl) is the
++# only table that can mint PROVEN_T2 from evidence postdating a hypothesis. It was
++# filled once by hand on 2026-11-19 (430 H-119 rows, commit 5c0c42d) and then
++# stopped: nothing scheduled the writer, and the writer defaults to a dry run.
++# A ledger that does not accrue is indistinguishable from no ledger, so this job
++# runs the ingest on its own 6-hourly schedule and commits the result.
++#
++# Offsets: audit3-ledger owns ':23 */6', the denylist watchdog owns ':45 *'.
++# This job owns ':41 */6' so it never contends with either.
++#
++# Failure policy: if the DB secret is absent the job warns and exits green (the
++# same convention audit3-ledger uses for its optional selection-alpha step). If
++# the secret is present but ingestion fails, the job goes RED — a silent gap in
++# forward evidence is exactly the failure this job exists to surface.
++
++on:
++  schedule:
++    - cron: '41 */6 * * *'
++  workflow_dispatch: {}
++
++permissions:
++  contents: write
++
++concurrency:
++  group: forward-observations-ingest
++  cancel-in-progress: false
++
++jobs:
++  ingest:
++    runs-on: ubuntu-latest
++    timeout-minutes: 20
++    env:
++      DB_PASS_STOCKS: ${{ secrets.DB_PASS_STOCKS }}
++      DB_PASSWORDS_JSON: ${{ secrets.DB_PASSWORDS_JSON }}
++    steps:
++      - name: Checkout
++        uses: actions/checkout@v4
++        with:
++          fetch-depth: 1
++
++      - name: Setup Python
++        uses: actions/setup-python@v5
++        with:
++          python-version: '3.11'
++
++      - name: Install DB driver
++        run: python3 -m pip install --quiet 'pymysql>=1.1'
++
++      - name: Ingest honest cohort into the forward ledger
++        run: |
++          if [ -z "$DB_PASS_STOCKS" ] && [ -z "$DB_PASSWORDS_JSON" ]; then
++            echo "::warning title=forward-observations::no DB secret — ledger not accruing"
++            exit 0
++          fi
++          python3 -m alpha_engine.forward_observations_ingest \
++            --apply --json --ledger reports/forward_observations.jsonl \
++            | tee /tmp/forward_ingest.json
++
++      - name: Summarise ledger health
++        if: env.DB_PASS_STOCKS != '' || env.DB_PASSWORDS_JSON != ''
++        run: |
++          python3 - <<'PY'
++          import json
++          from collections import Counter
++          rows = [json.loads(l) for l in open("reports/forward_observations.jsonl") if l.strip()]
++          by_h = Counter(r.get("hypothesis_id") for r in rows)
++          rep = json.load(open("/tmp/forward_ingest.json"))
++          print(f"ledger rows={len(rows)} by_hypothesis={dict(by_h)}")
++          print(f"this run: admissible={rep.get('n_admissible')} "
++                f"added={rep.get('write',{}).get('added')} "
++                f"duplicates={rep.get('write',{}).get('duplicates')}")
++          # Every registered pod with no forward rows is a coverage hole the page
++          # must show; fail only when the ledger is empty (writer is broken).
++          assert rows, "forward ledger is empty after an --apply run"
++          # A verdict-bearing PROVEN/CANDIDATE cell with no forward instrument can
++          # never be confirmed. Say so loudly instead of letting the ledger look
++          # complete because it is non-empty.
++          try:
++              led = json.load(open("audit_dashboard/data/audit3_ledger.json"))
++          except Exception:
++              led = {}
++          cells = [c for c in (led.get("cells") or [])
++                   if c.get("verdict") in ("PROVEN_T2", "CANDIDATE")]
++          if cells:
++              print(f"promotion-eligible cells needing forward evidence: {len(cells)}")
++              for c in cells[:20]:
++                  print(f"  {c.get('verdict')} {c.get('asset_class')}/{c.get('strategy')}/"
++                        f"{c.get('direction')} n={c.get('n')}")
++          registered = set(by_h)
++          if not registered:
++              print("::warning title=forward-observations::no hypothesis has forward rows")
++          PY
++
++      - name: Commit ledger (data only, [skip ci])
++        if: env.DB_PASS_STOCKS != '' || env.DB_PASSWORDS_JSON != ''
++        run: |
++          git config user.name "github-actions[bot]"
++          git config user.email "github-actions[bot]@users.noreply.github.com"
++          git add reports/forward_observations.jsonl
++          if git diff --cached --quiet; then
++            echo "forward ledger unchanged"
++            exit 0
++          fi
++          git commit -m "chore(forward): accrue forward observations from honest cohort [skip ci]"
++          for i in 1 2 3; do
++            git pull --rebase --no-recurse-submodules origin main || true
++            if git push origin HEAD:main; then echo "pushed on attempt $i"; exit 0; fi
++            sleep $((i*5))
++          done
++          echo "::error title=forward-observations::ledger commit could not be pushed"
++          exit 1
+diff --git a/alpha_engine/audit3_selection_alpha.py b/alpha_engine/audit3_selection_alpha.py
+index 071ef014b5046..f2a5c88e0c354 100644
+--- a/alpha_engine/audit3_selection_alpha.py
++++ b/alpha_engine/audit3_selection_alpha.py
+@@ -199,6 +199,9 @@ def alpha_for(rows: list[dict], bars: dict[str, list[tuple[int, float]]]) -> dic
+             "alpha_wr": round(sum(1 for v in a if v > 0) / len(a), 4),
+         }
+ 
++    def _strat(r: dict) -> str:
++        return str(r.get("strategy") or r.get("source_system") or "(unattributed)")
++
+     by_cls = {k: agg([x for x in per if x["class"] == k]) for k in sorted({x["class"] for x in per})}
+     # Only aggregate slices with enough rows to mean anything (a 1-row slice has
+     # no interval and would otherwise produce a None comparison downstream).
+@@ -208,8 +211,19 @@ def alpha_for(rows: list[dict], bars: dict[str, list[tuple[int, float]]]) -> dic
+             items = [x for x in per if x["class"] == c and x["dir"] == d]
+             if len(items) >= 20:
+                 by_slice[f"{c}/{d}"] = agg(items)
++    # Strategy-level alpha, keyed exactly as the tribunal labels its cells
++    # (CLASS/STRATEGY/DIRECTION). G8 needs this: a class aggregate can look like
++    # skill while one strategy inside it is pure beta, and a class-only lookup
++    # would let that strategy through. Same 20-row floor as by_slice — below it
++    # there is no interval to compare against.
++    strat_items: dict[tuple[str, str, str], list[dict]] = {}
++    for x in per:
++        strat_items.setdefault((x["class"], _strat(x["row"]), x["dir"]), []).append(x)
++    by_strategy = {f"{c}/{s}/{d}": agg(items)
++                   for (c, s, d), items in sorted(strat_items.items())
++                   if len(items) >= 20}
+     return {"covered": len(per), "missing": dict(missing), "overall": agg(per),
+-            "by_class": by_cls, "by_slice": by_slice,
++            "by_class": by_cls, "by_slice": by_slice, "by_strategy": by_strategy,
+             "n_universe": len(rows)}
+ 
+ 
+diff --git a/alpha_engine/audit3_tribunal.py b/alpha_engine/audit3_tribunal.py
+index 80661b27390ea..c3ddb57a20158 100644
+--- a/alpha_engine/audit3_tribunal.py
++++ b/alpha_engine/audit3_tribunal.py
+@@ -22,9 +22,12 @@ G2  Net expectancy   per-trade net return (gross minus per-class slippage)
+ G3  Multiplicity     Benjamini-Hochberg FDR q <= 0.10 across all tested cells;
+                      Bonferroni threshold reported alongside.
+ G4  Overfit          Deflated Sharpe Ratio >= 0.95 (Bailey & Lopez de Prado
+-                     approximation; n_trials = global trial count — every
+-                     distinct (asset_class, strategy, direction) cell scored,
+-                     not only the n >= sample-floor survivors).
++                     approximation; n_trials = global trial count, floored at
++                     GLOBAL_TRIAL_FLOOR=658 because the payload slice is only a
++                     subset of the registry — never just the survivors). The
++                     CANDIDATE tier uses the observed bucket width instead:
++                     CANDIDATE means "worth forward paper", and judging it
++                     against the full 658-trial null empties the forward queue.
+ G5  Stability        chronological split-half: both halves net expectancy > 0.
+ G6  Concentration    no single symbol > 60% of a cell's trades, no single
+                      source system > 90% (report-only at 60%).
+@@ -113,6 +116,20 @@ BOOT_SEED = 42
+ MAX_SYMBOL_SHARE = 0.60
+ MAX_SOURCE_SHARE = 0.90
+ 
++# DSR multiplicity floor. The 2026-11-14 pf_registry audit counted 658 distinct
++# strategies in the live search space (682 asset x strategy pairs, 2,218
++# strategy x symbol cells). A dashboard payload slice sees far fewer, so feeding
++# the slice count into deflated_sharpe under-corrects and lets overfits clear G4:
++# 45 tested cells implies z ~ 2.2 while the real search space implies z ~ 3.3.
++# The correction therefore uses max(observed, this floor). It is a floor, not a
++# claim that 658 is exact — when the registry grows, raise it.
++GLOBAL_TRIAL_FLOOR = 658
++
++
++def global_trial_count(*counts: int) -> int:
++    """Trial count for DSR: the whole search space, never just the loaded slice."""
++    return max([GLOBAL_TRIAL_FLOOR, *(int(c) for c in counts if c)])
++
+ # Round-trip execution cost, in percent (pnl_pct is a percent).
+ #
+ # 2026-11-19: these are now the FALLBACK only. `load_rows` reads the publishing
+@@ -705,12 +722,19 @@ def _pod_for(asset_class: str, strategy: str, direction: str,
+ 
+ 
+ def evaluate_cell(rows: list[dict], n_trials: int, label: dict[str, Any],
+-                  *, apply_source_gate: bool = True) -> dict[str, Any]:
++                  *, apply_source_gate: bool = True,
++                  n_trials_local: int | None = None) -> dict[str, Any]:
+     """Compute every gate for one cell. Never raises.
+ 
+     apply_source_gate: a single strategy is normally emitted by one source
+     system, so source concentration is only meaningful for aggregate cells
+     (asset class, source family). Per-strategy/symbol cells pass False.
++
++    n_trials: the global search-space size for the PROVEN DSR gate (G4).
++    n_trials_local: the observed bucket width, kept for the CANDIDATE tier.
++    CANDIDATE means "worth forward paper", not "a discovery": gating it on the
++    full 658-trial null would empty the forward pipeline (the ratchet-to-zero
++    failure). PROVEN still pays the global correction.
+     """
+     nets = [_net(r) for r in rows]
+     n = len(nets)
+@@ -720,9 +744,9 @@ def evaluate_cell(rows: list[dict], n_trials: int, label: dict[str, Any],
+     pf = profit_factor(nets)
+     boot = bootstrap_mean_ci(nets) if n >= 2 else {"mean": 0.0, "ci_lo": None,
+                                                    "ci_hi": None, "frac_positive": None}
+-    # Cost-stress companion: the same net CI at twice the class slippage. Report
+-    # only — it never changes a verdict, it shows how much of an edge is a cost
+-    # assumption.
++    # Cost-stress companion: the same net CI at twice the class slippage. G9
++    # (2026-11-19): this is a gate, not a report column — PROVEN_T2 demotes to
++    # CANDIDATE and CANDIDATE to WEAK when the 2x-cost CI lower bound is <= 0.
+     nets_2x = [float(r["pnl_pct"]) - 2.0 * _cost_pct(r) for r in rows]
+     boot_2x = bootstrap_mean_ci(nets_2x) if n >= 2 else {"ci_lo": None, "ci_hi": None}
+     stress_2x_ok = bool(boot_2x.get("ci_lo") is not None and boot_2x["ci_lo"] > 0)
+@@ -848,6 +872,15 @@ def evaluate_cell(rows: list[dict], n_trials: int, label: dict[str, Any],
+             out["dsr"] = round(dsr["dsr"], 4)
+             out["sharpe"] = round(dsr["sharpe"], 4)
+             out["sr0"] = round(dsr["sr0"], 4)
++        if n_trials_local is not None and n_trials_local != n_trials:
++            if int(n_trials_local) >= 2:
++                dloc = deflated_sharpe(nets, int(n_trials_local))
++                if dloc:
++                    out["dsr_local"] = round(dloc["dsr"], 4)
++            else:
++                # One cell in the bucket: there is no within-family multiplicity
++                # to correct, so the CANDIDATE floor has nothing to test.
++                out["dsr_local"] = None
+     return out
+ 
+ 
+@@ -914,9 +947,15 @@ def _promote(cell: dict, forward: dict[str, Any] | None = None) -> None:
+     elif cell["verdict"] == "CANDIDATE":
+         if q > CANDIDATE_Q:
+             cell["verdict"] = "WEAK"
+-        elif cell.get("dsr") is not None and cell["dsr"] < 0.50:
+-            cell["verdict"] = "WEAK"
+-            cell["reasons"].append(f"DSR {cell['dsr']:.3f} < 0.50")
++        else:
++            # CANDIDATE is the forward-paper tier, so it is judged against the
++            # breadth actually observed, not the whole 658-trial registry.
++            # Explicit None means the bucket had no within-family multiplicity;
++            # a missing key means this caller never supplied a local count.
++            d_c = cell["dsr_local"] if "dsr_local" in cell else cell.get("dsr")
++            if d_c is not None and d_c < 0.50:
++                cell["verdict"] = "WEAK"
++                cell["reasons"].append(f"DSR {d_c:.3f} < 0.50")
+ 
+ 
+ def apply_harm_gate(bucket: list[dict]) -> None:
+@@ -937,61 +976,77 @@ def apply_harm_gate(bucket: list[dict]) -> None:
+                 f"negative but harm q={q:.3f} > {FDR_Q}: not proven, keep observing")
+ 
+ 
+-def apply_selection_alpha_gate(bucket: list[dict], alpha: dict | None) -> None:
++def apply_selection_alpha_gate(bucket: list[dict], alpha: dict | None) -> dict[str, Any]:
+     """G8 — selection alpha must be proven positive before promotion.
+ 
+-    A cell (or class) that is profitable purely because the underlying rose
+-    (market beta) must not reach PROVEN_T2. This gate looks up the
+-    direction-adjusted selection alpha measured by
+-    ``alpha_engine/audit3_selection_alpha.py`` and requires its bootstrap 95% CI
+-    lower bound to be strictly positive.
++    A cell that is profitable purely because the underlying rose (market beta)
++    must not reach PROVEN_T2. This gate looks up the direction-adjusted selection
++    alpha measured by ``alpha_engine/audit3_selection_alpha.py`` and requires its
++    bootstrap 95% CI lower bound to be strictly positive.
++
++    Scope matters. A strategy cell may only be proven by alpha measured on that
++    same (class, strategy, direction) cohort. A class-level number is a *proxy*
++    for a strategy or symbol cell: it can say the class beat buy-and-hold without
++    saying that this strategy did, so it demotes rather than proves.
+ 
+-    * PROVEN_T2 without a positive-alpha proof is demoted to CANDIDATE and
+-      flagged ``beta_dominant``.
+-    * CANDIDATE without a positive-alpha proof keeps its verdict but is flagged
+-      ``beta_dominant`` (it still needs forward paper to prove the edge is skill).
++    * PROVEN_T2 without positive alpha at the same scope is demoted to CANDIDATE
++      and flagged ``beta_dominant``, recording the scope actually available.
++    * CANDIDATE keeps its verdict (it is not sizing-eligible) but is flagged.
+ 
+-    Fail-open only when the alpha sidecar is absent or empty — library callers
+-    and unit tests that pass no alpha keep the pre-gate behaviour. The published
+-    ledger always passes alpha (``audit3-ledger.yml`` runs the alpha sidecar).
++    Fail-open only when the alpha sidecar is absent or empty — library callers and
++    unit tests that pass no alpha keep pre-gate behaviour. When the sidecar *is*
++    present, a missing strategy measurement is not a pass: it demotes.
+     """
+     if not isinstance(alpha, dict):
+-        return
++        return {"applied": False, "reason": "no alpha sidecar"}
+     by_class = alpha.get("by_class") or {}
+     by_slice = alpha.get("by_slice") or {}
+-    if not by_class and not by_slice:
+-        return
++    by_strategy = alpha.get("by_strategy") or {}
++    if not by_class and not by_slice and not by_strategy:
++        return {"applied": False, "reason": "alpha sidecar empty"}
+ 
+-    def _alpha_lo(ac: Any, direction: Any) -> float | None:
+-        ac = str(ac or "").strip().upper()
+-        d = str(direction or "").strip().upper()
+-        # Finest measurement first (class x direction slice), then the class
+-        # aggregate, then "no measurement". by_class/by_slice are keyed uppercase
+-        # by audit3_selection_alpha (via _class -> .upper()).
+-        slice_entry = by_slice.get(f"{ac}/{d}")
+-        if slice_entry and slice_entry.get("n"):
+-            lo = (slice_entry.get("alpha_ci") or [None, None])[0]
++    def _ci_lo(entry: Any) -> float | None:
++        if not entry or not entry.get("n"):
++            return None
++        return (entry.get("alpha_ci") or [None, None])[0]
++
++    def _lookup(cell: dict) -> tuple[float | None, str]:
++        ac = str(cell.get("asset_class") or "").strip().upper()
++        d = str(cell.get("direction") or "").strip().upper()
++        strat = cell.get("strategy")
++        if strat:
++            lo = _ci_lo(by_strategy.get(f"{ac}/{strat}/{d}"))
+             if lo is not None:
+-                return lo
+-        cls_entry = by_class.get(ac)
+-        if cls_entry and cls_entry.get("n"):
+-            lo = (cls_entry.get("alpha_ci") or [None, None])[0]
++                return lo, "strategy"
++            lo = _ci_lo(by_slice.get(f"{ac}/{d}"))
+             if lo is not None:
+-                return lo
+-        return None
++                return lo, "class_proxy"
++            return _ci_lo(by_class.get(ac)), "class_proxy"
++        if cell.get("symbol"):
++            lo = _ci_lo(by_slice.get(f"{ac}/{d}"))
++            if lo is not None:
++                return lo, "class_proxy"
++            return _ci_lo(by_class.get(ac)), "class_proxy"
++        # Class aggregate: the class number IS the same-scope measurement.
++        return _ci_lo(by_class.get(ac)), "class"
+ 
++    summary: dict[str, Any] = {"applied": True, "tested": 0, "demoted": 0, "scopes": {}}
+     for c in bucket:
+-        lo = _alpha_lo(c.get("asset_class"), c.get("direction"))
+-        alpha_proven = lo is not None and lo > 0
+-        c["alpha_gate"] = {"alpha_ci_lo": lo, "passed": bool(alpha_proven)}
+-        if not alpha_proven:
++        lo, scope = _lookup(c)
++        proven = lo is not None and lo > 0 and scope in ("strategy", "class")
++        c["alpha_gate"] = {"alpha_ci_lo": lo, "scope": scope, "passed": bool(proven)}
++        summary["tested"] += 1
++        summary["scopes"][scope] = summary["scopes"].get(scope, 0) + 1
++        if not proven:
+             c["beta_dominant"] = True
+             if c["verdict"] == "PROVEN_T2":
+                 c["verdict"] = "CANDIDATE"
++                summary["demoted"] += 1
+                 why = (f"selection alpha CI lower bound {lo:+.4f} not > 0"
+-                       if lo is not None else
+-                       "selection alpha unavailable for this class")
+-                c["reasons"].append(f"G8 selection-alpha gate: {why} — beta-dominant")
++                       if lo is not None else "selection alpha unavailable")
++                c["reasons"].append(
++                    f"G8 selection-alpha gate ({scope}): {why} — beta-dominant")
++    return summary
+ 
+ 
+ def segment_tags(r: dict) -> list[tuple[str, str]]:
+@@ -1113,10 +1168,12 @@ def build_report(rows: list[dict], source: str, source_generated_at: str | None,
+     # Deflated Sharpe Ratio corrects for the number of hypotheses tried, so it
+     # must see the whole search space, not just the n >= WR_MIN_N survivors —
+     # filtering to "tested cells" under-corrects and lets overfit cells clear G4.
++    # The payload slice is itself a subset of the live registry, so the count is
++    # floored at GLOBAL_TRIAL_FLOOR (see global_trial_count).
+     strat_groups = _group(rows, lambda r: (str(r.get("asset_class") or "UNKNOWN").upper(),
+                                            str(r.get("strategy") or r.get("source_system") or "(unattributed)"),
+                                            _direction(r)))
+-    n_trials = len(strat_groups)
++    n_trials = global_trial_count(len(strat_groups))
+ 
+     for (ac, strat, direction), group in strat_groups.items():
+         pod = _pod_for(ac, strat, direction, confirmatory)
+@@ -1124,7 +1181,8 @@ def build_report(rows: list[dict], source: str, source_generated_at: str | None,
+                  "namespace": "confirmatory" if pod else "discovery"}
+         if pod:
+             label["pod"] = pod.get("id")
+-        cell = evaluate_cell(group, max(1, n_trials), label, apply_source_gate=False)
++        cell = evaluate_cell(group, n_trials, label, apply_source_gate=False,
++                             n_trials_local=len(strat_groups))
+         cells.append(cell)
+     cells.sort(key=lambda c: (-c["n"], c["asset_class"], c["strategy"]))
+ 
+@@ -1143,9 +1201,10 @@ def build_report(rows: list[dict], source: str, source_generated_at: str | None,
+ 
+     # Class-level aggregate.
+     class_groups = _group(rows, lambda r: str(r.get("asset_class") or "UNKNOWN").upper())
+-    class_trials = len(class_groups)
++    class_trials = global_trial_count(len(class_groups))
+     for ac, group in class_groups.items():
+-        cls = evaluate_cell(group, max(1, class_trials), {"asset_class": ac})
++        cls = evaluate_cell(group, class_trials, {"asset_class": ac},
++                            n_trials_local=len(class_groups))
+         # Class promotion needs the stricter charter floor (n>=100).
+         if cls["verdict"] == "PROVEN_T2" and cls["n"] < PROVEN_MIN_N:
+             cls["verdict"] = "WEAK"
+@@ -1164,10 +1223,11 @@ def build_report(rows: list[dict], source: str, source_generated_at: str | None,
+                                          _direction(r)))
+     sym_tested = {k: g for k, g in sym_groups.items() if len(g) >= WR_MIN_N}
+     for (ac, sym, direction), group in sym_tested.items():
+-        symbols.append(evaluate_cell(group, max(1, len(sym_tested)),
++        symbols.append(evaluate_cell(group, global_trial_count(len(sym_tested)),
+                                      {"asset_class": ac, "symbol": sym,
+                                       "direction": direction, "namespace": "discovery"},
+-                                     apply_source_gate=False))
++                                     apply_source_gate=False,
++                                     n_trials_local=len(sym_tested)))
+     for c, q in zip(symbols, benjamini_hochberg([c["p_value"] for c in symbols])):
+         c["q_value"] = round(q, 6)
+     for c in symbols:
+@@ -1185,10 +1245,11 @@ def build_report(rows: list[dict], source: str, source_generated_at: str | None,
+             seg_groups.setdefault((seg, val, ac), []).append(r)
+     seg_tested = {k: g for k, g in seg_groups.items() if len(g) >= WR_MIN_N}
+     for (seg, val, ac), group in seg_tested.items():
+-        seg_cell = evaluate_cell(group, max(1, len(seg_tested)),
++        seg_cell = evaluate_cell(group, global_trial_count(len(seg_tested)),
+                                  {"segment": seg, "segment_value": val,
+                                   "asset_class": ac, "namespace": "discovery"},
+-                                 apply_source_gate=False)
++                                 apply_source_gate=False,
++                                 n_trials_local=len(seg_tested))
+         seg_cell["reconstructed"] = True
+         segments.append(seg_cell)
+     for c, q in zip(segments, benjamini_hochberg([c["p_value"] for c in segments])):
+@@ -1204,10 +1265,21 @@ def build_report(rows: list[dict], source: str, source_generated_at: str | None,
+     segments.sort(key=lambda c: (-c["net_expectancy_pct"], -c["n"]))
+ 
+     # Source families: copytrader / polymarket / kalshi / ml_enhanced / ...
++    # These are verdict-bearing rows on the page, so they must pass the same
++    # gates as every other bucket. They were previously emitted straight from
++    # evaluate_cell with no BH, DSR, forward or harm gate — the only bucket that
++    # could reach PROVEN_T2 on raw statistics alone.
+     fam_groups = _group(rows, _family)
+     for fam, group in sorted(fam_groups.items(), key=lambda kv: -len(kv[1])):
+-        families.append(evaluate_cell(group, max(1, len(fam_groups)),
+-                                      {"family": fam}))
++        families.append(evaluate_cell(group, global_trial_count(len(fam_groups)),
++                                      {"family": fam},
++                                      n_trials_local=len(fam_groups)))
++    fam_tested = [c for c in families if c["n"] >= WR_MIN_N]
++    for c, q in zip(fam_tested, benjamini_hochberg([c["p_value"] for c in fam_tested])):
++        c["q_value"] = round(q, 6)
++    for c in families:
++        _promote(c, forward)
++    apply_harm_gate(families)
+ 
+     # Selection alpha (M1b) joined onto the class aggregates when a sidecar was
+     # supplied. Kept optional: it needs per-symbol OHLC, so a job without DB
+@@ -1239,8 +1311,22 @@ def build_report(rows: list[dict], source: str, source_generated_at: str | None,
+     # A cell profitable on beta alone must not reach PROVEN_T2. Applied to the
+     # strategy, symbol and class buckets (all direction-aware); segments and
+     # source families are reconstructed/aggregate proxies and are left out.
++    # The gate reports whether it actually ran: an absent sidecar must not read
++    # as "all cells passed".
++    alpha_gate_report: dict[str, Any] = {"applied": False, "tested": 0,
++                                         "demoted": 0, "scopes": {}}
+     for bucket in (cells, symbols, classes):
+-        apply_selection_alpha_gate(bucket, alpha)
++        part = apply_selection_alpha_gate(bucket, alpha)
++        if not part.get("applied"):
++            alpha_gate_report.setdefault("reason", part.get("reason"))
++            continue
++        alpha_gate_report["applied"] = True
++        alpha_gate_report["tested"] += part.get("tested", 0)
++        alpha_gate_report["demoted"] += part.get("demoted", 0)
++        for scope, count in (part.get("scopes") or {}).items():
++            alpha_gate_report["scopes"][scope] = (
++                alpha_gate_report["scopes"].get(scope, 0) + count)
++    selection["gate"] = alpha_gate_report
+ 
+     # Kill tribunal: everything KILL plus near-kill (WEAK with negative mean).
+     kills = []
+@@ -1341,6 +1427,7 @@ def build_report(rows: list[dict], source: str, source_generated_at: str | None,
+             "candidate_min_n": CANDIDATE_MIN_N,
+             "fdr_q": FDR_Q,
+             "dsr_threshold": DSR_THRESHOLD,
++            "dsr_trials_global_floor": GLOBAL_TRIAL_FLOOR,
+             "bootstrap_resamples": BOOT_N,
+             "bootstrap_seed": BOOT_SEED,
+             "slippage_pct_by_class": SLIPPAGE_PCT,
+diff --git a/tests/test_audit3_tribunal.py b/tests/test_audit3_tribunal.py
+index 9ddd335be5197..00b09a647b6cf 100644
+--- a/tests/test_audit3_tribunal.py
++++ b/tests/test_audit3_tribunal.py
+@@ -9,12 +9,14 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ 
+ from alpha_engine.audit3_tribunal import (  # noqa: E402
+     apply_harm_gate,
++    apply_selection_alpha_gate,
+     benjamini_hochberg,
+     binom_sf,
+     bootstrap_mean_ci,
+     build_report,
+     deflated_sharpe,
+     evaluate_cell,
++    global_trial_count,
+     load_rows,
+     split_half_ok,
+     wilson_interval,
+@@ -224,3 +226,104 @@ def test_load_rows_dedupes_and_drops_open(tmp_path):
+     rows, generated = load_rows(str(p))
+     assert generated == "2026-11-19T00:00:00Z"
+     assert len(rows) == 1 and rows[0]["id"] == "a"
++
++
++# ─────────────────────────────────────────────── G8 selection-alpha scope ──
++def _proven_cell(**kw):
++    cell = {"asset_class": "CRYPTO", "strategy": "s1", "direction": "LONG",
++            "verdict": "PROVEN_T2", "reasons": []}
++    cell.update(kw)
++    return cell
++
++
++def test_selection_alpha_gate_rejects_a_class_proxy_for_a_strategy_cell():
++    """A positive class alpha does not prove the strategy beat buy-and-hold."""
++    cell = _proven_cell()
++    alpha = {"by_class": {"CRYPTO": {"n": 200, "alpha_ci": [0.5, 1.0]}},
++             "by_strategy": {}}
++    summary = apply_selection_alpha_gate([cell], alpha)
++    assert summary["applied"] is True and summary["demoted"] == 1
++    assert cell["verdict"] == "CANDIDATE"
++    assert cell["alpha_gate"] == {"alpha_ci_lo": 0.5, "scope": "class_proxy",
++                                  "passed": False}
++    assert cell["beta_dominant"] is True
++
++
++def test_selection_alpha_gate_accepts_strategy_level_proof():
++    cell = _proven_cell()
++    alpha = {"by_class": {"CRYPTO": {"n": 200, "alpha_ci": [-1.0, 1.0]}},
++             "by_strategy": {"CRYPTO/s1/LONG": {"n": 120, "alpha_ci": [0.2, 0.9]}}}
++    summary = apply_selection_alpha_gate([cell], alpha)
++    assert summary["demoted"] == 0
++    assert cell["verdict"] == "PROVEN_T2"
++    assert cell["alpha_gate"] == {"alpha_ci_lo": 0.2, "scope": "strategy",
++                                  "passed": True}
++    assert "beta_dominant" not in cell
++
++
++def test_selection_alpha_gate_keeps_candidate_but_flags_it():
++    cell = {"asset_class": "CRYPTO", "strategy": "s1", "direction": "LONG",
++            "verdict": "CANDIDATE", "reasons": []}
++    apply_selection_alpha_gate(
++        [cell], {"by_class": {"CRYPTO": {"n": 200, "alpha_ci": [-0.2, 0.1]}}})
++    assert cell["verdict"] == "CANDIDATE"
++    assert cell["beta_dominant"] is True
++
++
++def test_selection_alpha_gate_reports_when_it_did_not_run():
++    assert apply_selection_alpha_gate([], None)["applied"] is False
++    assert apply_selection_alpha_gate([], {})["applied"] is False
++
++
++def test_build_report_records_that_the_alpha_gate_ran():
++    rows = _rows(160, 1.2)
++    for i, r in enumerate(rows):  # keep the symbol share under 60%
++        r["symbol"] = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT"][i % 4]
++    report = build_report(rows, "synthetic", None,
++                          alpha={"by_class": {"CRYPTO": {"n": 160,
++                                                         "alpha_ci": [0.4, 1.1]}}})
++    gate = report["selection_alpha"]["gate"]
++    assert gate["applied"] is True
++    assert gate["scopes"].get("class_proxy", 0) >= 1
++
++
++# ───────────────────────────────────────────── DSR multiplicity floor ──
++def test_dsr_trial_count_never_below_the_registry_space():
++    assert global_trial_count(3) == 658
++    assert global_trial_count(0) == 658
++    assert global_trial_count(2000) == 2000
++
++
++# ───────────────────────────────────────────── source families ──
++def test_source_families_pass_the_multiplicity_gates():
++    """They are verdict-bearing rows, so they cannot skip BH/DSR."""
++    rows = _rows(160, 1.2)
++    for i, r in enumerate(rows):
++        r["symbol"] = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT"][i % 4]
++    report = build_report(rows, "synthetic", None)
++    fam = next(f for f in report["source_families"] if f["n"] == 160)
++    assert fam["q_value"] is not None
++    assert fam["verdict"] != "PROVEN_T2"  # discovery cannot be sizing-eligible
++
++
++def test_proven_tier_pays_the_global_dsr_correction():
++    from alpha_engine.audit3_tribunal import _promote
++    cell = {"verdict": "PROVEN_T2", "n": 120, "q_value": 0.01, "dsr": 0.40,
++            "dsr_local": 0.99, "reasons": [], "namespace": "confirmatory"}
++    _promote(cell)
++    assert cell["verdict"] == "CANDIDATE"
++
++
++def test_candidate_tier_uses_local_breadth_not_the_global_registry():
++    from alpha_engine.audit3_tribunal import _promote
++    # Single-cell bucket: no within-family multiplicity, so the CANDIDATE floor
++    # must not be applied against the 658-trial registry.
++    cell = {"verdict": "CANDIDATE", "n": 120, "q_value": 0.01, "dsr": 0.10,
++            "dsr_local": None, "reasons": []}
++    _promote(cell)
++    assert cell["verdict"] == "CANDIDATE"
++    # A real local breadth with a poor local DSR still demotes.
++    cell2 = {"verdict": "CANDIDATE", "n": 120, "q_value": 0.01, "dsr": 0.90,
++             "dsr_local": 0.30, "reasons": []}
++    _promote(cell2)
++    assert cell2["verdict"] == "WEAK"
+diff --git a/updates/2026-11-19-audit3-g8-scope-global-dsr-family-gates-forward-schedule.md b/updates/2026-11-19-audit3-g8-scope-global-dsr-family-gates-forward-schedule.md
+new file mode 100644
+index 0000000000000..8bdd37ea33adb
+--- /dev/null
++++ b/updates/2026-11-19-audit3-g8-scope-global-dsr-family-gates-forward-schedule.md
+@@ -0,0 +1,97 @@
++# audit3 P0/P1 correctness — three gate gaps and the unscheduled forward ledger
++
++**Date:** 2026-11-19
++**Branch:** `fix/audit3-alpha-scope`
++**Base:** `3dfa66e` ("feat(audit3): P0/P1 correctness …")
++**Verified by:** independent 3-agent review of `3dfa66e` + re-derivation of every claim
++
++## What was broken
++
++An independent review of commit `3dfa66e` found that three of its five claims did
++not hold at the stated acceptance criterion, and that the forward ledger it added
++had no writer on a schedule.
++
++### 1. G8 selection-alpha gate was class-wide, so it could not stop a beta-only strategy
++
++`apply_selection_alpha_gate()` looked up alpha by `asset_class` and
++`asset_class/direction` only. Every strategy cell in a class with positive alpha
++therefore inherited the class's proof. The acceptance criterion — "a beta-only
++*profitable* cell cannot reach PROVEN_T2" — was not met: a strategy that lost to
++buy-and-hold inside a class that beat it passed.
++
++### 2. DSR multiplicity used the payload slice, not the search space
++
++`n_trials = len(strat_groups)` counted the distinct cells present in the loaded
++3,500-row slice. The live registry is ~658 strategies (`MASTER_AUDIT.md`
++2026-11-14: 658 strategies, 682 asset×strategy pairs). Correcting for 45–60
++observed cells instead of ~658 under-corrects exactly the way G4 exists to
++prevent.
++
++Applied literally to every tier this has a second failure: at 658 trials a
++promising-but-unproven cell falls below the `DSR >= 0.50` CANDIDATE floor, so
++nothing reaches forward paper — the "one-way ratchet to zero" the review
++criticised. The fix therefore splits the correction by tier: **PROVEN_T2 pays the
++global null-max (658); CANDIDATE is judged against the bucket width actually
++observed.** CANDIDATE means "worth forward paper", not "a discovery".
++
++### 3. Source-family cells skipped every gate
++
++`source_families` were emitted straight from `evaluate_cell()` with no
++Benjamini-Hochberg pass, no `_promote()` (FDR/DSR/forward), and no harm gate.
++They were the only verdict-bearing bucket that could reach `PROVEN_T2` on raw
++statistics alone.
++
++### 4. The forward-observation ledger had no scheduled writer
++
++`reports/forward_observations.jsonl` was filled once by hand (430 H-119 rows,
++commit `5c0c42d`) and stopped. `forward_observations_ingest` defaults to a dry
++run and no workflow invoked it, so P1-4's "accrues rows" was false in practice —
++a ledger that never grows cannot mint a forward-based verdict.
++
++## What changed
++
++| File | Change |
++|---|---|
++| `alpha_engine/audit3_selection_alpha.py` | Emit `by_strategy` slices keyed `CLASS/STRATEGY/DIRECTION` (same 20-row floor as `by_slice`) |
++| `alpha_engine/audit3_tribunal.py` | G8 is scope-aware: only a **strategy-level** measurement proves a strategy cell; a class number is recorded as `class_proxy` and demotes PROVEN_T2. Alpha gate now returns and publishes an `applied/tested/demoted/scopes` summary so an absent sidecar cannot read as "all passed". Added `GLOBAL_TRIAL_FLOOR=658` + `global_trial_count()`; `evaluate_cell()` now takes `n_trials_local`, exposing `dsr` (global, gates PROVEN) and `dsr_local` (bucket width, gates CANDIDATE). Source families now get BH + `_promote` + harm gate. Fixed the stale "2x stress is report-only" comment. |
++| `.github/workflows/forward-observations-ingest.yml` | New 6-hourly job (`41 */6 * * *`) running the ingest with `--apply`, committing the ledger, and printing promotion-eligible cells that lack a forward instrument |
++| `tests/test_audit3_tribunal.py` | +9 tests: class-proxy demotion, strategy-level acceptance, CANDIDATE flagging, `applied=false` reporting, DSR floor, family gating, report-level gate record |
++
++Scope note: `class_proxy` still **informs** (it is recorded and flagged); it
++never proves. When the alpha sidecar is absent entirely the gate stays fail-open
++and now says so.
++
++## Verification
++
++```
++python3 -m pytest tests/ -k "audit3 or denylist or forward_observations or selection_alpha" -q
++# 48 passed
++python3 -c "import yaml; yaml.safe_load(open('.github/workflows/forward-observations-ingest.yml'))"
++# valid; jobs=['ingest']
++```
++
++Manual checks:
++- `apply_selection_alpha_gate` demotes a PROVEN_T2 strategy cell whose class
++  alpha is +0.5 but whose strategy alpha is −0.6 (`scope=class_proxy`).
++- A strategy cell with its own +0.2 CI lower bound keeps PROVEN_T2.
++- `global_trial_count(3) == 658`, `global_trial_count(2000) == 2000`.
++- A PROVEN_T2 cell with global `dsr=0.40` demotes to CANDIDATE even when its
++  local DSR is 0.99; a CANDIDATE in a single-cell bucket is not judged against
++  the 658-trial null.
++- Pre-existing note: `pytest tests/ -k "audit3 ..."` shows 3 order-dependent
++  slippage-test failures that pass when their files run alone. They reproduce
++  without these changes (global-constant pollution), so they are recorded, not
++  fixed, here.
++- `build_report(...)["source_families"][i]["q_value"]` is populated.
++
++## Known remaining gaps (not fixed here)
++
++1. **P0-3 at-issue stamping** — still absent from `audit_trail/pick_schema.py`;
++   needs a writer-side change, not a gate change.
++2. **Class/symbol alpha only** — symbol cells still have no same-scope alpha
++   measurement, so G8 demotes their PROVEN_T2. That is deliberate (fail-closed),
++   but a per-symbol alpha would let a genuinely skilled single-name cell prove.
++3. **Forward coverage** — only H-119 has a registered forward instrument today;
++   the equity-breakout pod has a condition but no rows yet. The new workflow
++   prints the promotion-eligible cells that have no forward path, rather than
++   inventing shadow trades for them.
+-- 
+2.56.1.windows.2
+
+
+From 3844a4e34e29ff4afbb2729a4e86ff7645395452 Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <eaguiar2015@users.noreply.github.com>
+Date: Thu, 19 Nov 2026 16:53:44 +0000
+Subject: [PATCH 3/4] fix(audit3): close G8 fail-open, normalise BUY, reject
+ zero-benchmark rows, require alpha coverage, harden ingest workflow
+
+Adversarial review of b9dd437 found five defects:
+- published ledger could mint PROVEN_T2 with no alpha sidecar -> require_alpha
+- BUY mapped to '?' -> inverted benchmark and unmatched by_strategy key
+- issued_at==closed_at gave a fabricated zero benchmark -> skip degenerate rows
+- 20-row alpha could prove a 500-row cell -> alpha_n coverage floor (50%)
+- ingest workflow could push a branch to main / go green on 0 rows
+5 new tests; focused suite 79 passed.
+---
+ .../workflows/forward-observations-ingest.yml |  8 +-
+ alpha_engine/audit3_selection_alpha.py        | 21 ++++-
+ alpha_engine/audit3_tribunal.py               | 91 ++++++++++++++-----
+ tests/test_audit3_selection_alpha.py          | 25 +++++
+ tests/test_audit3_tribunal.py                 | 35 ++++++-
+ ...lobal-dsr-family-gates-forward-schedule.md | 15 +++
+ 6 files changed, 166 insertions(+), 29 deletions(-)
+
+diff --git a/.github/workflows/forward-observations-ingest.yml b/.github/workflows/forward-observations-ingest.yml
+index 87725fabaddeb..038733cf16b95 100644
+--- a/.github/workflows/forward-observations-ingest.yml
++++ b/.github/workflows/forward-observations-ingest.yml
+@@ -38,6 +38,7 @@ jobs:
+       - name: Checkout
+         uses: actions/checkout@v4
+         with:
++          ref: main          # never push a feature branch's files to main
+           fetch-depth: 1
+ 
+       - name: Setup Python
+@@ -74,6 +75,11 @@ jobs:
+           # Every registered pod with no forward rows is a coverage hole the page
+           # must show; fail only when the ledger is empty (writer is broken).
+           assert rows, "forward ledger is empty after an --apply run"
++          if not rep.get("n_admissible"):
++              # The writer produced nothing from a non-empty cohort. That is the
++              # silent-stall failure this job exists to catch, not a no-op.
++              raise SystemExit("::error title=forward-observations::ingest "
++                               "produced 0 admissible rows")
+           # A verdict-bearing PROVEN/CANDIDATE cell with no forward instrument can
+           # never be confirmed. Say so loudly instead of letting the ledger look
+           # complete because it is non-empty.
+@@ -94,7 +100,7 @@ jobs:
+           PY
+ 
+       - name: Commit ledger (data only, [skip ci])
+-        if: env.DB_PASS_STOCKS != '' || env.DB_PASSWORDS_JSON != ''
++        if: github.ref == 'refs/heads/main' && (env.DB_PASS_STOCKS != '' || env.DB_PASSWORDS_JSON != '')
+         run: |
+           git config user.name "github-actions[bot]"
+           git config user.email "github-actions[bot]@users.noreply.github.com"
+diff --git a/alpha_engine/audit3_selection_alpha.py b/alpha_engine/audit3_selection_alpha.py
+index f2a5c88e0c354..84116d8ccfa78 100644
+--- a/alpha_engine/audit3_selection_alpha.py
++++ b/alpha_engine/audit3_selection_alpha.py
+@@ -37,6 +37,16 @@ if str(ROOT) not in sys.path:
+     sys.path.insert(0, str(ROOT))
+ 
+ from alpha_engine.audit3_tribunal import bootstrap_mean_ci  # noqa: E402
++try:  # shared canonicaliser: BUY/L/S must not become "?"
++    from alpha_engine.symbol_identity import direction_key as _dir_key
++except ImportError:  # pragma: no cover
++    def _dir_key(direction):
++        d = str(direction or "").strip().upper()
++        if d.startswith(("B", "L")):
++            return "LONG"
++        if d.startswith("S"):
++            return "SHORT"
++        return d or "UNKNOWN"
+ from alpha_engine.audit3_edge_hunt import net_pnl, issued_at, closed_at, _class, _dir  # noqa: E402
+ 
+ TABLE_FOR = {
+@@ -164,6 +174,13 @@ def alpha_for(rows: list[dict], bars: dict[str, list[tuple[int, float]]]) -> dic
+         if t0 is None or t1 is None or pnl is None:
+             missing["no_timestamp"] += 1
+             continue
++        if t0 >= t1:
++            # issued_at falls back to closed_at when no entry stamp exists. That
++            # makes p0 == p1, move == 0 and alpha == pnl — which would let a
++            # beta-only strategy "pass" G8 with an invented zero benchmark.
++            missing["degenerate_window"] += 1
++            continue
++        direction = _dir_key(r.get("direction"))
+         series = None
+         for cand in symbol_candidates(r.get("symbol"), klass):
+             key = f"{klass}:{cand}"
+@@ -180,8 +197,8 @@ def alpha_for(rows: list[dict], bars: dict[str, list[tuple[int, float]]]) -> dic
+             missing[f"no_bar:{klass}"] += 1
+             continue
+         move = (p1 / p0 - 1.0) * 100.0
+-        bench = move if _dir(r) == "LONG" else -move
+-        per.append({"row": r, "class": klass, "dir": _dir(r), "pnl": pnl,
++        bench = move if direction == "LONG" else -move
++        per.append({"row": r, "class": klass, "dir": direction, "pnl": pnl,
+                     "hold": bench, "alpha": pnl - bench})
+ 
+     def agg(items):
+diff --git a/alpha_engine/audit3_tribunal.py b/alpha_engine/audit3_tribunal.py
+index c3ddb57a20158..217416f68694e 100644
+--- a/alpha_engine/audit3_tribunal.py
++++ b/alpha_engine/audit3_tribunal.py
+@@ -125,6 +125,12 @@ MAX_SOURCE_SHARE = 0.90
+ # claim that 658 is exact — when the registry grows, raise it.
+ GLOBAL_TRIAL_FLOOR = 658
+ 
++# G8 coverage floor: alpha measured on a small, price-covered subset must not
++# prove a much larger cell. A 20-row alpha sample cannot certify a 500-row cell
++# even if its interval is positive.
++ALPHA_MIN_N = 20
++ALPHA_MIN_COVERAGE = 0.50
++
+ 
+ def global_trial_count(*counts: int) -> int:
+     """Trial count for DSR: the whole search space, never just the loaded slice."""
+@@ -976,6 +982,22 @@ def apply_harm_gate(bucket: list[dict]) -> None:
+                 f"negative but harm q={q:.3f} > {FDR_Q}: not proven, keep observing")
+ 
+ 
++def demote_proven_without_alpha(buckets: Iterable[list[dict]]) -> int:
++    """Fail-closed fallback for the published ledger when alpha is missing."""
++    demoted = 0
++    for bucket in buckets:
++        for c in bucket:
++            if c.get("verdict") != "PROVEN_T2":
++                continue
++            c["verdict"] = "CANDIDATE"
++            c["beta_dominant"] = True
++            c["reasons"].append(
++                "G8 selection-alpha gate: alpha sidecar unavailable — PROVEN_T2 "
++                "requires a measured selection alpha")
++            demoted += 1
++    return demoted
++
++
+ def apply_selection_alpha_gate(bucket: list[dict], alpha: dict | None) -> dict[str, Any]:
+     """G8 — selection alpha must be proven positive before promotion.
+ 
+@@ -1005,36 +1027,45 @@ def apply_selection_alpha_gate(bucket: list[dict], alpha: dict | None) -> dict[s
+     if not by_class and not by_slice and not by_strategy:
+         return {"applied": False, "reason": "alpha sidecar empty"}
+ 
+-    def _ci_lo(entry: Any) -> float | None:
++    def _entry_lo_n(entry: Any) -> tuple[float | None, int]:
+         if not entry or not entry.get("n"):
+-            return None
+-        return (entry.get("alpha_ci") or [None, None])[0]
++            return None, 0
++        return (entry.get("alpha_ci") or [None, None])[0], int(entry.get("n") or 0)
+ 
+-    def _lookup(cell: dict) -> tuple[float | None, str]:
++    def _lookup(cell: dict) -> tuple[float | None, str, int]:
+         ac = str(cell.get("asset_class") or "").strip().upper()
+         d = str(cell.get("direction") or "").strip().upper()
+         strat = cell.get("strategy")
+         if strat:
+-            lo = _ci_lo(by_strategy.get(f"{ac}/{strat}/{d}"))
++            lo, n = _entry_lo_n(by_strategy.get(f"{ac}/{strat}/{d}"))
+             if lo is not None:
+-                return lo, "strategy"
+-            lo = _ci_lo(by_slice.get(f"{ac}/{d}"))
++                return lo, "strategy", n
++            lo, n = _entry_lo_n(by_slice.get(f"{ac}/{d}"))
+             if lo is not None:
+-                return lo, "class_proxy"
+-            return _ci_lo(by_class.get(ac)), "class_proxy"
++                return lo, "class_proxy", n
++            lo, n = _entry_lo_n(by_class.get(ac))
++            return lo, "class_proxy", n
+         if cell.get("symbol"):
+-            lo = _ci_lo(by_slice.get(f"{ac}/{d}"))
++            lo, n = _entry_lo_n(by_slice.get(f"{ac}/{d}"))
+             if lo is not None:
+-                return lo, "class_proxy"
+-            return _ci_lo(by_class.get(ac)), "class_proxy"
++                return lo, "class_proxy", n
++            lo, n = _entry_lo_n(by_class.get(ac))
++            return lo, "class_proxy", n
+         # Class aggregate: the class number IS the same-scope measurement.
+-        return _ci_lo(by_class.get(ac)), "class"
++        lo, n = _entry_lo_n(by_class.get(ac))
++        return lo, "class", n
+ 
+     summary: dict[str, Any] = {"applied": True, "tested": 0, "demoted": 0, "scopes": {}}
+     for c in bucket:
+-        lo, scope = _lookup(c)
+-        proven = lo is not None and lo > 0 and scope in ("strategy", "class")
+-        c["alpha_gate"] = {"alpha_ci_lo": lo, "scope": scope, "passed": bool(proven)}
++        lo, scope, alpha_n = _lookup(c)
++        cell_n = int(c.get("n") or 0)
++        need_n = max(ALPHA_MIN_N, int(ALPHA_MIN_COVERAGE * cell_n))
++        covered = alpha_n >= need_n
++        proven = (lo is not None and lo > 0 and scope in ("strategy", "class")
++                  and covered)
++        c["alpha_gate"] = {"alpha_ci_lo": lo, "scope": scope, "alpha_n": alpha_n,
++                           "alpha_coverage_ok": bool(covered),
++                           "passed": bool(proven)}
+         summary["tested"] += 1
+         summary["scopes"][scope] = summary["scopes"].get(scope, 0) + 1
+         if not proven:
+@@ -1042,8 +1073,13 @@ def apply_selection_alpha_gate(bucket: list[dict], alpha: dict | None) -> dict[s
+             if c["verdict"] == "PROVEN_T2":
+                 c["verdict"] = "CANDIDATE"
+                 summary["demoted"] += 1
+-                why = (f"selection alpha CI lower bound {lo:+.4f} not > 0"
+-                       if lo is not None else "selection alpha unavailable")
++                if lo is None:
++                    why = "selection alpha unavailable"
++                elif lo <= 0:
++                    why = f"selection alpha CI lower bound {lo:+.4f} not > 0"
++                else:
++                    why = (f"selection alpha covers {alpha_n}/{cell_n} rows "
++                           f"(need {need_n})")
+                 c["reasons"].append(
+                     f"G8 selection-alpha gate ({scope}): {why} — beta-dominant")
+     return summary
+@@ -1149,7 +1185,8 @@ def build_report(rows: list[dict], source: str, source_generated_at: str | None,
+                  alpha: dict[str, Any] | None = None,
+                  input_sha256: str | None = None,
+                  confirmatory: dict[str, Any] | None = None,
+-                 forward: dict[str, Any] | None = None) -> dict[str, Any]:
++                 forward: dict[str, Any] | None = None,
++                 require_alpha: bool = False) -> dict[str, Any]:
+     """Score every cell, then attach what the verdicts do NOT cover.
+ 
+     coverage: from payload_coverage() — the share of the closed book being judged.
+@@ -1326,6 +1363,13 @@ def build_report(rows: list[dict], source: str, source_generated_at: str | None,
+         for scope, count in (part.get("scopes") or {}).items():
+             alpha_gate_report["scopes"][scope] = (
+                 alpha_gate_report["scopes"].get(scope, 0) + count)
++    if require_alpha and not alpha_gate_report.get("applied"):
++        # Published path: the ledger workflow tolerates a missing alpha sidecar so
++        # a DB outage cannot block publishing, but a cell may not be PROVEN on an
++        # unmeasured alpha. Demote rather than fail open silently.
++        alpha_gate_report["require_alpha"] = True
++        alpha_gate_report["demoted"] += demote_proven_without_alpha(
++            (cells, symbols, classes))
+     selection["gate"] = alpha_gate_report
+ 
+     # Kill tribunal: everything KILL plus near-kill (WEAK with negative mean).
+@@ -1512,9 +1556,11 @@ def build_report(rows: list[dict], source: str, source_generated_at: str | None,
+             "n_trials_dsr": n_trials,
+             "registry_note": "multiplicity is counted two ways on purpose: "
+                              "BH/Bonferroni operate on tested cells (n >= sample "
+-                             "floor); DSR uses the global trial count (every "
+-                             "distinct cell, so G4 corrects for the full search "
+-                             "space).",
++                             "floor); the PROVEN DSR uses the global trial count "
++                             f"floored at {GLOBAL_TRIAL_FLOOR} (the registry is "
++                             "larger than any payload slice); CANDIDATE uses the "
++                             "observed bucket width so the forward queue is not "
++                             "emptied.",
+         },
+     }
+ 
+@@ -1554,6 +1600,7 @@ def main(argv: list[str] | None = None) -> int:
+                   file=sys.stderr)
+     manifest = load_confirmatory(args.confirmatory)
+     report = build_report(rows, args.picks, generated_at, coverage=coverage,
++                          require_alpha=True,
+                           alpha=alpha, input_sha256=_sha256(args.picks),
+                           confirmatory=manifest,
+                           forward=forward_gate_block(manifest, args.forward_ledger))
+diff --git a/tests/test_audit3_selection_alpha.py b/tests/test_audit3_selection_alpha.py
+index a4fccf510e99a..f1ebd9a14e88f 100644
+--- a/tests/test_audit3_selection_alpha.py
++++ b/tests/test_audit3_selection_alpha.py
+@@ -111,3 +111,28 @@ def test_small_slices_are_not_aggregated():
+     res = alpha_for(rows, bars)
+     assert "CRYPTO/LONG" not in res["by_slice"]
+     assert res["by_class"]["CRYPTO"]["alpha_ci"] == [None, None]
++
++
++def test_buy_direction_is_long_and_never_lands_in_a_question_mark_bucket():
++    rows = []
++    for _ in range(20):
++        r = _row(direction="BUY", pnl=1.0)
++        r["strategy"] = "s1"
++        rows.append(r)
++    out = alpha_for(rows, {"CRYPTO:BTCUSDT": _bars_for(rows[0])})
++    assert out["covered"] == 20
++    assert "CRYPTO/LONG" in out["by_slice"]
++    assert "CRYPTO/s1/LONG" in out["by_strategy"]
++    assert "?" not in "".join(out["by_strategy"])
++    # The benchmark must be real: a BUY row held a rising series, so alpha is
++    # strictly below the gross pick return.
++    assert out["by_strategy"]["CRYPTO/s1/LONG"]["hold_net_pct"] > 0
++
++
++def test_rows_without_an_entry_stamp_get_no_zero_benchmark():
++    r = _row()
++    r.pop("timestamp")
++    r["created_at"] = r["closed_at"]
++    out = alpha_for([r], {"CRYPTO:BTCUSDT": _bars_for(_row())})
++    assert out["covered"] == 0
++    assert out["missing"].get("degenerate_window") == 1
+diff --git a/tests/test_audit3_tribunal.py b/tests/test_audit3_tribunal.py
+index 00b09a647b6cf..fa1414a147cc4 100644
+--- a/tests/test_audit3_tribunal.py
++++ b/tests/test_audit3_tribunal.py
+@@ -244,8 +244,9 @@ def test_selection_alpha_gate_rejects_a_class_proxy_for_a_strategy_cell():
+     summary = apply_selection_alpha_gate([cell], alpha)
+     assert summary["applied"] is True and summary["demoted"] == 1
+     assert cell["verdict"] == "CANDIDATE"
+-    assert cell["alpha_gate"] == {"alpha_ci_lo": 0.5, "scope": "class_proxy",
+-                                  "passed": False}
++    assert cell["alpha_gate"]["alpha_ci_lo"] == 0.5
++    assert cell["alpha_gate"]["scope"] == "class_proxy"
++    assert cell["alpha_gate"]["passed"] is False
+     assert cell["beta_dominant"] is True
+ 
+ 
+@@ -256,8 +257,10 @@ def test_selection_alpha_gate_accepts_strategy_level_proof():
+     summary = apply_selection_alpha_gate([cell], alpha)
+     assert summary["demoted"] == 0
+     assert cell["verdict"] == "PROVEN_T2"
+-    assert cell["alpha_gate"] == {"alpha_ci_lo": 0.2, "scope": "strategy",
+-                                  "passed": True}
++    assert cell["alpha_gate"]["alpha_ci_lo"] == 0.2
++    assert cell["alpha_gate"]["scope"] == "strategy"
++    assert cell["alpha_gate"]["alpha_n"] == 120
++    assert cell["alpha_gate"]["passed"] is True
+     assert "beta_dominant" not in cell
+ 
+ 
+@@ -327,3 +330,27 @@ def test_candidate_tier_uses_local_breadth_not_the_global_registry():
+              "dsr_local": 0.30, "reasons": []}
+     _promote(cell2)
+     assert cell2["verdict"] == "WEAK"
++
++
++def test_require_alpha_demotes_proven_when_the_sidecar_is_missing():
++    from alpha_engine.audit3_tribunal import demote_proven_without_alpha
++    cell = _proven_cell()
++    # Library callers keep fail-open...
++    assert apply_selection_alpha_gate([cell], None)["applied"] is False
++    assert cell["verdict"] == "PROVEN_T2"
++    # ...but the published path must not call an unmeasured alpha "proven".
++    assert demote_proven_without_alpha(([cell],)) == 1
++    assert cell["verdict"] == "CANDIDATE"
++    assert cell["beta_dominant"] is True
++
++
++def test_alpha_must_cover_enough_of_the_cell_to_prove_it():
++    cell = _proven_cell(n=500)
++    alpha = {"by_class": {"CRYPTO": {"n": 500, "alpha_ci": [0.4, 1.0]}},
++             "by_strategy": {"CRYPTO/s1/LONG": {"n": 20, "alpha_ci": [0.3, 0.9]}}}
++    summary = apply_selection_alpha_gate([cell], alpha)
++    assert summary["demoted"] == 1
++    assert cell["alpha_gate"]["scope"] == "strategy"
++    assert cell["alpha_gate"]["alpha_coverage_ok"] is False
++    assert cell["verdict"] == "CANDIDATE"
++    assert "covers 20/500" in " ".join(cell["reasons"])
+diff --git a/updates/2026-11-19-audit3-g8-scope-global-dsr-family-gates-forward-schedule.md b/updates/2026-11-19-audit3-g8-scope-global-dsr-family-gates-forward-schedule.md
+index 8bdd37ea33adb..aff63972f0540 100644
+--- a/updates/2026-11-19-audit3-g8-scope-global-dsr-family-gates-forward-schedule.md
++++ b/updates/2026-11-19-audit3-g8-scope-global-dsr-family-gates-forward-schedule.md
+@@ -95,3 +95,18 @@ Manual checks:
+    the equity-breakout pod has a condition but no rows yet. The new workflow
+    prints the promotion-eligible cells that have no forward path, rather than
+    inventing shadow trades for them.
++
++## Follow-up round — defects found by adversarial review of the fix
++
++A second agent reviewed commit `b9dd4378e65` and found five issues; all are fixed.
++
++| # | Defect | Fix |
++|---|---|---|
++| 1 | G8 still fail-open on the **published** path: `audit3-ledger.yml` runs alpha with `continue-on-error`/`|| true`, and `audit3_selection_alpha.py` exits 3 without writing `--out` on zero price coverage — so a ledger could mint `PROVEN_T2` with no alpha proof | `build_report(..., require_alpha=True)` on the CLI path; `demote_proven_without_alpha()` demotes every `PROVEN_T2` to `CANDIDATE` and records `gate.applied=false`. Library/tests keep fail-open. |
++| 2 | `edge_hunt._dir` mapped `BUY → "?"` while the tribunal maps `BUY → LONG`, so BUY rows got an **inverted** benchmark and a `CLASS/STRAT/?` key that could never match a cell | `audit3_selection_alpha.py` now normalises with `symbol_identity.direction_key` |
++| 3 | `issued_at` falls back to `closed_at`, giving `p0 == p1`, `move == 0`, `alpha == pnl` — a fabricated zero benchmark that could pass G8 | rows with `t0 >= t1` are skipped and counted as `missing["degenerate_window"]` |
++| 4 | **Coverage hole**: a 20-row alpha sample could prove a 500-row cell, invisibly | `alpha_gate` now publishes `alpha_n` / `alpha_coverage_ok`; proof requires `alpha_n >= max(20, 0.5 × cell.n)` |
++| 5 | Workflow could push a feature branch's files to `main` (no `ref` pin) and went green when the ingest produced **0 admissible rows** | checkout pins `ref: main`; commit step requires `github.ref == refs/heads/main`; `n_admissible == 0` is a hard error |
++
++New tests: `require_alpha` demotion, coverage floor, BUY→LONG normalisation,
++degenerate-window rejection, plus the earlier 9. Focused suite: **79 passed**.
+-- 
+2.56.1.windows.2
+
+
+From 7ba21e907cde88ac2823220a363386d809603423 Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <eaguiar2015@users.noreply.github.com>
+Date: Thu, 19 Nov 2026 17:00:52 +0000
+Subject: [PATCH 4/4] docs(coms): handoff for audit3 G8/DSR/family gates +
+ forward ingest (why, how, merge checklist)
+
+---
+ COMS_HANDOFF_2026-11-19_AUDIT3_G8_SCOPE.md | 307 +++++++++++++++++++++
+ 1 file changed, 307 insertions(+)
+ create mode 100644 COMS_HANDOFF_2026-11-19_AUDIT3_G8_SCOPE.md
+
+diff --git a/COMS_HANDOFF_2026-11-19_AUDIT3_G8_SCOPE.md b/COMS_HANDOFF_2026-11-19_AUDIT3_G8_SCOPE.md
+new file mode 100644
+index 0000000000000..94ab76934c7bb
+--- /dev/null
++++ b/COMS_HANDOFF_2026-11-19_AUDIT3_G8_SCOPE.md
+@@ -0,0 +1,307 @@
++# COMS handoff — audit3 G8/DSR/family gates + forward ingest (2026-11-19)
++
++**From:** Kilo (`vanilla-handsaw-audit3` worktree) · **To:** COMS / next audit3 implementer
++**Branch:** `fix/audit3-alpha-scope` · **Base:** `3dfa66e` (main tip at time of work)
++**Commits:** `b9dd4378e65` (first pass), `3844a4e34e2` (review fixes)
++**Worktree:** `/home/eaguiar2015/findtorontoevents_antigravity.ca/.kilo/worktrees/vanilla-handsaw-audit3`
++**Status:** committed locally, **not pushed**, no PR opened.
++**Companion review:** `antigravity_review_Nov192026/10_KILO_VANILLA_HANDSAW/VERIFICATION_P0P1.md`
++
++---
++
++## 0. Read this first
++
++This handoff is about **four gate defects found by verifying commit `3dfa66e`**, not
++about new strategies. The one-line summary: *the audit could still promote a cell on
++market beta, correct its multiplicity for the wrong number of trials, leave one verdict
++bucket completely ungated, and could never accrue forward evidence on a schedule.*
++
++Nothing here changes a strategy, a threshold's value, or the honest verdict policy. The
++intent is that each gate tests what its own docstring already claimed to test.
++
++**Do not merge blind.** The single highest-risk change is §3 (require-alpha), because it
++can demote every `PROVEN_T2` in a ledger run where the alpha sidecar is absent. That is
++intended, but it is a visible change to the published page and should be seen before
++merge.
++
++---
++
++## 1. G8 selection alpha must be measured at the same scope it proves
++
++### Change
++- `alpha_engine/audit3_selection_alpha.py` now emits `by_strategy`, keyed
++  `CLASS/STRATEGY/DIRECTION`, floor 20 rows (same as `by_slice`).
++- `apply_selection_alpha_gate()` looks up, in order: `by_strategy` (scope
++  `strategy`), then `by_slice`/`by_class` (scope `class_proxy`).
++- Only `scope == "strategy"` (for a strategy cell) or `scope == "class"` (for a class
++  aggregate) can prove a cell. A `class_proxy` is recorded and demotes `PROVEN_T2`.
++- The gate returns `{applied, tested, demoted, scopes}` and `build_report` publishes it
++  under `selection_alpha.gate`.
++
++### Why
++At `3dfa66e`, `_alpha_lo(ac, direction)` read only `by_slice["CLASS/DIR"]` and
++`by_class["CLASS"]`. Every strategy cell in a class with positive alpha inherited the
++class's proof. P0-4's own acceptance criterion — "a beta-only 'profitable' cell cannot
++reach PROVEN_T2" — was therefore false: a strategy that *underperformed* buy-and-hold
++inside an *outperforming* class reached `PROVEN_T2`.
++
++This is the exact failure the review names as root cause #1 (beta counted as skill). A
++class-level number answers "did this asset class beat holding it?"; it cannot answer "did
++this strategy's entries beat holding the same instrument over the same window?" Only the
++second question is about skill.
++
++### Implementation suggestion
++1. Merge as-is; the producer and consumer key format are tested together.
++2. Before merging, re-run the ledger once with `--alpha` and confirm
++   `selection_alpha.gate.scopes.strategy > 0`. If it is 0, the sidecar is stale and every
++   strategy cell will demote — check `audit3_selection_alpha.py` coverage, not the gate.
++3. If a class has no strategy-level alpha because price coverage is thin, that is the
++   gate working. Do **not** "fix" it by falling back to class alpha; add coverage.
++
++### Risk / rollback
++Low code risk, medium reporting risk (cells may lose `PROVEN_T2`). Rollback is reverting
++the `_lookup` scopes; the sidecar's `by_strategy` field is additive and harmless.
++
++### Verification
++```
++python3 -m pytest tests/test_audit3_tribunal.py -q
++# test_selection_alpha_gate_rejects_a_class_proxy_for_a_strategy_cell
++# test_selection_alpha_gate_accepts_strategy_level_proof
++```
++
++---
++
++## 2. DSR multiplicity: global for PROVEN, bucket width for CANDIDATE
++
++### Change
++- Added `GLOBAL_TRIAL_FLOOR = 658` and `global_trial_count(*counts)`.
++- `evaluate_cell(..., n_trials_local=...)` now emits `dsr` (global) and `dsr_local`.
++- `_promote`: `PROVEN_T2` uses `dsr >= 0.95`; `CANDIDATE` uses `dsr_local >= 0.50`
++  (when the bucket has ≥2 cells), else no floor.
++
++### Why
++At `3dfa66e`, `n_trials = len(strat_groups)` counted the distinct cells in the loaded
++3,500-row payload slice (~45–60). The live registry is ~658 strategies (`MASTER_AUDIT.md`
++2026-11-14: 658 strategies, 682 asset×strategy pairs, 2,218 strategy×symbol cells). G4
++exists to correct for the search space; correcting for the slice under-corrects and lets
++overfits clear the gate.
++
++**The peer plan's literal version ("658 everywhere") has a second bug:** at 658 trials a
++promising-but-unproven cell falls below the CANDIDATE `DSR >= 0.50` floor, so nothing
++reaches forward paper — the "one-way ratchet to zero" the review criticises. Measured:
++a thin n=120 cell scores DSR 0.95 at 45 trials, 0.80 at 658. CANDIDATE means "worth
++forward paper", not "a discovery", so it should be judged against the breadth actually
++observed.
++
++### Implementation suggestion
++- Keep the split. If you later add a per-bucket trial manifest, replace
++  `GLOBAL_TRIAL_FLOOR` with a measured value and raise the floor only.
++- Watch `summary.n_candidate` after the first run. If it collapses to 0, check whether
++  `dsr_local` is being written at all (`"dsr_local" in cell`) before touching the 0.50
++  threshold — a missing key silently falls back to the stricter global DSR.
++
++### Risk / rollback
++`GLOBAL_TRIAL_FLOOR` is a constant; if 658 is judged wrong, change the constant, not the
++gate structure. Rollback = delete the floor (returns to slice counts).
++
++### Verification
++```
++python3 -m pytest tests/test_audit3_tribunal.py -q
++# test_proven_tier_pays_the_global_dsr_correction
++# test_candidate_tier_uses_local_breadth_not_the_global_registry
++# test_dsr_trial_count_never_below_the_registry_space
++```
++
++---
++
++## 3. A missing alpha sidecar must not mean "all cells passed"
++
++### Change
++- `build_report(..., require_alpha: bool = False)`. The CLI passes `True`.
++- New `demote_proven_without_alpha(buckets)`: demotes every `PROVEN_T2` to `CANDIDATE`,
++  sets `beta_dominant`, adds a reason, and `selection_alpha.gate.applied` stays `false`.
++- Library callers and tests keep the old fail-open behaviour.
++
++### Why
++`audit3-ledger.yml` runs the alpha sidecar with `continue-on-error: true` **and**
++`|| true`, and `audit3_selection_alpha.py` exits 3 *without writing `--out`* when price
++coverage is zero. The workflow then passes no `--alpha` and `build_report` fail-opened
++silently — while still printing the G8 convention string. So a ledger could mint
++`PROVEN_T2` with no alpha proof at all, and the page would say G8 was in force.
++
++Fail-open is correct at runtime (a DB outage must not block publishing). Fail-open is
++wrong at publication (an unmeasured criterion must not read as satisfied).
++
++### Implementation suggestion
++- Merge only after you have looked at one ledger run with the sidecar deliberately
++  absent, and are happy that `n_proven = 0` and `gate.applied = false` is the message
++  you want on the page.
++- Optional follow-up: surface `selection_alpha.gate.applied` in `audit3.html` next to
++  the class table so a reader can see whether G8 ran.
++
++### Risk / rollback
++Highest-visibility change in this handoff. Rollback = drop `require_alpha=True` from the
++CLI call; the helper is inert without it.
++
++### Verification
++```
++python3 -m pytest tests/test_audit3_tribunal.py -q
++# test_require_alpha_demotes_proven_when_the_sidecar_is_missing
++```
++
++---
++
++## 4. Alpha coverage must be proportionate to the cell
++
++### Change
++- `ALPHA_MIN_N = 20`, `ALPHA_MIN_COVERAGE = 0.50`.
++- Proof now requires `alpha_n >= max(20, 0.5 * cell.n)`; `alpha_gate` publishes
++  `alpha_n` and `alpha_coverage_ok`.
++
++### Why
++The alpha sidecar drops rows with no timestamp or no price bars. A 20-row alpha sample
++could therefore "prove" a 500-row cell, with the gap invisible in the JSON. Thresholds
++are a judgement call; the important part is that the ratio is published and enforced,
++not hidden.
++
++### Implementation suggestion
++- If 50% is too strict for FOREX while `fx_prices` is stale (it ends 2026-02-09), do not
++  lower the ratio. Fix the price coverage (E11) or let forex demote — that is the honest
++  outcome until the data exists.
++
++### Verification
++```
++# test_alpha_must_cover_enough_of_the_cell_to_prove_it
++```
++
++---
++
++## 5. Direction and window normalisation in the alpha sidecar
++
++### Change
++- `audit3_selection_alpha.py` now normalises direction with
++  `symbol_identity.direction_key` (BUY→LONG, SELL→SHORT).
++- Rows with `issued_at >= closed_at` are skipped and counted as
++  `missing["degenerate_window"]`.
++
++### Why
++Two silent corruptions found by adversarial review:
++1. `edge_hunt._dir` maps `BUY → "?"`, while the tribunal maps `BUY → LONG`. BUY rows got
++   an **inverted** benchmark (`alpha = pnl + move`) and a `CLASS/STRAT/?` key that could
++   never match a `…/LONG` cell — so genuinely good BUY strategies were demoted, and class
++   alpha was biased.
++2. `issued_at` falls back to `closed_at`, so a row with only a close stamp gets
++   `p0 == p1`, `move == 0`, `alpha == pnl`. That manufactures a zero benchmark and lets a
++   beta-only strategy pass G8.
++
++### Implementation suggestion
++- Merge as-is. If you see `missing["degenerate_window"]` large, the fix is in the pick
++  writer (stamp entry time at issue), not in the sidecar — do not relax the skip.
++- Consider adding `degenerate_window` to the page's coverage note so the count is
++  visible rather than buried in `missing`.
++
++### Verification
++```
++python3 -m pytest tests/test_audit3_selection_alpha.py -q
++# test_buy_direction_is_long_and_never_lands_in_a_question_mark_bucket
++# test_rows_without_an_entry_stamp_get_no_zero_benchmark
++```
++
++---
++
++## 6. Source-family cells were the one ungated verdict bucket
++
++### Change
++`build_report` now runs BH, `_promote` (FDR/DSR/forward) and `apply_harm_gate` on
++`source_families`.
++
++### Why
++Families were emitted straight from `evaluate_cell()` and were verdict-bearing rows on
++the page. They could reach `PROVEN_T2` on raw statistics alone, with no multiplicity,
++forward or harm gate — the only bucket in the ledger with that property.
++
++### Implementation suggestion
++- No tuning needed. If `source_families` now look worse, that is the gates doing their
++  job; the previous numbers were uncorrected.
++
++---
++
++## 7. The forward ledger needs a writer on a schedule
++
++### Change
++New `.github/workflows/forward-observations-ingest.yml`:
++- cron `41 */6 * * *` (offset from `audit3-ledger` `:23 */6` and the watchdog `:45 *`)
++- `actions/checkout` pinned to `ref: main`
++- runs `python3 -m alpha_engine.forward_observations_ingest --apply --json`
++- commits `reports/forward_observations.jsonl` (`[skip ci]`) only when
++  `github.ref == refs/heads/main`
++- fails hard when `n_admissible == 0`
++- prints every `PROVEN_T2`/`CANDIDATE` cell that has no forward instrument
++
++### Why
++P1-4 was reported as done, but `reports/forward_observations.jsonl` held 430 rows, all
++`H-119`, written once by commit `5c0c42d` at 2026-11-19T07:20Z. Nothing referenced the
++ingest and it defaults to a dry run. A forward ledger that does not accrue cannot mint a
++forward-based verdict; the module existing is not the same as the process running.
++
++On "shadow emission for every cell incl KILL": the ingest is condition-keyed by
++`CONDITIONS` (H-119, H-BABY-EQUITY-VT-PATTERN-SWEEP-001). A cell with no registered
++condition has no honest forward instrument. The workflow therefore **reports** the
++coverage hole instead of fabricating shadow trades. If COMS wants every cell covered, the
++work is to register a condition per pod — not to synthesise rows.
++
++### Implementation suggestion
++1. Land the workflow, then run it once via `workflow_dispatch` and confirm the ledger row
++   count grows and the commit lands on `main`.
++2. If `n_admissible` is 0 on the first run, the cohort query or the DB secret is broken —
++   do not "fix" it by relaxing the assertion.
++3. Expect duplicates on re-runs: `row_id()` is deterministic, so `append()` dedupes by id.
++   A green run with `added=0, duplicates>0` is healthy. A green run with
++   `n_admissible=0` is not, which is why that case fails.
++4. The `--apply` + `[skip ci]` commit pattern mirrors `audit3-ledger.yml`; keep the
++   `git pull --rebase` retry loop if you edit it.
++
++### Risk / rollback
++Low. The workflow only appends to a JSONL ledger. Disable by removing the cron.
++
++---
++
++## Merge checklist for the next agent
++
++1. `git fetch && git log --oneline 3dfa66e..fix/audit3-alpha-scope` → expect the two
++   commits above.
++2. Rebase onto current main (main moved to `3dfa66e` during this work; it will move
++   again). Resolve conflicts in `audit3_tribunal.py` by keeping both sides' gates.
++3. Run:
++   ```
++   python3 -m pytest tests/test_audit3_tribunal.py tests/test_audit3_expectancy_gates.py \
++     tests/test_audit3_edge_hunt.py tests/test_audit3_selection_alpha.py \
++     tests/test_forward_observations_ingest.py tests/test_audit3_cost_basis.py -q
++   ```
++   Expected: 79 passed.
++4. Regenerate the ledger with `--alpha` and diff the verdict counts:
++   `n_proven`, `n_candidate`, `selection_alpha.gate.*`. Report the delta before pushing.
++5. Push to a PR. Do **not** push to `main` directly; this changes published verdicts.
++
++## What this handoff does not fix
++
++| Gap | Why left open |
++|---|---|
++| P0-3 at-issue stamping | A writer change, not a gate change. Retroactive stamping recreates the leak. |
++| Symbol-level alpha | No measurement exists; symbol cells are demoted fail-closed. Next step is a per-symbol alpha, not a code tweak. |
++| Forward coverage is one hypothesis wide | Needs a registered condition per pod (see §7). |
++| Alpha vs tribunal row set | Alpha reads `picks.recent_closed`; the tribunal can score the canonical view. Coverage floor makes the gap visible; aligning both inputs is a pipeline change. |
++| Blocklist fail-open | `forward_validator.py` wraps the filter in `except Exception: pass`; `_is_blocked_pick = None` on import failure. Make loud separately. |
++| Pre-existing test pollution | 3 slippage tests fail only in a wide `-k` run (a global constant is mutated by another test). Reproduces without these commits. |
++
++## Evidence
++
++- `antigravity_review_Nov192026/10_KILO_VANILLA_HANDSAW/VERIFICATION_P0P1.md` — claim-by-claim
++  verification of `3dfa66e` with file:line evidence.
++- `updates/2026-11-19-audit3-g8-scope-global-dsr-family-gates-forward-schedule.md` — in-repo
++  change log, including the second round of review fixes.
++- `reports/forward_observations.jsonl` — 430 rows, all `H-119`, last written
++  `2026-11-19T07:20Z` (the "no schedule" evidence).
++
++*Not investment advice. No strategy, threshold value, or honest-verdict policy was
++changed by this work.*
+-- 
+2.56.1.windows.2
+

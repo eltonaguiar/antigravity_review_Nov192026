@@ -1,0 +1,111 @@
+From dbaa53c119372260fd0890aec1627ee3783fece8 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 17:19:54 -0500
+Subject: [PATCH 1/3] test(cost-readers): give the forward-progress fixture the
+ horizon block the guard requires
+
+---
+ tests/test_cost_readers_fail_loud.py | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/tests/test_cost_readers_fail_loud.py b/tests/test_cost_readers_fail_loud.py
+index f04b5ca614faa..58cb57240abdd 100644
+--- a/tests/test_cost_readers_fail_loud.py
++++ b/tests/test_cost_readers_fail_loud.py
+@@ -147,8 +147,10 @@ def test_forward_progress_page_never_says_zero_bps_for_a_null_cost(tmp_path, mon
+     # measured gate that disagrees with the declared family denominator.
+     gate = {"min_n": 30, "min_t": 2.0}
+     defs.write_text(json.dumps({
+-        "tests": [{"id": "KYT-01", "family": "FUTURES", "rule": "r", "gate": gate},
+-                  {"id": "KYT-02", "family": "FUTURES", "rule": "r", "gate": gate}],
++        "tests": [{"id": "KYT-01", "family": "FUTURES", "rule": "r", "gate": gate,
++                  "horizon": {"forward_start": "2026-12-01", "horizon_days": 30, "end_date": "2026-12-31", "min_closed_trades": 30, "method": "default_cap"}},
++                  {"id": "KYT-02", "family": "FUTURES", "rule": "r", "gate": gate,
++                  "horizon": {"forward_start": "2026-12-01", "horizon_days": 30, "end_date": "2026-12-31", "min_closed_trades": 30, "method": "default_cap"}}],
+         "multiple_testing": {"family_trials": {"FUTURES": 2},
+                              "retired_trials_counted": {}}}) + "\n")
+     measured = dict(gate, trials=2, t_min=2.24)   # max(filed 2.0, bonferroni_t(2))
+-- 
+2.56.1.windows.2
+
+
+From 326f649a15faed20220855f8d238a6ee56d24125 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 17:19:56 -0500
+Subject: [PATCH 2/3] test(td-conformance): stamp the measured gate with trials
+ and t_min like the runner does
+
+---
+ tests/test_trade_unit_conformance.py | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/tests/test_trade_unit_conformance.py b/tests/test_trade_unit_conformance.py
+index ba2c08cf46506..9bcadd8b83b40 100644
+--- a/tests/test_trade_unit_conformance.py
++++ b/tests/test_trade_unit_conformance.py
+@@ -258,6 +258,17 @@ def test_forward_progress_carries_both_counts(tmp_path, monkeypatch):
+                 "first": "2026-12-04", "last": "2026-12-08", "max_dd_pct": -3.0,
+                 "open_positions": [], "verdict": "INSUFFICIENT_N (11/100)",
+                 "cost_status": None, "cost_undeclared_reason": None})
++    # The measured row must publish the gate it was verified against: `trials`
++    # (the family denominator) and `t_min` (max of the filed bar and bonferroni_t).
++    # build() refuses a measured gate that omits either, because a bar nobody can
++    # recompute is not evidence. The registry files the bar as `min_t`; the runner
++    # stamps the enforced one.
++    _fam = row.get("family")
++    _trials = hfp.family_denominators(d).get(_fam)
++    _filed = float((row.get("gate") or {}).get("min_t") or 0.0)
++    row["gate"] = dict(row.get("gate") or {}, trials=_trials,
++                       t_min=max(_filed, hfp.bonferroni_t(_trials)))
++
+     fwd = tmp_path / "prereg_forward.json"
+     fwd.write_text(json.dumps({"registered_at": d["registered_at"],
+                                "tests": [row], "caveats": []}), encoding="utf-8")
+-- 
+2.56.1.windows.2
+
+
+From c2b79820bad86759db408ffc4b426e6f876272ad Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 17:20:13 -0500
+Subject: [PATCH 3/3] test(deploy): allow a gate-step guard on the deploy
+ condition while still forbidding commit/push dependence
+
+---
+ tools/tests/test_audit_deploy_per_target.py | 20 ++++++++++++++++++--
+ 1 file changed, 18 insertions(+), 2 deletions(-)
+
+diff --git a/tools/tests/test_audit_deploy_per_target.py b/tools/tests/test_audit_deploy_per_target.py
+index 400a931af0919..35b2a8b625432 100644
+--- a/tools/tests/test_audit_deploy_per_target.py
++++ b/tools/tests/test_audit_deploy_per_target.py
+@@ -75,8 +75,24 @@ def test_deploy_step_fails_when_a_target_fails(deploy_step):
+ 
+ 
+ def test_deploy_step_still_runs_after_an_upstream_failure(deploy_step):
+-    assert deploy_step.get("if") == "always()", (
+-        "FTP publish must not be skipped because the commit/push above it lost the race")
++    """Publish is not collateral damage from the step above it losing a push race.
++
++    The condition must start from `always()` so a failed upstream step cannot
++    suppress the deploy by default. It MAY carry an additional guard on a gate
++    step's outcome (audit-dashboard gates the deploy on
++    `steps.recording_stamps.outcome != 'failure'`, so a page that cannot prove its
++    stamps is not published) - but it must not depend on the commit/push step,
++    which is the specific failure this test exists to prevent.
++    """
++    cond = (deploy_step.get("if") or "").strip()
++    assert cond.startswith("always()"), (
++        "FTP publish must run even when a step above it failed; the condition must start "
++        "from always(), got %r" % (cond,))
++    lowered = cond.lower()
++    for forbidden in ("steps.commit", "steps.push", "safe_commit_push"):
++        assert forbidden not in lowered, (
++            "FTP publish must not be skipped because the commit/push above it lost the "
++            "race; found %r in %r" % (forbidden, cond))
+ 
+ 
+ def test_deploy_step_runs_sequentially(deploy_code):
+-- 
+2.56.1.windows.2
+

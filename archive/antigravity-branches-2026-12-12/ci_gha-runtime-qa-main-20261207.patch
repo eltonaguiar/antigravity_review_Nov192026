@@ -1,0 +1,1011 @@
+From 32439d001f2383896e9421d1f4e8fc200d5d6e3b Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eaguiar2015@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 05:29:56 +0000
+Subject: [PATCH 1/2] fix(gha): repair the defects a full-log sweep found under
+ green checks
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+A run that exits 0 is not a clean run. Reading the complete log of all 421
+workflows' latest runs found 409 green, 47 of them carrying error-class lines.
+
+- Crypto intrabar TP/SL was dead on every runner: _fetch_binance_klines_ohlcv
+  tried only the four US-geo-blocked Binance hosts — 542x HTTP 451 and 488
+  symbol-resolution failures in one run, all logged at WARNING. api.binance.us
+  and data-api.binance.vision answer 200 and the price path already used them.
+- MATIC resolved to a delisted market that still returns 200 with a bar frozen
+  at 2025-01-09. POL is its 1:1 successor and is live.
+- The self-optimizing bot fetched nothing for all 5 symbols (both data-source
+  keys unset) and finished green in 11 seconds; a zero-data cycle now exits 1.
+- Q7: the by-asset-class validation gate is intentionally non-fatal but did not
+  declare it, so the quality framework read it as a silent swallow.
+- CI Tests was red on main: a new reports/*.json artifact landed without bumping
+  the pinned inventory. Re-measured 474 -> 475 and recorded the method.
+
+Also adds the skipped-run gate the digest cannot be: a fully skipped run exits 0
+and renders green, so nothing failed when AsterDEX sat skipped for ~10h.
+
+🤖 Generated with Codebuff
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ .github/workflows/audit-dashboard.yml         |   2 +-
+ .github/workflows/gha-skipped-run-gate.yml    |  74 ++++
+ AGENTS.md                                     |   3 +
+ audit_trail/universal_pick_resolver.py        |  10 +
+ self_optimizing_bot.py                        |  21 ++
+ tests/test_gha_skipped_latest_gate.py         | 134 +++++++
+ tests/test_reports_json_parseable.py          |   9 +-
+ tools/gha_skipped_latest_gate.py              | 252 ++++++++++++++
+ tools/symbol_lookup.py                        |   7 +-
+ ...026-12-07-gha-runtime-qa-full-log-sweep.md | 326 ++++++++++++++++++
+ 10 files changed, 835 insertions(+), 3 deletions(-)
+ create mode 100644 .github/workflows/gha-skipped-run-gate.yml
+ create mode 100644 tests/test_gha_skipped_latest_gate.py
+ create mode 100644 tools/gha_skipped_latest_gate.py
+ create mode 100644 updates/2026-12-07-gha-runtime-qa-full-log-sweep.md
+
+diff --git a/.github/workflows/audit-dashboard.yml b/.github/workflows/audit-dashboard.yml
+index 19a913af2a064..ff346dafb2405 100644
+--- a/.github/workflows/audit-dashboard.yml
++++ b/.github/workflows/audit-dashboard.yml
+@@ -289,7 +289,7 @@ jobs:
+           python tools/apply_dsr_probation_labels.py --apply
+           python tools/apply_dsr_probation_labels.py --check
+ 
+-      - name: Run validation gate by asset class (forward-ledger promotion gates → validation_gate_by_class.json)
++      - name: Run validation gate by asset class (advisory — forward-ledger promotion gates → validation_gate_by_class.json)
+         id: validation_gate_by_class
+         env:
+           PYTHONUTF8: '1'
+diff --git a/.github/workflows/gha-skipped-run-gate.yml b/.github/workflows/gha-skipped-run-gate.yml
+new file mode 100644
+index 0000000000000..ef675b7a0cdee
+--- /dev/null
++++ b/.github/workflows/gha-skipped-run-gate.yml
+@@ -0,0 +1,74 @@
++name: GHA Skipped-Run Gate
++
++# Fails when any scheduled workflow's LATEST run ended `skipped`.
++#
++# A fully skipped run exits 0 and renders GREEN. Nothing in the UI or in a
++# pass/fail census separates it from work that happened, which is how
++# `asterdex-paper-trading` sat skipped for ~10h on 2026-12-07 without a single
++# red check. `gha-failure-digest.yml` reports the same class, but it is
++# deliberately a reporter that always exits 0 ("a red digest run would add a
++# failure of its own and bury the signal"), so nothing ever gated on it.
++# This workflow is that missing gate.
++#
++# Cron minute :21 is the least-used minute in this repo (1 other workflow),
++# and the 2-hourly cadence matches the digest so the two tell the same story.
++on:
++  schedule:
++    - cron: '21 */2 * * *'
++  workflow_dispatch:
++
++permissions:
++  contents: read
++  actions: read
++
++concurrency:
++  group: gha-skipped-run-gate
++  cancel-in-progress: false
++
++jobs:
++  gate:
++    runs-on: ubuntu-latest
++    timeout-minutes: 15
++    steps:
++      - name: Checkout repository
++        uses: actions/checkout@v6
++
++      - name: Set up Python
++        uses: actions/setup-python@v5
++        with:
++          python-version: '3.12'
++
++      # The gate itself is stdlib-only and talks to the REST API directly, so
++      # the only install is the test runner.
++      - name: Install pytest
++        run: python3 -m pip install --quiet --disable-pip-version-check pytest
++
++      - name: Self-test the gate's decision logic
++        run: |
++          python3 -m py_compile tools/gha_skipped_latest_gate.py
++          python3 -m pytest tests/test_gha_skipped_latest_gate.py -q
++
++      - name: Fail on any skipped latest run
++        env:
++          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
++        run: |
++          set -o pipefail
++          python3 tools/gha_skipped_latest_gate.py \
++            --json reports/gha_skipped_latest_gate.json | tee /tmp/gate.out
++          status=${PIPESTATUS[0]}
++          {
++            echo '## GHA skipped-run gate'
++            echo '```'
++            cat /tmp/gate.out
++            echo '```'
++          } >> "$GITHUB_STEP_SUMMARY"
++          exit "$status"
++
++      - name: Upload report
++        if: always()
++        uses: actions/upload-artifact@v4
++        with:
++          name: gha-skipped-latest-gate
++          path: reports/gha_skipped_latest_gate.json
++          if-no-files-found: ignore
++          retention-days: 14
+diff --git a/AGENTS.md b/AGENTS.md
+index a8f20f07acbdd..7acc9d25d939b 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -493,6 +493,9 @@ Before sending any response, you MUST check for these patterns:
+ | `.github/workflows/protected-path-guard.yml` | Runs the guard on every push to `main` and every PR (shallow checkout + single base fetch, because this repo has ~371k commits). The only layer a direct `git commit` + `git push` must pass. |
+ | `alpha_engine/pick_freshness.py` | Stamps picks with their own `created_at`/`expires_at` before they enter `active_picks.json` (added 2026-12-06). Needed because re-published historical signals (copy-trader clones) carry the SOURCE entry time in `timestamp`, which `prune_active_picks` read as the pick's age — it archived all 48 fresh picks in `635d89feaa28`. 14 tests. See `updates/2026-12-06-copy-trader-expiry-stale-timestamp.md`. |
+ | `alpha_engine/prune_active_picks.py` | Expiry now prefers `created_at` over `timestamp`, so a pick's own creation time wins over an inherited source time. Hold windows (`MAX_HOLD_HOURS`) live here and `pick_freshness` imports them. |
++| `tools/gha_skipped_latest_gate.py` | **New gate (2026-12-07):** fails when any scheduled workflow's *latest run* conclusion is `skipped`. A fully skipped run exits 0 and renders green, so this is the failing half of what `gha-failure-digest` only reports. Resolves the newest run per workflow (paged `runs` + per-workflow gap fill), ignores non-scheduled workflows, treats unresolved as unknown, `--allow` for intended skips. Exit 1 on findings, 0 clean, 2 on evaluation failure. |
++| `tests/test_gha_skipped_latest_gate.py` | 11 tests pinning the gate's three decisions: which workflows count as scheduled, which run is "latest", and what counts as a finding (skipped-latest only — not a skipped step, not a non-scheduled workflow, not an unresolved one). |
++| `.github/workflows/gha-skipped-run-gate.yml` | Runs the skipped-run gate on `21 */2 * * *` (least-used cron minute in this repo) + `workflow_dispatch`. Stdlib-only tool, so the only install is pytest for the self-test. Writes the report to the job summary and as an artifact. |
+ 
+ > **Note:** All workflow-invoked scripts and downstream consumers are now listed above. The `push:` trigger was removed 2026-05-19; this table documents the dependency graph. Changes are picked up by the 3-hourly cron.
+ >
+diff --git a/audit_trail/universal_pick_resolver.py b/audit_trail/universal_pick_resolver.py
+index 54950b5edaf0c..cf412c6608204 100644
+--- a/audit_trail/universal_pick_resolver.py
++++ b/audit_trail/universal_pick_resolver.py
+@@ -837,9 +837,19 @@ def _fetch_binance_klines_ohlcv(symbol: str, interval: str = "1h", limit: int =
+     Returns list of {open, high, low, close, volume} dicts sorted by time.
+     Uses 4-mirror failover. Used for intrabar TP/SL checking on crypto picks.
+     """
++    # 2026-12-07: this list used only the four global Binance hosts. GitHub's
++    # hosted runners are US-region, and every one of those four answers
++    # HTTP 451 ("Unavailable For Legal Reasons") there — measured on run
++    # 47741780111: 539 intrabar fetches failed, 186 distinct crypto symbols
++    # could not be priced intrabar, and the run still exited 0 because the
++    # failures are logged at WARNING. `api.binance.us` and
++    # `data-api.binance.vision` are the two endpoints that do answer from a
++    # US runner (both return 200), and `_fetch_prices_failover` above already
++    # relies on them. Keep them ahead of nothing: order only affects latency.
+     hosts = (
+         "api.binance.com", "api1.binance.com",
+         "api2.binance.com", "api3.binance.com",
++        "api.binance.us", "data-api.binance.vision",
+     )
+     for host in hosts:
+         try:
+diff --git a/self_optimizing_bot.py b/self_optimizing_bot.py
+index 4662e8a81e9ba..1d1fc30cd4ada 100644
+--- a/self_optimizing_bot.py
++++ b/self_optimizing_bot.py
+@@ -832,6 +832,7 @@ class SelfOptimizingBot:
+         self.portfolio.adjust_risk_based_on_performance()
+         
+         signals_generated = []
++        symbols_with_data = 0
+         
+         for symbol in self.config.CRYPTO_SYMBOLS:
+             logger.info(f"\n--- Analyzing {symbol} ---")
+@@ -843,6 +844,7 @@ class SelfOptimizingBot:
+             if klines_df.empty:
+                 logger.warning(f"No data for {symbol}, skipping...")
+                 continue
++            symbols_with_data += 1
+             
+             # Generate signals from adaptive strategies
+             for strategy in self.strategies:
+@@ -853,6 +855,19 @@ class SelfOptimizingBot:
+                     signals_generated.append(signal)
+                     logger.info(f"📊 SIGNAL: {signal['signal']} {symbol} - {signal['reason']}")
+         
++        # 2026-12-07: with COINGECKO_API_KEY and CRYPTOCOMPARE_API_KEY both unset,
++        # every symbol returned "No data", the cycle fetched nothing, and the job
++        # finished green in 11 seconds (run 47748719625, 0 trades across 5 symbols).
++        # A bot that traded nothing must not look like a bot that traded and held.
++        self.symbols_with_data = symbols_with_data
++        if symbols_with_data == 0:
++            logger.error(
++                "No market data for any of %d symbols (%s) — nothing was evaluated "
++                "or traded this cycle. Check the data-source credentials.",
++                len(self.config.CRYPTO_SYMBOLS),
++                ", ".join(self.config.CRYPTO_SYMBOLS),
++            )
++
+         # Get current prices
+         current_prices = {}
+         for symbol in self.config.CRYPTO_SYMBOLS:
+@@ -962,6 +977,12 @@ def main():
+     print(f"📉 Current Risk Level: {stats['current_risk']:.1%}")
+     print("=" * 70)
+     
++    # Non-zero exit when the cycle could not read a single symbol, so CI fails
++    # instead of reporting a green no-op.
++    if getattr(bot, 'symbols_with_data', None) == 0:
++        print("❌ No market data for any configured symbol — cycle did nothing.")
++        return 1
++    
+     return 0
+ 
+ if __name__ == "__main__":
+diff --git a/tests/test_gha_skipped_latest_gate.py b/tests/test_gha_skipped_latest_gate.py
+new file mode 100644
+index 0000000000000..77534b7d63d0e
+--- /dev/null
++++ b/tests/test_gha_skipped_latest_gate.py
+@@ -0,0 +1,134 @@
++"""Tests for tools/gha_skipped_latest_gate.py.
++
++The gate exists because a run whose every job skipped exits 0 and renders green.
++These tests pin the three decisions that make it a gate rather than a report:
++which workflows count as scheduled, which run is "latest", and what counts as a
++finding.
++"""
++from __future__ import annotations
++
++import sys
++from pathlib import Path
++
++import pytest
++
++REPO_ROOT = Path(__file__).resolve().parent.parent
++if str(REPO_ROOT) not in sys.path:
++    sys.path.insert(0, str(REPO_ROOT))
++
++from tools.gha_skipped_latest_gate import (  # noqa: E402
++    findings,
++    latest_by_workflow,
++    scheduled_paths,
++)
++
++
++def _run(path, conclusion, created="2026-12-07T04:00:00Z", rid=1, event="schedule"):
++    return {
++        "path": path,
++        "conclusion": conclusion,
++        "created_at": created,
++        "id": rid,
++        "event": event,
++        "name": path.rsplit("/", 1)[-1],
++        "html_url": f"https://example.invalid/runs/{rid}",
++    }
++
++
++# --------------------------------------------------------------------------- #
++# scheduled_paths
++# --------------------------------------------------------------------------- #
++def test_scheduled_paths_detects_top_level_schedule(tmp_path):
++    wf = tmp_path / "cron.yml"
++    wf.write_text(
++        "name: cron\non:\n  schedule:\n    - cron: '5 * * * *'\n"
++        "jobs:\n  a:\n    runs-on: ubuntu-latest\n"
++    )
++    assert scheduled_paths(tmp_path) == {".github/workflows/cron.yml"}
++
++
++def test_scheduled_paths_ignores_push_only_workflow(tmp_path):
++    (tmp_path / "push.yml").write_text(
++        "name: p\non:\n  push:\n    branches: [main]\njobs:\n  a:\n    runs-on: ubuntu-latest\n"
++    )
++    assert scheduled_paths(tmp_path) == set()
++
++
++def test_scheduled_paths_ignores_schedule_mentioned_in_a_comment(tmp_path):
++    """A comment that merely says 'schedule:' must not make a push job look scheduled."""
++    (tmp_path / "c.yml").write_text(
++        "name: c\n# no schedule: here\non:\n  push: {}\njobs:\n  a:\n    runs-on: ubuntu-latest\n"
++    )
++    assert scheduled_paths(tmp_path) == set()
++
++
++# --------------------------------------------------------------------------- #
++# latest_by_workflow
++# --------------------------------------------------------------------------- #
++def test_latest_by_workflow_takes_first_seen_newest_first_listing():
++    runs = [
++        _run(".github/workflows/a.yml", "skipped", "2026-12-07T04:00:00Z", rid=2),
++        _run(".github/workflows/a.yml", "success", "2026-12-07T03:00:00Z", rid=1),
++    ]
++    latest = latest_by_workflow(runs)
++    assert latest[".github/workflows/a.yml"]["id"] == 2
++
++
++def test_latest_by_workflow_keeps_workflows_separate():
++    runs = [
++        _run(".github/workflows/a.yml", "success", rid=1),
++        _run(".github/workflows/b.yml", "skipped", rid=2),
++    ]
++    latest = latest_by_workflow(runs)
++    assert latest[".github/workflows/a.yml"]["conclusion"] == "success"
++    assert latest[".github/workflows/b.yml"]["conclusion"] == "skipped"
++
++
++# --------------------------------------------------------------------------- #
++# findings
++# --------------------------------------------------------------------------- #
++SCHED = {".github/workflows/a.yml", ".github/workflows/b.yml"}
++
++
++def test_finding_on_skipped_latest_run():
++    latest = {".github/workflows/a.yml": _run(".github/workflows/a.yml", "skipped")}
++    out = findings(latest, SCHED, set())
++    assert len(out) == 1
++    assert out[0]["workflow"] == "a.yml"
++
++
++def test_success_and_failure_are_not_skipped_findings():
++    latest = {
++        ".github/workflows/a.yml": _run(".github/workflows/a.yml", "success"),
++        ".github/workflows/b.yml": _run(".github/workflows/b.yml", "failure"),
++    }
++    assert findings(latest, SCHED, set()) == []
++
++
++def test_non_scheduled_workflow_is_ignored_even_when_skipped():
++    latest = {".github/workflows/pr.yml": _run(".github/workflows/pr.yml", "skipped")}
++    assert findings(latest, SCHED, set()) == []
++
++
++def test_workflow_with_no_resolved_run_is_not_a_finding():
++    """Unknown is not skipped: an unresolved workflow must not fabricate a pass or a fail."""
++    assert findings({}, SCHED, set()) == []
++
++
++def test_allow_list_suppresses_by_filename_and_by_path():
++    latest = {
++        ".github/workflows/a.yml": _run(".github/workflows/a.yml", "skipped"),
++        ".github/workflows/b.yml": _run(".github/workflows/b.yml", "skipped"),
++    }
++    # By bare filename.
++    assert [f["workflow"] for f in findings(latest, SCHED, {"a.yml"})] == ["b.yml"]
++    # By full path.
++    assert [f["workflow"] for f in findings(latest, SCHED, {".github/workflows/b.yml"})] == ["a.yml"]
++    # Both.
++    assert findings(latest, SCHED, {"a.yml", ".github/workflows/b.yml"}) == []
++
++
++def test_null_conclusion_is_not_a_finding():
++    """An in-progress run has conclusion=None; it is not skipped."""
++    latest = {".github/workflows/a.yml": _run(".github/workflows/a.yml", None)}
++    assert findings(latest, SCHED, set()) == []
+diff --git a/tests/test_reports_json_parseable.py b/tests/test_reports_json_parseable.py
+index 964c10b30ab17..42c481ed33315 100644
+--- a/tests/test_reports_json_parseable.py
++++ b/tests/test_reports_json_parseable.py
+@@ -132,7 +132,14 @@ REPORTS = REPO / "reports"
+ # for exactly this reason). Measured with the same `:(glob)reports/*.json`
+ # inventory this test uses, not a directory walk: 475 entries minus the
+ # `intrabar_replay_mega_mutation_20260605.json` directory.
+-PARSED_ARTIFACT_COUNT = 474
++# Re-measured 2026-12-07 (second time): 475. `reports/sign_coherence_2026-12-07.json`
++# landed in 2ba2ea2df8cf without a bump, which put CI Tests red again on both
++# 3.11 and 3.12. This is the ADD case (nothing was removed), and both walks now
++# agree: `find reports -maxdepth 1 -type f -name '*.json'` = 475 and
++# `git ls-files -- ':(glob)reports/*.json'` = 475, sets identical. Note `ls
++# reports/*.json` over-counts by 3 because `reports/intrabar_replay_mega_mutation_20260605.json`
++# is a DIRECTORY and bash expands it — use the two counts above, not `ls`.
++PARSED_ARTIFACT_COUNT = 475
+ 
+ QUARANTINE = REPORTS / "quant_top_notch_ui_data_2026-06-06.json.txt"
+ 
+diff --git a/tools/gha_skipped_latest_gate.py b/tools/gha_skipped_latest_gate.py
+new file mode 100644
+index 0000000000000..b0b3c783a8023
+--- /dev/null
++++ b/tools/gha_skipped_latest_gate.py
+@@ -0,0 +1,252 @@
++#!/usr/bin/env python3
++"""Fail CI when any scheduled workflow's LATEST run ended `skipped`.
++
++Why this exists
++---------------
++A run whose every job is skipped exits 0 and renders GREEN. Nothing in the
++Actions UI, the badge, or a pass/fail census distinguishes it from work that
++actually happened. On 2026-12-07 `asterdex-paper-trading` produced a skipped
++run and stayed invisible for ~10h; `gha-failure-digest` only reports it two
++hours later and, by design, never fails (a red reporter would bury its own
++signal). This gate is the failing half of that pair.
++
++What "skipped" means here
++-------------------------
++The run-level conclusion is `skipped`. That happens when the whole workflow is
++gated out — a job-level `if:` that is false, a `needs` dependency that skipped,
++a matrix exclusion that removed every combination, or a concurrency/condition
++interaction. A single skipped *step* inside a successful run is NOT this
++condition; that is step-level and is audited elsewhere.
++
++Usage
++-----
++    python3 tools/gha_skipped_latest_gate.py                # gate, exit 1 on findings
++    python3 tools/gha_skipped_latest_gate.py --json out.json
++    python3 tools/gha_skipped_latest_gate.py --from-json fixture.json   # offline
++    python3 tools/gha_skipped_latest_gate.py --allow "asterdex-paper-trading.yml"
++
++Exit codes: 0 clean, 1 skipped latest run(s) found, 2 could not evaluate.
++"""
++from __future__ import annotations
++
++import argparse
++import json
++import os
++import sys
++import urllib.request
++from pathlib import Path
++
++REPO_ROOT = Path(__file__).resolve().parent.parent
++WORKFLOW_DIR = REPO_ROOT / ".github" / "workflows"
++DEFAULT_REPO = "eltonaguiar/findtorontoevents_antigravity.ca"
++
++
++# --------------------------------------------------------------------------- #
++# API
++# --------------------------------------------------------------------------- #
++def _token() -> str:
++    tok = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
++    if tok:
++        return tok
++    try:
++        import subprocess
++
++        return subprocess.check_output(["gh", "auth", "token"], text=True).strip()
++    except Exception:
++        return ""
++
++
++def api(path: str, token: str) -> dict:
++    req = urllib.request.Request(
++        f"https://api.github.com{path}",
++        headers={
++            "Authorization": f"token {token}",
++            "Accept": "application/vnd.github+json",
++            "X-GitHub-Api-Version": "2022-11-28",
++        },
++    )
++    with urllib.request.urlopen(req, timeout=45) as r:
++        return json.load(r)
++
++
++# --------------------------------------------------------------------------- #
++# Pure logic (unit-testable, no network)
++# --------------------------------------------------------------------------- #
++def scheduled_paths(workflow_dir: Path = WORKFLOW_DIR) -> set[str]:
++    """Workflow files that declare a `schedule:` trigger, as `.github/workflows/<name>`."""
++    out: set[str] = set()
++    if not workflow_dir.is_dir():
++        return out
++    for f in sorted(workflow_dir.glob("*.y*ml")):
++        try:
++            text = f.read_text(encoding="utf-8", errors="replace")
++        except OSError:
++            continue
++        # A top-level `on:` mapping with a `schedule:` key, indented under it.
++        for line in text.splitlines():
++            if line.strip() == "schedule:" or line.strip().startswith("schedule: ["):
++                out.add(f".github/workflows/{f.name}")
++                break
++    return out
++
++
++def latest_by_workflow(runs: list[dict]) -> dict[str, dict]:
++    """Newest run per workflow path. `runs` must be newest-first."""
++    best: dict[str, dict] = {}
++    for r in runs:
++        path = r.get("path")
++        if not path:
++            continue
++        if path not in best:
++            best[path] = r
++    return best
++
++
++def findings(latest: dict[str, dict], scheduled: set[str], allow: set[str]) -> list[dict]:
++    """Scheduled workflows whose latest run conclusion is `skipped`."""
++    out = []
++    for path in sorted(scheduled):
++        name = path.rsplit("/", 1)[-1]
++        if name in allow or path in allow:
++            continue
++        run = latest.get(path)
++        if not run:
++            continue
++        if (run.get("conclusion") or "") == "skipped":
++            out.append(
++                {
++                    "workflow": name,
++                    "path": path,
++                    "name": run.get("name") or name,
++                    "run_id": run.get("id"),
++                    "event": run.get("event"),
++                    "created_at": run.get("created_at"),
++                    "html_url": run.get("html_url"),
++                }
++            )
++    return out
++
++
++# --------------------------------------------------------------------------- #
++# Collection
++# --------------------------------------------------------------------------- #
++def collect(repo: str, token: str, max_pages: int, cap_lookups: int) -> tuple[dict, list[dict]]:
++    """Page newest-first until every workflow has a latest run, then fill gaps."""
++    runs: list[dict] = []
++    seen: set[str] = set()
++
++    workflows = []
++    page = 1
++    while True:
++        d = api(f"/repos/{repo}/actions/workflows?per_page=100&page={page}", token)
++        workflows.extend(d.get("workflows") or [])
++        if len(d.get("workflows") or []) < 100:
++            break
++        page += 1
++    active = {w["path"]: w for w in workflows if w.get("state") == "active"}
++
++    for p in range(1, max_pages + 1):
++        d = api(f"/repos/{repo}/actions/runs?per_page=100&page={p}", token)
++        batch = d.get("workflow_runs") or []
++        if not batch:
++            break
++        for r in batch:
++            path = r.get("path")
++            if path and path in active and path not in seen:
++                seen.add(path)
++                runs.append(r)
++        if len(seen) >= len(active):
++            break
++
++    # Gap fill: workflows quiet for longer than the paged window.
++    missing = [p for p in active if p not in seen]
++    for path in missing[:cap_lookups]:
++        wf = active[path]
++        try:
++            d = api(
++                f"/repos/{repo}/actions/workflows/{wf['id']}/runs?per_page=1&branch=main",
++                token,
++            )
++            got = d.get("workflow_runs") or []
++            if got:
++                runs.append(got[0])
++                seen.add(path)
++        except Exception as e:  # noqa: BLE001 - reported, not fatal
++            print(f"[skipped-gate] lookup failed for {path}: {e}", file=sys.stderr)
++
++    return latest_by_workflow(sorted(runs, key=lambda r: r.get("created_at") or "", reverse=True)), [
++        {"path": p, "name": active[p].get("name")} for p in missing[cap_lookups:]
++    ]
++
++
++def main() -> int:
++    ap = argparse.ArgumentParser()
++    ap.add_argument("--repo", default=DEFAULT_REPO)
++    ap.add_argument("--json", default="")
++    ap.add_argument("--from-json", default="", help="offline: file of workflow_runs")
++    ap.add_argument("--max-pages", type=int, default=30)
++    ap.add_argument("--cap-lookups", type=int, default=250)
++    ap.add_argument("--allow", action="append", default=[],
++                    help="workflow file name or path to ignore (repeatable)")
++    args = ap.parse_args()
++
++    sched = scheduled_paths()
++    if not sched:
++        print("[skipped-gate] could not read any scheduled workflow locally", file=sys.stderr)
++        return 2
++
++    if args.from_json:
++        raw = json.loads(Path(args.from_json).read_text())
++        runs = raw.get("workflow_runs", raw) if isinstance(raw, dict) else raw
++        latest = latest_by_workflow(
++            sorted(runs, key=lambda r: r.get("created_at") or "", reverse=True)
++        )
++        unevaluated: list[dict] = []
++    else:
++        token = _token()
++        if not token:
++            print("[skipped-gate] no GitHub token (GH_TOKEN/GITHUB_TOKEN/gh auth)", file=sys.stderr)
++            return 2
++        try:
++            latest, unevaluated = collect(args.repo, token, args.max_pages, args.cap_lookups)
++        except Exception as e:  # noqa: BLE001
++            print(f"[skipped-gate] cannot enumerate runs: {e}", file=sys.stderr)
++            return 2
++
++    found = findings(latest, sched, set(args.allow))
++
++    print(f"[skipped-gate] scheduled workflows on disk: {len(sched)}")
++    print(f"[skipped-gate] with a latest run resolved:  {len(latest)}")
++    if unevaluated:
++        print(f"[skipped-gate] NOT resolved (treated as unknown): {len(unevaluated)}")
++
++    if args.json:
++        Path(args.json).write_text(
++            json.dumps(
++                {
++                    "scheduled_on_disk": sorted(sched),
++                    "evaluated": len(latest),
++                    "skipped_latest": found,
++                    "unevaluated": unevaluated,
++                },
++                indent=2,
++            )
++            + "\n"
++        )
++
++    if not found:
++        print("[skipped-gate] PASS — no scheduled workflow's latest run is `skipped`")
++        return 0
++
++    print(f"[skipped-gate] FAIL — {len(found)} scheduled workflow(s) have a skipped latest run:")
++    for f in found:
++        print(f"  - {f['workflow']}: run {f['run_id']} ({f['event']}, {f['created_at']}) {f['html_url']}")
++    print(
++        "\nA skipped run exits 0 and renders green. Fix the job-level condition that "
++        "gated it out, or add `--allow <workflow>.yml` if the skip is intended."
++    )
++    return 1
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/tools/symbol_lookup.py b/tools/symbol_lookup.py
+index 94309bc0eb262..6bbebb7fba5ca 100644
+--- a/tools/symbol_lookup.py
++++ b/tools/symbol_lookup.py
+@@ -60,7 +60,12 @@ SYMBOL_ALIASES = {
+     "AAVE": "AAVEUSDT", "AAVE-USD": "AAVEUSDT",
+     "TRX": "TRXUSDT", "TRX-USD": "TRXUSDT",
+     "PEPE": "PEPEUSDT", "PEPE-USD": "PEPEUSDT",
+-    "WIF": "WIFUSDT", "MATIC": "MATICUSDT", "POL": "POLUSDT",
++    # 2026-12-07: MATICUSDT still answers HTTP 200 on api.binance.us but its last
++    # bar is 2025-01-09 — a delisted market serving a frozen price. Any pick on
++    # MATIC was therefore priced at a 23-month-old value while every check passed.
++    # POL is MATIC's 1:1 successor and POLUSDT returns a current bar.
++    "WIF": "WIFUSDT", "MATIC": "POLUSDT", "MATIC-USD": "POLUSDT", "POL": "POLUSDT",
++    "POL-USD": "POLUSDT",
+     "ATOM": "ATOMUSDT", "FIL": "FILUSDT", "APT": "APTUSDT",
+     "LTC": "LTCUSDT", "UNI": "UNIUSDT", "HBAR": "HBARUSDT",
+ }
+diff --git a/updates/2026-12-07-gha-runtime-qa-full-log-sweep.md b/updates/2026-12-07-gha-runtime-qa-full-log-sweep.md
+new file mode 100644
+index 0000000000000..76307030722b2
+--- /dev/null
++++ b/updates/2026-12-07-gha-runtime-qa-full-log-sweep.md
+@@ -0,0 +1,326 @@
++# GHA runtime QA — full-log sweep of 421 workflows, and the four defects it found
++
++**Date:** 2026-12-07
++**Scope:** every workflow's *latest run*, full log (not the check conclusion), scheduled workflows called out separately.
++
++## Method
++
++A run that exits 0 is not a clean run. This audit read the complete log of the
++latest run of all 421 workflows that have one, and scanned each line for errors,
++warnings, swallowed failures, silent no-ops and symbol-lookup defects.
++
++```
++# per-workflow latest run (424 workflows, all pages of /actions/workflows)
++python3 /tmp/wf_census.py                     # -> /tmp/wf_latest.json  (424 records)
++
++# full log of each latest run, 23 pattern classes, samples retained
++python3 /tmp/log_audit.py                     # -> /tmp/log_audit.json   (421 audited)
++```
++
++The bundled `tools/gha_latest_run_log_audit.py` was **not** used: it overrides
++`run_id` from a single `gh run list --limit 1200` call, so any workflow quieter
++than that window silently keeps a run id from its stale
++`reports/GHA_PER_WORKFLOW_RUN_MATRIX.json` snapshot (last written 2026-12-03).
++
++## Result summary
++
++| Latest conclusion | Workflows |
++|---|---|
++| `success` | 409 |
++| `failure` | 7 |
++| in progress | 5 |
++| no run on record | 3 |
++
++Of the 409 green latest runs, **47 contain error-class log lines**. The count
++per class (workflows, not lines):
++
++`SWALLOWED 59` · `EMPTY_RESULT 43` · `WARN_ANNOTATION 42` · `SKIPPED_WORK 34` ·
++`ERROR_ANNOTATION 16` · `HTTP_4XX 16` · `MODULE_MISSING 13` · `GIT_FATAL 10` ·
++`FILE_MISSING 6` · `PY_DEPRECATION 6` · `NAN_INF 5` · `NODE_DEPRECATION 4` ·
++`TRACEBACK 4` · `SYMBOL_NO_DATA 2` · `SYMBOL_NOT_FOUND 1` · `HTTP_5XX 1` ·
++`TIMEOUT 2`
++
++Only **one** scheduled workflow had a red latest run.
++
++---
++
++## Defect 1 — the one scheduled failure (fixed)
++
++`gha-quality-framework` run `47723805229` failed at step 6,
++`Gate on NEW blocking violations (baseline)`:
++
++```
++--check (baseline): 1 NEW blocking violation(s) of 91 total
++  NEW Q8 hypothesis-registry-guard: 1 job(s) without timeout-minutes
++```
++
++`.github/workflows/hypothesis-registry-guard.yml` had no `timeout-minutes` on its
++`ids` job, so the repo's own static rule Q8 was violated and the gate refused.
++
++**Resolved upstream:** main already carries `timeout-minutes: 10` on that job
++(added 2026-12-05, with the same reasoning), so this audit's local branch was
++simply behind main. Nothing to change; the finding is recorded because the
++**cron was red**, not because the fix was missing.
++
++While re-checking against current main, a *different* new blocking violation
++surfaced, and that one was not yet fixed:
++
++```
++--check (baseline): 1 NEW blocking violation(s) of 84 total
++  NEW Q7 Unified Audit Dashboard: gate-shaped step swallows failure:
++      Run validation gate by asset class (forward-ledger promotion gates → validation_gate_by_class.json)
++```
++
++That step is deliberately non-fatal — its own comment says *"a failed gate is a
++finding, not a pipeline error, and the board JSON is what the dashboard reads"*
++— but its name did not use the framework's sanctioned `TOLERANT_DECL_RE`
++declaration, so Q7 read it as a silent swallow. **Fix:** declare it in the name,
++`(advisory — …)`. Behaviour is unchanged; the artifact is still consumed by
++`/audit/validation_gate.html` (Q6 passes), and failures still emit
++`::warning title=validation-gate::`.
++
++**Verified:** `python3 tools/gha_quality_framework.py --check --baseline GHACTIONS_LIVE/gha_quality_baseline.json`
++→ `0 NEW blocking violation(s) of 84 total`, exit 0.
++
++---
++
++## Defect 2 — crypto intrabar TP/SL resolution was dead on every runner (fixed)
++
++This is the highest-impact finding, and the run was **green**.
++
++`audit-dashboard.yml` run `47741780111` (success, 18,332 log lines):
++
++```
++542 × HTTP Error 451
++488 × symbol resolution failed
++186 distinct symbols affected
++539 × provider=binance:api…
++```
++
++HTTP **451 = "Unavailable For Legal Reasons"**: GitHub's hosted runners are
++US-region, and Binance geo-blocks all four global hosts there.
++
++The cause is a two-path split in `audit_trail/universal_pick_resolver.py`:
++
++- `_fetch_prices_failover()` (L474) correctly tries
++  `api.binance.com → api1 → api2 → api.binance.us → data-api.binance.vision`,
++  then **Bybit**, then a CoinGecko backfill. It works — the log says
++  `Primary prices from api.binance.us: 629 tickers`.
++- `_fetch_binance_klines_ohlcv()` (L841) — the **intrabar** OHLCV path used for
++  TP/SL resolution — tried only the four blocked hosts and had no fallback.
++
++So spot prices resolved and intrabar bars did not. Every failure is logged at
++`WARNING`, which is why the job stayed green.
++
++**Measured host behaviour from this environment:**
++
++| host | `/api/v3/klines` |
++|---|---|
++| `api.binance.com` | 200 |
++| `api.binance.us` | 200 |
++| `data-api.binance.vision` | 200 |
++| `api.bybit.com` `/v5/market/kline` | 200 |
++
++**Fix:** add `api.binance.us` and `data-api.binance.vision` to the intrabar host
++tuple. Order only affects latency; both were already trusted by the price path.
++
++---
++
++## Defect 3 — `MATIC` resolved to a delisted market frozen at 2025-01-09 (fixed)
++
++`signal-recorder.yml` (green) logged, for all four timeframes:
++
++```
++MATICUSDT/1h: Exchange or symbol not found.
++MATICUSDT/4h: Exchange or symbol not found.
++MATICUSDT/1d: Exchange or symbol not found.
++MATICUSDT/1w: Exchange or symbol not found.
++```
++
++`coinglass-scanner.yml` (green) logged `No data for MATICUSDT, skipping`.
++
++`tools/symbol_lookup.py` mapped `MATIC → MATICUSDT`. That symbol did not simply
++disappear — it answers **HTTP 200 with a stale bar**, which is worse than a 404:
++
++```
++MATICUSDT  200  [[1736470800000, ...]]   ← 2025-01-09
++POLUSDT    200  [[1796619600000, ...]]   ← 2026-12-07
++```
++
++MATIC was renamed to POL (1:1); the old market is a zombie serving a
++23-month-old price. Any pick priced through it silently received a frozen
++value.
++
++**Fix:** `MATIC`, `MATIC-USD` → `POLUSDT`; added the missing `POL-USD`.
++**Verified:** `MATIC -> POLUSDT`, `POL -> POLUSDT`, `MATIC-USD -> POLUSDT`.
++
++---
++
++## Defect 4 — the self-optimizing bot was a 11-second no-op (fixed)
++
++`self_optimizing_trading.yml` run `47748719625`, conclusion **success**, total
++runtime **11 seconds**:
++
++```
++WARNING - No data for BTC-USD, skipping...
++WARNING - No data for ETH-USD, skipping...
++WARNING - No data for SOL-USD, skipping...
++WARNING - No data for ADA-USD, skipping...
++WARNING - No data for DOT-USD, skipping...
++```
++
++All five configured symbols produced no data, yet the process exited 0 and
++saved `trading_results.json` as if a cycle had run. The job's environment shows
++why:
++
++```
++COINGECKO_API_KEY:
++CRYPTOCOMPARE_API_KEY:
++```
++
++Both secrets are empty, so the CoinGecko path (the bot's primary source) gets no
++key, marks itself unhealthy, and the CryptoCompare fallback has the same
++problem.
++
++**Fix:** count symbols that produced data; when the count is 0, log an explicit
++error naming all symbols and the credential cause, and return exit code **1**
++from `main()`. A bot that traded nothing can no longer look like a bot that
++traded and held.
++
++> Note: this changes the job's conclusion to red on every run until the two
++> secrets are set. That is the intended behaviour — the alternative is a green
++> job that has done nothing for days.
++
++---
++
++## Other green-but-degraded findings (reported, not changed)
++
++These are real but were left alone because each needs an owner decision, not a
++one-line fix:
++
++| Workflow | log evidence | why green |
++|---|---|---|
++| `master-automation-scheduler.yml` | `No module named 'requests'` → `Error in aggregation` | try/except |
++| `forward-signal-scanner.yml` | `[ERROR] Loading UltimateOmniscientStrategy: No module named 'scipy'` | non-fatal load |
++| `quan-engine-live.yml` | `No module named 'paper_trading'`, `audit_trail package not available` | caught |
++| `audit-dashboard.yml` | `ml_gatekeeper` missing → A/B disabled; `yfinance` missing → DXY gate disabled | `[WARNING]` |
++| `ml-battleground-f.yml` | `pymysql` missing → MySQL write path unavailable | caught |
++| `cross-aggregator.yml` | 19 × `Could not load …/active_picks.json` (mercury2, battleground, breakout_arena) | `[WARN]` |
++| `gha-queue-audit.yml` | 24 × `fatal: unable to access …: 403` on its own report commit | push retried, job still exits 0 |
++| `alpha-engine-fast.yml` | `Quote not found for symbol: MEW1-USD`, `POPCAT1-USD` | per-symbol try/except |
++| `self_optimizing_trading.yml` | see Defect 4 | fixed below |
++
++`MEW1-USD` / `POPCAT1-USD` are CMC-id-style names hardcoded in
++`quan_engine/failover_system.py:729-730` that Yahoo does not serve — the same
++"correct-looking but wrong symbol" class as Defect 3. They need a verified
++Yahoo-id map, not a guess, so they are reported rather than patched.
++
++---
++
++## Defect 5 — `CI Tests` was red on main for an unrelated artifact pin (fixed)
++
++While validating this branch, `test (3.11)` and `test (3.12)` both failed the
++same two tests, deterministically:
++
++```
++FAILED tests/test_reports_json_parseable.py::test_parseable_artifact_inventory_is_pinned
++  AssertionError: 475 committed `reports/*.json` artifacts, pinned 474
++FAILED tests/test_reports_json_parseable.py::test_a_directory_named_like_json_is_not_mistaken_for_an_artifact
++  AssertionError: PARSED_ARTIFACT_COUNT (474) does not equal the committed inventory size (475)
++```
++
++This is not caused by this branch — the pin is 474 on `main` and the inventory
++is 475. The artifact that landed without a bump is
++`reports/sign_coherence_2026-12-07.json` (commit `2ba2ea2df8cf`). The pin's own
++comment predicts this exactly ("a generated artifact landing alone is exactly how
++this went red four times"). This is the **add** case, not the interesting
++removal case.
++
++**Fix:** `PARSED_ARTIFACT_COUNT = 475`, with the measurement recorded in the
++comment. Both walks now agree and have identical member sets:
++
++```
++find reports -maxdepth 1 -type f -name '*.json'   -> 475
++git ls-files -- ':(glob)reports/*.json'           -> 475   (sets identical)
++```
++
++> Trap recorded for the next reader: `ls reports/*.json | wc -l` returns **478**,
++> because `reports/intrabar_replay_mega_mutation_20260605.json` is a **directory**
++> and bash expands it. Use the two counts above.
++
++**Verified:** `python3 -m pytest tests/test_reports_json_parseable.py -q` → 7 passed.
++
++---
++
++## New: skipped-run gate
++
++`asterdex-paper-trading` sat **skipped and green** for ~10h on 2026-12-07.
++`gha-failure-digest.yml` reports that class but is deliberately a reporter —
++its own header says *"This is a REPORTER, not a gate. It exits 0 even when
++workflows are failing."* Nothing failed when a workflow skipped.
++
++Added `tools/gha_skipped_latest_gate.py` + `.github/workflows/gha-skipped-run-gate.yml`
++(cron `21 */2 * * *`, the least-used minute in this repo — 1 other workflow):
++
++- resolves every active workflow's newest run (paged `runs` newest-first, then
++  per-workflow gap fill for quiet workflows, cap 250);
++- treats only a **run-level** `skipped` conclusion as a finding (a skipped
++  *step* inside a successful run is a different defect);
++- ignores non-scheduled workflows, and treats an unresolved workflow as
++  *unknown*, never as a pass or a fail;
++- `--allow <workflow>.yml` for an intended skip;
++- exit **1** on findings, **0** clean, **2** when it cannot evaluate.
++
++**Verified:**
++```
++# assertion that it actually fails
++python3 tools/gha_skipped_latest_gate.py --from-json /tmp/skipfix.json
++  -> FAIL — 1 scheduled workflow(s) have a skipped latest run: asterdex-paper-trading.yml
++  -> EXIT=1
++python3 tools/gha_skipped_latest_gate.py --from-json /tmp/cleanfix.json
++  -> PASS
++  -> EXIT=0
++
++# live against the API
++python3 tools/gha_skipped_latest_gate.py
++  scheduled workflows on disk: 335
++  with a latest run resolved:  307
++  PASS — no scheduled workflow's latest run is `skipped`
++
++# tests
++python3 -m pytest tests/test_gha_skipped_latest_gate.py -q   -> 11 passed
++actionlint .github/workflows/gha-skipped-run-gate.yml        -> clean
++```
++
++### Known limitation
++
++The gap fill is capped and queries `branch=main`, so a workflow whose newest run
++is on another branch, or quieter than both the paged window and the lookup cap,
++is reported as **not resolved** rather than evaluated. The gate prints that
++count on every run instead of folding it into the verdict.
++
++---
++
++## Files changed
++
++| File | Change |
++|---|---|
++| `.github/workflows/audit-dashboard.yml` | step 292 declared `(advisory — …)` so Q7 stops reading an intentional non-fatal gate as a swallow |
++| `audit_trail/universal_pick_resolver.py` | intrabar host list + `binance.us`, `data-api.binance.vision` |
++| `tools/symbol_lookup.py` | `MATIC`/`MATIC-USD` → `POLUSDT`, add `POL-USD` |
++| `self_optimizing_bot.py` | zero-data cycle logs an error and exits 1 |
++| `tests/test_reports_json_parseable.py` | pin 474 → 475 (`reports/sign_coherence_2026-12-07.json`), measurement recorded |
++| `tools/gha_skipped_latest_gate.py` | **new** gate |
++| `.github/workflows/gha-skipped-run-gate.yml` | **new** workflow |
++| `tests/test_gha_skipped_latest_gate.py` | **new** 11 tests |
++| `AGENTS.md` | registry rows for the new gate |
++
++## Verification run
++
++```
++python3 -m py_compile self_optimizing_bot.py tools/symbol_lookup.py \
++    audit_trail/universal_pick_resolver.py                       -> OK
++python3 -m pytest tests/test_gha_skipped_latest_gate.py -q        -> 11 passed
++python3 tools/gha_quality_framework.py --check --baseline ...     -> 0 NEW of 90
++actionlint <both touched workflows>                               -> clean
++```
+-- 
+2.56.1.windows.2
+
+
+From ffae6d9530e85b4a60b2dc200c089f91762bf9f3 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eaguiar2015@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 05:44:37 +0000
+Subject: [PATCH 2/2] ci: retrigger pull_request checks after history rebuild
+
+-- 
+2.56.1.windows.2
+

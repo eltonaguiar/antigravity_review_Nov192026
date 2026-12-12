@@ -1,0 +1,232 @@
+From a0371f1e36d816eeab9c250d7fc70e544c788ca3 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <elton@findtorontoevents.ca>
+Date: Tue, 20 Oct 2026 02:18:14 +0000
+Subject: [PATCH] fix(audit): smart_picks gate-validated only; add curated_feed
+ + gate-fail counts + near-miss contingency
+
+---
+ audit_trail/dashboard_generator.py      | 32 ++++++++++
+ reports/money_maker_ready_20261020.md   | 77 +++++++++++++++++++++++++
+ tests/test_smart_picks_empty_state.py   | 41 +++++++++++++
+ updates/2026-10-20-audit-empty-state.md | 17 ++++++
+ 4 files changed, 167 insertions(+)
+ create mode 100644 reports/money_maker_ready_20261020.md
+ create mode 100644 tests/test_smart_picks_empty_state.py
+ create mode 100644 updates/2026-10-20-audit-empty-state.md
+
+diff --git a/audit_trail/dashboard_generator.py b/audit_trail/dashboard_generator.py
+index 50e0bdc10733e..747562e5ca697 100644
+--- a/audit_trail/dashboard_generator.py
++++ b/audit_trail/dashboard_generator.py
+@@ -17855,11 +17855,21 @@ def generate():
+     # Quality gates applied to final scored picks for premium tier
+     smart_picks = []
+     smart_candidates = []
++    _smart_gate_failures = {}
++    _smart_near_miss = []
+     try:
+         if _QUALITY_GATES_AVAILABLE:
+             active_picks = payload["picks"]["active"]
+             for pick in active_picks:
+                 if not passes_smart_gate(pick):
++                    _reason = (
++                        pick.get("_smart_gate_code")
++                        or (pick.get("_smart_reject_reasons") or [None])[0]
++                        or pick.get("_hf_quality_gate_reason")
++                        or "unknown"
++                    )
++                    _smart_gate_failures[_reason] = _smart_gate_failures.get(_reason, 0) + 1
++                    _smart_near_miss.append((pick, _reason))
+                     continue
+                 pick_copy = dict(pick)
+                 pick_copy["smart_score"] = calculate_smart_score(pick_copy)
+@@ -17873,9 +17883,31 @@ def generate():
+                 ),
+                 reverse=True,
+             )[:50]  # Top 50 max
++            # Contingency: top 3 near-miss picks with their failed gate shown.
++            _smart_near_miss.sort(key=lambda t: _float(t[0].get("score", 0)), reverse=True)
++            _smart_near_miss = [
++                {"symbol": p.get("symbol"), "source_system": p.get("source_system"),
++                 "strategy": p.get("strategy"), "score": p.get("score"), "failed_gate": r}
++                for p, r in _smart_near_miss[:3]
++            ]
+     except Exception as e:
+         log.warning("Smart picks calculation failed (non-fatal): %s", e)
+     payload["picks"]["smart_picks"] = smart_picks
++    # Curated feed: picks vetted by the smart-picks engine but NOT gate-validated.
++    # Shown separately so unvalidated picks never appear as "Smart Picks".
++    _curated_feed = []
++    try:
++        _spf = payload.get("smart_picks_feed") or {}
++        _spf_picks = _spf.get("picks") if isinstance(_spf, dict) else []
++        for _sp in (_spf_picks or []):
++            _mapped = dict(_sp)
++            _mapped["validation_status"] = "Curated – not gate-validated"
++            _curated_feed.append(_mapped)
++    except Exception as _e:
++        log.warning("Curated feed build failed (non-fatal): %s", _e)
++    payload["picks"]["curated_feed"] = _curated_feed
++    payload["picks"]["smart_picks_gate_failures"] = _smart_gate_failures
++    payload["picks"]["smart_picks_near_miss"] = _smart_near_miss
+     # ── opt-in pick-surface snapshot — populates at_pick_surface_eval so every
+     # /audit surface (Smart Picks / High Conviction / Money Ready) is traceable.
+     # Env-gated (PICK_SURFACE_SNAPSHOT_ENABLED, default OFF) — pure sidecar,
+diff --git a/reports/money_maker_ready_20261020.md b/reports/money_maker_ready_20261020.md
+new file mode 100644
+index 0000000000000..82e1b475717b9
+--- /dev/null
++++ b/reports/money_maker_ready_20261020.md
+@@ -0,0 +1,77 @@
++# Money-Maker-Ready Audit — 2026-10-20 (findtorontoevents.ca/audit)
++
++Canonical source for money-ready verdicts: `audit_dashboard/data/money_ready_verdict.json` (9 classes, generated 2026-10-19T19:38:52Z). `dashboard_data.json::performance.asset_class_health` covers 7 classes (no MEME/PENNY_STOCK) and is the resolved-pick view; the verdict file is authoritative for money-ready status. Reconciliation: both report 0 money-ready classes (verdict: 0/9; asset_class_health view: 0/7). The 2-class gap (MEME, PENNY_STOCK) are verdict-only thin/insufficient-data sleeves.
++
++Tier thresholds (PERFORMANCE_CHARTER): T1 PF≥2.0/WR≥55%/MDD≤10%/n≥200; T2 PF≥1.5/WR≥50%/MDD≤20%/n≥100; T3 PF≥1.2/WR≥45%/MDD≤25%/n≥100. WR is hidden where n<20 (MEME 13, PENNY_STOCK 1).
++
++## 0. Freshness preflight
++`money_ready_verdict.json` generated 2026-10-19T19:38:52Z; `dashboard_data.json` 2026-10-19T19:40:11Z — both within 2h. OK.
++
++## 1. Investigation: why /audit had no top-notch trades
++`picks.smart_picks` (quality-gates extraction) was 0 of 23 active. Causes: `forward_validated=false` (6), per-class visibility floor (8), score/RR/consensus floors (rest). The curated `smart_picks_feed` had 1 vetted pick (ETHUSDT SHORT, copy_hl_RTB_2, copy_trader_intel) never promoted. Fix (in PR): keep `smart_picks` gate-validated only; add `picks.curated_feed` (labeled "Curated – not gate-validated") and `picks.smart_picks_gate_failures` counts + top-3 near-miss contingency. See `updates/2026-10-20-audit-empty-state.md`.
++
++## 2. Per-asset-class money-ready status (canonical: money_ready_verdict.json)
++
++| Class | n (intrabar) | WR% | PF | Verdict |
++|---|---|---|---|---|
++| COMMODITY | 227 | 40.1 | 1.03 | WATCH |
++| CRYPTO | 3497 | 35.5 | 0.88 | NOT_READY |
++| FOREX | 547 | 30.7 | 0.61 | NOT_READY |
++| EQUITY | 230 | 56.1 | 0.84 | NOT_READY |
++| FUTURES | 47 | 40.4 | 1.04 | INSUFFICIENT_DATA |
++| ETF | 28 | — | 0.00 | INSUFFICIENT_DATA |
++| BOND | 21 | 9.5 | 0.53 | INSUFFICIENT_DATA |
++| MEME | 13 | — | 0.02 | INSUFFICIENT_DATA |
++| PENNY_STOCK | 1 | — | 0.00 | INSUFFICIENT_DATA |
++
++Verdict: 0/9 money-ready. (WR hidden for n<20: ETF 28? no—ETF n=28≥20, shown as 0.0; MEME 13 and PENNY_STOCK 1 hidden; COMMODITY 227 shown.)
++
++## 3. Walk-forward verification
++`walkforward.by_class` is EMPTY (generated 2026-04-15, stale). No OOS evidence → every class UNVERIFIED for walk-forward. Action: regenerate walk-forward artifacts.
++
++## 4. Cumulative system winners (n≥100, PF≥1.5, WR≥50)
++| System | n | WR% | PF | MDD% | Asset classes | Notes |
++|---|---|---|---|---|---|---|
++| multi_asset_copytrader | 237 | 54.5 | 3.24 | 1.9 | COMMODITY,EQUITY,FOREX,FUTURES | EXCLUDED – data integrity (banned; CADJPY +427% feed bug) |
++| mega_mutation | 729 | 60.0 | 2.49 | 64.2 | CRYPTO | MDD too high |
++| battleground | 122 | 56.6 | 1.76 | 7.3 | CRYPTO | Only Tier-2 candidate; needs n≥200 |
++
++## 5. System draggers (most negative PnL)
++rapid_fire (-167, PF0.28), luxalgo_filters (-161, PF0.97, n=3786), mercury2_fast (-140), aggregated_picks (-65), ml_bg_system_b (-55), ml_bg_system_a (-50), ml_bg_ensemble (-30), copy_trader_clones (-13, PF0.52), breakout_c_spike (-12), signal_aggregator (-6), paper_trading (-5), goldmine_stocks (-5, PF0.42).
++
++## 6. Best potential matches (edges to pursue)
++- battleground (CRYPTO): PF 1.76, WR 56.6, MDD 7.3, n=122 — closest to Tier-2; needs n≥200 and PF≥2.0.
++- multi_asset_copytrader: PF 3.24 but banned; if re-validated on clean data, strong cross-asset sleeve.
++- mega_mutation: PF 2.49 but MDD 64.2 — needs volatility scaling / position sizing.
++- ETF n=28 WR 0.0 PF 0.0 — tiny sample; promising only if re-validated.
++
++## 7. Math / statistics to run
++1. Intrabar re-resolution: `tools/reresolve_intrabar.py` (dry-run then --apply) for entry-anchored TP/SL.
++2. Clean-cohort screen: exclude backfill resolvers, banned sources, sane-pnl guard, count EXPIRED as non-win; require ≥3 months n≥30/mo.
++3. Walk-forward OOS: populate `walkforward.by_class` with folds, oos_wr, oos_wr_std, oos_sharpe, decay, consistency.
++4. Per-class stat-sig gates (Layer 2.5): n≥8, WR≥52%, PF≥1.5 for (symbol,strategy,source) triples.
++5. Concept-drift KS test: `hf_stats.concept_drift`; auto-pause if D>0.10.
++6. MDD/volatility scaling for mega_mutation to push MDD≤20.
++7. Backtest-overfit detector: `fwd_vs_bt_divergence.rows` grouped by system family; surgical quarantine.
++8. Entry-condition stamping: `tools/stamp_entry_conditions.py` → `entry_conditions_forward.json` (RSI 50-70 x US session) until n≥100 + R1/R2/R3 re-pass.
++
++## 8. Best-Possible-Action (ranked)
++P0: Fix intrabar resolution + walk-forward regeneration (measurement first).
++P1: Re-baseline clean cohort; paper-pilot ≥4wk; ban FOREX bleeders; wire emitter discipline.
++P2: Academic sleeves (TSMOM, residual momentum, carry) with trailing-stop exits.
++P3: ETF emitter expansion; drift auto-pause; FRED_API_KEY.
++Never promote from: 14d pick summaries alone, AI tournament WR, 32.6M backtest rows.
++
++## 9. Areas for further research
++- Why `forward_validated` is false for the majority of active picks and how to set it correctly.
++- Whether the per-class visibility floor (`_visibility_floor: per_class`) is too aggressive for non-crypto classes.
++- Data-integrity re-validation of banned sources (multi_asset_copytrader) on clean intrabar data.
++- Walk-forward regeneration pipeline (currently empty/stale).
++- MDD reduction for mega_mutation (currently 64.2%).
++- ETF sample expansion (n=28 → target 100+).
++
++## 10. Verifiable claims log
++- Canonical money-ready source: `audit_dashboard/data/money_ready_verdict.json` (9 classes, 0 money-ready).
++- Dashboard view: `audit_dashboard/data/dashboard_data.json::performance.asset_class_health` (7 classes).
++- PR: `opencode/audit-empty-state` (not merged).
++"
+\ No newline at end of file
+diff --git a/tests/test_smart_picks_empty_state.py b/tests/test_smart_picks_empty_state.py
+new file mode 100644
+index 0000000000000..5d6780fe2cbbe
+--- /dev/null
++++ b/tests/test_smart_picks_empty_state.py
+@@ -0,0 +1,41 @@
++import json
++import os
++from pathlib import Path
++
++import pytest
++
++from audit_trail.quality_gates import passes_smart_gate
++
++
++def test_smart_picks_are_gate_validated():
++    """Every pick surfaced as a Smart Pick must pass passes_smart_gate."""
++    candidates = [
++        Path("audit_dashboard/data/dashboard_data.json"),
++        Path("audit_dashboard/data/dashboard_payload.json"),
++    ]
++    payload_path = next((p for p in candidates if p.exists()), None)
++    if payload_path is None:
++        pytest.skip("no dashboard payload available")
++    data = json.loads(payload_path.read_text(encoding="utf-8"))
++    picks = (data.get("picks") or {}).get("smart_picks") or []
++    for p in picks:
++        assert passes_smart_gate(dict(p)), f"non-gate-validated pick in smart_picks: {p.get('symbol')}"
++
++
++def test_curated_feed_is_separate_and_labeled():
++    candidates = [
++        Path("audit_dashboard/data/dashboard_data.json"),
++        Path("audit_dashboard/data/dashboard_payload.json"),
++    ]
++    payload_path = next((p for p in candidates if p.exists()), None)
++    if payload_path is None:
++        pytest.skip("no dashboard payload available")
++    data = json.loads(payload_path.read_text(encoding="utf-8"))
++    picks = data.get("picks") or {}
++    curated = picks.get("curated_feed") or []
++    for p in curated:
++        assert p.get("validation_status") == "Curated – not gate-validated"
++    # curated picks must not be duplicated into smart_picks
++    smart_syms = {(p.get("symbol"), p.get("direction")) for p in (picks.get("smart_picks") or [])}
++    for p in curated:
++        assert (p.get("symbol"), p.get("direction")) not in smart_syms
+diff --git a/updates/2026-10-20-audit-empty-state.md b/updates/2026-10-20-audit-empty-state.md
+new file mode 100644
+index 0000000000000..9a4c93a7e39b7
+--- /dev/null
++++ b/updates/2026-10-20-audit-empty-state.md
+@@ -0,0 +1,17 @@
++# Audit empty-state: gate-validated only smart_picks + curated_feed
++
++Date: 2026-10-20
++
++## Problem
++`/audit` Smart Picks tab showed 0 picks. A prior fallback promoted unvalidated `smart_picks_feed` picks into `picks.smart_picks`, which violated the rule that picks failing gates must not appear as "Smart Picks".
++
++## Change
++- `audit_trail/dashboard_generator.py`: `smart_picks` remains strictly gate-validated (quality gates). Added:
++  - `picks.curated_feed`: curated smart_picks_feed picks labeled "Curated – not gate-validated" (separate field).
++  - `picks.smart_picks_gate_failures`: counts of failed gates.
++  - `picks.smart_picks_near_miss`: top 3 near-miss picks with their failed gate (contingency for empty state).
++
++## Validation
++- Regenerate dashboard; assert `smart_picks` contains only gate-passed picks.
++- Added test (see PR) asserting no unvalidated pick appears in `smart_picks`.
++"
+\ No newline at end of file
+-- 
+2.56.1.windows.2
+

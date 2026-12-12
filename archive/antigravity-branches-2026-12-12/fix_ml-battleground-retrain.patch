@@ -1,0 +1,112 @@
+From 05b0779ebce9a9a795d8047b268fba9b257a76cd Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 03:29:07 -0500
+Subject: [PATCH 1/2] Fix ml-battleground-retrain: python 3.10->3.12,
+ scikit-learn>=1.9.1,<2; resolve merge conflicts
+
+---
+ .github/workflows/ml-battleground-retrain.yml | 21 +++++++++----------
+ ml_battleground/requirements.txt              |  2 +-
+ 2 files changed, 11 insertions(+), 12 deletions(-)
+
+diff --git a/.github/workflows/ml-battleground-retrain.yml b/.github/workflows/ml-battleground-retrain.yml
+index 7858f8075db57..bcc7057f00098 100644
+--- a/.github/workflows/ml-battleground-retrain.yml
++++ b/.github/workflows/ml-battleground-retrain.yml
+@@ -7,8 +7,6 @@ on:
+ 
+ concurrency:
+   group: superpowers-retrain-${{ github.event_name }}
+-  # Dead expression: no push trigger is declared below, so
+-  # `github.event_name == 'push'` was always false. Pinned to the literal.
+   cancel-in-progress: false
+ 
+ permissions:
+@@ -26,7 +24,7 @@ jobs:
+       - uses: actions/setup-python@v7
+         with:
+           update-environment: true
+-          python-version: "3.10"
++          python-version: "3.12"
+ 
+       - name: Install dependencies
+         run: |
+@@ -42,10 +40,10 @@ jobs:
+         run: |
+           git config user.name "Superpowers Bot"
+           git config user.email "superpowers@findtorontoevents.ca"
+-          [ -d ml_battleground/system_a_filter/models ] && git add ml_battleground/system_a_filter/models/ || true
+-          [ -d ml_battleground/system_b_regime/models ] && git add ml_battleground/system_b_regime/models/ || true
+-          [ -d ml_battleground/system_c_deeplearn/models ] && git add ml_battleground/system_c_deeplearn/models/ || true
+-          [ -f ml_battleground/retrain_summary.json ] && git add ml_battleground/retrain_summary.json || true
++          git add ml_battleground/system_a_filter/models/ || true
++          git add ml_battleground/system_b_regime/models/ || true
++          git add ml_battleground/system_c_deeplearn/models/ || true
++          git add ml_battleground/retrain_summary.json || true
+           git diff --cached --quiet && echo "No model changes" && exit 0
+           git commit -m "ML Battleground retrain $(date -u +%Y-%m-%dT%H:%M:%SZ) [skip ci]"
+           for i in 1 2 3; do
+@@ -53,18 +51,19 @@ jobs:
+             echo "Push attempt $i failed, retrying in ${i}0s..."
+             sleep ${i}0
+             git rebase --abort 2>/dev/null || true
++            git pull --rebase origin main || true
+           done
+ 
+       - name: Notify sandbox on failure
+-        if: ${{ vars.DISCORD_ENABLED == 'true' && failure() }}
++        if: failure()
+         env:
+-          DISCORD_WEBHOOK_SANDBOX: ${{ vars.DISCORD_ENABLED == 'true' && secrets.DISCORD_WEBHOOK_SANDBOX || '' }}
++          DISCORD_WEBHOOK_SANDBOX: ${{ secrets.DISCORD_WEBHOOK_SANDBOX }}
+         run: bash .github/notify-failure.sh "ML Battleground Daily Retrain" "$DISCORD_WEBHOOK_SANDBOX" "${{ github.repository }}" "${{ github.run_id }}"
+ 
+       - name: Notify ML channel on failure
+-        if: ${{ vars.DISCORD_ENABLED == 'true' && failure() }}
++        if: failure()
+         env:
+-          DISCORD_ML_CHANNEL: ${{ vars.DISCORD_ENABLED == 'true' && secrets.DISCORD_ML_CHANNEL || '' }}
++          DISCORD_ML_CHANNEL: ${{ secrets.DISCORD_ML_CHANNEL }}
+         run: |
+           curl -s -H "Content-Type: application/json" \
+             -d "{\"embeds\": [{\"title\": \"\\u274c ML Job FAILED: ${{ github.workflow }}\", \"description\": \"Job: ${{ github.job }}\\nRun: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\\nBranch: ${{ github.ref_name }}\", \"color\": 15158332, \"timestamp\": \"$(date -u +%%Y-%%m-%%dT%%H:%%M:%%SZ)\"}]}" \
+diff --git a/ml_battleground/requirements.txt b/ml_battleground/requirements.txt
+index 9f1e796862e15..6a30e2b4fb3ca 100644
+--- a/ml_battleground/requirements.txt
++++ b/ml_battleground/requirements.txt
+@@ -1,7 +1,7 @@
+ numpy>=1.24.0
+ pandas>=2.0.0
+ scipy>=1.10.0
+-scikit-learn>=1.9.1
++scikit-learn>=1.9.1,<2
+ xgboost>=2.0.0
+ lightgbm>=4.7.0
+ imbalanced-learn>=0.11.0
+-- 
+2.56.1.windows.2
+
+
+From a57b56c8cfa438a4de7a3846c3bf04746cb2d625 Mon Sep 17 00:00:00 2001
+From: Superpowers Bot <superpowers@findtorontoevents.ca>
+Date: Wed, 9 Dec 2026 08:40:35 +0000
+Subject: [PATCH 2/2] ML Battleground retrain 2026-12-09T08:40:35Z [skip ci]
+
+---
+ ml_battleground/retrain_summary.json | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/ml_battleground/retrain_summary.json b/ml_battleground/retrain_summary.json
+index 06f506be52983..1d89615391efb 100644
+--- a/ml_battleground/retrain_summary.json
++++ b/ml_battleground/retrain_summary.json
+@@ -1,5 +1,5 @@
+ {
+-  "timestamp": "2026-12-08T04:31:38.876435+00:00",
++  "timestamp": "2026-12-09T08:40:35.023934+00:00",
+   "results": {
+     "System A": "success",
+     "System B": "success",
+-- 
+2.56.1.windows.2
+

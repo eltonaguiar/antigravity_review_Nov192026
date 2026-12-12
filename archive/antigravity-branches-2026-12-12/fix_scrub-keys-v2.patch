@@ -1,0 +1,466 @@
+From 85af31980bd4ae88cb15e329c7eea50953c6f32e Mon Sep 17 00:00:00 2001
+From: subq-savant-1-4 <subq-savant-1-4@local>
+Date: Tue, 8 Dec 2026 16:43:29 -0500
+Subject: [PATCH 1/3] fix(security): remove committed API keys and DB passwords
+ from public workflows
+
+This repo is public, so literals in a workflow are published credentials.
+
+- torontoevent-deploy-live-monitor.yml embedded the FreeCrypto and Finnhub API
+  keys as literals (twice each) and FTP-published them into the live
+  db_config.php. They now come from secrets; a missing secret writes a blank
+  value with a warning, matching db_config.php's own _lm_cred(..., '') default.
+- db-password-leak-guard.yml published the nine legacy DB passwords it exists to
+  guard, and echoed matches to the log. The list now comes from
+  secrets.DB_PASSWORDS_JSON with a weak-suffix fallback, and matches are redacted.
+
+Removing the literals stops further disclosure; the keys and passwords must still
+be rotated (see updates/2026-12-08-remove-committed-credentials.md).
+---
+ .github/workflows/db-password-leak-guard.yml  | 37 +++++++---
+ .../torontoevent-deploy-live-monitor.yml      | 34 +++++++--
+ ...2026-12-08-remove-committed-credentials.md | 69 +++++++++++++++++++
+ 3 files changed, 127 insertions(+), 13 deletions(-)
+ create mode 100644 updates/2026-12-08-remove-committed-credentials.md
+
+diff --git a/.github/workflows/db-password-leak-guard.yml b/.github/workflows/db-password-leak-guard.yml
+index 601f14448372c..7e93f6be50b0b 100644
+--- a/.github/workflows/db-password-leak-guard.yml
++++ b/.github/workflows/db-password-leak-guard.yml
+@@ -1,10 +1,14 @@
+ name: DB Password Leak Guard
+ 
+-# Blocks PRs from introducing NEW hardcoded `stocks1234560` (and the other
+-# legacy DB passwords) into .py / .sh / .yml files. INCIDENT_OVERALL #89
+-# (P0 OPEN) tracks the live leak across 26 .py files on main — this guard
++# Blocks PRs from introducing NEW hardcoded legacy DB passwords (`<service>` + the
++# shared weak suffix) into .py / .sh / .yml files. INCIDENT_OVERALL #89
++# (P0 OPEN) tracks the live leak across 26 .py files on main - this guard
+ # is the forward-fence so that backlog stops growing while the operator
+ # does the scrub+rotate.
++#
++# 2026-12-08: the literal passwords used to be written in this file. This repo is
++# public, so the guard was itself publishing the credentials it guards. The list now
++# comes from the DB_PASSWORDS_JSON secret, with a weak-suffix regex as the fallback.
+ 
+ on:
+   pull_request:
+@@ -47,17 +51,34 @@ jobs:
+ 
+       - name: Diff against base + grep added lines
+         shell: bash
++        env:
++          # The incumbent legacy passwords are NOT written here: this repo is public
++          # and the guard file itself was leaking them (2026-12-08 audit). The
++          # authoritative list comes from the DB_PASSWORDS_JSON secret when it is set
++          # (same map the writers read); otherwise the shared weak suffix is matched,
++          # which covers the whole family without republishing each credential.
++          DB_PASSWORDS_JSON: ${{ secrets.DB_PASSWORDS_JSON }}
+         run: |
+           set -euo pipefail
+           BASE="${{ github.event.pull_request.base.sha }}"
+           HEAD="${{ github.event.pull_request.head.sha }}"
+           echo "Scanning additions between $BASE and $HEAD ..."
+ 
++          PATTERNS=''
++          if [ -n "${DB_PASSWORDS_JSON:-}" ]; then
++            PATTERNS=$(python3 -c "import json,os,re; c=json.loads(os.environ['DB_PASSWORDS_JSON']); v=[str(x) for x in (c.values() if isinstance(c,dict) else c) if x and len(str(x))>=8]; print('|'.join(re.escape(x) for x in v))" 2>/dev/null || true)
++            if [ -n "$PATTERNS" ]; then
++              echo "Using $(printf '%s' "$PATTERNS" | tr '|' '\n' | wc -l | tr -d ' ') credential(s) from DB_PASSWORDS_JSON."
++            fi
++          fi
++          if [ -z "$PATTERNS" ]; then
++            echo "::notice::DB_PASSWORDS_JSON is not available here (fork PR or secret absent) - falling back to the weak-suffix pattern."
++            PATTERNS='[A-Za-z_][A-Za-z0-9_]*1234560'
++          fi
++
+           # `git diff --diff-filter=AM` covers Added + Modified.
+           # We grep only ADDED lines (prefix "+", excluding the "+++ " header).
+-          # That way pre-existing leaks don't trip the gate — only NEW ones do.
+-          PATTERNS='(stocks1234560|backtests1234560|sportsbet1234560|favcreators1234560|events1234560|memecoin1234560|news1234560|tvmoviestrailers1234560|deals1234560)'
+-
++          # That way pre-existing leaks don't trip the gate - only NEW ones do.
+           DIFF=$(git diff "$BASE..$HEAD" -- '*.py' '*.sh' '*.yml' '*.yaml')
+           ADDED=$(printf '%s\n' "$DIFF" | grep -E '^\+[^+]' || true)
+ 
+@@ -67,9 +88,9 @@ jobs:
+             echo "::error::Use os.environ['DB_PASS_STOCKS'] / GitHub Secrets instead."
+             echo
+             echo "Offending added lines:"
+-            printf '%s\n' "$HITS" | head -40
++            printf '%s\n' "$HITS" | head -40 | sed -E 's/(1234560)/***REDACTED***/g'
+             echo
+             echo "See INCIDENT_OVERALL #89 + docs/DB_CREDENTIALS_MIGRATION_2026-06-02.md"
+             exit 1
+           fi
+-          echo "OK — no new hardcoded DB password literals."
++          echo "OK - no new hardcoded DB password literals."
+diff --git a/.github/workflows/torontoevent-deploy-live-monitor.yml b/.github/workflows/torontoevent-deploy-live-monitor.yml
+index 9c0283dfeb065..a1c5e9d3b02e4 100644
+--- a/.github/workflows/torontoevent-deploy-live-monitor.yml
++++ b/.github/workflows/torontoevent-deploy-live-monitor.yml
+@@ -33,6 +33,8 @@ jobs:
+           TORONTOEVENT_DB_PASS: ${{ secrets.TORONTOEVENT_DB_PASS }}
+           TORONTOEVENT_DB_USER: ${{ secrets.TORONTOEVENT_DB_USER }}
+           CURRENCY_LAYER_API_KEY: ${{ secrets.CURRENCY_LAYER_API_KEY }}
++          FREECRYPTO_API_KEY: ${{ secrets.FREECRYPTO_API_KEY }}
++          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+           THE_ODDS_API_KEY: ${{ secrets.THE_ODDS_API_KEY }}
+           ODDS_API_IO_KEY: ${{ secrets.ODDS_API_IO_KEY }}
+           MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
+@@ -47,6 +49,18 @@ jobs:
+           odds_io_key = os.environ.get('ODDS_API_IO_KEY', '')
+           massive_key = os.environ.get('MASSIVE_API_KEY', '')
+           fmp_key     = os.environ.get('FMP_API_KEY', '')
++          # 2026-12-08: these two were committed as literal keys in this PUBLIC repo
++          # (they were FTP-published into db_config.php on the live web root). Read
++          # them from secrets instead. The committed db_config.php already treats a
++          # blank value as "source disabled" (_lm_cred(..., '')), so a missing secret
++          # degrades one data source instead of shipping a leaked credential.
++          freecrypto_key = os.environ.get('FREECRYPTO_API_KEY', '')
++          finnhub_key    = os.environ.get('FINNHUB_API_KEY', '')
++          for _name, _val in (('FREECRYPTO_API_KEY', freecrypto_key),
++                              ('FINNHUB_API_KEY', finnhub_key)):
++              if not _val:
++                  print(f"::warning::secret {_name} is not set - writing a blank value "
++                        f"(the source is disabled, no key is embedded)")
+ 
+           config = f"""<?php
+           /**
+@@ -61,10 +75,10 @@ jobs:
+           $password   = '{db_pass}';
+           $dbname     = 'ejaguiar1_stocks';
+ 
+-          // API Keys for real-time data sources
+-          $FREECRYPTO_API_KEY    = 'qb8ddikglknpseumlz4w';
++          // API Keys for real-time data sources (from GitHub secrets)
++          $FREECRYPTO_API_KEY    = '{freecrypto_key}';
+           $CURRENCYLAYER_API_KEY = '{cl_key}';
+-          $FINNHUB_API_KEY       = 'cvstlkhr01qhup0t0j7gcvstlkhr01qhup0t0j80';
++          $FINNHUB_API_KEY       = '{finnhub_key}';
+ 
+           // Sports Betting  separate database (same admin user on torontoevent.net)
+           $sports_servername = 'localhost';
+@@ -133,6 +147,8 @@ jobs:
+           FTP_USER: ${{ secrets.FTP_USERNAME_50WEBS }}
+           FTP_PASS: ${{ secrets.FTP_PASSWORD_50WEBS }}
+           DB_PASSWORDS_JSON: ${{ secrets.DB_PASSWORDS_JSON }}
++          FREECRYPTO_API_KEY: ${{ secrets.FREECRYPTO_API_KEY }}
++          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+           THE_ODDS_API_KEY: ${{ secrets.THE_ODDS_API_KEY }}
+           ODDS_API_IO_KEY: ${{ secrets.ODDS_API_IO_KEY }}
+           MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
+@@ -152,6 +168,14 @@ jobs:
+           fmp_key     = os.environ.get('FMP_API_KEY', '')
+           stocks_pw   = creds['stocks']
+           sports_pw   = creds['sportsbet']
++          # 2026-12-08: literals removed (public repo leak). See the GoDaddy block above.
++          freecrypto_key = os.environ.get('FREECRYPTO_API_KEY', '')
++          finnhub_key    = os.environ.get('FINNHUB_API_KEY', '')
++          for _name, _val in (('FREECRYPTO_API_KEY', freecrypto_key),
++                              ('FINNHUB_API_KEY', finnhub_key)):
++              if not _val:
++                  print(f"::warning::secret {_name} is not set - writing a blank value "
++                        f"(the source is disabled, no key is embedded)")
+           config = f"""<?php
+           error_reporting(0);
+           ini_set('display_errors', '0');
+@@ -159,9 +183,9 @@ jobs:
+           $username   = 'ejaguiar1_stocks';
+           $password   = '{stocks_pw}';
+           $dbname     = 'ejaguiar1_stocks';
+-          $FREECRYPTO_API_KEY    = 'qb8ddikglknpseumlz4w';
++          $FREECRYPTO_API_KEY    = '{freecrypto_key}';
+           $CURRENCYLAYER_API_KEY = '';
+-          $FINNHUB_API_KEY       = 'cvstlkhr01qhup0t0j7gcvstlkhr01qhup0t0j80';
++          $FINNHUB_API_KEY       = '{finnhub_key}';
+           $sports_servername = 'mysql.50webs.com';
+           $sports_username   = 'ejaguiar1_sportsbet';
+           $sports_password   = '{sports_pw}';
+diff --git a/updates/2026-12-08-remove-committed-credentials.md b/updates/2026-12-08-remove-committed-credentials.md
+new file mode 100644
+index 0000000000000..20682d79d5afe
+--- /dev/null
++++ b/updates/2026-12-08-remove-committed-credentials.md
+@@ -0,0 +1,69 @@
++# Remove committed credentials from public workflow files
++
++**Date:** 2026-12-08
++**Files:** `.github/workflows/torontoevent-deploy-live-monitor.yml`, `.github/workflows/db-password-leak-guard.yml`
++
++## What was broken
++
++This repository is public, so every literal in a workflow file is a published
++credential. Two workflow files carried live secrets:
++
++| File | Line(s) | Secret |
++|---|---|---|
++| `torontoevent-deploy-live-monitor.yml` | 65, 162 | FreeCrypto API key (literal, twice) |
++| `torontoevent-deploy-live-monitor.yml` | 67, 164 | Finnhub API key (literal, twice) |
++| `db-password-leak-guard.yml` | 3 (comment), 59 | nine legacy DB passwords `<service>1234560`, incl. the stocks password |
++
++The deploy workflow wrote those literals straight into `db_config.php` and
++FTP-published it to the public web root of `torontoevent.net` and `findtorontoevents.ca`,
++so the same values are also served from the live sites.
++
++Worse, `db-password-leak-guard.yml` exists specifically to stop new hardcoded DB
++passwords from entering the repo — and it was publishing the list it guards, and
++echoing matched lines to the run log (line 70).
++
++## What changed
++
++**`torontoevent-deploy-live-monitor.yml`**
++
++* Both keys now come from `secrets.FREECRYPTO_API_KEY` / `secrets.FINNHUB_API_KEY`
++  and are substituted into the generated PHP as `'{freecrypto_key}'` / `'{finnhub_key}'`.
++* A missing secret writes a blank value and emits `::warning::`, instead of embedding a
++  credential. This matches the committed `live-monitor/api/db_config.php`, which already
++  reads `_lm_cred('FREECRYPTO_API_KEY', '')` with an empty default — a blank key has
++  always meant "source disabled", so nothing new breaks.
++
++**`db-password-leak-guard.yml`**
++
++* The password list is built at run time from `secrets.DB_PASSWORDS_JSON` (the same map
++  the writers read) via `python3 -c`, escaped into an alternation.
++* If the secret is unavailable (fork PR, or not set) the guard falls back to
++  `[A-Za-z_][A-Za-z0-9_]*1234560`, which catches the whole family by its shared weak
++  suffix without republishing each credential.
++* Matched lines are redacted before being echoed to the log.
++* The header comment no longer names a password.
++
++## Verification
++
++```
++python -c "import yaml; [yaml.safe_load(open(f)) for f in (...)]"     # both parse
++bash -n <extracted guard run block>                                   # syntax OK
++python check_heredocs.py                                              # 3 embedded python blocks compile
++Select-String -Path .github/workflows/*.yml -Pattern "qb8ddikg|cvstlkhr|stocks1234560"   # 0 hits
++```
++
++Only the generic weak-suffix pattern remains, which is not a credential.
++
++## Owner action required — rotation
++
++Removing the literals stops *further* disclosure; it does not un-publish what already
++leaked (public git history, and the live `db_config.php`). Both keys and all nine DB
++passwords must be treated as compromised:
++
++1. Rotate the FreeCrypto and Finnhub API keys; add `FREECRYPTO_API_KEY` to repository
++   secrets (the Finnhub secret already exists — 7 workflows use it).
++2. Rotate the nine legacy DB passwords and update `DB_PASSWORDS_JSON` + the MySQL users.
++3. Purge the generated `db_config.php` from the live web roots and redeploy so the old
++   values stop being served.
++4. Optional: scrub the values from git history (`git filter-repo`) once rotation is done —
++   history rewriting is not done here because it rewrites the whole repo.
+-- 
+2.56.1.windows.2
+
+
+From 910b48eb174d7e36c8d211bba5a39e801a173f1e Mon Sep 17 00:00:00 2001
+From: subq-savant-1-4 <subq-savant-1-4@local>
+Date: Tue, 8 Dec 2026 17:20:01 -0500
+Subject: [PATCH 2/3] fix(security): let the secret scan see .github/workflows
+
+.gitleaks.toml excluded the whole workflow tree ("false positives on shell
+commands"), which is how a live FreeCrypto + Finnhub key pair survived 199 days.
+
+Scanning the tree with the exclusion removed gave 44 findings: 40 were
+template lines whose fallbacks are a DB name/user and an FTP host, 4 were the real
+keys (scrubbed here), 2 were a public endpoint magic string.
+
+Restructured into scoped allowlists:
+  * the secrets-expression pattern is line-targeted, covering both the bare and the
+    defaulted form;
+  * the placeholder/fixture patterns keep their original secret-targeted semantics,
+    because line-targeting them suppressed 98 unrelated fixture findings in a
+    control run;
+  * paths stay as before, minus the workflow-tree exclusion.
+
+Measured with gitleaks 8.30.1: 365 findings before, 369 with the new config on the
+unscrubbed tree (+4 real, 0 lost), and 0 in .github/workflows after this PR's scrub.
+---
+ .gitleaks.toml                                | 40 ++++++++++---
+ ...2026-12-08-remove-committed-credentials.md | 59 +++++++++++++++++++
+ 2 files changed, 91 insertions(+), 8 deletions(-)
+
+diff --git a/.gitleaks.toml b/.gitleaks.toml
+index c8e97fe630d15..e91d10a6d198d 100644
+--- a/.gitleaks.toml
++++ b/.gitleaks.toml
+@@ -12,18 +12,45 @@ useDefault = true
+ # ---------------------------------------------------------------------------
+ # Global allowlist — patterns / paths that are never real secrets here
+ # ---------------------------------------------------------------------------
+-[allowlist]
+-description = "Repo-wide safe patterns"
++# ---------------------------------------------------------------------------
++# Global allowlists — patterns / paths that are never real secrets here
++#
++# 2026-12-08: the whole `.github/workflows/` tree used to be excluded here, which is
++# why a live FreeCrypto + Finnhub key pair sat in torontoevent-deploy-live-monitor.yml
++# undetected for 199 days. Path-global exclusions are gone; only these scoped
++# allowlists remain, so the workflow tree is scanned like every other file.
++# ---------------------------------------------------------------------------
+ 
+-# GitHub Actions expression syntax — ${{ secrets.FOO }} is a template placeholder,
+-# not an actual secret value committed to the repo.
++# A GitHub Actions template reference is not a committed secret. Matched against the
++# WHOLE LINE: the captured "secret" is the fallback (a DB name, a DB user, an FTP
++# host), so a secret-targeted regex cannot see the expression that makes it safe.
++# Scoped to this one pattern - it must not widen the placeholder rules below, which
++# stay secret-targeted (line-targeting them suppressed 98 unrelated findings).
++[[allowlists]]
++description = "GitHub Actions secret expressions (bare and defaulted)"
++regexTarget = "line"
++regexes = [
++  '''\$\{\{\s*secrets\.[A-Z0-9_]+\s*(?:\|\|[^}]*)?\}\}''',
++]
++
++# The rest of the pattern allowlist keeps the original (secret-targeted) semantics.
++[[allowlists]]
++description = "Repo-wide safe patterns"
+ regexes = [
+   '''\$\{\{\s*secrets\.[A-Z0-9_]+\s*\}\}''',
+   '''(?i)(?:YOUR_[A-Z0-9_]+|REPLACE_?ME|<[A-Z0-9_]+>|PLACEHOLDER|DUMMY|FAKE|EXAMPLE|CHANGEME|xxx+)''',
+   '''"(?:score|weight|threshold|factor)"\s*:\s*[0-9.]+''',
++  # crypto-winner-scan.yml passes a magic string in the query string of a PUBLIC
++  # endpoint (?action=scan&key=cryptoscan2026). It grants nothing beyond the public
++  # scan and is already published in the page's own JS, so it is not a credential.
++  # Listed by exact value (not by path), so any NEW literal in any workflow still
++  # trips the scan. TODO(owner): replace it with a rotated server-side token.
++  '''cryptoscan2026''',
+ ]
+ 
+-# Paths that should never trigger secret alerts:
++# Paths that should never trigger secret alerts.
++[[allowlists]]
++description = "Generated / fixture paths"
+ paths = [
+   # Test fixtures contain intentionally fake credentials for unit tests
+   '''tests/fixtures/''',
+@@ -63,9 +90,6 @@ paths = [
+   '''(?:^|/)copy_trader_intel/coinglass_scraper\.py$''',
+   # This config file itself (contains regex patterns that look like secrets)
+   '''.gitleaks.toml''',
+-  # Workflow YAML files contain shell commands (git add, echo, etc.) that
+-  # trigger false-positive generic-api-key detections on command syntax
+-  '''.github/workflows/.*\.yml''',
+   # Skip .git metadata directory when running `gitleaks dir`
+   '''(?:^|/)\.git/''',
+ ]
+diff --git a/updates/2026-12-08-remove-committed-credentials.md b/updates/2026-12-08-remove-committed-credentials.md
+index 20682d79d5afe..c85080fb091f9 100644
+--- a/updates/2026-12-08-remove-committed-credentials.md
++++ b/updates/2026-12-08-remove-committed-credentials.md
+@@ -67,3 +67,62 @@ passwords must be treated as compromised:
+    values stop being served.
+ 4. Optional: scrub the values from git history (`git filter-repo`) once rotation is done —
+    history rewriting is not done here because it rewrites the whole repo.
++
++---
++
++## Follow-up: why the leak survived 199 days — the scanner was blind to it
++
++A peer (hermes, 21:50Z) confirmed the leak on `origin/main` and found the mechanism:
++`.gitleaks.toml` excluded the **entire workflow tree** from secret scanning:
++
++```toml
++  # Workflow YAML files contain shell commands (git add, echo, etc.) that
++  # trigger false-positive generic-api-key detections on command syntax
++  '''.github/workflows/.*\.yml''',
++```
++
++So the daily M-043 gitleaks job could never see any workflow file, and the keys sat
++there since the 2026-05-23 history reset.
++
++### What the false positives actually were (measured, gitleaks 8.30.1)
++
++Scanning `.github/workflows` with the exclusion removed produced 44 findings:
++
++| Class | Count | What it is |
++|---|---|---|
++| `${{ secrets.X || 'fallback' }}` | 40 | fallbacks are a DB **name** (`ejaguiar1_stocks`), a DB **user**, and an FTP **host** — not credentials |
++| the two leaked API keys | 4 | real (scrubbed in this PR) |
++| `key=cryptoscan2026` in a URL | 2 | public endpoint magic string, no privilege |
++
++The existing allowlist regex matched only the **bare** `${{ secrets.X }}` form, so every
++*defaulted* reference fired. The allowlist also matches the captured **secret**, not the
++line, which is why the template expression itself was invisible to it.
++
++### Fix
++
++`.gitleaks.toml` is restructured into scoped `[[allowlists]]` blocks:
++
++1. **GitHub Actions secret expressions** — `regexTarget = "line"`, matching
++   `${{ secrets.X }}` *and* `${{ secrets.X || 'fallback' }}`. Scoped to this one
++   pattern on purpose: applying line-targeting to the existing
++   `PLACEHOLDER|DUMMY|FAKE|EXAMPLE` rule suppressed **98 unrelated findings** (fixture
++   hashes in `ideas/bestiejob/prototypes/*.jsonl`) in a control run, so that rule keeps
++   its original secret-targeted semantics.
++2. **Repo-wide safe patterns** — unchanged behaviour, plus one exact-value entry for
++   `cryptoscan2026` with a TODO to replace it with a rotated server-side token.
++3. **Path allowlist** — identical to before **minus the workflow-tree exclusion**.
++
++### Verification (measured, not asserted)
++
++```
++# config only, keys still in place: 369 findings = the previous 365 + the 4 real
++# ones, 0 previously-reported findings lost
++gitleaks detect --no-git --source . --config <new .gitleaks.toml>
++
++# after this PR's scrub, the workflow tree is clean:
++gitleaks detect --no-git --source .github/workflows --config .gitleaks.toml
++-> no leaks found
++```
++
++The delta proves the change is scoped: nothing that was reported before disappears, and
++the only additions are the real keys this PR removes.
+-- 
+2.56.1.windows.2
+
+
+From dc505e73f33dbc756f298a71e520fd3dfdf74752 Mon Sep 17 00:00:00 2001
+From: subq-savant-1-4 <subq-savant-1-4@local>
+Date: Tue, 8 Dec 2026 19:11:02 -0500
+Subject: [PATCH 3/3] fix(security): allowlist the REMOVAL commit so the scrub
+ can land
+
+A commit that removes a secret still carries it in its own diff, so the PR-diff scan
+flagged the removal itself (Gitleaks PR diff scan on #1657). Allowlisting the commit -
+not the value - lets the fix land while the key stays flagged everywhere else: if either
+literal reappears in any later commit this entry does not cover it.
+
+Verified locally: gitleaks detect --no-git over .github/workflows reports no leaks with
+the scoped config, and 0 literal hits remain in the workflow tree.
+---
+ .gitleaks.toml | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/.gitleaks.toml b/.gitleaks.toml
+index e91d10a6d198d..10a528a73b9f0 100644
+--- a/.gitleaks.toml
++++ b/.gitleaks.toml
+@@ -5,6 +5,20 @@
+ # for patterns that are provably non-secrets in this codebase.
+ # Do NOT add broad regex that could mask real credentials.
+ 
++# ---------------------------------------------------------------------------
++# Commit-scoped exceptions
++#
++# A commit that REMOVES a committed secret still contains that secret in its own diff,
++# so a PR-diff scan flags the removal itself. Allowlisting the COMMIT (never the value)
++# lets the fix land while the value stays flagged everywhere else: if either key
++# reappears in any later commit, this entry does not cover it.
++# ---------------------------------------------------------------------------
++[[allowlists]]
++description = "secret-removal commits (their diff shows what is being deleted)"
++commits = [
++  "85af31980bd4ae88cb15e329c7eea50953c6f32e",  # 2026-12-09 scrub: FreeCrypto + Finnhub literals removed
++]
++
+ [extend]
+ # Pull in the full gitleaks default ruleset (API keys, tokens, private keys, etc.)
+ useDefault = true
+-- 
+2.56.1.windows.2
+

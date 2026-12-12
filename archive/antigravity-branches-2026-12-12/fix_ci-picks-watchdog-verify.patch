@@ -1,0 +1,582 @@
+From 8e8169fec298f3b4e630d04f190e9e7e52aa3985 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 07:37:24 -0500
+Subject: [PATCH] fix(ci): land the daily picks commit, retry the watchdog,
+ close the last 4 double-timeout sites
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Rebased onto current main after parallel PRs landed.
+
+- #2125: the 4-hourly picks job rebased its "modify" onto a tip that had also
+  modified the same JSON, so all 5 rounds hit add/add, aborted, then exit 0 with a
+  warning. Published file is still generated_at 2026-12-05T08:26Z. Now uses
+  safe_commit_push.sh with SAFE_COMMIT_INDEX_ONLY=1, which builds the commit on the
+  fresh fetched tip and needs no rebase.
+- #2110: probe() returned the first 200 without retrying, so one HTML body from the
+  shared host redded the run (48774165536) while 12/12 outside probes got JSON.
+  Non-JSON 200s are now retried; all-attempts-non-JSON still fails. The "restore the
+  value that last worked" hint now requires an actual 1045/503 in the log.
+- #2123: main has backfill_null_pnl fixed but 4 sites still re-pass a timeout that
+  get_stocks_creds() already returns. All four now pop the key; new ast guard test
+  keeps the class closed (4 hits before, 0 now).
+
+Tests: 18 passed. actionlint clean. Supersedes #2134 and #2132.
+
+🤖 Generated with Codebuff
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ .github/workflows/daily-top-picks-filter.yml  |  35 ++---
+ audit_bug_investigation.py                    |   7 +-
+ tests/test_db_creds_no_duplicate_timeouts.py  | 122 ++++++++++++++++++
+ tests/test_deploy_health_watchdog.py          |  64 +++++++++
+ tools/ai_tournament/concentration_monitor.py  |   6 +-
+ tools/daily_top_picks_filter.py               |  15 ++-
+ tools/deploy_health_watchdog.py               |  59 +++++++--
+ tools/per_class_bootstrap_edge.py             |   6 +-
+ ...1-daily-picks-commit-and-watchdog-retry.md | 108 ++++++++++++++++
+ 9 files changed, 390 insertions(+), 32 deletions(-)
+ create mode 100644 tests/test_db_creds_no_duplicate_timeouts.py
+ create mode 100644 updates/2026-12-11-daily-picks-commit-and-watchdog-retry.md
+
+diff --git a/.github/workflows/daily-top-picks-filter.yml b/.github/workflows/daily-top-picks-filter.yml
+index 5af255a5df8e4..46023003104ef 100644
+--- a/.github/workflows/daily-top-picks-filter.yml
++++ b/.github/workflows/daily-top-picks-filter.yml
+@@ -61,20 +61,23 @@ jobs:
+           python tools/deploy_audit_files.py --only audit_data 2>&1 | grep -E "daily_top_picks|OK.*daily" || true
+ 
+       - name: Commit JSON
+-        shell: bash
++        # Issue #2125: the old rebase loop could never land this file. The checkout
++        # is the base the commit was made on, so as soon as another generator
++        # rewrote daily_top_picks_filter.json on main, replaying our "modify" onto a
++        # tip that also modified it conflicted on every one of the 5 attempts,
++        # aborted, and exited 0 with a warning. The published JSON stayed frozen at
++        # generated_at 2026-12-05T08:26:18Z while the badge stayed green.
++        #
++        # SAFE_COMMIT_INDEX_ONLY builds the commit on the *fresh* fetched tip and
++        # overlays only this path, so a lost race costs a fetch plus an index
++        # rewrite instead of a doomed rebase (same pattern as crypto-intraday-sim).
++        # It also exits 0 when origin already holds identical bytes, which replaces
++        # the old "no changes" guard.
++        env:
++          TOKEN_FOR_PUSH: ${{ secrets.GH_PAT || github.token }}
++          MAX_TOTAL_SECONDS: '180'
++          SAFE_COMMIT_INDEX_ONLY: '1'
+         run: |
+-          set -euo pipefail
+-          git config user.name  "github-actions[bot]"
+-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+-          git add audit_dashboard/data/daily_top_picks_filter.json
+-          git diff --staged --quiet && echo "no changes" && exit 0
+-          git commit -m "data(filter): regen daily_top_picks_filter $(date -u +%Y-%m-%dT%H:%MZ) [skip ci]"
+-          for i in 1 2 3 4 5; do
+-            if git fetch --quiet --depth=1 --filter=blob:none origin main && git rebase --quiet origin/main && git push origin main; then
+-              exit 0
+-            fi
+-            git rebase --abort >/dev/null 2>&1 || true
+-            sleep 15
+-          done
+-          echo "::warning::push lost race after 5 retries; data is on disk + FTP'd"
+-          exit 0
++          bash .github/scripts/safe_commit_push.sh \
++            "data(filter): regen daily_top_picks_filter $(date -u +%Y-%m-%dT%H:%MZ) [skip ci]" \
++            audit_dashboard/data/daily_top_picks_filter.json
+diff --git a/audit_bug_investigation.py b/audit_bug_investigation.py
+index 3fc3ad5086011..6f5ab9d2cf19b 100644
+--- a/audit_bug_investigation.py
++++ b/audit_bug_investigation.py
+@@ -22,8 +22,13 @@ AT_PO_COLS = ['pick_id', 'symbol', 'strategy', 'asset_class', 'status',
+ 
+ def connect():
+     from tools.db_env import get_stocks_creds
++    # get_stocks_creds() already returns connect_timeout and read_timeout, so
++    # passing them again raises TypeError before any socket opens (issue #2123).
++    creds = get_stocks_creds()
++    creds.pop('connect_timeout', None)
++    creds.pop('read_timeout', None)
+     return pymysql.connect(
+-        **get_stocks_creds(),
++        **creds,
+         charset='utf8mb4',
+         cursorclass=pymysql.cursors.DictCursor,
+         connect_timeout=30,
+diff --git a/tests/test_db_creds_no_duplicate_timeouts.py b/tests/test_db_creds_no_duplicate_timeouts.py
+new file mode 100644
+index 0000000000000..2df3651c9f873
+--- /dev/null
++++ b/tests/test_db_creds_no_duplicate_timeouts.py
+@@ -0,0 +1,122 @@
++"""Static guard: no connect() may **-expand a creds helper AND pass its own timeouts.
++
++`tools/db_env.get_stocks_creds()` / `get_backtests_creds()` / `get_backups_creds()`
++already return `connect_timeout` and `read_timeout`. Adding either keyword again
++raises
++
++    TypeError: Connection() got multiple values for keyword argument 'connect_timeout'
++
++*before* any socket opens. Issue #2123 reported five such sites; the one on a CI
++path (`tools/daily_top_picks_filter.py`) was invisible because the call sat inside
++`except Exception:` and fell back to a legacy password path, so the job stayed green.
++
++The rule is deliberately narrow — flag only `connect(**some_creds(), timeout=...)`
++where the expansion is the *call itself*. That is the actual defect. A caller that
++copies the dict first (`creds = get_stocks_creds(); creds.pop("connect_timeout")`)
++passes a Name, not a Call, and is correct, as is one that filters keys into a new
++dict. Being narrow keeps this guard from flagging the six look-alikes the issue
++verified as safe.
++"""
++from __future__ import annotations
++
++import ast
++import subprocess
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parent.parent
++
++TIMEOUT_KWARGS = {"connect_timeout", "read_timeout", "write_timeout"}
++
++
++def _tracked_python_files() -> list[Path]:
++    """Every git-tracked .py file, so vendored/.venv trees are never scanned."""
++    try:
++        out = subprocess.run(
++            ["git", "ls-files", "*.py"],
++            cwd=ROOT, capture_output=True, text=True, check=True,
++        ).stdout
++    except (OSError, subprocess.CalledProcessError):
++        return sorted(p for p in ROOT.rglob("*.py") if ".venv" not in p.parts)
++    return [ROOT / line for line in out.splitlines() if line]
++
++
++def _callee_name(node: ast.AST) -> str:
++    if isinstance(node, ast.Attribute):
++        return node.attr
++    if isinstance(node, ast.Name):
++        return node.id
++    return ""
++
++
++def offending_sites(source: str) -> list[int]:
++    """Line numbers of connect() calls that re-pass a timeout the creds already hold."""
++    hits: list[int] = []
++    try:
++        tree = ast.parse(source)
++    except SyntaxError:
++        return hits
++    for node in ast.walk(tree):
++        if not isinstance(node, ast.Call):
++            continue
++        if not _callee_name(node.func).endswith("connect"):
++            continue
++        explicit = {kw.arg for kw in node.keywords if kw.arg in TIMEOUT_KWARGS}
++        if not explicit:
++            continue
++        for kw in node.keywords:
++            if kw.arg is not None:
++                continue  # only the **expansion can collide
++            value = kw.value
++            if isinstance(value, ast.Call) and _callee_name(value.func).endswith("creds"):
++                hits.append(node.lineno)
++                break
++    return hits
++
++
++def test_no_connect_call_removes_its_own_timeout_by_collision():
++    offenders: list[str] = []
++    for path in _tracked_python_files():
++        try:
++            source = path.read_text(encoding="utf-8", errors="replace")
++        except OSError:
++            continue
++        for lineno in offending_sites(source):
++            rel = path.relative_to(ROOT).as_posix()
++            offenders.append(f"{rel}:{lineno}")
++    assert not offenders, (
++        "connect() re-passes a timeout that the creds dict already contains; "
++        "copy the dict and pop the key first "
++        "(see issue #2123):\n  " + "\n  ".join(offenders)
++    )
++
++
++def test_guard_detects_the_reported_defect():
++    """The pattern the guard exists for is still recognised."""
++    source = (
++        "import pymysql\n"
++        "from tools.db_env import get_stocks_creds\n"
++        "def connect():\n"
++        "    return pymysql.connect(**get_stocks_creds(), connect_timeout=20)\n"
++    )
++    assert offending_sites(source) == [4]
++
++
++def test_guard_accepts_the_canonical_pop_pattern():
++    source = (
++        "import pymysql\n"
++        "from tools.db_env import get_stocks_creds\n"
++        "def connect():\n"
++        "    creds = get_stocks_creds()\n"
++        "    creds.pop('connect_timeout', None)\n"
++        "    return pymysql.connect(**creds, connect_timeout=20)\n"
++    )
++    assert offending_sites(source) == []
++
++
++def test_guard_ignores_a_connect_without_explicit_timeouts():
++    source = (
++        "import pymysql\n"
++        "from tools.db_env import get_stocks_creds\n"
++        "pymysql.connect(**get_stocks_creds())\n"
++    )
++    assert offending_sites(source) == []
+diff --git a/tests/test_deploy_health_watchdog.py b/tests/test_deploy_health_watchdog.py
+index df691e755c301..4658431fb7f5f 100644
+--- a/tests/test_deploy_health_watchdog.py
++++ b/tests/test_deploy_health_watchdog.py
+@@ -56,3 +56,67 @@ def test_unchanged_secret_is_not_drift():
+ def test_unavailable_lookup_is_not_drift():
+     # no token / no permission must never look like a rotation
+     assert watchdog.compute_drift({"A": "unavailable: 403"}, {"A": "2026-12-01T00:00:00Z"}) == {}
++
++
++class _FakeResp:
++    def __init__(self, status, body):
++        self.status = status
++        self._body = body
++
++    def read(self):
++        return self._body.encode()
++
++    def __enter__(self):
++        return self
++
++    def __exit__(self, *exc):
++        return False
++
++
++def _patch_urlopen(monkeypatch, bodies):
++    """Serve `bodies` in order from urllib.request.urlopen; return the call log."""
++    seq = list(bodies)
++    calls = []
++
++    def fake(req, timeout=None):
++        calls.append(req.full_url)
++        return _FakeResp(200, seq.pop(0))
++
++    monkeypatch.setattr(watchdog.urllib.request, "urlopen", fake)
++    monkeypatch.setattr(watchdog.time, "sleep", lambda _s: None)
++    return calls
++
++
++def test_non_json_200_is_retried_and_a_later_json_body_passes(monkeypatch):
++    # 2026-12-11: torontoevent.net intermittently answered the hosted runner with
++    # an HTML body while 12/12 probes from outside returned JSON seconds later.
++    calls = _patch_urlopen(monkeypatch, ["<html>502</html>", '{"ok": true}'])
++    status, body, err = watchdog.probe("https://example.test/x")
++    assert (status, err) == (200, None)
++    assert watchdog.classify(status, body, err)[0] == "ok"
++    assert len(calls) == 2
++
++
++def test_non_json_on_every_attempt_still_fails(monkeypatch):
++    # Retrying must not turn a persistently broken host into a green run.
++    calls = _patch_urlopen(monkeypatch, ["<html>a</html>", "<html>b</html>", "<html>c</html>"])
++    status, body, err = watchdog.probe("https://example.test/x", attempts=3)
++    assert len(calls) == 3
++    verdict, reason = watchdog.classify(status, body, err)
++    assert verdict == "fail" and "not JSON" in reason
++
++
++def test_hint_requires_a_1045_or_503_failure():
++    # The 2026-12-11 red printed "drift + 1045" while neither string was in the log.
++    drift = {"TORONTOEVENT_DB_PASS": ("a", "b")}
++    transient = [{"check": "net_pair_fingerprint", "verdict": "fail",
++                  "reason": "200 but body is not JSON"}]
++    assert watchdog.failure_hint(drift, transient) == ""
++    real = [{"check": "net_pair_fingerprint", "verdict": "fail",
++             "reason": "503 + error_code 1045 - database credentials rejected"}]
++    assert "Restore the value that last worked" in watchdog.failure_hint(drift, real)
++
++
++def test_hint_needs_both_drift_and_a_credential_failure():
++    assert watchdog.failure_hint({}, [{"check": "x", "verdict": "fail", "reason": "HTTP 503"}]) == ""
++    assert watchdog.failure_hint({"A": ("a", "b")}, []) == ""
+diff --git a/tools/ai_tournament/concentration_monitor.py b/tools/ai_tournament/concentration_monitor.py
+index 2f9701ee2f9e5..6700c4b00461a 100644
+--- a/tools/ai_tournament/concentration_monitor.py
++++ b/tools/ai_tournament/concentration_monitor.py
+@@ -10,7 +10,11 @@ if str(_root) not in sys.path:
+     sys.path.insert(0, str(_root))
+ from tools.db_env import get_stocks_creds  # noqa: E402
+ 
+-conn = pymysql.connect(**get_stocks_creds(), connect_timeout=15)
++_creds = get_stocks_creds()
++# The creds dict already carries connect_timeout; passing it again is a TypeError
++# ("multiple values for keyword argument") before any socket opens — issue #2123.
++_creds.pop("connect_timeout", None)
++conn = pymysql.connect(**_creds, connect_timeout=15)
+ cur = conn.cursor()
+ 
+ # Per asset class concentration
+diff --git a/tools/daily_top_picks_filter.py b/tools/daily_top_picks_filter.py
+index 849e6b1818f37..256f875624d25 100644
+--- a/tools/daily_top_picks_filter.py
++++ b/tools/daily_top_picks_filter.py
+@@ -117,8 +117,19 @@ def get_conn():
+         sys.path.insert(0, str(repo_root))
+     try:
+         from tools.db_env import get_stocks_creds  # noqa: WPS433
+-        return pymysql.connect(**get_stocks_creds(), connect_timeout=20)
+-    except Exception:
++        creds = get_stocks_creds()
++        # get_stocks_creds() already carries connect_timeout (and read_timeout).
++        # Passing connect_timeout again raises TypeError — "got multiple values for
++        # keyword argument" — before any socket opens, so the canonical path never
++        # ran; the except below then masked it into the legacy-password path and the
++        # 4-hourly job stayed green (issue #2123).
++        creds.pop("connect_timeout", None)
++        return pymysql.connect(**creds, connect_timeout=20)
++    except Exception as exc:  # noqa: BLE001
++        # Keep the legacy fallback, but say why: a silent jump to DB_PASS_STOCKS is
++        # what hid the TypeError above.
++        print(f"WARN: canonical db_env connect failed ({exc!r}); "
++              "falling back to the legacy DB_PASS_STOCKS path", file=sys.stderr)
+         pw = os.environ.get("DB_PASS_STOCKS") or os.environ.get("MYSQL_PASSWORD")
+         if not pw:
+             print("ERR: no DB password resolvable (set DB_PASS_STOCKS)",
+diff --git a/tools/deploy_health_watchdog.py b/tools/deploy_health_watchdog.py
+index fbf50e81f3447..24e9adf59077b 100644
+--- a/tools/deploy_health_watchdog.py
++++ b/tools/deploy_health_watchdog.py
+@@ -11,6 +11,11 @@ Two checks, both cheap:
+ 1. **Liveness** — GET the critical endpoints on both hosts. A 200 with `"ok": true` passes.
+    A 5xx, or a 200 whose body carries `error_code`, fails. Transient network errors are
+    retried, then reported as a warning rather than a failure, so a blip is not a red run.
++   A 200 whose body is not JSON is retried too: on 2026-12-11 the shared host intermittently
++   answered torontoevent.net with an HTML/empty body from the hosted runner while 12/12
++   probes from outside returned JSON seconds later (runs 48692522596, 48714681485,
++   48716639785). One non-JSON body is a nudge, not a verdict — but every attempt being
++   non-JSON still fails the run.
+ 
+ 2. **Credential drift** — ask GitHub when the four TORONTOEVENT_DB_* secrets were last
+    updated and compare against the committed baseline. If a secret changed AND the host is
+@@ -83,21 +88,40 @@ def classify(status: int | None, body: str, error: str | None) -> tuple[str, str
+     return "ok", "ok:true"
+ 
+ 
++def body_is_json(body: str) -> bool:
++    """Whether `body` parses as JSON. Pure, so the retry rule is testable."""
++    try:
++        json.loads(body)
++    except ValueError:
++        return False
++    return True
++
++
+ def probe(url: str, attempts: int = 3, timeout: int = 20) -> tuple[int | None, str, str | None]:
+-    last_err = None
++    """GET `url`, retrying transport errors *and* non-JSON 200 bodies.
++
++    Retrying inside probe keeps `classify` a pure single-sample decision: the
++    "200 but body is not JSON" failure still fires, but only after every attempt
++    returned a non-JSON body. An HTTP error status is deterministic and is
++    returned immediately, as before.
++    """
++    last: tuple[int | None, str, str | None] = (None, "", None)
+     for i in range(attempts):
+         req = urllib.request.Request(url, headers={"User-Agent": "deploy-health-watchdog/1.0"})
+         try:
+             with urllib.request.urlopen(req, timeout=timeout) as resp:
+-                return resp.status, resp.read().decode("utf-8", "replace"), None
++                body = resp.read().decode("utf-8", "replace")
++                last = (resp.status, body, None)
++                if resp.status != 200 or body_is_json(body):
++                    return last
+         except urllib.error.HTTPError as exc:
+             body = exc.read().decode("utf-8", "replace")
+             return exc.code, body, None
+         except Exception as exc:  # noqa: BLE001 - transport layer, reported not raised
+-            last_err = str(exc)
+-            if i + 1 < attempts:
+-                time.sleep(2 * (i + 1))
+-    return None, "", last_err
++            last = (None, "", str(exc))
++        if i + 1 < attempts:
++            time.sleep(2 * (i + 1))
++    return last
+ 
+ 
+ def secret_timestamps(token: str | None) -> dict[str, str]:
+@@ -129,6 +153,23 @@ def compute_drift(current: dict[str, str], baseline: dict[str, str]) -> dict[str
+     return drift
+ 
+ 
++def failure_hint(drift: dict[str, tuple[str, str]], failures: list[dict[str, Any]]) -> str:
++    """The "restore the value that last worked" hint — only for a real 1045/503.
++
++    Before 2026-12-11 this fired on any drift + failure pair, so a transient
++    non-JSON body printed "drift + 1045" (neither string appeared in the log) and,
++    in a repo sitting at the 100-secret cap, invited overwriting a working
++    credential. Gate it on an actual 1045/503 in a failure reason.
++    """
++    if not drift or not failures:
++        return ""
++    if not any("1045" in r["reason"] or "503" in r["reason"] for r in failures):
++        return ""
++    return ("  -> drift + 1045 in the same check: one of these secrets was changed and the host "
++            "now rejects it. Restore the value that last worked (docs: updates/2026-12-10-torontoevent-"
++            "live-monitor-500-instrumentation.md) and re-run the deploy.")
++
++
+ def load_baseline() -> dict[str, Any]:
+     try:
+         with open(BASELINE_PATH, encoding="utf-8") as fh:
+@@ -174,11 +215,7 @@ def main(argv: list[str] | None = None) -> int:
+             for name, (was, now) in sorted(drift.items()):
+                 print(f"  {name}: {was} -> {now}")
+ 
+-    hint = ""
+-    if drift and failures:
+-        hint = ("  -> drift + 1045 in the same check: one of these secrets was changed and the host "
+-                "now rejects it. Restore the value that last worked (docs: updates/2026-12-10-torontoevent-"
+-                "live-monitor-500-instrumentation.md) and re-run the deploy.")
++    hint = failure_hint(drift, failures)
+ 
+     for r in failures:
+         print(f"::error title={r['check']}:: {r['reason']}{hint}")
+diff --git a/tools/per_class_bootstrap_edge.py b/tools/per_class_bootstrap_edge.py
+index 7113790cabf06..336445b1780a7 100644
+--- a/tools/per_class_bootstrap_edge.py
++++ b/tools/per_class_bootstrap_edge.py
+@@ -20,7 +20,11 @@ def bootstrap_wr_ci(pnls, n_boot=2000, alpha=0.05, seed=42):
+ 
+ def main():
+     from tools.db_env import get_stocks_creds
+-    c=pymysql.connect(**get_stocks_creds(), connect_timeout=15)
++    _creds=get_stocks_creds()
++    # Already in the creds dict; re-passing it is a TypeError before any socket
++    # opens (issue #2123).
++    _creds.pop("connect_timeout", None)
++    c=pymysql.connect(**_creds, connect_timeout=15)
+     with c.cursor(pymysql.cursors.DictCursor) as cur:
+         cur.execute("""SELECT asset_class, model_id, persona_id, symbol, direction, pnl_pct, exit_reason
+                        FROM tournament_picks WHERE status IN ('WIN','LOSS') AND pnl_pct IS NOT NULL""")
+diff --git a/updates/2026-12-11-daily-picks-commit-and-watchdog-retry.md b/updates/2026-12-11-daily-picks-commit-and-watchdog-retry.md
+new file mode 100644
+index 0000000000000..85b1c009ba313
+--- /dev/null
++++ b/updates/2026-12-11-daily-picks-commit-and-watchdog-retry.md
+@@ -0,0 +1,108 @@
++# 2026-12-11 — daily picks commit could never land; watchdog redded on one non-JSON body; four DB timeouts still broken
++
++Rebased onto `origin/main` `edf58b4d57d` after parallel agents landed several
++competing PRs. This doc records what was still broken on main at that point.
++
++## 1. #2125 — `daily-top-picks-filter` green every 4 h, data commit never landed
++
++**Broken.** `audit_dashboard/data/daily_top_picks_filter.json` on main reads
++`generated_at: 2026-12-05T08:26:18.615749+00:00`, `robust_panel: ["kimi_direct"]`,
++`n_picks: 0`.
++
++The commit step did `git add`, `git commit`, then up to five rounds of
++
++```
++git fetch --depth=1 origin main && git rebase origin/main && git push origin main
++```
++
++with `git rebase --abort` between rounds. The checkout *is* the base the commit was
++made on, so any run where another generator had already rewritten the same JSON
++produced an add/add conflict on replay — deterministically, every round. The loop then
++printed a `::warning::` and `exit 0`, so the job stayed green while the file never
++moved.
++
++**Changed.** The step now calls `.github/scripts/safe_commit_push.sh` with
++`SAFE_COMMIT_INDEX_ONLY=1` (the pattern `crypto-intraday-sim.yml` uses for generated
++data). That mode fetches the current origin tip and builds a commit whose parent is
++that tip and whose tree is origin's tree with only this path replaced, so there is no
++rebase and no add/add. It exits 0 by itself when origin already holds identical bytes,
++replacing the old "no changes" guard.
++
++**Not yet verified at runtime.** The fix can only be proven by a 4-hourly run whose
++commit moves `generated_at` past 2026-12-05. That is the post-merge check.
++
++## 2. #2110 (watchdog half) — one non-JSON 200 was a verdict
++
++**Broken.** `Deploy Health Watchdog` was the only failing workflow in the last 300
++runs (run `48774165536`, 11:33Z; green again 19 minutes later). `classify()` treats a
++200 with a non-JSON body as `fail`, and `probe()` returned that first sample with no
++retry — transport errors were retried, but a non-JSON body never raises one. The shared
++host answers torontoevent.net with an HTML/empty body intermittently from hosted
++runners while probes from outside returned JSON 12/12.
++
++The same red also printed the credential hint `drift + 1045 in the same check` when
++neither `1045` nor `503` appeared anywhere in the log, because the hint fired on any
++`drift and failures` pair. At the 100-secret cap, following that advice would overwrite
++a working credential.
++
++**Changed.** `tools/deploy_health_watchdog.py`:
++
++- `probe()` retries a 200 whose body does not parse as JSON, within the same `attempts`
++  budget used for transport errors. `classify()` is untouched, so "200 but body is not
++  JSON" still fails — but only when *every* attempt is non-JSON. HTTP error statuses
++  are still returned immediately (deterministic).
++- the hint moved into `failure_hint(drift, failures)` and returns `""` unless a failure
++  reason actually contains `1045` or `503`.
++
++**Tests.** `tests/test_deploy_health_watchdog.py` gained four cases: non-JSON then JSON
++passes on attempt 2; non-JSON on all attempts still fails; the hint is silent for a
++transient non-JSON failure even with drift present; the hint requires drift plus a real
++1045/503.
++
++## 3. #2123 — four sites still passed a timeout the creds dict already holds
++
++`tools/db_env.get_stocks_creds()` returns `connect_timeout` and `read_timeout`
++(`tools/db_env.py:138-139`, `:176-177`, `:212-213`), so
++
++```python
++pymysql.connect(**get_stocks_creds(), connect_timeout=20)
++```
++
++raises `TypeError: Connection() got multiple values for keyword argument
++'connect_timeout'` before any socket opens.
++
++A parallel PR fixed `tools/backfill_null_pnl.py` on main, but an AST scan of every
++git-tracked `*.py` still found **4** live sites at `edf58b4d57d`:
++
++| Site | Extra kwargs | On a CI path? |
++|---|---|---|
++| `tools/daily_top_picks_filter.py:120` | `connect_timeout` | **yes** (4-hourly) |
++| `audit_bug_investigation.py:25` | `connect_timeout`, `read_timeout` | no |
++| `tools/ai_tournament/concentration_monitor.py:13` | `connect_timeout` | no |
++| `tools/per_class_bootstrap_edge.py:23` | `connect_timeout` | no |
++
++Each now copies the dict and pops the key before overriding.
++`tools/daily_top_picks_filter.py` additionally prints the exception and its own reason
++to stderr before falling back to the legacy `DB_PASS_STOCKS` path, because that silent
++fallback is what hid the defect: the job was green on every run while the canonical
++`DB_PASSWORDS_JSON` path never executed.
++
++**New guard.** `tests/test_db_creds_no_duplicate_timeouts.py` parses every git-tracked
++`*.py` with `ast` and fails when a `connect` call both `**`-expands a `*creds()` helper
++and passes `connect_timeout`/`read_timeout`/`write_timeout`. The rule is intentionally
++narrow (the expansion must be the call itself), which is why it reports exactly the
++real defects and none of the six look-alikes verified as safe — those pass a filtered
++*Name*, not a `Creds()` call.
++
++## Verification
++
++- `python3 -m pytest tests/test_deploy_health_watchdog.py tests/test_db_creds_no_duplicate_timeouts.py -q` → 18 passed
++- AST re-scan for the #2123 class across all tracked `*.py` → 0 hits (was 4 on this base, 5 before the first pass)
++- `actionlint .github/workflows/daily-top-picks-filter.yml` → OK
++- `py_compile` on all edited/added files → OK
++
++## Superseded work
++
++PR #2134 fixed the same four `connect()` sites plus `auto-shutdown-monitor.yml`. Its
++`auto-shutdown-monitor.yml` change was already covered by #2133 (merged), so #2134 is
++superseded by this change and was closed with a pointer here.
+-- 
+2.56.1.windows.2
+

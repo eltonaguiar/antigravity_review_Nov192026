@@ -1,0 +1,878 @@
+From f81945438ba308eff6cadb8754bec1c32a8ba893 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <elton@findtorontoevents.ca>
+Date: Sun, 4 Oct 2026 03:53:32 +0000
+Subject: [PATCH] fix(audit): preserve pick rationale through the
+ *_{audit,push} normalizers
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+All ten *_audit_push.py normalize() functions rebuilt each pick from a hardcoded
+8-key literal, dropping `reason` one hop before record_raw_pick persisted it.
+at_raw_picks.raw_payload therefore never held the rationale, so the /audit
+"Why now:" tooltip was empty for every pick from those systems. Add a
+fail-open, additive, 600-char-bounded passthrough (audit_trail/pick_reason.py)
+and wire it into all ten emitters; regression tests and fix doc included.
+
+🤖 Generated with Codebuff
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ KIMI_RISEOFTHECLAW/audit_push.py              |   9 +-
+ alpha_engine/audit_push.py                    |   9 +-
+ audit_trail/pick_reason.py                    | 155 +++++++++++++
+ breakout_arena/audit_push.py                  |   9 +-
+ coinglass_strategies/audit_push.py            |   9 +-
+ crypto_ml_edge/audit_push.py                  |   9 +-
+ crypto_signal_engine/audit_push.py            |   9 +-
+ mercury2/audit_push.py                        |   9 +-
+ ml_battleground/audit_push.py                 |   9 +-
+ predictions/audit_push.py                     |   9 +-
+ signal_aggregator/audit_push.py               |   9 +-
+ tests/test_audit_push_reason_passthrough.py   | 208 ++++++++++++++++++
+ ...04-pick-rationale-dropped-at-audit-push.md | 187 ++++++++++++++++
+ 13 files changed, 630 insertions(+), 10 deletions(-)
+ create mode 100644 audit_trail/pick_reason.py
+ create mode 100644 tests/test_audit_push_reason_passthrough.py
+ create mode 100644 updates/2026-10-04-pick-rationale-dropped-at-audit-push.md
+
+diff --git a/KIMI_RISEOFTHECLAW/audit_push.py b/KIMI_RISEOFTHECLAW/audit_push.py
+index 072e535705665..1ed5e641acf86 100644
+--- a/KIMI_RISEOFTHECLAW/audit_push.py
++++ b/KIMI_RISEOFTHECLAW/audit_push.py
+@@ -23,7 +23,7 @@ def load_picks():
+ 
+ 
+ def normalize(p):
+-    return {
++    out = {
+         "symbol": p.get("symbol", ""),
+         "direction": p.get("signal", "BUY"),
+         "entry_price": p.get("entryPrice", p.get("price", 0)),
+@@ -33,6 +33,13 @@ def normalize(p):
+         "strategy": p.get("algorithm", "kimi"),
+         "timestamp": p.get("timestamp", ""),
+     }
++    # Keep the emitter's rationale so it survives into at_raw_picks.raw_payload
++    # and the /audit "Why now:" tooltip. See audit_trail/pick_reason.py.
++    try:
++        from audit_trail.pick_reason import with_pick_reason
++        return with_pick_reason(out, p)
++    except Exception:  # fail-open: never break the audit push over a rationale
++        return out
+ 
+ 
+ def main():
+diff --git a/alpha_engine/audit_push.py b/alpha_engine/audit_push.py
+index 060f277d4fd6f..88f989442e747 100644
+--- a/alpha_engine/audit_push.py
++++ b/alpha_engine/audit_push.py
+@@ -22,7 +22,7 @@ def load_picks():
+ 
+ 
+ def normalize(p):
+-    return {
++    out = {
+         "symbol": p.get("symbol", ""),
+         "direction": p.get("direction", p.get("signal_type", "BUY")),
+         "entry_price": p.get("entry_price", 0),
+@@ -32,6 +32,13 @@ def normalize(p):
+         "strategy": p.get("strategy", p.get("id", "alpha_engine")),
+         "timestamp": p.get("timestamp", p.get("signal_time", "")),
+     }
++    # Keep the emitter's rationale so it survives into at_raw_picks.raw_payload
++    # and the /audit "Why now:" tooltip. See audit_trail/pick_reason.py.
++    try:
++        from audit_trail.pick_reason import with_pick_reason
++        return with_pick_reason(out, p)
++    except Exception:  # fail-open: never break the audit push over a rationale
++        return out
+ 
+ 
+ def main():
+diff --git a/audit_trail/pick_reason.py b/audit_trail/pick_reason.py
+new file mode 100644
+index 0000000000000..761ac7aded976
+--- /dev/null
++++ b/audit_trail/pick_reason.py
+@@ -0,0 +1,155 @@
++"""Pick-rationale passthrough for the ``*_audit_push.py`` emitters.
++
++Why this exists
++---------------
++Each emitter normalizes its source pick down to the handful of columns
++``at_raw_picks`` needs (symbol / direction / entry / tp / sl / confidence /
++strategy / timestamp). That ``normalize()`` step rebuilt the dict from scratch
++and therefore **dropped the human-readable ``reason``**.
++
++``audit_trail.recorder.record_raw_pick`` persists exactly the dict it is handed
++into ``at_raw_picks.raw_payload``, so the rationale never reached MySQL. The
++``/audit`` row tooltip renders a "Why now:" block from ``p.reason``
++(``audit_dashboard/template.html``), so it came up empty for every pick emitted
++through those systems — the pick was present, the justification was not.
++
++The rationale *does* exist upstream: ``alpha_engine/data/active_picks.json``
++carries ~200 fields per pick including ``reason``, e.g.
++
++    "Residual momentum #2: beta=1.28, residual_7d=-2.3%, residual_14d=27.9%,
++     RSI=64. Blitz et al. (2011 JFE): pure alpha after beta removal."
++
++It was simply discarded at the last hop.
++
++What this does
++--------------
++``with_pick_reason()`` copies the rationale plus the structural evidence the
++/audit tooltip reads onto the normalized payload, so it survives into MySQL and
++can be retrieved and shown. Only fields that are actually present are added, so
++payloads stay small (both the JSON column and the dashboard payload are
++size-sensitive) and sources that never had a reason are unaffected.
++
++Design rules:
++  * fail-open — this must never be able to break an emitter's audit push
++  * additive only — an existing non-empty value on ``normalized`` wins
++  * bounded — the reason is truncated so a runaway emitter cannot bloat
++    ``raw_payload`` (the sibling ``sync_all_picks_to_mysql`` path truncates to
++    4000 chars, so stay well inside that)
++"""
++from __future__ import annotations
++
++from typing import Any, Dict, Optional, Sequence
++
++__all__ = [
++    "REASON_KEYS",
++    "REASON_NESTED",
++    "EVIDENCE_KEYS",
++    "DEFAULT_MAX_LEN",
++    "extract_reason",
++    "with_pick_reason",
++]
++
++#: Ordered by preference. ``audit_trail/dashboard_generator.py`` resolves the
++#: same chain when it builds the dashboard payload, so both ends agree on what
++#: "the" reason is.
++#:
++#: NOTE: ``antigravity_tooltip`` is deliberately NOT here. It is a safety /
++#: protocol note (e.g. "Safe Trading Protocol: Under Threshold (REJECTED for
++#: Real Money)"), not an entry rationale, and the /audit insight tooltip renders
++#: it in its own "Antigravity safety" row. It is passed through as evidence
++#: instead — see :data:`EVIDENCE_KEYS`.
++REASON_KEYS: Sequence[str] = (
++    "reason",
++    "signal_reason",
++    "entry_reason",
++    "raw_reason",
++    "reasoning",
++    "confluence_reason",
++    "notes",
++)
++
++#: Some emitters wrap their payload; look one level in for a reason.
++REASON_NESTED: Sequence[str] = ("extra", "audit", "signal", "metadata")
++
++#: Structural evidence the /audit insight tooltip renders under
++#: "Fundamental / structural basis" (confluence / agreeing systems / concept),
++#: plus ``antigravity_tooltip`` which feeds the "Antigravity safety" row.
++EVIDENCE_KEYS: Sequence[str] = (
++    "confluence_strategies",
++    "source_strategies",
++    "concept_family",
++    "antigravity_tooltip",
++)
++
++#: Keep --in raw_payload-- comfortably bounded.
++DEFAULT_MAX_LEN = 600
++
++
++def _as_text(val: Any, max_len: int) -> str:
++    """Coerce a scalar to trimmed text; anything structured/non-scalar -> ''."""
++    if val is None or isinstance(val, (dict, list, tuple, set, bool)):
++        return ""
++    text = str(val).strip()
++    if not text:
++        return ""
++    if max_len and max_len > 0:
++        return text[:max_len]
++    return text
++
++
++def extract_reason(pick: Dict[str, Any], max_len: int = DEFAULT_MAX_LEN) -> str:
++    """Return the best available human-readable rationale for ``pick``.
++
++    Checks :data:`REASON_KEYS` in order, then one level into each of
++    :data:`REASON_NESTED`. Returns ``""`` when nothing usable is found —
++    callers must treat that as "no rationale available", not as an error.
++    """
++    if not isinstance(pick, dict):
++        return ""
++    for key in REASON_KEYS:
++        text = _as_text(pick.get(key), max_len)
++        if text:
++            return text
++    for parent in REASON_NESTED:
++        nested = pick.get(parent)
++        if isinstance(nested, dict):
++            for key in REASON_KEYS:
++                text = _as_text(nested.get(key), max_len)
++                if text:
++                    return text
++    return ""
++
++
++def with_pick_reason(normalized: Dict[str, Any], pick: Dict[str, Any],
++                     max_len: int = DEFAULT_MAX_LEN) -> Dict[str, Any]:
++    """Attach ``pick``'s rationale + tooltip evidence onto ``normalized``.
++
++    Mutates and returns ``normalized``. Never raises: a rationale helper must
++    not be able to break an emitter's audit push.
++    """
++    if not isinstance(normalized, dict):
++        return normalized
++    if not isinstance(pick, dict):
++        return normalized
++
++    try:
++        reason = extract_reason(pick, max_len=max_len)
++        if reason and not _as_text(normalized.get("reason"), 0):
++            normalized["reason"] = reason
++
++        # Preserve the structural evidence the tooltip renders. Additive only.
++        for key in EVIDENCE_KEYS:
++            if _as_text(normalized.get(key), 0):
++                continue
++            val = pick.get(key)
++            if val:
++                normalized[key] = val
++
++        # Confluence note is a separate tooltip line; keep it if present.
++        note: Optional[str] = _as_text(pick.get("confluence_reason"), max_len)
++        if note and not _as_text(normalized.get("confluence_reason"), 0):
++            normalized["confluence_reason"] = note
++    except Exception:  # pragma: no cover - defensive: never break the push
++        pass
++
++    return normalized
+diff --git a/breakout_arena/audit_push.py b/breakout_arena/audit_push.py
+index b930c0ea0ac5d..ed158f57bd3bc 100644
+--- a/breakout_arena/audit_push.py
++++ b/breakout_arena/audit_push.py
+@@ -66,7 +66,7 @@ def load_picks(data_dir: str) -> tuple[list, list]:
+ 
+ def normalize_pick(pick: dict, source_system: str) -> dict:
+     """Normalize an arena pick dict for the audit recorder's field extractors."""
+-    return {
++    out = {
+         "symbol": pick.get("symbol", ""),
+         "direction": pick.get("signal_type", "BUY"),
+         "entry_price": pick.get("entry_price", 0),
+@@ -76,6 +76,13 @@ def normalize_pick(pick: dict, source_system: str) -> dict:
+         "strategy": pick.get("strategy", pick.get("archetype_match", source_system)),
+         "timestamp": pick.get("timestamp", ""),
+     }
++    # Keep the emitter's rationale so it survives into at_raw_picks.raw_payload
++    # and the /audit "Why now:" tooltip. See audit_trail/pick_reason.py.
++    try:
++        from audit_trail.pick_reason import with_pick_reason
++        return with_pick_reason(out, pick)
++    except Exception:  # fail-open: never break the audit push over a rationale
++        return out
+ 
+ 
+ def push_to_audit() -> dict:
+diff --git a/coinglass_strategies/audit_push.py b/coinglass_strategies/audit_push.py
+index f095f7db556d4..51b43510c4ac9 100644
+--- a/coinglass_strategies/audit_push.py
++++ b/coinglass_strategies/audit_push.py
+@@ -53,7 +53,7 @@ def normalize(pick: dict) -> dict:
+     Coinglass signal_engine outputs dicts with keys like:
+       symbol, direction, strategy, confidence, entry_price, take_profit, stop_loss, timestamp
+     """
+-    return {
++    out = {
+         "symbol": pick.get("symbol", ""),
+         "direction": pick.get("direction", "LONG"),
+         "entry_price": pick.get("entry_price", 0),
+@@ -63,6 +63,13 @@ def normalize(pick: dict) -> dict:
+         "strategy": pick.get("strategy", "coinglass_dna"),
+         "timestamp": pick.get("timestamp", pick.get("generated_at", "")),
+     }
++    # Keep the emitter's rationale so it survives into at_raw_picks.raw_payload
++    # and the /audit "Why now:" tooltip. See audit_trail/pick_reason.py.
++    try:
++        from audit_trail.pick_reason import with_pick_reason
++        return with_pick_reason(out, pick)
++    except Exception:  # fail-open: never break the audit push over a rationale
++        return out
+ 
+ 
+ def push_to_audit(picks: list) -> dict:
+diff --git a/crypto_ml_edge/audit_push.py b/crypto_ml_edge/audit_push.py
+index fdbd94a10d712..f88904f4d12fb 100644
+--- a/crypto_ml_edge/audit_push.py
++++ b/crypto_ml_edge/audit_push.py
+@@ -22,7 +22,7 @@ def load_picks():
+ 
+ 
+ def normalize(p):
+-    return {
++    out = {
+         "symbol": p.get("pair", p.get("symbol", "")),
+         "direction": p.get("direction", "long").upper(),
+         "entry_price": p.get("entry_price", 0),
+@@ -32,6 +32,13 @@ def normalize(p):
+         "strategy": p.get("audit", {}).get("strategy_id", p.get("source", "edge_ml")),
+         "timestamp": p.get("signal_time", p.get("timestamp", "")),
+     }
++    # Keep the emitter's rationale so it survives into at_raw_picks.raw_payload
++    # and the /audit "Why now:" tooltip. See audit_trail/pick_reason.py.
++    try:
++        from audit_trail.pick_reason import with_pick_reason
++        return with_pick_reason(out, p)
++    except Exception:  # fail-open: never break the audit push over a rationale
++        return out
+ 
+ 
+ def main():
+diff --git a/crypto_signal_engine/audit_push.py b/crypto_signal_engine/audit_push.py
+index b77648a87be94..bddd803d25d53 100644
+--- a/crypto_signal_engine/audit_push.py
++++ b/crypto_signal_engine/audit_push.py
+@@ -22,7 +22,7 @@ def load_picks():
+ 
+ 
+ def normalize(p):
+-    return {
++    out = {
+         "symbol": p.get("symbol", ""),
+         "direction": p.get("direction", p.get("signal_type", "BUY")),
+         "entry_price": p.get("entry_price", 0),
+@@ -32,6 +32,13 @@ def normalize(p):
+         "strategy": p.get("strategy", "signal_engine"),
+         "timestamp": p.get("timestamp", ""),
+     }
++    # Keep the emitter's rationale so it survives into at_raw_picks.raw_payload
++    # and the /audit "Why now:" tooltip. See audit_trail/pick_reason.py.
++    try:
++        from audit_trail.pick_reason import with_pick_reason
++        return with_pick_reason(out, p)
++    except Exception:  # fail-open: never break the audit push over a rationale
++        return out
+ 
+ 
+ def main():
+diff --git a/mercury2/audit_push.py b/mercury2/audit_push.py
+index c83760f47078e..0349408773f17 100644
+--- a/mercury2/audit_push.py
++++ b/mercury2/audit_push.py
+@@ -22,7 +22,7 @@ def load_picks():
+ 
+ 
+ def normalize(p):
+-    return {
++    out = {
+         "symbol": p.get("symbol", ""),
+         "direction": p.get("direction", p.get("signal_type", "BUY")),
+         "entry_price": p.get("entry_price", 0),
+@@ -32,6 +32,13 @@ def normalize(p):
+         "strategy": p.get("strategy", "mercury2_ensemble"),
+         "timestamp": p.get("timestamp", ""),
+     }
++    # Keep the emitter's rationale so it survives into at_raw_picks.raw_payload
++    # and the /audit "Why now:" tooltip. See audit_trail/pick_reason.py.
++    try:
++        from audit_trail.pick_reason import with_pick_reason
++        return with_pick_reason(out, p)
++    except Exception:  # fail-open: never break the audit push over a rationale
++        return out
+ 
+ 
+ def main():
+diff --git a/ml_battleground/audit_push.py b/ml_battleground/audit_push.py
+index 0ac92fb3653fb..d761efd93e334 100644
+--- a/ml_battleground/audit_push.py
++++ b/ml_battleground/audit_push.py
+@@ -38,7 +38,7 @@ def load_picks(path):
+ 
+ 
+ def normalize(p):
+-    return {
++    out = {
+         "symbol": p.get("symbol", ""),
+         "direction": p.get("direction", p.get("signal_type", "BUY")),
+         "entry_price": p.get("entry_price", 0),
+@@ -48,6 +48,13 @@ def normalize(p):
+         "strategy": p.get("strategy", "battleground"),
+         "timestamp": p.get("timestamp", ""),
+     }
++    # Keep the emitter's rationale so it survives into at_raw_picks.raw_payload
++    # and the /audit "Why now:" tooltip. See audit_trail/pick_reason.py.
++    try:
++        from audit_trail.pick_reason import with_pick_reason
++        return with_pick_reason(out, p)
++    except Exception:  # fail-open: never break the audit push over a rationale
++        return out
+ 
+ 
+ def main():
+diff --git a/predictions/audit_push.py b/predictions/audit_push.py
+index 58d9cfaf7f96b..e137010e22e06 100644
+--- a/predictions/audit_push.py
++++ b/predictions/audit_push.py
+@@ -101,7 +101,7 @@ def normalize(pred: dict) -> dict:
+     platform = pred.get("platform", "social")
+     strategy = f"{platform}/{predictor}"
+ 
+-    return {
++    out = {
+         "symbol": pred.get("symbol", ""),
+         "direction": pred.get("direction", "LONG"),
+         "entry_price": pred.get("entry_price", 0) or 0,
+@@ -111,6 +111,13 @@ def normalize(pred: dict) -> dict:
+         "strategy": strategy,
+         "timestamp": pred.get("scraped_at", ""),
+     }
++    # Keep the emitter's rationale so it survives into at_raw_picks.raw_payload
++    # and the /audit "Why now:" tooltip. See audit_trail/pick_reason.py.
++    try:
++        from audit_trail.pick_reason import with_pick_reason
++        return with_pick_reason(out, pred)
++    except Exception:  # fail-open: never break the audit push over a rationale
++        return out
+ 
+ 
+ def push_to_audit(picks: list) -> dict:
+diff --git a/signal_aggregator/audit_push.py b/signal_aggregator/audit_push.py
+index 7b3bfdf391b64..2225272a8501d 100644
+--- a/signal_aggregator/audit_push.py
++++ b/signal_aggregator/audit_push.py
+@@ -74,7 +74,7 @@ def load_picks() -> list:
+ 
+ def normalize(pick: dict) -> dict:
+     """Normalize a master-pick dict to the audit trail schema."""
+-    return {
++    out = {
+         "symbol": pick.get("symbol", ""),
+         "direction": pick.get("direction", "LONG"),
+         "entry_price": pick.get("entry_price", 0),
+@@ -84,6 +84,13 @@ def normalize(pick: dict) -> dict:
+         "strategy": pick.get("strategy", ", ".join(pick.get("systems", ["signal_aggregator"]))),
+         "timestamp": pick.get("timestamp", ""),
+     }
++    # Keep the emitter's rationale so it survives into at_raw_picks.raw_payload
++    # and the /audit "Why now:" tooltip. See audit_trail/pick_reason.py.
++    try:
++        from audit_trail.pick_reason import with_pick_reason
++        return with_pick_reason(out, pick)
++    except Exception:  # fail-open: never break the audit push over a rationale
++        return out
+ 
+ 
+ def push_to_audit(picks: list) -> dict:
+diff --git a/tests/test_audit_push_reason_passthrough.py b/tests/test_audit_push_reason_passthrough.py
+new file mode 100644
+index 0000000000000..daae17eefb6a2
+--- /dev/null
++++ b/tests/test_audit_push_reason_passthrough.py
+@@ -0,0 +1,208 @@
++"""Regression tests — emitters must not drop the pick rationale.
++
++2026-10-04 incident
++-------------------
++Every ``*_audit_push.py`` emitter rebuilt its pick from a fixed 8-key dict
++(symbol / direction / entry_price / take_profit / stop_loss / confidence /
++strategy / timestamp). That ``normalize()`` step discarded the human-readable
++``reason``, so ``at_raw_picks.raw_payload`` carried no rationale and the
++``/audit`` row tooltip — which renders a "Why now:" block from ``p.reason`` —
++came up empty for every pick emitted through those systems.
++
++Verified live before the fix: all 30 AlphaEngine picks recorded 2026-10-04 had
++``JSON_LENGTH(raw_payload) = 8`` with no reason-ish key, while the upstream
++``alpha_engine/data/active_picks.json`` carried ~200 fields per pick including a
++populated ``reason``.
++
++These tests pin the passthrough so it cannot silently regress again.
++"""
++from __future__ import annotations
++
++import importlib
++import json
++
++import pytest
++
++from audit_trail.pick_reason import (
++    DEFAULT_MAX_LEN,
++    extract_reason,
++    with_pick_reason,
++)
++
++# ---------------------------------------------------------------------------
++# Realistic upstream pick (shape taken from alpha_engine/data/active_picks.json)
++# ---------------------------------------------------------------------------
++UPSTREAM_PICK = {
++    "id": "regime_accumulation::BTCUSDT::2026-10-04",
++    "strategy": "regime_accumulation",
++    "symbol": "BTCUSDT",
++    "direction": "LONG",
++    "entry_price": 84497.21,
++    "take_profit": 90834.5,
++    "stop_loss": 80694.84,
++    "confidence": 0.855,
++    "timestamp": "2026-10-04T02:04:46+00:00",
++    "reason": (
++        "Residual momentum #2: beta=1.28, residual_7d=-2.3%, residual_14d=27.9%, "
++        "RSI=64. Blitz et al. (2011 JFE): pure alpha after beta removal."
++    ),
++    "confluence_strategies": ["regime_accumulation", "ttm_squeeze_carter"],
++    "concept_family": "momentum",
++    "rsi_at_entry": 64.0,
++    "volume_ratio": 1.4,
++}
++
++# ---------------------------------------------------------------------------
++# The 10 emitters and how to call each one's normalizer
++# name -> (module path, callable name, passes_source_system)
++# ---------------------------------------------------------------------------
++EMITTERS = {
++    "alpha_engine": ("alpha_engine.audit_push", "normalize", False),
++    "breakout_arena": ("breakout_arena.audit_push", "normalize_pick", True),
++    "coinglass_strategies": ("coinglass_strategies.audit_push", "normalize", False),
++    "crypto_ml_edge": ("crypto_ml_edge.audit_push", "normalize", False),
++    "crypto_signal_engine": ("crypto_signal_engine.audit_push", "normalize", False),
++    "kimi": ("KIMI_RISEOFTHECLAW.audit_push", "normalize", False),
++    "mercury2": ("mercury2.audit_push", "normalize", False),
++    "ml_battleground": ("ml_battleground.audit_push", "normalize", False),
++    "predictions": ("predictions.audit_push", "normalize", False),
++    "signal_aggregator": ("signal_aggregator.audit_push", "normalize", False),
++}
++
++
++def _load_emitter(name):
++    mod_path, fn_name, passes_source = EMITTERS[name]
++    try:
++        mod = importlib.import_module(mod_path)
++    except Exception as exc:  # pragma: no cover - optional emitter deps
++        pytest.skip(f"{mod_path} not importable in this env: {exc}")
++    return getattr(mod, fn_name), passes_source
++
++
++def _call(fn, passes_source, pick):
++    return fn(pick, "test_system") if passes_source else fn(pick)
++
++
++# ---------------------------------------------------------------------------
++# Helper unit tests
++# ---------------------------------------------------------------------------
++
++def test_extract_reason_prefers_reason_key():
++    assert extract_reason({"reason": "  why  "}) == "why"
++
++
++def test_extract_reason_falls_back_through_chain():
++    for key in ("signal_reason", "entry_reason", "raw_reason", "reasoning",
++                "confluence_reason", "notes"):
++        assert extract_reason({key: f"via {key}"}) == f"via {key}"
++
++
++def test_antigravity_tooltip_is_not_treated_as_entry_reason():
++    """It is a safety-protocol note rendered in its own tooltip row."""
++    assert extract_reason({"antigravity_tooltip": "Under Threshold"}) == ""
++    out = with_pick_reason({}, {"antigravity_tooltip": "Under Threshold"})
++    assert "reason" not in out
++    assert out["antigravity_tooltip"] == "Under Threshold"
++
++
++def test_extract_reason_precedence_order():
++    pick = {"reason": "first", "signal_reason": "second"}
++    assert extract_reason(pick) == "first"
++
++
++def test_extract_reason_reads_nested_parents():
++    assert extract_reason({"extra": {"reason": "nested"}}) == "nested"
++    assert extract_reason({"audit": {"reasoning": "nested2"}}) == "nested2"
++    assert extract_reason({"metadata": {"notes": "nested3"}}) == "nested3"
++
++
++def test_extract_reason_ignores_non_scalar_values():
++    # A dict/list/None/bool is not a rationale
++    for bad in ({"a": 1}, ["x"], None, True):
++        assert extract_reason({"reason": bad}) == ""
++
++
++def test_extract_reason_returns_empty_when_absent():
++    assert extract_reason({}) == ""
++    assert extract_reason({"symbol": "BTCUSDT"}) == ""
++    assert extract_reason(None) == ""
++
++
++def test_extract_reason_truncates_to_max_len():
++    long = "x" * (DEFAULT_MAX_LEN + 500)
++    assert len(extract_reason({"reason": long})) == DEFAULT_MAX_LEN
++    assert len(extract_reason({"reason": long}, max_len=25)) == 25
++
++
++def test_with_pick_reason_adds_reason_and_evidence():
++    out = with_pick_reason({"symbol": "BTCUSDT"}, UPSTREAM_PICK)
++    assert out["reason"] == UPSTREAM_PICK["reason"]
++    assert out["confluence_strategies"] == UPSTREAM_PICK["confluence_strategies"]
++    assert out["concept_family"] == "momentum"
++    # untouched keys preserved
++    assert out["symbol"] == "BTCUSDT"
++
++
++def test_with_pick_reason_is_additive_only():
++    """An existing non-empty value must win."""
++    out = with_pick_reason({"reason": "mine"}, {"reason": "theirs"})
++    assert out["reason"] == "mine"
++
++
++def test_with_pick_reason_no_reason_upstream_leaves_payload_clean():
++    out = with_pick_reason({"symbol": "X"}, {"symbol": "X"})
++    assert "reason" not in out
++
++
++def test_with_pick_reason_never_raises_on_junk():
++    assert with_pick_reason({"a": 1}, None) == {"a": 1}
++    assert with_pick_reason(None, {"reason": "x"}) is None
++    assert with_pick_reason({"a": 1}, "not-a-dict") == {"a": 1}
++
++
++def test_with_pick_reason_output_is_json_serializable():
++    """raw_payload lands in a MySQL JSON column — must serialize."""
++    out = with_pick_reason({"symbol": "BTCUSDT"}, UPSTREAM_PICK)
++    assert json.loads(json.dumps(out))["reason"] == UPSTREAM_PICK["reason"]
++
++
++# ---------------------------------------------------------------------------
++# Emitter integration tests — the actual regression
++# ---------------------------------------------------------------------------
++
++@pytest.mark.parametrize("name", sorted(EMITTERS))
++def test_every_emitter_normalize_preserves_reason(name):
++    """THE regression: normalize() must not drop the rationale."""
++    fn, passes_source = _load_emitter(name)
++    out = _call(fn, passes_source, UPSTREAM_PICK)
++    assert out.get("reason") == UPSTREAM_PICK["reason"], (
++        f"{name}.normalize() dropped the rationale — at_raw_picks.raw_payload "
++        f"will carry no 'reason' and the /audit tooltip will be empty"
++    )
++
++
++@pytest.mark.parametrize("name", sorted(EMITTERS))
++def test_every_emitter_output_is_json_serializable(name):
++    fn, passes_source = _load_emitter(name)
++    out = _call(fn, passes_source, UPSTREAM_PICK)
++    json.loads(json.dumps(out))  # must not raise
++
++
++@pytest.mark.parametrize("name", sorted(EMITTERS))
++def test_every_emitter_still_returns_the_core_fields(name):
++    """Passthrough must not disturb the columns at_raw_picks needs."""
++    fn, passes_source = _load_emitter(name)
++    out = _call(fn, passes_source, UPSTREAM_PICK)
++    for key in ("symbol", "direction", "entry_price", "take_profit",
++                "stop_loss", "confidence", "strategy", "timestamp"):
++        assert key in out, f"{name}.normalize() lost required key {key!r}"
++
++
++@pytest.mark.parametrize("name", sorted(EMITTERS))
++def test_every_emitter_handles_pick_without_reason(name):
++    """A reasonless pick must normalize exactly as before (no 'reason' key)."""
++    fn, passes_source = _load_emitter(name)
++    bare = {k: v for k, v in UPSTREAM_PICK.items()
++            if k not in ("reason", "confluence_strategies", "concept_family")}
++    out = _call(fn, passes_source, bare)
++    assert not str(out.get("reason") or "").strip()
+diff --git a/updates/2026-10-04-pick-rationale-dropped-at-audit-push.md b/updates/2026-10-04-pick-rationale-dropped-at-audit-push.md
+new file mode 100644
+index 0000000000000..96b8d620fb3b6
+--- /dev/null
++++ b/updates/2026-10-04-pick-rationale-dropped-at-audit-push.md
+@@ -0,0 +1,187 @@
++# Pick rationale was dropped at the audit-push step — `/audit` tooltips had nothing to show
++
++**Date:** 2026-10-04
++**Scope:** `alpha_engine/audit_push.py`, `breakout_arena/audit_push.py`,
++`coinglass_strategies/audit_push.py`, `crypto_ml_edge/audit_push.py`,
++`crypto_signal_engine/audit_push.py`, `KIMI_RISEOFTHECLAW/audit_push.py`,
++`mercury2/audit_push.py`, `ml_battleground/audit_push.py`,
++`predictions/audit_push.py`, `signal_aggregator/audit_push.py`
++**New:** `audit_trail/pick_reason.py`, `tests/test_audit_push_reason_passthrough.py`
++**Status:** fixed; verified by test + against the live production pick file
++
++---
++
++## Symptom
++
++Every pick on `/audit` showed an empty rationale. The row tooltip already
++implements a **"Why now:"** block, but for picks coming from the ten
++`*_audit_push.py` emitters the text was blank — the pick was there, the
++justification was not.
++
++Requested fix: *"double-check today's picks and ensure there is a solid reason
++for each pick properly documented in a tooltip and perhaps stored so we can
++retrieve from our database."*
++
++## Investigation (evidence, not assumption)
++
++Live DB, 2026-10-04 (`ejaguiar1_stocks`, read-only):
++
++| Check | Result |
++|---|---|
++| Picks recorded today | 30 (all `source_system='AlphaEngine'`, `created_by='aggregator'`) |
++| `JSON_LENGTH(at_raw_picks.raw_payload)` | **8 for all 30** |
++| Rationale-ish key anywhere in those payloads | **0 / 30** |
++| Payload keys | `symbol, strategy, direction, stop_loss, timestamp, confidence, entry_price, take_profit` |
++
++But the rationale existed upstream. `alpha_engine/data/active_picks.json` (the
++file the emitters read) carries **~200 fields per pick**, including a populated
++`reason`, e.g.:
++
++> `"Residual momentum #2: beta=1.28, residual_7d=-2.3%, residual_14d=27.9%, RSI=64. Blitz et al. (2011 JFE): pure alpha after beta removal."`
++
++25 of the 37 picks dated ≥ 2026-10-01 had a non-empty `reason`.
++
++## Root cause
++
++Every emitter's `normalize()` **rebuilt the pick dict from scratch** with a
++fixed 8-key literal:
++
++```python
++def normalize(p):
++    return {
++        "symbol": ..., "direction": ..., "entry_price": ..., "take_profit": ...,
++        "stop_loss": ..., "confidence": ..., "strategy": ..., "timestamp": ...,
++    }   # <-- reason (and ~192 other fields) discarded here
++```
++
++`record_raw_pick(source, normalize(pick), run_id)` then persists **exactly the
++dict it is handed** into `at_raw_picks.raw_payload`
++(`audit_trail/recorder.py` → `json.dumps(pick)`). So the rationale was thrown
++away one hop before storage.
++
++Measured scope — **all ten emitters had the same defect**:
++
++```
++KIMI_RISEOFTHECLAW/audit_push.py     normalize_keys=8   reason=NO
++alpha_engine/audit_push.py           normalize_keys=8   reason=NO
++breakout_arena/audit_push.py         normalize_keys=9   reason=NO
++coinglass_strategies/audit_push.py   normalize_keys=10  reason=NO
++crypto_ml_edge/audit_push.py         normalize_keys=8   reason=NO
++crypto_signal_engine/audit_push.py   normalize_keys=8   reason=NO
++mercury2/audit_push.py               normalize_keys=8   reason=NO
++ml_battleground/audit_push.py        normalize_keys=8   reason=NO
++predictions/audit_push.py            normalize_keys=10  reason=NO
++signal_aggregator/audit_push.py      normalize_keys=9   reason=NO
++```
++
++## Fix
++
++New shared helper **`audit_trail/pick_reason.py`**:
++
++- `extract_reason(pick)` — walks `reason → signal_reason → entry_reason →
++  raw_reason → reasoning → confluence_reason → notes`, then one level into
++  `extra` / `audit` / `signal` / `metadata`. Truncates to 600 chars.
++- `with_pick_reason(normalized, pick)` — additively copies the reason plus the
++  structural evidence the tooltip renders (`confluence_strategies`,
++  `source_strategies`, `concept_family`, `antigravity_tooltip`).
++
++Each of the ten `normalize()` functions now ends with:
++
++```python
++    out = { ...existing 8 keys... }
++    # Keep the emitter's rationale so it survives into at_raw_picks.raw_payload
++    # and the /audit "Why now:" tooltip. See audit_trail/pick_reason.py.
++    try:
++        from audit_trail.pick_reason import with_pick_reason
++        return with_pick_reason(out, p)
++    except Exception:  # fail-open: never break the audit push over a rationale
++        return out
++```
++
++Design notes:
++
++- **Fail-open.** A rationale helper must never be able to break an emitter's
++  audit push, so the import + call sit inside `try/except Exception`.
++- **Additive only.** An existing non-empty value on `normalized` always wins.
++- **Bounded.** 600-char cap keeps `raw_payload` small; the sibling insert path
++  (`sync_all_picks_to_mysql._safe_json`) truncates at 4000 chars, so this stays
++  well inside it.
++- **`antigravity_tooltip` is deliberately NOT a reason.** It is a safety /
++  protocol note ("Safe Trading Protocol: Under Threshold (REJECTED for Real
++  Money)"), not an entry rationale, and `/audit` renders it in its own
++  "Antigravity safety" row. It is passed through as evidence instead.
++
++## Verification
++
++**1. Controlled experiment (proves the bug and the fix).** The same test file was
++run against the pre-fix and post-fix normalizers:
++
++| Code under test | Result |
++|---|---|
++| Pre-fix (`git show HEAD:...`, `with_pick_reason` refs = 0) | **10 failed** — all ten emitters drop the reason |
++| Post-fix | **53 passed** |
++
++Pre-fix failure message, one per emitter:
++
++```
++E  AssertionError: signal_aggregator.normalize() dropped the rationale — at_raw_picks.raw_payload
++   will carry no 'reason' and the /audit tooltip will be empty
++E  assert None == 'Residual momentum #2: beta=1.28, ...'
++```
++
++**2. Real production file.** `alpha_engine/audit_push.normalize()` run over the
++actual `alpha_engine/data/active_picks.json` (45 picks):
++
++| Metric | Before | After |
++|---|---|---|
++| Picks with a rationale, dated ≥ 2026-10-01 | 0 / 37 in DB | **26 / 37** |
++| Carrying the antigravity safety note | 0 | 21 / 37 |
++| `raw_payload` size | 8 keys | 9–11 keys, median **319 bytes**, max 584 |
++
++**3. No collateral damage.** All ten emitter modules import cleanly; syntax
++checked with `py_compile`.
++
++```bash
++python3 -m pytest tests/test_audit_push_reason_passthrough.py -q
++# 53 passed
++```
++
++## What this does and does NOT fix
++
++**Fixes:** the rationale is now **persisted and retrievable from the database**
++(`at_raw_picks.raw_payload.reason`), which was 0/30 for today's picks. This is
++the durable record — the `active_picks.json` files only retain *active* picks,
++so the DB is the only place a closed pick's justification survives.
++
++**Does not, on its own, change the tooltip.** `/audit`'s payload is built by
++`audit_trail/dashboard_generator.py::_normalize_pick()`, which reads the
++**source JSON files**, not `at_raw_picks.raw_payload`. That path already works:
++78% of live `picks.active` (15/19) carry a reason today.
++
++### Remaining known gaps (follow-up work, not covered here)
++
++1. **Sources that never emit a prose reason.** `stocksunify2` — dominant in the
++   "Recent Closed Picks" table, 21 payload keys, **0/13 rows** have any
++   reason/rationale/notes/description, and upstream
++   `STOCKSUNIFY/data/daily-stocks.json` has only 9 keys. It *does* carry
++   structured evidence (`metrics`: `technicalScore` / `volumeScore` /
++   `fundamentalScore` / `regimeScore`; plus `indicators`, `all_algorithms`) from
++   which a reason could be synthesised.
++2. **11 / 37 AlphaEngine picks** have no upstream `reason` at all —
++   `regime_accumulation`, `regime_mild_bull`, `regime_mild_bear`,
++   `regime_strong_bear`, `luxalgo_confluence`, `rapid_momentum_filter_mut`.
++   These emit only an `antigravity_tooltip`.
++3. **`picks.active_raw`** is 25% (1013/3939) reason coverage; the gap is
++   dominated by `stocksunify2` per (1).
++
++None of these should be papered over by inventing a rationale — either the
++emitter writes one, or it is derived from the structured fields it already
++produces, and labelled as derived.
++
++## Files
++
++| File | Change |
++|---|---|
++| `audit_trail/pick_reason.py` | **new** — shared rationale passthrough |
++| `tests/test_audit_push_reason_passthrough.py` | **new** — 53 regression tests |
++| the ten `*/audit_push.py` | `return {...}` → `out = {...}` + fail-open `with_pick_reason(out, p)` |
+-- 
+2.56.1.windows.2
+

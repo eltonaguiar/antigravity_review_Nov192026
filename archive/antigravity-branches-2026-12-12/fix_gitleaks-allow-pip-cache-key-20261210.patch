@@ -1,0 +1,28 @@
+From 0b25542f4ca058bbfde18d37319daefef0cc8930 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 05:53:35 -0500
+Subject: [PATCH] fix(gitleaks): allowlist the pip-walk-forward cache key
+ (actions/cache key, not a secret)
+
+---
+ .gitleaks.toml | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/.gitleaks.toml b/.gitleaks.toml
+index dfb603ec850d3..243b3181628e5 100644
+--- a/.gitleaks.toml
++++ b/.gitleaks.toml
+@@ -46,6 +46,10 @@ regexes = [
+   # Listed by exact value (not by path), so any NEW literal in any workflow still
+   # trips the scan. TODO(owner): replace it with a rotated server-side token.
+   '''cryptoscan2026''',
++  # actions/cache keys are not credentials. gitleaks' generic "key: <value>"
++  # heuristic flags them; list the exact key(s) rather than a broad pattern so a
++  # real credential on a `key:` line still trips the scan.
++  '''pip-walk-forward-py311-v1''',
+ ]
+ 
+ # Paths that should never trigger secret alerts.
+-- 
+2.56.1.windows.2
+

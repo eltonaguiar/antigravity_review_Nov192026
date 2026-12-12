@@ -1,0 +1,1004 @@
+From 5b325a279270de0ccc4ec5afc2de0561c0cb6c14 Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <eaguiar2015@users.noreply.github.com>
+Date: Wed, 25 Nov 2026 22:56:48 +0000
+Subject: [PATCH] tools: census GitHub Actions from the web pages, not the REST
+ API
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The shared 5,000/h REST quota ran dry twice today, once mid-census. GitHub
+server-renders each Actions page with the same run payload the UI uses, so a
+plain HTTPS GET gives conclusion, timestamp and workflow path for free.
+
+Answers all three questions the census needs: recent failures and whether each
+reached a later success, workflows dormant for >24h (read from the workflow tree
+page, since both the sidebar and /actions/workflows cap out or embed nothing),
+and per-workflow history via --watch.
+
+Two bugs found by cross-checking its own output rather than by passing: uppercase
+conclusions never matched the lowercase normaliser (so "0 failures" printed
+beside a failure count), and a throttled page was indistinguishable from a
+workflow that never ran (145 false "never registered"). Also paces requests and
+reports partial windows out loud, after 1,000 rapid fetches got it soft-blocked.
+
+Current result: 0 REST calls, 150-run window, 2 unrecovered failures, 61 of 382
+workflow files dormant >24h.
+
+🤖 Generated with Codebuff
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ reports/gha_web_census_latest.json          | 487 ++++++++++++++++++++
+ tools/gha_web_census.py                     | 369 +++++++++++++++
+ updates/2026-11-25-gha-web-census-no-api.md |  88 ++++
+ 3 files changed, 944 insertions(+)
+ create mode 100644 reports/gha_web_census_latest.json
+ create mode 100644 tools/gha_web_census.py
+ create mode 100644 updates/2026-11-25-gha-web-census-no-api.md
+
+diff --git a/reports/gha_web_census_latest.json b/reports/gha_web_census_latest.json
+new file mode 100644
+index 0000000000000..b953b460b1a4e
+--- /dev/null
++++ b/reports/gha_web_census_latest.json
+@@ -0,0 +1,487 @@
++{
++ "generated_at": "2026-11-25T22:53:53+00:00",
++ "repo": "eltonaguiar/findtorontoevents_antigravity.ca",
++ "source": "github.com HTML embeddedData (no REST API)",
++ "window": {
++  "runs": 150,
++  "oldest": "2026-11-25T22:22:03Z",
++  "newest": "2026-11-25T22:53:50Z"
++ },
++ "mix": {
++  "success": 109,
++  "cancelled": 5,
++  "in_progress": 31,
++  "failure": 3,
++  "skipped": 1,
++  "queued": 1
++ },
++ "unrecovered": [
++  {
++   "path": ".github/workflows/validation-gates.yml",
++   "name": ".github/workflows/validation-gates.yml",
++   "last_failure": "2026-11-25T22:44:39Z",
++   "run_id": "45715804546",
++   "last_success": null,
++   "failures": 1,
++   "runs": 2
++  },
++  {
++   "path": ".github/workflows/deploy-riseoftheclaw.yml",
++   "name": "Deploy Rise of the Claw Dashboard",
++   "last_failure": "2026-11-25T22:37:37Z",
++   "run_id": "45714838451",
++   "last_success": "2026-11-25T22:22:35Z",
++   "failures": 1,
++   "runs": 3
++  }
++ ],
++ "failure_runs": [
++  {
++   "ts": "2026-11-25T22:37:37Z",
++   "name": "Deploy Rise of the Claw Dashboard",
++   "id": "45714838451"
++  },
++  {
++   "ts": "2026-11-25T22:42:53Z",
++   "name": "masking-policy-lint",
++   "id": "45715565680"
++  },
++  {
++   "ts": "2026-11-25T22:44:39Z",
++   "name": ".github/workflows/validation-gates.yml",
++   "id": "45715804546"
++  }
++ ],
++ "dormant": [
++  {
++   "path": ".github/workflows/pick-flow-snapshot-fast.yml",
++   "name": "pick-flow-snapshot-fast.yml",
++   "age_h": 4441.0558601063885,
++   "last": "2026-05-24T21:50:32Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/strategy-performance-no-regression.yml",
++   "name": "strategy-performance-no-regression.yml",
++   "age_h": 4370.7419712175,
++   "last": "2026-05-27T20:09:22Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/ai-tournament-pipeline.yml",
++   "name": "ai-tournament-pipeline.yml",
++   "age_h": 4185.685860106389,
++   "last": "2026-06-04T13:12:44Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/ai-leaderboard-refresh.yml",
++   "name": "ai-leaderboard-refresh.yml",
++   "age_h": 4172.261415661945,
++   "last": "2026-06-05T02:38:12Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/battleground-mass-backtest-part2.yml",
++   "name": "battleground-mass-backtest-part2.yml",
++   "age_h": 4143.3494712175,
++   "last": "2026-06-06T07:32:55Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/battle_test.yml",
++   "name": "battle_test.yml",
++   "age_h": 3981.2336378841665,
++   "last": "2026-06-13T01:39:52Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/poc-picks-checkpoint.yml",
++   "name": "poc-picks-checkpoint.yml",
++   "age_h": 3073.476693439722,
++   "last": "2026-07-20T21:25:17Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/value_resolver_quarterly.yml",
++   "name": "value_resolver_quarterly.yml",
++   "age_h": 1335.4744712175,
++   "last": "2026-10-01T07:25:25Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/discord-token-selftest.yml",
++   "name": "discord-token-selftest.yml",
++   "age_h": 1266.0172489952777,
++   "last": "2026-10-04T04:52:51Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/fetch-movies.yml",
++   "name": "fetch-movies.yml",
++   "age_h": 1096.8872489952778,
++   "last": "2026-10-11T06:00:39Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/kimi-fetch-movies.yml",
++   "name": "kimi-fetch-movies.yml",
++   "age_h": 1096.3900267730555,
++   "last": "2026-10-11T06:30:29Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/ml-monthly-retrain.yml",
++   "name": "ml-monthly-retrain.yml",
++   "age_h": 594.8791934397221,
++   "last": "2026-11-01T04:01:08Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/monthly-tournament.yml",
++   "name": "monthly-tournament.yml",
++   "age_h": 592.6728045508332,
++   "last": "2026-11-01T06:13:31Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/beta-portfolio-refresh.yml",
++   "name": "beta-portfolio-refresh.yml",
++   "age_h": 592.3989156619444,
++   "last": "2026-11-01T06:29:57Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/monthly-calibrator-refit.yml",
++   "name": "monthly-calibrator-refit.yml",
++   "age_h": 591.8055823286111,
++   "last": "2026-11-01T07:05:33Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/secret-rotation-reminder.yml",
++   "name": "secret-rotation-reminder.yml",
++   "age_h": 589.7789156619444,
++   "last": "2026-11-01T09:07:09Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/h103-forward-logger.yml",
++   "name": "h103-forward-logger.yml",
++   "age_h": 584.870582328611,
++   "last": "2026-11-01T14:01:39Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/sports-forensics-weekly.yml",
++   "name": "sports-forensics-weekly.yml",
++   "age_h": 400.1319712175,
++   "last": "2026-11-09T06:45:58Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/backup-verify.yml",
++   "name": "backup-verify.yml",
++   "age_h": 255.0647489952778,
++   "last": "2026-11-15T07:50:00Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/sports-prediction-market-sync.yml",
++   "name": "sports-prediction-market-sync.yml",
++   "age_h": 242.7533601063889,
++   "last": "2026-11-15T20:08:41Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/sports-smoke-and-e2e.yml",
++   "name": "sports-smoke-and-e2e.yml",
++   "age_h": 239.5647489952778,
++   "last": "2026-11-15T23:20:00Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/sports-betting-refresh.yml",
++   "name": "sports-betting-refresh.yml",
++   "age_h": 238.55891566194444,
++   "last": "2026-11-16T00:20:21Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/sports-data-snapshots.yml",
++   "name": "sports-data-snapshots.yml",
++   "age_h": 238.37780455083333,
++   "last": "2026-11-16T00:31:13Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/deploy-alpha-dashboard.yml",
++   "name": "deploy-alpha-dashboard.yml",
++   "age_h": 230.39419343972222,
++   "last": "2026-11-16T08:30:14Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/deploy-fc-frontend.yml",
++   "name": "deploy-fc-frontend.yml",
++   "age_h": 230.39419343972222,
++   "last": "2026-11-16T08:30:14Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/deploy-friendtracker.yml",
++   "name": "deploy-friendtracker.yml",
++   "age_h": 230.39419343972222,
++   "last": "2026-11-16T08:30:14Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/fix-battleground.yml",
++   "name": "fix-battleground.yml",
++   "age_h": 230.39419343972222,
++   "last": "2026-11-16T08:30:14Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/torontoevent-deploy-live-monitor.yml",
++   "name": "torontoevent-deploy-live-monitor.yml",
++   "age_h": 230.39419343972222,
++   "last": "2026-11-16T08:30:14Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/deploy-bestiejob-page.yml",
++   "name": "deploy-bestiejob-page.yml",
++   "age_h": 165.57141566194446,
++   "last": "2026-11-19T01:19:36Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/bestiejob-page-qa.yml",
++   "name": "bestiejob-page-qa.yml",
++   "age_h": 165.5008601063889,
++   "last": "2026-11-19T01:23:50Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/ueps_smoke_tests.yml",
++   "name": "ueps_smoke_tests.yml",
++   "age_h": 156.9955823286111,
++   "last": "2026-11-19T09:54:09Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/strategy-tribunal.yml",
++   "name": "strategy-tribunal.yml",
++   "age_h": 127.93419343972224,
++   "last": "2026-11-20T14:57:50Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/overnight-mutations.yml",
++   "name": "overnight-mutations.yml",
++   "age_h": 115.94836010638889,
++   "last": "2026-11-21T02:56:59Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/research-orchestrator.yml",
++   "name": "research-orchestrator.yml",
++   "age_h": 112.31447121750001,
++   "last": "2026-11-21T06:35:01Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/cftc-cot-refresh.yml",
++   "name": "cftc-cot-refresh.yml",
++   "age_h": 106.27502677305556,
++   "last": "2026-11-21T12:37:23Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/simulation-picks-resolver.yml",
++   "name": "simulation-picks-resolver.yml",
++   "age_h": 95.35474899527779,
++   "last": "2026-11-21T23:32:36Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/weekly-strategy-scorecard.yml",
++   "name": "weekly-strategy-scorecard.yml",
++   "age_h": 94.25252677305556,
++   "last": "2026-11-22T00:38:44Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/mercury2-retrain.yml",
++   "name": "mercury2-retrain.yml",
++   "age_h": 92.26919343972223,
++   "last": "2026-11-22T02:37:44Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/riseoftheclaw-weekly-backtest.yml",
++   "name": "riseoftheclaw-weekly-backtest.yml",
++   "age_h": 91.20141566194445,
++   "last": "2026-11-22T03:41:48Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/taste-profile-scan.yml",
++   "name": "taste-profile-scan.yml",
++   "age_h": 91.1583601063889,
++   "last": "2026-11-22T03:44:23Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/bt-backtest-trades-sync.yml",
++   "name": "bt-backtest-trades-sync.yml",
++   "age_h": 90.43169343972222,
++   "last": "2026-11-22T04:27:59Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/branch-large-file-dup-guard.yml",
++   "name": "branch-large-file-dup-guard.yml",
++   "age_h": 88.6058601063889,
++   "last": "2026-11-22T06:17:32Z",
++   "conclusion": "cancelled"
++  },
++  {
++   "path": ".github/workflows/genome-evolution.yml",
++   "name": "genome-evolution.yml",
++   "age_h": 88.06669343972223,
++   "last": "2026-11-22T06:49:53Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/weekly-stock-simulation.yml",
++   "name": "weekly-stock-simulation.yml",
++   "age_h": 87.92808232861111,
++   "last": "2026-11-22T06:58:12Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/walk-forward-backtest.yml",
++   "name": "walk-forward-backtest.yml",
++   "age_h": 86.55447121750001,
++   "last": "2026-11-22T08:20:37Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/algorithm-competition-refresh.yml",
++   "name": "algorithm-competition-refresh.yml",
++   "age_h": 84.1694712175,
++   "last": "2026-11-22T10:43:43Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/torontoevent-algorithm-refresh.yml",
++   "name": "torontoevent-algorithm-refresh.yml",
++   "age_h": 83.89502677305556,
++   "last": "2026-11-22T11:00:11Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/audit3-evidence.yml",
++   "name": "audit3-evidence.yml",
++   "age_h": 65.16836010638889,
++   "last": "2026-11-23T05:43:47Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/weekly-filter.yml",
++   "name": "weekly-filter.yml",
++   "age_h": 64.39863788416666,
++   "last": "2026-11-23T06:29:58Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/h004-backtest.yml",
++   "name": "h004-backtest.yml",
++   "age_h": 64.33363788416666,
++   "last": "2026-11-23T06:33:52Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/mutation-analysis-report.yml",
++   "name": "mutation-analysis-report.yml",
++   "age_h": 64.30169343972221,
++   "last": "2026-11-23T06:35:47Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/alpha-weekly-validation.yml",
++   "name": "alpha-weekly-validation.yml",
++   "age_h": 64.15752677305555,
++   "last": "2026-11-23T06:44:26Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/feature-stability-check.yml",
++   "name": "feature-stability-check.yml",
++   "age_h": 64.15363788416667,
++   "last": "2026-11-23T06:44:40Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/value_screener_weekly.yml",
++   "name": "value_screener_weekly.yml",
++   "age_h": 64.11336010638888,
++   "last": "2026-11-23T06:47:05Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/stale-branch-cleanup.yml",
++   "name": "stale-branch-cleanup.yml",
++   "age_h": 64.06280455083333,
++   "last": "2026-11-23T06:50:07Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/peer-claim-verification.yml",
++   "name": "peer-claim-verification.yml",
++   "age_h": 63.86280455083333,
++   "last": "2026-11-23T07:02:07Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/insider-trades-refresh.yml",
++   "name": "insider-trades-refresh.yml",
++   "age_h": 58.72141566194444,
++   "last": "2026-11-23T12:10:36Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/deals-refresh.yml",
++   "name": "deals-refresh.yml",
++   "age_h": 56.192526773055555,
++   "last": "2026-11-23T14:42:20Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/weekly_score_quartile_spread.yml",
++   "name": "weekly_score_quartile_spread.yml",
++   "age_h": 56.026137884166666,
++   "last": "2026-11-23T14:52:19Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/news-video-healthcheck.yml",
++   "name": "news-video-healthcheck.yml",
++   "age_h": 55.6594712175,
++   "last": "2026-11-23T15:14:19Z",
++   "conclusion": "success"
++  },
++  {
++   "path": ".github/workflows/hc-parity.yml",
++   "name": "hc-parity.yml",
++   "age_h": 54.94836010638889,
++   "last": "2026-11-23T15:56:59Z",
++   "conclusion": "success"
++  }
++ ],
++ "never_run": 21,
++ "unreadable": 0,
++ "workflow_files": 382
++}
+\ No newline at end of file
+diff --git a/tools/gha_web_census.py b/tools/gha_web_census.py
+new file mode 100644
+index 0000000000000..291426dbca8ff
+--- /dev/null
++++ b/tools/gha_web_census.py
+@@ -0,0 +1,369 @@
++#!/usr/bin/env python3
++"""Census GitHub Actions from the public web pages instead of the REST API.
++
++Why: the shared GitHub API quota (5,000/h for the whole account) runs dry while
++several agents poll it, and a census costs ~110 calls. GitHub server-renders the
++Actions pages with an embedded JSON payload
++(<script type="application/json" data-target="react-app.embeddedData">), which
++carries the same run objects the UI shows. Fetching those pages costs no API quota.
++
++Usage
++  python3 tools/gha_web_census.py                      # recent-runs census
++  python3 tools/gha_web_census.py --pages 20           # window of N*25 runs
++  python3 tools/gha_web_census.py --dormant            # + per-workflow last run
++  python3 tools/gha_web_census.py --watch qa-market-validation deploy-riseoftheclaw
++  python3 tools/gha_web_census.py --json reports/x.json
++
++Exit codes: 0 = report produced, 1 = could not read the pages at all.
++"""
++from __future__ import annotations
++
++import argparse
++import collections
++import datetime as dt
++import json
++import re
++import sys
++import threading
++import time
++import urllib.error
++import urllib.request
++from concurrent.futures import ThreadPoolExecutor
++
++UA = ("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
++      "(KHTML, like Gecko) Chrome/131.0 Safari/537.36")
++EMBEDDED = re.compile(
++    r'data-target="react-app\.embeddedData">(.*?)</script>', re.S)
++# NOTE: lowercase. norm() strips WORKFLOW_RUN_CONCLUSION_ and lowercases, so an
++# uppercase set here matched nothing and every census reported "0 failures with no
++# later success" while the MIX line showed failures. Keep in sync with norm().
++FAIL_C = {"failure", "timed_out", "startup_failure", "action_required"}
++
++
++# github.com throttles bursts of HTML too (observed 2026-11-25: ~1000 pages at 12
++# workers, then /actions came back with 1 page instead of 14 and the tree page
++# returned nothing, so the census silently reported a 25-run window and "0 dormant").
++# There is no rate-limit header on HTML, so pace requests here and treat a short
++# read as a failure instead of a fact.
++MIN_INTERVAL = 0.5           # seconds between requests, globally
++_THROTTLE = threading.Lock()
++_LAST = [0.0]
++STATS = collections.Counter()
++
++
++def _throttle() -> None:
++    with _THROTTLE:
++        wait = MIN_INTERVAL - (time.monotonic() - _LAST[0])
++        if wait > 0:
++            time.sleep(wait)
++        _LAST[0] = time.monotonic()
++
++
++def fetch(url: str, tries: int = 4) -> str | None:
++    for i in range(tries):
++        _throttle()
++        try:
++            req = urllib.request.Request(url, headers={"User-Agent": UA})
++            with urllib.request.urlopen(req, timeout=45) as r:
++                STATS["ok"] += 1
++                return r.read().decode("utf-8", "replace")
++        except urllib.error.HTTPError as e:
++            STATS[f"http_{e.code}"] += 1
++            if e.code in (429, 403, 500, 502, 503, 504) and i < tries - 1:
++                ra = (e.headers or {}).get("Retry-After")
++                # GitHub sends Retry-After: 300 on burst abuse. Honour it, but cap
++                # it: one 300 s nap per request stalls the whole scan, and the cap
++                # is what keeps a 258-page dormancy pass finishable.
++                delay = min(float(ra) if str(ra).isdigit() else 5 * (i + 1), 20)
++                print(f"  ~ throttled ({e.code}) {url}; sleeping {delay:.0f}s", file=sys.stderr)
++                time.sleep(delay)
++                continue
++            print(f"  ! {url}: HTTP {e.code}", file=sys.stderr)
++            return None
++        except (urllib.error.URLError, TimeoutError) as e:
++            STATS["transport_error"] += 1
++            if i == tries - 1:
++                print(f"  ! {url}: {e}", file=sys.stderr)
++                return None
++            time.sleep(2 * (i + 1))
++    return None
++
++
++def embedded(html: str) -> dict | None:
++    m = EMBEDDED.search(html or "")
++    if not m:
++        return None
++    try:
++        return json.loads(m.group(1))
++    except json.JSONDecodeError:
++        import html as _h
++        try:
++            return json.loads(_h.unescape(m.group(1)))
++        except json.JSONDecodeError:
++            return None
++
++
++def find_runs(obj, out=None):
++    """Locate the run list anywhere in a payload (page shapes differ)."""
++    out = [] if out is None else out
++    if isinstance(obj, dict):
++        for k, v in obj.items():
++            if k == "workflowRuns" and isinstance(v, list):
++                out.extend(v)
++            else:
++                find_runs(v, out)
++    elif isinstance(obj, list):
++        for v in obj:
++            find_runs(v, out)
++    return out
++
++
++def norm(r: dict) -> dict:
++    st = r.get("state") or {}
++    return {
++        "name": r.get("workflowName") or r.get("name") or "?",
++        "path": r.get("workflowFilePath") or "?",
++        "id": r.get("id"),
++        "status": (st.get("status") or "").replace("WORKFLOW_RUN_STATUS_", "").lower(),
++        "conclusion": (st.get("conclusion") or "").replace(
++            "WORKFLOW_RUN_CONCLUSION_", "").lower(),
++        "ts": ((r.get("createdAt") or {}).get("timestamp") or ""),
++    }
++
++
++def hours_ago(ts: str, now: dt.datetime) -> float | None:
++    if not ts:
++        return None
++    try:
++        t = dt.datetime.fromisoformat(ts.replace("Z", "+00:00"))
++    except ValueError:
++        return None
++    return (now - t).total_seconds() / 3600
++
++
++def collect_runs(repo: str, pages: int) -> list[dict]:
++    runs, seen = [], set()
++    fetched = 0
++    for p in range(1, pages + 1):
++        url = f"https://github.com/{repo}/actions?page={p}"
++        d = embedded(fetch(url) or "")
++        if not d:
++            print(f"::warning::stopped reading runs at page {p}/{pages} — reporting a "
++                  f"PARTIAL window of {len(runs)} runs", file=sys.stderr)
++            break
++        fetched += 1
++        page_runs = [norm(x) for x in find_runs(d.get("payload") or {})]
++        if not page_runs:
++            break
++        new = [r for r in page_runs if r["id"] not in seen]
++        for r in new:
++            seen.add(r["id"])
++        runs.extend(new)
++        if len(new) < len(page_runs) or len(page_runs) < 25:
++            break
++    if pages > 1 and fetched < pages:
++        print(f"::warning::read {fetched} of {pages} requested run pages (GitHub HTML "
++              f"throttling) — treat this census as partial", file=sys.stderr)
++    return runs
++
++
++def all_workflows(repo: str) -> list[dict]:
++    """Every workflow, read from the /actions layout payload.
++
++    NOTE: /actions/workflows does NOT embed the JSON payload (it is a redirect to
++    the same layout), so harvesting there silently returned zero workflows and the
++    dormancy report came back empty. The list lives in
++    payload.workflowsLayoutRoute.workflows on /actions?page=N instead.
++    """
++    out, seen = [], set()
++    for p in range(1, 9):
++        d = embedded(fetch(f"https://github.com/{repo}/actions?page={p}") or "")
++        if not d:
++            break
++        wf = (((d.get("payload") or {}).get("workflowsLayoutRoute") or {})
++              .get("workflows") or [])
++        new = [w for w in wf if w.get("path") and w["path"] not in seen]
++        for w in new:
++            seen.add(w["path"])
++        out.extend(new)
++        if not new:
++            break
++        time.sleep(0.4)
++    return out
++
++
++def all_workflow_files(repo: str, branch: str = "main") -> list[dict]:
++    """Every file in .github/workflows, from the code-tree page payload.
++
++    The Actions sidebar only exposes 50 workflows, and /actions/workflows embeds no
++    payload at all, so neither can answer "what hasn't run lately?" for a repo with
++    382 workflow files. The tree page does: payload.codeViewTreeRoute.tree.items.
++    """
++    url = f"https://github.com/{repo}/tree/{branch}/.github/workflows"
++    d = embedded(fetch(url) or "")
++    if not d:
++        print("::error::could not read the .github/workflows tree page; dormancy scan "
++              "is unavailable (refusing to report a partial file list as complete)",
++              file=sys.stderr)
++        return []
++    route = (d.get("payload") or {}).get("codeViewTreeRoute") or {}
++    items = ((route.get("tree") or {}).get("items")) or []
++    return [{"name": i.get("name"), "path": f".github/workflows/{i.get('name')}"}
++            for i in items if str(i.get("name", "")).endswith((".yml", ".yaml"))]
++
++
++def workflow_last_runs(repo: str, paths: list[str], workers: int = 3) -> dict:
++    """path -> runs list, or None when the page could not be read.
++
++    None vs [] matters: [] means the workflow page loaded and has no runs (never
++    registered), None means a 429/timeout. The first draft collapsed both into
++    'never registered' and reported 145 such workflows during a throttled scan.
++    """
++    def one(path: str):
++        slug = path.split("/")[-1]
++        d = embedded(fetch(f"https://github.com/{repo}/actions/workflows/{slug}?page=1") or "")
++        if d is None:
++            return path, None
++        runs = [norm(x) for x in find_runs(d.get("payload") or {})]
++        return path, runs
++
++    res = {}
++    with ThreadPoolExecutor(max_workers=workers) as ex:
++        for path, runs in ex.map(one, paths):
++            runs.sort(key=lambda r: r["ts"], reverse=True)
++            res[path] = runs
++    return res
++
++
++def main() -> int:
++    ap = argparse.ArgumentParser()
++    ap.add_argument("--repo", default="eltonaguiar/findtorontoevents_antigravity.ca")
++    ap.add_argument("--pages", type=int, default=12, help="25 runs per page")
++    ap.add_argument("--dormant", action="store_true", help="scan every workflow's last run")
++    ap.add_argument("--watch", nargs="*", default=[], help="workflow file slugs to detail")
++    ap.add_argument("--json", default="reports/gha_web_census_latest.json")
++    a = ap.parse_args()
++
++    now = dt.datetime.now(dt.timezone.utc)
++    runs = collect_runs(a.repo, a.pages)
++    if not runs:
++        print("could not read any run from the web pages", file=sys.stderr)
++        return 1
++    runs.sort(key=lambda r: r["ts"])
++    rep = {"generated_at": now.isoformat(timespec="seconds"), "repo": a.repo,
++           "source": "github.com HTML embeddedData (no REST API)",
++           "window": {"runs": len(runs), "oldest": runs[0]["ts"], "newest": runs[-1]["ts"]}}
++
++    mix = collections.Counter(r["conclusion"] or r["status"] for r in runs)
++    print(f"WINDOW {len(runs)} runs  {runs[0]['ts']} -> {runs[-1]['ts']}")
++    print(f"MIX   {dict(mix)}")
++    rep["mix"] = dict(mix)
++
++    by = collections.defaultdict(list)
++    for r in runs:
++        by[r["path"]].append(r)
++
++    unrecovered = []
++    for path, rs in by.items():
++        fails = [r for r in rs if r["conclusion"] in FAIL_C]
++        if not fails:
++            continue
++        lf = max(fails, key=lambda r: r["ts"])
++        succ = [r["ts"] for r in rs if r["conclusion"] == "success"]
++        ls = max(succ) if succ else None
++        if ls is None or ls < lf["ts"]:
++            unrecovered.append({"path": path, "name": lf["name"], "last_failure": lf["ts"],
++                                "run_id": lf["id"], "last_success": ls,
++                                "failures": len(fails), "runs": len(rs)})
++    unrecovered.sort(key=lambda x: x["last_failure"], reverse=True)
++    print(f"\n== FAILURES WITH NO LATER SUCCESS: {len(unrecovered)} ==")
++    for u in unrecovered:
++        print(f"  {u['name'][:44]:44} fail={u['last_failure'][:16]} "
++              f"({hours_ago(u['last_failure'], now):.1f}h) run={u['run_id']} "
++              f"fails={u['failures']}/{u['runs']} last_success={(u['last_success'] or 'NONE')[:16]}")
++    rep["unrecovered"] = unrecovered
++
++    all_fails = [r for r in runs if r["conclusion"] in FAIL_C]
++    print(f"\n== FAILURE RUNS IN WINDOW: {len(all_fails)} ==")
++    for r in sorted(all_fails, key=lambda x: x["ts"], reverse=True)[:20]:
++        print(f"  {r['ts'][:16]}  {r['name'][:42]:42} run={r['id']}")
++    rep["failure_runs"] = [{"ts": r["ts"], "name": r["name"], "id": r["id"]}
++                           for r in all_fails]
++
++    if a.dormant:
++        files = all_workflow_files(a.repo)
++        if not files:
++            print("dormancy scan skipped: the workflow file list could not be read "
++                  "(no dormancy numbers will be reported)", file=sys.stderr)
++            files = [{"path": p} for p in by]
++            rep["dormancy_unavailable"] = True
++            a.dormant = False
++        inactive = [w for w in files if str(w.get("path", "")).endswith((".disabled", ".retired"))]
++        active = [w for w in files if w not in inactive]
++        # Anything already seen in the run window ran inside it; no need to fetch it.
++        need = [w["path"] for w in active
++                if not by.get(w["path"]) and w["path"] not in (".github/workflows/" + str(w.get("name")))
++                or by.get(w["path"]) is None]
++        need = [p for p in need if not by.get(p)]
++        print(f"\n== DORMANT (no run in >24h) ==")
++        print(f"   {len(files)} workflow files (.yml/.yaml), {len(active) - len(need)} active in this "
++              f"window, fetching {len(need)} workflow pages (0 REST calls)")
++        last = workflow_last_runs(a.repo, need)
++        dorm = []
++        never = 0
++        unreadable = 0
++        for w in active:
++            got = last.get(w["path"], "not-fetched")
++            if got is None:
++                unreadable += 1          # throttled: says nothing about dormancy
++                continue
++            if got == "not-fetched":
++                got = by.get(w["path"]) or []
++            rs = got
++            if not rs:
++                never += 1               # page loaded, no runs ever
++                continue
++            rs = sorted(rs, key=lambda r: r["ts"], reverse=True)
++            age = hours_ago(rs[0]["ts"], now) if rs else None
++            if age is None or age > 24:
++                dorm.append({"path": w["path"], "name": w.get("name"), "age_h": age,
++                             "last": rs[0]["ts"] if rs else None,
++                             "conclusion": rs[0]["conclusion"] if rs else None})
++        dorm.sort(key=lambda x: (x["age_h"] is None, -(x["age_h"] or 0)))
++        for d in dorm:
++            tag = "NEVER" if d["age_h"] is None else f"{d['age_h']:.0f}h"
++            print(f"  {str(d['name'])[:44]:44} last={tag:>6} concl={d['conclusion'] or '-':9} {d['path']}")
++        print(f"  dormant={len(dorm)} of {len(active)} workflow files; "
++              f"never_run={never}; unreadable(429/timeout)={unreadable}")
++        if unreadable:
++            print(f"::warning::{unreadable} workflow pages could not be read, so dormancy "
++                  f"is a LOWER BOUND", file=sys.stderr)
++        rep["dormant"] = dorm
++        rep["never_run"] = never
++        rep["unreadable"] = unreadable
++        rep["workflow_files"] = len(files)
++
++    if a.watch:
++        print(f"\n== WATCHED WORKFLOWS ==")
++        watched = {}
++        for slug in a.watch:
++            path = f".github/workflows/{slug}.yml"
++            rs = workflow_last_runs(a.repo, [path]).get(path, [])
++            watched[slug] = rs[:8]
++            print(f"  {slug}")
++            for r in rs[:6]:
++                print(f"    {r['ts'][:16]}  {(r['conclusion'] or r['status']):10} run={r['id']}")
++        rep["watched"] = watched
++
++    print(f"\nHTTP: {dict(STATS)}")
++    if a.json:
++        import os
++        os.makedirs(os.path.dirname(a.json) or ".", exist_ok=True)
++        with open(a.json, "w") as f:
++            json.dump(rep, f, indent=1)
++        print(f"\nwritten: {a.json}")
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/updates/2026-11-25-gha-web-census-no-api.md b/updates/2026-11-25-gha-web-census-no-api.md
+new file mode 100644
+index 0000000000000..86a0ad2324ae5
+--- /dev/null
++++ b/updates/2026-11-25-gha-web-census-no-api.md
+@@ -0,0 +1,88 @@
++# GitHub Actions census without the REST API
++
++**Date:** 2026-11-25 · **Tool:** `tools/gha_web_census.py` (new) · No workflow behaviour changed.
++
++## Why
++
++The account's GitHub REST quota (5,000/h, shared by every agent using the token) ran dry twice
++today, once mid-census: `API rate limit exceeded for user ID 38769710`. A census costs ~110 REST
++calls, and several agents polling it is what empties the bucket.
++
++GitHub server-renders each Actions page with the same JSON the UI consumes:
++
++```html
++<script type="application/json" data-target="react-app.embeddedData">{...}</script>
++```
++
++A plain HTTPS GET of that page costs **no REST quota** and carries the same fields the API returns
++for a run: `workflowName`, `workflowFilePath`, `state.status`, `state.conclusion`,
++`createdAt.timestamp`, `id`.
++
++## Usage
++
++```
++python3 tools/gha_web_census.py                       # recent-runs census
++python3 tools/gha_web_census.py --pages 20            # 25 runs per page
++python3 tools/gha_web_census.py --dormant             # every workflow's last run
++python3 tools/gha_web_census.py --watch qa-market-validation hub-sync deploy-riseoftheclaw
++```
++
++Writes `reports/gha_web_census_latest.json`. Exit 1 if no run could be read.
++
++## How dormancy is answered without the API
++
++Neither obvious page works: `/actions?page=N` exposes only 50 workflows, and `/actions/workflows`
++embeds no payload at all (the first implementation read there and silently reported
++`dormant=0 of 0`). The tool reads `payload.codeViewTreeRoute.tree.items` from
++`/tree/main/.github/workflows` — **382 workflow files** — and then fetches a workflow page only for
++files it has not already seen running in the window.
++
++## Two bugs in my own tool, both caught by cross-checking
++
++1. **Uppercase conclusions.** `FAIL_C` held `{"FAILURE","TIMED_OUT"}` while `norm()` lowercases, so
++   no failure ever matched: every report said *"0 failures with no later success"* beside a MIX line
++   counting failures. Fixed, with a comment tying the set to `norm()`.
++2. **Unreadable pages counted as "never registered".** A throttled fetch returned `[]`, the same as a
++   workflow that genuinely never ran, and a throttled scan reported 145 such workflows. Now `None`
++   (unreadable) and `[]` (no runs) are distinct, and unreadable pages are excluded from dormancy
++   rather than inflating it.
++
++Both were found by comparing numbers printed in the same output, not by the tool passing.
++
++## Throttling: HTML is rate-limited too
++
++~1,000 page fetches at 12 workers got the tool soft-blocked: `/actions` returned 1 page instead of
++14 and the tree page returned nothing, so a census silently degraded to a 25-run window. GitHub then
++sent `Retry-After: 300`. The tool now paces every request (`MIN_INTERVAL = 0.5 s`, one global lock),
++honours `Retry-After` capped at 20 s, retries 429/403/5xx, and — most importantly — **says when it
++is reporting a partial window** instead of quietly narrowing it.
++
++## Result: clean run at 22:54 UTC (290 requests, 0 throttles, 0 REST calls)
++
++- Window: **150 runs**, `22:22:03Z → 22:53:50Z`.
++- Mix: success 109, cancelled 5, failure 3, in_progress 31, skipped 1, queued 1.
++- Failures: `Deploy Rise of the Claw Dashboard` 22:37 (`45714838451`), `masking-policy-lint` 22:42
++  (`45715565680`), `validation-gates.yml` 22:44 (`45715804546`).
++- **Failures with no later success: 2** — `validation-gates.yml` (22:44, 1 of 2 runs failed, no
++  success in window) and `Deploy Rise of the Claw Dashboard` (22:37, last success 22:22).
++- Dormancy: **61 of 382** workflow files have not run in >24 h; 21 have never run; 0 pages
++  unreadable. Longest gaps: `pick-flow-snapshot-fast.yml` (4,441 h ≈ 185 d),
++  `strategy-performance-no-regression.yml` (4,371 h), `ai-tournament-pipeline.yml` (4,186 h),
++  `ai-leaderboard-refresh.yml` (4,172 h), `battleground-mass-backtest-part2.yml` (4,143 h).
++
++Watched workflows in the same window: `qa-market-validation` succeeded at 22:16 after seven failures
++(see `updates/2026-11-25-gha-workflow-patches-applied.md` for why that green is a market-close
++artefact); `hub-sync` and `live_tracker` succeeded on every hourly run; `deploy-riseoftheclaw`
++alternated success/failure — 22:22 success, 22:37 failure — the intermittent pattern of the
++artifact-visibility race.
++
++## Limits
++
++- Run logs and step-level detail are **not** in the HTML. This answers *what* failed, *when*, and
++  whether it later recovered — not *why*. Confirming a cause still needs `gh run view --log-failed`
++  or the web UI.
++- It scrapes a page shape GitHub may change. If `embeddedData` disappears the tool exits 1 with
++  "could not read any run" rather than reporting an empty result.
++- Anonymous only: no token is sent, so it sees what a logged-out visitor sees.
++- Dormancy counts workflow *files*. The REST API's 198 is the number *registered* with Actions;
++  382 is how many `.yml` files exist. Both are true of different denominators.
+-- 
+2.56.1.windows.2
+

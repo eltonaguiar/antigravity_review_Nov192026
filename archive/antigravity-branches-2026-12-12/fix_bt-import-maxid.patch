@@ -1,0 +1,151 @@
+From c3fcd7720e0d051d564f028830b545c27f396bfa Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 22:14:05 -0500
+Subject: [PATCH 1/3] fix(ci): read backtest state by primary key, assert id
+ schema
+
+---
+ .github/workflows/backtest-trades-import.yml | 29 ++++++++++++++------
+ 1 file changed, 20 insertions(+), 9 deletions(-)
+
+diff --git a/.github/workflows/backtest-trades-import.yml b/.github/workflows/backtest-trades-import.yml
+index 4ef5b603608af..2eb0b44af715c 100644
+--- a/.github/workflows/backtest-trades-import.yml
++++ b/.github/workflows/backtest-trades-import.yml
+@@ -91,14 +91,19 @@ jobs:
+                                  password=c["password"], database=c["database"],
+                                  connect_timeout=30, read_timeout=60)
+           with conn.cursor() as cur:
+-              # MAX(id) is PK-index-optimised (0.01s). MAX(imported_at) is NOT
+-              # indexed and does a full scan of 34.6M rows, which exceeds
+-              # read_timeout and drops the connection (measured 2026-12-01:
+-              # OperationalError 2013 after 60.1s). Read the newest row by PK
+-              # order instead -- same pattern as tools/db_freshness_check.py.
++              # Read the newest row directly by primary key. Never use
++              # SELECT MAX(id) without a FROM: that leaves `id` unbound and
++              # produces MySQL 1054 when the connection lands on a schema
++              # where the column is not visible.
++              cur.execute("SHOW COLUMNS FROM bt_backtest_trades LIKE 'id'")
++              if not cur.fetchone():
++                  raise SystemExit(
++                      "::error::bt_backtest_trades has no id column — "
++                      "check DB_NAME_BACKTESTS / DB_HOST_BACKTESTS; refusing to guess"
++                  )
+               cur.execute(
+-                  "SELECT MAX(id), "
+-                  "(SELECT imported_at FROM bt_backtest_trades ORDER BY id DESC LIMIT 1)"
++                  "SELECT id, imported_at FROM bt_backtest_trades "
++                  "ORDER BY id DESC LIMIT 1"
+               )
+               mid, mx = cur.fetchone()
+           conn.close()
+@@ -129,9 +134,15 @@ jobs:
+                                  connect_timeout=30, read_timeout=60)
+           with conn.cursor() as cur:
+               # Same PK-order read as pre-flight; MAX(imported_at) is unindexed.
++              cur.execute("SHOW COLUMNS FROM bt_backtest_trades LIKE 'id'")
++              if not cur.fetchone():
++                  raise SystemExit(
++                      "::error::bt_backtest_trades has no id column after import — "
++                      "check DB_NAME_BACKTESTS / DB_HOST_BACKTESTS"
++                  )
+               cur.execute(
+-                  "SELECT MAX(id), "
+-                  "(SELECT imported_at FROM bt_backtest_trades ORDER BY id DESC LIMIT 1)"
++                  "SELECT id, imported_at FROM bt_backtest_trades "
++                  "ORDER BY id DESC LIMIT 1"
+               )
+               mid, mx = cur.fetchone()
+           conn.close()
+-- 
+2.56.1.windows.2
+
+
+From c8910949d5458f2b10d368a4e56fb719f95a5da0 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 22:15:33 -0500
+Subject: [PATCH 2/3] fix(ci): point importer at backtests DB aliases
+
+---
+ .github/workflows/backtest-trades-import.yml | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/.github/workflows/backtest-trades-import.yml b/.github/workflows/backtest-trades-import.yml
+index 2eb0b44af715c..ce4646ad3d4c7 100644
+--- a/.github/workflows/backtest-trades-import.yml
++++ b/.github/workflows/backtest-trades-import.yml
+@@ -64,6 +64,11 @@ jobs:
+       DB_USER_BACKTESTS: ${{ secrets.BACKTESTS_DB_USER }}
+       DB_HOST_BACKTESTS: ${{ secrets.MYSQL_HOST }}
+       DB_NAME_BACKTESTS: ${{ secrets.BACKTESTS_DB_NAME }}
++      # importer_reads_BACKTESTS_DB_*_and_AUDIT_DB_HOST_directly
++      BACKTESTS_DB_USER: ejaguiar1_backtests
++      BACKTESTS_DB_PASS: ${{ secrets.DB_PASS_BACKTESTS || secrets.MYSQL_PASSWORD }}
++      BACKTESTS_DB_NAME: ejaguiar1_backtests
++      AUDIT_DB_HOST: mysql.50webs.com
+       MYSQL_PASSWORD: ${{ secrets.MYSQL_PASSWORD }}
+       DB_PASS_STOCKS: ${{ secrets.DB_PASS_STOCKS }}
+     steps:
+-- 
+2.56.1.windows.2
+
+
+From 37b13c25955aef68b05cf3ece24a87f4a2fab555 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 22:20:08 -0500
+Subject: [PATCH 3/3] fix(import): avoid full-table count after committing
+ backtest import
+
+---
+ audit_trail/import_backtest_trades.py | 28 ++++++++++++++++++++-------
+ 1 file changed, 21 insertions(+), 7 deletions(-)
+
+diff --git a/audit_trail/import_backtest_trades.py b/audit_trail/import_backtest_trades.py
+index 22b080284e0e2..87ed0bc091fba 100644
+--- a/audit_trail/import_backtest_trades.py
++++ b/audit_trail/import_backtest_trades.py
+@@ -788,20 +788,34 @@ def main():
+     log.info(f"  Inserted {runs_inserted} runs")
+ 
+     # ── Summary ──
+-    cur.execute("SELECT COUNT(*) FROM bt_backtest_trades")
+-    total_trades_db = cur.fetchone()[0]
++    # Do not COUNT(*) a 34M-row table here: the insert has already committed,
++    # and a full count can drop the connection during the post-write summary,
++    # turning a successful import into a false failure. MAX(id) is PK-indexed;
++    # use the information_schema estimate for the human-readable total.
+     cur.execute("SELECT COUNT(*) FROM bt_backtest_runs")
+-    total_runs_db = cur.fetchone()[0]
++    row = cur.fetchone()
++    total_runs_db = int(row[0]) if row and row[0] is not None else 0
++    cur.execute("SELECT COALESCE(MAX(id), 0) FROM bt_backtest_trades")
++    row = cur.fetchone()
++    max_trade_id = int(row[0]) if row and row[0] is not None else 0
++    cur.execute(
++        "SELECT TABLE_ROWS FROM information_schema.TABLES "
++        "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'bt_backtest_trades'"
++    )
++    row = cur.fetchone()
++    total_trades_db = int(row[0]) if row and row[0] is not None else 0
+ 
+     cur.execute(
+-        "SELECT source_db, COUNT(*) as cnt FROM bt_backtest_trades "
+-        "GROUP BY source_db ORDER BY cnt DESC"
++        "SELECT source_db, COUNT(*) as cnt FROM ("
++        "SELECT source_db FROM bt_backtest_trades ORDER BY id DESC LIMIT 200000"
++        ") recent GROUP BY source_db ORDER BY cnt DESC"
+     )
+     by_source = cur.fetchall()
+ 
+     cur.execute(
+-        "SELECT asset_class, COUNT(*) as cnt FROM bt_backtest_trades "
+-        "GROUP BY asset_class ORDER BY cnt DESC"
++        "SELECT asset_class, COUNT(*) as cnt FROM ("
++        "SELECT asset_class FROM bt_backtest_trades ORDER BY id DESC LIMIT 200000"
++        ") recent GROUP BY asset_class ORDER BY cnt DESC"
+     )
+     by_ac = cur.fetchall()
+ 
+-- 
+2.56.1.windows.2
+

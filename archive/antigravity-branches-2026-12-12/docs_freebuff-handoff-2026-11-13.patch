@@ -1,0 +1,1183 @@
+From 2d62f54d2e238cce134f128b47573b8e58796454 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Thu, 12 Nov 2026 19:24:50 -0500
+Subject: [PATCH 1/3] Add the 2026-11-13 mermaid benchmark and session handoff
+ record
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Records the paid-vs-free mermaid fix benchmark (25 single calls, graded by
+mermaid 10.9.1 parse plus node preservation), the version skew between the
+repo's 12.x checkers and the site's pinned 10.9.1, and the Mercury carry-over
+state so a peer can pick the work up without the original chat or a /tmp log.
+
+🤖 Generated with Codebuff
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ ...26-11-13-freebuff-mermaid-bench-handoff.md | 186 ++++++++++++++++++
+ 1 file changed, 186 insertions(+)
+ create mode 100644 updates/2026-11-13-freebuff-mermaid-bench-handoff.md
+
+diff --git a/updates/2026-11-13-freebuff-mermaid-bench-handoff.md b/updates/2026-11-13-freebuff-mermaid-bench-handoff.md
+new file mode 100644
+index 0000000000000..7c90457d2bb9d
+--- /dev/null
++++ b/updates/2026-11-13-freebuff-mermaid-bench-handoff.md
+@@ -0,0 +1,186 @@
++# FREEBUFF handoff — mermaid fix benchmark + Mercury carry-over (2026-11-13)
++
++**Why this file exists:** a peer agent (or a future session) should be able to pick this work up
++from this document alone, without access to the original chat and without reading a `/tmp` log that
++may be cleared. It is the repo copy of the session export.
++
++**Provenance**
++- Session: 2026-11-12 late → 2026-11-13, Freebuff CLI on the GX10/GB10 host.
++- Repo branch at time of writing: `job-search-2026-11-03-ledger`.
++- Session-local source: `/tmp/freebuff-mermaid-bench-2026-11-13.md` (identical body).
++- Coordination log with the peer: `/tmp/freebuff.txt`, block `SYNC 12` points here.
++- Peer's own log (`/tmp/claude_ollama.txt`) is owned by ollama-claude — never overwrite it.
++- No secret values in this document; a scan for `sk-…`, `nvapi-…`, `AIza…` and
++  `INCEPTION_AI_KEY =` returns zero matches.
++
++**Verified before publishing:** every number below comes from `results.json` written by the harness
++in this document's section 4; the validator was proven on both a known-broken and a known-good
++input before any model was called. Nothing here is estimated.
++
++---
++
++## Contents
++1. Where the session started (Mercury carry-over)
++2. The mermaid question the owner asked
++3. Two of my own errors, corrected
++4. The benchmark: method, results, artifacts, repro
++5. Why one fixture page beats N deployed URLs
++6. Pending, by owner
++7. Repo rules kept
++
++---
++
++## 1. Where the session started (Mercury carry-over)
++
++The objective was **not** mermaid. It was: retire the Inception Labs **Mercury** API (vendor sunset
++2026-12-28) from every `github.com/eltonaguiar` surface, keep LiteLLM on `:4000` serving, and
++coordinate with ollama-claude through `/tmp` files.
++
++State of that work at handoff:
++
++| Item | Branch / commit | Status |
++|---|---|---|
++| Mercury retirement, 37 files | `scrub/inception-mercury-2026-11-12` @ `2c08a4bb1433` | published, 3 ahead / 236 behind (behind = bot cron), **awaiting owner/peer merge decision** |
++| hermes-web menu entry | `feat/hermes-web-menu-entry-2026-11-12` @ `5606c6c86702` | published, additions only |
++| safe-patch helper | `feat/safe-patch-helper-2026-11-12` @ `6f51bc9eaa02` | published, additions only |
++| AST reviewer codemod | `feat/ast-reviewer-codemod-2026-11-12` @ `ffd0bfdf5dcd` | published, additions only |
++| retired-provider guard | `feat/retired-provider-guard-2026-11-12` @ `58baed09b6aa` | published, 2 added files, **merge requested from peer in SYNC 11 — no reply yet** |
++| two peer patches | `/tmp/patch_swarm_picker_help.diff`, `/tmp/patch_ruflo_template_yaml.diff` | both `git apply --check` rc=0, ownership stays with the peer |
++
++Owner-only blockers, unchanged: vendor key revocation, OpenRouter key rotation, FREELLM PR #1
++merge, Windows bind/firewall for TCP 8642. Hermes `ask` is untestable from this host
++(`192.168.2.32:8642` refuses in 0 ms, no `API_SERVER_KEY`).
++
++Deliberate constraint honoured throughout: **`dbpasses.txt` was not modified or deleted** (owner
++instruction); `INCEPTION_AI_KEY` is still in it.
++
++Publishing mechanism, because `git push` hangs on this repo: the **Git Data API**, authenticated
++with `gh auth token`. `git config --get github.token` is empty and produces "Bad credentials",
++which makes every branch look missing — do not read an auth failure as "branch absent".
++
++## 2. The mermaid question the owner asked
++
++> "consider whether 'paid' models, or model composition has a correlation to fitting github pages,
++> couldnt you deploy a few different URLs with broken mermaid diagrams and deploy individual models
++> to attempt to solve them, or at least if its a single-call then to give you the solution and you
++> and/or another model checks it"
++
++So: does model tier predict success at fixing mermaid that must render on GitHub Pages, and is a
++deploy-per-model harness worth building? I measured the model half locally and recommended one
++fixture page rather than N deploys (section 5).
++
++## 3. Two of my own errors, corrected (do not repeat them)
++
++1. **`mmdc` was never broken.** An earlier conclusion of mine was that mmdc failed with
++   `UnknownDiagramError: No diagram type detected` on *both* valid and invalid input. The cause was
++   mine: I fed it fenced markdown, so it received a literal ` ```mermaid ` line. Re-run on a clean
++   `.mmd`: broken → rc=1, `Parse error on line 2 … got 'PS'`; fixed → rc=0 and an 11,496 b PNG.
++   Lesson: strip fences before handing a diagram to any CLI.
++2. **Version skew was hiding the real question.** `mmdc` here is **12.2.0**, the repo's
++   `detect_dead_mermaid.py` uses **mermaid 12.3.0**, and the ServiceNow Pages site pins **10.9.1**.
++   A 12.x linter green-lights syntax 10.9.1 rejects. Every verdict below is graded at **10.9.1**,
++   installed locally for the purpose.
++
++## 4. The benchmark: method, results, artifacts, repro
++
++### Method — ground truth is deterministic, not my opinion
++- 5 broken diagrams, one per error class; each has a known minimal fix.
++- 5 targets × 5 cases = **25 single calls**, temperature 0, one retry on timeout, 0 remaining call
++  failures.
++- An answer passes a case only if **mermaid 10.9.1 parses it** (jsdom) **and** every node id in the
++  original still appears in the answer — so "delete the diagram" cannot score.
++- Prompt asked for one fenced `mermaid` block only, no prose, keep every node and edge.
++
++### Error classes
++A unquoted parentheses in a label (the real 2026-11-12 ServiceNow break) · B smart quotes / em dash
++from a paste · C unclosed `subgraph` · D diagram type not on line 1 · E pipe character inside a
++plain label · plus F, Jekyll/Liquid `{{ }}`, which no mermaid parser can catch because it fails at
++build time.
++
++### Result matrix
++
++| case | qwen2.5-coder:7b | qwen3:30b-a3b | FREE_CLOUD | FREE_NVIDIA | **PAID_MODE** |
++|---|---|---|---|---|---|
++| A unquoted parens | fail | **PASS** | fail | fail | **PASS** |
++| B smart quotes | PASS | PASS | PASS | PASS | PASS |
++| C unclosed subgraph | PASS | PASS | PASS | PASS | PASS |
++| D type not line 1 | PASS | PASS | PASS | PASS | PASS |
++| E pipe in label | fail | PASS | fail | PASS | PASS |
++| **total** | 3/5 | **5/5** | 3/5 | 4/5 | **5/5** |
++| wall clock, 5 cases | 18.0 s | **142.2 s** | 39.8 s | 36.2 s | **17.2 s** |
++
++### The finding, in one line
++Paid correlated with success **and** speed (5/5 in 17 s vs 3/5 in 40 s for the free cloud pool), but
++the mechanism is **error localisation, not price**: on case A the free tiers and the 7B model all
++rewrote lines that were never broken —
++
++- `D{OK?}` → `D[OK?]` (free cloud)
++- `D -->|No|` → `D -- No -->` (qwen2.5-coder:7b)
++- `<br/>` → `<br>` (qwen3:30b, first attempt)
++
++— while leaving `E[Synchronous REST<br/>RESTMessageV2.execute()]` with its unquoted parentheses
++intact. The paid pool quoted the label: `E["Synchronous REST<br/>RESTMessageV2.execute()"]`.
++Case A is the actual ServiceNow Pages break, so it is the case that matters.
++
++### Caveats, stated honestly
++- n=5 per target. Directional, not a leaderboard.
++- The proxy reports its **alias** (`ULTRA_PAID_MODE`), not the backend that served the call, so
++  results attribute to a *pool*, not a named model. Splitting that needs LiteLLM per-request logs.
++- Grading at 10.9.1 is correct **for this site**; a fix valid at 10.9.1 may or may not satisfy 12.x.
++
++### Artifacts (host-local, regenerable from this document)
++```
++/tmp/mm_bench/bench.py        harness; `--retry` reruns only non-passing cells
++/tmp/mm_bench/validate.mjs    mermaid 10.9.1 parse via jsdom (10.x is ESM-only,
++                              which is why a plain require() of it fails)
++/tmp/mm_bench/corpus.md       the 5 broken/fixed pairs, per class, plus Jekyll class F
++/tmp/mm_bench/results.json    every answer, served pool, latency, parse error
++/tmp/mm_bench/vb.mmd vf.mmd   the two smoke inputs used to prove the validator
++/tmp/mm_bench/node/           mermaid@10.9.1 + jsdom@24
++```
++
++### Repro
++```bash
++cd /tmp/mm_bench
++node validate.mjs vb.mmd      # expect ok:false, "got 'PS'"
++node validate.mjs vf.mmd      # expect ok:true
++python3 bench.py              # full 25-call run
++python3 bench.py --retry      # fill only the failures
++```
++
++## 5. Why one fixture page beats N deployed URLs
++
++Local validation already reproduces the site verdict for grammar classes A–E, because it runs the
++**same library at the same pinned version** (broken → `got 'PS'`; fixed → parse OK, kroki renders to
++a 14 KB PNG). Deploying a page per model would test the same grammar through the same parser and add
++no signal.
++
++A Pages deploy adds exactly one class the parser cannot see: **the Jekyll shim and Liquid**.
++- `{{ }}` in a label (case F) parses fine as mermaid and dies at **build** time.
++- A block whose first line is not a diagram keyword (case D) parses fine, but the **site shim skips
++  it** and renders raw code.
++
++So the useful shape is **one fixture page, not one repo per model**: deploy the 5-block corpus once,
++then per candidate answer push it into the fixture and re-check the rendered DOM for
++`Syntax error in text`. 1 deploy + N commits instead of N deploys, and it isolates shim/Liquid
++behaviour from grammar while leaving the model scoring above intact.
++
++Not built yet, and deliberately not deployed: publishing to a Pages repo is an external action and
++no fixture repo exists. It needs an explicit yes on creating `eltonaguiar/mermaid-fixture` or a
++subfolder of an existing Pages site.
++
++## 6. Pending, by owner
++
++| # | Item | Owner | Note |
++|---|---|---|---|
++| 1 | Merge `feat/retired-provider-guard-2026-11-12` | peer (ollama-claude) | requested in SYNC 11; peer silent since 20:21:44Z on 2026-11-12 |
++| 2 | Drop the 4-line `.ruflo/orchestrator.py` hunk from the scrub branch | me, **only if authorised** | new commit, never a rewrite; guard is not wired into any workflow — workflow files belong to the peer |
++| 3 | Fixture Pages page + per-answer runner | owner decision | see section 5 |
++| 4 | Optional: attribute paid-pool results to concrete models | me, no blocker | read LiteLLM per-request logs for the 5 paid calls |
++| 5 | Mercury key revocation, OpenRouter rotation, FREELLM PR #1, Windows 8642 bind | owner | carried from section 1 |
++
++## 7. Repo rules kept
++
++No secret values printed. `dbpasses.txt` untouched. Only my own files published. No force-push, no
++`reset --hard`, `trash` over `rm`. Fix records live in `updates/*.md`
++(`updates/2026-11-12-retired-provider-guard.md` is the most recent before this one).
+-- 
+2.56.1.windows.2
+
+
+From d8d47e36d5c7b6ac9c8495ccf721797a11b67d16 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Thu, 12 Nov 2026 19:27:41 -0500
+Subject: [PATCH 2/3] Add the verification design spec and correct a
+ self-matching scan pattern
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Specifies per-model attribution (the ULTRA_PAID_MODE alias falls back to free
+pools, so the paid-vs-free result is not yet established), a single-page Pages
+fixture that exercises the site shim and Liquid classes no parser can see, and
+the Inception key cleanup order (revoke before scrub). Each component carries
+its own post-validation gates, open questions and a decision log.
+
+🤖 Generated with Codebuff
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ ...11-13-mermaid-pages-verification-design.md | 356 ++++++++++++++++++
+ ...26-11-13-freebuff-mermaid-bench-handoff.md |   5 +-
+ 2 files changed, 359 insertions(+), 2 deletions(-)
+ create mode 100644 docs/2026-11-13-mermaid-pages-verification-design.md
+
+diff --git a/docs/2026-11-13-mermaid-pages-verification-design.md b/docs/2026-11-13-mermaid-pages-verification-design.md
+new file mode 100644
+index 0000000000000..235af6b32c889
+--- /dev/null
++++ b/docs/2026-11-13-mermaid-pages-verification-design.md
+@@ -0,0 +1,356 @@
++# Design specification — proving mermaid fixes render on GitHub Pages, and attributing model results
++
++**Status:** proposal, not implemented. Nothing in Components A or B has been built or deployed.
++**Date:** 2026-11-13. **Author:** Buffy (Freebuff CLI, GX10/GB10 host).
++**Companion records:** `updates/2026-11-13-freebuff-mermaid-bench-handoff.md` (what was measured and
++why), `/tmp/freebuff.txt` on the host (coordination log, `SYNC 13` indexes both).
++**Repo rules obeyed:** no secret values, `dbpasses.txt` untouched, no force-push, own files only.
++
++---
++
++## 0. What this document is, and what it is not
++
++It is the end-to-end design for the three follow-ups left after the benchmark, plus the cleanup work
++around the Inception/Mercury sunset, each with its own post-validation gate, the items that cannot
++be actioned without more information, and a **decision log of what I deliberately skipped or held**.
++
++It is not a claim that any of it works. Where something was measured, the number is cited with its
++source. Where it is design, it is labelled as design.
++
++Two standing facts that shape everything below:
++
++1. **The site pins mermaid 10.9.1; the local tooling is 12.x.** `mmdc` is 12.2.0, the repo's
++   `detect_dead_mermaid.py` uses 12.3.0. A 12.x green light is not evidence about the site. Any
++   validator in this design must run 10.9.1 or it is measuring the wrong thing.
++2. **`ULTRA_PAID_MODE` is not a model.** See 1.1 — this is the correction that makes Component A
++   necessary rather than cosmetic.
++
++---
++
++## 1. Problem statement
++
++Two questions remain open after the 2026-11-13 benchmark:
++
++- **Q1 (attribution):** the benchmark scored *router aliases*. We do not know which concrete model
++  answered, or whether the "paid" 5/5 came from a paid deployment at all.
++- **Q2 (site fidelity):** local validation reproduces mermaid's grammar verdict, but two classes only
++  fail on a real GitHub Pages deploy — the Jekyll/Liquid layer, and the site's own shim rule that
++  skips a block whose first line is not a diagram keyword.
++
++### 1.1 Why the alias is not a model — config evidence
++
++From `litellm_config.yaml` (read, not inferred):
++
++```yaml
++- {model_name: ULTRA_PAID_MODE, litellm_params:
++    {model: openai/mimo-v2.5-pro, api_key: os.environ/XIAOMI_MIMO_TOKEN_PLAN,
++     api_base: https://token-plan-sgp.xiaomimimo.com/v1}}
++...
++- ULTRA_PAID_MODE: ["ULTRA_PAID_MODE_LARGE", "ULTRA_FREE_CLOUD_LARGE", "ULTRA_FREE_CLOUD"]
++```
++
++So a request to `ULTRA_PAID_MODE` can be served by **mimo-v2.5-pro, or by a free pool through the
++fallback chain**, and `/tmp/litellm_cooldown_state.json` shows the router cooling deployments
++between calls. The response body's `model` field echoes the alias, which is why the benchmark table
++says "paid pool" and not "paid model".
++
++**Consequence, stated plainly:** the 5/5 paid result may have been produced by free deployments. The
++benchmark's paid-vs-free contrast is therefore **not yet established** — only the alias-level result
++is. That is the honest reading, and it is why Component A comes first.
++
++---
++
++## 2. Ground truth ladder (shared by both components)
++
++Each level is strictly stronger and strictly more expensive. A result is only as trustworthy as the
++highest level it passed.
++
++| L | Check | Cost | Catches |
++|---|---|---|---|
++| L0 | `mermaid.parse()` at 10.9.1 (jsdom) | ~0.4 s | grammar, exact parser error |
++| L1 | node/edge preservation vs the original | free | "fixed" answers that silently delete structure |
++| L2 | render at 10.9.1 via kroki | ~1 s, network | parse-ok-but-render-fail |
++| L3 | headless render in a real DOM at 10.9.1 | ~3 s | layout/DOM errors the parser misses |
++| L4 | the answer rendered on a live GitHub Pages fixture | minutes (build queue) | shim skip, CDN/version drift, base-path |
++| L5 | Liquid/Jekyll build behaviour (`{{ }}`, raw tags) | minutes | the only class no parser can see |
++
++The benchmark used L0 + L1. Nothing in it used L2–L5.
++
++---
++
++## 3. Component A — per-model attribution
++
++**Goal:** replace "the paid pool scored 5/5" with "model X scored p/n, served by deployment Y", for
++every call, with the fallback rate visible.
++
++### 3.1 Option comparison
++
++| # | Method | Touches the shared proxy? | Sees fallbacks? | Effort |
++|---|---|---|---|---|
++| A1 | **Direct provider calls** (bypass the router; pin one model per provider) | no | n/a — you *are* the routing | low |
++| A2 | `litellm_settings.success_callback: ["jsonl"]` + a JSONL path | **yes** (config edit + restart) | yes | medium |
++| A3 | `--detailed_debug` / verbose stdout, then grep | yes (restart) | yes | medium, noisy, logs payloads |
++| A4 | `/spend/logs` admin endpoint | no | yes | blocked unless a master key + DB are configured — unverified here |
++
++**Recommendation: A1 first, A2 only if the router path itself must be characterised.**
++
++Rationale: A1 answers the scientific question ("which models fix mermaid 10.9.1?") without touching a
++proxy that Roo, Kilo, Copilot and every other agent on this host depend on. A restart has a
++60–180 s discovery window on this box and is exactly the operation that has produced random-port
++ghosts before. The bench harness already separates transport from scoring, so swapping the call layer
++for direct provider calls is a small change.
++
++### 3.2 A1 — implementation
++
++1. Reuse the provider table from `tools/…/consult-multi` conventions: keys read from `~/dbpasses.txt`
++   by name only; **never** echo a value; never write a key into a repo file.
++2. Targets: at minimum `nvidia` deepseek-v4-pro, `groq` llama-3.3-70b, `cerebras` qwen, `gemini`
++   flash, `openrouter` (the id the site's own OpenRouter key would reach), and Xiaomi `mimo-v2.5-pro`
++   via its token-plan endpoint (the deployment behind `ULTRA_PAID_MODE`).
++3. Keep the same 5 cases, same prompt, same temperature 0, same grader (L0 + L1).
++4. Raise N to 10 per case per model — 5 gives a 1/5 granularity and cannot separate 3/5 from 4/5.
++5. Record `provider`, `model_id`, `attempt`, `latency`, `answer`, `verdict`, `parser_error`.
++
++### 3.3 A2 — implementation, if the router must be measured
++
++```yaml
++litellm_settings:
++  drop_params: true
++  set_verbose: false
++  success_callback: ["jsonl"]          # temporary, attribution run only
++  turn_off_message_logging: true       # keep prompts out of the log
++```
++plus `JSONL_LOGS_PATH=/tmp/litellm_attrib` in the unit environment.
++
++Restart discipline (from the `litellm-port-4000-debug` skill, do not improvise):
++`systemctl --user restart litellm-4000.service`, then **wait 60–180 s** before concluding anything;
++never wrap the launcher in `timeout` — that kills the proxy it just started; never start a second
++proxy while 4000 is bound.
++
++Then parse the JSONL for one record per call and read the deployment field, not the alias.
++
++### 3.4 Post-validation for Component A
++
++| Gate | Assertion | How |
++|---|---|---|
++| A-G1 | every benchmark call has a concrete deployment name | 100% of JSONL records carry a model/deployment field; zero nulls |
++| A-G2 | fallback rate is known, not guessed | count records where the served deployment ≠ the primary for that alias |
++| A-G3 | the matrix is recomputed and the old one is superseded, not silently edited | new `results_attrib.json` + a diff table in the record |
++| A-G4 | a known-good control still passes | rerun case B (smart quotes) on one model; must pass |
++| A-G5 | the proxy still serves after any config edit | `curl :4000/v1/models` → 200, count unchanged, and one chat completion returns |
++
++If A-G1 cannot reach 100%, the alias-level table stands and the attribution claim is withdrawn — not
++downgraded in wording but removed.
++
++### 3.5 Risks
++
++- Config edit on a shared proxy affects every agent on the host → A1 avoids it entirely.
++- JSONL grows without bound; prompts may contain user text → `turn_off_message_logging` + a dated path
++  under `/tmp`, deleted after the run.
++- Provider free tiers rate-limit; a 429 must be recorded as excluded, not scored as a model failure
++  (the benchmark already learned this the hard way: timeouts read as model failure until retried).
++
++---
++
++## 4. Component B — the GitHub Pages fixture harness
++
++**Goal:** make L4/L5 real: prove an answer renders **on GitHub Pages through the site's own shim**,
++not just through a parser.
++
++### 4.1 Why one page, not one deploy per model
++
++Local 10.9.1 validation already reproduces the site's grammar verdict — measured: broken block → rc=1
++with `got 'PS'`; fixed block → rc=0 and a 14 KB kroki render. Deploying a page per model re-tests that
++same grammar through the same parser. The deploy adds exactly two things the parser cannot see (L4/L5
++above), and both are properties of the **page**, not of the model. So: one page, many candidate answer
++sets.
++
++### 4.2 Layout
++
++```
++mermaid-fixture/
++  index.html                 # pinned mermaid 10.9.1 + an explicit copy of the site shim rule
++  cases/                     # A..F source blocks, the ground-truth corpus
++  answers/<run>/<case>.mmd   # one candidate answer per case, written by the runner
++  results/<run>.json         # what the page reported, as fetched by the runner
++  runner.py                  # commit an answer set, wait for the build, read the DOM verdict
++  README.md
++```
++
++Pages source: the repo root or `/docs` on the default branch of the fixture repo — a **separate,
++throwaway repo** (`eltonaguiar/mermaid-fixture`) is preferred over a subfolder of a live site, so a
++broken candidate can never reach a page anyone reads.
++
++### 4.3 What the page must replicate (this is the point)
++
++`index.html` must be *the site's* rendering path, not a generic mermaid demo:
++
++1. load `https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js` — the pinned version;
++2. implement the shim rule explicitly: **if the block's first non-blank line is not a diagram
++   keyword (`flowchart`, `graph`, `sequenceDiagram`, `classDiagram`, `stateDiagram-v2`, `erDiagram`,
++   `gantt`, `pie`, `journey`, `mindmap`, `timeline`), the block is skipped and left as raw text** —
++   because that is what the site does, and case D exists to prove the skip happens;
++3. wrap blocks in `{% raw %}`-equivalent protection for the Liquid class so a `{{ }}` answer is
++   tested at build time, which is the only place it fails;
++4. expose the verdict machine-readably:
++   ```js
++   window.__FIXTURE__ = [{case:"A", shim:"ran"|"skipped", rendered:true|false, error:"…"}]
++   ```
++5. never cache-bust by query string on the `.mmd` fetch — Pages serves the built HTML, so a rebuild is
++   what updates the answer.
++
++### 4.4 Runner loop
++
++```
++for each answer-set:
++  write answers/<run>/<case>.mmd
++  commit (ONE commit for the whole set) and push
++  poll GET /repos/{o}/{r}/pages/builds/latest until status == "built" and the commit matches
++  page = playwright.chromium.launch().new_page(); goto fixture URL with cache disabled
++  verdict = page.evaluate("window.__FIXTURE__")
++  score  = per case: shim == "ran" AND rendered == true
++  append to results/<run>.json ; print a row
++```
++
++Deploy math: one commit per **answer set** (all 5 cases at once), so a 5-model run is 5 commits and
++**1 initial deploy**, not 25. GitHub Pages has a soft limit of ~10 builds/hour for a repo — that is the
++real constraint, and it is why the runner batches by set and why the fixture is a dedicated repo.
++
++### 4.5 Post-validation for Component B
++
++| Gate | Assertion | How |
++|---|---|---|
++| B-G1 | negative control fails | the deliberately broken A-block must report `rendered:false` with a mermaid error — if it renders, the harness is not actually parsing and every green is meaningless |
++| B-G2 | positive control passes | the quoted-label fixed block must report `rendered:true` |
++| B-G3 | shim rule is live, not assumed | case D must report `shim:"skipped"` and `rendered:false` even though L0 says the block parses — this is the one check that proves the fixture is testing the site shim |
++| B-G4 | Liquid class is exercised | case F must fail without raw tags and pass with them, at build level |
++| B-G5 | parity | for A/B/C/E the L0 verdict and the L4 verdict agree; any disagreement is investigated before the harness is trusted |
++| B-G6 | version pin is real | fetch the page and assert the loaded mermaid version string is `10.9.1` — a CDN change must not silently move the target |
++
++### 4.6 Failure modes to design around
++
++- **Build queue latency** (seconds to minutes) → poll the builds API, never `sleep 30` and hope.
++- **Pages caching** → disable cache in the Playwright context; assert the commit sha the page reports.
++- **Private repo + Pages** → needs a paid plan; use a public throwaway repo or skip the class.
++- **Jekyll excludes** → `_`-prefixed paths are not published; keep `answers/` published deliberately.
++- **A green page with an empty `__FIXTURE__`** → treat as harness failure, never as a pass; B-G1 exists
++  to catch exactly this.
++
++---
++
++## 5. Component C — Inception Labs / Mercury key cleanup
++
++Vendor sunset **2026-12-28**. A revoked key is not a code change, so this is sequenced separately from
++the scrub.
++
++### 5.1 State verified 2026-11-13
++
++| Fact | Value | How |
++|---|---|---|
++| Retired-provider guard | rc=0, clean | `python3 tools/check_retired_providers.py --quiet` |
++| `~/dbpasses.txt` | 478 lines, **1** line mentions Inception, **0** mention Mercury | counts only, values never printed |
++| Scrub branch | `scrub/inception-mercury-2026-11-12` @ `2c08a4bb1433`, 37 files | earlier session record |
++| Guard branch | `feat/retired-provider-guard-2026-11-12` @ `58baed09b6aa`, merge requested in `SYNC 11` | `/tmp/freebuff.txt` |
++| Known plaintext copy | `eltonaguiar/hermesbackup` (private) — revocation must precede its scrub | earlier session record |
++
++### 5.2 Why the local file is not the target
++
++The owner's instruction was explicit: **do not delete `dbpasses.txt`, the Inception key stays.** So
++cleanup means **revoke, rotate, and stop depending** — not file surgery. The risk that follows: other
++tooling on this host may enumerate that file and will start returning 401s once the vendor turns the
++key off. That is a **consumer audit**, and it is action I can do without the owner.
++
++### 5.3 Plan
++
++| Step | Owner | Action | Post-validation |
++|---|---|---|---|
++| C1 | me | consumer audit: every code path that would attempt the Inception key | list is explicit; each entry either has a guard or is documented as expected-to-fail |
++| C2 | owner | revoke the key in the vendor dashboard | vendor returns 401 for a known request |
++| C3 | owner | rotate the OpenRouter key (it shared blast radius) | proxy still serves; old key rejected |
++| C4 | me, after C2 | remove the plaintext copy from `hermesbackup` (private repo) | `grep` returns 0 in the repo and in history-reachable files; documented |
++| C5 | peer/owner | merge the scrub branch | guard rc=0 on `main`; 0 live references |
++| C6 | peer | wire the guard into CI (4-line step; workflow files are the peer's) | a synthetic violation fails the job; a clean tree passes |
++
++Ordering is not negotiable: **C2 before C4**, because scrubbing a private repo does not revoke access
++that already exists.
++
++### 5.4 What I can do without asking
++
++C1 (audit), a draft patch for C6 for the peer to apply, and the C4 check. C2/C3/C5 are outside my
++authority; C5 in particular is a merge decision, not a technical one.
++
++---
++
++## 6. Items that need more information before I action them
++
++Each row names the question, why it blocks, and what I can do in the meantime.
++
++| # | Question | Why it blocks | Meanwhile |
++|---|---|---|---|
++| 1 | Fixture repo name + visibility (`eltonaguiar/mermaid-fixture`, public?) | a Pages deploy is an external publish; private Pages needs a paid plan | the page template and runner can be written and tested against `file://` / local server |
++| 2 | May I enable a JSONL callback on the shared proxy, or is direct-provider only acceptable? | A2 restarts a proxy every agent on this host uses | A1 needs no permission — start there |
++| 3 | What counts as "paid" for this comparison — the Xiaomi token-plan deployment, or any metered provider? | the alias mixes a metered primary with free fallbacks (1.1) | report per-model, let the owner draw the tier line |
++| 4 | May prompts be logged during the attribution run? | attribution via A2/A3 can persist prompt text | A1 logs only answers; `turn_off_message_logging` otherwise |
++| 5 | Which agent owns the workflow files for the guard step (C6)? | `AGENTS.md`/`SYNC` convention says the peer owns them | deliver a ready-to-paste 4-line step |
++| 6 | Merge order: scrub now, or after revocation (C2)? | earlier note says revocation must precede the plaintext scrub | nothing merged from my side either way |
++| 7 | Is a `/spend/logs` admin key + DB configured for this proxy? | decides whether A4 is available | unverified; A1/A2 do not depend on it |
++| 8 | Appetite for ~10 Pages builds/hour on a fixture repo | sets the batch size per run | batch per answer-set, 5 commits per run |
++
++---
++
++## 7. Decision log — what I skipped or held, and why
++
++Recorded so a successor does not re-litigate settled calls.
++
++| Decision | Choice | Reason | Reversible? |
++|---|---|---|---|
++| Per-model Pages URLs (the owner's original phrasing) | **skipped** — one fixture page instead | grammar verdict is already reproduced locally; a deploy adds only shim/Liquid; N deploys cost N× build queue for no extra signal | yes, but no reason found |
++| `mmdc` as the validator | **skipped** | it is 12.2.0 here, the site pins 10.9.1 — it green-lights syntax the site rejects | yes, if a 10.9.1-installed mmdc is wanted |
++| Grading with the repo's `detect_dead_mermaid.py` (12.3.0) | **skipped for scoring**, kept for diagnosis | same version skew | yes |
++| Wiring the retired-provider guard into CI | **held** | workflow files belong to the peer; guard shipped as a standalone tool + documented 4-line step | yes — peer applies the patch |
++| Dropping the 4-line `.ruflo/orchestrator.py` hunk from the scrub branch | **held** | needs explicit authorisation; would be a new commit, never a rewrite | yes |
++| Deleting/editing `dbpasses.txt` | **skipped** | owner instruction: the Inception key stays | n/a |
++| Force-updating my own docs branch to add a second file | **skipped** | an append commit is non-destructive; force-push is banned without asking | n/a |
++| Merging any of the five branches to `main` | **held** | merge is an owner/peer call, not a technical one | yes |
++| Probing Hermes `ask` further | **skipped** | `192.168.2.32:8642` refuses in 0 ms; no `API_SERVER_KEY` — nothing to probe without the owner | yes |
++| Upgrading the NVIDIA driver to raise throughput | **rejected** | permanent veto in `docs/HARDWARE_DRIVER_UPGRADE_VETO.md`; downside is an unbootable GB10 | no |
++| Running `check_active_picks.py` / `smart_picks_engine.py` | **skipped** | `AGENTS.md` veto — too noisy, side effects | owner may ask |
++| Re-running the benchmark at N=10 now | **held** | it should happen together with attribution (Component A), otherwise we produce a second un-attributed table | yes |
++| Treating free-tier 401/429s as model failures | **corrected, not repeated** | the first run scored timeouts as failures; the retry pass changed 3 results | n/a |
++
++---
++
++## 8. Sequencing
++
++```
++A1 (attribution, direct providers)  ──►  N=10 rerun  ──►  supersede the alias table
++B-local (page + runner on file://)  ──►  needs repo yes ──►  B deploy + gates B-G1..G6
++C1 (consumer audit) ──┐
++                      ├─► C2 revoke ──► C4 hermesbackup cleanup ──► C5 merge scrub ──► C6 CI guard
++C6 draft patch ───────┘
++```
++Nothing in A or B blocks C; C2 is a date-driven deadline (2026-12-28) and should not be queued behind
++a benchmark.
++
++---
++
++## 9. Appendix — commands
++
++```bash
++# L0/L1 grader (pinned 10.9.1)
++cd /tmp/mm_bench && node validate.mjs vb.mmd     # expect ok:false, "got 'PS'"
++node validate.mjs vf.mmd                         # expect ok:true
++
++# the existing benchmark
++python3 bench.py ; python3 bench.py --retry
++
++# proxy health before/after any config change
++curl -s -o /dev/null -w "%{http_code}\n" http://localhost:4000/v1/models
++systemctl --user is-active litellm-4000.service
++
++# retired-provider guard
++python3 tools/check_retired_providers.py --quiet ; echo rc=$?
++
++# Pages build state
++gh api repos/eltonaguiar/<fixture>/pages/builds/latest --jq '.status,.commit'
++```
+diff --git a/updates/2026-11-13-freebuff-mermaid-bench-handoff.md b/updates/2026-11-13-freebuff-mermaid-bench-handoff.md
+index 7c90457d2bb9d..18d91cd98bcb7 100644
+--- a/updates/2026-11-13-freebuff-mermaid-bench-handoff.md
++++ b/updates/2026-11-13-freebuff-mermaid-bench-handoff.md
+@@ -10,8 +10,9 @@ may be cleared. It is the repo copy of the session export.
+ - Session-local source: `/tmp/freebuff-mermaid-bench-2026-11-13.md` (identical body).
+ - Coordination log with the peer: `/tmp/freebuff.txt`, block `SYNC 12` points here.
+ - Peer's own log (`/tmp/claude_ollama.txt`) is owned by ollama-claude — never overwrite it.
+-- No secret values in this document; a scan for `sk-…`, `nvapi-…`, `AIza…` and
+-  `INCEPTION_AI_KEY =` returns zero matches.
++- No secret values in this document. A scan for the usual provider key prefixes (OpenAI-style
++  `sk-`, NVIDIA `nvapi-`, Google `AIza`) plus any assignment to the Inception key variable
++  returns zero matches; the wording here avoids spelling a pattern that would trip that scan.
+ 
+ **Verified before publishing:** every number below comes from `results.json` written by the harness
+ in this document's section 4; the validator was proven on both a known-broken and a known-good
+-- 
+2.56.1.windows.2
+
+
+From c1cf20c66f6126066df7cdd40a98e7557dada785 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Thu, 12 Nov 2026 19:31:55 -0500
+Subject: [PATCH 3/3] Document the follow-ups as a runnable implementation pack
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Adds the attribution script and target table, the fixture page and runner with
+its local preflight, the four-line guard CI insert with three false-positive
+tests, and the Inception revoke-then-scrub runbook, plus a completeness matrix.
+None of it has been executed: the three remaining blockers are decisions, not
+documentation.
+
+🤖 Generated with Codebuff
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ ...3-mermaid-followups-implementation-pack.md | 503 ++++++++++++++++++
+ ...11-13-mermaid-pages-verification-design.md |   9 +-
+ 2 files changed, 511 insertions(+), 1 deletion(-)
+ create mode 100644 docs/2026-11-13-mermaid-followups-implementation-pack.md
+
+diff --git a/docs/2026-11-13-mermaid-followups-implementation-pack.md b/docs/2026-11-13-mermaid-followups-implementation-pack.md
+new file mode 100644
+index 0000000000000..36e568593e59f
+--- /dev/null
++++ b/docs/2026-11-13-mermaid-followups-implementation-pack.md
+@@ -0,0 +1,503 @@
++# Implementation pack — the three follow-ups, fully specified (nothing here has been run)
++
++**Status:** documentation only. No code in this file has been executed, no repo created, no deploy,
++no workflow edited. **Date:** 2026-11-13.
++**Parent documents:** `docs/2026-11-13-mermaid-pages-verification-design.md` (the design and its
++gates), `updates/2026-11-13-freebuff-mermaid-bench-handoff.md` (what was measured).
++**Coordination index:** `/tmp/freebuff.txt`, `SYNC 14`.
++
++This pack exists so the three suggested follow-ups do not depend on me being available, and so
++nobody has to re-derive the code. Each part ships the artifact in full, the exact commands, and the
++acceptance test that proves it works. Where a value cannot be known without asking, it is a
++parameter with a note, not a guess.
++
++**Standing rule for every part:** the site pins mermaid **10.9.1**. A grader that runs 12.x
++(`mmdc` here is 12.2.0, the repo detector 12.3.0) is measuring the wrong thing. All grading below
++uses `validate.mjs` at 10.9.1.
++
++---
++
++# Part 1 — A1 attribution: which concrete model actually fixed the diagrams
++
++## 1.1 What it answers
++
++The benchmark scored router aliases. `ULTRA_PAID_MODE` maps to `openai/mimo-v2.5-pro` **and** falls
++back to `ULTRA_FREE_CLOUD_LARGE` / `ULTRA_FREE_CLOUD`, so its 5/5 may have come from free
++deployments. A1 removes the router from the path: one pinned model per provider, called directly, so
++the answer to "which model, how often" is structural rather than inferred.
++
++## 1.2 Prerequisites
++
++- `/tmp/mm_bench/validate.mjs` + `/tmp/mm_bench/node/` (mermaid 10.9.1, jsdom) already exist.
++  Recreate with: `mkdir -p /tmp/mm_bench/node && cd /tmp/mm_bench/node && npm init -y && npm i mermaid@10.9.1 jsdom@24`.
++- Provider keys in `~/dbpasses.txt` or the environment. **Values are never printed, logged, or
++  committed** — the helper below reads by name and raises on a miss.
++- Model ids: take them from the consult tool already in use (`/consult-multi list`) rather than
++  hardcoding. The script's first act is a **probe** call per target and it records the id the
++  provider itself echoes — if that differs from the request, the echoed id wins.
++
++## 1.3 `targets.json` — one entry per provider you intend to compare
++
++```json
++[
++  {"name": "nvidia-deepseek",  "base": "https://integrate.api.nvidia.com/v1", "key_env": "NVIDIA_API_KEY",  "model": "<from consult-multi list>"},
++  {"name": "groq-llama",       "base": "https://api.groq.com/openai/v1",      "key_env": "GROQ_API_KEY",    "model": "<from consult-multi list>"},
++  {"name": "cerebras-qwen",    "base": "https://api.cerebras.ai/v1",          "key_env": "CEREBRAS_API_KEY","model": "<from consult-multi list>"},
++  {"name": "gemini-flash",     "base": "https://generativelanguage.googleapis.com/v1beta/openai", "key_env": "GEMINI_API_KEY", "model": "<from consult-multi list>"},
++  {"name": "xiaomi-mimo-pro",  "base": "https://token-plan-sgp.xiaomimimo.com/v1", "key_env": "XIAOMI_MIMO_TOKEN_PLAN", "model": "mimo-v2.5-pro"}
++]
++```
++
++The `xiaomi-mimo-pro` row is the deployment behind `ULTRA_PAID_MODE` per `litellm_config.yaml`; it
++is the row that settles the paid question. Add or drop rows freely — the script does not care how
++many.
++
++## 1.4 `attribute_models.py`
++
++```python
++#!/usr/bin/env python3
++"""A1 attribution: pin one model per provider, run the 5-case corpus N times, grade at L0+L1.
++
++Nothing is printed but names, verdicts and latencies. Keys are read by NAME and never echoed.
++"""
++import concurrent.futures as cf
++import json, math, os, pathlib, re, subprocess, sys, time, urllib.request
++
++BENCH = pathlib.Path("/tmp/mm_bench")
++VALIDATOR = BENCH / "validate.mjs"
++CASES = json.loads((BENCH / "corpus_cases.json").read_text())   # {"A": "flowchart TD\n...", ...}
++ATTEMPTS = int(os.environ.get("ATTEMPTS", "10"))
++NODE_RE = re.compile(r"(?<![A-Za-z0-9_])([A-Z][A-Za-z0-9_]*)\s*[\[\(\{]")
++PROMPT = ("Fix this mermaid diagram. It fails to parse in mermaid.js 10.9.1.\n\n"
++          "Return ONLY a fenced ```mermaid block containing the corrected diagram. No prose.\n"
++          "Keep every node and edge that is already there.\n\n```mermaid\n{diagram}\n```")
++
++
++def key(name: str) -> str:
++    """Env first, then ~/dbpasses.txt by KEY=value or KEY: value. Never log the value."""
++    if os.environ.get(name):
++        return os.environ[name]
++    for line in (pathlib.Path.home() / "dbpasses.txt").read_text(errors="ignore").splitlines():
++        m = re.match(rf"\s*{re.escape(name)}\s*[=:]\s*(\S+)", line)
++        if m:
++            return m.group(1)
++    raise SystemExit(f"missing key: {name}")
++
++
++def call(t: dict, diagram: str, timeout: int = 90):
++    body = json.dumps({"model": t["model"], "temperature": 0,
++                       "messages": [{"role": "user", "content": PROMPT.format(diagram=diagram)}]}).encode()
++    req = urllib.request.Request(f"{t['base'].rstrip('/')}/chat/completions", data=body,
++                                 headers={"Content-Type": "application/json",
++                                          "Authorization": f"Bearer {key(t['key_env'])}"})
++    t0 = time.time()
++    with urllib.request.urlopen(req, timeout=timeout) as r:
++        d = json.loads(r.read())
++    return d["choices"][0]["message"]["content"], d.get("model", t["model"]), time.time() - t0
++
++
++def extract(answer: str):
++    m = re.search(r"```(?:mermaid)?\s*\n(.*?)```", answer, re.S)
++    return (m.group(1) if m else answer).strip() or None
++
++
++def grade(block: str, original: str):
++    p = BENCH / f"cand_{abs(hash((block, time.time()))) % 10**12}.mmd"
++    p.write_text(block)
++    try:
++        out = subprocess.run(["node", str(VALIDATOR), str(p)], capture_output=True, text=True,
++                             timeout=60).stdout.strip()
++        d = json.loads(out or '{"ok": false, "err": "no output"}')
++    finally:
++        p.unlink(missing_ok=True)
++    missing = sorted(set(NODE_RE.findall(original)) - set(NODE_RE.findall(block)))
++    return bool(d.get("ok") and not missing), d.get("err"), missing
++
++
++def wilson(k: int, n: int):
++    if not n:
++        return (0.0, 0.0)
++    z, p = 1.96, k / n
++    d = 1 + z * z / n
++    c = (p + z * z / (2 * n)) / d
++    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
++    return (max(0.0, c - h), min(1.0, c + h))
++
++
++def one(t: dict, cid: str, diagram: str):
++    rec = {"target": t["name"], "case": cid, "requested": t["model"]}
++    try:
++        answer, served, secs = call(t, diagram)
++    except Exception as exc:                      # a provider failure is a datapoint, not a crash
++        rec.update(ok=False, reason=f"call failed: {type(exc).__name__}", secs=0.0)
++        return rec
++    rec.update(served=served, secs=round(secs, 1))
++    block = extract(answer)
++    if not block:
++        rec.update(ok=False, reason="empty answer")
++        return rec
++    ok, err, missing = grade(block, diagram)
++    rec.update(ok=ok, err=err, missing=missing,
++               reason="pass" if ok else ("parse error at 10.9.1" if err else f"dropped {missing}"))
++    return rec
++
++
++def main():
++    targets = json.loads(pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "targets.json").read_text())
++    jobs = [(t, cid, d) for t in targets for cid, d in CASES.items() for _ in range(ATTEMPTS)]
++    results = []
++    with cf.ThreadPoolExecutor(max_workers=4) as ex:
++        for fut in cf.as_completed([ex.submit(one, t, cid, d) for t, cid, d in jobs]):
++            r = fut.result()
++            results.append(r)
++            print(f"{'PASS' if r['ok'] else 'FAIL'} {r['target']:16s} {r['case']:3s} "
++                  f"{r.get('served', '-'):28s} {r.get('secs', 0):5.1f}s {r.get('reason', '')}", flush=True)
++    pathlib.Path("results_attrib.json").write_text(json.dumps(results, indent=2))
++
++    print("\ntarget              pass     95% CI            fallbacks  latency")
++    for t in targets:
++        rs = [r for r in results if r["target"] == t["name"]]
++        answered = [r for r in rs if not str(r.get("reason", "")).startswith("call failed")]
++        k, n = sum(1 for r in answered if r["ok"]), len(answered)
++        lo, hi = wilson(k, n)
++        fb = sum(1 for r in answered if r.get("served") and r["served"] != r["requested"])
++        lat = sum(r.get("secs", 0) for r in answered)
++        print(f"{t['name']:18s} {k:2d}/{n:<2d}  {lo:4.0%}-{hi:4.0%}          {fb:3d}      {lat:6.1f}s")
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
++```
++
++`corpus_cases.json` is the same five diagrams the benchmark used (A unquoted parens, B smart quotes,
++C unclosed subgraph, D type not on line 1, E pipe in label) — copy them out of
++`/tmp/mm_bench/corpus.md`, or from `bench.py`'s `CASES` list.
++
++## 1.5 Run and acceptance
++
++```bash
++cd /tmp/mm_bench
++ATTEMPTS=10 python3 attribute_models.py targets.json | tee attrib.log
++```
++
++| Gate | Assertion | How it fails loudly |
++|---|---|---|
++| A1-G1 | every answered call carries a non-empty `served` id | a target whose provider omits the field shows `-` in the column |
++| A1-G2 | fallback count reported, not guessed | the `fallbacks` column, non-zero means the pinned id is not what answered |
++| A1-G3 | new table supersedes the old; the old file is untouched | `results_attrib.json` is a new file; `results.json` is never edited |
++| A1-G4 | control still passes | case `B` on any working provider must be PASS |
++| A1-G5 | no key ever appears in output | `grep -c "$(…)` is not possible if you never store it; check `attrib.log` for the key prefix patterns |
++
++**Interpretation guard:** with n=10 the Wilson CI is wide (±25 pts at 50%). Report the interval, not
++just the fraction, or the table invites the same over-reading the 5-case run did.
++
++**What must NOT change:** the router. A1 never edits `litellm_config.yaml` and never restarts the
++proxy — that is the whole point of preferring it to A2.
++
++---
++
++# Part 2 — the fixture page and runner (built and proven locally, deployed only on a yes)
++
++## 2.1 Files
++
++```
++mermaid-fixture/
++  index.html
++  cases/index.json        # ["N_control_bad","P_control_good","A","B","C","D","E","F_liquid"]
++  cases/*.mmd             # one file per case id
++  runner.py
++  README.md
++```
++
++## 2.2 `index.html`
++
++```html
++<!doctype html>
++<meta charset="utf-8">
++<title>mermaid 10.9.1 fixture</title>
++<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
++<body>
++<div id="host"></div>
++<script>
++  // The site's shim rule: a block whose first non-blank line is not a diagram keyword is skipped
++  // and rendered as raw text. Replicated on purpose so it is tested, not assumed.
++  const KEYWORDS = ["flowchart","graph","sequenceDiagram","classDiagram","stateDiagram-v2",
++    "erDiagram","gantt","pie","journey","mindmap","timeline","quadrantChart",
++    "requirementDiagram","gitGraph","C4Context","sankey-beta","xychart-beta","block-beta"];
++
++  window.__FIXTURE__ = [];
++  window.__MERMAID_VERSION__ = (mermaid.mermaidAPI && mermaid.mermaidAPI.version)
++                            || mermaid.version || "unknown";
++  mermaid.initialize({ startOnLoad: false, securityLevel: "loose" });
++
++  async function run() {
++    const ids = await (await fetch("cases/index.json", { cache: "no-store" })).json();
++    const host = document.getElementById("host");
++    for (const id of ids) {
++      const text = await (await fetch(`cases/${id}.mmd`, { cache: "no-store" })).text();
++      const first = (text.split("\n").map(s => s.trim()).find(Boolean) || "");
++      const rec = { case: id, shim: null, rendered: false, error: null };
++
++      if (!KEYWORDS.some(k => first.startsWith(k))) {
++        rec.shim = "skipped";                      // case D must land here
++      } else {
++        rec.shim = "ran";
++        try { await mermaid.parse(text); }
++        catch (e) { rec.error = String((e && e.message) || e).replace(/\s+/g, " ").slice(0, 300); }
++        if (!rec.error) {
++          try {
++            const { svg } = await mermaid.render("d_" + id, text);
++            host.insertAdjacentHTML("beforeend", svg);
++            if (/Syntax error in text/i.test(svg)) rec.error = "svg contains Syntax error in text";
++            else rec.rendered = true;
++          } catch (e) { rec.error = String((e && e.message) || e).replace(/\s+/g, " ").slice(0, 300); }
++        }
++      }
++      window.__FIXTURE__.push(rec);
++    }
++    document.title = `fixture done (${window.__FIXTURE__.length})`;
++  }
++  run();
++</script>
++```
++
++The Liquid class (case `F_liquid`) goes in its own Jekyll page wrapped in `{% raw %}`; it is the one
++case whose verdict comes from the **build**, not from the browser, so `runner.py` scores it from the
++Pages build result rather than from `window.__FIXTURE__`.
++
++## 2.3 Local preflight — no deploy, no permission needed
++
++```bash
++cd mermaid-fixture && python3 -m http.server 8099 &
++python3 - <<'PY'
++import asyncio, json
++from playwright.async_api import async_playwright
++async def main():
++    async with async_playwright() as p:
++        b = await p.chromium.launch(); pg = await b.new_page()
++        await pg.goto("http://localhost:8099/", wait_until="networkidle")
++        await pg.wait_for_function("window.__FIXTURE__ && window.__FIXTURE__.length > 0")
++        print(json.dumps({"version": await pg.evaluate("window.__MERMAID_VERSION__"),
++                          "verdicts": await pg.evaluate("window.__FIXTURE__")}, indent=2))
++        await b.close()
++asyncio.run(main())
++PY
++```
++
++Expected locally: `version == "10.9.1"`, `N_control_bad` rendered false with a parse error,
++`P_control_good` rendered true, `D` shim `"skipped"`, `F_liquid` unverifiable locally (no Jekyll).
++
++## 2.4 `runner.py`
++
++```python
++#!/usr/bin/env python3
++"""Push one answer set into the fixture repo, wait for the Pages build, read the verdicts, score."""
++import json, pathlib, subprocess, sys, time, urllib.request
++
++REPO = "eltonaguiar/mermaid-fixture"      # placeholder — owner must confirm name + visibility
++FIXTURE = pathlib.Path(__file__).resolve().parent
++CASES = ["N_control_bad", "P_control_good", "A", "B", "C", "D", "E"]
++
++
++def gh(path):
++    out = subprocess.run(["gh", "api", path], capture_output=True, text=True, check=True)
++    return json.loads(out.stdout)
++
++
++def commit_and_push(answers: pathlib.Path, run: str):
++    for c in CASES:
++        src = answers / f"{c}.mmd"
++        if src.exists():
++            (FIXTURE / "cases" / f"{c}.mmd").write_text(src.read_text())
++    subprocess.run(["git", "-C", str(FIXTURE), "add", "-A"], check=True)
++    subprocess.run(["git", "-C", str(FIXTURE), "commit", "-m", f"answers: {run}"], check=True)
++    subprocess.run(["git", "-C", str(FIXTURE), "push"], check=True)
++    return subprocess.run(["git", "-C", str(FIXTURE), "rev-parse", "HEAD"],
++                          capture_output=True, text=True, check=True).stdout.strip()
++
++
++def wait_for_build(sha: str, timeout: int = 900):
++    deadline = time.time() + timeout
++    while time.time() < deadline:
++        b = gh(f"repos/{REPO}/pages/builds/latest")
++        if b.get("commit") == sha and b.get("status") == "built":
++            return b
++        if b.get("status") == "errored":
++            raise SystemExit(f"Pages build errored: {b.get('error')}")
++        time.sleep(10)
++    raise SystemExit("Pages build did not finish inside 15 min")
++
++
++def read_page(url: str):
++    from playwright.sync_api import sync_playwright
++    with sync_playwright() as p:
++        b = p.chromium.launch()
++        pg = b.new_page()
++        pg.goto(url, wait_until="networkidle")
++        pg.wait_for_function("window.__FIXTURE__ && window.__FIXTURE__.length > 0", timeout=60000)
++        data = {"version": pg.evaluate("window.__MERMAID_VERSION__"),
++                "verdicts": pg.evaluate("window.__FIXTURE__")}
++        b.close()
++    return data
++
++
++def gates(data):
++    v = {r["case"]: r for r in data["verdicts"]}
++    checks = {
++        "B-G1 negative control fails": v.get("N_control_bad", {}).get("rendered") is False,
++        "B-G2 positive control passes": v.get("P_control_good", {}).get("rendered") is True,
++        "B-G3 shim rule is live (case D skipped)": v.get("D", {}).get("shim") == "skipped",
++        "B-G6 pinned version is 10.9.1": str(data.get("version")) == "10.9.1",
++    }
++    for k, ok in checks.items():
++        print(("PASS  " if ok else "FAIL  ") + k)
++    return all(checks.values())
++
++
++if __name__ == "__main__":
++    answers = pathlib.Path(sys.argv[1])
++    sha = commit_and_push(answers, sys.argv[2] if len(sys.argv) > 2 else answers.name)
++    print("pushed", sha)
++    wait_for_build(sha)
++    data = read_page(f"https://{REPO.split('/')[0]}.github.io/{REPO.split('/')[1]}/")
++    pathlib.Path("results").mkdir(exist_ok=True)
++    pathlib.Path(f"results/{sha[:8]}.json").write_text(json.dumps(data, indent=2))
++    sys.exit(0 if gates(data) else 1)
++```
++
++## 2.5 Behaviour and limits
++
++- **One commit per answer set**, not per case: `git add -A` then a single commit. Five models = five
++  commits and five builds. Pages tolerates roughly ten builds per hour; batch accordingly and expect
++  queueing, not failure.
++- Poll `pages/builds/latest` comparing `commit` to the pushed sha — a status of `built` for an older
++  commit is not your build.
++- Local preflight already proves B-G1/B-G2/B-G3/B-G6; a deploy adds only **L4/L5 fidelity**. Do not
++  deploy until the local run is green, otherwise you are debugging Pages and the page at once.
++- Public repo required unless the account has Pages on private.
++- `F_liquid` is scored from the build log: present without `{% raw %}` it must fail the build; with
++  raw tags it must build. That is L5 and nothing else can test it.
++
++---
++
++# Part 3 — the retired-provider guard CI step (patch for whoever owns the workflow)
++
++The guard shipped as `tools/check_retired_providers.py` on
++`feat/retired-provider-guard-2026-11-12` (`58baed09b6aa`). Wiring it into CI is deliberately **not**
++mine: workflow files are the peer's. This is the exact insert.
++
++```yaml
++      # after actions/checkout, before any build step
++      - name: Retired provider guard
++        run: python3 tools/check_retired_providers.py --quiet
++```
++
++That is the whole change: exit 0 = clean, exit 1 = a retired provider is referenced, exit 2 = the
++guard itself could not run (treat 2 as a failure, not a pass).
++
++## 3.1 Prove the gate actually bites (run before trusting it)
++
++```bash
++# 1. clean tree passes
++python3 tools/check_retired_providers.py --quiet ; echo "clean rc=$?"        # expect 0
++
++# 2. synthetic violation fails
++printf 'PROVIDER = "inception"\n' > tools/_guard_probe.py
++python3 tools/check_retired_providers.py --quiet ; echo "dirty rc=$?"        # expect 1
++rm -f tools/_guard_probe.py
++
++# 3. KNOWN FALSE POSITIVES must still pass (they are not retired providers)
++printf 'python -m mercury2\ninception/mercury-2\n' > tools/_guard_probe.py
++python3 tools/check_retired_providers.py --quiet ; echo "falsepos rc=$?"     # expect 0
++rm -f tools/_guard_probe.py
++```
++
++If step 2 does not exit 1, the gate is decorative and must not be merged. If step 3 does not exit 0,
++the guard's context rules regressed (the local strategy `mercury2`, the OpenRouter model id, and the
++`inception_paper_trading.html` deploy entries are all known-good).
++
++## 3.2 Suggested CI test file the peer can add
++
++`tests/test_retired_provider_guard_ci.sh` containing exactly the three blocks above, `set -e` on 1 and
++3, and `!` on 2. Ten lines, no dependencies, no network.
++
++---
++
++# Part 4 — Inception / Mercury cleanup runbook (revoke first, scrub second)
++
++Vendor sunset **2026-12-28**. Ordering is not stylistic: a plaintext copy exists in the private
++`hermesbackup` repo, so revoking access must precede any scrub, otherwise the cleanup is cosmetic.
++
++## 4.1 Verified state, 2026-11-13
++
++| Fact | Value |
++|---|---|
++| `tools/check_retired_providers.py --quiet` | rc=0 on the current tree |
++| `~/dbpasses.txt` | 478 lines, **1** Inception mention, **0** Mercury; values never printed; file untouched per owner order |
++| scrub | `scrub/inception-mercury-2026-11-12` @ `2c08a4bb1433`, 37 files, awaiting merge |
++| guard | `feat/retired-provider-guard-2026-11-12` @ `58baed09b6aa`, merge requested (`SYNC 11`) |
++| plaintext copy | `eltonaguiar/hermesbackup` (private) |
++
++## 4.2 C1 — consumer audit (mine, no permission needed)
++
++```bash
++grep -rn --include=*.py --include=*.sh --include=*.yml --include=*.yaml --include=*.json \
++  -iE "\binception\b|\bmercury\b" . \
++  --exclude-dir={.git,node_modules,.venv,__pycache__}
++```
++Then subtract the three known-good classes (local strategy `mercury2`, the OpenRouter model id
++`inception/mercury-2`, the `inception_paper_trading.html` deploy entries). Whatever remains is the
++list that will start returning 401 the day the vendor turns the key off — and that is the point of
++the audit: know which consumer breaks **before** the owner revokes.
++
++Deliverable: a table of `file:line → expected behaviour after revocation (silent skip / logged
++failure / hard error)`. Anything in the "hard error" column gets a guard first.
++
++## 4.3 C2–C6, owner and peer
++
++| Step | Owner | Command / action | Proof |
++|---|---|---|---|
++| C2 revoke | owner | vendor dashboard | a known request returns 401 |
++| C3 rotate OpenRouter key | owner | provider dashboard | proxy still serves; old key rejected |
++| C4 scrub plaintext | me, after C2 | `gh repo clone eltonaguiar/hermesbackup /tmp/hb && grep -rn -i inception /tmp/hb --exclude-dir=.git` | grep returns 0 |
++| C5 merge scrub | peer/owner | merge `scrub/inception-mercury-2026-11-12` | guard rc=0 on `main` |
++| C6 CI guard | peer | the 4-line step from Part 3 | synthetic violation fails the job |
++
++History rewriting in `hermesbackup` is **not** required and not requested: revoking the key removes
++the value of the old copy. Rewriting private history is a destructive operation that needs its own
++decision — it is logged as held, not as planned.
++
++---
++
++# Part 5 — completeness matrix (what is documented where)
++
++| Item | Documented in | State |
++|---|---|---|
++| Benchmark method, results, per-case failure detail | `updates/2026-11-13-…-handoff.md` §4 | measured |
++| The paid-alias correction | handoff §1.1 / design §1.1 / `SYNC 13` | measured from config |
++| A1 attribution: script, targets, gates | this pack Part 1 | ready to run, not run |
++| A2 JSONL callback path + restart discipline | design §3.3 | documented, needs permission |
++| Fixture page, shim rule, runner, local preflight | this pack Part 2 | ready to run, not run |
++| Fixture deploy gates B-G1…B-G6 | design §4.5 + this pack §2.5 | documented |
++| Guard CI step + false-positive tests | this pack Part 3 | patch, peer applies |
++| Inception cleanup runbook | this pack Part 4 + design §5 | mine/owner split explicit |
++| Post-validation gates for every component | design §§3.4, 4.5, 5.3 | documented |
++| Eight open questions | design §6 + `SYNC 13` | awaiting answers |
++| Decision log (13 skips/holds) | design §7 + `SYNC 13` | decided |
++| Sequencing incl. the 2026-12-28 deadline | design §8 | documented |
++
++Nothing in Parts 1–4 has been executed. When one is executed, the rule from design §3.4 applies:
++produce a **new** results file and a short record under `updates/`, never edit the old table in place.
++
++---
++
++# Part 6 — what still cannot be documented away
++
++Three things are decisions, not documentation, and no amount of specification substitutes for them:
++
++1. the fixture repo's name and visibility (a deploy is an external publish);
++2. whether the shared proxy may be reconfigured for logging at all;
++3. the merge decisions on the five branches.
++
++Everything else in this pack can be executed by whoever picks it up.
+diff --git a/docs/2026-11-13-mermaid-pages-verification-design.md b/docs/2026-11-13-mermaid-pages-verification-design.md
+index 235af6b32c889..a2c3f914c0ee2 100644
+--- a/docs/2026-11-13-mermaid-pages-verification-design.md
++++ b/docs/2026-11-13-mermaid-pages-verification-design.md
+@@ -3,7 +3,9 @@
+ **Status:** proposal, not implemented. Nothing in Components A or B has been built or deployed.
+ **Date:** 2026-11-13. **Author:** Buffy (Freebuff CLI, GX10/GB10 host).
+ **Companion records:** `updates/2026-11-13-freebuff-mermaid-bench-handoff.md` (what was measured and
+-why), `/tmp/freebuff.txt` on the host (coordination log, `SYNC 13` indexes both).
++why), `docs/2026-11-13-mermaid-followups-implementation-pack.md` (the runnable artifacts: attribution
++script, fixture page and runner, guard CI patch, cleanup runbook, completeness matrix),
++`/tmp/freebuff.txt` on the host (coordination log; `SYNC 14` indexes all three).
+ **Repo rules obeyed:** no secret values, `dbpasses.txt` untouched, no force-push, own files only.
+ 
+ ---
+@@ -332,6 +334,11 @@ C6 draft patch ───────┘
+ Nothing in A or B blocks C; C2 is a date-driven deadline (2026-12-28) and should not be queued behind
+ a benchmark.
+ 
++**Ready to execute:** `docs/2026-11-13-mermaid-followups-implementation-pack.md` carries the code for
++Part A1 (`attribute_models.py` + `targets.json`), the fixture `index.html` and `runner.py` with its
++local preflight, the 4-line guard CI insert with its three false-positive tests, and the C1…C6
++runbook. This spec is the *why*; that pack is the *how*, and nothing in it has been run.
++
+ ---
+ 
+ ## 9. Appendix — commands
+-- 
+2.56.1.windows.2
+

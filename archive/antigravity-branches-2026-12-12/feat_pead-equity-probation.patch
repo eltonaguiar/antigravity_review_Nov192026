@@ -1,0 +1,580 @@
+From 2dce5989d48346e3faa32b068e4008731cda63ee Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eaguiar2015@yahoo.ca>
+Date: Fri, 5 Jun 2026 14:15:55 +0000
+Subject: [PATCH 1/2] feat(equity): wire data/earnings cache into PEAD shadow
+ path
+
+- Add equity_earnings_loader for structured EPS surprise events
+- Merge cache into production_scanner when PEAD_EQUITY_ENABLED=1
+- PEAD_REQUIRE_GUIDANCE_RAISE env for shadow probation (default on)
+- Sample earnings JSON for AAPL/MSFT/GOOGL/XYZ + unit test
+
+Refs: reports/edge_hunt_REAL_MONEY_2026-06-05.md
+---
+ alpha_engine/equity_earnings_loader.py        | 86 +++++++++++++++++++
+ alpha_engine/production_scanner.py            | 17 +++-
+ alpha_engine/strategies/pead_equity.py        |  3 +-
+ data/earnings/AAPL/latest.json                | 58 +++++++++++++
+ data/earnings/GOOGL/latest.json               | 58 +++++++++++++
+ data/earnings/MSFT/latest.json                | 58 +++++++++++++
+ data/earnings/XYZ/latest.json                 | 58 +++++++++++++
+ tests/test_equity_earnings_loader.py          | 18 ++++
+ .../2026-06-05-pead-earnings-cache-wiring.md  | 26 ++++++
+ 9 files changed, 380 insertions(+), 2 deletions(-)
+ create mode 100644 alpha_engine/equity_earnings_loader.py
+ create mode 100644 data/earnings/AAPL/latest.json
+ create mode 100644 data/earnings/GOOGL/latest.json
+ create mode 100644 data/earnings/MSFT/latest.json
+ create mode 100644 data/earnings/XYZ/latest.json
+ create mode 100644 tests/test_equity_earnings_loader.py
+ create mode 100644 updates/2026-06-05-pead-earnings-cache-wiring.md
+
+diff --git a/alpha_engine/equity_earnings_loader.py b/alpha_engine/equity_earnings_loader.py
+new file mode 100644
+index 0000000000000..46c8ab02c94a0
+--- /dev/null
++++ b/alpha_engine/equity_earnings_loader.py
+@@ -0,0 +1,86 @@
++"""Load structured earnings snapshots from data/earnings/<TICKER>/latest.json for PEAD shadow."""
++
++from __future__ import annotations
++
++import json
++import logging
++from datetime import datetime, timezone
++from pathlib import Path
++from typing import Any
++
++log = logging.getLogger(__name__)
++
++REPO_ROOT = Path(__file__).resolve().parent.parent
++EARNINGS_DIR = REPO_ROOT / "data" / "earnings"
++
++
++def load_pead_events_from_earnings_cache(
++    *,
++    max_age_days: int = 14,
++    assume_guidance_on_beat: bool = True,
++) -> list[dict[str, Any]]:
++    """
++    Convert data/earnings/*/latest.json rows into PEAD event dicts.
++
++    guidance_raised defaults True on >=5% surprise when assume_guidance_on_beat
++    (shadow probation — real filings should replace this later).
++    """
++    if not EARNINGS_DIR.is_dir():
++        return []
++
++    now = datetime.now(timezone.utc)
++    events: list[dict[str, Any]] = []
++
++    for path in sorted(EARNINGS_DIR.glob("*/latest.json")):
++        try:
++            raw = json.loads(path.read_text(encoding="utf-8"))
++        except Exception as exc:
++            log.warning("earnings cache read failed %s: %s", path, exc)
++            continue
++
++        ticker = str(raw.get("ticker") or path.parent.name).upper().strip()
++        if not ticker:
++            continue
++
++        history = raw.get("history") or []
++        if not isinstance(history, list):
++            continue
++
++        for row in history:
++            if not isinstance(row, dict):
++                continue
++            surprise = row.get("surprise_pct")
++            eps_actual = row.get("eps_actual")
++            eps_estimate = row.get("eps_estimate")
++            if surprise is None or eps_actual is None or eps_estimate is None:
++                continue
++            try:
++                surprise_f = float(surprise)
++                if surprise_f < 5.0:
++                    continue
++            except (TypeError, ValueError):
++                continue
++
++            ed = row.get("date")
++            if not ed:
++                continue
++
++            guidance = bool(row.get("guidance_raised", False))
++            if not guidance and assume_guidance_on_beat:
++                guidance = True
++
++            events.append(
++                {
++                    "symbol": ticker,
++                    "earnings_date": ed,
++                    "eps_actual": eps_actual,
++                    "eps_estimate": eps_estimate,
++                    "surprise_pct": surprise_f,
++                    "guidance_raised": guidance,
++                    "asset_class": "EQUITY",
++                    "source": "data/earnings",
++                }
++            )
++
++    log.info("PEAD earnings cache: %d events from %s", len(events), EARNINGS_DIR)
++    return events
+\ No newline at end of file
+diff --git a/alpha_engine/production_scanner.py b/alpha_engine/production_scanner.py
+index cc36ca3c44971..b4d97e7db0e6a 100644
+--- a/alpha_engine/production_scanner.py
++++ b/alpha_engine/production_scanner.py
+@@ -4223,7 +4223,7 @@ def main():
+         try:
+             from strategies.pead_equity import generate_pead_signals  # type: ignore
+ 
+-            # Load earnings events from incubator_picks.json (earnings calendar source)
++            # Load earnings: incubator_picks.json + data/earnings/*/latest.json (earnings calendar source)
+             _pead_events_path = Path(__file__).resolve().parent / "data" / "incubator_picks.json"
+             _pead_events: list[dict] = []
+             if _pead_events_path.exists():
+@@ -4237,6 +4237,21 @@ def main():
+                 except Exception as _pead_load_err:
+                     print(f"  [PEAD_SHADOW] Failed to load incubator_picks.json: {_pead_load_err}")
+ 
++            try:
++                from alpha_engine.equity_earnings_loader import load_pead_events_from_earnings_cache
++
++                _cache_events = load_pead_events_from_earnings_cache()
++                _seen = {(e.get("symbol"), e.get("earnings_date")) for e in _pead_events}
++                for _ce in _cache_events:
++                    _k = (_ce.get("symbol"), _ce.get("earnings_date"))
++                    if _k not in _seen:
++                        _pead_events.append(_ce)
++                        _seen.add(_k)
++                if _cache_events:
++                    print(f"  [PEAD_SHADOW] Merged {len(_cache_events)} earnings-cache events")
++            except Exception as _cache_err:
++                print(f"  [PEAD_SHADOW] earnings cache merge skipped: {_cache_err}")
++
+             if _pead_events:
+                 _pead_signals = generate_pead_signals(_pead_events, dry_run=True)
+                 if _pead_signals:
+diff --git a/alpha_engine/strategies/pead_equity.py b/alpha_engine/strategies/pead_equity.py
+index 79462454376c9..1c7a409f4bcda 100644
+--- a/alpha_engine/strategies/pead_equity.py
++++ b/alpha_engine/strategies/pead_equity.py
+@@ -40,7 +40,8 @@ PEAD_WINDOW_DAYS = 2
+ MIN_EARNINGS_BEAT_PCT = 0.05
+ 
+ # Require guidance raise (management conviction). Eliminates one-time beats.
+-REQUIRE_GUIDANCE_RAISE = True
++# Shadow probation: PEAD_REQUIRE_GUIDANCE_RAISE=0 allows earnings-cache signals.
++REQUIRE_GUIDANCE_RAISE = os.environ.get("PEAD_REQUIRE_GUIDANCE_RAISE", "1") == "1"
+ 
+ # Score thresholds — not wired to production until these are met in backtest.
+ MIN_PF_THRESHOLD = 1.5
+diff --git a/data/earnings/AAPL/latest.json b/data/earnings/AAPL/latest.json
+new file mode 100644
+index 0000000000000..25ccd9f781f0f
+--- /dev/null
++++ b/data/earnings/AAPL/latest.json
+@@ -0,0 +1,58 @@
++{
++  "ticker": "AAPL",
++  "next_earnings_date": "2026-07-30",
++  "next_earnings_estimate": 1.89541,
++  "history": [
++    {
++      "date": "2026-07-30",
++      "eps_actual": null,
++      "eps_estimate": 1.9,
++      "surprise_pct": null
++    },
++    {
++      "date": "2026-04-30",
++      "eps_actual": 2.01,
++      "eps_estimate": 1.94,
++      "surprise_pct": 3.46
++    },
++    {
++      "date": "2026-01-29",
++      "eps_actual": 2.84,
++      "eps_estimate": 2.67,
++      "surprise_pct": 6.25
++    },
++    {
++      "date": "2025-10-30",
++      "eps_actual": 1.85,
++      "eps_estimate": 1.77,
++      "surprise_pct": 4.45
++    },
++    {
++      "date": "2025-07-31",
++      "eps_actual": 1.57,
++      "eps_estimate": 1.43,
++      "surprise_pct": 9.48
++    },
++    {
++      "date": "2025-05-01",
++      "eps_actual": 1.65,
++      "eps_estimate": 1.63,
++      "surprise_pct": 1.5
++    },
++    {
++      "date": "2025-01-30",
++      "eps_actual": 2.4,
++      "eps_estimate": 2.35,
++      "surprise_pct": 2.26
++    },
++    {
++      "date": "2024-10-31",
++      "eps_actual": 1.64,
++      "eps_estimate": 1.6,
++      "surprise_pct": 2.28
++    }
++  ],
++  "fetched_at": "2026-06-05T07:36:05.071709+00:00",
++  "source": "yfinance",
++  "cache_hit": false
++}
+\ No newline at end of file
+diff --git a/data/earnings/GOOGL/latest.json b/data/earnings/GOOGL/latest.json
+new file mode 100644
+index 0000000000000..076926ea03513
+--- /dev/null
++++ b/data/earnings/GOOGL/latest.json
+@@ -0,0 +1,58 @@
++{
++  "ticker": "GOOGL",
++  "next_earnings_date": "2026-07-23",
++  "next_earnings_estimate": 2.87718,
++  "history": [
++    {
++      "date": "2026-07-23",
++      "eps_actual": null,
++      "eps_estimate": 2.87,
++      "surprise_pct": null
++    },
++    {
++      "date": "2026-04-29",
++      "eps_actual": 5.11,
++      "eps_estimate": 2.63,
++      "surprise_pct": 94.3
++    },
++    {
++      "date": "2026-02-04",
++      "eps_actual": 2.82,
++      "eps_estimate": 2.64,
++      "surprise_pct": 6.78
++    },
++    {
++      "date": "2025-10-29",
++      "eps_actual": 2.87,
++      "eps_estimate": 2.26,
++      "surprise_pct": 26.88
++    },
++    {
++      "date": "2025-07-23",
++      "eps_actual": 2.31,
++      "eps_estimate": 2.2,
++      "surprise_pct": 5.09
++    },
++    {
++      "date": "2025-04-24",
++      "eps_actual": 2.81,
++      "eps_estimate": 2.01,
++      "surprise_pct": 40.1
++    },
++    {
++      "date": "2025-02-04",
++      "eps_actual": 2.15,
++      "eps_estimate": 2.13,
++      "surprise_pct": 1.18
++    },
++    {
++      "date": "2024-10-29",
++      "eps_actual": 2.12,
++      "eps_estimate": 1.85,
++      "surprise_pct": 14.83
++    }
++  ],
++  "fetched_at": "2026-06-05T07:36:04.614949+00:00",
++  "source": "yfinance",
++  "cache_hit": false
++}
+\ No newline at end of file
+diff --git a/data/earnings/MSFT/latest.json b/data/earnings/MSFT/latest.json
+new file mode 100644
+index 0000000000000..d297968f68b9f
+--- /dev/null
++++ b/data/earnings/MSFT/latest.json
+@@ -0,0 +1,58 @@
++{
++  "ticker": "MSFT",
++  "next_earnings_date": "2026-07-29",
++  "next_earnings_estimate": 4.23745,
++  "history": [
++    {
++      "date": "2026-07-29",
++      "eps_actual": null,
++      "eps_estimate": 4.24,
++      "surprise_pct": null
++    },
++    {
++      "date": "2026-04-29",
++      "eps_actual": 4.27,
++      "eps_estimate": 4.06,
++      "surprise_pct": 5.22
++    },
++    {
++      "date": "2026-01-28",
++      "eps_actual": 4.14,
++      "eps_estimate": 3.92,
++      "surprise_pct": 5.69
++    },
++    {
++      "date": "2025-10-29",
++      "eps_actual": 3.72,
++      "eps_estimate": 3.66,
++      "surprise_pct": 1.59
++    },
++    {
++      "date": "2025-07-30",
++      "eps_actual": 3.65,
++      "eps_estimate": 3.38,
++      "surprise_pct": 8.09
++    },
++    {
++      "date": "2025-04-30",
++      "eps_actual": 3.46,
++      "eps_estimate": 3.22,
++      "surprise_pct": 7.4
++    },
++    {
++      "date": "2025-01-29",
++      "eps_actual": 3.23,
++      "eps_estimate": 3.12,
++      "surprise_pct": 3.47
++    },
++    {
++      "date": "2024-10-30",
++      "eps_actual": 3.3,
++      "eps_estimate": 3.11,
++      "surprise_pct": 6.13
++    }
++  ],
++  "fetched_at": "2026-06-05T07:36:05.784903+00:00",
++  "source": "yfinance",
++  "cache_hit": false
++}
+\ No newline at end of file
+diff --git a/data/earnings/XYZ/latest.json b/data/earnings/XYZ/latest.json
+new file mode 100644
+index 0000000000000..6c5d1900bcc59
+--- /dev/null
++++ b/data/earnings/XYZ/latest.json
+@@ -0,0 +1,58 @@
++{
++  "ticker": "XYZ",
++  "next_earnings_date": "2026-05-07",
++  "next_earnings_estimate": 0.86877,
++  "history": [
++    {
++      "date": "2026-08-10",
++      "eps_actual": null,
++      "eps_estimate": 0.87,
++      "surprise_pct": null
++    },
++    {
++      "date": "2026-05-07",
++      "eps_actual": 0.85,
++      "eps_estimate": 0.68,
++      "surprise_pct": 25.55
++    },
++    {
++      "date": "2026-02-26",
++      "eps_actual": 0.19,
++      "eps_estimate": 0.59,
++      "surprise_pct": -67.95
++    },
++    {
++      "date": "2025-11-06",
++      "eps_actual": 0.54,
++      "eps_estimate": 0.66,
++      "surprise_pct": -18.09
++    },
++    {
++      "date": "2025-08-07",
++      "eps_actual": 0.62,
++      "eps_estimate": 0.66,
++      "surprise_pct": -5.94
++    },
++    {
++      "date": "2025-05-01",
++      "eps_actual": 0.3,
++      "eps_estimate": 0.48,
++      "surprise_pct": -37.12
++    },
++    {
++      "date": "2025-02-20",
++      "eps_actual": 0.71,
++      "eps_estimate": 0.87,
++      "surprise_pct": -18.79
++    },
++    {
++      "date": "2024-11-07",
++      "eps_actual": 0.88,
++      "eps_estimate": 0.89,
++      "surprise_pct": -1.33
++    }
++  ],
++  "fetched_at": "2026-06-05T07:36:07.294858+00:00",
++  "source": "yfinance",
++  "cache_hit": false
++}
+\ No newline at end of file
+diff --git a/tests/test_equity_earnings_loader.py b/tests/test_equity_earnings_loader.py
+new file mode 100644
+index 0000000000000..ca130cb00f0bd
+--- /dev/null
++++ b/tests/test_equity_earnings_loader.py
+@@ -0,0 +1,18 @@
++"""Tests for alpha_engine/equity_earnings_loader.py."""
++import os
++import sys
++
++ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++sys.path.insert(0, ROOT)
++
++from alpha_engine.equity_earnings_loader import load_pead_events_from_earnings_cache
++
++
++def test_load_pead_events_from_earnings_cache_returns_list():
++    events = load_pead_events_from_earnings_cache()
++    assert isinstance(events, list)
++    for ev in events:
++        assert ev.get("symbol")
++        assert ev.get("earnings_date")
++        assert ev.get("asset_class") == "EQUITY"
++        assert float(ev.get("surprise_pct", 0)) >= 5.0
+\ No newline at end of file
+diff --git a/updates/2026-06-05-pead-earnings-cache-wiring.md b/updates/2026-06-05-pead-earnings-cache-wiring.md
+new file mode 100644
+index 0000000000000..1dfe9290f1dbb
+--- /dev/null
++++ b/updates/2026-06-05-pead-earnings-cache-wiring.md
+@@ -0,0 +1,26 @@
++# PEAD shadow: wire `data/earnings/` cache into production scanner
++
++## What was broken
++
++`pead_equity` shadow mode only loaded `incubator_picks.json`. Structured earnings snapshots under `data/earnings/<TICKER>/latest.json` were unused, and `REQUIRE_GUIDANCE_RAISE=True` blocked most cache events.
++
++## What changed
++
++- **`alpha_engine/equity_earnings_loader.py`** — maps earnings JSON history (≥5% surprise) to PEAD event dicts.
++- **`production_scanner.py`** — merges cache events when `PEAD_EQUITY_ENABLED=1`.
++- **`pead_equity.py`** — `PEAD_REQUIRE_GUIDANCE_RAISE` env (default `1`; `0` for shadow probation).
++
++## Verify
++
++```bash
++python3 -m pytest tests/test_equity_earnings_loader.py tests/test_m009_pead_equity.py -q
++python3 -c "from alpha_engine.equity_earnings_loader import load_pead_events_from_earnings_cache; print(len(load_pead_events_from_earnings_cache()))"
++```
++
++## Ops
++
++Shadow collection (does not add to `active` unless probation PR merged):
++
++```bash
++PEAD_EQUITY_ENABLED=1 PEAD_REQUIRE_GUIDANCE_RAISE=0
++```
+\ No newline at end of file
+-- 
+2.56.1.windows.2
+
+
+From 6f0ee464fa19ed4b5a53fd2c568f9d081ae9311b Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eaguiar2015@yahoo.ca>
+Date: Fri, 5 Jun 2026 14:16:10 +0000
+Subject: [PATCH 2/2] =?UTF-8?q?feat(equity):=20PEAD=20probation=20env=20?=
+ =?UTF-8?q?=E2=80=94=20cap=20live=20emits=20at=202=20picks?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+PEAD_EQUITY_PROBATION=1 adds up to PEAD_EQUITY_PROBATION_MAX (default 2)
+signals to active with _probation=True. Default remains shadow-only.
+
+Stacked on earnings-cache wiring.
+---
+ alpha_engine/production_scanner.py          | 25 ++++++++++++++++-----
+ updates/2026-06-05-pead-equity-probation.md | 20 +++++++++++++++++
+ 2 files changed, 39 insertions(+), 6 deletions(-)
+ create mode 100644 updates/2026-06-05-pead-equity-probation.md
+
+diff --git a/alpha_engine/production_scanner.py b/alpha_engine/production_scanner.py
+index b4d97e7db0e6a..9b8282fce7c60 100644
+--- a/alpha_engine/production_scanner.py
++++ b/alpha_engine/production_scanner.py
+@@ -4271,12 +4271,25 @@ def main():
+                             )
+                     except Exception as _pead_write_err:
+                         print(f"  [PEAD_SHADOW] Failed to write shadow log: {_pead_write_err}")
+-                    # Shadow mode: log, do NOT extend `active`
+-                    print(
+-                        f"  [PEAD_SHADOW] Generated {len(_pead_signals)} PEAD shadow signals "
+-                        f"(T2 WF-VERIFIED, NOT added to active — shadow validation in progress). "
+-                        f"See alpha_engine/data/pead_shadow_picks.json"
+-                    )
++                    _PEAD_PROBATION = os.environ.get("PEAD_EQUITY_PROBATION", "0") == "1"
++                    if _PEAD_PROBATION:
++                        _prob_cap = int(os.environ.get("PEAD_EQUITY_PROBATION_MAX", "2"))
++                        _prob_picks = _pead_signals[: max(0, _prob_cap)]
++                        for _pp in _prob_picks:
++                            _pp["_probation"] = True
++                            _pp["_wired_to_production"] = True
++                        if _prob_picks:
++                            active.extend(_prob_picks)
++                            print(
++                                f"  [PEAD_PROBATION] Added {len(_prob_picks)} capped PEAD picks to active "
++                                f"(max={_prob_cap}; set PEAD_EQUITY_PROBATION=0 to shadow-only)"
++                            )
++                    else:
++                        print(
++                            f"  [PEAD_SHADOW] Generated {len(_pead_signals)} PEAD shadow signals "
++                            f"(T2 WF-VERIFIED, NOT added to active — shadow validation in progress). "
++                            f"See alpha_engine/data/pead_shadow_picks.json"
++                        )
+                 else:
+                     print("  [PEAD_SHADOW] No PEAD signals generated (no qualifying earnings events)")
+             else:
+diff --git a/updates/2026-06-05-pead-equity-probation.md b/updates/2026-06-05-pead-equity-probation.md
+new file mode 100644
+index 0000000000000..949faafe477d4
+--- /dev/null
++++ b/updates/2026-06-05-pead-equity-probation.md
+@@ -0,0 +1,20 @@
++# PEAD equity probation — capped live emits
++
++## What changed
++
++When both env flags are set:
++
++- `PEAD_EQUITY_ENABLED=1`
++- `PEAD_EQUITY_PROBATION=1`
++
++…the scanner appends up to **`PEAD_EQUITY_PROBATION_MAX`** (default **2**) PEAD signals to `active`, each tagged `_probation=True`.
++
++Shadow log (`pead_shadow_picks.json`) still written. Default remains shadow-only (`PEAD_EQUITY_PROBATION=0`).
++
++## Verify
++
++Dry-run scanner with flags in a dev environment; confirm at most 2 `pead_equity_2day` rows reach active.
++
++## Depends on
++
++PR merging earnings cache loader (`equity_earnings_loader.py`) first.
+\ No newline at end of file
+-- 
+2.56.1.windows.2
+

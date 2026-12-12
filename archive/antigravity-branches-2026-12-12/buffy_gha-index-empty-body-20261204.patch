@@ -1,0 +1,305 @@
+From 29203646a5572bfeb864fe48e72725845d267475 Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <github-actions[bot]@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 04:33:55 +0000
+Subject: [PATCH 1/2] fix(gha): fail Index Creator batches on empty 200 body
+ and on non-200 exit
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+#1401 made a curl receive failure loud, but two cases still ended green:
+
+- a 200 response with a 0-byte body printed success and exited 0, which is the
+  "endpoint accepted the request and produced nothing" case, now hidden behind a
+  green step;
+- the final failure path ran exit "${RC:-1}", and curl's rc is 0 for a reachable
+  server answering 500, so the step printed an ::error annotation and passed.
+
+The empty body is now retried and then fails with ::error title=Empty response
+body; a non-200 always exits non-zero; the success line reports the body size.
+
+Tests extract the helper from the YAML and drive it with a stub curl.
+
+🤖 Generated with Codebuff
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ .github/workflows/index-creator-content.yml   |  23 ++-
+ tests/test_index_creator_workflow_curl.py     | 141 ++++++++++++++++++
+ ...2026-12-04-gha-index-creator-empty-body.md |  65 ++++++++
+ 3 files changed, 227 insertions(+), 2 deletions(-)
+ create mode 100644 tests/test_index_creator_workflow_curl.py
+ create mode 100644 updates/2026-12-04-gha-index-creator-empty-body.md
+
+diff --git a/.github/workflows/index-creator-content.yml b/.github/workflows/index-creator-content.yml
+index 9f9ec31e77938..6dbb88185119f 100644
+--- a/.github/workflows/index-creator-content.yml
++++ b/.github/workflows/index-creator-content.yml
+@@ -51,8 +51,23 @@ jobs:
+             set -e
+             STDERR="$(cat /tmp/curl_index_stderr.txt 2>/dev/null || true)"
+ 
++            if [ "$RC" -eq 0 ] && [ "$HTTP_CODE" = "200" ] && [ ! -s "${OUTFILE}" ]; then
++              # HTTP 200 with a 0-byte body is NOT success: the endpoint answered and
++              # produced nothing (issue #1389). Retry, then fail - never print success.
++              echo "⚠ ${LABEL}: attempt ${attempt} answered HTTP 200 with a 0-byte body"
++              if [ "$attempt" -ge "$MAX_ATTEMPTS" ]; then
++                echo "::error title=Empty response body::${LABEL} answered HTTP 200 with a 0-byte body after ${MAX_ATTEMPTS} attempts. url=${URL}. The endpoint accepted the request and returned nothing, so nothing was indexed."
++                exit 1
++              fi
++              echo "Retrying in ${delay}s..."
++              sleep "${delay}"
++              delay=$((delay * 2))
++              attempt=$((attempt + 1))
++              continue
++            fi
++
+             if [ "$RC" -eq 0 ] && [ "$HTTP_CODE" = "200" ]; then
+-              echo "✓ ${LABEL}: HTTP 200 on attempt ${attempt}"
++              echo "✓ ${LABEL}: HTTP 200 on attempt ${attempt} ($(wc -c < "${OUTFILE}") bytes)"
+               exit 0
+             fi
+ 
+@@ -64,7 +79,11 @@ jobs:
+                 head -c 500 "${OUTFILE}" || true
+                 echo
+               fi
+-              exit "${RC:-1}"
++              # curl exits 0 for a reachable server that answers 500, so
++              # `exit "${RC:-1}"` exited 0 and left the step GREEN while only
++              # printing an ::error annotation. A non-200 must fail the step.
++              if [ "$RC" -ne 0 ]; then exit "$RC"; fi
++              exit 1
+             fi
+             echo "Retrying in ${delay}s..."
+             sleep "${delay}"
+diff --git a/tests/test_index_creator_workflow_curl.py b/tests/test_index_creator_workflow_curl.py
+new file mode 100644
+index 0000000000000..b54ff34fbd959
+--- /dev/null
++++ b/tests/test_index_creator_workflow_curl.py
+@@ -0,0 +1,141 @@
++"""Behavioural tests for the curl retry helper inside index-creator-content.yml.
++
++The helper is a heredoc written at runtime, so it is extracted from the workflow
++YAML itself (never copied here) and driven with a stub `curl` plus a no-op `sleep`
++on PATH. That keeps the tests honest: if someone edits the YAML, these tests run
++the edited text.
++
++Pinned here (issue #1389, after #1401):
++1. HTTP 200 with a 0-byte body must FAIL — it used to print ✓ and exit 0.
++2. A non-200 answer must exit non-zero — it used to run `exit "${RC:-1}"`, and
++   curl's rc is 0 for a reachable 500, so the step passed while printing ::error.
++3. A transient 500 followed by 200 must still succeed on attempt 2.
++"""
++from __future__ import annotations
++
++import os
++import re
++import subprocess
++from pathlib import Path
++
++import pytest
++import yaml
++
++REPO = Path(__file__).resolve().parents[1]
++WORKFLOW = REPO / ".github" / "workflows" / "index-creator-content.yml"
++
++STUB_CURL = r"""#!/usr/bin/env bash
++out=""; prev=""
++for a in "$@"; do
++  if [ "$prev" = "-o" ]; then out="$a"; fi
++  prev="$a"
++done
++IFS=, read -ra CODES <<< "${STUB_CODES:?}"
++n=$(cat "${STUB_COUNTER:?}" 2>/dev/null || echo 0)
++n=$((n + 1)); echo "$n" > "$STUB_COUNTER"
++i=$(( n > ${#CODES[@]} ? ${#CODES[@]} - 1 : n - 1 ))
++code="${CODES[$i]}"
++if [ "$code" = "200e" ]; then
++  code="200"            # 200 with an EMPTY body: the silent case
++  : > "$out"
++else
++  body="${STUB_BODY-}"
++  [ -z "$body" ] && body='{"ok":true}'
++  printf '%s' "$body" > "$out"
++fi
++if [ -n "${STUB_STDERR:-}" ]; then printf '%s' "$STUB_STDERR" >&2; fi
++printf '%s' "$code"
++exit "${STUB_RC:-0}"
++"""
++
++
++def _helper_source() -> str:
++    text = WORKFLOW.read_text()
++    m = re.search(r"cat > /tmp/curl_index_batch\.sh << 'EOF'\n(.*?)\n[ ]*EOF\n", text, re.S)
++    assert m, "the curl helper heredoc is gone from the workflow — did someone inline it again?"
++    lines = m.group(1).splitlines()
++    indent = min(len(ln) - len(ln.lstrip()) for ln in lines if ln.strip())
++    return "\n".join(ln[indent:] for ln in lines) + "\n"
++
++
++@pytest.fixture()
++def helper(tmp_path):
++    script = tmp_path / "curl_index_batch.sh"
++    script.write_text(_helper_source())
++
++    bindir = tmp_path / "bin"
++    bindir.mkdir()
++    (bindir / "curl").write_text(STUB_CURL)
++    (bindir / "curl").chmod(0o755)
++    (bindir / "sleep").write_text("#!/usr/bin/env bash\nexit 0\n")  # keep retries instant
++    (bindir / "sleep").chmod(0o755)
++    counter = tmp_path / "counter"
++    counter.write_text("0")
++    outfile = tmp_path / "result.json"
++
++    def _run(codes: str, body: str = '{"ok":true}', rc: int = 0, stderr: str = ""):
++        env = {
++            **os.environ,
++            "PATH": f"{bindir}:{os.environ['PATH']}",
++            "STUB_CODES": codes,
++            "STUB_COUNTER": str(counter),
++            "STUB_BODY": body,
++            "STUB_RC": str(rc),
++            "STUB_STDERR": stderr,
++        }
++        counter.write_text("0")
++        return subprocess.run(
++            ["bash", str(script), "45", "15", str(outfile), "batch4"],
++            capture_output=True, text=True, env=env,
++        ), outfile
++
++    return _run
++
++
++def test_helper_extracted_from_yaml_is_valid_bash(helper):
++    script = _helper_source()
++    proc = subprocess.run(["bash", "-n"], input=script, capture_output=True, text=True)
++    assert proc.returncode == 0, proc.stderr
++
++
++def test_workflow_yaml_parses():
++    assert yaml.safe_load(WORKFLOW.read_text())["name"] == "Index All Creator Content"
++
++
++def test_http_200_with_body_succeeds_and_reports_size(helper):
++    proc, outfile = helper("200")
++    assert proc.returncode == 0, proc.stdout + proc.stderr
++    assert "HTTP 200 on attempt 1" in proc.stdout
++    assert "bytes" in proc.stdout, "the success line must show the body size"
++    assert outfile.read_text() == '{"ok":true}'
++
++
++def test_http_200_with_empty_body_is_a_failure(helper):
++    """The silent case: curl is happy, the endpoint returns nothing."""
++    proc, _ = helper("200e")
++    assert proc.returncode == 1, "a 0-byte 200 must not be green"
++    assert "HTTP 200 with a 0-byte body" in proc.stdout
++    assert "::error title=Empty response body::" in proc.stdout
++
++
++def test_http_500_exits_non_zero_not_zero(helper):
++    """#1401 ended with `exit \"${RC:-1}\"`, and curl rc is 0 for a reachable 500."""
++    proc, _ = helper("500")
++    assert proc.returncode != 0
++    assert "::error title=Index creator content curl failed::" in proc.stdout
++    assert "last_http=500" in proc.stdout
++    assert proc.stdout.count("attempt") >= 3, "all three attempts must be tried"
++
++
++def test_transient_500_then_200_recovers_on_attempt_2(helper):
++    proc, outfile = helper("500,200")
++    assert proc.returncode == 0, proc.stdout
++    assert "HTTP 200 on attempt 2" in proc.stdout
++    assert outfile.read_text() == '{"ok":true}'
++
++
++def test_empty_body_is_retried_before_failing(helper):
++    proc, _ = helper("200e,200")
++    assert proc.returncode == 0, proc.stdout
++    assert "0-byte body" in proc.stdout
++    assert "HTTP 200 on attempt 2" in proc.stdout
+diff --git a/updates/2026-12-04-gha-index-creator-empty-body.md b/updates/2026-12-04-gha-index-creator-empty-body.md
+new file mode 100644
+index 0000000000000..128ecde5fb717
+--- /dev/null
++++ b/updates/2026-12-04-gha-index-creator-empty-body.md
+@@ -0,0 +1,65 @@
++# Index All Creator Content: a 200 with an empty body, and a 5xx that exits 0
++
++Follow-up to #1401, which hardened `.github/workflows/index-creator-content.yml`
++against `curl exit 56` after run `47262209721`. That PR added a retry wrapper with
++`-w '%{http_code}'`, `::error` annotations and a batch-4 split. Two holes survived.
++
++## Hole 1 — HTTP 200 with a 0-byte body was treated as success
++
++```bash
++if [ "$RC" -eq 0 ] && [ "$HTTP_CODE" = "200" ]; then
++  echo "✓ ${LABEL}: HTTP 200 on attempt ${attempt}"
++  exit 0
++fi
++```
++
++A `200` carrying an empty body passes this test: `curl` wrote the file from `-o`,
++wrote nothing into it, and exited 0. The step prints `✓` and goes green. This is the
++exact "accepts the request, produces nothing" case the original bug report was
++about — the connection now succeeds but the indexing result is empty.
++
++`Check Results` would later fail the job on the missing `"ok":true`, so it was not
++fully silent, but the failing message named neither the HTTP status nor the fact
++that the body was empty, and each batch's own step reported success.
++
++## Hole 2 — a non-200 response exited **0**
++
++```bash
++exit "${RC:-1}"
++```
++
++`RC` is curl's exit code. For a reachable server answering `500`, curl exits `0`,
++so this line ran `exit 0`: the step printed an `::error` annotation and then
++**passed**. An annotation colours the log without failing the step; only the exit
++code does that. That is the "unfailable step" class the #1389 audit counted 102
++instances of — here it was created by the fix itself.
++
++## What changed
++
++- Empty body: a `200` with a 0-byte output file now counts as a failed attempt,
++  retries like a network error, and after the last attempt emits
++  `::error title=Empty response body::` and exits **1**.
++- Non-200: the final exit is `1` whenever the status is not 200 (curl's own code is
++  still reported in the annotation).
++- Success line now states the body size (`(1234 bytes)`), so a suspiciously small
++  batch is visible without reading the JSON.
++
++## Verification
++
++- `python3 -c "import yaml; yaml.safe_load(...)"` — the workflow parses.
++- `tests/test_index_creator_workflow_curl.py` extracts the helper **out of the YAML**
++  (not a copy), dedents the heredoc and drives it with a stub `curl` and a no-op
++  `sleep` on `PATH`:
++  - `200` + body → exit 0, `HTTP 200 on attempt 1`, byte count printed;
++  - `200` + empty body → exit 1, `::error title=Empty response body::`;
++  - `500` + body → exit 1 (not 0), three attempts, `last_http=500`;
++  - `500` then `200` → exit 0 on attempt 2, so retries still work.
++- The four cases above are the whole behavioural surface of the change; nothing in
++  the workflow was altered beyond the helper body and the two exits.
++
++## Not verified
++
++The real endpoint was not re-hit from this session (the failure needs the host's
++~120s proxy cliff to reproduce, and #1401's own test plan defers the live proof to
++a `workflow_dispatch` run after merge). The next scheduled run at 03:47Z is the
++end-to-end check.
+-- 
+2.56.1.windows.2
+
+
+From 1e91189e7dfae391706b87ac2611a221158378ee Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <github-actions[bot]@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 05:15:14 +0000
+Subject: [PATCH 2/2] ci: retrigger after #1413 unblocks safe_commit_push tests
+
+Co-authored-by: Cursor <cursoragent@cursor.com>
+-- 
+2.56.1.windows.2
+

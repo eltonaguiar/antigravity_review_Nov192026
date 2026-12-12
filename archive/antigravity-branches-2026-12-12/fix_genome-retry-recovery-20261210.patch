@@ -1,0 +1,58 @@
+From 521d56c385d09d25c6ee2a6736add7c5a725d001 Mon Sep 17 00:00:00 2001
+From: subq-savant <subq@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 08:10:05 -0500
+Subject: [PATCH] docs(genome): retry-recovery review is superseded by the
+ single tdotevent deploy (#1969)
+
+---
+ updates/2026-12-10-genome-retry-recovery.md | 38 +++++++++++++++++++++
+ 1 file changed, 38 insertions(+)
+ create mode 100644 updates/2026-12-10-genome-retry-recovery.md
+
+diff --git a/updates/2026-12-10-genome-retry-recovery.md b/updates/2026-12-10-genome-retry-recovery.md
+new file mode 100644
+index 0000000000000..383f64157c13c
+--- /dev/null
++++ b/updates/2026-12-10-genome-retry-recovery.md
+@@ -0,0 +1,38 @@
++# Genome tdotevent retry recovery: already superseded on main
++
++**Date:** 2026-12-10
++
++## What was broken
++
++`REVIEW-MAUSBOT-RETRY-FOLLOWUP-2026-12-10` flagged the tdotevent deploy ladder in
++`.github/workflows/genome-daily-pipeline.yml`: attempt 1 (`tdot_try1`) was `continue-on-error`,
++attempt 2 (`tdot_try2`) was not, and attempt 3 (`tdot_try3`) ran under `if: failure()`. A failed
++attempt 2 therefore marked the job failed even when attempt 3 later succeeded, because a prior
++failed step's outcome is not erased.
++
++## What changed
++
++Nothing in the workflow. This branch was cut from `origin/main` after commit `014a8d6c0bc2`
++("fix(genome): deploy the tdotevent mirror with the account that works, to its own docroot (#1969)")
++had already removed the whole ladder: `tdot_try1`, `tdot_try2` and `tdot_try3` no longer exist.
++The recommended gate would reference undefined step ids, and re-adding the ladder would undo a
++deliberate, evidence-backed decision.
++
++The supersession and its evidence (FTP_SERVER_TDOTEVENT == FTP_SERVER_50WEBS, the same username,
++only the password differing, and the wrong docroot) are recorded in
++`updates/2026-12-10-survival-genome-supersession.md` and
++`updates/2026-12-10-genome-tdotevent-deploy-account.md`. The tdotevent mirror is now a single deploy
++using `FTP_*_50WEBS` to `/tdotevent.ca/genome/`.
++
++## Verification
++
++```
++python -c "import yaml; yaml.safe_load(open('.github/workflows/genome-daily-pipeline.yml'))"
++  -> YAML OK (jobs: data-collection, strategy-permutation, quality-scoring, deploy-to-ftp)
++git show 014a8d6c0bc2 -- .github/workflows/genome-daily-pipeline.yml
++  -> removes 'id: tdot_try1', 'id: tdot_try2', 'id: tdot_try3' and their continue-on-error/if: lines
++grep tdot_try .github/workflows/genome-daily-pipeline.yml
++  -> no matches (the defect cannot recur in this file's current form)
++```
++
++No workflow run was possible from here; this is a static check only.
+-- 
+2.56.1.windows.2
+

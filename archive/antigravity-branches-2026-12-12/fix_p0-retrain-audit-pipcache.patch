@@ -1,0 +1,353 @@
+From c4d7f19b74f083a2ea37e55fa22ccc202e242acd Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 03:49:32 -0500
+Subject: [PATCH 1/3] audit-dashboard: judge a missing surface from the local
+ build instead of exit 2
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The GitHub Pages mirror has never served /audit/data/dashboard_data.json
+(HTTP 404 verified 2026-12-09), so verify_audit_deploy_freshness treated it as
+unverifiable and failed an otherwise healthy run with exit 2. --fallback-local
+now judges such a surface from the payload this run generated and reports it as
+a named ::warning (audit-deploy-surface-missing). A stale or missing local
+build leaves the surface fatal, and a stale live surface still exits 1, so the
+gate keeps its teeth.
+
+🤖 Generated with Codebuff
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ .github/workflows/audit-dashboard.yml         |  8 ++++
+ .../test_verify_audit_deploy_freshness.py     | 41 ++++++++++++++++
+ tools/verify_audit_deploy_freshness.py        | 48 ++++++++++++++++++-
+ 3 files changed, 96 insertions(+), 1 deletion(-)
+
+diff --git a/.github/workflows/audit-dashboard.yml b/.github/workflows/audit-dashboard.yml
+index faa962aaf22a9..0340029a1906e 100644
+--- a/.github/workflows/audit-dashboard.yml
++++ b/.github/workflows/audit-dashboard.yml
+@@ -2062,8 +2062,16 @@ jobs:
+         # Tests: pytest tools/tests/test_verify_audit_deploy_freshness.py (run by ci-tests.yml)
+         if: always()
+         run: |
++          # 2026-12-09: the GitHub Pages mirror has never served
++          # /audit/data/dashboard_data.json (verified HTTP 404 on 2026-12-09),
++          # so that surface used to make every otherwise-healthy run exit 2.
++          # --fallback-local judges a missing surface from the payload this run
++          # built and reports it as ::warning (surface still named). A stale or
++          # missing local build leaves the surface fatal, so the check can still
++          # fail; the two FTP surfaces are still judged on what they serve.
+           python tools/verify_audit_deploy_freshness.py \
+             --max-age-hours "${{ github.event.inputs.deploy_freshness_max_age_hours || '3' }}" \
++            --fallback-local audit_dashboard/data/dashboard_data.json \
+             --expect-newer-than audit_dashboard/data/dashboard_data.json
+ 
+       - name: Record what was deployed, where (deploy ledger)
+diff --git a/tools/tests/test_verify_audit_deploy_freshness.py b/tools/tests/test_verify_audit_deploy_freshness.py
+index 2d13145f0f0d9..6b27738470f98 100644
+--- a/tools/tests/test_verify_audit_deploy_freshness.py
++++ b/tools/tests/test_verify_audit_deploy_freshness.py
+@@ -261,6 +261,47 @@ def test_cli_unreachable_payload_is_not_healthy(payloads):
+     assert code == 2
+ 
+ 
++# ── a MISSING surface vs a STALE one ──────────────────────────────────────
++# The GitHub Pages mirror 404s for /audit/data/dashboard_data.json; treating a
++# 404 like a stale payload failed every run with exit 2. It may fall back to the
++# payload this run built - but never silently, and never when that build is
++# itself stale or absent.
++def test_cli_missing_surface_falls_back_to_local_build(payloads):
++    code, out = run_tool(["--url", payloads["gone"], "--now", "2026-12-08T12:00:00Z",
++                          "--fallback-local", payloads["fresh"]])
++    assert code == 0, out
++    assert "surface missing/unreadable" in out
++    assert "this run's local payload" in out
++
++
++def test_cli_fallback_is_annotated_not_silent(payloads):
++    code, out = run_tool(["--url", payloads["gone"], "--now", "2026-12-08T12:00:00Z",
++                          "--fallback-local", payloads["fresh"]],
++                         {"GITHUB_ACTIONS": "true"})
++    assert code == 0, out
++    assert "::warning title=audit-deploy-surface-missing::" in out
++
++
++def test_cli_stale_fallback_stays_unverifiable(payloads):
++    code, out = run_tool(["--url", payloads["gone"], "--now", "2026-12-08T12:00:00Z",
++                          "--fallback-local", payloads["stale"]])
++    assert code == 2, out
++    assert "no usable local fallback" in out
++
++
++def test_cli_missing_fallback_stays_unverifiable(payloads):
++    code, out = run_tool(["--url", payloads["gone"], "--now", "2026-12-08T12:00:00Z",
++                          "--fallback-local", payloads["gone"]])
++    assert code == 2, out
++
++
++def test_cli_stale_surface_beats_a_fresh_fallback(payloads):
++    code, out = run_tool(["--url", payloads["stale"], "--now", "2026-12-08T12:00:00Z",
++                          "--fallback-local", payloads["fresh"]])
++    assert code == 1, out
++    assert "audit-deploy-stale" in out
++
++
+ def test_cli_deploy_identity_failure(payloads):
+     """The blind spot an age check alone has: live is inside the threshold but
+     is the PREVIOUS run's payload."""
+diff --git a/tools/verify_audit_deploy_freshness.py b/tools/verify_audit_deploy_freshness.py
+index 725ea6cbd6a1b..400cf7dad0d40 100644
+--- a/tools/verify_audit_deploy_freshness.py
++++ b/tools/verify_audit_deploy_freshness.py
+@@ -44,6 +44,14 @@ failure: the step that builds it has already failed in that case.
+ as an escape hatch; the point of this rewrite is that the check must be able to
+ fail (see the six real findings it used to drown out).
+ 
++`--fallback-local <payload>` handles a surface that is missing rather than
++stale: the GitHub Pages mirror has never served
++`/audit/data/dashboard_data.json` (HTTP 404). Such a surface is judged from the
++payload this run generated and reported as
++`::warning title=audit-deploy-surface-missing::` instead of exit 2. A fallback
++that is itself stale or unreadable leaves the surface fatal, so the check still
++cannot be muted by passing a bad file.
++
+ A future timestamp beyond `FUTURE_TOLERANCE_HOURS` is reported as `unknown`
+ rather than "very fresh": that is clock skew between the generator host and the
+ runner, and it cannot be judged as healthy.
+@@ -270,6 +278,12 @@ def main(argv=None) -> int:
+     parser.add_argument("--expect-newer-than", default=None, metavar="PATH",
+                         help="local payload this run generated; the live copy must "
+                              "not be older than it (catches a single failed deploy)")
++    parser.add_argument("--fallback-local", default=None, metavar="PATH",
++                        help="payload this run generated; when a published surface "
++                             "is missing or unreadable (the GitHub Pages mirror "
++                             "404s), judge that surface from this local build "
++                             "instead of exiting 2. A stale or unparseable fallback "
++                             "leaves the surface fatal")
+     parser.add_argument("--timeout", type=int, default=TIMEOUT_SECONDS)
+     args = parser.parse_args(argv)
+ 
+@@ -325,9 +339,41 @@ def main(argv=None) -> int:
+                     print(f"audit-deploy-freshness: deploy identity ok for "
+                           f"{r['url']} - {identity['detail']}")
+ 
++    # A surface that is MISSING rather than stale is a different fact from a
++    # stale one: the GitHub Pages mirror has never served
++    # /audit/data/dashboard_data.json (HTTP 404), so treating it like a stale
++    # payload failed an otherwise healthy run with exit 2. Judging it from the
++    # payload this run built keeps the verdict anchored to a real generated_at,
++    # keeps the surface named in an annotation, and stays fatal when the local
++    # build is itself missing or stale.
++    if args.fallback_local:
++        fallback_head, fallback_error = read_head(args.fallback_local)
++        fallback_stamp = extract_generated_at(fallback_head or "")
++        fallback_verdict = (evaluate(fallback_stamp, now, max_age)
++                            if fallback_stamp and not fallback_error else None)
++        for r in results:
++            if r["status"] != "unknown":
++                continue
++            if not fallback_verdict or fallback_verdict["status"] != "fresh":
++                reason = (fallback_error
++                          or (fallback_verdict or {}).get("detail")
++                          or f"no generated_at in {args.fallback_local}")
++                r["detail"] += f" - no usable local fallback to judge it by ({reason})"
++                continue
++            r["status"] = "fresh"
++            r["fallback"] = True
++            r["detail"] = (f"{r['detail']} - surface missing/unreadable; judged from "
++                           f"this run's local payload ({args.fallback_local}: "
++                           f"generated_at {fallback_stamp}, "
++                           f"{fallback_verdict['age_hours']:.1f}h old)")
++
+     for r in results:
+         if r["status"] == "fresh":
+-            print(f"audit-deploy-freshness: PASS - {r['url']}: {r['detail']}")
++            if r.get("fallback"):
++                _emit("warning", "audit-deploy-surface-missing", r["detail"])
++                print(f"audit-deploy-freshness: WARN - {r['url']}: {r['detail']}")
++            else:
++                print(f"audit-deploy-freshness: PASS - {r['url']}: {r['detail']}")
+         else:
+             title = ("audit-deploy-stale" if r["status"] == "stale"
+                      else "audit-deploy-unverifiable")
+-- 
+2.56.1.windows.2
+
+
+From a1ab766663eeaed307ebc1702acd1043ebb35be2 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 03:49:33 -0500
+Subject: [PATCH 2/3] ci: cache pip downloads in the seven P0 workflows that
+ had none
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Each of these ran pip install on every trigger with no cache, re-downloading the
+same wheels (torch, pandas, yfinance, pytest) each time. Keyed on the file that
+drives the install so editing the install list invalidates the cache, and on
+ml_battleground/requirements.txt for the retrain job. Also records the
+scikit-learn >=3.11 interpreter floor next to the pin that needs it.
+
+🤖 Generated with Codebuff
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ .github/workflows/2hour_challenge.yml       | 3 +++
+ .github/workflows/cross-aggregator.yml      | 4 ++++
+ .github/workflows/dashboard-pick-trader.yml | 4 ++++
+ .github/workflows/etf-forward-tracker.yml   | 4 ++++
+ .github/workflows/gha-skipped-run-gate.yml  | 4 ++++
+ .github/workflows/hc-parity.yml             | 4 ++++
+ .github/workflows/regime-terminal.yml       | 4 ++++
+ ml_battleground/requirements.txt            | 6 +++++-
+ 8 files changed, 32 insertions(+), 1 deletion(-)
+
+diff --git a/.github/workflows/2hour_challenge.yml b/.github/workflows/2hour_challenge.yml
+index 123290e73099a..6f58e72e29644 100644
+--- a/.github/workflows/2hour_challenge.yml
++++ b/.github/workflows/2hour_challenge.yml
+@@ -39,6 +39,9 @@ jobs:
+         uses: actions/setup-python@v7
+         with:
+           python-version: '3.11'
++          # 2026-12-09: every run re-downloaded all of requirements.txt.
++          cache: 'pip'
++          cache-dependency-path: requirements.txt
+ 
+       - name: Install dependencies
+         run: |
+diff --git a/.github/workflows/cross-aggregator.yml b/.github/workflows/cross-aggregator.yml
+index 7c5f708068090..0870a2d8428ff 100644
+--- a/.github/workflows/cross-aggregator.yml
++++ b/.github/workflows/cross-aggregator.yml
+@@ -44,6 +44,10 @@ jobs:
+         with:
+           update-environment: true
+           python-version: '3.11'
++          # 2026-12-09: installs are inline below; key the cache on this file so
++          # editing the install list invalidates it.
++          cache: 'pip'
++          cache-dependency-path: .github/workflows/cross-aggregator.yml
+ 
+       - name: Install dependencies
+         run: pip install requests pymysql yfinance
+diff --git a/.github/workflows/dashboard-pick-trader.yml b/.github/workflows/dashboard-pick-trader.yml
+index 312bae4a0a6aa..8c73625e597a6 100644
+--- a/.github/workflows/dashboard-pick-trader.yml
++++ b/.github/workflows/dashboard-pick-trader.yml
+@@ -32,6 +32,10 @@ jobs:
+         with:
+           update-environment: true
+           python-version: '3.11'
++          # 2026-12-09: installs are inline below; key the cache on this file so
++          # editing the install list invalidates it.
++          cache: 'pip'
++          cache-dependency-path: .github/workflows/dashboard-pick-trader.yml
+ 
+       - name: Install dependencies
+         run: pip install requests numpy pandas
+diff --git a/.github/workflows/etf-forward-tracker.yml b/.github/workflows/etf-forward-tracker.yml
+index c7e6c33fcbde9..e542385de75b3 100644
+--- a/.github/workflows/etf-forward-tracker.yml
++++ b/.github/workflows/etf-forward-tracker.yml
+@@ -47,6 +47,10 @@ jobs:
+         uses: actions/setup-python@v7
+         with:
+           python-version: "3.12"
++          # 2026-12-09: installs are inline below; key the cache on this file so
++          # editing the install list invalidates it.
++          cache: 'pip'
++          cache-dependency-path: .github/workflows/etf-forward-tracker.yml
+ 
+       - name: Install dependencies
+         run: python -m pip install --quiet pandas numpy yfinance
+diff --git a/.github/workflows/gha-skipped-run-gate.yml b/.github/workflows/gha-skipped-run-gate.yml
+index ec65da43d244e..5db3af0bd559d 100644
+--- a/.github/workflows/gha-skipped-run-gate.yml
++++ b/.github/workflows/gha-skipped-run-gate.yml
+@@ -37,6 +37,10 @@ jobs:
+         uses: actions/setup-python@v7
+         with:
+           python-version: '3.12'
++          # 2026-12-09: the only install is pytest, but it was re-downloaded
++          # every run; key the cache on this file so a changed pin invalidates it.
++          cache: 'pip'
++          cache-dependency-path: .github/workflows/gha-skipped-run-gate.yml
+ 
+       # The gate itself is stdlib-only and talks to the REST API directly, so
+       # the only install is the test runner.
+diff --git a/.github/workflows/hc-parity.yml b/.github/workflows/hc-parity.yml
+index 819da89cc6b96..05472b9e6278f 100644
+--- a/.github/workflows/hc-parity.yml
++++ b/.github/workflows/hc-parity.yml
+@@ -46,6 +46,10 @@ jobs:
+         uses: actions/setup-python@v7
+         with:
+           python-version: '3.11'
++          # 2026-12-09: nothing is installed beyond pip itself, but the self
++          # upgrade still hits the index every run; cache it against this file.
++          cache: 'pip'
++          cache-dependency-path: .github/workflows/hc-parity.yml
+ 
+       - name: Install Python deps
+         run: |
+diff --git a/.github/workflows/regime-terminal.yml b/.github/workflows/regime-terminal.yml
+index fa4ae21df99b3..aa7d0a5eb0a09 100644
+--- a/.github/workflows/regime-terminal.yml
++++ b/.github/workflows/regime-terminal.yml
+@@ -28,6 +28,10 @@ jobs:
+         with:
+           update-environment: true
+           python-version: '3.12'
++          # 2026-12-09: installs are inline below; key the cache on this file so
++          # editing the install list invalidates it.
++          cache: 'pip'
++          cache-dependency-path: .github/workflows/regime-terminal.yml
+ 
+       - name: Install dependencies
+         run: |
+diff --git a/ml_battleground/requirements.txt b/ml_battleground/requirements.txt
+index 9f1e796862e15..89b20394d65e7 100644
+--- a/ml_battleground/requirements.txt
++++ b/ml_battleground/requirements.txt
+@@ -1,7 +1,11 @@
+ numpy>=1.24.0
+ pandas>=2.0.0
+ scipy>=1.10.0
+-scikit-learn>=1.9.1
++# scikit-learn 1.9.x declares requires-python>=3.11 (cp311-cp315 wheels, no
++# cp310), so the interpreter in .github/workflows/ml-battleground-retrain.yml
++# must stay >=3.11 or pip fails before the retrain starts. <2 keeps a major
++# bump from silently landing in a scheduled job.
++scikit-learn>=1.9.1,<2
+ xgboost>=2.0.0
+ lightgbm>=4.7.0
+ imbalanced-learn>=0.11.0
+-- 
+2.56.1.windows.2
+
+
+From bdc53a4ac998e8e460568759e8493c9554581b92 Mon Sep 17 00:00:00 2001
+From: Superpowers Bot <superpowers@findtorontoevents.ca>
+Date: Wed, 9 Dec 2026 08:51:00 +0000
+Subject: [PATCH 3/3] ML Battleground retrain 2026-12-09T08:51:00Z [skip ci]
+
+---
+ ml_battleground/retrain_summary.json | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/ml_battleground/retrain_summary.json b/ml_battleground/retrain_summary.json
+index 06f506be52983..cf177e5e378d1 100644
+--- a/ml_battleground/retrain_summary.json
++++ b/ml_battleground/retrain_summary.json
+@@ -1,5 +1,5 @@
+ {
+-  "timestamp": "2026-12-08T04:31:38.876435+00:00",
++  "timestamp": "2026-12-09T08:51:00.264613+00:00",
+   "results": {
+     "System A": "success",
+     "System B": "success",
+-- 
+2.56.1.windows.2
+

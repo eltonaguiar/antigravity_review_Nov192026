@@ -1,0 +1,117 @@
+From 289de7a8d157cc0f795a875bafe1b8231899ab9b Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 00:59:38 -0500
+Subject: [PATCH 1/3] fix(deploy): repoint tdotevent.ca FTP deploy to 50webs
+ credentials
+
+The "Deploy to tdotevent.ca" step in genome-daily-pipeline.yml used the
+FTP_SERVER_TDOTEVENT / FTP_USERNAME_TDOTEVENT / FTP_PASSWORD_TDOTEVENT
+secrets, which return "530 Login authentication failed" on the 50webs host
+(run 46801997299, deploy-to-ftp job). tdotevent.ca lives on the SAME 50webs
+host as findtorontoevents.ca, and every other workflow that deploys to it
+(deploy-movieshows-all.yml, mirror-site.yml) uses the 50WEBS triple. The
+50WEBS credentials are proven live: the same run's "Deploy to
+findtorontoevents.ca" step authenticated and synced 21 files with
+FTP_SERVER_50WEBS + FTP_USERNAME_50WEBS + FTP_PASSWORD_50WEBS, and
+deploy-movieshows-all.yml run 46784739717 logged "tdotevent.ca deploy
+complete" today using those credentials.
+
+Also fixed the copy-paste server-dir (was /findtorontoevents.ca/genome/,
+now /tdotevent.ca/genome/) and removed continue-on-error so a future auth
+failure fails the job instead of staying green behind the mask.
+---
+ .github/workflows/genome-daily-pipeline.yml | 9 ++++-----
+ 1 file changed, 4 insertions(+), 5 deletions(-)
+
+diff --git a/.github/workflows/genome-daily-pipeline.yml b/.github/workflows/genome-daily-pipeline.yml
+index a7bf27a6052c8..85333b9ff6d0e 100644
+--- a/.github/workflows/genome-daily-pipeline.yml
++++ b/.github/workflows/genome-daily-pipeline.yml
+@@ -300,13 +300,12 @@ jobs:
+           protocol: ftps
+ 
+       - name: Deploy to tdotevent.ca
+-        continue-on-error: true
+         uses: SamKirkland/FTP-Deploy-Action@4.3.0
+         with:
+-          server: ${{ secrets.FTP_SERVER_TDOTEVENT }}
+-          username: ${{ secrets.FTP_USERNAME_TDOTEVENT }}
+-          password: ${{ secrets.FTP_PASSWORD_TDOTEVENT }}
++          server: ${{ secrets.FTP_SERVER_50WEBS }}
++          username: ${{ secrets.FTP_USERNAME_50WEBS }}
++          password: ${{ secrets.FTP_PASSWORD_50WEBS }}
+           local-dir: ./genome/
+-          server-dir: /findtorontoevents.ca/genome/
++          server-dir: /tdotevent.ca/genome/
+           protocol: ftps
+ 
+-- 
+2.56.1.windows.2
+
+
+From b3d65ad45e0fb95fd8c7998fe1874f69e09fcb3d Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 00:59:54 -0500
+Subject: [PATCH 2/3] fix(schedule): raise ETF month-end job timeout 10m -> 30m
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Run 46762710790 (2026-12-01T22:43Z) was cancelled at the 10-minute cap while
+the "Commit the ledger record" step (git-auto-commit-action) was stuck in a
+git fetch/push (cleanup logged an orphaned git-remote-https process). The
+job started 22:43:27 and was killed 22:53:35 — exactly the 10m cap, recorded
+as "cancelled" with "The operation was canceled.".
+
+The 11-29/11-30 "missed" days are expected, not a defect: the cron is
+'40 22 * * 2-6' (Tue-Sat), so Sun 11-29 and Mon 11-30 were never scheduled.
+Concurrency is also not the cause — this workflow already has its own group
+(etf-trend-forward-month-end) with cancel-in-progress: false.
+
+Raising the cap gives the push headroom on this ~50k-file repo that many
+concurrent workflows push to.
+---
+ .github/workflows/etf-trend-forward-month-end.yml | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/.github/workflows/etf-trend-forward-month-end.yml b/.github/workflows/etf-trend-forward-month-end.yml
+index f0b794d972071..28aae028d6e1f 100644
+--- a/.github/workflows/etf-trend-forward-month-end.yml
++++ b/.github/workflows/etf-trend-forward-month-end.yml
+@@ -25,7 +25,11 @@ permissions:
+ jobs:
+   month-end:
+     runs-on: ubuntu-latest
+-    timeout-minutes: 10
++    # 2026-12-02: raised 10 -> 30. The git-auto-commit step (Commit the ledger record)
++    # fetches+pushes to this ~50k-file, constantly-pushed repo and routinely exceeds 10m;
++    # run 46762710790 was cancelled at the 10m cap ("The operation was canceled."), not by
++    # concurrency -- this workflow already has its own group with cancel-in-progress: false.
++    timeout-minutes: 30
+     steps:
+       - name: Checkout
+         uses: actions/checkout@v6
+-- 
+2.56.1.windows.2
+
+
+From 47e2b775be755e70e6df022e1ff0df4fd8afbfa5 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 06:22:57 +0000
+Subject: [PATCH 3/3] auto: ETF trend forward clock month-end record [skip ci]
+
+---
+ reports/etf_trend_forward/positions.jsonl | 1 +
+ 1 file changed, 1 insertion(+)
+ create mode 100644 reports/etf_trend_forward/positions.jsonl
+
+diff --git a/reports/etf_trend_forward/positions.jsonl b/reports/etf_trend_forward/positions.jsonl
+new file mode 100644
+index 0000000000000..6519e6783a787
+--- /dev/null
++++ b/reports/etf_trend_forward/positions.jsonl
+@@ -0,0 +1 @@
++{"created_at":"2026-12-02T06:03:11.231977+00:00","held":["XLE","XLV","XLK","IWM","EEM"],"held_signal_mean":0.179932,"hurdle":0.0432,"kind":"etf_trend_forward_position","lookback_days":252,"no_signal":[],"preregistration":"docs/preregistration/ETF_TREND_FORWARD_2026-11-23.md","prev_sha256":"0000000000000000000000000000000000000000000000000000000000000000","rebalance_date":"2026-11-30","sha256":"8c5500c2262be129786df243b361d04798a85e6d9f49232a198b5d84d448c11d","signals":{"DIA":0.069738,"EEM":0.10177,"EFA":0.058606,"GLD":-0.133039,"HYG":-0.05349,"IEF":-0.061841,"IWM":0.106349,"JNK":-0.057702,"LQD":-0.072111,"QQQ":0.071434,"SHY":-0.018657,"SLV":-0.198347,"SPY":0.078331,"TIP":-0.052372,"TLH":-0.08386,"TLT":-0.100728,"XLE":0.393817,"XLF":0.074032,"XLK":0.140672,"XLV":0.157051},"to_cash":["SPY","QQQ","DIA","EFA","TLT","IEF","SHY","TIP","TLH","LQD","HYG","JNK","GLD","SLV","XLF"],"top_k":5,"universe":["SPY","QQQ","IWM","DIA","EFA","EEM","TLT","IEF","SHY","TIP","TLH","LQD","HYG","JNK","GLD","SLV","XLE","XLF","XLK","XLV"],"verdict":"NONE_AT_RECORD_TIME"}
+-- 
+2.56.1.windows.2
+

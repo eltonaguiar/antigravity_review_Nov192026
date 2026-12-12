@@ -1,0 +1,2499 @@
+From 92c403e412548a77b14948da43b104d0d363ad35 Mon Sep 17 00:00:00 2001
+From: hermes-strategy-review <eaguiar.work@gmail.com>
+Date: Mon, 7 Dec 2026 21:37:12 -0500
+Subject: [PATCH 1/2] ci: queue instead of cancel on all 60 fixable writer
+ workflows
+
+A recount of all 415 workflow files finds 61 writer workflows whose
+cancel-in-progress is still `true` (55) or a `${{ }}` expression (6), not the
+16 named by the first census. This covers all 61: 60 flipped to an explicit
+`false` and one documented exception.
+
+- 54 writers: `true` -> `false`. A writer that commits generated data queues
+  behind a peer instead of cancelling it; a cancelled run loses that run's
+  output and reports `cancelled` (neither green nor red).
+- 6 expression writers -> `false`: growth-stock-screener-daily, mercury2-retrain,
+  ml-battleground-retrain, ueps-pick-runner are dead push expressions (no push
+  trigger exists); cross-aggregator's live `== 'schedule'` was cancelling the
+  scheduled run that commits aggregated_picks.json; baby-strat's push runs no
+  longer cancel the forward-paper ledger.
+- asterdex-paper-trading: both the workflow-level `true` and the job-level
+  `{{ github.event_name == 'push' }}` become false. A job-level concurrency
+  block does not inherit the workflow flag, so both are required.
+- deploy-riseoftheclaw is intentionally left `true`: its header documents a
+  5-day github-pages group starvation when false (queued runs never expire).
+
+Carried from the parent patch, with no writer impact: 3 dead push expressions
+on non-writers (swing_screener_daily, value_resolver_quarterly,
+value_screener_weekly), plus ci-tests, workflow-lint and ueps_smoke_tests.
+
+`on:` blocks and `group:` values are byte-identical; every changed line is a
+comment or the cancel-in-progress value. Artifact:
+docs/review_2026-12-08/concurrency_writer_state_origin_main.json (all 61
+writers with old/new value, triggers, state and rationale).
+
+Verified: PyYAML 415/415; actionlint 1.7.7 -shellcheck= clean on 415/415.
+---
+ .../workflows/ai-tournament-price-tracker.yml |    4 +-
+ .../workflows/alpha-verify-predictions.yml    |    4 +-
+ .github/workflows/analyst-tracker.yml         |    4 +-
+ .github/workflows/asterdex-paper-trading.yml  |    8 +-
+ .github/workflows/auto-retire-daily.yml       |    4 +-
+ .github/workflows/autonomous_trading.yml      |    4 +-
+ .../workflows/baby-strat-forward-paper.yml    |    4 +-
+ .github/workflows/battle_test.yml             |    4 +-
+ .github/workflows/bond-agent.yml              |    4 +-
+ .github/workflows/breakout-arena.yml          |    4 +-
+ .github/workflows/ci-tests.yml                |    8 +-
+ .github/workflows/claude-gainer-ml-live.yml   |    4 +-
+ .github/workflows/coinglass-scanner.yml       |    4 +-
+ .github/workflows/commodities-agent.yml       |    4 +-
+ .github/workflows/contested-pick-checker.yml  |    4 +-
+ .../continuous-improvement-monitor.yml        |    4 +-
+ .github/workflows/cross-aggregator.yml        |    4 +-
+ .github/workflows/crypto-ml-tracker.yml       |    4 +-
+ .github/workflows/daily-scrutiny-engine.yml   |    4 +-
+ .github/workflows/dashboard-pick-trader.yml   |    4 +-
+ .github/workflows/dxy-state-update.yml        |    4 +-
+ .github/workflows/equities-agent.yml          |    4 +-
+ .github/workflows/etf-agent.yml               |    4 +-
+ .github/workflows/feature-signals-hourly.yml  |    4 +-
+ .github/workflows/forex-agent.yml             |    4 +-
+ .../workflows/forward-test-new-strategies.yml |    4 +-
+ .github/workflows/forward-tracking-v2.yml     |    4 +-
+ .github/workflows/futures-agent.yml           |    4 +-
+ .github/workflows/gha-queue-audit.yml         |    4 +-
+ .../workflows/growth-stock-screener-daily.yml |    4 +-
+ .github/workflows/hourly-master-picks.yml     |    4 +-
+ .github/workflows/hub-sync.yml                |    4 +-
+ .github/workflows/live_tracker.yml            |    4 +-
+ .../workflows/macd-rsi-m048-shadow-daily.yml  |    4 +-
+ .../workflows/master-automation-scheduler.yml |    4 +-
+ .github/workflows/mercury2-retrain.yml        |    4 +-
+ .github/workflows/missed-opportunity-scan.yml |    4 +-
+ .github/workflows/ml-battleground-f.yml       |    4 +-
+ .github/workflows/ml-battleground-retrain.yml |    4 +-
+ .github/workflows/money-ready-snapshot.yml    |    4 +-
+ .github/workflows/multi-asset-scanner.yml     |    4 +-
+ .github/workflows/obi-snapshot.yml            |    4 +-
+ .../workflows/optimize-score-thresholds.yml   |    4 +-
+ .github/workflows/paper-pilot-daily.yml       |    4 +-
+ .github/workflows/penny-skyrocket-runner.yml  |    4 +-
+ .github/workflows/polymarket-signals.yml      |    4 +-
+ .github/workflows/pre-spike-scan.yml          |    4 +-
+ .../workflows/prediction-quality-tracker.yml  |    4 +-
+ .github/workflows/qa-market-validation.yml    |    4 +-
+ .../workflows/quant-auditor-deep-nightly.yml  |    4 +-
+ .github/workflows/recommended-portfolio.yml   |    4 +-
+ .github/workflows/research-orchestrator.yml   |    4 +-
+ .github/workflows/signal-quality-monitor.yml  |    4 +-
+ .github/workflows/signal_tracking.yml         |    4 +-
+ .github/workflows/smart-picks-tracker.yml     |    4 +-
+ .../workflows/social-prediction-tracker.yml   |    4 +-
+ .github/workflows/sports-betting-refresh.yml  |    4 +-
+ .github/workflows/swing_screener_daily.yml    |    4 +-
+ .github/workflows/test-portfolios.yml         |    4 +-
+ .github/workflows/top-gainers-scan.yml        |    4 +-
+ .github/workflows/ueps-pick-runner.yml        |    4 +-
+ .github/workflows/ueps_smoke_tests.yml        |    4 +-
+ .../workflows/value_resolver_quarterly.yml    |    4 +-
+ .github/workflows/value_screener_weekly.yml   |    4 +-
+ .github/workflows/winner-pattern-scanner.yml  |    4 +-
+ .github/workflows/workflow-lint.yml           |    4 +-
+ .../concurrency_writer_state_origin_main.json | 1281 +++++++++++++++++
+ 67 files changed, 1482 insertions(+), 71 deletions(-)
+ create mode 100644 docs/review_2026-12-08/concurrency_writer_state_origin_main.json
+
+diff --git a/.github/workflows/ai-tournament-price-tracker.yml b/.github/workflows/ai-tournament-price-tracker.yml
+index f0a25038df82e..51e0c1e75e4b5 100644
+--- a/.github/workflows/ai-tournament-price-tracker.yml
++++ b/.github/workflows/ai-tournament-price-tracker.yml
+@@ -16,7 +16,9 @@ permissions:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   track-prices:
+diff --git a/.github/workflows/alpha-verify-predictions.yml b/.github/workflows/alpha-verify-predictions.yml
+index 46215465be3d9..a38168b6f6452 100644
+--- a/.github/workflows/alpha-verify-predictions.yml
++++ b/.github/workflows/alpha-verify-predictions.yml
+@@ -10,7 +10,9 @@ permissions:
+ 
+ concurrency:
+   group: alpha-verify-predictions
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   verify:
+diff --git a/.github/workflows/analyst-tracker.yml b/.github/workflows/analyst-tracker.yml
+index 23bb0dcba545f..f2528ae56977b 100644
+--- a/.github/workflows/analyst-tracker.yml
++++ b/.github/workflows/analyst-tracker.yml
+@@ -18,7 +18,9 @@ permissions:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   #  Scrape job: runs every 4 hours or on manual 'scrape'/'both'/'seed' mode 
+diff --git a/.github/workflows/asterdex-paper-trading.yml b/.github/workflows/asterdex-paper-trading.yml
+index 82bdf52548449..8befd756d8222 100644
+--- a/.github/workflows/asterdex-paper-trading.yml
++++ b/.github/workflows/asterdex-paper-trading.yml
+@@ -23,7 +23,9 @@ env:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated trade data; a cancelled run loses
++  # that output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   trade:
+@@ -39,7 +41,9 @@ jobs:
+     timeout-minutes: 12
+     concurrency:
+       group: asterdex-paper-trading-${{ github.event_name }}
+-      cancel-in-progress: ${{ github.event_name == 'push' }}
++      # Job-level block does not inherit the workflow flag; keep both false so a
++      # peer run queues instead of cancelling this one mid-commit.
++      cancel-in-progress: false
+ 
+     steps:
+       - name: Checkout repository
+diff --git a/.github/workflows/auto-retire-daily.yml b/.github/workflows/auto-retire-daily.yml
+index 0df3db641d9cd..00a66e920625a 100644
+--- a/.github/workflows/auto-retire-daily.yml
++++ b/.github/workflows/auto-retire-daily.yml
+@@ -43,7 +43,9 @@ permissions:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   retire-check:
+diff --git a/.github/workflows/autonomous_trading.yml b/.github/workflows/autonomous_trading.yml
+index e9864b7e57f46..a622047875068 100644
+--- a/.github/workflows/autonomous_trading.yml
++++ b/.github/workflows/autonomous_trading.yml
+@@ -23,7 +23,9 @@ permissions:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule, push and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   trade:
+diff --git a/.github/workflows/baby-strat-forward-paper.yml b/.github/workflows/baby-strat-forward-paper.yml
+index ee03732c7f752..8c039ade47273 100644
+--- a/.github/workflows/baby-strat-forward-paper.yml
++++ b/.github/workflows/baby-strat-forward-paper.yml
+@@ -28,7 +28,9 @@ permissions:
+ 
+ concurrency:
+   group: baby-strat-forward-${{ github.event_name }}
+-  cancel-in-progress: ${{ github.event_name == 'push' }}
++  # Writer: push, schedule and manual runs commit the forward-paper ledger; a cancelled
++  # push run leaves a hole and reports neither green nor red. Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   forward-monitor:
+diff --git a/.github/workflows/battle_test.yml b/.github/workflows/battle_test.yml
+index df3f10f4a9a61..79b6f9733bda0 100644
+--- a/.github/workflows/battle_test.yml
++++ b/.github/workflows/battle_test.yml
+@@ -21,7 +21,9 @@ permissions:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule, push and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   battle-test:
+diff --git a/.github/workflows/bond-agent.yml b/.github/workflows/bond-agent.yml
+index 3a7d66dbb5892..4176cd75ba5ec 100644
+--- a/.github/workflows/bond-agent.yml
++++ b/.github/workflows/bond-agent.yml
+@@ -19,7 +19,9 @@ on:
+ 
+ concurrency:
+   group: bond-agent
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ permissions:
+   contents: write
+diff --git a/.github/workflows/breakout-arena.yml b/.github/workflows/breakout-arena.yml
+index b24888a5a3897..9209f093658ae 100644
+--- a/.github/workflows/breakout-arena.yml
++++ b/.github/workflows/breakout-arena.yml
+@@ -7,7 +7,9 @@ on:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ env:
+   AUDIT_DB_PASS: ${{ secrets.DB_PASS_STOCKS || secrets.MYSQL_PASSWORD }}
+diff --git a/.github/workflows/ci-tests.yml b/.github/workflows/ci-tests.yml
+index b1c8c984c77a6..e4ed7443b23b3 100644
+--- a/.github/workflows/ci-tests.yml
++++ b/.github/workflows/ci-tests.yml
+@@ -81,11 +81,9 @@ permissions:
+ # Storm-commit repo: a newer push supersedes the in-flight test run.
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  # Supersede only on pull_request. On main this used to kill the in-flight
+-  # suite whenever another commit landed, so a red main reported as
+-  # "cancelled" instead of failing (4 of the last 20 runs). main runs now
+-  # queue and are allowed to finish.
+-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
++  # A cancelled suite is no verdict: a rapid second commit queues instead of
++  # destroying the first run, so a red main cannot hide as "cancelled".
++  cancel-in-progress: false
+ 
+ jobs:
+   test:
+diff --git a/.github/workflows/claude-gainer-ml-live.yml b/.github/workflows/claude-gainer-ml-live.yml
+index 587f1f2e42a71..3821dfc4770ee 100644
+--- a/.github/workflows/claude-gainer-ml-live.yml
++++ b/.github/workflows/claude-gainer-ml-live.yml
+@@ -15,7 +15,9 @@ permissions:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   scan:
+diff --git a/.github/workflows/coinglass-scanner.yml b/.github/workflows/coinglass-scanner.yml
+index 79121666d845f..bc7cc0e67f6f4 100644
+--- a/.github/workflows/coinglass-scanner.yml
++++ b/.github/workflows/coinglass-scanner.yml
+@@ -24,7 +24,9 @@ permissions:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   scan:
+diff --git a/.github/workflows/commodities-agent.yml b/.github/workflows/commodities-agent.yml
+index 2ca67c60cf02c..0a065836c33ee 100644
+--- a/.github/workflows/commodities-agent.yml
++++ b/.github/workflows/commodities-agent.yml
+@@ -15,7 +15,9 @@ on:
+ 
+ concurrency:
+   group: commodities-agent
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ permissions:
+   contents: write
+diff --git a/.github/workflows/contested-pick-checker.yml b/.github/workflows/contested-pick-checker.yml
+index f6acbbce90416..b591266a862d4 100644
+--- a/.github/workflows/contested-pick-checker.yml
++++ b/.github/workflows/contested-pick-checker.yml
+@@ -10,7 +10,9 @@ permissions:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   check-contested:
+diff --git a/.github/workflows/continuous-improvement-monitor.yml b/.github/workflows/continuous-improvement-monitor.yml
+index b8c01108e75fd..8ca3a631156d5 100644
+--- a/.github/workflows/continuous-improvement-monitor.yml
++++ b/.github/workflows/continuous-improvement-monitor.yml
+@@ -7,7 +7,9 @@ on:
+ 
+ concurrency:
+   group: continuous-improvement-monitor
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ permissions:
+   contents: write
+diff --git a/.github/workflows/cross-aggregator.yml b/.github/workflows/cross-aggregator.yml
+index 99b16094be879..a6b83dbbda14c 100644
+--- a/.github/workflows/cross-aggregator.yml
++++ b/.github/workflows/cross-aggregator.yml
+@@ -14,7 +14,9 @@ permissions:
+ concurrency:
+   group: cross-system-signal-aggregator
+   # Keep only the freshest scheduled run so a hung run does not block the pipeline.
+-  cancel-in-progress: ${{ github.event_name == 'schedule' }}
++  # Writer: the scheduled run commits aggregated_picks.json, so the live `== 'schedule'`
++  # expression was cancelling its own predecessor. Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   aggregate:
+diff --git a/.github/workflows/crypto-ml-tracker.yml b/.github/workflows/crypto-ml-tracker.yml
+index 9ba061bcb247b..a642b927e5656 100644
+--- a/.github/workflows/crypto-ml-tracker.yml
++++ b/.github/workflows/crypto-ml-tracker.yml
+@@ -8,7 +8,9 @@ on:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   predict-and-track:
+diff --git a/.github/workflows/daily-scrutiny-engine.yml b/.github/workflows/daily-scrutiny-engine.yml
+index 97f3f693cd8b5..d7ec3c55683de 100644
+--- a/.github/workflows/daily-scrutiny-engine.yml
++++ b/.github/workflows/daily-scrutiny-engine.yml
+@@ -11,7 +11,9 @@ permissions:
+ 
+ concurrency:
+   group: daily-scrutiny-engine
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   scrutiny:
+diff --git a/.github/workflows/dashboard-pick-trader.yml b/.github/workflows/dashboard-pick-trader.yml
+index 5e8cc2641ab38..469eaac00d525 100644
+--- a/.github/workflows/dashboard-pick-trader.yml
++++ b/.github/workflows/dashboard-pick-trader.yml
+@@ -11,7 +11,9 @@ permissions:
+ 
+ concurrency:
+   group: dashboard-pick-trader
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   trade-dashboard-picks:
+diff --git a/.github/workflows/dxy-state-update.yml b/.github/workflows/dxy-state-update.yml
+index 70363210373cd..35665b5c092c8 100644
+--- a/.github/workflows/dxy-state-update.yml
++++ b/.github/workflows/dxy-state-update.yml
+@@ -29,7 +29,9 @@ permissions:
+ 
+ concurrency:
+   group: dxy-state-update
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   dxy-update:
+diff --git a/.github/workflows/equities-agent.yml b/.github/workflows/equities-agent.yml
+index b0b65ba0fd06a..e04b839104924 100644
+--- a/.github/workflows/equities-agent.yml
++++ b/.github/workflows/equities-agent.yml
+@@ -15,7 +15,9 @@ on:
+ 
+ concurrency:
+   group: equities-agent
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ permissions:
+   contents: write
+diff --git a/.github/workflows/etf-agent.yml b/.github/workflows/etf-agent.yml
+index 7f1cd40967b51..04dbcc88fd200 100644
+--- a/.github/workflows/etf-agent.yml
++++ b/.github/workflows/etf-agent.yml
+@@ -15,7 +15,9 @@ on:
+ 
+ concurrency:
+   group: etf-agent
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ permissions:
+   contents: write
+diff --git a/.github/workflows/feature-signals-hourly.yml b/.github/workflows/feature-signals-hourly.yml
+index 1e72708786483..0a888dc7582c4 100644
+--- a/.github/workflows/feature-signals-hourly.yml
++++ b/.github/workflows/feature-signals-hourly.yml
+@@ -10,7 +10,9 @@ permissions:
+ 
+ concurrency:
+   group: feature-signals-hourly
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   emit:
+diff --git a/.github/workflows/forex-agent.yml b/.github/workflows/forex-agent.yml
+index 9b62fcccc82f1..5dba3859dc6b2 100644
+--- a/.github/workflows/forex-agent.yml
++++ b/.github/workflows/forex-agent.yml
+@@ -15,7 +15,9 @@ on:
+ 
+ concurrency:
+   group: forex-agent
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ permissions:
+   contents: write
+diff --git a/.github/workflows/forward-test-new-strategies.yml b/.github/workflows/forward-test-new-strategies.yml
+index 0ce86073a217e..b7332c72be410 100644
+--- a/.github/workflows/forward-test-new-strategies.yml
++++ b/.github/workflows/forward-test-new-strategies.yml
+@@ -10,7 +10,9 @@ permissions:
+ 
+ concurrency:
+   group: forward-test-new-strategies
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   forward-test:
+diff --git a/.github/workflows/forward-tracking-v2.yml b/.github/workflows/forward-tracking-v2.yml
+index bd156578ea1f7..a933e2f7622b7 100644
+--- a/.github/workflows/forward-tracking-v2.yml
++++ b/.github/workflows/forward-tracking-v2.yml
+@@ -10,7 +10,9 @@ permissions:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   track-signals:
+diff --git a/.github/workflows/futures-agent.yml b/.github/workflows/futures-agent.yml
+index f10b5e945205d..0ed43e827f82d 100644
+--- a/.github/workflows/futures-agent.yml
++++ b/.github/workflows/futures-agent.yml
+@@ -18,7 +18,9 @@ on:
+ 
+ concurrency:
+   group: futures-agent
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ permissions:
+   contents: write
+diff --git a/.github/workflows/gha-queue-audit.yml b/.github/workflows/gha-queue-audit.yml
+index ddff475ce46e7..6f803b99b79ae 100644
+--- a/.github/workflows/gha-queue-audit.yml
++++ b/.github/workflows/gha-queue-audit.yml
+@@ -17,7 +17,9 @@ permissions:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   audit:
+diff --git a/.github/workflows/growth-stock-screener-daily.yml b/.github/workflows/growth-stock-screener-daily.yml
+index 7eb45a62e950e..fcfcc1daf8219 100644
+--- a/.github/workflows/growth-stock-screener-daily.yml
++++ b/.github/workflows/growth-stock-screener-daily.yml
+@@ -19,7 +19,9 @@ name: Growth Stock Screener Daily
+ 
+ concurrency:
+   group: growth-stock-screener-${{ github.event_name == 'push' && 'push' || 'cron' }}
+-  cancel-in-progress: ${{ github.event_name == 'push' }}
++  # Dead expression: there is no push trigger, so `github.event_name == 'push'` was
++  # always false. Pin the literal and let overlapping runs queue.
++  cancel-in-progress: false
+ 
+ permissions:
+   contents: write
+diff --git a/.github/workflows/hourly-master-picks.yml b/.github/workflows/hourly-master-picks.yml
+index 8337b455dfd34..cb21f384d3de5 100644
+--- a/.github/workflows/hourly-master-picks.yml
++++ b/.github/workflows/hourly-master-picks.yml
+@@ -14,7 +14,9 @@ env:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   send-master-picks:
+diff --git a/.github/workflows/hub-sync.yml b/.github/workflows/hub-sync.yml
+index 4dad918f677ea..40cd686b781af 100644
+--- a/.github/workflows/hub-sync.yml
++++ b/.github/workflows/hub-sync.yml
+@@ -10,7 +10,9 @@ permissions:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   sync:
+diff --git a/.github/workflows/live_tracker.yml b/.github/workflows/live_tracker.yml
+index 802b36d63a94a..5bee992ef3989 100644
+--- a/.github/workflows/live_tracker.yml
++++ b/.github/workflows/live_tracker.yml
+@@ -17,7 +17,9 @@ permissions:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule, push and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   update-dashboard:
+diff --git a/.github/workflows/macd-rsi-m048-shadow-daily.yml b/.github/workflows/macd-rsi-m048-shadow-daily.yml
+index 7db9cc146058d..18a28f937ef24 100644
+--- a/.github/workflows/macd-rsi-m048-shadow-daily.yml
++++ b/.github/workflows/macd-rsi-m048-shadow-daily.yml
+@@ -16,7 +16,9 @@ permissions:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   shadow-emit:
+diff --git a/.github/workflows/master-automation-scheduler.yml b/.github/workflows/master-automation-scheduler.yml
+index 770bdde2e0fcb..1e1dc161cd502 100644
+--- a/.github/workflows/master-automation-scheduler.yml
++++ b/.github/workflows/master-automation-scheduler.yml
+@@ -33,7 +33,9 @@ permissions:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   # ========== HOURLY JOBS ==========
+diff --git a/.github/workflows/mercury2-retrain.yml b/.github/workflows/mercury2-retrain.yml
+index 24d74094994b3..4b3a9ae952a60 100644
+--- a/.github/workflows/mercury2-retrain.yml
++++ b/.github/workflows/mercury2-retrain.yml
+@@ -7,7 +7,9 @@ on:
+ 
+ concurrency:
+   group: mercury2-retrain-${{ github.event_name }}
+-  cancel-in-progress: ${{ github.event_name == 'push' }}
++  # Dead expression: there is no push trigger, so `github.event_name == 'push'` was
++  # always false. Pin the literal and let overlapping runs queue.
++  cancel-in-progress: false
+ 
+ permissions:
+   contents: write
+diff --git a/.github/workflows/missed-opportunity-scan.yml b/.github/workflows/missed-opportunity-scan.yml
+index 9d71923a93154..391848d6a952b 100644
+--- a/.github/workflows/missed-opportunity-scan.yml
++++ b/.github/workflows/missed-opportunity-scan.yml
+@@ -10,7 +10,9 @@ permissions:
+ 
+ concurrency:
+   group: missed-opportunity-scan
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   missed-opportunity-scan:
+diff --git a/.github/workflows/ml-battleground-f.yml b/.github/workflows/ml-battleground-f.yml
+index c729ba5d3e922..5573f90bb7e66 100644
+--- a/.github/workflows/ml-battleground-f.yml
++++ b/.github/workflows/ml-battleground-f.yml
+@@ -15,7 +15,9 @@ permissions:
+ 
+ concurrency:
+   group: ml-battleground-f
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   sync:
+diff --git a/.github/workflows/ml-battleground-retrain.yml b/.github/workflows/ml-battleground-retrain.yml
+index 46e17a99d0fb8..437ad525efc01 100644
+--- a/.github/workflows/ml-battleground-retrain.yml
++++ b/.github/workflows/ml-battleground-retrain.yml
+@@ -7,7 +7,9 @@ on:
+ 
+ concurrency:
+   group: superpowers-retrain-${{ github.event_name }}
+-  cancel-in-progress: ${{ github.event_name == 'push' }}
++  # Dead expression: there is no push trigger, so `github.event_name == 'push'` was
++  # always false. Pin the literal and let overlapping runs queue.
++  cancel-in-progress: false
+ 
+ permissions:
+   contents: write
+diff --git a/.github/workflows/money-ready-snapshot.yml b/.github/workflows/money-ready-snapshot.yml
+index 2792749365b31..eaa252fe6fb46 100644
+--- a/.github/workflows/money-ready-snapshot.yml
++++ b/.github/workflows/money-ready-snapshot.yml
+@@ -14,7 +14,9 @@ permissions:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   snapshot:
+diff --git a/.github/workflows/multi-asset-scanner.yml b/.github/workflows/multi-asset-scanner.yml
+index 1b957366ad1fb..afaa248bc9b25 100644
+--- a/.github/workflows/multi-asset-scanner.yml
++++ b/.github/workflows/multi-asset-scanner.yml
+@@ -15,7 +15,9 @@ permissions:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   multi-asset-scan:
+diff --git a/.github/workflows/obi-snapshot.yml b/.github/workflows/obi-snapshot.yml
+index 40a831f17e55b..50e6d1895ca5b 100644
+--- a/.github/workflows/obi-snapshot.yml
++++ b/.github/workflows/obi-snapshot.yml
+@@ -10,7 +10,9 @@ permissions:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   snapshot:
+diff --git a/.github/workflows/optimize-score-thresholds.yml b/.github/workflows/optimize-score-thresholds.yml
+index ed1c9588cc4ee..d575380927316 100644
+--- a/.github/workflows/optimize-score-thresholds.yml
++++ b/.github/workflows/optimize-score-thresholds.yml
+@@ -16,7 +16,9 @@ on:
+ 
+ concurrency:
+   group: optimize-scores
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ # Required for the Commit updates step to push with GITHUB_TOKEN.
+ # Without this, safe_push got HTTP 403 on all 8 attempts (run 47027143974).
+diff --git a/.github/workflows/paper-pilot-daily.yml b/.github/workflows/paper-pilot-daily.yml
+index 338cd5cdda7d6..f2a13d20c0b4d 100644
+--- a/.github/workflows/paper-pilot-daily.yml
++++ b/.github/workflows/paper-pilot-daily.yml
+@@ -32,7 +32,9 @@ permissions:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   run-paper-pilot:
+diff --git a/.github/workflows/penny-skyrocket-runner.yml b/.github/workflows/penny-skyrocket-runner.yml
+index 57e4d8736329a..a6250b6edd1f9 100644
+--- a/.github/workflows/penny-skyrocket-runner.yml
++++ b/.github/workflows/penny-skyrocket-runner.yml
+@@ -24,7 +24,9 @@ on:
+ 
+ concurrency:
+   group: penny-skyrocket-runner
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ permissions:
+   contents: write
+diff --git a/.github/workflows/polymarket-signals.yml b/.github/workflows/polymarket-signals.yml
+index 13f0d9e7d79fe..d83b5edbe3996 100644
+--- a/.github/workflows/polymarket-signals.yml
++++ b/.github/workflows/polymarket-signals.yml
+@@ -7,7 +7,9 @@ on:
+ 
+ concurrency:
+   group: polymarket-signals
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ permissions:
+   contents: write
+diff --git a/.github/workflows/pre-spike-scan.yml b/.github/workflows/pre-spike-scan.yml
+index eea249547065c..9cdb11c95a00e 100644
+--- a/.github/workflows/pre-spike-scan.yml
++++ b/.github/workflows/pre-spike-scan.yml
+@@ -9,7 +9,9 @@ on:
+ 
+ concurrency:
+   group: pre-spike-scan
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ permissions:
+   contents: write
+diff --git a/.github/workflows/prediction-quality-tracker.yml b/.github/workflows/prediction-quality-tracker.yml
+index 9a0937df6de80..2885eb5a6076c 100644
+--- a/.github/workflows/prediction-quality-tracker.yml
++++ b/.github/workflows/prediction-quality-tracker.yml
+@@ -7,7 +7,9 @@ on:
+ 
+ concurrency:
+   group: prediction-quality-tracker
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ permissions:
+   contents: write
+diff --git a/.github/workflows/qa-market-validation.yml b/.github/workflows/qa-market-validation.yml
+index bf1c20837cd8b..1d16b8b888d28 100644
+--- a/.github/workflows/qa-market-validation.yml
++++ b/.github/workflows/qa-market-validation.yml
+@@ -20,7 +20,9 @@ on:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule, push and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ permissions:
+   contents: write
+diff --git a/.github/workflows/quant-auditor-deep-nightly.yml b/.github/workflows/quant-auditor-deep-nightly.yml
+index f42ae351549c6..315993e26f029 100644
+--- a/.github/workflows/quant-auditor-deep-nightly.yml
++++ b/.github/workflows/quant-auditor-deep-nightly.yml
+@@ -34,7 +34,9 @@ permissions:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   audit:
+diff --git a/.github/workflows/recommended-portfolio.yml b/.github/workflows/recommended-portfolio.yml
+index 965415b4a54de..85968ab3afb30 100644
+--- a/.github/workflows/recommended-portfolio.yml
++++ b/.github/workflows/recommended-portfolio.yml
+@@ -10,7 +10,9 @@ permissions:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   generate-portfolio:
+diff --git a/.github/workflows/research-orchestrator.yml b/.github/workflows/research-orchestrator.yml
+index d53d2f68d6330..9dd1b7cc6f9d6 100644
+--- a/.github/workflows/research-orchestrator.yml
++++ b/.github/workflows/research-orchestrator.yml
+@@ -45,7 +45,9 @@ permissions:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   research:
+diff --git a/.github/workflows/signal-quality-monitor.yml b/.github/workflows/signal-quality-monitor.yml
+index 48413fe694a12..0c23e0e8580c4 100644
+--- a/.github/workflows/signal-quality-monitor.yml
++++ b/.github/workflows/signal-quality-monitor.yml
+@@ -14,7 +14,9 @@ permissions:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   monitor-quality:
+diff --git a/.github/workflows/signal_tracking.yml b/.github/workflows/signal_tracking.yml
+index 3964e9dd9a3be..18c8def6e961d 100644
+--- a/.github/workflows/signal_tracking.yml
++++ b/.github/workflows/signal_tracking.yml
+@@ -21,7 +21,9 @@ permissions:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule, push and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   track-and-validate:
+diff --git a/.github/workflows/smart-picks-tracker.yml b/.github/workflows/smart-picks-tracker.yml
+index a62047702b2a6..f3c173554d7d8 100644
+--- a/.github/workflows/smart-picks-tracker.yml
++++ b/.github/workflows/smart-picks-tracker.yml
+@@ -7,7 +7,9 @@ on:
+ 
+ concurrency:
+   group: smart-picks-publish
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ permissions:
+   contents: write
+diff --git a/.github/workflows/social-prediction-tracker.yml b/.github/workflows/social-prediction-tracker.yml
+index 46c0a0ae57510..338f3f120a938 100644
+--- a/.github/workflows/social-prediction-tracker.yml
++++ b/.github/workflows/social-prediction-tracker.yml
+@@ -18,7 +18,9 @@ permissions:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   track-predictions:
+diff --git a/.github/workflows/sports-betting-refresh.yml b/.github/workflows/sports-betting-refresh.yml
+index cbf66727efed5..94c6b33995b2f 100644
+--- a/.github/workflows/sports-betting-refresh.yml
++++ b/.github/workflows/sports-betting-refresh.yml
+@@ -29,7 +29,9 @@ on:
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: true
++  # Writer: manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ # 2026-11-16 least-privilege (S3 batch): explicit token scopes
+ permissions:
+diff --git a/.github/workflows/swing_screener_daily.yml b/.github/workflows/swing_screener_daily.yml
+index ce76d7cd9979e..da47b0a3ab802 100644
+--- a/.github/workflows/swing_screener_daily.yml
++++ b/.github/workflows/swing_screener_daily.yml
+@@ -35,7 +35,9 @@ name: UEPS Swing Screener Daily
+ 
+ concurrency:
+   group: ueps-swing-screener-${{ github.event_name == 'push' && 'push' || 'cron' }}
+-  cancel-in-progress: ${{ github.event_name == 'push' }}
++  # Dead expression: there is no push trigger, so `github.event_name == 'push'` was
++  # always false. Pin the literal and let overlapping runs queue.
++  cancel-in-progress: false
+ 
+ permissions:
+   contents: read
+diff --git a/.github/workflows/test-portfolios.yml b/.github/workflows/test-portfolios.yml
+index 207eb4b6267cd..9cb476fba6372 100644
+--- a/.github/workflows/test-portfolios.yml
++++ b/.github/workflows/test-portfolios.yml
+@@ -7,7 +7,9 @@ on:
+ 
+ concurrency:
+   group: test-portfolios
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ permissions:
+   contents: write
+diff --git a/.github/workflows/top-gainers-scan.yml b/.github/workflows/top-gainers-scan.yml
+index 23283acd39be5..fe3889a3dc6b6 100644
+--- a/.github/workflows/top-gainers-scan.yml
++++ b/.github/workflows/top-gainers-scan.yml
+@@ -23,7 +23,9 @@ permissions:
+ 
+ concurrency:
+   group: top-gainers-scanner
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ jobs:
+   scan:
+diff --git a/.github/workflows/ueps-pick-runner.yml b/.github/workflows/ueps-pick-runner.yml
+index 16974767fd0d7..9580821561589 100644
+--- a/.github/workflows/ueps-pick-runner.yml
++++ b/.github/workflows/ueps-pick-runner.yml
+@@ -25,7 +25,9 @@ name: UEPS Pick Runner
+ 
+ concurrency:
+   group: ueps-pick-runner-${{ github.event_name == 'push' && 'push' || 'cron' }}
+-  cancel-in-progress: ${{ github.event_name == 'push' }}
++  # Dead expression: there is no push trigger, so `github.event_name == 'push'` was
++  # always false. Pin the literal and let overlapping runs queue.
++  cancel-in-progress: false
+ 
+ permissions:
+   contents: write
+diff --git a/.github/workflows/ueps_smoke_tests.yml b/.github/workflows/ueps_smoke_tests.yml
+index fb523e9f3015e..8a368bc54ebaa 100644
+--- a/.github/workflows/ueps_smoke_tests.yml
++++ b/.github/workflows/ueps_smoke_tests.yml
+@@ -38,7 +38,9 @@ name: UEPS Smoke Tests
+ 
+ concurrency:
+   group: ueps-smoke-${{ github.event_name == 'push' && 'push' || github.ref }}
+-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
++  # Triggered only by pull_request and workflow_dispatch, so this expression was
++  # always true; pin the literal (no behaviour change).
++  cancel-in-progress: true
+ 
+ permissions:
+   contents: read
+diff --git a/.github/workflows/value_resolver_quarterly.yml b/.github/workflows/value_resolver_quarterly.yml
+index 6e462cf46bb45..c49e319fa63c5 100644
+--- a/.github/workflows/value_resolver_quarterly.yml
++++ b/.github/workflows/value_resolver_quarterly.yml
+@@ -40,7 +40,9 @@ name: UEPS Value Resolver Quarterly
+ 
+ concurrency:
+   group: ueps-value-resolver-${{ github.event_name == 'push' && 'push' || 'cron' }}
+-  cancel-in-progress: ${{ github.event_name == 'push' }}
++  # Dead expression: there is no push trigger, so `github.event_name == 'push'` was
++  # always false. Pin the literal and let overlapping runs queue.
++  cancel-in-progress: false
+ 
+ permissions:
+   contents: read
+diff --git a/.github/workflows/value_screener_weekly.yml b/.github/workflows/value_screener_weekly.yml
+index 164872e6b81d8..f04ed6eb25c0a 100644
+--- a/.github/workflows/value_screener_weekly.yml
++++ b/.github/workflows/value_screener_weekly.yml
+@@ -40,7 +40,9 @@ concurrency:
+   # Mirrors the PR #436 split-concurrency pattern from audit-dashboard.yml.
+   # Push events (none expected here, but defensive) auto-cancel; cron queues.
+   group: ueps-value-screener-${{ github.event_name == 'push' && 'push' || 'cron' }}
+-  cancel-in-progress: ${{ github.event_name == 'push' }}
++  # Dead expression: there is no push trigger, so `github.event_name == 'push'` was
++  # always false. Pin the literal and let overlapping runs queue.
++  cancel-in-progress: false
+ 
+ permissions:
+   contents: read
+diff --git a/.github/workflows/winner-pattern-scanner.yml b/.github/workflows/winner-pattern-scanner.yml
+index 363f799f626f7..9277a25ab0b0d 100644
+--- a/.github/workflows/winner-pattern-scanner.yml
++++ b/.github/workflows/winner-pattern-scanner.yml
+@@ -14,7 +14,9 @@ on:
+ 
+ concurrency:
+   group: winner-pattern-scanner-writer
+-  cancel-in-progress: true
++  # Writer: schedule and manual runs commit generated data; a cancelled run loses that
++  # output and reports "cancelled" (neither green nor red). Queue instead.
++  cancel-in-progress: false
+ 
+ permissions:
+   contents: write
+diff --git a/.github/workflows/workflow-lint.yml b/.github/workflows/workflow-lint.yml
+index 04123ad69e02d..ff4d01c13d3d2 100644
+--- a/.github/workflows/workflow-lint.yml
++++ b/.github/workflows/workflow-lint.yml
+@@ -26,7 +26,9 @@ permissions:
+ 
+ concurrency:
+   group: workflow-lint-${{ github.ref }}
+-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
++  # Read-only lint, path-filtered and seconds long: newest commit wins on push
++  # and pull_request, so cancelling an in-flight run is safe and cheap.
++  cancel-in-progress: true
+ 
+ jobs:
+   actionlint:
+diff --git a/docs/review_2026-12-08/concurrency_writer_state_origin_main.json b/docs/review_2026-12-08/concurrency_writer_state_origin_main.json
+new file mode 100644
+index 0000000000000..0197a275dff5f
+--- /dev/null
++++ b/docs/review_2026-12-08/concurrency_writer_state_origin_main.json
+@@ -0,0 +1,1281 @@
++{
++  "schema": "concurrency_writer_state/v1",
++  "title": "All writer workflows on origin/main whose cancel-in-progress is true or a conditional expression",
++  "base_commit": "14f145c69765958fcd9782439d3e5603569b953d",
++  "base_commit_short": "14f145c69765",
++  "measured_at_utc": "2026-12-08T02:37:04Z",
++  "writer_definition": "workflow or job declares permissions.contents: write AND a non-comment line invokes git commit/push, .github/scripts/safe_commit_push.sh, safe_push.sh, git-auto-commit, or create-pull-request",
++  "method": "PyYAML parse of all 415 .github/workflows/*.yml read from the base commit; every concurrency block enumerated (not just the first match); triggers from the on: block; disabled state from the Actions workflows API",
++  "counts": {
++    "workflow_yml_files": 415,
++    "writer_workflows": 250,
++    "writers_true_or_expression_at_base": 61,
++    "literal_true_workflow_level": 55,
++    "expressions_workflow_level": 6,
++    "flipped_to_false": 60,
++    "deliberate_exceptions": 1,
++    "remaining_on_true": 1,
++    "expressions_remaining": 0,
++    "disabled_manually": 2
++  },
++  "entries": [
++    {
++      "file": "ai-tournament-price-tracker.yml",
++      "path": ".github/workflows/ai-tournament-price-tracker.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": true,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "alpha-verify-predictions.yml",
++      "path": ".github/workflows/alpha-verify-predictions.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "analyst-tracker.yml",
++      "path": ".github/workflows/analyst-tracker.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "asterdex-paper-trading.yml",
++      "path": ".github/workflows/asterdex-paper-trading.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {
++        "trade": {
++          "old": "${{ github.event_name == 'push' }}",
++          "new": false
++        }
++      },
++      "disposition": "flipped-to-false",
++      "classification": "behaviour-change",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Workflow-level true AND job-level `${{ github.event_name == 'push' }}` both -> false. A job-level concurrency block does not inherit the workflow flag, so both must be pinned; the workflow has no push trigger, so the expression was dead anyway."
++    },
++    {
++      "file": "auto-retire-daily.yml",
++      "path": ".github/workflows/auto-retire-daily.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": true,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "autonomous_trading.yml",
++      "path": ".github/workflows/autonomous_trading.yml",
++      "triggers": [
++        "schedule",
++        "push",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule, push and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "baby-strat-forward-paper.yml",
++      "path": ".github/workflows/baby-strat-forward-paper.yml",
++      "triggers": [
++        "push",
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": "${{ github.event_name == 'push' }}",
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "behaviour-change",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": true,
++      "rationale": "`${{ github.event_name == 'push' }}` -> false: push runs no longer cancel; a cancelled forward-paper run leaves a hole in the ledger."
++    },
++    {
++      "file": "battle_test.yml",
++      "path": ".github/workflows/battle_test.yml",
++      "triggers": [
++        "schedule",
++        "push",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "disabled_manually",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule, push and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "bond-agent.yml",
++      "path": ".github/workflows/bond-agent.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "breakout-arena.yml",
++      "path": ".github/workflows/breakout-arena.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "claude-gainer-ml-live.yml",
++      "path": ".github/workflows/claude-gainer-ml-live.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "coinglass-scanner.yml",
++      "path": ".github/workflows/coinglass-scanner.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "commodities-agent.yml",
++      "path": ".github/workflows/commodities-agent.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "contested-pick-checker.yml",
++      "path": ".github/workflows/contested-pick-checker.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "continuous-improvement-monitor.yml",
++      "path": ".github/workflows/continuous-improvement-monitor.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": true,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "cross-aggregator.yml",
++      "path": ".github/workflows/cross-aggregator.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": "${{ github.event_name == 'schedule' }}",
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "behaviour-change",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": true,
++      "rationale": "Live `${{ github.event_name == 'schedule' }}` -> false: the scheduled run commits aggregated_picks.json, so it was cancelling its own predecessor."
++    },
++    {
++      "file": "crypto-ml-tracker.yml",
++      "path": ".github/workflows/crypto-ml-tracker.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "daily-scrutiny-engine.yml",
++      "path": ".github/workflows/daily-scrutiny-engine.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "dashboard-pick-trader.yml",
++      "path": ".github/workflows/dashboard-pick-trader.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "deploy-riseoftheclaw.yml",
++      "path": ".github/workflows/deploy-riseoftheclaw.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": true
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "deliberate-exception",
++      "classification": "deliberate-exception",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "DELIBERATE EXCEPTION: its header documents why cancel-in-progress must stay true - with false a queued run never expires and starves the shared github-pages group (run 36580338652 sat queued 5 days from 2026-09-29; 193/200 runs cancelled). The deploy is idempotent; true is the self-healing setting."
++    },
++    {
++      "file": "dxy-state-update.yml",
++      "path": ".github/workflows/dxy-state-update.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "equities-agent.yml",
++      "path": ".github/workflows/equities-agent.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "etf-agent.yml",
++      "path": ".github/workflows/etf-agent.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "feature-signals-hourly.yml",
++      "path": ".github/workflows/feature-signals-hourly.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": true,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "forex-agent.yml",
++      "path": ".github/workflows/forex-agent.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "forward-test-new-strategies.yml",
++      "path": ".github/workflows/forward-test-new-strategies.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "forward-tracking-v2.yml",
++      "path": ".github/workflows/forward-tracking-v2.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "futures-agent.yml",
++      "path": ".github/workflows/futures-agent.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "gha-queue-audit.yml",
++      "path": ".github/workflows/gha-queue-audit.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "growth-stock-screener-daily.yml",
++      "path": ".github/workflows/growth-stock-screener-daily.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": "${{ github.event_name == 'push' }}",
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "dead-expression",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": true,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "hourly-master-picks.yml",
++      "path": ".github/workflows/hourly-master-picks.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "hub-sync.yml",
++      "path": ".github/workflows/hub-sync.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "live_tracker.yml",
++      "path": ".github/workflows/live_tracker.yml",
++      "triggers": [
++        "workflow_dispatch",
++        "push",
++        "schedule"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule, push and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "macd-rsi-m048-shadow-daily.yml",
++      "path": ".github/workflows/macd-rsi-m048-shadow-daily.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": true,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "master-automation-scheduler.yml",
++      "path": ".github/workflows/master-automation-scheduler.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "mercury2-retrain.yml",
++      "path": ".github/workflows/mercury2-retrain.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": "${{ github.event_name == 'push' }}",
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "dead-expression",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": true,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "missed-opportunity-scan.yml",
++      "path": ".github/workflows/missed-opportunity-scan.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "ml-battleground-f.yml",
++      "path": ".github/workflows/ml-battleground-f.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "ml-battleground-retrain.yml",
++      "path": ".github/workflows/ml-battleground-retrain.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": "${{ github.event_name == 'push' }}",
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "dead-expression",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": true,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "money-ready-snapshot.yml",
++      "path": ".github/workflows/money-ready-snapshot.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": true,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "multi-asset-scanner.yml",
++      "path": ".github/workflows/multi-asset-scanner.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "obi-snapshot.yml",
++      "path": ".github/workflows/obi-snapshot.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": true,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "optimize-score-thresholds.yml",
++      "path": ".github/workflows/optimize-score-thresholds.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "paper-pilot-daily.yml",
++      "path": ".github/workflows/paper-pilot-daily.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": true,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "penny-skyrocket-runner.yml",
++      "path": ".github/workflows/penny-skyrocket-runner.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "polymarket-signals.yml",
++      "path": ".github/workflows/polymarket-signals.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "pre-spike-scan.yml",
++      "path": ".github/workflows/pre-spike-scan.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "prediction-quality-tracker.yml",
++      "path": ".github/workflows/prediction-quality-tracker.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "qa-market-validation.yml",
++      "path": ".github/workflows/qa-market-validation.yml",
++      "triggers": [
++        "schedule",
++        "push",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": true,
++      "rationale": "Writer workflow: schedule, push and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "quant-auditor-deep-nightly.yml",
++      "path": ".github/workflows/quant-auditor-deep-nightly.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": true,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "recommended-portfolio.yml",
++      "path": ".github/workflows/recommended-portfolio.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "research-orchestrator.yml",
++      "path": ".github/workflows/research-orchestrator.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "signal-quality-monitor.yml",
++      "path": ".github/workflows/signal-quality-monitor.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "signal_tracking.yml",
++      "path": ".github/workflows/signal_tracking.yml",
++      "triggers": [
++        "schedule",
++        "push",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule, push and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "smart-picks-tracker.yml",
++      "path": ".github/workflows/smart-picks-tracker.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": true,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "social-prediction-tracker.yml",
++      "path": ".github/workflows/social-prediction-tracker.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": true,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "sports-betting-refresh.yml",
++      "path": ".github/workflows/sports-betting-refresh.yml",
++      "triggers": [
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "disabled_manually",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "test-portfolios.yml",
++      "path": ".github/workflows/test-portfolios.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": true,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "top-gainers-scan.yml",
++      "path": ".github/workflows/top-gainers-scan.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "ueps-pick-runner.yml",
++      "path": ".github/workflows/ueps-pick-runner.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": "${{ github.event_name == 'push' }}",
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "dead-expression",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": true,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    },
++    {
++      "file": "winner-pattern-scanner.yml",
++      "path": ".github/workflows/winner-pattern-scanner.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": false
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "flipped-to-false",
++      "classification": "writer",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "Writer workflow: schedule and manual runs commit generated data; a cancelled run loses that output and reports 'cancelled' (neither green nor red). Queue instead."
++    }
++  ],
++  "deliberate_exceptions": [
++    {
++      "file": "deploy-riseoftheclaw.yml",
++      "path": ".github/workflows/deploy-riseoftheclaw.yml",
++      "triggers": [
++        "schedule",
++        "workflow_dispatch"
++      ],
++      "writer_evidence": "permissions.contents: write + non-comment git commit/push via .github/scripts/safe_commit_push.sh",
++      "workflow_cancel_in_progress": {
++        "old": true,
++        "new": true
++      },
++      "job_cancel_in_progress": {},
++      "disposition": "deliberate-exception",
++      "classification": "deliberate-exception",
++      "workflow_state": "active",
++      "also_touched_by_open_pr_1566": false,
++      "rationale": "DELIBERATE EXCEPTION: its header documents why cancel-in-progress must stay true - with false a queued run never expires and starves the shared github-pages group (run 36580338652 sat queued 5 days from 2026-09-29; 193/200 runs cancelled). The deploy is idempotent; true is the self-healing setting."
++    }
++  ],
++  "notes": [
++    "61 equals the writer population whose workflow-level cancel-in-progress is literal true (55) or a ${{ }} expression (6) at the base commit.",
++    "The source card said test-portfolios.yml already reads false on main and should be dropped. It reads true at the base commit; this patch flips it.",
++    "asterdex-paper-trading.yml has two concurrency blocks. Both become false; leaving the job-level expression would still allow cancellation because a job-level block does not inherit the workflow flag.",
++    "deploy-riseoftheclaw.yml is the only writer intentionally left true; its own header documents a 5-day github-pages starvation incident when set false.",
++    "Open PR #1566 touches 19 of these 61 files; this branch is standalone off main and supersedes that partial patch."
++  ],
++  "companion_non_writer_changes": [
++    {
++      "file": "growth-stock-screener-daily.yml",
++      "note": "writer; dead push expression -> false (already in entries)"
++    },
++    {
++      "file": "swing_screener_daily.yml",
++      "old": "${{ github.event_name == 'push' }}",
++      "new": false,
++      "classification": "dead-expression",
++      "note": "non-writer; no push trigger, always false"
++    },
++    {
++      "file": "value_resolver_quarterly.yml",
++      "old": "${{ github.event_name == 'push' }}",
++      "new": false,
++      "classification": "dead-expression",
++      "note": "non-writer; no push trigger, always false"
++    },
++    {
++      "file": "value_screener_weekly.yml",
++      "old": "${{ github.event_name == 'push' }}",
++      "new": false,
++      "classification": "dead-expression",
++      "note": "non-writer; no push trigger, always false"
++    },
++    {
++      "file": "ci-tests.yml",
++      "old": "${{ github.event_name == 'pull_request' }}",
++      "new": false,
++      "classification": "behaviour-change",
++      "note": "read-only test gate; PR runs queue instead of superseding"
++    },
++    {
++      "file": "workflow-lint.yml",
++      "old": "${{ github.event_name == 'pull_request' }}",
++      "new": true,
++      "classification": "behaviour-change",
++      "note": "read-only lint; newest commit wins on push too"
++    },
++    {
++      "file": "ueps_smoke_tests.yml",
++      "old": "${{ github.event_name == 'pull_request' }}",
++      "new": true,
++      "classification": "no-behaviour-change",
++      "note": "pull_request+workflow_dispatch only, so always true"
++    },
++    {
++      "file": "protected-path-guard.yml",
++      "old": true,
++      "new": true,
++      "classification": "not-in-patch",
++      "note": "read-only guard touched by PR #1566; not a writer and not part of the card's 4 behaviour files, so left to that PR"
++    }
++  ],
++  "behaviour_change_files": [
++    "ci-tests.yml",
++    "baby-strat-forward-paper.yml",
++    "workflow-lint.yml",
++    "cross-aggregator.yml"
++  ]
++}
+-- 
+2.56.1.windows.2
+
+
+From de7a79eb67fbcac6c29b95673377130e3b1eaa6c Mon Sep 17 00:00:00 2001
+From: hermes-strategy-review <eaguiar.work@gmail.com>
+Date: Mon, 7 Dec 2026 21:39:30 -0500
+Subject: [PATCH 2/2] test(ueps): require literal false where no push trigger
+ exists
+
+test_runtime_workflow_split_concurrency_by_event asserted that the three UEPS
+scheduler workflows keep `github.event_name` in cancel-in-progress. Those
+workflows declare only schedule + workflow_dispatch, so that expression was
+dead code that read like an event split. The assertion now derives its
+requirement from the workflow's own `on:` block: with a push trigger, keep the
+event split; without one, require the literal false so every run queues.
+---
+ tests/test_ueps_workflow_yaml.py | 45 ++++++++++++++++++++++++++------
+ 1 file changed, 37 insertions(+), 8 deletions(-)
+
+diff --git a/tests/test_ueps_workflow_yaml.py b/tests/test_ueps_workflow_yaml.py
+index d23b0fb27559e..3e7901e8f13f3 100644
+--- a/tests/test_ueps_workflow_yaml.py
++++ b/tests/test_ueps_workflow_yaml.py
+@@ -12,9 +12,12 @@ This test module enforces the patterns codified in PR #436
+ 
+   - The YAML must parse cleanly (catches typos, indent errors, the
+     "<<<<<<<" conflict markers a previous shipping cycle leaked into prod).
+-  - Each runtime workflow declares a ``concurrency`` block that splits by
+-    event_name — push/manual cancel-in-progress, cron queues. Without this
+-    we re-introduce the manual-cancellation toil PR #436 fixed.
++  - Each runtime workflow declares a ``concurrency`` block keyed by
++    event_name, and cancels only where a superseding event actually exists:
++    a workflow that fires on push splits push/cron (push cancels, cron
++    queues); these three schedulers declare no push trigger, so every run
++    queues. Without this we re-introduce the manual-cancellation toil PR
++    #436 fixed.
+   - At least one critical step in each workflow has ``if: always()`` so
+     artifact uploads / step summaries fire even when the runner step
+     crashes. PR #436 added this to the FTP deploy step after a stale-site
+@@ -90,6 +93,16 @@ def get_on(workflow: dict[str, Any]) -> dict[str, Any]:
+     raise AssertionError(f"Workflow has no `on:` block. Keys: {list(workflow)}")
+ 
+ 
++def declared_events(workflow: dict[str, Any]) -> set[str]:
++    """Event names the `on:` block declares, whatever shape it was written in."""
++    on = get_on(workflow)
++    if isinstance(on, str):
++        return {on}
++    if isinstance(on, list):
++        return {str(event) for event in on}
++    return {str(event) for event in on}
++
++
+ def collect_steps(workflow: dict[str, Any]) -> list[dict[str, Any]]:
+     """Flatten all steps across all jobs in a workflow."""
+     steps: list[dict[str, Any]] = []
+@@ -269,19 +282,35 @@ def test_runtime_workflow_split_concurrency_by_event(
+     This makes push / workflow_dispatch runs auto-cancel each other while
+     cron runs queue normally. We assert the substring rather than the full
+     expression so future cosmetic refactors don't break the test.
++
++    The `cancel-in-progress` half of that pattern only means something in a
++    workflow that actually fires on `push`. These three schedulers declare
++    `schedule` + `workflow_dispatch` only, so `github.event_name == 'push'`
++    is false on every event they can receive: the expression was dead code
++    that read like a split, and it is what this test now forbids. Where no
++    push trigger exists the requirement is the literal `false` — every run
++    queues, nothing is cancelled mid-commit.
+     """
+     workflow = load_workflow(filename)
+     concurrency = workflow["concurrency"]
+     group_expr = str(concurrency.get("group", ""))
+-    cancel_expr = str(concurrency.get("cancel-in-progress", ""))
++    cancel = concurrency.get("cancel-in-progress")
++    events = declared_events(workflow)
+     assert "github.event_name" in group_expr, (
+         f"{filename} concurrency group must reference `github.event_name` "
+         "to split push/cron behaviour. See audit-dashboard.yml line 92."
+     )
+-    assert "github.event_name" in cancel_expr, (
+-        f"{filename} cancel-in-progress must reference `github.event_name` "
+-        "so cron runs queue but push/manual runs auto-cancel."
+-    )
++    if "push" in events:
++        assert "github.event_name" in str(cancel), (
++            f"{filename} cancel-in-progress must reference `github.event_name` "
++            "so cron runs queue but push/manual runs auto-cancel."
++        )
++    else:
++        assert cancel is False, (
++            f"{filename} declares no `push` trigger, so "
++            "`github.event_name == 'push'` can never be true. cancel-in-progress "
++            f"must be the literal false so every run queues; got {cancel!r}."
++        )
+ 
+ 
+ @pytest.mark.parametrize("filename,_is_runtime", RUNTIME_WORKFLOWS)
+-- 
+2.56.1.windows.2
+

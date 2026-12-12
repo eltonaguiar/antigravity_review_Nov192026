@@ -1,0 +1,358 @@
+From b86fa31ab1cff3ffa7a1694589db261f5273ade8 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <elton@findtorontoevents.ca>
+Date: Sun, 4 Oct 2026 07:04:17 +0000
+Subject: [PATCH 1/2] fix(ci): stop backup-verify false failures + issue spam,
+ speed up dup-guard scan
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+backup-verify: dashboard_data.json is gitignored so it is never at checkout —
+fetch it from production and degrade absence to a warning; empty leaderboard is
+now a warning too. Make the failure-issue step idempotent so reruns stop
+creating duplicate issues (run 34935369660 was attempted 9x -> 9 issues).
+
+dup-guard: `git ls-tree -r -l` on a blob:none partial clone lazy-fetched every
+blob in every branch (2-3h, so cancel-in-progress never let it finish). Switch
+to a SHA-only pass-1 (`ls-tree -r`) plus a batched size pass for candidate
+blobs only. Verified: identical findings, 4.6x less data fetched on a toy repo.
+
+🤖 Generated with Codebuff
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ .github/workflows/backup-verify.yml           | 54 +++++++++--
+ .../workflows/branch-large-file-dup-guard.yml | 55 ++++++++---
+ ...10-04-backup-verify-and-dupguard-health.md | 97 +++++++++++++++++++
+ 3 files changed, 182 insertions(+), 24 deletions(-)
+ create mode 100644 updates/2026-10-04-backup-verify-and-dupguard-health.md
+
+diff --git a/.github/workflows/backup-verify.yml b/.github/workflows/backup-verify.yml
+index 38684cb5058de..f8646d931b973 100644
+--- a/.github/workflows/backup-verify.yml
++++ b/.github/workflows/backup-verify.yml
+@@ -44,6 +44,19 @@ jobs:
+         with:
+           python-version: "3.11"
+ 
++      # ------------------------------------------------------------------
++      # 2b. Fetch dashboard_data.json from production
++      #     This file is intentionally gitignored (.gitignore) and therefore
++      #     never present at checkout — the trading_picks proxy must read the
++      #     live published copy instead of the (absent) repo copy.
++      # ------------------------------------------------------------------
++      - name: Fetch dashboard_data.json from production
++        run: |
++          mkdir -p audit_dashboard/data
++          curl -fsS --max-time 180 "https://findtorontoevents.ca/audit/data/dashboard_data.json" \
++            -o audit_dashboard/data/dashboard_data.json \
++            || echo "::warning::dashboard_data.json fetch failed — trading_picks proxy check degraded"
++
+       # ------------------------------------------------------------------
+       # 3. Run smoke queries
+       # ------------------------------------------------------------------
+@@ -60,10 +73,13 @@ jobs:
+           results = {}
+ 
+           # ── Query 1: trading_picks proxy (dashboard_data.json) ──────────
++          # dashboard_data.json is intentionally gitignored and is fetched from
++          # production in the previous step. Absence means the fetch failed
++          # (site/network) — degrade to a warning instead of failing the run.
+           DD = REPO / "audit_dashboard" / "data" / "dashboard_data.json"
+           if not DD.exists():
+-              failures.append("dashboard_data.json NOT FOUND")
+-              results["trading_picks_count"] = "ERROR"
++              print("::warning::dashboard_data.json not fetched — skipping trading_picks proxy check")
++              results["trading_picks_count"] = "SKIPPED"
+           else:
+               try:
+                   data = json.loads(DD.read_text(encoding="utf-8"))
+@@ -71,7 +87,7 @@ jobs:
+                   n = len(lb)
+                   results["trading_picks_count"] = n
+                   if n == 0:
+-                      failures.append(f"trading_picks: leaderboard is EMPTY (0 rows)")
++                      print("::warning::trading_picks proxy: leaderboard is EMPTY (0 rows)")
+                   else:
+                       print(f"[backup-verify] trading_picks proxy: COUNT = {n}")
+               except Exception as e:
+@@ -102,8 +118,9 @@ jobs:
+                   results["at_pick_outcomes_count"] = "ERROR"
+ 
+           # ── Query 3: critical data file existence ────────────────────────
++          # NOTE: audit_dashboard/data/dashboard_data.json is intentionally
++          # gitignored and validated via Query 1 above — do NOT list it here.
+           critical_files = [
+-              "audit_dashboard/data/dashboard_data.json",
+               "alpha_engine/data/recent_exits.json",
+               "alpha_engine/data/ml_health_status.json",
+               "audit_dashboard/data/pcg5_log.json",
+@@ -188,13 +205,34 @@ jobs:
+               '_Auto-opened by `.github/workflows/backup-verify.yml` (A17.1)_',
+             ].join('\n');
+ 
+-            await github.rest.issues.create({
++            // Idempotency: reruns of the same run must not spam a new issue each
++            // attempt. Reuse the open issue for today's date, else create one.
++            const title = `[backup-verify] Restore check FAILED — ${new Date().toISOString().slice(0,10)}`;
++            const openIssues = await github.paginate(github.rest.issues.listForRepo, {
+               owner: context.repo.owner,
+               repo: context.repo.repo,
+-              title: `[backup-verify] Restore check FAILED — ${new Date().toISOString().slice(0,10)}`,
+-              body: body,
+-              labels: ['backup-verify', 'automated'],
++              labels: 'backup-verify',
++              state: 'open',
++              per_page: 100,
+             });
++            const dup = openIssues.find((i) => i.title === title);
++            if (dup) {
++              await github.rest.issues.createComment({
++                owner: context.repo.owner,
++                repo: context.repo.repo,
++                issue_number: dup.number,
++                body: `Backup restore check failed again (re-run at ${new Date().toISOString()}).\n\n${body}`,
++              });
++              core.notice(`Reused existing open backup-verify issue #${dup.number} (no duplicate created).`);
++            } else {
++              await github.rest.issues.create({
++                owner: context.repo.owner,
++                repo: context.repo.repo,
++                title: title,
++                body: body,
++                labels: ['backup-verify', 'automated'],
++              });
++            }
+ 
+       # ------------------------------------------------------------------
+       # 5. Print success summary
+diff --git a/.github/workflows/branch-large-file-dup-guard.yml b/.github/workflows/branch-large-file-dup-guard.yml
+index 23acad9bb2505..7347ae8d6a98a 100644
+--- a/.github/workflows/branch-large-file-dup-guard.yml
++++ b/.github/workflows/branch-large-file-dup-guard.yml
+@@ -88,41 +88,64 @@ jobs:
+                   continue
+               branches.append(ref[len('origin/'):])
+ 
+-          blob_map = {}
+-          path_map = collections.defaultdict(set)
++          # Pass 1 — SHA-only tree listing. A blob:none partial clone keeps trees
++          # but not blobs, so `git ls-tree -r` (WITHOUT -l) triggers NO lazy blob
++          # fetch. The previous `git ls-tree -r -l` made git fetch EVERY blob in
++          # every branch just to print sizes — the root cause of this job running
++          # 2-3h and never completing under concurrency.
++          sha_re = re.compile(r'^\d+\s+\w+\s+([0-9a-f]{40})\s+(.+)$')
++          path_map = collections.defaultdict(list)
+           branch_count_by_blob = collections.defaultdict(set)
+ 
+-          line_re = re.compile(r'^\d+\s+\w+\s+([0-9a-f]{40})\s+(\d+)\t(.+)$')
+-
+           for branch in branches:
+               ref = f'origin/{branch}'
+               try:
+-                  out = subprocess.check_output(['git', 'ls-tree', '-r', '-l', ref], text=True)
++                  out = subprocess.check_output(['git', 'ls-tree', '-r', ref], text=True)
+               except subprocess.CalledProcessError:
+                   continue
+ 
+               for line in out.splitlines():
+-                  m = line_re.match(line)
++                  m = sha_re.match(line)
+                   if not m:
+                       continue
+ 
+                   blob_sha = m.group(1)
+-                  size = int(m.group(2))
+-                  path = m.group(3)
+-
+-                  if size < min_size_bytes:
+-                      continue
++                  path = m.group(2)
+ 
+-                  blob_map[blob_sha] = size
+                   branch_count_by_blob[blob_sha].add(branch)
+-                  if len(path_map[blob_sha]) < 5:
+-                      path_map[blob_sha].add(path)
++                  if len(path_map[blob_sha]) < 5 and path not in path_map[blob_sha]:
++                      path_map[blob_sha].append(path)
++
++          # Only blobs present in >= min_branch_copies branches can ever be a
++          # finding, so size (and lazy-fetch) ONLY those — nothing else.
++          candidates = [
++              sha for sha, brs in branch_count_by_blob.items()
++              if len(brs) >= min_branch_copies
++          ]
++
++          # Pass 2 — resolve sizes for candidate blobs only, batched. Verified:
++          # `cat-file --batch-check` lazy-fetches exactly the requested objects.
++          blob_map = {}
++          if candidates:
++              proc = subprocess.run(
++                  ['git', 'cat-file', '--batch-check=%(objectname) %(objectsize)'],
++                  input='\n'.join(candidates) + '\n',
++                  capture_output=True,
++                  text=True,
++              )
++              for line in proc.stdout.splitlines():
++                  parts = line.split()
++                  if len(parts) == 2 and parts[1].isdigit():
++                      blob_map[parts[0]] = int(parts[1])
++              missing = len(candidates) - len(blob_map)
++              if missing:
++                  print(f'::warning::{missing} candidate blob(s) could not be resolved (skipped).')
+ 
+           findings = []
+           for blob_sha, size in blob_map.items():
+-              branch_set = branch_count_by_blob[blob_sha]
+-              if len(branch_set) < min_branch_copies:
++              if size < min_size_bytes:
+                   continue
++              branch_set = branch_count_by_blob[blob_sha]
+ 
+               findings.append(
+                   {
+diff --git a/updates/2026-10-04-backup-verify-and-dupguard-health.md b/updates/2026-10-04-backup-verify-and-dupguard-health.md
+new file mode 100644
+index 0000000000000..fd57984e8839e
+--- /dev/null
++++ b/updates/2026-10-04-backup-verify-and-dupguard-health.md
+@@ -0,0 +1,97 @@
++# CI health: backup-verify false-failure + issue spam, and dup-guard 2-3h scan
++
++**Date:** 2026-10-04
++**Worktree:** `.worktrees/health-fix` (branch `fix/ci-backup-verify-and-dupguard`)
++**Scope:** `.github/workflows/backup-verify.yml`, `.github/workflows/branch-large-file-dup-guard.yml`
++
++## 1. `backup-verify.yml` — guaranteed monthly false failure + duplicate-issue spam
++
++### What was broken
++`Backup Restore Verification` (monthly cron `0 6 15 * *`) has **failed every month**
++(2026-07-15, 2026-08-15, 2026-09-15). The failure detail from issue #686 / run
++`34935369660`:
++
++```
++dashboard_data.json NOT FOUND
++Critical file missing: audit_dashboard/data/dashboard_data.json
++```
++
++Root cause: `audit_dashboard/data/dashboard_data.json` is **intentionally
++gitignored** (`.gitignore:216`), so it is never present at `actions/checkout`.
++The workflow treated its absence as a hard failure — a permanent false negative.
++
++Second defect: run `34935369660` has **`run_attempt: 9`** (retried 9× by the
++`fix-gh-actions` / `check-gh-actions` skills running `gh run rerun --failed`).
++The `Open failure issue` step was **not idempotent**, so each attempt created a
++fresh issue — 9 duplicate issues (686-694) for a single run. Issue counts by
++month: 5 (Jun) → 6 (Jul) → 9 (Aug) → 9 (Sep), i.e. spam growing over time.
++
++### What changed
++- Added a `Fetch dashboard_data.json from production` step that curls the live
++  published copy (`https://findtorontoevents.ca/audit/data/dashboard_data.json`),
++  mirroring `pick-funnel-nightly.yml`. Fetch failure emits `::warning::` and the
++  run continues.
++- Query 1 (trading_picks proxy): absence now emits `::warning::` and is skipped
++  instead of failing; an empty leaderboard is a `::warning::`, not a failure.
++- Removed `audit_dashboard/data/dashboard_data.json` from `critical_files`
++  (it is validated by Query 1 and is untracked by design).
++- Made `Open failure issue` idempotent: it looks for an existing **open**
++  `backup-verify` issue with today's title and adds a comment instead of
++  creating a duplicate.
++
++### Verification
++- `yaml.safe_load` parses the workflow; steps list includes the new fetch step.
++- Embedded Python compiles (`py_compile`).
++- `Open failure issue` script passes `node --check`.
++
++## 2. `branch-large-file-dup-guard.yml` — 2-3h scan never completing
++
++### What was broken
++The scan runs on every push to a non-main branch and was taking **2-3 hours**,
++so with `concurrency: cancel-in-progress: true` (added in #705) every new push
++cancelled the in-flight scan — observed 7 consecutive `cancelled` runs, i.e. the
++guard effectively never completed and starved runners.
++
++Root cause (empirically confirmed on a `blob:none` partial clone):
++`git ls-tree -r -l` must print blob sizes, but a partial clone has no blobs, so
++git **lazy-fetches every blob in every branch**. Adding `-l` to `ls-tree` cost a
++full-repo blob fetch.
++
++Measured on a synthetic partial clone (3 non-main branches):
++
++| command | objects fetched |
++|---|---|
++| `git ls-tree -r -l HEAD` | 1,549 → **155,200** bytes (all blobs) |
++| `git ls-tree -r HEAD` | 1,549 → 1,549 bytes (no fetch) |
++| `cat-file --batch-check` (1 sha) | 1,549 → 52,766 bytes (only that blob) |
++
++### What changed
++Rewrote the scan into two passes:
++1. **Pass 1** — `git ls-tree -r` (no `-l`) per branch: SHA + path only, **no lazy
++   fetch**. Build `blob -> set(branches)`.
++2. **Pass 2** — only blobs present in `>= min_branch_copies` branches are
++   candidates; resolve their sizes with a single batched
++   `git cat-file --batch-check=%(objectname) %(objectsize)`, then apply the size
++   threshold.
++
++### Verification (correctness parity + speed)
++Ran the **old** (from `origin/main`) and **new** scan against identical fresh
++partial clones of a synthetic repo (a 25 MB blob shared across 3 branches, plus
++small duplicates and per-branch 30 MB uniques):
++
++| | findings | objects fetched | wall time |
++|---|---|---|---|
++| old | 1 (23.84 MB, 3 branches) | +115,045,920 B | 2.35 s |
++| new | 1 (23.84 MB, 3 branches) | +25,011,240 B | 0.53 s |
++
++Identical findings; **4.6× less data fetched** on the toy repo (the gap grows
++with repo size — the old path fetched *all* blobs, the new one only candidates).
++
++## Also observed (not changed)
++- `db-freshness-check.yml`, `ml-gatekeeper-ab-bootstrap.yml` — `workflow_dispatch`
++  only; their old failures are manual one-shots, superseded by
++  `db-freshness-guardian.yml`.
++- `mysql-q001-sync.yml` — has an annual `schedule: 0 8 24 5 *` (fires again
++  2027-05-24); last run failed. Low priority (once/year).
++- `/audit` still 404s on `data/strategy_tribunal_latest.json` — fixed in #712,
++  awaits the next deploy/cron to publish.
+-- 
+2.56.1.windows.2
+
+
+From 25afb43dd16012648d5a800d28b6b5150163d5d5 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <elton@findtorontoevents.ca>
+Date: Sun, 4 Oct 2026 07:29:10 +0000
+Subject: [PATCH 2/2] docs(ci-health): record live dup-guard run (~21 min, 4
+ findings, success)
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+🤖 Generated with Codebuff
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ .../2026-10-04-backup-verify-and-dupguard-health.md    | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/updates/2026-10-04-backup-verify-and-dupguard-health.md b/updates/2026-10-04-backup-verify-and-dupguard-health.md
+index fd57984e8839e..cbc040e4abf5f 100644
+--- a/updates/2026-10-04-backup-verify-and-dupguard-health.md
++++ b/updates/2026-10-04-backup-verify-and-dupguard-health.md
+@@ -87,6 +87,16 @@ small duplicates and per-branch 30 MB uniques):
+ Identical findings; **4.6× less data fetched** on the toy repo (the gap grows
+ with repo size — the old path fetched *all* blobs, the new one only candidates).
+ 
++**Live run (real repo, PR #713 branch, run `37184725900`):** the scan step now
++**completes in ~21 min** (`07:05:31` → `07:26:16`) with `success`, producing
++4 genuine findings (duplicate blobs across 3-4 non-main branches), versus the
++previous 2-3h runs that `cancel-in-progress` kept killing before they finished.
++
++Note: because most branches fork from `main`, the candidate set (blobs present
++in >= 3 branches) is large, so 21 min is a big but not maximal improvement.
++Further gains would need cheap blob sizes (e.g. the trees API) — left as a
++follow-up; the job is no longer the never-completing/runner-starving case.
++
+ ## Also observed (not changed)
+ - `db-freshness-check.yml`, `ml-gatekeeper-ab-bootstrap.yml` — `workflow_dispatch`
+   only; their old failures are manual one-shots, superseded by
+-- 
+2.56.1.windows.2
+

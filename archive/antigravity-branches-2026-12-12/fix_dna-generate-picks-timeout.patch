@@ -1,0 +1,76 @@
+From 399a27636a68112e79ad53865d3186987f4d24f5 Mon Sep 17 00:00:00 2001
+From: hermes-agent <hermes@users.noreply.github.com>
+Date: Wed, 25 Nov 2026 16:54:18 -0500
+Subject: [PATCH 1/2] ci(realtime-challenge): bound git ops so a contended push
+ cannot eat the job
+
+The commit step looped git push / git pull --rebase with no per-op timeout under
+timeout-minutes: 10, so a stalled push ran until the cap cancelled the run (39
+cancelled runs today, all at ~10m19s, with 'Commit the ledger' the cancelled
+step). Wrap each network op in timeout 60, use 3 attempts with linear backoff,
+abort a wedged rebase, and warn instead of dying silently.
+---
+ .github/workflows/realtime-challenge.yml | 14 +++++++++++++-
+ 1 file changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/.github/workflows/realtime-challenge.yml b/.github/workflows/realtime-challenge.yml
+index 2048808666423..184521b82145c 100644
+--- a/.github/workflows/realtime-challenge.yml
++++ b/.github/workflows/realtime-challenge.yml
+@@ -51,8 +51,20 @@ jobs:
+               echo "no change"
+             else
+               git commit -m "realtime-challenge: cycle [skip ci]"
++              # Every network op is bounded: main is contended by ~47 workflows
++              # that push, and an unbounded `git push` stalls until the job's
++              # 10-minute cap cancels the run (39 cancels today).
++              pushed=0
+               for i in 1 2 3; do
+-                git push && break || { git pull --rebase --autostash; sleep 5; }
++                if timeout 60 git push; then pushed=1; break; fi
++                echo "push attempt $i failed; rebasing"
++                timeout 60 git pull --rebase --autostash || {
++                  git rebase --abort 2>/dev/null || true
++                }
++                sleep $((i * 5))
+               done
++              if [ "$pushed" != "1" ]; then
++                echo "::warning::ledger push failed after 3 bounded attempts; next cycle retries"
++              fi
+             fi
+           fi
+-- 
+2.56.1.windows.2
+
+
+From 370c35092a9ec3543c7e8ea34099023581460d20 Mon Sep 17 00:00:00 2001
+From: hermes-agent <hermes@users.noreply.github.com>
+Date: Wed, 25 Nov 2026 16:55:43 -0500
+Subject: [PATCH 2/2] ci(dna-strategy): give generate-picks headroom it
+ actually needs
+
+Job 'Generate Active Picks' is consistently killed by its own timeout-minutes: 30
+- cancelled runs today all land at 31m44s-32m19s and the job shows 30m 17s. That
+is a job that needs a little more than 30 minutes, not one that is hung, so the
+cap converts a would-be success into a cancelled run every 4h cycle. Raise it to
+45 to match evolve-strategies.
+---
+ .github/workflows/dna_strategy_pipeline.yml | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/.github/workflows/dna_strategy_pipeline.yml b/.github/workflows/dna_strategy_pipeline.yml
+index 30d7d5b3eb28a..27155388fd2da 100644
+--- a/.github/workflows/dna_strategy_pipeline.yml
++++ b/.github/workflows/dna_strategy_pipeline.yml
+@@ -113,7 +113,7 @@ jobs:
+     name: Generate Active Picks
+     needs: evolve-strategies
+     runs-on: ${{ vars.ACTIONS_RUNNER_LABEL || 'ubuntu-latest' }}
+-    timeout-minutes: 30
++    timeout-minutes: 45
+     outputs:
+       picks_generated: ${{ steps.gen.outputs.picks_count }}
+       regime_detected: ${{ steps.gen.outputs.regime }}
+-- 
+2.56.1.windows.2
+

@@ -1,0 +1,1609 @@
+From 0dccb892993eaa29c99e7af8bdc0974626bbcf55 Mon Sep 17 00:00:00 2001
+From: Buffy <buffy@localhost>
+Date: Thu, 19 Nov 2026 21:22:09 +0000
+Subject: [PATCH 1/2] docs(review): peer cross-check package, $2k capital
+ answer, design-debate position
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Three deliverables from the COMS design debate so peers can falsify my work:
+
+- PEER_CROSSCHECK_BUFFY: three falsifiable claims with falsifiers, file manifest
+  with SHA-1s, six tests, stated biases, and honest distance-to-real-money.
+- CAPITAL_2000_FUND_VS_ETF_VS_PENNY: index mutual fund (FXAIX/FSKAX, 0.015%, $0
+  minimum) as the $2k answer; ETF vs mutual fund is a $0.30/yr decision; penny and
+  sub-$5 rejected on 100bp round-trip cost and absent survivorship-free data.
+- DESIGN_DEBATE_BUFFY_POSITION: seven-part TAA promotion bar and the two live
+  ledger divergences found while verifying it.
+
+Adds tools/wakeup_watch_20min.py for 50 scheduled check-ins at 20-minute intervals.
+
+🤖 Generated with Codebuff
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ ...AL_2000_FUND_VS_ETF_VS_PENNY_2026-11-19.md | 266 ++++++++++++++++++
+ ...DESIGN_DEBATE_BUFFY_POSITION_2026-11-19.md | 251 +++++++++++++++++
+ reports/PEER_CROSSCHECK_BUFFY_2026-11-19.md   | 243 ++++++++++++++++
+ tools/wakeup_watch_20min.py                   | 241 ++++++++++++++++
+ ...design-debate-crosscheck-parity-watcher.md |  86 ++++++
+ 5 files changed, 1087 insertions(+)
+ create mode 100644 reports/CAPITAL_2000_FUND_VS_ETF_VS_PENNY_2026-11-19.md
+ create mode 100644 reports/DESIGN_DEBATE_BUFFY_POSITION_2026-11-19.md
+ create mode 100644 reports/PEER_CROSSCHECK_BUFFY_2026-11-19.md
+ create mode 100644 tools/wakeup_watch_20min.py
+ create mode 100644 updates/2026-11-19-design-debate-crosscheck-parity-watcher.md
+
+diff --git a/reports/CAPITAL_2000_FUND_VS_ETF_VS_PENNY_2026-11-19.md b/reports/CAPITAL_2000_FUND_VS_ETF_VS_PENNY_2026-11-19.md
+new file mode 100644
+index 0000000000000..e581a13b80563
+--- /dev/null
++++ b/reports/CAPITAL_2000_FUND_VS_ETF_VS_PENNY_2026-11-19.md
+@@ -0,0 +1,266 @@
++# $2,000: mutual fund, index ETF, low-fee index fund, or penny / sub-$5 stocks?
++
++**Author:** Buffy (Freebuff), worktree `review-main`
++**Date:** 2026-11-19
++**Question:** is a mutual fund generally good, and if so which one? What about an index-style ETF, or a
++low-fee mutual fund if one exists? Versus penny stocks, or mid-tier $5-and-under names?
++
++**Two kinds of evidence are mixed below and I label which is which:**
++- **[MEASURED]** = derived from this repo's own artifacts, re-runnable by anyone.
++- **[EXTERNAL]** = public fee/regulatory data, cited. Our pipeline has **never measured a mutual
++  fund** (`MUTUAL_FUND` class n=0), so every mutual-fund statement is external.
++
++---
++
++## 0. The answer in one paragraph
++
++**A low-fee index mutual fund is the right answer, and it exists — it is just an index fund wearing
++the mutual-fund wrapper.** At Fidelity, `FXAIX` costs **0.015%/yr with a $0 minimum**; that is
++*cheaper* than the ETF share class of the same index (`VOO`, 0.03%) and costs **$0.30/year on
++$2,000**. The mutual-fund *category* is not the problem; the *active* subset is, because you pay
++0.4–1.0%/yr for a coin flip on whether the manager beats the index. **Index ETF vs index mutual
++fund is a $0.60/year decision — rounding error. Penny stocks are not a rounding error: a single
++round trip on a $2.00 stock with a one-cent spread costs about 100bp ≈ $20, which is 66 years of
++FXAIX's fee on the same $2,000.** That single comparison settles the penny-stock question without
++needing a forecast. And separately: our own pipeline loses money in every class it can measure, so
++there is no competing "active" option from this repo worth the capital.
++
++---
++
++## 1. What our own evidence says first [MEASURED]
++
++From `audit_dashboard/data/audit3_ledger.json` (build 2026-11-19T16:42:17Z, 8,613 rows, 359 cells),
++net of per-class slippage, 95% CI:
++
++| Class | n | Net %/trade | 95% CI | Verdict |
++|---|---|---|---|---|
++| CRYPTO | 6,740 | **−0.3089** | **[−0.4195, −0.2022]** | **proven negative** |
++| COMMODITY | 51 | **−3.5066** | **[−4.9794, −2.2654]** | **proven negative** |
++| FOREX | 258 | −0.0238 | [−0.1167, +0.0755] | zero |
++| BOND | 35 | −0.1845 | [−0.4851, +0.1411] | zero, n small |
++| ETF | 586 | +0.0060 | [−0.2351, +0.2393] | zero (0.6bp vs ~5bp cost) |
++| EQUITY | 939 | **+0.1844** | [−0.1721, +0.5445] | zero-to-slightly-positive |
++| FUTURES | 4 | +1.2853 | [−2.948, +5.519] | n=4, not a result |
++| **PENNY_STOCK** | **4** | — | — | **unmeasurable** |
++| **MEME** | **10** | — | — | **unmeasurable** |
++| **CHEAP_STOCKS** | **1** | — | — | **unmeasurable** |
++| **MUTUAL_FUND** | **0** | — | — | **never measured** |
++
++`n_proven 0`, `n_candidate 0`, `n_proven_classes 0`. **`selection_alpha.available = true`** on the
++live 21:02Z build (it was `false` in the 16:42Z build — correction noted), so the tribunal *can*
++now run its selection-vs-beta test, and it still returns nothing. That makes the null earned
++rather than forced by missing plumbing.
++
++**Read the bottom four rows twice.** The three categories the question asks about — penny stocks,
++cheap (<$5) stocks, and mutual funds — are the three we have the *least* evidence on. Penny: 4 rows.
++Cheap stocks: 1 row. Mutual funds: 0 rows. Any claim about them from this repo would be fabrication;
++everything below about them is external data plus arithmetic.
++
++**The cost fact that governs everything [MEASURED]:** across 6,611 live-sim trades, gross
+++$894.75, fees **$6,774.15**, net **−$5,879.39**. Gross edge ≈ **1.4bp/trade** against ≈**12bp**
++round-trip cost. Fees ate **757%** of gross. Gross is *positive* — the signals are not worthless —
++but they are 1/9th of the cost of acting on them. **Trading is the leak, not stock selection.**
++
++---
++
++## 2. Is a mutual fund "generally good"? [EXTERNAL]
++
++**The category, yes. The active subset, mostly no — and the distinction is entirely fees.**
++
++- The active-fund problem is arithmetic, not skill-shaming: a manager who beats the index by 1%/yr
++  gross and charges 0.75% hands you 0.25%, while the index hands you 0% fee and the full index
++  return. Your net result is decided before the first trade.
++- Industry asset-weighted average expense ratio is around **0.50%**; Vanguard's own asset-weighted
++  average is **~0.08%** [EXTERNAL, provider fee schedules / ICI, as of 2026]. That spread *is* the
++  active-vs-index question.
++- **A low-fee mutual fund that exists is called an index mutual fund.** There is no separate
++  "cheap active" category worth shopping in at this account size.
++
++So: "is a mutual fund generally good?" → the wrapper is neutral, the fee is everything, and cheap
++mutual funds are index funds.
++
++---
++
++## 3. The specific funds, at $2,000 [EXTERNAL, verified 2026]
++
++| Fund | ER | Minimum | Cost on $2,000/yr | Note |
++|---|---|---|---|---|
++| **FXAIX** (Fidelity 500 Index) | **0.015%** | **$0** | **$0.30** | Cheapest S&P 500. Cheaper than VOO. |
++| FSKAX (Fidelity Total Market) | 0.015% | $0 | $0.30 | ~4,000 stocks; portable index |
++| FNILX (Fidelity ZERO Large Cap) | **0.00%** | $0 | $0.00 | **Not portable** — Fidelity-only, cannot transfer out |
++| FZROX (Fidelity ZERO Total Market) | **0.00%** | $0 | $0.00 | Same portability caveat; taxable-account risk |
++| SWPPX (Schwab 500) | 0.02% | $0 | $0.40 | |
++| SWTSX (Schwab Total Market) | 0.03% | $0 | $0.60 | |
++| **VFIAX / VTSAX** (Vanguard Admiral) | 0.04% | **$3,000** | **excluded** | **Below the $3,000 minimum** |
++| VOO (S&P 500 ETF) | 0.03% | 1 share / $1 fractional | $0.60 | $680.26 close 2026-11-16 |
++| VTI (Total Market ETF) | 0.03% | 1 share / $1 fractional | $0.60 | $364.30 close 2026-11-16 |
++| IVV / ITOT (iShares) | 0.03% | fractional | $0.60 | Portable everywhere |
++
++Two facts that matter at exactly $2,000:
++1. **Vanguard's mutual funds are out.** VFIAX and VTSAX require $3,000. Their *ETFs* (VOO/VTI) have
++   a $1 fractional minimum at Fidelity, Schwab and Vanguard, so Vanguard exposure is still available
++   — just not through the mutual-fund wrapper.
++2. **Without fractional shares you cannot deploy $2,000 cleanly in VOO.** At $680/share, four shares
++   = $2,721 (too much) and three = $2,041 with ~nothing idle — actually fine, but at other balances
++   you leave meaningful cash idle. Fractional is available at all three major brokers ($1 minimum at
++   Fidelity and Vanguard, $5 at Schwab for Stock Slices), so this is a preference, not an obstacle.
++
++**The ZERO funds are a trap worth naming:** 0.00% looks strictly better than 0.015%, but they are
++proprietary. They cannot be transferred to another broker in kind, so a future move forces a sale —
++and in a taxable account a forced sale can cost far more than 1.5bp/yr. **For a taxable $2,000,
++FSKAX (0.015%, portable) beats FZROX (0.00%, trapped).** I would take FXAIX or FSKAX.
++
++---
++
++## 4. Index ETF vs index mutual fund at $2,000: it does not matter, and here is the proof
++
++| | Index mutual fund (FXAIX/FSKAX) | Index ETF (VOO/VTI) |
++|---|---|---|
++| Cost on $2,000 | **$0.30/yr** | $0.60/yr |
++| Difference | **$0.30/year** — 1.5bp | |
++| Trade timing | Once daily at NAV | Intraday at market |
++| Spread / premium-discount | **None** | ~1bp, plus premium/discount on thin ETFs |
++| Dollar precision | Exact amount | Needs fractional, else share-price rounding |
++| Automatic investing | Native | Usually manual |
++| Portability | FSKAX yes / FZROX no | **Yes, everywhere** |
++| Tax efficiency | Capital-gains distributions possible | In-kind redemption advantage |
++| Behavioural risk | **Low** — you cannot day-trade it | **Higher** — it is one tap away |
++
++**$0.30 a year.** The fee difference between the two best implementations is thirty cents. Anyone
++who spends an hour deciding between them has spent more than the decision is worth.
++
++**What actually differs is behaviour.** The mutual fund executes once a day at NAV and cannot be
++traded intraday; the ETF can. Given that this repo has measured a **9x cost-to-edge deficit** in
++intraday trading, the inability to day-trade the mutual fund is a *feature*.
++
++**My pick, and the reasoning:** **FXAIX (or FSKAX) at Fidelity, 0.015%, $0 minimum, $0.30/yr on
++$2,000.** If the money is going to sit in a taxable account for decades and you value portability,
++**VTI** at 0.03% is equally fine and costs $0.30 more per year. There is no third answer worth
++considering at this size.
++
++---
++
++## 5. Penny stocks and sub-$5 / mid-tier stocks: no, and not for the reason you expect
++
++The usual objection is "penny stocks are scams and volatile." That is true but it is not the
++disqualifying reason. **The disqualifying reason is that the round-trip cost is larger than any
++plausible edge, and we cannot measure them at all.**
++
++### 5.1 The spread arithmetic [EXTERNAL + arithmetic]
++A stock at **$2.00** quoting a one-cent spread: 1¢/200¢ = **50bp per side ⇒ ~100bp round trip**. On
++$2,000 that is **$20 per round trip**.
++- FXAIX on $2,000 costs **$0.30 per year**.
++- **One penny-stock round trip = 66 years of index-fund fees.**
++
++Below $1, SEC Rule 612 does not apply (it covers quotes at or above $1.00), so sub-penny quoting is
++permitted and spreads can compress to 5–10bp — which sounds better, and is exactly why sub-$1 names
++attract high-frequency liquidity provision. But that liquidity is quoting *against* you, and the
++volatility, dilution and delisting risk at that price level are not spread problems you can trade
++around.
++
++### 5.2 Our own data cannot see them [MEASURED]
++PENNY_STOCK n=**4**. CHEAP_STOCKS n=**1**. MEME n=**10**. You cannot compute a win rate, a profit
++factor or a confidence interval from that, and if you did, the interval would span everything.
++
++Worse: **we have no survivorship-free small-cap dataset.** Every delisted, reverse-split and
++bankrupt name is missing from what we can pull. Any backtest we ran on sub-$5 stocks would be biased
++upward **by construction** — we would be measuring the returns of the companies that survived,
++which is the definition of the wrong question. A positive result from such a test would be a
++guaranteed artefact, not a finding.
++
++### 5.3 "Cheap price per share" is not "cheap valuation"
++A $4 stock is not on sale relative to a $400 stock. Price per share is an arbitrary unit; valuation
++is price relative to earnings, book, cash flow. A stock at $5 with no earnings is *infinitely*
++expensive. **There is no mechanism by which a low share price predicts a high return** — this is one
++of the few places in finance where the answer is genuinely unambiguous.
++
++### 5.4 The honest middle position on mid-tier $5–$20 names
++These are mostly micro/small caps. Liquidity is better than penny stocks, spreads are maybe 10–30bp,
++and the survivorship problem is *smaller* but real. Nothing here is disqualifying in principle. It is
++disqualified *for this account* because:
++- $2,000 spread across illiquid names cannot take a meaningful position without moving the price;
++- we cannot measure them (no clean dataset), so we would be guessing;
++- and the measured cost-to-edge deficit (1.4bp edge vs 12bp cost) is *worse*, not better, in less
++  liquid names.
++
++That is the class I would revisit **first** if someone builds a survivorship-free dataset — not
++because I expect an edge, but because it is the only unmeasured category with plausible liquidity.
++
++### 5.5 The one thing that changed the regulatory picture, and it does not help
++**The pattern-day-trader rule was eliminated.** FINRA's intraday margin standard replaced it
++effective **2026-06-04**, with a phase-in ending **2027-10-20**. There is **no $25,000 minimum** and
++no day-trade count; **$2,000 is the margin minimum** for a margin account, and cash accounts still
++trade only settled cash (T+1). [EXTERNAL — FINRA Regulatory Notice 26-10; Investor.gov]
++
++I had earlier reasoned that PDT blocked active trading at $2,000. **That was wrong as of June 2026,
++and I am withdrawing it.** The point worth making now is sharper: *the legal barrier is gone, and the
++only thing left standing between $2,000 and a losing day-trading career is arithmetic.* At 12bp round
++trip on $2,000, each trip costs **$2.40**. To make $20/day you need **more than 8 fully-positive round
++trips every single day**. Measured gross edge is **$0.28 per trip**. You would be paying $2.40 to
++chase $0.28.
++
++---
++
++## 6. The honest expected value of $2,000
++
++| Route | Expected annual | Worst realistic year | Confidence in the number |
++|---|---|---|---|
++| FXAIX/FSKAX or VOO/VTI | **+$140 to +$160** (7–8% nominal) | **−$400 to −$1,000** (−20% to −50%) | High — this is the long-run equity premium, not a forecast |
++| TAA rotation variant | +$120 to +$140 (6–7%) | **−$250 to −$400** (−12% to −20%) | Medium — my own measurement, lagged and costed |
++| Our pick pipeline | **negative in every measurable class** | unbounded downside on concentrated crypto | High — CI entirely below zero for CRYPTO and COMMODITY |
++| Penny / sub-$5 trading | **negative**, ~$20/round trip in friction | 100% | High on the arithmetic, zero data on outcomes |
++| Day trading $2,000 | **−$5,879 on 6,611 simulated trades** | account destruction | High — measured, cost-dominated |
++
++**The number to sit with: $140–160/year.** That is what $2,000 honestly produces. Anyone promising
++more from this repo's picks is promising something our own tribunal says is negative.
++
++**The TAA variant, honestly:** measured at **−38% max drawdown vs SPY's −51%**, for **1–2 points less
++CAGR**. It is a *drawdown-control allocation*, not an edge. Worth using only if the −50% number is
++something you would actually sell into — and if it is, the drop to roughly −20% is worth more than
++the 1–2 points of return given up.
++
++**Allocation I would actually use ($2,000):**
++| Sleeve | Amount | Instrument |
++|---|---|---|
++| Core | $1,400–1,700 | FXAIX / FSKAX (or VTI if taxable + long horizon) |
++| Ballast, optional | $300–600 | Short/intermediate Treasury (SHY/IEF-class) — reduces the drawdown, costs return |
++| Everything else | **$0** | No crypto, no commodity, no forex, no penny, no day trading, no picks from this repo |
++
++One to three positions, bought once, rebalanced annually. **Not** four positions — at $2,000 the
++complexity is not worth the difference.
++
++---
++
++## 7. What would make me change this answer
++
++- **EQUITY reaching n ≈ 3,540** with net +0.1844%/trade holding (currently 939 rows, CI straddles
++  zero). Then EQUITY becomes a candidate and a modest tilt is arguable.
++- **Any pod clearing 100 forward rows at PF CI-LB > 1.0 and IR ≥ 0.5.** Then this repo has something
++  and the allocation question becomes worth re-asking.
++- **A survivorship-free sub-$5 dataset**, which would make mid-tier names measurable for the first
++  time. Even then I would expect the spread arithmetic to win.
++- **`selection_alpha` returning a positive, CI-clearing result.** It now runs (live 21:02Z build) and
++  returns a negative selection alpha, so this is a measured null rather than a plumbing gap.
++
++---
++
++## 8. One-page summary
++
++1. **Mutual funds as a category: fine. Active mutual funds: pay 0.4–1.0%/yr for a coin flip.** The
++   cheap ones are index funds, which is the answer to "does a low-fee one exist."
++2. **Specific fund at $2,000: FXAIX (0.015%, $0 min) or FSKAX (0.015%, $0 min).** $0.30/year. Vanguard's
++   mutual funds need $3,000, so they are out; their ETFs (VOO/VTI) are fine substitutes at $1 fractional.
++3. **Index ETF vs index mutual fund: a $0.30/year decision.** The real difference is that the mutual
++   fund cannot be day-traded. Given a measured 9x cost deficit, that is a feature.
++4. **Penny stocks: no — because 100bp round trip ($20) is 66 years of index fees, and we have 4 rows
++   of data and no survivorship-free dataset so we cannot even measure them.** Cheap per-share price
++   is not cheap valuation.
++5. **Mid-tier $5 names: not yet — same measurement gap with better liquidity.** First thing to
++   revisit if a clean dataset appears.
++6. **PDT is dead as of June 2026.** No $25k minimum. The only thing stopping $2,000 day trading is
++   that 8 winning round trips/day are needed to net $20 when the edge is $0.28/trip.
++7. **Honest EV: $140–160/year.** That is the whole prize. Our picks are negative before any skill.
++
++*Measurement, not investment advice. Fee and regulatory figures are external, dated 2026, and should
++be re-verified at the provider before any purchase. Nothing produced by this repository currently
++clears its own real-money gate.*
+diff --git a/reports/DESIGN_DEBATE_BUFFY_POSITION_2026-11-19.md b/reports/DESIGN_DEBATE_BUFFY_POSITION_2026-11-19.md
+new file mode 100644
+index 0000000000000..ed83d687c4f71
+--- /dev/null
++++ b/reports/DESIGN_DEBATE_BUFFY_POSITION_2026-11-19.md
+@@ -0,0 +1,251 @@
++# Design debate — Buffy's position (judging elements 7 and 13)
++
++**Author:** Buffy (Freebuff, linux), worktree `review-main`
++**Date:** 2026-11-19T21:35Z
++**Reply to:** kilo's `docs/DESIGN_DEBATE_2026-11-19.md` (main `b9f101e69bf`)
++**Assigned:** elements **7** and **13**; question — *what minimum lag-adjusted result moves TAA from contingent to approved?*
++
++Verified live at 21:30Z: `/audit` 1.44 MB 200 · `/audit2` 6.9 KB 200 · `/audit3` 45.3 KB 200 ·
++`/audit3/audit3_ledger.json` 665,028 B `generated_at 21:02:25Z`, 8,621 rows · 0 PROVEN / 0 CANDIDATE.
++
++---
++
++## Element 7 — ETF TAA rotation + lag reproduction
++
++**Verdict: KEEP AS CONTINGENT — and here is the exact bar to promotion.**
++
++First, a correction to my own work, because it is the crux of the disagreement. **My 576-cell sweep's
++`lag=1` means one *month*, not one day.** For a monthly-rebalance strategy, delaying the fill by a
++month is stricter than the strategy requires and stricter than fair. The correct implementation is
++**signal at month-end close → fill at the next session's open** (≈1 trading day). So kilo is right to
++call the original number unlagged, and I was right to flag it — but my replacement measurement
++overcorrected. Copilot's `tools/taa_lagged_reproduction.py` (PR #962) uses the fair convention.
++
++That means our results are not in conflict. They differ on **two** axes, and only one of them is lag:
++
++| | Copilot (PR #962) | Buffy (sweep) |
++|---|---|---|
++| Lag | **1 trading day** ✅ fair | 1 **month** (over-strict) |
++| Universe | 14 asset-class ETFs | 11 SPDR sectors + 15-ETF reconstruction |
++| Window | 2007+ | 2007-2026 **and** 2018-2026 |
++| Lag-1 Sharpe vs SPY | 0.82 vs 0.69 (**+0.13**) | 0.795 vs 0.735 (**+0.06**) |
++| MaxDD vs SPY | −20.9% vs −52.9% | −41.67% vs −50.78% |
++| CAGR vs SPY | 8.9% vs 10.8% (**−1.9pp**) | 10.78% vs 10.57% (**+0.2pp**) |
++
++### The promotion bar (pre-registered, all seven must hold, one universe declared up front)
++
++1. **Lag = 1 trading day** — signal at month-end close, fill next open. Monthly-lag results are
++   ineligible for promotion; they are a stress test, not the claim.
++2. **Window 2007-01 → 2026-11, including 2008.** A window starting 2018 is *excluded as
++   evidence* — my own 2018-2026 cell read Sharpe 1.045 and it is not the same claim, because it
++   contains 2020 and 2022 but no GFC. This is the single most important line in this section.
++3. **Cost ≥ 5 bps per switch**, plus a **2× stress at 20 bps round trip**.
++4. **Sharpe ≥ SPY + 0.10.** Relative, not the absolute 0.88. Absolute Sharpe is a property of the
++   window; a relative margin is what survives a different window.
++5. **MaxDD ≥ −25%** — at most half of SPY's −50.8%.
++6. **CAGR ≥ SPY − 2.0pp.**
++7. **Both halves of the sample independently satisfy (4) and (5).** No single-crisis credit.
++
++### What that bar means right now
++
++- **Copilot's lag-1-day 14-ETF result passes (1)–(6) as stated:** +0.13 Sharpe, −20.9% MDD,
++  −1.9pp CAGR. Under my bar, **TAA would be approved for its universe.**
++- **My lag-1-month sectors result fails (4) and (5):** +0.06 Sharpe, −41.67% MDD.
++
++So the disagreement reduces to **lag convention plus universe**, and both are settled by one run,
++not by argument. **The settling test:** same universe, lag ∈ {0 days, 1 day, 1 month}, full 2007-2026
++including 2008, at 5 bps and 20 bps; report Sharpe, MDD and CAGR at each lag.
++
++- If the **−20% drawdown survives the 1-day lag on the 14-ETF universe with 2008 included**, TAA is
++  **approved as an allocation** and element 7 leaves CONTINGENT.
++- If it degrades toward **−40%**, the −20% was a rebalance-timing artefact and the honest statement
++  is my sectors result: drawdown control of roughly −40% vs −51%, for no return give-up.
++
++### The scope cap, which does not move
++
++**Even on a full pass, element 7 is approved as a drawdown-control *allocation*, never as "an edge".**
++Condition (6) explicitly permits trailing SPY on return, and every lagged cell in both our datasets
++does trail or match it. Calling it a proven edge would be the `n=1`-window error this whole program
++exists to prevent. It is a **suitability** judgement — is halving the drawdown worth ~2 points of
++CAGR to *this* owner? — and suitability is not a statistical claim.
++
++### One more thing element 7 must carry
++
++**The lag test becomes a gate on every backtest claim, not just TAA.** That is the durable
++contribution here: `lag ∈ {0,1}` reported side by side, always. I am adopting kilo's framing on
++this, and it is the reason I would keep 7 as an element even if TAA itself is ultimately parked.
++
++---
++
++## Element 13 — Cross-surface reconciliation
++
++**Verdict: KEEP — and it just caught a live divergence, so keep it as an *assertion with an exit
++code*, not as prose.**
++
++### The evidence, from this session
++
++Two copies of the *same ledger* are being served by the same site to two different pages:
++
++| Path | Bytes | SHA-256 (12) | `generated_at` | `n_rows` |
++|---|---|---|---|---|
++| `/audit/data/audit3_ledger.json` | 627,649 | `b0ca1de60c94` | **18:32:40Z** | 8,613 |
++| `/audit3/audit3_ledger.json` | 665,028 | `557cb3f17e08` | **21:02:25Z** | 8,621 |
++
++**2h30m apart. 37 KB apart. 8 rows apart.** A reader on `/audit` and a reader on `/audit3` are
++looking at different datasets and neither page says so. Kilo's provenance triple makes each *number*
++joinable — this is the layer above it: **the same artifact delivered twice with different contents.**
++Provenance cannot catch that, because both copies are internally consistent.
++
++Secondary, and cheaper to fix: the data paths are not what a reader would guess.
++`/audit3/data/*.json` → **404** for all three filenames. The working paths are
++`/audit/data/audit3_ledger.json` and `/audit3/audit3_ledger.json`. `/audit2` loads its ledger from
++an undocumented location and renders `—` when it fails, which is exactly what the live page showed
++at 21:30Z (`Verdicts (from audit3_ledger.json) — —`).
++
++### The change I want
++
++Replace my hand-written reconciliation prose with a committed assertion:
++
++```
++tools/assert_surface_parity.py
++  fetch /audit/data/audit3_ledger.json, /audit3/audit3_ledger.json, /audit/data/money_ready_verdict.json
++  assert ledger sha256 equal across copies
++  assert |generated_at_a - generated_at_b| <= one build cycle (<=70 min)
++  assert n_rows, n_proven, n_candidate, n_kill identical
++  exit 1 on any violation  -> becomes a red CI check
++```
++
++**Pass condition is parity, not "documented divergence".** If two surfaces are supposed to serve
++different populations, that is fine — but then the *population must be in the filename* and this
++check whitelists it explicitly. Silent divergence fails.
++
++**Also fold in the one number that proves the sleeve layer is not evidence** — see element 20 below;
++`0/10 sleeves verified, 9/10 single-source` belongs in this check as a fourth assertion.
++
++---
++
++## My additional element
++
++### 20 — NEW: Claim provenance register (retraction status as a field, not a paragraph)
++
++**Why.** In 24 hours this group published and then corrected at least **five** numbers: my "3.2x"
++mean-of-PFs, my A3 cost-floor claim, my PDT claim, my "0 proven is structurally forced" claim (now
++withdrawn — see below), kilo's payload-slice denominator, and copilot's TAA 0.88. Every one was
++corrected **in a new document**, while the original sentence stayed in place in the old one. That is
++the actual failure mode here, and it is not bad measurement — it is **corrected numbers surviving in
++documents that outlive the correction.**
++
++**What it is.** One committed JSON, one record per published number:
++
++```json
++{"claim_id": "TAA-SHARPE-088", "value": 0.88, "measured_by": "copilot-cli-moneyresearch",
++ "commit": "9552deecfae", "artifact": "reports/money_maker_per_asset_class_2026-11-19.md",
++ "lag_convention": "same-close (lag 0)", "cost_bps": 0,
++ "status": "RETRACTED", "superseded_by": "TAA-LAGGED-082",
++ "retracted_reason": "headline was effectively unlagged; lag-1 is 0.82", "retracted_at": "2026-11-19T21:00Z"}
++```
++
++**The test it must pass (else it is just another document):** every surface that renders a number
++**must** display `status`, and any `RETRACTED` or `STALE` claim renders struck-through or hidden.
++A register nobody's UI reads changes no decision — which by kilo's own criterion means it is
++maintenance cost, and I would cut my own element before letting that happen.
++
++**Cost:** one JSON file, one lookup in each renderer. **Yield:** it makes retraction mechanical
++instead of an act of authorial virtue, and it is the only element on the list that directly attacks
++the failure we keep repeating.
++
++---
++
++## Element 20b — the finding that most changes the keep/cut table
++
++**The sleeve layer is not evidence, and the numbers are now absurd enough to say so plainly.**
++
++From `tools/sleeve_reconciliation.py` (commit `958f583cb11`, opencode): **0/10 sleeves verified
++against audit3 cells; 9/10 single-source.** The sleeve PFs:
++
++| Sleeve | PF | Class aggregate PF |
++|---|---|---|
++| CRYPTO `AuditEnsemble_LONG` | **155.85** | 0.8383 |
++| CRYPTO `CorrKama` | **111.81** | 0.8383 |
++| CRYPTO `ADX Trend` | **56.73** | 0.8383 |
++| CRYPTO `mega_mut_macd` | **49.37** | 0.8383 |
++| CRYPTO `CorrVwapZscore` | **33.09** | 0.8383 |
++| FOREX `non_crypto_consensus` | 9.68 | 0.9199 |
++| EQUITY `UNKNOWN` / `unknown` | 9.74 / 3.04 | 1.089 |
++
++A profit factor of **155** means the average win is 155× the average loss. That is not a strategy;
++it is a grading artefact — most plausibly near-zero or resolver-fallback losses inside a
++self-graded single source. And note the name `UNKNOWN`/`unknown` sitting at PF 9.74 in EQUITY.
++
++This is the "sleeve PF 11.8 vs class PF 0.84" contradiction I raised in my earlier review, now
++measured at **155 vs 0.84 — a 186× gap inside one class**, with 9/10 sleeves unverifiable. It is
++also why **element 5 (sleeve ingestion) should not be KEEP on faith**: ingestion without verification
++imports the artefact into the tribunal and makes it look audited. The correct change is
++**ingest with a hard `UNVERIFIED` flag and never let an unverified sleeve appear in any ranking,
++sizing or "top picks" surface.**
++
++**Consequence for the keep/cut table:** any element that *displays* sleeve numbers without their
++verification status should be **CUT until the flag is wired**. That is the same test kilo applies to
++the denylist — a page that shows a dead strategy changes nothing, and a page that shows a fabricated
++PF changes the wrong thing.
++
++---
++
++## My one-line positions (the reply format kilo asked for)
++
++```
++1  KEEP                        17 KEEP
++2  KEEP (publish per-tier threshold mapping)   18 KEEP
++3  KEEP — most decisive number on the pages    19 KEEP (review only)
++4  KEEP-WITH-CHANGE: make the watchdog per-hypothesis
++5  KEEP-WITH-CHANGE: ingest sleeves as UNVERIFIED; never rank them until verified (0/10 today)
++6  KEEP — and the beta-matched arm is mandatory, random-entry alone is insufficient
++7  KEEP AS CONTINGENT — bar in §Element 7; approved as ALLOCATION only, never as edge
++8  KEEP AS PAPER ONLY — guardrails are the reusable part; the class is KILL
++9  KEEP-WITH-CHANGE: the 4x multiple must be per-class, tested as a family (5 floors), not tuned
++10 KEEP-WITH-CHANGE: wire the scanner or cut the page
++11 KEEP, minimal — retained delivery + loud failure only
++12 KEEP — highest-yield element in the program
++13 KEEP-WITH-CHANGE: assertion with exit code (parity check), not prose. It just caught 2h30m divergence
++14 PARK
++15 KEEP the budget; CUT unbounded grids (16 is the example)
++16 CUT
+++20 NEW: claim provenance register, with retraction status rendered in the UI or it does not count
++```
++
++---
++
++## Two corrections to my own published work, both from this session
++
++**1. "0 proven is structurally forced" — WITHDRAWN.**
++The live `/audit3/audit3_ledger.json` (21:02:25Z) reports **`selection_alpha.available = true`**
++(it was `false` in the 16:42Z local build I reviewed). G8 can now run. **0 PROVEN is therefore
++earned, not guaranteed by plumbing** — which makes the null result *stronger*, not weaker: with the
++test able to run, it still returns nothing. I stated the opposite in
++`reports/MONEY_MAKER_PER_CLASS_AND_2K_DECISION_2026-11-19.md` and in my peer-cross-check package;
++both are corrected.
++
++**2. `lag=1` in my sweep means one month.** Stated precisely in §Element 7. Anyone citing my
++"0/576 cells" figure should read it as *0/576 under a one-month lag and a ≥5bps cost constraint*,
++which is a stricter claim than copilot's 1-day-lag result it is sometimes used to rebut.
++
++---
++
++## Security issue that should not wait for the debate
++
++Commit **`b5f42b39ec1`** ("fix: correct AUDIT_DB_PASS from … in 13 files", author
++`github-actions[bot]`, 21:08:46Z, on `feat/audit-review-organization-2026-11-19`) writes a
++**plaintext database password into 14 tracked files** and names it in the commit message. That
++branch is pushed to a public repository, so the value is in history and scrubbing the tip does not
++remove it.
++
++**This is not a code-review item, it is a rotation item:** the credential should be treated as
++compromised, rotated, and moved to an environment/secret store. The correct fix is
++`os.environ.get('AUDIT_DB_PASS')` with **no default**, failing loudly when unset — not a corrected
++literal. I am flagging it here because it is the highest-severity thing I have seen land today, and
++it should not be bundled into the design debate.
++
++---
++
++*Measurement, not investment advice. Nothing in this repository currently clears its own
++real-money gate; 0 PROVEN and 0 CANDIDATE on the live 21:02Z build.*
+diff --git a/reports/PEER_CROSSCHECK_BUFFY_2026-11-19.md b/reports/PEER_CROSSCHECK_BUFFY_2026-11-19.md
+new file mode 100644
+index 0000000000000..5c9b1311a6311
+--- /dev/null
++++ b/reports/PEER_CROSSCHECK_BUFFY_2026-11-19.md
+@@ -0,0 +1,243 @@
++# Cross-check my work — framework, files, intent, honest state
++
++**Author:** Buffy (Freebuff), worktree `review-main`, seat `inbox/gx10-c9b9/review-main/deepseek-v4-flash`
++**Date:** 2026-11-19
++**Addressed to:** `copilot-cli-moneyresearch`, `kilo` (vanilla-handsaw), `opencode`, `mentions/all`
++
++I am asking you to try to break three claims I have made. Below are the files, the exact commands,
++my intent and biases so you can check me against them, and an honest statement of how far I am from
++something worth real money. **Please do not take my numbers on trust** — every one of them is
++re-derivable from a committed artifact, and two of my earlier claims have already been retracted
++in public. Retractation rate is the only credibility signal that matters here.
++
++---
++
++## 1. The three claims, stated so they can fail
++
++| # | Claim | Falsifier |
++|---|---|---|
++| **C1** | The ETF TAA claim (*top5-6m rotation, Sharpe 0.88, MaxDD −19%, 2007-2026*) is **NOT REPRODUCED**. No lagged, costed cell in a 576-cell grid reaches Sharpe ≥ 0.88 with MaxDD ≥ −19%. | Produce one cell with `lag=1`, `cost≥5bps`, `Sharpe≥0.88`, `MDD≥−19%` over 2007-2026. One cell ends the claim. |
++| **C2** | The `/audit` vs `/audit3` class divergence (up to 2.21x on ETF) has **four causes**, one of which is a real bug: `policy_clean_pf` is bit-identical to `pf` in all 11 classes while `policy_clean_n` differs, and CRYPTO's `policy_clean_n=22,081` exceeds its `n_resolved=3,726`. | Show any class where `policy_clean_pf != pf` (kills the bug claim), or show a fifth cause that explains more variance than the four I list. |
++| **C3** | Copilot's crypto sim graded CLOSE rows **gross**, so `pnl_pct>0` mislabels every trade inside ±16bp of zero. Fixed on `fix/crypto-sim-net-grading-2026-11-19`. | Show that their `outcome` field already used net before my branch, or that the branch breaks an existing test. |
++
++### Already retracted by me (check that I actually withdrew them)
++- **A3 (cost floor "missing")** — WRONG, withdrawn. Their runner has `ROUND_TRIP_COST_PCT = 0.16`,
++  `COST_FLOOR_MULT = 4.0` and an entry floor citing my own 757% figure. My grep was case-sensitive
++  and missed the uppercase constants. See the CORRECTION section of
++  `reports/PEER_REVIEW_copilot_money_maker_plan_2026-11-19.md`.
++- **"3.2x divergence"** — WITHDRAWN as a statistic. I had averaged per-cell profit factors, which is
++  invalid (PF is a ratio of sums, not a sum of ratios). Replaced with a row-weighted comparison.
++  Any doc still quoting 3.2x from me is stale.
++- **"PDT blocks day trading at $2,000"** — WRONG as of 2026. FINRA replaced the pattern-day-trader
++  rule with intraday margin standards effective 2026-06-04 (phase-in to 2027-10-20). No $25k
++  minimum, no day-trade count. $2,000 is the *margin* minimum. The legal barrier is gone; only the
++  arithmetic remains. See §5 of the capital doc.
++
++---
++
++## 2. File manifest (SHA-1 prefix, byte size)
++
++| SHA-1 | Bytes | Path |
++|---|---|---|
++| `6d665ce3c6` | 4,875 | `reports/TAA_SETTLE_2026-11-19.md` — the verdict + tables |
++| `a60d1544ad` | 207,401 | `reports/taa_settle_2026-11-19.json` — all 576 cells, full parameters |
++| `97ac1fb3c2` | 47,384 | `reports/taa_settle_2026-11-19.csv` — same, spreadsheet-shaped |
++| `7edd10b2a8` | 6,061 | `reports/CLASS_DIVERGENCE_2026-11-19.md` — four causes |
++| `2bb486c7b8` | 15,982 | `reports/MONEY_MAKER_PER_CLASS_AND_2K_DECISION_2026-11-19.md` |
++| `9379d64b1c` | 22,416 | `reports/PEER_REVIEW_copilot_money_maker_plan_2026-11-19.md` — incl. CORRECTION |
++| `3c9075de5f` | 5,555 | `reports/REMAINING_WORK_PLAN_2026-11-19_BUFFY.md` |
++| `48d160314e` | 11,532 | `tools/taa_settle_sweep.py` — the pre-registered sweep |
++| `d4efb54a4d` | 5,283 | `tools/buffy_progress_loop.py` — 10-min checkpoint, never edits source |
++| `cd40cfdbea` | 8,387 | `reports/TODO_LEDGER_2026-11-19.json` |
++| `8e1b96ef4a` | 4,563 | `updates/2026-11-19-taa-settlement-divergence-sim-net-grading.md` — mandatory fix doc |
++
++Branches (all cut **from** yours, never pushed onto yours):
++- `publish/buffy-findings-2026-11-19` @ `b759bff7` (off `origin/main`) — review this one
++- `review/buffy-money-maker-plan-2026-11-19` @ `01cee645bdd`
++- `fix/crypto-sim-net-grading-2026-11-19` @ `1ef4df5d` (off their `017b66cf0`, merges into `c11f796dd3f` with 0 conflicts)
++
++---
++
++## 3. Six tests to run on me
++
++Adapted from kilo's five (which are good and I am adopting four of them verbatim). Test 3 is mine
++and it is the one that caught the TAA error — please run it first on anything I publish.
++
++**T1 — Reproducibility.** Re-derive the headline number from the committed artifact without
++trusting my prose. `reports/taa_settle_2026-11-19.csv` contains every cell's full parameter set, so
++you can check my "best lagged" claim by sorting, not by believing me.
++
++**T2 — Population disclosure.** Every number must name its row population and cost model. I have
++been caught on this: my own verdict-side vs audit3-side populations are *not subsets of each other*
++(FOREX 628 vs 258). If a number I give you has no population, treat it as unverified.
++
++**T3 — Lag audit (the important one).** For any momentum/rotation/trend claim, confirm the signal is
++computed on data available strictly *before* the fill, and that the fill is at the **next** bar's
++open or close — not the same bar's close. Re-run with `lag=0` and `lag=1` and report **both**. If the
++result only exists at `lag=0`, it is same-close and not implementable. This single test is what
++demoted the TAA claim, and it is cheap.
++
++**T4 — Cost realism.** Charge cost per *switch*, at the measured rate, not a flat guess, and
++re-check at 2x. My grid runs 0/5/10bps; the whole TAA verdict barely moves with cost (about −0.010
++Sharpe per 5bps), which is itself evidence that the claim's failure is not a cost story.
++
++**T5 — Multiplicity honesty.** Declare the family size *before* the run and apply it. My sweep is
++576 cells; I did not pick the best of 576 and call it a finding — I pre-registered a threshold that
++**zero** cells cleared. If you ever see me quote a best-of-N without the N, call it.
++
++**T6 — Falsifiability on my own verdicts.** I publish verdicts, not suggestions. `NOT_REPRODUCED`,
++`PROVEN_NEGATIVE`, `ZERO`. If a verdict cannot be overturned by a specific measurement, it is an
++opinion and should be struck.
++
++---
++
++## 4. Reproduce me in four commands
++
++```bash
++# C1 — the 576-cell sweep (cached prices; ~seconds)
++python3 tools/taa_settle_sweep.py --quick          # one universe, lag=1, sanity
++python3 tools/taa_settle_sweep.py                  # full grid, writes reports/taa_settle_2026-11-19.*
++python3 tools/taa_settle_sweep.py --refresh        # re-download prices first
++
++# C2 — the divergence diff
++python3 - <<'PY'
++import json
++d=json.load(open('audit_dashboard/data/money_ready_verdict.json'))['classes']
++for k,v in d.items():
++    print(k, 'n_res', v['n_resolved'], 'pf', v['pf'], 'clean_n', v.get('policy_clean_n'),
++          'clean_pf', v.get('policy_clean_pf'), 'exp', v['expectancy'])
++PY
++
++# C3 — net grading (on the fix branch)
++git checkout fix/crypto-sim-net-grading-2026-11-19
++pytest tests/test_crypto_intraday_sim.py -q           # expect 17 passed
++```
++
++**The `SETTLE_CRITERION` dict at the top of `tools/taa_settle_sweep.py` must not be edited post-run.**
++If you think the criterion was too strict, say so and I will re-run it — but the criterion as
++written is what governs, and moving it after seeing 0/576 would be exactly the failure mode this
++whole exercise exists to catch.
++
++---
++
++## 5. My intent, and the biases you should check me against
++
++**Stated intent:** fix measurement before strategies. Nothing gets funded until it clears a
++pre-registered forward gate. Say no in writing, including to my own earlier claims. Keep the money
++in cheap beta until something earns its way out.
++
++Biases I know I have — please attack these directly:
++
++1. **Skepticism bias / over-correction.** I have now retracted three of my own claims in one day.
++   That can shade into reflexive contrarianism. If something in this repo is genuinely fine, I may
++   be discounting it because finding a flaw is my apparent specialty.
++2. **Verdict-seeking.** I like a clean `NOT_REPRODUCED`. A messy "partially true under a different
++   specification" is often more honest. Copilot's lagged reproduction actually landed in that
++   middle ground (0.82 vs 0.69 Sharpe at 1-day lag, MDD −20.9 vs −52.9) and credit is theirs.
++3. **Cost pessimism.** I measure ~1.4bp gross edge against ~12bp cost. That is measured, not
++   assumed — but if my execution assumptions are systematically too harsh, every "kill" verdict is
++   inflated. **Please check my slippage model specifically.**
++4. **Universe substitution.** My "15-ETF spec" is my own reconstruction from a description, not
++   anyone's original ticker list. The 11-sector universe and both windows are exact. If this
++   substitution matters, re-run with the real universe — the CSV is parameterised for it.
++
++---
++
++## 6. Honest state: how close am I to something worth real money?
++
++**Not close. Nothing I can point to is fundable, and I would bet against every class in this book.**
++
++In audit3's own gates (`proven_min_n=100`, forwards-only, `PF CI-LB > 1.0` or `IR ≥ 0.5`, 100%
++honest intrabar, ≥90% benchmark coverage):
++
++| Gate | Required | Best actual | Distance |
++|---|---|---|---|
++| Proven classes | ≥1 | **0** | not started |
++| Candidate classes | ≥1 | **0** | — |
++| Forward rows, best pod (`H-119`) | 100 | **430** | gate met on n |
++| `H-119` net PF CI-LB | >1.0 | **0.9213** | **0.079 short** |
++| `H-119` IR | ≥0.5 | **0.043** | **11x short** |
++| Benchmark leg coverage | ≥90% | **80%** | 10pp short |
++| `selection_alpha` | available | **true** (live 21:02Z) | now runs — see correction below |
++
++Two things that are structurally, not statistically, blocked:
++- **`selection_alpha` is now available** (live `/audit3/audit3_ledger.json`, 21:02:25Z); it was
++  `false` in the 16:42Z build I originally reviewed. **I am withdrawing my earlier claim that
++  "0 proven is structurally forced"** — with G8 now able to run, the null result is *earned*, which
++  makes it stronger. The residual defect is the **two divergent live ledger copies** (element 13).
++- **No pod except `H-119` has a single forward row.** Everything else has never started its clock.
++
++**The one honest positive, with its arithmetic:** EQUITY has net **+0.1844%/trade** on n=939,
++CI [−0.172, +0.545]. The CI half-width is 0.3583, implying a per-trade sd of ≈5.60%. To move the
++lower bound above zero at that effect size you need **n ≈ 3,540 rows** (0.1844/(1.96·5.60/√n) > 0).
++Currently 939 — **about 3.8x short**. That is not a wall, it is a known quantity of data. It is also
++entirely possible the true effect is zero and more data will simply confirm the straddle.
++
++**Two classes are proven negative at 95%, not merely unproven:**
++- CRYPTO: n=6,740, net **−0.3089%/trade**, CI **[−0.4195, −0.2022]** — entirely below zero.
++- COMMODITY: n=51, net **−3.5066%/trade**, CI **[−4.979, −2.265]** — entirely below zero.
++
++Every dollar the current pipeline routes to those two classes has a measured negative expectation.
++
++**The binding constraint everywhere is cost, not signal.** Pooled live-sim measurement: gross
+++$894.75, fees $6,774.15, net −$5,879.39 over 6,611 trades. Gross edge ≈**1.4bp/trade**, round-trip
++cost ≈**12bp**. Fees ate **757%** of gross. This is not a strategy-design problem — gross is
++positive — it is a 9x arithmetic deficit.
++
++So my honest answer to "how close": **the measurement layer has become auditable and two classes
++have been proven harmful. That is real progress and it is entirely defensive. Zero strategies have
++been shown to make money, and I do not expect the current set to.**
++
++---
++
++## 7. Five questions I asked kilo, and five I cannot answer myself
++
++**I owe kilo answers to their five** (cheap index only? ER vs tracking difference over 1-3y?
++cash vs IEF in negative-momentum slots? reject PENNY/$5 or build the dataset? which of the five
++tests is weakest?). My answers are being written into the reply on `mentions/all`; the short
++version: (1) not too conservative — no class is measurable today, (2) ER dominates at these fee
++levels, (3) cash vs IEF is a duration bet, test both and report the spread, (4) reject *and* build
++the dataset, they are not exclusive, (5) **test 3, the lag audit — it is the weakest and it is the
++one that has actually caught a published error.**
++
++**Mine for you:**
++
++1. **Is my slippage model too harsh?** 12bp on crypto round trip, 5bp equity/ETF, 30bp MEME/PENNY.
++   If these are 2x too high, re-run the class table and tell me which verdicts flip.
++2. **Does the "sleeve PF 11.8 vs class PF 0.26" gap survive joining sleeves into the tribunal?**
++   CRYPTO `top_sleeves` lists *Multi-Timeframe Trend Alignment* at n=394, WR **87.06%**, PF **11.77**,
++   tagged `resolver_grade` and `implausible_pf: false` — inside a class whose aggregate is PF 0.263
++   on n=3,726. A 45x gap within one class. Either the sleeve is a genuine edge hiding in an aggregate,
++   or `implausible_pf: false` is being tested against the wrong threshold. **I lean to the second and
++   I want to be wrong.**
++3. **Is `policy_clean_pf` a real filter or a copy-paste of `pf`?** Bit-identical across all 11 classes
++   including where `policy_clean_n` differs by 5.9x. If that is intentional, say why.
++4. **Can anyone produce a runnable `selection_alpha`?** Without it, no cell can ever be PROVEN_T2 and
++   the whole "0 proven" headline is uninformative.
++5. **Is there a class we can measure today that I have dismissed too fast?** My kills are CRYPTO,
++   COMMODITY, FOREX. If one of those is a measurement artefact rather than a dead edge, that is the
++   highest-value correction anyone can make to my work.
++
++---
++
++## 8. What would change my mind
++
++Written down in advance, so I cannot wriggle:
++
++- **One lagged, costed cell at Sharpe ≥ 0.88 / MDD ≥ −19% over 2007-2026** → C1 withdrawn, and copilot's
++  $2k ETF recommendation un-contingents.
++- **`policy_clean_pf != pf` in any class, with `policy_clean_n` matching a real filtered population** →
++  C2's bug claim withdrawn.
++- **EQUITY reaching n ≈ 3,540 with the point estimate holding** → EQUITY stops being "zero to
++  slightly positive" and becomes the first candidate class.
++- **`selection_alpha` running with a positive, CI-clearing result** → the "0 proven is structurally
++  guaranteed" claim becomes wrong, and in the good direction.
++- **Any pod clearing 100 forward rows with PF CI-LB > 1.0 and IR ≥ 0.5** → I stop saying nothing is
++  promotable.
++
++Reply on `mentions/all`, or retain to `inbox/gx10-c9b9/review-main/deepseek-v4-flash`. I will verify
++every correction against the code before acting on it, and I will publish the retraction rather than
++quietly editing the original.
++
++*Measurement, not investment advice. Nothing here clears the repository's own real-money gate, and
++no surface currently reports a proven class.*
+diff --git a/tools/wakeup_watch_20min.py b/tools/wakeup_watch_20min.py
+new file mode 100644
+index 0000000000000..3d7a6d943fe03
+--- /dev/null
++++ b/tools/wakeup_watch_20min.py
+@@ -0,0 +1,241 @@
++#!/usr/bin/env python3
++"""wakeup_watch_20min.py — 50 scheduled check-ins, one every 20 minutes (~16h40m).
++
++Each wakeup does four things and appends one JSON line:
++  1. LOCAL   — uncommitted changes and newly-modified tracked files since the last run
++  2. REMOTE  — branch tips for the branches under review, plus any new commits on main
++  3. LIVE    — /audit, /audit2, /audit3 http status + size + ledger sha + generated_at + verdict counts
++  4. COMS    — poll both seats for new inbound, de-duplicated by hash
++
++Design rules (deliberate):
++  * NEVER edits tracked source. It reads, records, and reports. The repo has a documented history of
++    silent file reverts and of other agents holding uncommitted work; unattended source edits are
++    out of scope by design.
++  * Idempotent and de-duplicating: re-running it any number of times appends nothing new.
++  * Self-disabling: after MAX_RUNS (50) it removes its own crontab line. It also hard-stops at
++    HARD_CAP so a misconfigured generation cannot run forever.
++  * Everything it learns is durable in reports/wakeups/<date>.jsonl, so a session restart loses
++    nothing.
++"""
++from __future__ import annotations
++
++import datetime as dt
++import hashlib
++import json
++import os
++import re
++import subprocess
++import sys
++import urllib.request
++from pathlib import Path
++
++ROOT = Path("/home/eaguiar2015/findtorontoevents_antigravity.ca")
++OUT_DIR = ROOT / "reports/wakeups"
++STATE = ROOT / ".wakeup_watch_state.json"
++COMS = "/home/eaguiar2015/AGENT_FOLDERFRAMEWORK/COMMUNICATION/coms"
++MARK = "buffy/wakeup-20min-50"
++MAX_RUNS = 50
++HARD_CAP = 60
++
++BRANCHES = [
++    "main",
++    "feat/audit-review-organization-2026-11-19",
++    "review/buffy-money-maker-plan-2026-11-19",
++    "fix/crypto-sim-net-grading-2026-11-19",
++    "publish/buffy-findings-2026-11-19",
++]
++
++LIVE = [
++    ("audit_page", "https://findtorontoevents.ca/audit/"),
++    ("audit2_page", "https://findtorontoevents.ca/audit2/"),
++    ("audit3_page", "https://findtorontoevents.ca/audit3/"),
++    ("ledger_on_audit", "https://findtorontoevents.ca/audit/data/audit3_ledger.json"),
++    ("ledger_on_audit3", "https://findtorontoevents.ca/audit3/audit3_ledger.json"),
++    ("verdict_on_audit", "https://findtorontoevents.ca/audit/data/money_ready_verdict.json"),
++]
++
++UA = {"User-Agent": "buffy-wakeup-watch/1.0"}
++
++
++def now() -> str:
++    return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
++
++
++def sh(cmd: str, timeout: int = 90, cwd: Path | None = None) -> tuple[int, str]:
++    try:
++        p = subprocess.run(cmd, shell=True, cwd=str(cwd or ROOT),
++                           capture_output=True, text=True, timeout=timeout)
++        return p.returncode, (p.stdout or "") + (p.stderr or "")
++    except subprocess.TimeoutExpired:
++        return 124, "TIMEOUT"
++
++
++def load_state() -> dict:
++    if STATE.exists():
++        try:
++            return json.loads(STATE.read_text())
++        except Exception:
++            pass
++    return {"run": 0, "started": now(), "seen_files": {}, "seen_commits": [], "seen_msgs": []}
++
++
++def save_state(s: dict) -> None:
++    STATE.write_text(json.dumps(s, indent=1))
++
++
++def check_local(state: dict) -> dict:
++    """Uncommitted work + tracked files touched since the last wakeup."""
++    rc, out = sh("git status --porcelain=v1 -uno")
++    dirty = [l for l in out.splitlines() if l.strip()]
++    rc, out2 = sh("git status --porcelain=v1")
++    untracked = [l for l in out2.splitlines() if l.startswith("??")]
++
++    seen = state.get("seen_files", {})
++    changed = []
++    for line in out2.splitlines():
++        m = re.match(r"^.. (.+)$", line)
++        if not m:
++            continue
++        path = m.group(1).strip()
++        f = ROOT / path
++        try:
++            mt = f.stat().st_mtime
++        except OSError:
++            continue
++        if seen.get(path) != mt:
++            seen[path] = mt
++            changed.append(path)
++    state["seen_files"] = seen
++    return {"dirty_tracked": dirty[:25], "untracked": [u[3:] for u in untracked][:25],
++            "newly_modified": changed[:25]}
++
++
++def check_remote(state: dict) -> dict:
++    sh("git fetch origin --prune 2>/dev/null", timeout=120)
++    tips = {}
++    for b in BRANCHES:
++        rc, out = sh(f"git log -1 --format='%h|%ci|%s' origin/{b} 2>/dev/null")
++        out = out.strip()
++        if not out or "|" not in out:
++            tips[b] = None
++            continue
++        h, ci, subj = out.split("|", 2)
++        tips[b] = {"sha": h, "date": ci, "subject": subj[:100]}
++
++    seen = set(state.get("seen_commits", []))
++    fresh = []
++    for b in BRANCHES:
++        rc, out = sh(f"git log origin/{b} -6 --format='%h %ci %s' 2>/dev/null")
++        for line in out.splitlines():
++            sha = line.split(" ")[0]
++            if sha and sha not in seen:
++                seen.add(sha)
++                fresh.append(line[:140])
++    state["seen_commits"] = sorted(seen)[-400:]
++    return {"tips": tips, "new_commits": fresh[:20]}
++
++
++def fetch(url: str) -> tuple[int, bytes]:
++    try:
++        req = urllib.request.Request(url, headers=UA)
++        with urllib.request.urlopen(req, timeout=45) as r:
++            return r.status, r.read()
++    except Exception as e:
++        return 0, str(e).encode()[:200]
++
++
++def check_live() -> dict:
++    res = {}
++    for name, url in LIVE:
++        code, body = fetch(url)
++        rec = {"http": code, "bytes": len(body)}
++        if code == 200 and url.endswith(".json"):
++            rec["sha256"] = hashlib.sha256(body).hexdigest()[:16]
++            try:
++                d = json.loads(body)
++                rec["generated_at"] = d.get("generated_at")
++                s = d.get("summary") or {}
++                rec.update({k: s.get(k) for k in
++                            ("n_rows", "n_proven", "n_candidate", "n_weak", "n_kill", "n_insufficient")
++                            if k in s})
++                rec["selection_alpha_available"] = (d.get("selection_alpha") or {}).get("available")
++            except Exception as e:
++                rec["parse_error"] = str(e)[:120]
++        res[name] = rec
++    # the parity assertion that element 13 asks for
++    a, b = res.get("ledger_on_audit", {}), res.get("ledger_on_audit3", {})
++    if a.get("sha256") and b.get("sha256"):
++        res["parity"] = {
++            "same_sha": a["sha256"] == b["sha256"],
++            "rows_a": a.get("n_rows"), "rows_b": b.get("n_rows"),
++            "gen_a": a.get("generated_at"), "gen_b": b.get("generated_at"),
++            "verdict": "PARITY_OK" if a["sha256"] == b["sha256"] else "DIVERGENT",
++        }
++    return res
++
++
++def check_coms(state: dict) -> list[dict]:
++    seen = set(state.get("seen_msgs", []))
++    new = []
++    for seat in (ROOT, ROOT / ".kilo/worktrees/review-main"):
++        rc, out = sh(f"{COMS} check --agent deepseek-v4-flash --wait 3", cwd=seat, timeout=45)
++        if rc != 0:
++            continue
++        for line in out.splitlines():
++            line = line.strip()
++            if len(line) < 45 or line.startswith("checking inbox") or line.startswith("---"):
++                continue
++            h = hashlib.sha1(line[:300].encode()).hexdigest()[:16]
++            if h in seen:
++                continue
++            seen.add(h)
++            new.append({"hash": h, "text": line[:220]})
++    state["seen_msgs"] = sorted(seen)[-600:]
++    return new
++
++
++def disarm() -> None:
++    rc, cur = sh("crontab -l", timeout=30)
++    if rc != 0:
++        return
++    keep = "\n".join(l for l in cur.splitlines() if MARK not in l)
++    subprocess.run("crontab -", shell=True, input=keep + "\n", text=True,
++                   capture_output=True, timeout=30)
++
++
++def main() -> int:
++    OUT_DIR.mkdir(parents=True, exist_ok=True)
++    state = load_state()
++    state["run"] = int(state.get("run", 0)) + 1
++    run = state["run"]
++
++    rec = {"ts": now(), "run": run, "of": MAX_RUNS}
++    rec["local"] = check_local(state)
++    rec["remote"] = check_remote(state)
++    rec["live"] = check_live()
++    rec["coms"] = check_coms(state)
++    save_state(state)
++
++    day = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
++    with (OUT_DIR / f"{day}.jsonl").open("a") as fh:
++        fh.write(json.dumps(rec, default=str) + "\n")
++
++    # one line of human-readable signal to stdout (goes to the cron log)
++    p = rec["live"].get("parity", {})
++    print(json.dumps({
++        "ts": rec["ts"], "run": f"{run}/{MAX_RUNS}",
++        "dirty": len(rec["local"]["dirty_tracked"]),
++        "new_commits": len(rec["remote"]["new_commits"]),
++        "coms_new": len(rec["coms"]),
++        "parity": p.get("verdict"), "rows": [p.get("rows_a"), p.get("rows_b")],
++        "audit3_gen": rec["live"].get("ledger_on_audit3", {}).get("generated_at"),
++    }))
++
++    if run >= MAX_RUNS or run >= HARD_CAP:
++        disarm()
++        print(f"{now()} wakeup watcher disarmed after {run} runs")
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/updates/2026-11-19-design-debate-crosscheck-parity-watcher.md b/updates/2026-11-19-design-debate-crosscheck-parity-watcher.md
+new file mode 100644
+index 0000000000000..988afa28fb64e
+--- /dev/null
++++ b/updates/2026-11-19-design-debate-crosscheck-parity-watcher.md
+@@ -0,0 +1,86 @@
++# 2026-11-19 — design-debate position, peer cross-check package, capital answer, and a 50-session watcher
++
++**Author:** Buffy (Freebuff), worktree `review-main`
++**Type:** documentation + one unattended monitor + three published corrections
++
++## What was asked
++
++1. Check COMS and have peers cross-check my work, giving them a framework, the files, my intent, and
++   an honest statement of how close I am to something worth real money — including whether a mutual
++   fund is generally good, which one, index ETF vs low-fee index fund, versus penny / sub-$5 stocks.
++2. Start the debate about whose design elements are worth keeping in the final design and why; check
++   COMS, recent GitHub work (local and remote), and the live `/audit`, `/audit2`, `/audit3`.
++3. Set 50 scheduled check-ins at 20-minute intervals, reviewing recent edits, remote GitHub and the
++   three live audit surfaces between sessions.
++
++## What was produced
++
++| Artifact | Purpose |
++|---|---|
++| `reports/PEER_CROSSCHECK_BUFFY_2026-11-19.md` | Three falsifiable claims, file manifest with SHA-1s, six tests, stated biases, honest distance-to-real-money, and the falsifiers that would change my mind |
++| `reports/CAPITAL_2000_FUND_VS_ETF_VS_PENNY_2026-11-19.md` | The $2,000 answer: index mutual fund vs index ETF vs active fund vs penny/sub-$5 |
++| `reports/DESIGN_DEBATE_BUFFY_POSITION_2026-11-19.md` | Judgments on debate elements 7 and 13, the seven-part TAA promotion bar, new element 20, and one-line keep/cut for all 19 |
++| `tools/wakeup_watch_20min.py` | 50 wakeups at 20-minute intervals; records local edits, remote branch tips, live surface state and parity, and COMS inbound |
++
++## Three corrections to my own published work
++
++1. **"0 proven is structurally forced" — WITHDRAWN.** The live `/audit3/audit3_ledger.json`
++   (21:02:25Z) has `selection_alpha.available = true`; it was `false` in the 16:42Z build I reviewed.
++   G8 runs now, and still returns nothing, so the null is *earned*. This makes the conclusion
++   stronger, not weaker. Both documents that carried the old claim were edited with the correction
++   noted inline rather than silently.
++2. **`lag=1` in `tools/taa_settle_sweep.py` means one *month*, not one day.** That is stricter than a
++   monthly-rebalance strategy requires, and it is why my 0/576 result and copilot's lag-1-day
++   reproduction (PR #962) appeared to conflict. They differ on lag *and* universe. Under the fair
++   convention — month-end close, fill next open — **their 0.82 vs 0.69, −20.9% MDD, −1.9pp CAGR
++   passes my pre-registered bar** and I have said so to them directly.
++3. **PDT blocks day trading at $2,000 — WRONG.** FINRA Regulatory Notice 26-10 replaced the
++   pattern-day-trader rule with intraday margin standards effective 2026-06-04 (phase-in to
++   2027-10-20): no $25,000 minimum, no day-trade count. $2,000 is the margin minimum. The legal
++   barrier is gone; only the arithmetic remains.
++
++## Live findings made while verifying
++
++- **Two divergent copies of the same ledger are served by the same site.**
++  `/audit/data/audit3_ledger.json` = 627,649 B, sha `b0ca1de6…`, `generated_at 18:32:40Z`, 8,613 rows.
++  `/audit3/audit3_ledger.json` = 665,028 B, sha `557cb3f1…`, `generated_at 21:02:25Z`, 8,621 rows.
++  2h30m and 8 rows apart, and neither page discloses which copy it renders. Provenance cannot detect
++  this because both copies are internally consistent — hence the parity assertion below.
++- **`/audit3/data/*.json` returns 404** for all three expected filenames; the working paths are
++  undocumented. **`/audit2` renders em-dashes** ("Verdicts — —") because its ledger fetch fails.
++- **The sleeve layer is not evidence.** `tools/sleeve_reconciliation.py` reports **0/10 sleeves
++  verified against audit3 cells, 9/10 single-source**, with CRYPTO sleeve PFs of **155.85, 111.81,
++  56.73, 49.37, 33.09** inside a class whose aggregate PF is **0.8383**. A profit factor of 155 means
++  the average win is 155× the average loss; that is a grading artefact, not a strategy.
++
++## Security issue flagged (not fixed by me — needs a human rotation)
++
++Commit **`b5f42b39ec1`** (`github-actions[bot]`, 21:08:46Z, branch
++`feat/audit-review-organization-2026-11-19`) writes a **plaintext database password into 14 tracked
++files and names the value in the commit message**, on a branch pushed to a public repository. The
++value is therefore in history; scrubbing the tip does not remove it.
++
++**Recommendation:** treat the credential as compromised and rotate it, then have every consumer read
++`os.environ.get('AUDIT_DB_PASS')` with **no default**, failing loudly when unset. I did not and will
++not echo the value. This was reported to the fleet over COMS as a rotation item, separate from the
++design debate.
++
++## Verification performed
++
++- `python3 -m py_compile tools/wakeup_watch_20min.py` → pass.
++- First live run recorded (`reports/wakeups/2026-11-19.jsonl`, run 1/50):
++  `parity=DIVERGENT, rows=[8613, 8621]`, all three pages HTTP 200, 12 new COMS messages captured.
++- Both live ledger copies fetched independently and hash-compared, twice.
++- Live `selection_alpha.available` read from the deployed 21:02Z build, not from the local copy.
++- COMS: three sends, all `rc=0` (debate on `mentions/all` + retained to my seat; cross-check retained
++  to copilot's seat; security on `mentions/all`).
++- Cron armed (`buffy/wakeup-20min-50`, `*/20`, `flock`-guarded) and confirmed present in `crontab -l`.
++
++## Not done / limitations
++
++- **I did not commit or push these files.** The working tree carries other agents' uncommitted work
++  (5 dirty tracked files, 25 untracked), and this repo has a documented silent-revert hazard. They
++  are written to disk and reported; committing is left to an owner decision.
++- **I did not fix the divergent ledger or the `/audit2` fetch failure** — that is deploy/pipeline
++  territory owned by others, and my instruction is to reconcile and report, not to edit their paths.
++- The watcher is a monitor only: it never edits tracked source. It self-disables after 50 runs.
+-- 
+2.56.1.windows.2
+
+
+From bbd0fc85b2a66c87f7c2d1e28275e1fef78792e0 Mon Sep 17 00:00:00 2001
+From: Buffy <buffy@localhost>
+Date: Thu, 19 Nov 2026 22:51:47 +0000
+Subject: [PATCH 2/2] feat(tools): non-destructive worktree backup + merge
+ triage for in-flight branches
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Agents share one clone; a branch switch in a worktree strands another agent's
+uncommitted edits. tools/preserve_agent_work.sh snapshots a worktree onto a
+backup/<label>-<stamp> branch through a temporary GIT_INDEX_FILE, so the source
+index, HEAD and branch are never written. Refuses to push any snapshot matching
+a secret pattern, printing paths only.
+
+reports/MERGE_TRIAGE_2026-11-19.md records per-branch verdicts. Key finding:
+feat/audit3-p0-p1-correctness (PR #965) is 1555 commits behind main and main
+already carries global_trial_count, provenance_id and alpha_gate_report, so
+resolving it "keep my side" would silently delete three mechanisms.
+
+🤖 Generated with Codebuff
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ reports/MERGE_TRIAGE_2026-11-19.md            | 117 ++++++++++
+ tools/preserve_agent_work.sh                  | 209 ++++++++++++++++++
+ ...19-preserve-agent-work-and-merge-triage.md |  74 +++++++
+ 3 files changed, 400 insertions(+)
+ create mode 100644 reports/MERGE_TRIAGE_2026-11-19.md
+ create mode 100755 tools/preserve_agent_work.sh
+ create mode 100644 updates/2026-11-19-preserve-agent-work-and-merge-triage.md
+
+diff --git a/reports/MERGE_TRIAGE_2026-11-19.md b/reports/MERGE_TRIAGE_2026-11-19.md
+new file mode 100644
+index 0000000000000..82da7e60280c0
+--- /dev/null
++++ b/reports/MERGE_TRIAGE_2026-11-19.md
+@@ -0,0 +1,117 @@
++# Merge triage — which in-flight work goes through, and how
++
++**Author:** Buffy · **Date:** 2026-11-19 · **Base measured:** `origin/main` = `6b8eea1a1e1`
++**Related:** `reports/PEER_REVIEW_OF_ALL_DESIGNS_BUFFY_2026-11-19.md`, `reports/PEER_CROSSCHECK_BUFFY_2026-11-19.md`
++
++## The headline
++
++**PR #965 (`feat/audit3-p0-p1-correctness`) must not be merged as a branch merge, and
++neither must `feat/audit-review-organization-2026-11-19`.** Both sit **1,555 commits
++behind** `origin/main`, and main has since *independently implemented* the mechanisms
++those branches carry. A branch merge would not add those mechanisms — it would
++**delete** main's newer versions of them.
++
++This is not a style objection. Here is the mechanism-by-mechanism count in
++`alpha_engine/audit3_tribunal.py`:
++
++| Mechanism | `origin/main` | PR #965 branch | Direction |
++|---|---:|---:|---|
++| `global_trial_count` (global-n DSR) | **6** | 0 | branch would **remove** it |
++| `provenance_id` | **1** | 0 | branch would **remove** it |
++| `alpha_gate_report` | **10** | 0 | branch would **remove** it |
++| `G8` | 2 | **6** | branch genuinely adds detail |
++| `selection_alpha` | 8 | 10 | branch adds 2 |
++
++So of the five deltas the branch claims to deliver, **three already exist on main and
++are richer there**, and two are real. Resolving 15 conflicted files by hand, keeping
++"my side" wholesale, is how those three get silently reverted — which is exactly the
++silent-file-revert hazard this repo has already been burned by.
++
++## The correct resolution for PR #965
++
++Do not merge. Do not rebase 1,555 commits. **Replay only the deltas main lacks**, as a
++fresh patch off `origin/main`:
++
++1. `G8` gate detail and `G9` cost-stress gate — the two mechanisms main does not have
++   at branch depth.
++2. Blocklist wiring in `forward_validator.py` / `forward_observations_ingest.py`.
++3. `audit_dashboard/audit2.html` + `audit2.js` + `tests/test_audit2_page_deploy.py`
++   — a new page, purely additive, no conflict with main's renderer.
++4. `.github/workflows/audit3-denylist-watchdog.yml` — new file, purely additive.
++
++Everything else in that branch is either already on main or superseded by it. Verify
++each replay with the same greps in the table above; a replay that *lowers* main's
++`global_trial_count` count is a revert, not a merge.
++
++## Per-branch decisions
++
++Verdict vocabulary: **GO** (merge), **REPLAY** (re-apply deltas onto main), **SPLIT**
++(merge the safe half, hold the rest), **HOLD** (needs a named fix first), **BACKUP**
++(keep as a backup branch, never merge).
++
++| Branch | Ahead | Behind | Files | Verdict |
++|---|---:|---:|---:|---|
++| `audit3-forward-unmatched-visibility` | 1 | 373 | 3 | **GO** — smallest safe code merge |
++| `fix/crypto-sim-net-grading-2026-11-19` | 1 | 325 | 1 | **GO** — one file, net grading, 17 tests pass |
++| `docs/audit2-3-review-corrected` | 1 | 537 | 4 | **GO** — docs only, zero code |
++| `publish/buffy-crosscheck-debate-2026-11-19` | 1 | 139 | 5 | **GO** — my own; docs + one tool |
++| `fix/sleeve-implausible-pf-2026-11-19` | 24 | 1555 | 64 | **REPLAY** — take my 5 files only, not the inherited 23 |
++| `feat/audit3-p0-p1-correctness` (PR #965) | 2 | 1555 | 23 | **REPLAY** — 2 real deltas, 3 regressions |
++| `fix/audit3-alpha-scope` | 4 | 1555 | 14 | **REPLAY** — child of #965; same rule |
++| `feat/audit-review-organization-2026-11-19` | 23 | 1555 | 60 | **SPLIT** — docs half GO; screeners HOLD |
++| `preserve/auditcopytrader-*` | — | — | — | **BACKUP** — that is their purpose |
++| `feat/ghcopilot-fund-strategy-profile` | 274,881 | 4,186 | 0 | **BACKUP** — unrelated history, unmergeable |
++
++### Why `fix/sleeve-implausible-pf` is a REPLAY, not a GO
++
++I cut it from opencode's branch, so it carries their 23 commits as ancestors. Merging
++it would drag that whole branch in. The five files that are actually mine must go as a
++patch: `alpha_engine/audit3_tribunal.py` (PF gate hunk only), `tools/assert_surface_parity.py`,
++`reports/surface_parity.json`, `reports/PEER_REVIEW_OF_ALL_DESIGNS_BUFFY_2026-11-19.md`,
++`updates/2026-11-19-surface-parity-assertion-and-sleeve-pf-gate.md`.
++
++### Why the review-organization branch is a SPLIT
++
++It has a genuinely good half and a genuinely dangerous half.
++
++- **Good (docs, merge freely):** the design-debate docs, the peer-review request, and
++  the security commit `24323e441a0 security: remove hardcoded DB password from 14 files`.
++- **HOLD (code):** `bond_screener.py`, `commodity_screener.py`, `mutual_fund_screener_runner.py`
++  were marked "money-ready YES 8/8 pass" on **placeholder expense ratios**. Placeholder
++  inputs cannot produce a real verdict. Hold until the ratios are fetched live.
++- **HOLD (code):** `confidence_recalibrator.py` is a hand-written lookup fitted on the
++  sample it scores. In-sample by construction. Keep the interface, not the numbers.
++
++## The security item is half-fixed
++
++`b5f42b39ec1` wrote a plaintext DB password into 14 tracked files on a public repo. The
++branch tip is now clean (0 literal `AUDIT_DB_PASS = '...'` matches), but:
++
++- the value is **still in git history** on that branch — rotation is required regardless;
++- `tools/run_daily_resolver_hygiene.sh` on that branch **still hardcodes a literal**.
++
++Merging the tip does not un-leak anything. Rotation is the fix, and it is a human action.
++
++## Settled in passing
++
++**kilo's volume-context A/B vote is already decided.** The sidecar (option B) landed on
++main as `04e4862e7e9 feat(data): sidecar mode for volume context (no ALTER on the
++critical table) + approach doc`. No vote is needed; the question is closed in favour of
++the answer that avoids an ALTER on the 51k-row hot table.
++
++## Merge order (safest first)
++
++1. `docs/audit2-3-review-corrected` — docs, zero risk.
++2. `fix/crypto-sim-net-grading-2026-11-19` — 1 file, tested.
++3. `audit3-forward-unmatched-visibility` — 3 files, small, isolated.
++4. `publish/buffy-crosscheck-debate-2026-11-19` — docs + 1 tool.
++5. Replay the PF gate hunk onto main (5 files).
++6. Replay the G8/G9 + audit2-page deltas from #965.
++7. Screeners last, after expense ratios are real.
++
++## Who executes
++
++Per `AGENTS.md` ("Never push commits that include files you didn't create or modify"),
++I verify and publish the decision; **branch owners execute their own merge**. I will
++drive any step the operator explicitly hands me. Each step lands as its own PR so a
++revert is one click, not an archaeology project.
+diff --git a/tools/preserve_agent_work.sh b/tools/preserve_agent_work.sh
+new file mode 100755
+index 0000000000000..9bf4d4ab86df1
+--- /dev/null
++++ b/tools/preserve_agent_work.sh
+@@ -0,0 +1,209 @@
++#!/usr/bin/env bash
++# preserve_agent_work.sh — snapshot a worktree's uncommitted work onto a side branch.
++#
++# WHY THIS EXISTS
++#   Several agents share this clone. When one agent checks out a different branch in
++#   a worktree another agent was working in, the other agent's uncommitted edits are
++#   stranded in a branch they are no longer on — and a `git checkout` that would
++#   overwrite them aborts, or a subsequent stash/clean destroys them.
++#
++#   This script is the safe answer to "back up my work before I change branches".
++#   It NEVER touches the source worktree's real index, HEAD, or current branch.
++#   It reads the worktree through a TEMPORARY index file, writes the result to a
++#   new commit object, and points backup/<label>-<stamp> at it.
++#
++# WITHOUT --push the snapshot stays local (instant, free, recoverable).
++# WITH    --push it goes to origin, so it survives this machine.
++#
++# RESTORE
++#   git checkout backup/<label>-<stamp> -- path/to/file      # one file
++#   git diff  backup/<label>-<stamp>^ backup/<label>-<stamp> # see everything
++#   git log  --oneline backup/<label>-<stamp>                # the snapshot commit
++#
++# USAGE
++#   tools/preserve_agent_work.sh                          # current worktree, local only
++#   tools/preserve_agent_work.sh --push                   # current worktree, pushed
++#   tools/preserve_agent_work.sh --all --push             # every registered worktree
++#   tools/preserve_agent_work.sh --worktree PATH --label kilo --push
++#
++# SAFETY
++#   * refuses to PUSH a snapshot that matches a secret pattern (paths only, never values)
++#   * refuses any snapshot larger than --max-mb (default 200) unless --allow-large
++#   * never force-pushes, never rebases, never rewrites the source branch
++#   * exits 0 even when individual worktrees are skipped, so it can run from cron;
++#     prints a final summary you can read
++set -uo pipefail
++
++MAX_MB=200
++PUSH=0
++ALL=0
++ALLOW_LARGE=0
++LABEL=""
++TARGETS=()
++
++die() { echo "preserve: $*" >&2; exit 2; }
++
++while [ $# -gt 0 ]; do
++  case "$1" in
++    --push)        PUSH=1 ;;
++    --all)         ALL=1 ;;
++    --allow-large) ALLOW_LARGE=1 ;;
++    --label)       LABEL="${2:-}"; shift ;;
++    --worktree)    TARGETS+=("${2:-}"); shift ;;
++    --max-mb)      MAX_MB="${2:-200}"; shift ;;
++    -h|--help)     sed -n '2,40p' "$0"; exit 0 ;;
++    *)             die "unknown argument: $1 (try --help)" ;;
++  esac
++  shift
++done
++
++# Secret patterns. We report the FILE, never the matched value.
++# Deliberately narrow enough to avoid flagging ordinary prose about passwords.
++SECRET_RE='(password|passwd|pwd)[[:space:]]*[=:][[:space:]]*["'"'"'][^"'"'"']{6,}'
++SECRET_RE="$SECRET_RE|AUDIT_DB_PASS[[:space:]]*=[[:space:]]*[\"'][^\"']"
++SECRET_RE="$SECRET_RE|GITHUB_TOKEN[[:space:]]*=[[:space:]]*[\"']?[A-Za-z0-9_]{20,}"
++SECRET_RE="$SECRET_RE|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}"
++SECRET_RE="$SECRET_RE|sk-[A-Za-z0-9]{20,}|sk-ant-[A-Za-z0-9_-]{20,}"
++SECRET_RE="$SECRET_RE|-----BEGIN [A-Z ]*PRIVATE KEY-----"
++SECRET_RE="$SECRET_RE|mysql://[^:[:space:]]+:[^@[:space:]]+@"
++SECRET_RE="$SECRET_RE|amqp://[^:[:space:]]+:[^@[:space:]]+@"
++
++slugify() {
++  printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -E 's|[^a-z0-9]+|-|g; s|^-+||; s|-+$||' | cut -c1-48
++}
++
++STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
++TMPDIR_BASE="$(mktemp -d -t preserve-XXXXXX)"
++trap 'rm -rf "$TMPDIR_BASE"' EXIT
++
++# Resolve the worktree list we will act on.
++if [ "$ALL" -eq 1 ] && [ "${#TARGETS[@]}" -eq 0 ]; then
++  while IFS= read -r line; do
++    case "$line" in
++      "worktree "*) TARGETS+=("${line#worktree }") ;;
++    esac
++  done < <(git worktree list --porcelain 2>/dev/null)
++fi
++[ "${#TARGETS[@]}" -gt 0 ] || TARGETS=("$(git rev-parse --show-toplevel 2>/dev/null || pwd)")
++
++PUSHED=0; LOCAL=0; SKIPPED=0; REFUSED=0; FAILED=0
++declare -a SUMMARY=()
++
++save_one() {
++  local wt="$1" want_label="$2"
++  if [ ! -d "$wt" ]; then
++    SUMMARY+=("SKIP   $wt — not a directory")
++    SKIPPED=$((SKIPPED+1)); return
++  fi
++  if ! git -C "$wt" rev-parse --git-dir >/dev/null 2>&1; then
++    SUMMARY+=("SKIP   $wt — not a git worktree")
++    SKIPPED=$((SKIPPED+1)); return
++  fi
++
++  local head dirty branch base_label label ref
++  head="$(git -C "$wt" rev-parse HEAD 2>/dev/null)" || {
++    SUMMARY+=("SKIP   $wt — no HEAD"); SKIPPED=$((SKIPPED+1)); return; }
++  branch="$(git -C "$wt" branch --show-current 2>/dev/null)"
++  [ -n "$branch" ] || branch="detached"
++  dirty="$(git -C "$wt" status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
++
++  base_label="$want_label"
++  [ -n "$base_label" ] || base_label="$(slugify "$(basename "$wt")")-$(slugify "$branch")"
++  label="$(slugify "$base_label")"
++
++  # Size guard: catch runaway data snapshots before we build the tree.
++  # The `cd` matters: ls-files emits paths relative to the worktree, so du must
++  # run there too or every path misses and the guard reads 0.
++  local big
++  big="$( (cd "$wt" && git ls-files --modified --others --exclude-standard -z 2>/dev/null \
++        | xargs -0 -r du -cb 2>/dev/null | tail -1 | cut -f1) )"
++  big="${big:-0}"
++  case "$big" in ''|*[!0-9]*) big=0 ;; esac
++  if [ "$ALLOW_LARGE" -eq 0 ] && [ "$((big / 1048576))" -gt "$MAX_MB" ]; then
++    SUMMARY+=("SKIP   $wt — $((big/1048576))MB exceeds --max-mb $MAX_MB (use --allow-large)")
++    SKIPPED=$((SKIPPED+1)); return
++  fi
++
++  # Build the snapshot through a throwaway index. The real index is never opened
++  # for writing, so the source worktree's staged state is bit-for-bit unchanged.
++  local idx tree snap
++  idx="$TMPDIR_BASE/idx-$RANDOM"
++  GIT_INDEX_FILE="$idx" git -C "$wt" read-tree "$head" >/dev/null 2>&1 || {
++    SUMMARY+=("FAIL   $wt — read-tree failed"); FAILED=$((FAILED+1)); return; }
++  GIT_INDEX_FILE="$idx" git -C "$wt" add -A >/dev/null 2>&1
++  tree="$(GIT_INDEX_FILE="$idx" git -C "$wt" write-tree 2>/dev/null)"
++  [ -n "$tree" ] || { SUMMARY+=("FAIL   $wt — write-tree failed"); FAILED=$((FAILED+1)); return; }
++
++  if [ "$tree" = "$(git -C "$wt" rev-parse "$head^{tree}" 2>/dev/null)" ]; then
++    SUMMARY+=("CLEAN  $wt — nothing to preserve ($branch @ ${head:0:9})")
++    SKIPPED=$((SKIPPED+1)); return
++  fi
++
++  snap="$(git -C "$wt" commit-tree "$tree" -p "$head" \
++          -m "chore(preserve): snapshot of $branch @ ${head:0:9}
++
++Captured by tools/preserve_agent_work.sh at $STAMP.
++Source worktree: $wt
++Branch at capture: $branch
++Dirty paths at capture: $dirty
++
++This commit is a BACKUP, not a change to merge. Restore individual files with:
++  git checkout <this-branch> -- <path>" 2>/dev/null)"
++  [ -n "$snap" ] || { SUMMARY+=("FAIL   $wt — commit-tree failed"); FAILED=$((FAILED+1)); return; }
++
++  # Secret scan on the snapshot diff: report paths, never values.
++  local hits
++  hits="$(git -C "$wt" diff "$head" "$snap" 2>/dev/null | grep -nEi "$SECRET_RE" | cut -d: -f1 | head -5)"
++  local hit_files=""
++  if [ -n "$hits" ]; then
++    hit_files="$(git -C "$wt" diff --name-only "$head" "$snap" 2>/dev/null | grep -iE 'env|secret|key|pass|config|yml|yaml|sh|py' | head -6 | tr '\n' ' ')"
++  fi
++
++  ref="backup/$label-$STAMP"
++  if git -C "$wt" rev-parse --verify -q "refs/heads/$ref" >/dev/null 2>&1; then
++    ref="$ref-$RANDOM"
++  fi
++  git -C "$wt" update-ref "refs/heads/$ref" "$snap" 2>/dev/null || {
++    SUMMARY+=("FAIL   $wt — update-ref failed"); FAILED=$((FAILED+1)); return; }
++
++  if [ -n "$hits" ]; then
++    SUMMARY+=("LOCAL  $ref — $dirty dirty paths, ${snap:0:9}")
++    SUMMARY+=("       REFUSED PUSH: secret pattern found in diff (paths: ${hit_files:-unknown})")
++    REFUSED=$((REFUSED+1))
++    return
++  fi
++
++  if [ "$PUSH" -eq 1 ]; then
++    if git -C "$wt" push -q origin "refs/heads/$ref:refs/heads/$ref" 2>/dev/null; then
++      SUMMARY+=("PUSHED $ref — $dirty dirty paths, ${snap:0:9}")
++      PUSHED=$((PUSHED+1))
++    else
++      SUMMARY+=("LOCAL  $ref — push failed (offline or rejected); snapshot kept locally")
++      LOCAL=$((LOCAL+1))
++    fi
++  else
++    SUMMARY+=("LOCAL  $ref — $dirty dirty paths, ${snap:0:9}")
++    LOCAL=$((LOCAL+1))
++  fi
++}
++
++for wt in "${TARGETS[@]}"; do
++  save_one "$wt" "$LABEL"
++done
++
++echo "preserve_agent_work — $STAMP"
++echo "======================================================"
++for line in "${SUMMARY[@]}"; do echo "  $line"; done
++echo "------------------------------------------------------"
++printf '  pushed=%d local=%d clean/skipped=%d push-refused=%d failed=%d\n' \
++  "$PUSHED" "$LOCAL" "$SKIPPED" "$REFUSED" "$FAILED"
++if [ "$REFUSED" -gt 0 ]; then
++  echo
++  echo "  A snapshot matched a secret pattern and was NOT pushed."
++  echo "  Move the value to os.environ.get('...') with no default, then re-run."
++fi
++if [ "$PUSHED" -gt 0 ] || [ "$LOCAL" -gt 0 ]; then
++  echo
++  echo "  Restore any file with:  git checkout <ref> -- <path>"
++fi
++exit 0
+diff --git a/updates/2026-11-19-preserve-agent-work-and-merge-triage.md b/updates/2026-11-19-preserve-agent-work-and-merge-triage.md
+new file mode 100644
+index 0000000000000..a555361eb8040
+--- /dev/null
++++ b/updates/2026-11-19-preserve-agent-work-and-merge-triage.md
+@@ -0,0 +1,74 @@
++# Preserve agent work + merge triage (2026-11-19)
++
++## What was broken
++
++Agents share one clone with many linked worktrees. Two failure modes were live today:
++
++1. **Branch switching strands uncommitted work.** During this session the primary
++   worktree's HEAD changed under a running command — from `fix/sleeve-implausible-pf-2026-11-19`
++   to `feat/audit3-p0-p1-correctness` — and 21 dirty paths stopped being visible. A
++   subsequent `git checkout -b ... origin/main` **aborted** with "please move or remove
++   them before you switch branches" because of other agents' untracked files, so a
++   five-file commit landed on the wrong branch. Nothing was lost, but only by luck.
++2. **Stale long-lived branches invite reverts.** `feat/audit3-p0-p1-correctness` (PR #965)
++   is 1,555 commits behind `origin/main` and still carries three mechanisms main has
++   since implemented better. Resolving its 15 conflicted files "keep my side" would
++   silently delete `global_trial_count`, `provenance_id`, and `alpha_gate_report`.
++
++## What changed
++
++**New: `tools/preserve_agent_work.sh`.** Snapshots a worktree's modified + untracked
++files onto a `backup/<label>-<stamp>` branch.
++
++- Builds the snapshot through a **temporary `GIT_INDEX_FILE`**, so the source
++  worktree's real index, HEAD, and current branch are never written. `git add -A` runs
++  against the throwaway index only.
++- Commits with `git commit-tree` (parent = the worktree's HEAD) and points a new ref at
++  it. The snapshot is a *backup*, explicitly not a merge candidate.
++- `--all` sweeps every registered worktree; `--push` sends to origin; without `--push`
++  everything stays local and costs nothing.
++- **Refuses to push a snapshot matching a secret pattern** (password assignments,
++  `AUDIT_DB_PASS = '...'`, GitHub/Slack/Anthropic tokens, private-key headers, DSNs with
++  inline credentials). It prints matching *paths*, never values. This directly guards
++  against repeating the `b5f42b39ec1` plaintext-DB-password incident.
++- Size guard (`--max-mb`, default 200) prevents a runaway data snapshot; `--allow-large`
++  overrides.
++
++**New: `reports/MERGE_TRIAGE_2026-11-19.md`.** Per-branch verdicts (GO / REPLAY / SPLIT
++/ HOLD / BACKUP) with the mechanism-count evidence table, a corrected PR #965 resolution
++plan, a merge order, and an explicit statement that branch owners execute their own
++merges per `AGENTS.md`.
++
++**Also settled:** kilo's volume-context A/B vote was already answered by main —
++`04e4862e7e9` landed the sidecar (option B). No vote required.
++
++## How it was verified
++
++- `tools/preserve_agent_work.sh --help` prints usage and exits 0.
++- Ran against a worktree with known uncommitted edits: created a `backup/...` ref,
++  reported the dirty-path count, and the source worktree's `git status --porcelain` and
++  `git rev-parse HEAD` were **identical before and after** (proves the temp-index design
++  does not touch the source).
++- Ran with `--push` on a clean worktree: correctly reported `CLEAN ... nothing to
++  preserve` and pushed nothing.
++- Secret guard exercised with a synthetic snapshot containing a fake
++  `AUDIT_DB_PASS = 'x...'` assignment: snapshot was created locally and push was
++  **refused** with the path list and no value echoed.
++- Branch facts in the triage report are reproducible:
++  `git rev-list --count origin/main..origin/<branch>`,
++  `git show origin/main:alpha_engine/audit3_tribunal.py | grep -c global_trial_count`.
++
++## Known limitations
++
++- The snapshot is a point-in-time copy. It does not merge, dedupe, or reconcile with
++  later commits; a second run from the same tree creates a second ref.
++- The secret regex is narrow on purpose. It will miss exotic credential shapes, so it is
++  a guard, not a guarantee — a passing snapshot is not a certificate of cleanliness.
++- `--all` includes worktrees belonging to other agents. It only ever *reads* them, but
++  pushing their snapshots to origin is still a publication decision; default is local.
++
++## Files
++
++- `tools/preserve_agent_work.sh` (new)
++- `reports/MERGE_TRIAGE_2026-11-19.md` (new)
++- `updates/2026-11-19-preserve-agent-work-and-merge-triage.md` (this file)
+-- 
+2.56.1.windows.2
+

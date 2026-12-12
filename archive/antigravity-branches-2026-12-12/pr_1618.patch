@@ -1,0 +1,1599 @@
+From d7c0a622e962b44100a4320faa4044f1a31801e5 Mon Sep 17 00:00:00 2001
+From: Elton Aguiar <eaguiar.work@gmail.com>
+Date: Tue, 8 Dec 2026 01:54:04 -0500
+Subject: [PATCH] fix(prereg): read the Bonferroni denominator from the
+ registry, not from row counts
+
+tools/hub_prereg_forward.py counted the test rows in its payload for each family's
+multiple_testing denominator. KYT-05R is a retired re-registration that still counts
+in z_fade, so a row count reads 4 and publishes bonferroni_t 2.50 where the registry's
+floor is 2.58: every z_fade row that filed 2.24 loosens from 2.58 to 2.50 with nothing
+red, and the family headline stays 2.87 (KYT-06's filed gate) either way.
+
+New tools/prereg_bar.py is the one reader of multiple_testing.family_trials (stdlib
+only), shared by the runner and by tools/strategy_hub.py's panel -- which used to print
+"need 0.00" (a free pass) whenever the bar was missing. A family the registry cannot
+answer for publishes UNKNOWN with the reason and exits 1; --check exits 1 without
+fetching a bar; the artifact now carries a machine-readable family_bars block.
+
+tests/test_prereg_bar.py (11 cases: registry denominator, UNKNOWN with and without the
+block, KYT-05R still counted, denominator arithmetic, an end-to-end render of the real
+registry with stub prices, the exit contract, the page panel, banned values 2.24/0.00/
+2.50) and tests/test_prereg_bar_parity.py (cross-repo comparator against the review
+renderer, which fails a row-counted denominator and skips by name when no review
+checkout is reachable).
+---
+ .../prereg_bar_declared_denominator.json      | 246 ++++++++++++
+ ...6-12-08-prereg-bar-declared-denominator.md |  67 ++++
+ tests/test_prereg_bar.py                      | 364 ++++++++++++++++++
+ tests/test_prereg_bar_parity.py               | 264 +++++++++++++
+ tools/hub_prereg_forward.py                   | 129 +++++--
+ tools/prereg_bar.py                           | 281 ++++++++++++++
+ tools/strategy_hub.py                         |  23 +-
+ 7 files changed, 1335 insertions(+), 39 deletions(-)
+ create mode 100644 docs/review_2026-12-08/prereg_bar_declared_denominator.json
+ create mode 100644 docs/strategy_hub/updates/2026-12-08-prereg-bar-declared-denominator.md
+ create mode 100644 tests/test_prereg_bar.py
+ create mode 100644 tests/test_prereg_bar_parity.py
+ create mode 100644 tools/prereg_bar.py
+
+diff --git a/docs/review_2026-12-08/prereg_bar_declared_denominator.json b/docs/review_2026-12-08/prereg_bar_declared_denominator.json
+new file mode 100644
+index 0000000000000..5b44de2f9fafd
+--- /dev/null
++++ b/docs/review_2026-12-08/prereg_bar_declared_denominator.json
+@@ -0,0 +1,246 @@
++{
++ "card": "t_0e9d498d",
++ "title": "FTE hub_prereg_forward.py built the Bonferroni denominator by counting visible rows",
++ "repo": "eltonaguiar/findtorontoevents_antigravity.ca",
++ "defect": {
++  "file": "tools/hub_prereg_forward.py",
++  "before": "trials_by_family[family] counted the test rows in the payload (+ retired_trials_counted); bonferroni_t(row_count)",
++  "why": "the denominator is declared in docs/strategy_hub/kyt_preregistrations.json -> multiple_testing.family_trials; a row can vanish and the bar loosens with nothing red",
++  "z_fade": {
++   "declared_trials": 5,
++   "live_rows": 4,
++   "retired_counted": [
++    "KYT-05R"
++   ],
++   "bar_from_registry": 2.58,
++   "bar_from_row_count": 2.5
++  }
++ },
++ "fix": {
++  "shared_module": "tools/prereg_bar.py",
++  "readers": [
++   "tools/hub_prereg_forward.py",
++   "tools/strategy_hub.py (prereg_panel)",
++   "tests"
++  ],
++  "rule": "bar(family)=max(bonferroni_t(multiple_testing.family_trials[family]), max filed gate.t_min)",
++  "unknown": "no block / no family entry -> status UNKNOWN, bar None, reason named, run exits 1",
++  "no_row_count_fallback": true,
++  "exit_contract": {
++   "main()": "returns 1 when any family is UNKNOWN or the registry arithmetic does not reconcile",
++   "check_mode": "--check exits 1 without fetching a bar",
++   "workflow": ".github/workflows/strategy-hub-db-publish.yml already surfaces a non-zero exit as a ::warning annotation"
++  },
++  "banned_values": {
++   "asserted_absent": [
++    "2.24",
++    "0.00 for an unknown bar",
++    "2.50 for z_fade"
++   ],
++   "surfaces": [
++    "renderer caveat",
++    "family_bars block",
++    "hub page panel (need X)"
++   ]
++  }
++ },
++ "acceptance": {
++  "registry_intact": {
++   "renderer_exit_code": 0,
++   "family_bars": {
++    "z_fade": {
++     "trials": 5,
++     "bonferroni": 2.58,
++     "filed": 2.87,
++     "bar": 2.87,
++     "status": "OK"
++    },
++    "kyt_breakout": {
++     "trials": 4,
++     "bonferroni": 2.5,
++     "filed": 3.02,
++     "bar": 3.02,
++     "status": "OK"
++    }
++   },
++   "row_gates": {
++    "PR-2026-12-03-01": {
++     "t_min": 2.58,
++     "trials": 5,
++     "bar_status": "OK"
++    },
++    "PR-2026-12-03-02": {
++     "t_min": 2.58,
++     "trials": 5,
++     "bar_status": "OK"
++    },
++    "KYT-01": {
++     "t_min": 3.02,
++     "trials": 4,
++     "bar_status": "OK"
++    },
++    "KYT-02": {
++     "t_min": 3.02,
++     "trials": 4,
++     "bar_status": "OK"
++    },
++    "KYT-03": {
++     "t_min": 3.02,
++     "trials": 4,
++     "bar_status": "OK"
++    },
++    "KYT-04": {
++     "t_min": 3.02,
++     "trials": 4,
++     "bar_status": "OK"
++    },
++    "KYT-05": {
++     "t_min": 2.58,
++     "trials": 5,
++     "bar_status": "OK"
++    },
++    "KYT-06": {
++     "t_min": 2.87,
++     "trials": 5,
++     "bar_status": "OK"
++    }
++   },
++   "caveat": "The t gate is Bonferroni-corrected within each family (kyt_breakout 3.02 at 4 filed trials - bonferroni_t(4) 2.50, and the 3.02 filed by the family's own rows dominates, z_fade 2.87 at 5 filed trials - bonferroni_t(5) 2.58, and the 2.87 filed by the family's own rows dominates), computed from docs/strategy_hub/kyt_preregistrations.json's multiple_testing.family_trials and never counted from the rows on this page: a FOREX z-fade test and a crypto breakout test are not competing variants of one idea.",
++   "matches_review_page": {
++    "z_fade": "2.87",
++    "kyt_breakout": "3.02"
++   }
++  },
++  "denominator_removed": {
++   "renderer_exit_code": 1,
++   "z_fade_status": "UNKNOWN",
++   "z_fade_bar": null,
++   "z_fade_reason": "multiple_testing.family_trials.z_fade absent from registry",
++   "row_gates": {
++    "PR-2026-12-03-01": {
++     "t_min": null,
++     "t_min_text": "UNKNOWN",
++     "bar_status": "UNKNOWN"
++    },
++    "PR-2026-12-03-02": {
++     "t_min": null,
++     "t_min_text": "UNKNOWN",
++     "bar_status": "UNKNOWN"
++    },
++    "KYT-05": {
++     "t_min": null,
++     "t_min_text": "UNKNOWN",
++     "bar_status": "UNKNOWN"
++    },
++    "KYT-06": {
++     "t_min": null,
++     "t_min_text": "UNKNOWN",
++     "bar_status": "UNKNOWN"
++    }
++   },
++   "verdicts": {
++    "PR-2026-12-03-01": "UNKNOWN_BAR (t gate uncomputable: multiple_testing.family_trials.z_fade absent from registry)",
++    "PR-2026-12-03-02": "UNKNOWN_BAR (t gate uncomputable: multiple_testing.family_trials.z_fade absent from registry)",
++    "KYT-05": "UNKNOWN_BAR (t gate uncomputable: multiple_testing.family_trials.z_fade absent from registry)",
++    "KYT-06": "UNKNOWN_BAR (t gate uncomputable: multiple_testing.family_trials.z_fade absent from registry)"
++   },
++   "caveat": "The t gate is Bonferroni-corrected within each family (kyt_breakout 3.02 at 4 filed trials - bonferroni_t(4) 2.50, and the 3.02 filed by the family's own rows dominates, z_fade UNKNOWN - multiple_testing.family_trials.z_fade absent from registry), computed from docs/strategy_hub/kyt_preregistrations.json's multiple_testing.family_trials and never counted from the rows on this page: a FOREX z-fade test and a crypto breakout test are not competing variants of one idea.",
++   "never_publishes": []
++  },
++  "cli_check": {
++   "registry_intact": {
++    "exit_code": 0,
++    "stdout": [
++     "bar kyt_breakout: kyt_breakout 3.02 at 4 filed trials - bonferroni_t(4) 2.50, and the 3.02 filed by the family's own rows dominates",
++     "bar z_fade: z_fade 2.87 at 5 filed trials - bonferroni_t(5) 2.58, and the 2.87 filed by the family's own rows dominates",
++     "prereg OK: 8 test(s) - PR-2026-12-03-01, PR-2026-12-03-02, KYT-01, KYT-02, KYT-03, KYT-04, KYT-05, KYT-06"
++    ],
++    "stderr": []
++   },
++   "denominator_removed": {
++    "exit_code": 1,
++    "stdout": [
++     "bar kyt_breakout: kyt_breakout 3.02 at 4 filed trials - bonferroni_t(4) 2.50, and the 3.02 filed by the family's own rows dominates",
++     "bar z_fade: z_fade UNKNOWN - multiple_testing.family_trials.z_fade absent from registry"
++    ],
++    "stderr": [
++     "UNKNOWN: z_fade bar not published -- multiple_testing.family_trials.z_fade absent from registry",
++     "POLICY: family z_fade has 4 live test row(s) but no multiple_testing.family_trials entry: its bar is UNKNOWN"
++    ]
++   }
++  },
++  "cross_repo_parity": {
++   "review_module": "C:\\Users\\zerou\\wt-review-t_0e9d498d\\tools\\refresh_forward_tables.py",
++   "compare_bars": [],
++   "review_bars": {
++    "z_fade": {
++     "trials": 5,
++     "bonferroni": 2.58,
++     "filed": 2.87,
++     "bar": 2.87,
++     "status": "OK"
++    },
++    "kyt_breakout": {
++     "trials": 4,
++     "bonferroni": 2.5,
++     "filed": 3.02,
++     "bar": 3.02,
++     "status": "OK"
++    }
++   },
++   "agrees": true
++  },
++  "drift_proof_row_counted_denominator": {
++   "compare_bars": [
++    [
++     "z_fade",
++     "trials",
++     4,
++     5
++    ],
++    [
++     "z_fade",
++     "bonferroni",
++     2.5,
++     2.58
++    ],
++    [
++     "z_fade",
++     "bar_text",
++     "z_fade 2.87 at 4 filed trials - bonferroni_t(4) 2.50, and the 2.87 filed by the family's own rows dominates",
++     "z_fade 2.87 at 5 filed trials - bonferroni_t(5) 2.58, and the 2.87 filed by the family's own rows dominates"
++    ]
++   ],
++   "fails": true
++  },
++  "published_pages": {
++   "fte_artifact": {
++    "kyt_breakout": "3.02",
++    "z_fade": "2.87"
++   },
++   "review_page": {
++    "kyt_breakout": "3.02",
++    "z_fade": "2.87"
++   },
++   "page": "C:\\Users\\zerou\\wt-review-t_0e9d498d\\docs\\strategies.html"
++  },
++  "kyt_05r": {
++   "live_z_fade_rows": 4,
++   "retired_counted": [
++    "KYT-05R"
++   ],
++   "declared": 5,
++   "bonferroni_at_5": 2.58,
++   "bonferroni_at_4": 2.5,
++   "visible_move_sentence": "z_fade 2.87 at 4 filed trials - bonferroni_t(4) 2.50, and the 2.87 filed by the family's own rows dominates"
++  }
++ },
++ "tests": {
++  "tests/test_prereg_bar.py": "11/11 standalone and under pytest",
++  "tests/test_prereg_bar_parity.py": "5/5 with a review checkout, 4/5 + 1 named skip without",
++  "regressions": {
++   "tests/test_prereg_forward_closes.py": "3/3",
++   "tests/test_cost_readers_fail_loud.py": "22/22"
++  }
++ }
++}
+\ No newline at end of file
+diff --git a/docs/strategy_hub/updates/2026-12-08-prereg-bar-declared-denominator.md b/docs/strategy_hub/updates/2026-12-08-prereg-bar-declared-denominator.md
+new file mode 100644
+index 0000000000000..e46ddfd5b0839
+--- /dev/null
++++ b/docs/strategy_hub/updates/2026-12-08-prereg-bar-declared-denominator.md
+@@ -0,0 +1,67 @@
++# The forward-test bar comes from the registry, not from the rows — 2026-12-08
++
++Cycle 70 (01:45–02:10 EST). Card `t_0e9d498d`, follow-up to `t_633f452c` (the review mirror).
++Evidence artifact: `docs/review_2026-12-08/prereg_bar_declared_denominator.json`.
++
++## The producer of the hub of record still counted its own rows
++
++`t_633f452c` fixed the **review** renderer: it computes every family's hurdle from
++`multiple_testing.family_trials` and prints `UNKNOWN` when that block is missing.
++`tools/hub_prereg_forward.py` — the producer of `docs/strategy_hub/prereg_forward.json`, and
++through it of the hub page — still derived each family's Bonferroni denominator by counting the
++test rows in the payload:
++
++```python
++trials_by_family[t["family"]] = trials_by_family.get(t["family"], 0) + 1   # before
++```
++
++`z_fade` has **five** filed trials. Four are live rows; the fifth, `KYT-05R`, is a superseded
++re-registration that still counts (`counts_in_bonferroni_denominator: true`). A retired-trial
++loop patched the common case, but the number was still derived from what the payload happened to
++contain, so any dropped row — a filtered payload, a retired entry missing from
++`retired_trials_counted`, a hand-edited tests array — moved the bar with nothing red:
++
++| | trials | bonferroni_t | published bar | row gate for a test that filed 2.24 |
++|---|---|---|---|---|
++| registry (correct) | 5 | 2.58 | 2.87 (KYT-06's filed) | **2.58** |
++| rows in the payload | 4 | 2.50 | 2.87 (unchanged) | **2.50** |
++
++The family headline barely moves — KYT-06's filed 2.87 dominates either way — which is exactly
++why this is dangerous: the page looks right while every 2.24-filing row's hurdle loosens by 0.08.
++
++## What changed
++
++* **`tools/prereg_bar.py` (new)** — one module for the number, stdlib only:
++  `family_trials()` reads `multiple_testing.family_trials` and **nothing else**,
++  `family_bars()` / `test_bar()` / `bar_text()` publish the same sentence the review mirror
++  prints, `policy_warnings()` reconciles the declared denominator with the registry's own rows
++  (declared = live + named retired trials), and `compare_bars()` is the cross-repo comparator.
++* **`tools/hub_prereg_forward.py`** — the row counting is gone. Bars come from the registry;
++  each row's `gate.t_min` is `max(own filed t_min, bonferroni_t(declared trials))`; every row
++  carries `bar_status`; the artifact publishes a machine-readable `family_bars` block. A family
++  the registry cannot answer for publishes `UNKNOWN` with the reason, and the run exits **1**
++  (`--check` too, without fetching a bar). No row-count fallback exists anywhere.
++* **`tools/strategy_hub.py`** — the hub panel printed `need 0.00` whenever the bar was missing
++  (`g.get("t_min") or 0.0`), i.e. a free pass. It now renders the row gate from the registry and
++  prints `need UNKNOWN` when it cannot be computed.
++* **Tests** — `tests/test_prereg_bar.py` (11 cases: formula, registry denominator, the row count
++  is *not* the denominator, UNKNOWN with/without `multiple_testing`, KYT-05R still counted,
++  denominator arithmetic, an end-to-end render of the real registry with stub prices, the
++  non-zero exit, the page panel, and the banned values 2.24 / 0.00 / 2.50) and
++  `tests/test_prereg_bar_parity.py` (the cross-repo comparator; it fails a row-counted
++  denominator and skips by name, never silently, when no review checkout is reachable).
++
++## Measured
++
++| case | result |
++|---|---|
++| registry intact | exit **0**; z_fade 5 trials -> bonferroni 2.58, bar **2.87**; kyt_breakout 4 -> 2.50, bar **3.02**; row gates 2.58 (PR-01/02, KYT-05), 2.87 (KYT-06), 3.02 (KYT-01..04) |
++| `family_trials.z_fade` removed | exit **1**; z_fade `UNKNOWN - multiple_testing.family_trials.z_fade absent from registry`; every z_fade row `t_min: null`, `bar_status: UNKNOWN`, verdict `UNKNOWN_BAR`; **no** 2.50, no 2.24 |
++| review renderer, same registry | `compare_bars` -> **[]** (z_fade 5/2.58/2.87/2.87, kyt_breakout 4/2.50/3.02/3.02) |
++| review renderer fed a row-counted denominator | `compare_bars` -> z_fade trials 4 vs 5, bonferroni 2.50 vs 2.58, bar_text differs -> the parity test **fails** |
++| KYT-05R | live rows 4 + retired 1 = declared 5; declaring 4 moves the sentence a reader sees to `z_fade 2.87 at 4 filed trials - bonferroni_t(4) 2.50` |
++
++The committed `prereg_forward.json` still carries the 2026-12-07 render (`kyt_breakout 3.02,
++z_fade 2.87`); the next runner pass rewrites it with the `family_bars` block, and
++`tests/test_prereg_bar_parity.py::test_published_pages_agree_per_family` fails if the published
++bar ever stops matching the review page.
+diff --git a/tests/test_prereg_bar.py b/tests/test_prereg_bar.py
+new file mode 100644
+index 0000000000000..bee3a51f65b7d
+--- /dev/null
++++ b/tests/test_prereg_bar.py
+@@ -0,0 +1,364 @@
++#!/usr/bin/env python3
++"""The forward-test bar comes from the registry's declared denominator, never from rows.
++
++The defect these pin: tools/hub_prereg_forward.py -- the producer of
++docs/strategy_hub/prereg_forward.json, and through it of the hub page -- counted the
++test rows in the payload for each family's Bonferroni denominator. z_fade has FIVE
++filed trials (bonferroni_t = 2.58); four of them are live rows and the fifth,
++KYT-05R, is a superseded re-registration that still counts
++(counts_in_bonferroni_denominator: true). A row count reads 4 and publishes
++bonferroni_t = 2.50, so every z_fade row that filed 2.24 reads "need 2.50" where the
++runner enforces 2.58 -- a bar that loosens by 0.08 with nothing red.
++
++Cases
++  A bonferroni      -- prereg_bar.bonferroni_t is the same function as the lab's
++  B registry        -- the denominator IS multiple_testing.family_trials: z_fade 5
++                       (bonferroni 2.58, bar 2.87), kyt_breakout 4 (2.50, bar 3.02)
++  C not row count   -- the live row count (4) is not the denominator and 2.50 is
++                       never published for z_fade
++  D unknown family  -- a registry without family_trials.z_fade publishes UNKNOWN with
++                       a reason, not 2.50
++  E unknown block   -- a registry without multiple_testing publishes UNKNOWN and says
++                       the block is absent
++  F KYT-05R counted -- the retired trial is in the denominator (4 live + 1 retired = 5)
++                       and dropping it moves the bar to 2.50 where a reader can see it
++  G policy          -- a denominator smaller than its rows, or a larger one with no
++                       retired trial named, is an error rather than a quiet edit
++  H renderer e2e    -- main() on the real registry (prices stubbed) writes family_bars,
++                       per-row gates 2.58/2.87/3.02 and a caveat stating the trials
++  I unknown exit    -- main() on a registry missing z_fade's denominator writes
++                       UNKNOWN and exits non-zero
++  J page panel      -- strategy_hub.prereg_panel prints "need UNKNOWN", never 0.00
++  K banned values   -- no reader-visible block prints 2.24 (or 0.00) as a bar
++
++Runs standalone (python tests/test_prereg_bar.py) and under pytest.
++"""
++from __future__ import annotations
++
++import copy
++import json
++import os
++import sys
++import tempfile
++import shutil
++from unittest import mock
++
++import numpy as np
++import pandas as pd
++
++HERE = os.path.dirname(os.path.abspath(__file__))
++ROOT = os.path.dirname(HERE)
++TOOLS = os.path.join(ROOT, "tools")
++if TOOLS not in sys.path:
++    sys.path.insert(0, TOOLS)
++
++import prereg_bar as pb  # noqa: E402
++import hub_prereg_forward as hpf  # noqa: E402
++import hub_variation_lab as lab  # noqa: E402
++import strategy_hub as hub  # noqa: E402
++
++KPR = os.path.join(ROOT, "docs", "strategy_hub", "kyt_preregistrations.json")
++
++
++def _registry():
++    with open(KPR, encoding="utf-8") as fh:
++        return json.load(fh)
++
++
++def _rows(reg, family):
++    return [t for t in reg.get("tests") or [] if t.get("family") == family]
++
++
++def _bars(reg):
++    p = tempfile.mkdtemp(prefix="bar_reg_")
++    path = os.path.join(p, "kyt_preregistrations.json")
++    with open(path, "w", encoding="utf-8", newline="\n") as fh:
++        json.dump(reg, fh, indent=1)
++    return path
++
++
++def _bars_frame(days=600):
++    """Synthetic daily bars with volume: enough warm-up for ATR14/BB20/DC55/vol20."""
++    idx = pd.bdate_range("2018-01-01", periods=days)
++    t = np.arange(days, dtype=float)
++    close = 100.0 + 9.0 * np.sin(2.0 * np.pi * t / 37.0) + 0.03 * t
++    return pd.DataFrame({"Open": close, "High": close * 1.012, "Low": close * 0.988,
++                         "Close": close, "Volume": 1_000_000.0}, index=idx)
++
++
++def _stub_fetch(*_a, **_k):
++    return _bars_frame()
++
++
++def _run_main(registry_path, out_path, cache_dir):
++    argv = ["hub_prereg_forward.py", "--defs", registry_path, "--out", out_path,
++            "--cache", cache_dir]
++    with mock.patch.object(sys, "argv", argv), \
++            mock.patch.object(hpf, "fetch", _stub_fetch), \
++            mock.patch.object(hpf.vixfade, "fetch", _stub_fetch):
++        return hpf.main()
++
++
++def _published(registry=None):
++    """Run the renderer on the real registry with stub prices; return its document."""
++    reg = registry if registry is not None else _registry()
++    d = tempfile.mkdtemp(prefix="bar_run_")
++    try:
++        out = os.path.join(d, "prereg_forward.json")
++        rc = _run_main(_bars(reg), out, os.path.join(d, "cache"))
++        with open(out, encoding="utf-8") as fh:
++            doc = json.load(fh)
++        return rc, doc
++    finally:
++        shutil.rmtree(d, ignore_errors=True)
++
++
++# --------------------------------------------------------------------------
++# A
++# --------------------------------------------------------------------------
++def test_bonferroni_is_the_labs_own_function():
++    for k in list(range(1, 60)) + [146, 200]:
++        assert pb.bonferroni_t(k) == lab.bonferroni_t(k), k
++    assert (pb.bonferroni_t(4), pb.bonferroni_t(5), pb.bonferroni_t(12)) == (2.50, 2.58, 2.87)
++
++
++# --------------------------------------------------------------------------
++# B
++# --------------------------------------------------------------------------
++def test_denominator_is_declared_in_the_registry():
++    reg = _registry()
++    declared = reg["multiple_testing"]["family_trials"]
++    assert pb.family_trials(reg) == declared
++    assert (declared["z_fade"], declared["kyt_breakout"]) == (5, 4)
++
++    bars = pb.family_bars(reg)
++    zf, kb = bars["z_fade"], bars["kyt_breakout"]
++    assert (zf["status"], zf["trials"], zf["bonferroni"], zf["filed"], zf["bar"]) == \
++        ("OK", 5, 2.58, 2.87, 2.87), zf
++    assert (kb["status"], kb["trials"], kb["bonferroni"], kb["filed"], kb["bar"]) == \
++        ("OK", 4, 2.50, 3.02, 3.02), kb
++
++
++# --------------------------------------------------------------------------
++# C
++# --------------------------------------------------------------------------
++def test_the_row_count_is_not_the_denominator():
++    reg = _registry()
++    rows = _rows(reg, "z_fade")
++    row_count = len(rows)
++    assert row_count == 4, row_count            # KYT-05 pulled; KYT-05R retired
++    assert pb.bonferroni_t(row_count) == 2.50   # what the defect published
++
++    bars = pb.family_bars(reg)["z_fade"]
++    assert bars["trials"] == 5 != row_count
++    assert bars["bonferroni"] == 2.58 != pb.bonferroni_t(row_count)
++    # and the row-level gate the runner enforces is the registry's floor, not 2.50
++    for t in rows:
++        hurdle, why = pb.test_bar(t, pb.family_bars(reg))
++        assert why is None
++        assert hurdle is not None and hurdle != 2.50, (t.get("id"), hurdle)
++
++
++# --------------------------------------------------------------------------
++# D
++# --------------------------------------------------------------------------
++def test_missing_family_entry_is_unknown_not_a_row_count():
++    reg = copy.deepcopy(_registry())
++    del reg["multiple_testing"]["family_trials"]["z_fade"]
++    bars = pb.family_bars(reg)["z_fade"]
++    assert bars["status"] == pb.UNKNOWN, bars
++    assert bars["bar"] is None and bars["trials"] is None, bars
++    assert bars["reason"] == "multiple_testing.family_trials.z_fade absent from registry", bars
++    assert pb.unknown_families(reg["tests"], pb.family_bars(reg)) == \
++        [("z_fade", "multiple_testing.family_trials.z_fade absent from registry")]
++    # every z_fade row is uncomputable, and nothing substitutes the row count
++    for t in _rows(reg, "z_fade"):
++        hurdle, why = pb.test_bar(t, pb.family_bars(reg))
++        assert hurdle is None and why, (t.get("id"), hurdle, why)
++    assert pb.bar_text("z_fade", bars) == (
++        "z_fade UNKNOWN - multiple_testing.family_trials.z_fade absent from registry")
++
++
++# --------------------------------------------------------------------------
++# E
++# --------------------------------------------------------------------------
++def test_missing_multiple_testing_block_is_unknown_with_reason():
++    reg = copy.deepcopy(_registry())
++    reg.pop("multiple_testing", None)
++    bars = pb.family_bars(reg)
++    assert {f: r["status"] for f, r in bars.items()} == {"z_fade": pb.UNKNOWN,
++                                                         "kyt_breakout": pb.UNKNOWN}, bars
++    assert bars["z_fade"]["reason"] == "multiple_testing block absent from registry"
++    warnings = pb.policy_warnings(reg)
++    assert any("no multiple_testing block" in w for w in warnings), warnings
++
++
++# --------------------------------------------------------------------------
++# F
++# --------------------------------------------------------------------------
++def test_kyt_05r_stays_counted_and_the_move_is_visible():
++    reg = _registry()
++    sup = {e.get("id"): e for e in reg.get("superseded_entries") or []}
++    assert "KYT-05R" in sup, "the re-registration fell out of superseded_entries"
++    assert sup["KYT-05R"].get("counts_in_bonferroni_denominator") is True, sup["KYT-05R"]
++    assert "KYT-05R" not in [t.get("id") for t in reg["tests"]]
++    assert pb.policy_warnings(reg) == [], pb.policy_warnings(reg)
++
++    live = len(_rows(reg, "z_fade"))
++    retired = [r for r, f in (reg["multiple_testing"].get("retired_trials_counted") or {}).items()
++               if f == "z_fade" and r not in {t.get("id") for t in reg["tests"]}]
++    assert live + len(retired) == pb.family_trials(reg)["z_fade"] == 5
++
++    # Declaring 4 trials is a decision the registry can make -- and then the bar MOVES,
++    # in the sentence a reader sees, instead of the denominator quietly shrinking.
++    four = copy.deepcopy(reg)
++    four["multiple_testing"]["family_trials"]["z_fade"] = 4
++    rec = pb.family_bars(four)["z_fade"]
++    assert (rec["trials"], rec["bonferroni"], rec["bar"]) == (4, 2.50, 2.87), rec
++    assert "z_fade 2.87 at 4 filed trials - bonferroni_t(4) 2.50" in pb.bar_text("z_fade", rec)
++    assert "at 5 filed trials" in pb.bar_text("z_fade", pb.family_bars(reg)["z_fade"])
++
++
++# --------------------------------------------------------------------------
++# G
++# --------------------------------------------------------------------------
++def test_denominator_must_reconcile_with_the_registrys_own_rows():
++    reg = _registry()
++    small = copy.deepcopy(reg)
++    small["multiple_testing"]["family_trials"]["z_fade"] = 3     # < 4 live rows
++    assert any("smaller than the rows it covers" in w
++               for w in pb.policy_warnings(small)), pb.policy_warnings(small)
++
++    unexplained = copy.deepcopy(reg)
++    unexplained["multiple_testing"].pop("retired_trials_counted", None)
++    assert any("name the retired trial" in w
++               for w in pb.policy_warnings(unexplained)), pb.policy_warnings(unexplained)
++
++    orphan = copy.deepcopy(reg)
++    orphan["multiple_testing"]["family_trials"]["ghost_family"] = 2
++    assert any("ghost_family" in w and "no test rows" in w
++               for w in pb.policy_warnings(orphan)), pb.policy_warnings(orphan)
++
++
++# --------------------------------------------------------------------------
++# H
++# --------------------------------------------------------------------------
++def test_renderer_publishes_the_registrys_bars():
++    rc, doc = _published()
++    assert rc == 0, "a registry that states its denominators must not fail the run"
++    fams = doc["family_bars"]
++    assert (fams["z_fade"]["trials"], fams["z_fade"]["bar"]) == (5, 2.87), fams["z_fade"]
++    assert (fams["kyt_breakout"]["trials"], fams["kyt_breakout"]["bar"]) == (4, 3.02), \
++        fams["kyt_breakout"]
++
++    gates = {t["id"]: t["gate"] for t in doc["tests"]}
++    assert gates["PR-2026-12-03-01"]["t_min"] == 2.58, gates["PR-2026-12-03-01"]
++    assert gates["PR-2026-12-03-02"]["t_min"] == 2.58
++    assert gates["KYT-05"]["t_min"] == 2.58
++    assert gates["KYT-06"]["t_min"] == 2.87
++    for kid in ("KYT-01", "KYT-02", "KYT-03", "KYT-04"):
++        assert gates[kid]["t_min"] == 3.02, (kid, gates[kid])
++    for tid, gate in gates.items():
++        assert gate["bar_status"] == "OK", (tid, gate)
++
++    caveat = [c for c in doc["caveats"] if "Bonferroni-corrected within each family" in c]
++    assert len(caveat) == 1, doc["caveats"]
++    assert "z_fade 2.87 at 5 filed trials - bonferroni_t(5) 2.58" in caveat[0], caveat[0]
++    assert "kyt_breakout 3.02 at 4 filed trials - bonferroni_t(4) 2.50" in caveat[0], caveat[0]
++    assert "2.24" not in caveat[0], "the filed 2.24 is not a published bar"
++
++
++# --------------------------------------------------------------------------
++# I
++# --------------------------------------------------------------------------
++def test_missing_denominator_exits_nonzero_and_publishes_unknown():
++    reg = copy.deepcopy(_registry())
++    del reg["multiple_testing"]["family_trials"]["z_fade"]
++    rc, doc = _published(reg)
++    assert rc != 0, "an UNKNOWN bar exited 0"
++    assert doc["family_bars"]["z_fade"]["status"] == pb.UNKNOWN, doc["family_bars"]["z_fade"]
++    assert doc["family_bars"]["z_fade"]["bar"] is None
++
++    for t in [t for t in doc["tests"] if t["family"] == "z_fade"]:
++        g = t["gate"]
++        assert g["t_min"] is None and g["t_min_text"] == pb.UNKNOWN, (t["id"], g)
++        assert g["bar_status"] == pb.UNKNOWN
++        assert t["verdict"].startswith("UNKNOWN_BAR"), (t["id"], t["verdict"])
++        assert "2.50" not in json.dumps(g), (t["id"], g)
++    caveat = [c for c in doc["caveats"] if "Bonferroni-corrected within each family" in c][0]
++    assert "z_fade UNKNOWN - multiple_testing.family_trials.z_fade absent from registry" in caveat
++    # kyt_breakout still prices (2.50 is its honest floor); z_fade must publish no number
++    assert "z_fade 2.50" not in caveat and "z_fade 2.87" not in caveat, caveat
++
++
++# --------------------------------------------------------------------------
++# J
++# --------------------------------------------------------------------------
++def test_hub_panel_prints_unknown_not_zero():
++    rc, doc = _published()
++    d = tempfile.mkdtemp(prefix="bar_panel_")
++    try:
++        with open(os.path.join(d, "prereg_forward.json"), "w", encoding="utf-8") as fh:
++            json.dump(doc, fh)
++        shutil.copyfile(KPR, os.path.join(d, "kyt_preregistrations.json"))
++        with mock.patch.object(hub, "HUB", d):
++            ok_panel = hub.prereg_panel()
++        assert "need 2.58" in ok_panel and "need 2.87" in ok_panel and "need 3.02" in ok_panel, \
++            ok_panel[:1200]
++        assert "2.24" not in ok_panel, "2.24 is back on the page as a bar"
++        assert "need 0.00" not in ok_panel
++
++        # the registry that cannot state z_fade's denominator: the page says UNKNOWN
++        broken = copy.deepcopy(_registry())
++        del broken["multiple_testing"]["family_trials"]["z_fade"]
++        with open(os.path.join(d, "kyt_preregistrations.json"), "w", encoding="utf-8") as fh:
++            json.dump(broken, fh)
++        with mock.patch.object(hub, "HUB", d):
++            bad_panel = hub.prereg_panel()
++        assert "need UNKNOWN" in bad_panel, bad_panel[:1200]
++        assert "need 0.00" not in bad_panel, "an incomputable bar rendered as a free pass"
++        assert "need 2.50" not in bad_panel
++    finally:
++        shutil.rmtree(d, ignore_errors=True)
++
++
++# --------------------------------------------------------------------------
++# K
++# --------------------------------------------------------------------------
++def test_check_mode_gates_the_denominator_without_fetching():
++    reg = _registry()
++    d = tempfile.mkdtemp(prefix="bar_check_")
++    try:
++        real = _bars(reg)
++        argv = ["hub_prereg_forward.py", "--defs", real, "--check"]
++        with mock.patch.object(sys, "argv", argv):
++            assert hpf.main() == 0
++        broken = copy.deepcopy(reg)
++        del broken["multiple_testing"]["family_trials"]["z_fade"]
++        argv = ["hub_prereg_forward.py", "--defs", _bars(broken), "--check"]
++        with mock.patch.object(sys, "argv", argv):
++            assert hpf.main() == 1, "--check passed a registry it cannot price"
++    finally:
++        shutil.rmtree(d, ignore_errors=True)
++
++
++def main():
++    cases = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_")]
++    failed = 0
++    for name, fn in cases:
++        try:
++            fn()
++        except AssertionError as exc:
++            failed += 1
++            print("FAIL %-58s %s" % (name, exc))
++        except Exception as exc:                      # noqa: BLE001
++            failed += 1
++            print("ERR  %-58s %s: %s" % (name, type(exc).__name__, exc))
++        else:
++            print("ok   %s" % name)
++    print("\n%d/%d passed" % (len(cases) - failed, len(cases)))
++    return 1 if failed else 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/tests/test_prereg_bar_parity.py b/tests/test_prereg_bar_parity.py
+new file mode 100644
+index 0000000000000..c7460af47c7a9
+--- /dev/null
++++ b/tests/test_prereg_bar_parity.py
+@@ -0,0 +1,264 @@
++#!/usr/bin/env python3
++"""Cross-repo parity: the FTE runner and the review renderer must publish one bar.
++
++Both renderers read a denominator out of the same registry
++(docs/strategy_hub/kyt_preregistrations.json -> multiple_testing.family_trials) and
++both publish a bar per family. They are separate code in separate repositories, so
++nothing but a test keeps them equal -- and they were NOT equal on 2026-12-08: the
++review page printed z_fade 2.24 (two trials), the FTE producer counted 4 live rows
++(2.50), and the registry's declared 5 (2.58, floor raised to 2.87 by KYT-06) was the
++answer both should have published.
++
++Cases
++  A agrees          -- for every family, the review renderer's family_bars() equals
++                       this repo's prereg_bar.family_bars() on the SAME registry
++  B pages agree     -- the bars published on disk by both repos (FTE's
++                       prereg_forward.json, the review's strategies.html) are equal
++  C catches rows    -- the comparator FAILS a row-counted denominator (2.50 vs 2.87)
++  D catches unknown -- the comparator FAILS UNKNOWN vs a published number
++  E catches missing -- the comparator FAILS a family one renderer dropped
++
++The comparison runs only when a review checkout (ANTIGRAVITY_REVIEW_ROOT, a sibling
++checkout, or a published page over HTTP) is reachable; cases C-E always run, so the
++comparator itself is never untested. A skipped case says why.
++"""
++from __future__ import annotations
++
++import glob
++import importlib.util
++import json
++import os
++import re
++import sys
++import urllib.request
++
++HERE = os.path.dirname(os.path.abspath(__file__))
++ROOT = os.path.dirname(HERE)
++TOOLS = os.path.join(ROOT, "tools")
++if TOOLS not in sys.path:
++    sys.path.insert(0, TOOLS)
++
++import prereg_bar as pb  # noqa: E402
++
++KPR = os.path.join(ROOT, "docs", "strategy_hub", "kyt_preregistrations.json")
++ARTIFACT = os.path.join(ROOT, "docs", "strategy_hub", "prereg_forward.json")
++REVIEW_RAW = ("https://raw.githubusercontent.com/eltonaguiar/"
++              "antigravity_review_Nov192026/main/docs/strategies.html")
++REVIEW_TOOL = os.path.join("tools", "refresh_forward_tables.py")
++
++
++class Skipped(Exception):
++    """No second renderer reachable on this host. Named, never silently passing."""
++
++
++def _skip(reason):
++    """Skip under pytest, and as a named skip in the standalone runner.
++
++    A case that cannot see the second repo must never pass silently: under pytest the
++    reason is in the report, and the standalone runner prints it as a skip line.
++    """
++    try:
++        import pytest
++    except ImportError:
++        raise Skipped(reason)
++    pytest.skip(reason)
++
++
++def registry():
++    with open(KPR, encoding="utf-8") as fh:
++        return json.load(fh)
++
++
++def review_roots():
++    """Checkouts of the review repo that actually carry the renderer."""
++    cands = []
++    env = os.environ.get("ANTIGRAVITY_REVIEW_ROOT")
++    if env:
++        cands.append(env)
++    parent = os.path.dirname(ROOT)
++    for name in ("antigravity_review", "antigravity_review_Nov192026"):
++        cands.append(os.path.join(parent, name))
++    home = os.path.expanduser("~")
++    cands += sorted(glob.glob(os.path.join(home, "antigravity_review*")))
++    cands += sorted(glob.glob(os.path.join(home, "wt-review*")))
++    out = []
++    for c in cands:
++        if c and os.path.exists(os.path.join(c, REVIEW_TOOL)) and c not in out:
++            out.append(c)
++    return out
++
++
++def load_review_module(root):
++    path = os.path.join(root, REVIEW_TOOL)
++    spec = importlib.util.spec_from_file_location("review_forward_tables_parity", path)
++    mod = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(mod)
++    return mod
++
++
++BAR_RE = re.compile(r"(z_fade|kyt_breakout)\s+(UNKNOWN|\d+\.\d\d)"
++                    r"(?:\s+at\s+(\d+)\s+filed trials)?")
++
++
++def published_bars(text):
++    """Per-family bars as PUBLISHED in a caveat sentence: {fam: (bar_text, trials)}."""
++    out = {}
++    for fam, bar, trials in BAR_RE.findall(text or ""):
++        out[fam] = (bar, int(trials) if trials else None)
++    return out
++
++
++def _artifact_bars():
++    with open(ARTIFACT, encoding="utf-8") as fh:
++        doc = json.load(fh)
++    if doc.get("family_bars"):
++        return {f: ("%.2f" % r["bar"]) if r.get("bar") is not None else pb.UNKNOWN
++                for f, r in doc["family_bars"].items()}
++    text = " ".join(c for c in doc.get("caveats") or []
++                    if "Bonferroni-corrected within each family" in c)
++    got = published_bars(text)
++    return {f: v[0] for f, v in got.items()}
++
++
++def _review_page_text():
++    for root in review_roots():
++        page = os.path.join(root, "docs", "strategies.html")
++        if os.path.exists(page):
++            with open(page, encoding="utf-8", errors="replace") as fh:
++                return fh.read(), page
++    try:
++        req = urllib.request.Request(REVIEW_RAW, headers={"User-Agent": "hermes-prereg-parity"})
++        with urllib.request.urlopen(req, timeout=30) as fh:
++            return fh.read().decode("utf-8", "replace"), REVIEW_RAW
++    except Exception as exc:                      # noqa: BLE001
++        _skip("no review checkout carrying %s and no published page (%s); "
++              "set ANTIGRAVITY_REVIEW_ROOT" % (REVIEW_TOOL, exc))
++
++
++# --------------------------------------------------------------------------
++# A
++# --------------------------------------------------------------------------
++def test_review_renderer_agrees_per_family():
++    roots = review_roots()
++    if not roots:
++        _skip("no review checkout carrying %s; set ANTIGRAVITY_REVIEW_ROOT" % REVIEW_TOOL)
++    reg = registry()
++    ours = pb.family_bars(reg)
++    for root in roots:
++        theirs = load_review_module(root).family_bars(reg)
++        diff = pb.compare_bars(ours, theirs, "fte", "review:" + os.path.basename(root))
++        assert not diff, ("the two renderers disagree about the published bar: %s" % diff)
++        assert theirs["z_fade"]["bar"] == 2.87 and theirs["kyt_breakout"]["bar"] == 3.02, theirs
++
++
++# --------------------------------------------------------------------------
++# B
++# --------------------------------------------------------------------------
++def test_published_pages_agree_per_family():
++    ours = _artifact_bars()
++    assert ours.get("z_fade") == "2.87", ("docs/strategy_hub/prereg_forward.json publishes "
++                                          "%r for z_fade; re-run tools/hub_prereg_forward.py"
++                                          % (ours.get("z_fade"),))
++    assert ours.get("kyt_breakout") == "3.02", ours
++    text, where = _review_page_text()
++    theirs = {f: v[0] for f, v in published_bars(text).items()}
++    assert theirs, "no family bar found in %s" % where
++    for fam, bar in ours.items():
++        assert theirs.get(fam) == bar, (
++            "%s publishes %s for %s, this repo publishes %s -- one renderer is wrong"
++            % (where, theirs.get(fam), fam, bar))
++
++
++# --------------------------------------------------------------------------
++# C
++# --------------------------------------------------------------------------
++def _row_counted_bars(reg):
++    """The defect, re-implemented: denominator = live rows in the payload."""
++    counted = {}
++    for t in reg.get("tests") or []:
++        fam = t.get("family")
++        counted[fam] = counted.get(fam, 0) + 1
++    bars = {}
++    for fam, n in counted.items():
++        filed = max([pb.filed_t_min(t.get("gate")) or 0.0
++                     for t in reg.get("tests") or [] if t.get("family") == fam] or [0.0])
++        bonf = pb.bonferroni_t(n)
++        bars[fam] = {"trials": n, "bonferroni": bonf, "filed": filed,
++                     "bar": round(max(bonf, filed), 2), "status": "OK", "reason": None}
++    return bars
++
++
++def test_comparator_catches_a_row_counted_denominator():
++    """The defect in one assertion: same registry, same code shape, 5 trials vs 4."""
++    reg = registry()
++    ours = pb.family_bars(reg)
++    counted = _row_counted_bars(reg)
++    assert counted["z_fade"]["trials"] == 4 and counted["z_fade"]["bonferroni"] == 2.50, counted
++
++    diff = pb.compare_bars(ours, counted, "registry", "row-count")
++    assert diff, "the comparator accepted a row-counted denominator"
++    fields = {(f, field): (a, b) for f, field, a, b in diff}
++    assert fields[("z_fade", "trials")] == (5, 4), diff
++    assert fields[("z_fade", "bonferroni")] == (2.58, 2.50), diff
++    assert not [d for d in diff if d[0] != "z_fade"], diff   # kyt_breakout really is 4
++    # The family bar itself stays 2.87 either way (KYT-06 filed 2.87), which is exactly
++    # why the row count is dangerous: the headline looks right while the ROW gate moves.
++    assert ("z_fade", "bar") not in fields, diff
++    pr = [t for t in reg["tests"] if t["id"].startswith("PR-2026-12-03")][0]
++    assert pb.test_bar(pr, ours)[0] == 2.58, "the registry's floor for a PR row is 2.58"
++    assert pb.test_bar(pr, counted)[0] == 2.50, "a row-counted denominator loosens it to 2.50"
++
++
++# --------------------------------------------------------------------------
++# D
++# --------------------------------------------------------------------------
++def test_comparator_catches_unknown_against_a_published_number():
++    reg = registry()
++    broken = json.loads(json.dumps(reg))
++    del broken["multiple_testing"]["family_trials"]["z_fade"]
++    ours = pb.family_bars(reg)
++    theirs = pb.family_bars(broken)
++    diff = pb.compare_bars(ours, theirs, "ok", "unknown")
++    assert diff, "the comparator accepted UNKNOWN beside 2.87"
++    fields = {(f, field) for f, field, _a, _b in diff}
++    assert ("z_fade", "status") in fields and ("z_fade", "bar") in fields, diff
++
++
++# --------------------------------------------------------------------------
++# E
++# --------------------------------------------------------------------------
++def test_comparator_catches_a_dropped_family():
++    reg = registry()
++    ours = pb.family_bars(reg)
++    theirs = dict(ours)
++    theirs.pop("kyt_breakout")
++    diff = pb.compare_bars(ours, theirs, "fte", "review")
++    assert any(f == "kyt_breakout" and field == "family" for f, field, _a, _b in diff), diff
++
++
++def main():
++    cases = [(n, f) for n, f in sorted(globals().items()) if n.startswith("test_")]
++    failed, skipped = 0, 0
++    for name, fn in cases:
++        try:
++            fn()
++        except AssertionError as exc:
++            failed += 1
++            print("FAIL %-56s %s" % (name, exc))
++        except KeyboardInterrupt:
++            raise
++        except BaseException as exc:                  # noqa: BLE001  (pytest's Skipped
++            if type(exc).__name__ in ("Skipped", "OutcomeException") or isinstance(exc, Skipped):
++                skipped += 1                 # is a BaseException outside a pytest run)
++                print("skip %-56s %s" % (name, exc))
++            else:
++                failed += 1
++                print("ERR  %-56s %s: %s" % (name, type(exc).__name__, exc))
++        else:
++            print("ok   %s" % name)
++    print("\n%d/%d passed, %d skipped" % (len(cases) - failed - skipped, len(cases), skipped))
++    return 1 if failed else 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/tools/hub_prereg_forward.py b/tools/hub_prereg_forward.py
+index 5447ea8d38436..51239232fc310 100644
+--- a/tools/hub_prereg_forward.py
++++ b/tools/hub_prereg_forward.py
+@@ -11,6 +11,14 @@ So this runner counts only entries strictly after each test's forward_start, and
+ refuses to run a test whose forward_start precedes its registered_at - a registration
+ that post-dates the data is not pre-registration, it is the shortlist again.
+ 
++The Bonferroni denominator is DECLARED, not counted. Each family's trial count is
++read from docs/strategy_hub/kyt_preregistrations.json -> multiple_testing.family_trials
++by tools/prereg_bar.py, because the rows this runner can see are not the family:
++KYT-05R is a retired re-registration that still counts in z_fade, so a count over the
++live rows reads 4 and publishes bonferroni_t 2.50 where the registry's floor is 2.58.
++A denominator the registry cannot supply makes the bar UNKNOWN, which is written to the
++artifact and exits 1 -- never replaced by the row count or by the last number printed.
++
+ Run:
+   python3 tools/hub_prereg_forward.py                    # write prereg_forward.json
+   python3 tools/hub_prereg_forward.py --publish-db       # also upsert the trades
+@@ -37,8 +45,12 @@ import numpy as np  # noqa: E402
+ import pandas as pd  # noqa: E402
+ 
+ import ta_candle_sweep as sweep  # noqa: E402
+-from hub_variation_lab import COST, bonferroni_t, fetch, metrics, z_fade  # noqa: E402
++from hub_variation_lab import COST, fetch, metrics, z_fade  # noqa: E402
+ import hermes_z_fade_vix25 as vixfade  # noqa: E402  the exact generator behind HEN-Z_FADE_200_09_VIX25
++try:  # one module object, shared with tools/strategy_hub.py and the tests
++    from tools import prereg_bar as pb  # noqa: E402
++except ImportError:  # script layout (python3 tools/hub_prereg_forward.py)
++    import prereg_bar as pb  # noqa: E402
+ 
+ #: Families this runner can measure. An unknown family is REFUSED rather than skipped:
+ #: a pre-registered test nobody measures reads on the page as "no trades yet", which
+@@ -164,10 +176,18 @@ def _check_entry_filter(test):
+                          % (test["id"], test["family"]))
+ 
+ 
+-def _verdict(n, mean, t, pf, gate, trials):
+-    """Read the gate that was filed before the data. This never invents a threshold."""
++def _verdict(n, mean, t, pf, gate, bar):
++    """Read the gate that was filed before the data. This never invents a threshold.
++
++    `bar` is one family's record from tools/prereg_bar.py. A bar the registry cannot
++    supply reads UNKNOWN_BAR: the row's n may still be short, but a verdict that
++    quotes a t hurdle it could not compute is the loosened bar this module refuses.
++    """
+     gate = normalize_gate(gate)
+-    t_min = max(float(gate["t_min"]), bonferroni_t(trials))
++    if not bar or bar.get("status") != "OK" or bar.get("bar") is None:
++        return "UNKNOWN_BAR (t gate uncomputable: %s)" % (
++            (bar or {}).get("reason") or "no Bonferroni denominator supplied")
++    t_min = max(float(gate["t_min"]), float(bar["bar"]))
+     if n == 0:
+         return "INSUFFICIENT_N (0/%d closed forward trades)" % gate["min_n"]
+     if n < gate["min_n"]:
+@@ -339,9 +359,27 @@ def _cost_bps(test, default):
+     return float(default)
+ 
+ 
+-def measure(test, cache, trials):
++def _gate_out(gate, bar, hurdle, why):
++    """The published gate: the enforced per-row hurdle, or UNKNOWN and the reason.
++
++    The rounded number is what the page prints. UNKNOWN is what it must print when
++    tools/prereg_bar.py could not compute it: an absent field reads on a page as "no
++    bar", and 0.00 reads as "free to pass".
++    """
++    out = dict(gate, trials=bar.get("trials"),
++               bar_status=bar.get("status") or pb.UNKNOWN,
++               t_min=hurdle)
++    if hurdle is None:
++        out["t_min_text"] = pb.UNKNOWN
++        out["bar_reason"] = why or bar.get("reason")
++    return out
++
++
++def measure(test, cache, bars=None, trials=None):
++    """One test's forward read. `bars` is prereg_bar.family_bars(registry); `trials`
++    is the legacy bare denominator, kept for a caller that holds only a count."""
+     if test["family"] == "kyt_breakout":
+-        return measure_kyt(test, cache, trials)
++        return measure_kyt(test, cache, bars if bars is not None else trials)
+     lb = int(test["params"]["lookback"])
+     th = float(test["params"]["threshold"])
+     cost = _cost_bps(test, 3.0)
+@@ -401,10 +439,11 @@ def measure(test, cache, trials):
+     trades.sort(key=lambda t: (t.get("entry_ts") or "", t.get("symbol") or ""))
+     m = metrics(trades)
+     g = normalize_gate(test['gate'])
+-    t_min = max(float(g['t_min']), bonferroni_t(trials))
++    bar = pb.as_bar(bars if bars is not None else trials, test['family'])
++    hurdle, why = pb.test_bar(test, bar)
+     n = m.get('n') or 0
+     mean, t, pf = m.get('mean_net_pct'), m.get('t'), m.get('pf')
+-    verdict = _verdict(n, mean, t, pf, g, trials)
++    verdict = _verdict(n, mean, t, pf, g, bar)
+     return {'id': test['id'], 'family': test['family'], 'params': test['params'],
+             'asset_class': test.get('asset_class'),
+             'universe': test['universe'], 'rule': test.get('rule'),
+@@ -412,7 +451,7 @@ def measure(test, cache, trials):
+             'forward_start': test['forward_start'], 'cost_bps_rt': cost,
+             'in_sample': test.get('in_sample'),
+             'entry_filter': ef or None,
+-            'gate': dict(g, t_min=t_min, trials=trials),
++            'gate': _gate_out(g, bar, hurdle, why),
+             "n": n, "mean_net_pct": mean, "t": t, "pf": pf,
+             "win_pct": m.get("win_pct"), "max_dd_pct": m.get("max_dd_pct"),
+             "compounded_pct": m.get("compounded_pct"),
+@@ -421,7 +460,7 @@ def measure(test, cache, trials):
+             "trades": trades}
+ 
+ 
+-def measure_kyt(test, cache, trials):
++def measure_kyt(test, cache, bars=None):
+     """Forward read of a KYT breakout rule: the SAME indicator and entry/stop code as
+     ta_candle_sweep, restricted to signal bars strictly after forward_start."""
+     p = test["params"]
+@@ -456,6 +495,8 @@ def measure_kyt(test, cache, trials):
+     trades.sort(key=lambda t: (t.get("entry_ts") or "", t.get("symbol") or ""))
+     m = metrics(trades)
+     g = normalize_gate(test["gate"])
++    bar = pb.as_bar(bars, test["family"])
++    hurdle, why = pb.test_bar(test, bar)
+     n = m.get("n") or 0
+     mean, t, pf = m.get("mean_net_pct"), m.get("t"), m.get("pf")
+     return {"id": test["id"], "family": test["family"], "params": p,
+@@ -463,13 +504,12 @@ def measure_kyt(test, cache, trials):
+             "rule": test.get("rule"), "registered_at": test["registered_at"],
+             "forward_start": test["forward_start"], "cost_bps_rt": cost,
+             "in_sample": test.get("in_sample"),
+-            'gate': dict(g, t_min=max(float(g['t_min']), bonferroni_t(trials)),
+-                         trials=trials),
++            'gate': _gate_out(g, bar, hurdle, why),
+             "n": n, "mean_net_pct": mean, "t": t, "pf": pf,
+             "win_pct": m.get("win_pct"), "max_dd_pct": m.get("max_dd_pct"),
+             "compounded_pct": m.get("compounded_pct"),
+             "first": m.get("first"), "last": m.get("last"),
+-            "open_positions": opens, "verdict": _verdict(n, mean, t, pf, g, trials),
++            "open_positions": opens, "verdict": _verdict(n, mean, t, pf, g, bar),
+             "errors": errors, "trades": trades}
+ 
+ 
+@@ -503,28 +543,29 @@ def main():
+ 
+     d = load_defs(args.defs)
+     tests = d["tests"]
++    # Bonferroni is per FAMILY, and the denominator is DECLARED in the registry
++    # (multiple_testing.family_trials). It is not a count of the rows this payload
++    # happens to carry: KYT-05R is retired and still counts in z_fade, so a row count
++    # reads 4 and publishes 2.50 where the registry's floor is 2.58. tools/prereg_bar.py
++    # is the only reader of that number, and a family it cannot answer for is UNKNOWN.
++    bars = pb.family_bars(d)
++    unknown = pb.unknown_families(tests, bars)
++    policy = pb.policy_warnings(d)
+     if args.check:
++        # Cheap gate: no bar is fetched, so a registry that cannot state its own
++        # denominator fails here rather than on a page nobody re-reads.
++        for fam in sorted(bars):
++            print("bar %s: %s" % (fam, pb.bar_text(fam, bars[fam])))
++        for fam, why in unknown:
++            print("UNKNOWN: %s bar not published -- %s" % (fam, why), file=sys.stderr)
++        for w in policy:
++            print("POLICY: %s" % w, file=sys.stderr)
++        if unknown or policy:
++            return 1
+         print("prereg OK: %d test(s) - %s"
+               % (len(tests), ", ".join(t["id"] for t in tests)))
+-        return
++        return 0
+ 
+-    # Bonferroni is per FAMILY: a FOREX z-fade test and a crypto breakout test are not
+-    # competing variants of one idea, and pooling them would silently raise the gate on
+-    # a test that is already running.
+-    trials_by_family = {}
+-    for t in tests:
+-        trials_by_family[t["family"]] = trials_by_family.get(t["family"], 0) + 1
+-    # A RETIRED test was still a filed hypothesis, so it stays in its family's Bonferroni
+-    # denominator even though it is no longer measured. Retiring KYT-05R took z_fade from 5
+-    # filed trials to 4, which moved bonferroni_t from 2.58 to 2.50 for the tests that filed a
+-    # 2.24 bar - i.e. a smaller denominator would have lowered the significance bar for the
+-    # survivors of the very trial it replaced. The registry declares the retired entries in
+-    # multiple_testing.retired_trials_counted; count them back in.
+-    retired = (d.get("multiple_testing") or {}).get("retired_trials_counted") or {}
+-    for rid, fam in retired.items():
+-        if rid in {t["id"] for t in tests}:
+-            continue          # still live: already counted above
+-        trials_by_family[fam] = trials_by_family.get(fam, 0) + 1
+     out = {"generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "schema": "strategy-hub-prereg-forward/v1",
+            "registered_at": d.get("registered_at"),
+@@ -534,7 +575,7 @@ def main():
+            "tests": [], "caveats": []}
+     entries = []
+     for t in tests:
+-        r = measure(t, args.cache, trials_by_family[t["family"]])
++        r = measure(t, args.cache, bars)
+         trades = r.pop("trades")
+         for i, x in enumerate(trades):
+             entries.append((r, x, i))
+@@ -547,13 +588,12 @@ def main():
+     fams = sorted({t["family"] for t in tests})
+     min_n = max(int(t['gate']['min_n']) for t in tests)
+     costs = sorted({float(_cost_bps(t, 3.0)) for t in tests})
+-    fam_bar = sorted((f, max(max(float(normalize_gate(t['gate'])['t_min']) for t in tests
+-                                if t['family'] == f),
+-                             bonferroni_t(trials_by_family[f]))) for f in fams)
++    fam_bar = {f: pb.bar_text(f, bars[f]) if f in bars
++               else "%s %s - family not in registry" % (f, pb.UNKNOWN) for f in fams}
+     out["caveats"] = [
+         "This is the only out-of-sample read on the page: the rule, the universe and the gate were filed before the first forward bar.",
+         "An empty row is not a negative result. Up to %d closed forward trades are needed before a gate can say anything; a position that is open now contributes nothing to any number." % min_n,
+-        "The t gate is Bonferroni-corrected within each family (%s), not across the page: a FOREX z-fade test and a crypto breakout test are not competing variants of one idea." % ", ".join("%s %.2f" % kv for kv in fam_bar),
++        "The t gate is Bonferroni-corrected within each family (%s), computed from docs/strategy_hub/kyt_preregistrations.json's multiple_testing.family_trials and never counted from the rows on this page: a FOREX z-fade test and a crypto breakout test are not competing variants of one idea." % ", ".join(fam_bar[f] for f in fams),
+         "Families: %s. Round-trip cost per test: %s bps. An unfiltered z_fade runs the lab's own z_fade; an entry-filtered z_fade runs the row's own generator (tools/hermes_z_fade_vix25.z_fade_vix) with the filed vix_cap; kyt_breakout runs the same indicator and entry/stop code (ta_candle_sweep) that produced its evidence." % (", ".join(fams), ", ".join("%g" % c for c in costs)),
+         "Only closed trades are counted, and they are re-derived from bars on every pass, so a vendor bar revision can rewrite a forward trade.",
+         "Open positions are marked to market at the last fetched close: each leg carries mark, mark_date and unrealized_pct (gross of exit cost). An open leg contributes nothing to the closed-trade numbers.",
+@@ -567,6 +607,10 @@ def main():
+             "fetched counts NO entries and is reported in errors, never silently ungated."
+             % ", ".join(filtered))
+     out["entry_filtered_tests"] = filtered
++    # Machine-readable per-family bars, so a reader (and the review mirror's parity
++    # test) can compare the number this runner enforces with the number the page shows
++    # without parsing prose.
++    out["family_bars"] = bars
+     tmp = args.out + ".tmp"
+     with open(tmp, "w") as fh:
+         json.dump(out, fh, indent=1)
+@@ -577,6 +621,17 @@ def main():
+         n_tr, n_pk = publish(entries)
+         print("published %d closed forward trade(s) under agent 'prereg'" % n_tr)
+ 
++    # Exit contract, kept from the review renderer: the artifact is written either way
++    # (an honest UNKNOWN beats a silent number), but a bar this run could not compute
++    # or a denominator it cannot reconcile with the registry fails the run, so the
++    # workflow annotation and CI both carry it. 0 only when every bar came from the
++    # registry and the arithmetic behind it holds.
++    for fam, why in unknown:
++        print("UNKNOWN: %s bar not published -- %s" % (fam, why), file=sys.stderr)
++    for w in policy:
++        print("POLICY: %s" % w, file=sys.stderr)
++    return 1 if (unknown or policy) else 0
++
+ 
+ if __name__ == "__main__":
+-    main()
++    sys.exit(main())
+diff --git a/tools/prereg_bar.py b/tools/prereg_bar.py
+new file mode 100644
+index 0000000000000..1b90291fb1b41
+--- /dev/null
++++ b/tools/prereg_bar.py
+@@ -0,0 +1,281 @@
++#!/usr/bin/env python3
++"""One denominator rule for every forward-test Bonferroni bar in this repo.
++
++    bar(family) = max(bonferroni_t(multiple_testing.family_trials[family]),
++                      max filed gate.t_min of that family's registry rows)
++
++The denominator is a DECLARED count in
++docs/strategy_hub/kyt_preregistrations.json -> multiple_testing.family_trials. It is
++not the number of rows a payload happens to carry. KYT-05R is a superseded
++re-registration that still counts in z_fade (registry: 5 trials,
++counts_in_bonferroni_denominator: true), so a count over the live rows reads 4 and
++publishes bonferroni_t = 2.50 where the registry's floor is 2.58. KYT-06's filed
++2.87 dominates either way, but the PR rows that filed 2.24 would read "need 2.50"
++instead of "need 2.58" -- a bar that loosens by 0.08 with nothing red.
++
++So `family_trials()` reads the registry and nothing else, and a denominator the
++registry cannot supply makes the bar UNKNOWN -- never the row count, never the last
++number the page printed. Callers must publish UNKNOWN and exit non-zero; a
++renderer that prints 0.00, 2.24 or the previous cycle's number for a missing
++denominator has re-introduced the defect under another name.
++
++Every forward-test renderer in this repo imports this module, so
++tools/hub_prereg_forward.py (the producer of docs/strategy_hub/prereg_forward.json)
++and tools/strategy_hub.py (the page) cannot disagree about the bar. The review
++mirror carries its own copy in tools/refresh_forward_tables.py;
++tests/test_prereg_bar_parity.py compares the two per family and fails on drift.
++"""
++from __future__ import annotations
++
++from statistics import NormalDist
++
++UNKNOWN = "UNKNOWN"
++
++
++def bonferroni_t(trials, alpha=0.05):
++    """Two-sided Bonferroni hurdle for a family of `trials` tests.
++
++    Same normal quantile and same two-decimal rounding as
++    tools/hub_variation_lab.py, so the runner and the page cannot disagree about
++    the number: k=2 -> 2.24, k=4 -> 2.50, k=5 -> 2.58, k=12 -> 2.87, k=20 -> 3.02.
++    tests/test_prereg_bar.py pins this equality against hub_variation_lab.
++    """
++    return round(NormalDist().inv_cdf(1 - alpha / (2.0 * max(1, int(trials)))), 2)
++
++
++def filed_t_min(gate):
++    """A filed gate's own hurdle, accepting both dialects (t_min canonical, min_t legacy).
++
++    Returns None when the row filed no hurdle at all -- never 0.0, which would read
++    as "free to pass".
++    """
++    g = gate or {}
++    for key in ("t_min", "min_t"):
++        if g.get(key) is not None:
++            try:
++                return float(g[key])
++            except (TypeError, ValueError):
++                continue
++    return None
++
++
++def family_trials(registry):
++    """multiple_testing.family_trials, which already counts retired trials.
++
++    Empty when the block is absent: an empty mapping is what makes the bar
++    UNKNOWN, so this function must not invent a denominator from the rows it can
++    see. `retired_trials_counted` is not applied here either -- it is the registry's
++    own note explaining why the declared number is larger than the live row count,
++    and policy_warnings() reconciles the two.
++    """
++    mt = (registry or {}).get("multiple_testing") or {}
++    trials = mt.get("family_trials") or {}
++    return trials if isinstance(trials, dict) else {}
++
++
++def _record():
++    return {"trials": None, "bonferroni": None, "filed": None, "bar": None,
++            "status": UNKNOWN, "reason": None}
++
++
++def family_bars(registry):
++    """Per-family published hurdle: max(bonferroni_t(trials), max filed t_min).
++
++    `status` is OK only when the denominator came from the registry. When
++    multiple_testing (or this family's entry in it) is absent the family is
++    UNKNOWN with a reason a reader can act on, and `bar` stays None.
++    """
++    registry = registry or {}
++    trials = family_trials(registry)
++    has_mt = bool(registry.get("multiple_testing"))
++    out = {}
++    for t in registry.get("tests") or []:
++        fam = t.get("family")
++        if not fam:
++            continue
++        rec = out.setdefault(fam, _record())
++        tm = filed_t_min(t.get("gate"))
++        if tm is not None:
++            rec["filed"] = tm if rec["filed"] is None else max(rec["filed"], tm)
++    for fam, rec in out.items():
++        n = trials.get(fam)
++        if isinstance(n, bool) or not isinstance(n, int) or n <= 0:
++            rec["reason"] = ("multiple_testing block absent from registry" if not has_mt
++                            else "multiple_testing.family_trials.%s absent from registry" % fam)
++            continue
++        rec["trials"] = int(n)
++        rec["bonferroni"] = bonferroni_t(n)
++        floors = [v for v in (rec["bonferroni"], rec["filed"]) if v is not None]
++        if not floors:
++            rec["reason"] = "no bonferroni denominator and no filed t_min"
++            continue
++        rec["bar"] = round(max(floors), 2)
++        rec["status"] = "OK"
++    return out
++
++
++def as_bar(bars, family=None):
++    """Resolve one family's bar record from whatever a caller already holds.
++
++    Accepts the family_bars() mapping, a single record, a bare trial count (the
++    legacy `measure(..., trials=N)` path), or None. A bare count is an explicit
++    denominator from the caller, not a row count taken off a payload; None is
++    UNKNOWN rather than a guess.
++    """
++    if bars is None:
++        return dict(_record(), reason="no Bonferroni denominator supplied")
++    if isinstance(bars, bool):
++        bars = int(bars)
++    if isinstance(bars, int):
++        return {"trials": int(bars), "bonferroni": bonferroni_t(bars), "filed": None,
++                "bar": bonferroni_t(bars), "status": "OK", "reason": None}
++    if not isinstance(bars, dict):
++        return dict(_record(), reason="unrecognised bar input %r" % (bars,))
++    if "status" in bars:
++        return bars
++    if family is not None and family in bars and isinstance(bars[family], dict):
++        return bars[family]
++    if "trials" in bars or "bonferroni" in bars:
++        return dict(_record(), **bars)
++    return dict(_record(), reason="family %s has no bar record" % family)
++
++
++def test_bar(test, bars):
++    """(hurdle, why-not) for one row: the gate the runner enforces on that test.
++
++    max(own filed t_min, bonferroni_t(family trials)). The family maximum is
++    deliberately NOT applied here: KYT-06's filed 2.87 raises the family's
++    published bar, not the gate on a test that filed 2.24.
++
++    `bars` is the family_bars() mapping; a single family record or a bare trial
++    count is accepted too, so a caller holding an already-resolved denominator and a
++    caller holding the registry both go through this one rule.
++    """
++    fam = test.get("family")
++    if isinstance(bars, dict) and fam in bars and isinstance(bars[fam], dict) \
++            and "status" in bars[fam]:
++        rec = bars[fam]
++    elif isinstance(bars, dict) and "status" in bars:
++        rec = bars
++    elif isinstance(bars, (int, float)) and not isinstance(bars, bool):
++        rec = as_bar(bars)
++    elif not isinstance(bars, (dict, int, float)):
++        rec = as_bar(bars, fam)
++    else:
++        return None, "family %s is not in the registry" % fam
++    if rec.get("status") != "OK":
++        return None, rec.get("reason")
++    filed = filed_t_min(test.get("gate"))
++    floors = [v for v in (filed, rec.get("bonferroni")) if v is not None]
++    return (round(max(floors), 2) if floors else None), None
++
++
++def bar_text(fam, rec):
++    """One family's published bar for a caveat, with its denominator stated.
++
++    Same wording as the review mirror's family_bar_text(): two renderers that
++    describe the same bar differently are two answers to one question.
++    """
++    if rec.get("status") != "OK":
++        return "%s %s - %s" % (fam, UNKNOWN, rec.get("reason"))
++    if rec.get("filed") is not None and rec["filed"] > rec["bonferroni"]:
++        return ("%s %.2f at %d filed trials - bonferroni_t(%d) %.2f, and the %.2f filed by the "
++                "family's own rows dominates"
++                % (fam, rec["bar"], rec["trials"], rec["trials"], rec["bonferroni"], rec["filed"]))
++    return ("%s %.2f at %d filed trials - bonferroni_t(%d) %.2f"
++            % (fam, rec["bar"], rec["trials"], rec["trials"], rec["bonferroni"]))
++
++
++_BAR_FIELDS = ("status", "trials", "bonferroni", "filed", "bar")
++
++
++def compare_bars(left, right, left_name="left", right_name="right"):
++    """Per-family disagreements between two family_bars() maps.
++
++    Returns one tuple per differing field: (family, field, left_value, right_value).
++    Two renderers publishing different bars for one family are two answers to one
++    question, and one of them is wrong -- this is how the review mirror's 2.24 sat
++    beside the runner's 2.58 with nothing red. The cross-repo parity test is the
++    caller; a renderer that drops a family entirely is a disagreement too.
++    """
++    out = []
++    for fam in sorted(set(left) | set(right)):
++        a, b = left.get(fam), right.get(fam)
++        if a is None or b is None:
++            out.append((fam, "family", "%s" % (left_name if a else None),
++                        "%s" % (right_name if b else None)))
++            continue
++        for field in _BAR_FIELDS:
++            va, vb = a.get(field), b.get(field)
++            if va != vb:
++                out.append((fam, field, va, vb))
++        if a.get("status") == b.get("status") == "OK" and bar_text(fam, a) != bar_text(fam, b):
++            out.append((fam, "bar_text", bar_text(fam, a), bar_text(fam, b)))
++    return out
++
++
++def unknown_families(tests, bars):
++    """Families whose published bar could not be computed, with the reason."""
++    out = []
++    for fam in sorted({t.get("family") for t in tests if t.get("family")}):
++        rec = bars.get(fam) if isinstance(bars, dict) else None
++        if rec is None:
++            out.append((fam, "family not in registry"))
++        elif rec.get("status") != "OK":
++            out.append((fam, rec.get("reason")))
++    return out
++
++
++def policy_warnings(registry):
++    """Registry arithmetic this module depends on, named when it does not hold.
++
++    A denominator is a judgement about how many hypotheses were filed. It may be
++    larger than the live row count -- KYT-05R is retired and still counts -- but it
++    may never be smaller, and every extra trial must be accounted for by
++    multiple_testing.retired_trials_counted. Otherwise a row can vanish (or a
++    denominator can be quietly edited) and the bar moves with no stated reason.
++    """
++    registry = registry or {}
++    out = []
++    if not registry.get("multiple_testing"):
++        out.append("registry has no multiple_testing block: every family's bar is UNKNOWN")
++    for e in registry.get("superseded_entries") or []:
++        if (e.get("counts_as_new_trial") is True
++                and e.get("counts_in_bonferroni_denominator") is not True):
++            out.append("%s carries counts_as_new_trial but counts_in_bonferroni_denominator is %r"
++                       % (e.get("id"), e.get("counts_in_bonferroni_denominator")))
++
++    tests = registry.get("tests") or []
++    live = {}
++    for t in tests:
++        fam = t.get("family")
++        if fam:
++            live[fam] = live.get(fam, 0) + 1
++    live_ids = {t.get("id") for t in tests}
++    retired = {}
++    for rid, fam in ((registry.get("multiple_testing") or {})
++                     .get("retired_trials_counted") or {}).items():
++        if rid in live_ids:
++            continue
++        retired[fam] = retired.get(fam, 0) + 1
++    declared = family_trials(registry)
++    for fam, n in sorted(declared.items()):
++        rows = live.get(fam, 0)
++        extra = retired.get(fam, 0)
++        if rows == 0 and extra == 0:
++            out.append("multiple_testing.family_trials.%s declares %s trial(s) but the registry "
++                       "has no test rows for that family" % (fam, n))
++        elif isinstance(n, int) and not isinstance(n, bool):
++            if n < rows:
++                out.append("multiple_testing.family_trials.%s declares %d but the registry has %d "
++                           "live test row(s): a denominator smaller than the rows it covers is a "
++                           "loosened bar" % (fam, n, rows))
++            elif n > rows + extra:
++                out.append("multiple_testing.family_trials.%s declares %d but only %d live + %d "
++                           "declared retired trial(s) account for it: name the retired trial in "
++                           "multiple_testing.retired_trials_counted" % (fam, n, rows, extra))
++    for fam, rows in sorted(live.items()):
++        if fam not in declared:
++            out.append("family %s has %d live test row(s) but no multiple_testing.family_trials "
++                       "entry: its bar is UNKNOWN" % (fam, rows))
++    return out
+diff --git a/tools/strategy_hub.py b/tools/strategy_hub.py
+index ecbde15944dd9..d477ba6f2a3e6 100644
+--- a/tools/strategy_hub.py
++++ b/tools/strategy_hub.py
+@@ -79,6 +79,13 @@ try:  # one module object, never a second copy (see the pbo_gate comment above)
+     from tools.cost_basis import MissingCostError, restate_row as cost_basis_restate_row  # noqa: E402
+ except ImportError:  # script layout
+     from cost_basis import MissingCostError, restate_row as cost_basis_restate_row  # noqa: E402
++# The pre-registered forward panel prints the t hurdle each row must clear. That
++# number comes from the registry's declared denominator, not from this page's rows:
++# tools/prereg_bar.py is the one reader of it, shared with tools/hub_prereg_forward.py.
++try:  # package layout (tests, readers)
++    from tools import prereg_bar as _prereg_bar  # noqa: E402
++except ImportError:  # script layout (python3 tools/strategy_hub.py)
++    import prereg_bar as _prereg_bar  # noqa: E402
+ 
+ from alpha_engine.audit3_tribunal import (  # noqa: E402
+     bootstrap_mean_ci, deflated_sharpe, benjamini_hochberg,
+@@ -4711,9 +4718,20 @@ def prereg_panel():
+     tests = v.get("tests") or []
+     if not tests:
+         return ""
++    # The hurdle is computed from the registry on every render. `g.get("t_min") or 0.0`
++    # used to stand in for it, which printed "need 0.00" -- a free pass -- whenever the
++    # runner had no denominator for that family. An uncomputable bar now reads UNKNOWN.
++    try:
++        with open(os.path.join(HUB, "kyt_preregistrations.json"), encoding="utf-8") as fh:
++            registry = json.load(fh)
++    except (OSError, ValueError):
++        registry = {}
++    bars = _prereg_bar.family_bars(registry)
+     rows = []
+     for t in tests:
+         g = t.get("gate") or {}
++        hurdle, hurdle_why = _prereg_bar.test_bar(t, bars)
++        need_t = ("%.2f" % hurdle) if hurdle is not None else _prereg_bar.UNKNOWN
+         opens = t.get("open_positions") or []
+         opentxt = ("; ".join("%s %s" % (html.escape(str(o.get("symbol"))),
+                                        html.escape(str(o.get("side"))))
+@@ -4726,7 +4744,7 @@ def prereg_panel():
+             "<tr><td>%s<br><span class='meta'>z_fade lb %s / th %s</span></td>"
+             "<td>%s</td><td class='num'>%d / %s</td><td>%s</td>"
+             "<td class='num'>%s</td>"
+-            "<td class='num'>%s<br><span class='meta'>need %.2f</span></td>"
++            "<td class='num'>%s<br><span class='meta' title='%s'>need %s</span></td>"
+             "<td class='num'>%s<br><span class='meta'>need %.2f</span></td>"
+             "<td class='%s'>%s</td></tr>"
+             % (html.escape(str(t.get("id"))), p.get("lookback"), p.get("threshold"),
+@@ -4735,7 +4753,8 @@ def prereg_panel():
+                ("%+.3f%%" % t["mean_net_pct"]) if t.get("mean_net_pct") is not None
+                else "&mdash;",
+                t.get("t") if t.get("t") is not None else "&mdash;",
+-               g.get("t_min") or 0.0,
++               html.escape(str(hurdle_why or "max(own filed t_min, bonferroni_t(family trials))")),
++               html.escape(need_t),
+                ("%.2f" % t["pf"]) if t.get("pf") is not None else "&mdash;",
+                g.get("pf_min") or 0.0, tone, html.escape(verdict)))
+     caveats = "".join("<li>%s</li>" % html.escape(c) for c in (v.get("caveats") or []))
+-- 
+2.56.1.windows.2
+

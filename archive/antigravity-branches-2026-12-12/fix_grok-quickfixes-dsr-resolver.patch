@@ -1,0 +1,432 @@
+From 5344e1b5924623ca2f13336a948d0ff13a7f6035 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <elton@findtorontoevents.ca>
+Date: Thu, 22 Oct 2026 23:23:13 +0000
+Subject: [PATCH] Apply Grok quick-fixes: DSR bounded to [0,1], resolver hit-ts
+ + per-pick price
+
+Four data-integrity fixes (GROK_20261022_1911_QUICKFIXES.MD) that were inflating
+P/L and confidence on /audit:
+
+1. Resolver intrabar hit path: bind pp_price up front (was NameError / stale
+   previous-pick price), stamp resolved_at with the actual hit-bar time instead
+   of the resolver run time (was the batch-close artifact), via new _hit_ts_iso.
+2. compute_deflated_sharpe: return the Bailey-Lopez de Prado DSR as a PROBABILITY
+   in [0,1], de-annualizing the Sharpe first. Old code returned a z-score on an
+   annualized Sharpe -> impossible values (DSR 7.69/14.71 in funnel data).
+3. _per_pick_price: price TIME_EXIT at the LATEST bar in [entry, as_of_ms] instead
+   of the first bar after entry (was stamping ~0.00% "flat" exits).
+4. strategy_verification_engine: pass n_trials=n_trials (strategy count), not
+   n (trade count), into the DSR call.
+
+Tests: 3 new files (test_dsr_bounds, test_per_pick_price, test_resolver_hit_ts),
+all FAIL on main, PASS after. 43 resolver+new tests pass together.
+
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ alpha_engine/rigorous_backtest_harness.py    | 44 +++++++------
+ alpha_engine/strategy_verification_engine.py |  2 +-
+ audit_trail/universal_pick_resolver.py       | 50 ++++++++++++---
+ test_dsr_bounds.py                           | 51 +++++++++++++++
+ test_per_pick_price.py                       | 57 +++++++++++++++++
+ test_resolver_hit_ts.py                      | 66 ++++++++++++++++++++
+ tests/test_resolver_frozen_exit_fix.py       |  6 +-
+ 7 files changed, 243 insertions(+), 33 deletions(-)
+ create mode 100644 test_dsr_bounds.py
+ create mode 100644 test_per_pick_price.py
+ create mode 100644 test_resolver_hit_ts.py
+
+diff --git a/alpha_engine/rigorous_backtest_harness.py b/alpha_engine/rigorous_backtest_harness.py
+index 31050c6258ed5..0711992127bf7 100644
+--- a/alpha_engine/rigorous_backtest_harness.py
++++ b/alpha_engine/rigorous_backtest_harness.py
+@@ -178,29 +178,33 @@ def compute_sharpe(pnl_series: np.ndarray, annualize: bool = True) -> float:
+     return float(sharpe)
+ 
+ def compute_deflated_sharpe(sharpe_obs: float, n_trials: int, n_observations: int,
+-                            base_sharpe: float = 0.0, conf_level: float = 0.95) -> float:
++                            base_sharpe: float = 0.0, conf_level: float = 0.95,
++                            annualization: float = 252.0) -> float:
+     """
+-    Compute Deflated Sharpe Ratio (DSR) per Bailey & Lopez de Prado (2014).
+-    DSR adjusts the observed Sharpe for the number of trials tested.
+-    Returns the deflated Sharpe (should be compared to 0 for significance).
++    Deflated Sharpe Ratio (Bailey & Lopez de Prado 2014) as a PROBABILITY in [0, 1].
++
++    Previous version returned a z-score (SR - E[max]*se)/se and compared an
++    ANNUALIZED Sharpe (x sqrt(252)) with a per-observation standard error, giving
++    impossible "DSR" values like 7.69 in strategy_funnel_data.json.
++    `sharpe_obs` is the annualized value produced by compute_sharpe(); it is
++    de-annualized here so SR and its standard error are on the same scale.
+     """
+-    if n_trials <= 1:
+-        return sharpe_obs
+-    # Estimate expected max Sharpe under null
++    if n_observations is None or n_observations < 2:
++        return 0.0
+     from scipy.stats import norm
+-    # Variance of Sharpe ratio estimator
+-    var_sr = (1 + 0.5 * sharpe_obs**2) / n_observations if n_observations > 0 else 1
+-    std_sr = math.sqrt(var_sr)
+-    # Expected maximum of n_trials standard normals
+-    # Approximation: E[max] ≈ Φ^{-1}(1 - 1/(n_trials * e)) where e ≈ 2.718
+-    import scipy.special as sc
+-    # Use order statistics approximation
+-    k = n_trials
+-    # E[max of k standard normals] ≈ sqrt(2 * ln(k)) for large k
+-    expected_max = math.sqrt(2 * math.log(k)) if k > 1 else 0
+-    # Deflated Sharpe
+-    dsr = (sharpe_obs - expected_max * std_sr) / std_sr if std_sr > 0 else 0
+-    return float(dsr)
++    sr = sharpe_obs / math.sqrt(annualization) if annualization else sharpe_obs
++    se = math.sqrt((1 + 0.5 * sr ** 2) / (n_observations - 1))
++    if se <= 0:
++        return 0.0
++    gamma = 0.5772156649
++    k = max(int(n_trials or 1), 1)
++    if k > 1:
++        e_max = ((1 - gamma) * norm.ppf(1 - 1.0 / k)
++                 + gamma * norm.ppf(1 - 1.0 / (k * math.e)))
++    else:
++        e_max = 0.0
++    sr0 = base_sharpe + e_max * se
++    return float(norm.cdf((sr - sr0) / se))
+ 
+ def block_bootstrap(pnl_series: np.ndarray, block_size: int = 5,
+                     n_iterations: int = 1000, confidence: float = 0.95) -> dict:
+diff --git a/alpha_engine/strategy_verification_engine.py b/alpha_engine/strategy_verification_engine.py
+index e2ad3d0397466..2304a650ff10c 100644
+--- a/alpha_engine/strategy_verification_engine.py
++++ b/alpha_engine/strategy_verification_engine.py
+@@ -591,7 +591,7 @@ def verify_strategy(
+     pbo = compute_pbo_parameter_perms(pnl_costed)
+ 
+     # 5. DSR
+-    dsr = compute_deflated_sharpe(costed_sharpe, n_trials=n, n_observations=n,
++    dsr = compute_deflated_sharpe(costed_sharpe, n_trials=n_trials, n_observations=n,
+                                    base_sharpe=DSR_CONFIG['base_sharpe']
+                                    if 'base_sharpe' in DSR_CONFIG else 0.0,
+                                    conf_level=DSR_CONFIG['conf_level'])
+diff --git a/audit_trail/universal_pick_resolver.py b/audit_trail/universal_pick_resolver.py
+index 0babac58d8b46..a7c502c252c05 100644
+--- a/audit_trail/universal_pick_resolver.py
++++ b/audit_trail/universal_pick_resolver.py
+@@ -673,6 +673,8 @@ def _check_tp_sl_intrabar(pick: dict, ohlcv_bars: list[dict]):
+             tp_hit = bool(tp and high >= tp)
+             if _ENTRY_ANCHORED and sl_hit and tp_hit:
+                 pick["_intrabar_ambiguous"] = True
++            if sl_hit or tp_hit:
++                pick["_hit_bar_ts"] = bar.get("timestamp")
+             if sl_hit:
+                 return ("SL_HIT", sl, _compute_pnl(entry, sl, direction))
+             if tp_hit:
+@@ -682,6 +684,8 @@ def _check_tp_sl_intrabar(pick: dict, ohlcv_bars: list[dict]):
+             tp_hit = bool(tp and low <= tp)
+             if _ENTRY_ANCHORED and sl_hit and tp_hit:
+                 pick["_intrabar_ambiguous"] = True
++            if sl_hit or tp_hit:
++                pick["_hit_bar_ts"] = bar.get("timestamp")
+             if sl_hit:
+                 return ("SL_HIT", sl, _compute_pnl(entry, sl, direction))
+             if tp_hit:
+@@ -690,7 +694,7 @@ def _check_tp_sl_intrabar(pick: dict, ohlcv_bars: list[dict]):
+     return None
+ 
+ 
+-def _per_pick_price(pick, norm_sym, ohlc_bars_cache, current_price):
++def _per_pick_price(pick, norm_sym, ohlc_bars_cache, current_price, as_of_ms=None):
+     """Resolve a PER-PICK reference price instead of reusing one frozen
+     snapshot for every pick of a symbol (Bug: frozen-exit stamping).
+ 
+@@ -710,15 +714,22 @@ def _per_pick_price(pick, norm_sym, ohlc_bars_cache, current_price):
+     bars = ohlc_bars_cache.get(norm_sym) or []
+     entry_ms = _parse_ts_ms(pick.get("timestamp"))
+     if entry_ms is not None and bars:
+-        # Chronological: the FIRST bar at/after entry is the pick's own close
+-        # (entry-anchored; different entries anchor to different bars, so each
+-        # pick resolves against its own price, not one shared snapshot).
++        # LATEST bar at/after entry (and at/before as_of_ms, e.g. the TIME_EXIT
++        # expiry). Returning the FIRST bar after entry priced every exit at the
++        # entry bar's close -> ~0.00% "flat" TIME_EXITs and close_approx checks
++        # that could never reach TP/SL.
++        best = None
+         for b in bars:
+             ts = b.get("timestamp")
+-            if ts is not None and ts >= entry_ms:
+-                close = b.get("close")
+-                if close:
+-                    return float(close)
++            if ts is None or ts < entry_ms:
++                continue
++            if as_of_ms is not None and ts > as_of_ms:
++                continue
++            close = b.get("close")
++            if close and (best is None or ts > best[0]):
++                best = (ts, float(close))
++        if best is not None:
++            return best[1]
+     return current_price
+ 
+ 
+@@ -885,6 +896,18 @@ def _snapshot_prediction_market_entry(pick: dict, current_price: float) -> bool:
+     return True
+ 
+ 
++def _hit_ts_iso(hit_ms, now):
++    """ISO-Z for the intrabar hit bar (open_time ms); run time if unknown/future."""
++    try:
++        if hit_ms is not None:
++            dt = datetime.fromtimestamp(int(hit_ms) / 1000, tz=timezone.utc)
++            if dt <= now:
++                return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
++    except (TypeError, ValueError, OverflowError, OSError):
++        pass
++    return now.strftime("%Y-%m-%dT%H:%M:%SZ")
++
++
+ def check_tp_sl(pick, current_price):
+     """Check if a pick has hit TP or SL. Returns (reason, exit_price, pnl_pct) or None."""
+     direction = pick["direction"]
+@@ -1446,6 +1469,9 @@ def main():
+             # Check TP/SL — unified intrabar OHLC replay for ALL symbols
+             result = None
+             _res_method = None
++            # Bound for every path (was only set in close_approx branch -> NameError /
++            # stale previous-pick price on intrabar hits).
++            pp_price = None
+             intrabar_bars = ohlc_bars_cache.get(norm_sym, [])
+             if intrabar_bars:
+                 result = _check_tp_sl_intrabar(pick, intrabar_bars)
+@@ -1480,7 +1506,9 @@ def main():
+                     "exit_reason": reason,
+                     "status": "CLOSED",
+                     "resolution_method": _res_method,  # "intrabar" (accurate) | "close_approx" (Bug 1B)
+-                    "resolved_at": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
++                    # Stamp the bar where SL/TP was actually touched, not the resolver
++                    # run time (PR #749 batch-close artifact). Falls back to run time.
++                    "resolved_at": _hit_ts_iso(pick.pop("_hit_bar_ts", None), now),
+                     "current_price_at_resolve": pp_price,
+                     "_resolver_version": RESOLVER_VERSION,
+                     "_resolver_source": RESOLVER_SOURCE_ID,
+@@ -1503,7 +1531,9 @@ def main():
+             if pick_dt and (now - pick_dt).total_seconds() > _max_hold * 3600:
+                 # Time exit — compute PnL at the PICK's OWN price (frozen-exit fix
+                 # 2026-10-22), falling back to the run-wide snapshot when no bars.
+-                pp_price = _per_pick_price(pick, norm_sym, ohlc_bars_cache, current_price)
++                _expiry_ms = int((pick_dt.timestamp() + _max_hold * 3600) * 1000)
++                pp_price = _per_pick_price(pick, norm_sym, ohlc_bars_cache, current_price,
++                                           as_of_ms=_expiry_ms)
+                 pnl = _compute_pnl(entry, pp_price, pick["direction"])
+                 # 2026-10-18: a failed price fetch must not be published as a
+                 # flat 0% close (see _priceless_close).
+diff --git a/test_dsr_bounds.py b/test_dsr_bounds.py
+new file mode 100644
+index 0000000000000..b1f31ebc4d26b
+--- /dev/null
++++ b/test_dsr_bounds.py
+@@ -0,0 +1,51 @@
++"""DSR must be a probability in [0,1], never a raw z-score (Grok quick-fix #2/#4).
++
++Main's compute_deflated_sharpe returned (SR - E[max]*se)/se — a z-score — and compared
++an ANNUALIZED Sharpe against a per-observation std error. That produced impossible values
++like 14.71 (and DSR 7.69 in strategy_funnel_data.json). The Bailey-Lopez de Prado DSR is
++a PROBABILITY bounded in [0,1].
++"""
++from __future__ import annotations
++
++import math
++
++from alpha_engine.rigorous_backtest_harness import compute_deflated_sharpe
++
++
++def test_dsr_is_bounded_probability_not_zscore() -> None:
++    # Repro from Grok's note: a strong Sharpe over 100 trials must NOT yield a z-score of ~14.
++    dsr = compute_deflated_sharpe(2.0, n_trials=100, n_observations=200)
++    assert 0.0 <= dsr <= 1.0, f"DSR must be a probability in [0,1], got {dsr}"
++
++
++def test_dsr_single_trial_is_bounded() -> None:
++    # Old code returned the raw annualized Sharpe when n_trials<=1 -> 1.8 (not a probability).
++    dsr = compute_deflated_sharpe(1.8, n_trials=1, n_observations=40)
++    assert 0.0 <= dsr <= 1.0, f"single-trial DSR must still be bounded, got {dsr}"
++
++
++def test_dsr_high_signal_with_many_trials_not_certain() -> None:
++    # A good-but-not-miraculous Sharpe deflated by 500 trials should land well below 1.0.
++    dsr = compute_deflated_sharpe(1.8, n_trials=500, n_observations=400)
++    assert 0.0 <= dsr <= 1.0
++    assert dsr < 0.95, f"1.8 Sharpe over 500 trials should not be near-certain, got {dsr}"
++
++
++def test_dsr_zero_observations_safe() -> None:
++    dsr = compute_deflated_sharpe(1.5, n_trials=10, n_observations=0)
++    assert 0.0 <= dsr <= 1.0
++
++
++def test_dsr_monotonic_in_trials() -> None:
++    # More trials (same Sharpe) => lower or equal DSR (harder to beat the expected max).
++    a = compute_deflated_sharpe(2.0, n_trials=5, n_observations=300)
++    b = compute_deflated_sharpe(2.0, n_trials=200, n_observations=300)
++    assert 0.0 <= a <= 1.0 and 0.0 <= b <= 1.0
++    assert b <= a + 1e-9, f"DSR should not rise with more trials: {a} -> {b}"
++
++
++def test_dsr_monotonic_in_sharpe() -> None:
++    lo = compute_deflated_sharpe(1.0, n_trials=50, n_observations=300)
++    hi = compute_deflated_sharpe(3.0, n_trials=50, n_observations=300)
++    assert 0.0 <= lo <= 1.0 and 0.0 <= hi <= 1.0
++    assert hi >= lo - 1e-9, f"DSR should rise with Sharpe: {lo} -> {hi}"
+diff --git a/test_per_pick_price.py b/test_per_pick_price.py
+new file mode 100644
+index 0000000000000..fcca4cb91d259
+--- /dev/null
++++ b/test_per_pick_price.py
+@@ -0,0 +1,57 @@
++"""_per_pick_price must price TIME_EXIT at the LATEST bar in window, not the first (Grok quick-fix #3).
++
++Main returns the FIRST bar >= entry, so a pick that rode a 100->147 uptrend exits at ~100
++(0.00% "flat"). The fix takes the latest bar at/before as_of_ms (the TIME_EXIT expiry).
++"""
++from __future__ import annotations
++
++from datetime import datetime, timezone
++
++from audit_trail import universal_pick_resolver
++
++
++def _ms(iso: str) -> int:
++    s = iso[:-1] + "+00:00" if iso.endswith("Z") else iso
++    dt = datetime.fromisoformat(s)
++    if dt.tzinfo is None:
++        dt = dt.replace(tzinfo=timezone.utc)
++    return int(dt.astimezone(timezone.utc).timestamp() * 1000)
++
++
++def _bars(specs):
++    return [{"timestamp": ts, "close": cl} for ts, cl in specs]
++
++
++def _pick(ts: str) -> dict:
++    return {"symbol": "BTCUSDT", "direction": "LONG", "entry_price": 65000.0,
++            "take_profit": 67000.0, "stop_loss": 63000.0, "timestamp": ts,
++            "strategy": "test", "source_system": "test"}
++
++
++def test_prices_at_latest_bar_not_first() -> None:
++    """A rising 100->147 book must exit near the top, not at the entry bar (100)."""
++    # 48 hourly bars rising 100 -> 147, entry anchored at the first bar.
++    start = _ms("2026-10-22T00:00:00Z")
++    bars = _bars([(start + i * 3600_000, 100.0 + i) for i in range(48)])
++    pick = _pick("2026-10-22T00:05:00Z")
++    price = universal_pick_resolver._per_pick_price(
++        pick, "BTCUSDT", {"BTCUSDT": bars}, 100.0)
++    assert price == 147.0, f"expected latest bar (147.0), got {price}"
++
++
++def test_as_of_ms_caps_at_expiry() -> None:
++    """With as_of_ms = +24h, price is the expiry bar, not a later stale/later bar."""
++    start = _ms("2026-10-22T00:00:00Z")
++    bars = _bars([(start + i * 3600_000, 100.0 + i) for i in range(48)])
++    pick = _pick("2026-10-22T00:05:00Z")
++    expiry = start + 24 * 3600_000  # +24h -> bar index 24 -> price 124.0
++    price = universal_pick_resolver._per_pick_price(
++        pick, "BTCUSDT", {"BTCUSDT": bars}, 100.0, as_of_ms=expiry)
++    assert price == 124.0, f"expected expiry-capped price 124.0, got {price}"
++
++
++def test_as_of_ms_accepts_keyword() -> None:
++    """The as_of_ms parameter must exist (main lacks it -> TypeError)."""
++    import inspect
++    sig = inspect.signature(universal_pick_resolver._per_pick_price)
++    assert "as_of_ms" in sig.parameters, "_per_pick_price must accept as_of_ms"
+diff --git a/test_resolver_hit_ts.py b/test_resolver_hit_ts.py
+new file mode 100644
+index 0000000000000..b3212ff202704
+--- /dev/null
++++ b/test_resolver_hit_ts.py
+@@ -0,0 +1,66 @@
++"""Intrabar hits must stamp the HIT BAR's timestamp, not the resolver run time (Grok quick-fix #1).
++
++Main stamped resolved_at = now (the resolver run time) on every hit, producing batch-close
++clusters (e.g. 21/29 closes all at the same second). The fix records the bar open_time where
++SL/TP was actually touched (pick["_hit_bar_ts"]) and stamps that, falling back to now when
++missing or in the future. Also pp_price must be bound up front so an intrabar hit does not
++NameError or reuse the previous pick's price.
++"""
++from __future__ import annotations
++
++from datetime import datetime, timezone
++
++from audit_trail import universal_pick_resolver
++
++
++def _ms(iso: str) -> int:
++    s = iso[:-1] + "+00:00" if iso.endswith("Z") else iso
++    dt = datetime.fromisoformat(s)
++    if dt.tzinfo is None:
++        dt = dt.replace(tzinfo=timezone.utc)
++    return int(dt.astimezone(timezone.utc).timestamp() * 1000)
++
++
++def test_hit_ts_iso_exists_and_uses_hit_bar() -> None:
++    """_hit_ts_iso must exist and format the hit-bar ms as ISO-Z."""
++    fn = getattr(universal_pick_resolver, "_hit_ts_iso", None)
++    assert fn is not None, "_hit_ts_iso helper missing (fix1)"
++    now = datetime(2026, 10, 22, 12, 0, 0, tzinfo=timezone.utc)
++    hit_ms = _ms("2026-10-22T06:18:00Z")
++    assert fn(hit_ms, now) == "2026-10-22T06:18:00Z"
++
++
++def test_hit_ts_iso_falls_back_for_future() -> None:
++    """A future hit bar (bad clock) falls back to the run time."""
++    fn = universal_pick_resolver._hit_ts_iso
++    now = datetime(2026, 10, 22, 12, 0, 0, tzinfo=timezone.utc)
++    future_ms = _ms("2026-10-23T00:00:00Z")
++    assert fn(future_ms, now) == now.strftime("%Y-%m-%dT%H:%M:%SZ")
++
++
++def test_hit_ts_iso_falls_back_for_none() -> None:
++    fn = universal_pick_resolver._hit_ts_iso
++    now = datetime(2026, 10, 22, 12, 0, 0, tzinfo=timezone.utc)
++    assert fn(None, now) == now.strftime("%Y-%m-%dT%H:%M:%SZ")
++
++
++def test_intrabar_hit_records_hit_bar_ts() -> None:
++    """On a LONG entry, an up-bar that crosses TP must stamp _hit_bar_ts on the pick."""
++    entry_ms = _ms("2026-10-22T00:00:00Z")
++    hit_ms = _ms("2026-10-22T00:05:00Z")  # the bar that touches TP
++    pick = {
++        "symbol": "BTCUSDT", "direction": "LONG", "entry_price": 100.0,
++        "take_profit": 105.0, "stop_loss": 95.0,
++        "timestamp": "2026-10-22T00:00:00Z",
++        "strategy": "test", "source_system": "test",
++    }
++    bars = [
++        {"timestamp": entry_ms, "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.5},
++        {"timestamp": hit_ms, "open": 100.5, "high": 106.0, "low": 100.0, "close": 105.5},
++    ]
++    result = universal_pick_resolver._check_tp_sl_intrabar(pick, bars)
++    assert result is not None, "expected an intrabar hit on the second bar"
++    reason = result[0] if isinstance(result, tuple) else result
++    assert "TP" in str(reason).upper(), f"expected TP hit, got {result}"
++    assert pick.get("_hit_bar_ts") == hit_ms, (
++        f"pick must record the HIT bar ts ({hit_ms}), got {pick.get('_hit_bar_ts')}")
+diff --git a/tests/test_resolver_frozen_exit_fix.py b/tests/test_resolver_frozen_exit_fix.py
+index 6129fc016d985..2ab20acec6d14 100644
+--- a/tests/test_resolver_frozen_exit_fix.py
++++ b/tests/test_resolver_frozen_exit_fix.py
+@@ -56,8 +56,10 @@ def test_per_pick_price_uses_newest_post_entry_bar_for_later_pick() -> None:
+ 
+     early = _pick("2026-10-22T12:05:00Z")
+     late = _pick("2026-10-22T14:05:00Z")
+-
+-    price_early = universal_pick_resolver._per_pick_price(early, "BTCUSDT", {"BTCUSDT": bars}, snapshot)
++    # Each pick is priced as of its own horizon (e.g. TIME_EXIT expiry); without
++    # as_of_ms the LATEST post-entry bar is used (the first bar == entry price -> 0% exits).
++    price_early = universal_pick_resolver._per_pick_price(
++        early, "BTCUSDT", {"BTCUSDT": bars}, snapshot, as_of_ms=_ms("2026-10-22T14:00:00Z"))
+     price_late = universal_pick_resolver._per_pick_price(late, "BTCUSDT", {"BTCUSDT": bars}, snapshot)
+ 
+     assert price_early == 66000.0
+-- 
+2.56.1.windows.2
+

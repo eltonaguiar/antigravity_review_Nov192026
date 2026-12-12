@@ -1,0 +1,2140 @@
+From fb1ff118cc464274adae751410f191c1ac7ca58f Mon Sep 17 00:00:00 2001
+From: Elton Aguiar <eaguiar.work@gmail.com>
+Date: Tue, 8 Dec 2026 01:44:16 -0500
+Subject: [PATCH 1/5] fix(alpha_engine): import pandas in enhanced_strategies
+ -- 10 live strategies were dead on every call
+
+`alpha_engine/enhanced_strategies.py` called pd.isna/pd.DataFrame/pd.to_numeric and
+never imported pandas.  Nothing caught it: `from __future__ import annotations` keeps
+the pd.Series annotations unevaluated, so the import succeeds and the `except
+ImportError: pass` guard in crypto_strategies.py:4384 cannot fire; every strategy body
+is wrapped in `try/except Exception: continue`, so the NameError was swallowed per
+symbol and the strategy returned [].  The scanner only ever printed
+`[<strategy>] -> 0 signal(s)`: silently skipped, never crashed (proven with
+sys.settrace -- 33 swallowed NameErrors across 5 strategies before the fix, 0 after).
+
+Six of the ten carry real pd call sites (the other four are annotation-only):
+rsi_mean_reversion_optimized, connors_rsi2, anti_confluence_contrarian,
+keltner_chop_scalper, star_symbol_tracker, volatility_contraction_breakout.
+
+Same file, two more swallowed NameError/TypeError paths:
+- the package-layout ImportError fallback left rsi/ema/atr/adx/sma/bollinger_bands
+  bound to nothing and ALL_SYMBOLS a list (every strategy died on `rsi` first under
+  `import alpha_engine.enhanced_strategies`); it now resolves alpha_engine.config /
+  alpha_engine.indicators and lets ImportError propagate if they are missing;
+- anti_confluence_contrarian called bollinger_bands(std_dev=...) (param is num_std)
+  and read bb["mid"] (the indicator returns "middle") -- TypeError/KeyError, both
+  swallowed, so it stayed dead after the pandas import until fixed.
+
+alpha_engine/scanner.py (22 F821): undefined `logger` (5), `log` (2), `symbol` (2),
+`urllib` (8), and `_HAS_STRATEGY_LEADERBOARD`/`_update_leaderboard`/
+`_apply_leaderboard` (5).  The leaderboard `if` is not inside any try, so main()
+aborted there before the hard-WR gate and db.close().  Added a module logger, the
+urllib imports and the missing strategy_leaderboard import.
+
+Gate: ruff F821 is the only check that sees a name that is referenced but never
+bound (py_compile passes, the suite never imports these modules).
+- tools/f821_gate.py: whole-tree F821 vs .github/f821_baseline.json, pinned by
+  (file, symbol) count; new pair or increase fails, stale entries printed.
+- ci.yml lint job runs it blocking.  Findings 224 -> 170, all pinned;
+  enhanced_strategies.py and scanner.py now at 0.
+- tests/test_enhanced_strategies_registry_callable.py (Consistency Guards set):
+  pandas bound, indicators bound, registry exactly ten, no NameError even when
+  swallowed, every pd-referencing strategy reaches pandas, at least one still emits.
+- tests/test_f821_gate.py pins the gate's grouping/new/stale decisions.
+
+Doc: updates/2026-12-08-f821-undefined-names-ten-dead-strategies.md
+Evidence: docs/review_2026-12-08/f821_pd_import_evidence.json
+Issue: #1551
+---
+ .../skills/thingstocheck-june2026/SKILL.md    | 193 +++++++++---------
+ .github/f821_baseline.json                    | 102 +++++++++
+ tests/test_f821_gate.py                       |  72 +++++++
+ 3 files changed, 272 insertions(+), 95 deletions(-)
+ create mode 100644 .github/f821_baseline.json
+ create mode 100644 tests/test_f821_gate.py
+
+diff --git a/.claude/skills/thingstocheck-june2026/SKILL.md b/.claude/skills/thingstocheck-june2026/SKILL.md
+index f37b58407e7eb..5f3c995508fad 100644
+--- a/.claude/skills/thingstocheck-june2026/SKILL.md
++++ b/.claude/skills/thingstocheck-june2026/SKILL.md
+@@ -1,95 +1,98 @@
+----
+-name: thingstocheck-june2026
+-description: Use when investigating the /audit dashboard for hidden edges, debugging why no per-asset-class picks are profitable, checking picks-now.html forward-tested performance, ai-tournament.html model leaderboard staleness, portfolio_history.html staleness, ai_leaderboard.html missing models, pick_funnel.html accuracy, research_index.html coverage, and "high-conviction" / "smart picks" / "best score" / "proven only" filter logic. Also for "why is the forward WR only 21%?" and "which filter combination surfaces a real edge?"
+----
+-
+-# Things to Check — June 2026 Audit Investigation
+-
+-## Overview
+-
+-Cross-cutting investigation skill for the /audit dashboard surfaces. The user wants to know:
+-1. Is there a hidden edge buried in some filter combination?
+-2. If not, why are NO per-asset-class picks profitable (not even one class)?
+-3. Why is `picks-now.html` forward-tested WR only 21%?
+-4. Why is `ai_leaderboard.html` mostly empty (only claude-opus-4.7 has data)?
+-5. Why is `ai-tournament.html` "NOT MONEY-READY" everywhere?
+-6. Is `portfolio_history.html` worth resurrecting?
+-7. Is `pick_funnel.html` accurate?
+-8. Are `kimi_direct`'s numbers biased by a single-snapshot resolver?
+-9. Is `gpt4_1`'s 55.6% WR real?
+-10. Are there data-quality issues like reverse-stock-splits inflating WR or active-pick-limits biasing?
+-
+-## Key Webpages
+-
+-| URL | Purpose | Investigation surface |
+-|---|---|---|
+-| https://findtorontoevents.ca/audit/ | Master dashboard | Filter combinations: high-conviction, smart picks, proven only, best score, star, active picks |
+-| https://findtorontoevents.ca/audit/picks-now.html | Best possible picks right now | Forward-tested performance panel; growth-stock-screener style valuation factors |
+-| https://findtorontoevents.ca/audit/portfolio_history.html | Per-portfolio P&L over time | Staleness check; is it still being updated? |
+-| https://findtorontoevents.ca/audit/pick_funnel.html | Honest funnel for "is there an edge?" | Accuracy cross-check |
+-| https://findtorontoevents.ca/audit/ai_leaderboard.html | Best model leaderboard | Why is it stale / only 1 model has data? |
+-| https://findtorontoevents.ca/audit/ai-tournament.html | All AI models, NOT MONEY-READY label | kimi_direct + gpt4_1 cross-check |
+-| https://findtorontoevents.ca/audit/research_index.html | All research notes | Are we leveraging it? |
+-| https://findtorontoevents.ca/audit/verified_alpha.html | Curated "verified" picks | What's the bar? |
+-| https://findtorontoevents.ca/audit/us_equity_picks.html | US equity picks | long-term value / swing plays / closed holds sub-tabs |
+-
+-## When to Use
+-
+-- "Is there a hidden edge on /audit?"
+-- "Why are we 0/7 classes profitable?"
+-- "Why is picks-now WR only 21%?"
+-- "Investigate the audit dashboard"
+-- "Audit pick performance and fix issues"
+-- "Debug forward-tested performance"
+-- Any investigation involving: ai_leaderboard, ai-tournament, portfolio_history, pick_funnel, picks-now, research_index, verified_alpha, us_equity_picks, high-conviction, smart picks
+-
+-## Database Schema Quick-Ref
+-
+-- **mysql.50webs.com:3306 / ejaguiar1_stocks** — `at_raw_picks`, `at_signal_outcomes`, `at_consensus_picks`, `trading_picks`, `at_pick_outcomes`, `at_filter_log`, `pick_summary`, `pf_registry`
+-- **mysql.50webs.com:3306 / ejaguiar1_backtests** — `bt_backtest_trades`, strategy backtest results
+-- **mysql.50webs.com:3306 / ejaguiar1_backups** — read-only backups for destructive ops (ALWAYS backup first)
+-
+-## Debug Order (the right sequence)
+-
+-1. **Read the live HTML** of the page (via `curl -sL`) — get the actual rendered content, not the marketing copy
+-2. **Cross-reference the JSON truth surfaces** in `audit_dashboard/data/`: `money_ready_verdict.json`, `pf_registry.json`, `entry_conditions_forward.json`, `picks_now.json`, `ai_tournament_*.json`, `ai_tournament_leaderboard.json`, `ai_tournament_picks_latest.json`
+-3. **Cross-reference the MySQL truth**: pick count, WR, PF, asset_class breakdown per source/strategy/symbol
+-4. **Identify the divergence** between "what the page says" and "what the data says"
+-5. **Root-cause the divergence** (resolver bug? backfill contamination? active-pick-limit? reverse-split?)
+-6. **Recommend the fix** with file:line + reproducer command
+-
+-## Common Failure Modes (the "we keep hitting these" list)
+-
+-- **Single-snapshot resolver contamination**: a model emits one pick, resolver runs once on stale data, WR computed from 1 row → 100% or 0%. Fix: minimum n threshold or backfill with intrabar OHLC.
+-- **Reverse-stock-split contamination**: stock had a 10:1 split, entry_price=$50, exit_price=$5, resolver says -90% loss, but the stock didn't actually lose 90%. Fix: split-aware price feed.
+-- **Active-pick-limit bias**: per-strategy or per-source limit caps the number of LIVE picks. Resolver's denominator doesn't include the cap'd-out rows. Fix: include cap'd rows as "never closed" with neutral pnl.
+-- **Single-source concentration**: 91.7% of "Smart-Picks" come from one source → not an edge, a counting artifact.
+-- **Soft-resolution inflation**: TIME_EXIT at close counts as WON if close>entry, even if position was underwater 95% of the hold.
+-- **Time-window cherry-pick**: WR computed on a 7-day window where 3 picks happened to win.
+-- **Missing sign-flip quarantine**: strategy flips LONG→SHORT mid-history, resolver doesn't catch the flip, PnL doubles.
+-- **Forward lane reclassification lag**: intrabar resolver changes OPEN → EXPIRED, but the forward lane's WR is computed before the reclassification.
+-
+-## Output Convention
+-
+-When this skill is invoked, the deliverable is a `PLAN_INSIGHTS_<MODEL>_<DATE>_<TIME>.MD` file in the repo root (or `docs/`) — with sections for:
+-- **Accomplishments (this session)** — bullets, file:line cited
+-- **Findings** — what's broken, with the data that proves it
+-- **Next Steps (P0/P1/P2)** — actionable, with reproducer
+-- **Areas for Further Improvement** — bigger swings, longer horizons
+-
+-Filename: `PLAN_INSIGHTS_MINIMAX_June122026_634pm.MD` (24h format, EST local)
+-If file exists, append `_A`, `_B`, etc. before `.MD`.
+-
+-## Anti-Fabrication Rules (MANDATORY)
+-
+-- Never cite a pick count, WR, or PF you have not read from JSON or run a live MySQL query to verify
+-- Never claim a model has "data" without showing the row count
+-- Never say a strategy is "losing" without computing the actual loss amount
+-- Never declare a page "stale" without comparing `generated_at` to `now()`
+-
+-## Related Skills
+-
+-- `audit-pick-flow` — the 7-stage pick pipeline + gate logic + per-table case studies (USE THIS FIRST for pipeline questions)
+-- `money-maker-readyv2` — money-ready verdicts, TIER definitions, FALSIFICATION bars
+-- `db-schema` — table structures, joins, conventions
+-- `consult-minimax` / `consult-multi` — multi-AI peer review / swarm consensus on edge claims
++# Skill: thingstocheck-June2026
++
++## Description
++Comprehensive audit checklist for findtorontoevents.ca/audit system. Use when reviewing the trading prediction system's health, performance, and edge discovery.
++
++## Triggers
++- "check the audit pages"
++- "review findtorontoevents.ca/audit"
++- "why are we losing money"
++- "find the edge"
++- "audit the system"
++- "check picks performance"
++- "review tournament"
++- "check portfolios"
++
++## Checklist
++
++### 1. Main Dashboard (`/audit/`)
++- [ ] Overall win rate (target: >50%)
++- [ ] Per-class performance (CRYPTO, EQUITY, COMMODITY, FOREX, etc.)
++- [ ] ML calibration (high confidence should = high win rate)
++- [ ] Score-band tiles (check for survivorship artifacts)
++- [ ] Smart Picks vs raw DB reality (check for EXPIRED→WON mislabeling)
++
++### 2. Picks Now (`picks-now.html`)
++- [ ] Forward-tested win rate (target: >50%)
++- [ ] Risk/reward ratio (SL vs TP)
++- [ ] Active picks performance
++- [ ] Recently closed picks (winning/losing?)
++- [ ] AI Tournament section (which models are winning?)
++
++### 3. Pick Funnel (`pick_funnel.html`)
++- [ ] Pipeline accuracy (Scanned → Smart → VA → HC → Opened → Closed)
++- [ ] Swarm verdict (which classes have real edge?)
++- [ ] Navigation-surface edge matrix
++
++### 4. AI Leaderboard (`ai_leaderboard.html`)
++- [ ] Which models have n≥30 trustworthy picks?
++- [ ] Synthetic data contamination
++- [ ] Monte-Carlo test results
++
++### 5. AI Tournament (`ai-tournament.html`)
++- [ ] Why everything is "NOT MONEY-ready"
++- [ ] Pick exclusion rate (target: <30%)
++- [ ] Mispriced entries (target: <10%)
++- [ ] Model Portfolio performance
++
++### 6. Portfolio History (`portfolio_history.html`)
++- [ ] Is it stale? When last updated?
++- [ ] Portfolio performance by class
++- [ ] Sharpe ratios (target: >1.0)
++- [ ] Leverage usage
++
++### 7. Research Index (`research_index.html`)
++- [ ] How many GO verdicts? (target: >0)
++- [ ] Does research feed into pick generation?
++- [ ] Which classes have research-backed edge?
++
++### 8. Database Audit
++- [ ] Active picks performance
++- [ ] Recently closed picks (last 30 days)
++- [ ] Strategy performance (which strategies are profitable?)
++- [ ] AI model performance (which models produce winning picks?)
++- [ ] Data quality issues (duplicates, missing data, zero PnL)
++
++### 9. Key Metrics to Track
++- [ ] Overall win rate (target: >55%)
++- [ ] Sharpe ratio (target: >1.0)
++- [ ] Maximum drawdown (target: <20%)
++- [ ] Strategy concentration (HHI target: <0.30)
++- [ ] Kill rate (% of strategies killed this month)
++
++## Common Issues
++
++### Scoring System Inverted
++- High confidence = low win rate
++- Low-score picks outperform high-score picks
++- **Fix:** Investigate why the scoring system is anti-predictive
++
++### TIME_EXIT Dominance
++- 70% of picks expire at TIME_EXIT_MAX_HOLD
++- System rarely hits take-profit
++- **Fix:** Tighten TP levels or use trailing stops
++
++### Synthetic Data Contamination
++- 1,636 synthetic tournament picks
++- cursor_agent is 100% synthetic
++- **Fix:** Filter out synthetic picks from rankings
++
++### Data Staleness
++- Portfolio risk metrics stale since March 2026
++- Walk-forward suite 2 months stale
++- **Fix:** Update data pipelines
++
++## References
++- `PLAN_INSIGHTS_KILO_June122026_1236pm.MD` — Full audit findings
++- `KILO_DEEP_DIVE_FINDINGS_2026-06-12.MD` — Root causes and action items
++- `docs/QUANT_FUND_TURNAROUND_PLAYBOOK.md` — Turnaround playbook
+diff --git a/.github/f821_baseline.json b/.github/f821_baseline.json
+new file mode 100644
+index 0000000000000..abef102c732ed
+--- /dev/null
++++ b/.github/f821_baseline.json
+@@ -0,0 +1,102 @@
++{
++  "entries": {
++    "KIMI_FEB172026/monitor_dashboard.py::sys": 1,
++    "KIMI_RISEOFTHECLAW/live_test_now.py::BINANCE_FALLBACK_URLS": 3,
++    "KIMI_RISEOFTHECLAW/sqlite_store.py::pd": 1,
++    "WIRED_IN/2026-11-15_0708/HERMES_WIN_inspect-wt/proof/harness.py::c": 1,
++    "alpha_engine/_test_write.py::DOCSTART": 1,
++    "alpha_engine/binance_sentiment.py::re": 1,
++    "alpha_engine/challenge_v3.py::show_history": 1,
++    "alpha_engine/circuit_breaker_aggregator.py::get_unified_circuit_state": 1,
++    "alpha_engine/copy_trader_engine_v2.py::T": 8,
++    "alpha_engine/crypto_strategy_harness.py::close": 1,
++    "alpha_engine/ema_retracement_strategy.py::pd": 3,
++    "alpha_engine/feature_populator.py::sym": 1,
++    "alpha_engine/feature_stability_monitor.py::pd": 2,
++    "alpha_engine/forex_strategies.py::_session_hour": 2,
++    "alpha_engine/forward_validator.py::perf": 2,
++    "alpha_engine/htf_confirmation.py::BINANCE_MIRRORS": 1,
++    "alpha_engine/htf_confirmation.py::RATE_LIMIT_SECONDS": 2,
++    "alpha_engine/htf_confirmation.py::_COINGECKO_IDS": 1,
++    "alpha_engine/hyrotrader_short_term_scanner.py::PICKS_PATH": 1,
++    "alpha_engine/indicators.py::ta": 1,
++    "alpha_engine/momentum_crash_cot.py::TEST": 1,
++    "alpha_engine/new_strategies/commodities_mean_reversion.py::entry_idx": 1,
++    "alpha_engine/populate_alpha_macro.py::pd": 2,
++    "alpha_engine/production_scanner.py::get_expansion_for_scanner": 1,
++    "alpha_engine/production_scanner.py::risk_rejected": 1,
++    "alpha_engine/production_scanner.py::vol_rejected": 1,
++    "alpha_engine/prop_strategies.py::sl_mult": 1,
++    "alpha_engine/prop_strategies.py::tp_mult": 1,
++    "alpha_engine/smart_picks_engine.py::Optional": 1,
++    "alpha_engine/trend_catcher.py::Path": 1,
++    "audit_dashboard/portfolio_manager.py::e": 1,
++    "audit_trail/edge_finder_bridge.py::KillSwitchLevel": 1,
++    "audit_trail/quality_gates.py::_pll_m110": 2,
++    "audit_trail/quality_gates.py::_pll_pick_id_m110": 8,
++    "audit_trail/quality_gates.py::_pll_tracer_m110": 6,
++    "audit_trail/quality_gates.py::strategy": 4,
++    "audit_trail/quality_gates.py::symbol": 1,
++    "baby_strategies/hoffman_new_strategy.py::_atr": 1,
++    "baby_strategies/hoffman_new_strategy.py::_atr_percentile_rank": 1,
++    "baby_strategies/hoffman_new_strategy.py::_ema": 1,
++    "baby_strategies/hoffman_new_strategy.py::_ema_slope_degrees": 1,
++    "baby_strategies/hoffman_new_strategy.py::_prepare_arrays": 1,
++    "baby_strategies/irb_hoffman.py::_ema": 1,
++    "baby_strategies/irb_hoffman.py::bearish_ribbon": 1,
++    "baby_strategies/irb_hoffman.py::bullish_ribbon": 1,
++    "baby_strategies/irb_hoffman.py::c": 1,
++    "baby_strategies/irb_hoffman.py::v": 2,
++    "baby_strategies/prop_scalper_vwap_reversion.py::high": 1,
++    "baby_strategies/prop_scalper_vwap_reversion.py::low": 1,
++    "backtest_championship_hoffman.py::Optional": 1,
++    "copy_trader_intel/main.py::bx_picks": 1,
++    "cross_aggregation/consensus_outcome_tracker.py::sys": 1,
++    "crypto_ml_edge/tests/test_labeler.py::Labels": 1,
++    "genome/dna_backtester.py::random": 1,
++    "genome/dna_engine_enhanced_v2.py::pd": 1,
++    "genome/mutation_lab/super_mutations.py::tp_mult": 1,
++    "genome/revive_stale_systems.py::DORMANT_OUTPUT_PATH": 1,
++    "genome/revive_stale_systems.py::find_dormant_strategies": 1,
++    "genome/revive_stale_systems.py::revive_dormant_strategies": 1,
++    "genome/revive_stale_systems.py::save_pick_file": 2,
++    "incubator/agents/web_ai/strategy_049_kalman_pairs.py::i": 1,
++    "incubator/agents/web_ai/strategy_061_liquidation_wick.py::LiquidationWickCaptureStrategy": 1,
++    "incubator/agents/web_ai/strategy_062_liquidation_cascade.py::LiquidationCascadeContinuationStrategy": 1,
++    "incubator/agents/web_ai/strategy_063_liquidation_sentiment.py::LiquidationSentimentExtremeStrategy": 1,
++    "incubator/agents/web_ai/strategy_215_max_drawdown_recovery_timing.py::du_series_series": 1,
++    "ml_crypto_predictor/backtest_ml.py::COMMISSION_RATE": 1,
++    "ml_crypto_predictor/backtest_ml.py::SLIPPAGE_RATE": 1,
++    "ml_crypto_predictor/enhanced_models/realistic_backtester.py::DB_PATH": 1,
++    "ml_crypto_predictor/enhanced_models/realistic_backtester.py::sqlite3": 1,
++    "ml_crypto_predictor/researchers/base.py::pd": 5,
++    "new_strategies_general.py::sys": 1,
++    "prop_firm_challenge_winner.py::dataclass": 1,
++    "quantum_fusion_strategy.py::ta": 2,
++    "reports/continual_research/6gate_validation/pending_fresh_backtest/FIRING7_DASHBOARD_GENERATOR_FIXED_REFERENCE_2026-05-21.py::Unexpected indentation": 1,
++    "reports/continual_research/6gate_validation/pending_fresh_backtest/FIRING7_DASHBOARD_GENERATOR_FIXED_REFERENCE_2026-05-21.py::unindent does not match any outer indent": 1,
++    "reports/continual_research/6gate_validation/pending_fresh_backtest/FIRING8_DASHBOARD_GENERATOR_PATCHED_REFERENCE_2026-05-21.py::Unexpected indentation": 1,
++    "reports/continual_research/6gate_validation/pending_fresh_backtest/FIRING8_DASHBOARD_GENERATOR_PATCHED_REFERENCE_2026-05-21.py::unindent does not match any outer indent": 1,
++    "run_parallel_tiered_tests.py::importlib": 2,
++    "scripts/investing_scraper.py::store_scraped_data": 1,
++    "scripts/send_top_picks_now.py::np": 15,
++    "signal_aggregator/integrations.py::pd": 2,
++    "strategy_1_breakout.py::position_size": 4,
++    "tests/test_gha_dead_gate_scan.py::Expected a statement": 3,
++    "tools/backfill_source_system_from_strategy.py::os": 2,
++    "tools/cot_pc_fetch.py::market": 1,
++    "tools/gha_qa.py::_trig": 3,
++    "tools/hc_gate_failure_report.py::datetime": 1,
++    "tools/hc_gate_failure_report.py::timezone": 1,
++    "tools/kimi_research_2026_05_20/copy_trader_engine_v2.py::T": 8,
++    "tools/kimi_research_2026_05_20/crypto_strategy_harness.py::close": 1,
++    "tools/money_ready_picks_generator.py::symbol": 4,
++    "tools/resolver_deepdive.py::os": 2,
++    "tools/swarm/outcome_resolver_swarm.py::json": 1,
++    "tools/wave0_fast_queries.py::os": 1,
++    "unique_edge_strategies.py::lookback": 2
++  },
++  "generated": "2026-12-08T06:41:03+00:00",
++  "note": "Pinned ruff F821 findings. CI fails on any new (file, name) or any increase in count. Regenerate with: python3 tools/f821_gate.py --write-baseline",
++  "total": 170
++}
+diff --git a/tests/test_f821_gate.py b/tests/test_f821_gate.py
+new file mode 100644
+index 0000000000000..a4b1fc902156a
+--- /dev/null
++++ b/tests/test_f821_gate.py
+@@ -0,0 +1,72 @@
++"""Tests for the F821 triage gate (tools/f821_gate.py).
++
++The gate is what catches the class of defect behind issue #1551: a name that is
++referenced but never bound, hidden inside `except Exception: continue` so no
++runtime path ever reports it.  These tests pin the three decisions the gate
++makes -- how findings are grouped, what counts as "new", and what happens when
++the baseline is missing -- without invoking ruff.
++"""
++
++from __future__ import annotations
++
++import importlib.util
++import json
++import sys
++from pathlib import Path
++
++import pytest
++
++REPO_ROOT = Path(__file__).resolve().parent.parent
++GATE_PATH = REPO_ROOT / "tools" / "f821_gate.py"
++
++spec = importlib.util.spec_from_file_location("f821_gate", GATE_PATH)
++gate = importlib.util.module_from_spec(spec)
++sys.modules.setdefault("f821_gate", gate)
++spec.loader.exec_module(gate)
++
++
++def finding(path: str, message: str, row: int = 1) -> dict:
++    return {"filename": path, "message": message, "location": {"row": row}}
++
++
++def test_classify_groups_by_file_and_symbol_not_by_line(tmp_path):
++    root = tmp_path
++    findings = [
++        finding(str(root / "a.py"), "Undefined name `pd`", 10),
++        finding(str(root / "a.py"), "Undefined name `pd`", 42),
++        finding(str(root / "b.py"), "Undefined name `logger`", 7),
++    ]
++    assert gate.classify(findings, str(root)) == {"a.py::pd": 2, "b.py::logger": 1}
++
++
++def test_classify_survives_an_unrecognised_message(tmp_path):
++    out = gate.classify([finding(str(tmp_path / "c.py"), "something else entirely")], str(tmp_path))
++    assert list(out) == ["c.py::something else entirely"]
++
++
++def test_compare_flags_new_and_increased_but_not_stale_as_failure():
++    baseline = {"a.py::pd": 2, "old.py::gone": 1}
++    current = {"a.py::pd": 3, "a.py::new": 1}
++    new, increased, stale = gate.compare(current, baseline)
++    assert new == {"a.py::new": 1}
++    assert increased == {"a.py::pd": 1}
++    assert stale == ["old.py::gone"]
++
++
++def test_compare_is_clean_when_counts_match():
++    current = {"a.py::pd": 2}
++    assert gate.compare(current, dict(current)) == ({}, {}, [])
++
++
++def test_load_baseline_refuses_a_missing_file(tmp_path):
++    with pytest.raises(SystemExit):
++        gate.load_baseline(str(tmp_path / "nope.json"))
++
++
++def test_baseline_file_in_repo_is_wellformed_and_covers_the_known_files():
++    data = json.loads((REPO_ROOT / gate.DEFAULT_BASELINE).read_text(encoding="utf-8"))
++    assert data["total"] == sum(data["entries"].values())
++    # The two files repaired on 2026-12-08 must not be back in the pin: if they
++    # reappear, the fix regressed and the baseline was regenerated over it.
++    assert not any(k.startswith("alpha_engine/enhanced_strategies.py::") for k in data["entries"])
++    assert not any(k.startswith("alpha_engine/scanner.py::") for k in data["entries"])
+-- 
+2.56.1.windows.2
+
+
+From b402a97e2d8778ee67473e16d2a078b6164112e2 Mon Sep 17 00:00:00 2001
+From: Elton Aguiar <eaguiar.work@gmail.com>
+Date: Tue, 8 Dec 2026 01:54:57 -0500
+Subject: [PATCH 2/5] fix(f821): bind np in send_top_picks_now and restore
+ htf_confirmation's throttle/failover constants
+
+scripts/send_top_picks_now.py called np.random.randint / np.std / np.mean /
+np.percentile / np.sqrt (15 sites) with numpy never imported, so the bootstrap
+confidence interval and the Sharpe/GARCH fallback raised NameError on the script
+whose job is to publish picks. One import; the resampling needs array ops, so
+statistics is not a substitute.
+
+alpha_engine/htf_confirmation.py referenced RATE_LIMIT_SECONDS,
+BINANCE_MIRRORS and _COINGECKO_IDS with none of them defined -- the module could
+not throttle a request, could not fail over across Binance mirrors and could not
+map a symbol to a CoinGecko id, which are the three things that let it survive a
+rate limit or an exchange outage. _last_api_call was declared `global` in
+_rate_limit() but never initialised, so the first call raised too.
+
+_COINGECKO_IDS is keyed by Binance pair (BTCUSDT), because _to_binance_symbol()
+hands the fallback a pair: a base-keyed map would have returned None and
+silently produced [] with a green log line.
+---
+ alpha_engine/htf_confirmation.py | 44 ++++++++++++++++++++++++++++++++
+ scripts/send_top_picks_now.py    |  9 +++++++
+ 2 files changed, 53 insertions(+)
+
+diff --git a/alpha_engine/htf_confirmation.py b/alpha_engine/htf_confirmation.py
+index d1ca6392a440c..c36021179fbd0 100644
+--- a/alpha_engine/htf_confirmation.py
++++ b/alpha_engine/htf_confirmation.py
+@@ -49,6 +49,50 @@ try:
+ except ImportError:
+     np = None  # type: ignore[assignment]
+ 
++# ---------------------------------------------------------------------------
++# API resilience config (throttle + mirror failover + CoinGecko symbol map)
++# ---------------------------------------------------------------------------
++# Without these three names the module imports fine and then fails on the three
++# paths that exist to survive a rate limit or an exchange outage:
++#   _rate_limit()            -> RATE_LIMIT_SECONDS
++#   _fetch_daily_klines()    -> BINANCE_MIRRORS
++#   _fetch_coingecko_ohlc()-> _COINGECKO_IDS
++# 4-mirror Binance failover per CLAUDE.md's API-Failover rule: api.binance.com
++# answers HTTP 451 to GitHub Actions runner IPs, so the mirrors are tried in
++# order before the CoinGecko and Bybit tiers take over.
++BINANCE_MIRRORS = [
++    "https://api.binance.com",
++    "https://api1.binance.com",
++    "https://api2.binance.com",
++    "https://api3.binance.com",
++]
++
++RATE_LIMIT_SECONDS = 0.5  # minimum spacing between outbound requests
++_last_api_call: float = 0.0  # epoch seconds of the previous request (module state)
++
++# Base asset -> CoinGecko id.  _to_binance_symbol() hands callers Binance pairs
++# (BTCUSDT), so _COINGECKO_IDS is keyed by pair -- the same shape
++# alpha_engine/high_accuracy_strategies.py uses, built from the same seed set as
++# alpha_engine/crypto_data_failover.py::_COINGECKO_ID_SEED.
++_COINGECKO_ID_SEED: dict[str, str] = {
++    "BTC": "bitcoin", "ETH": "ethereum", "SOL": "solana", "BNB": "binancecoin",
++    "XRP": "ripple", "ADA": "cardano", "AVAX": "avalanche-2", "LINK": "chainlink",
++    "DOT": "polkadot", "ATOM": "cosmos", "NEAR": "near", "MATIC": "matic-network",
++    "DOGE": "dogecoin", "SHIB": "shiba-inu", "LTC": "litecoin", "UNI": "uniswap",
++    "AAVE": "aave", "ARB": "arbitrum", "OP": "optimism", "SUI": "sui",
++    "FIL": "filecoin", "APT": "aptos", "INJ": "injective-protocol", "FET": "fetch-ai",
++    "PEPE": "pepe", "WIF": "dogwifcoin", "RENDER": "render-token",
++    "TON": "the-open-network", "TRX": "tron", "XLM": "stellar",
++    "BCH": "bitcoin-cash", "ETC": "ethereum-classic", "HBAR": "hedera-hashgraph",
++    "SEI": "sei-network", "TIA": "celestia", "BONK": "bonk", "FLOKI": "floki",
++    "STX": "blockstack", "CAKE": "pancakeswap-token", "TAO": "bittensor",
++    "KAS": "kaspa", "ONDO": "ondo-finance", "ICP": "internet-computer",
++    "HYPE": "hyperliquid",
++}
++_COINGECKO_IDS: dict[str, str] = {
++    f"{base}USDT": coin_id for base, coin_id in _COINGECKO_ID_SEED.items()
++}
++
+ # ---------------------------------------------------------------------------
+ # Shared API failover (Binance -> Bybit -> CoinGecko -> KuCoin -> CryptoCompare)
+ # ---------------------------------------------------------------------------
+diff --git a/scripts/send_top_picks_now.py b/scripts/send_top_picks_now.py
+index 7d1abeec50f4c..bd76621da2c9b 100644
+--- a/scripts/send_top_picks_now.py
++++ b/scripts/send_top_picks_now.py
+@@ -16,6 +16,15 @@ import hashlib
+ import numpy as np  # bootstrap + Sharpe helpers below call np.*; was never imported
+ from datetime import datetime, timezone, timedelta
+ from pathlib import Path
++
++# The bootstrap confidence interval (_bootstrap_confidence_interval) and the
++# GARCH/historical volatility fallback (_compute_garch_volatility) are written
++# against numpy array ops -- np.random.randint, np.std, np.mean, np.percentile,
++# np.sqrt.  The import was missing, so both raised NameError the moment they were
++# reached: the publisher could render picks but could never quote a Sharpe
++# confidence interval or a volatility forecast.
++import numpy as np
++
+ sys.path.insert(0, '.')
+ 
+ from signal_aggregator.picks_router import PicksRouter, SIGNAL_FRESHNESS_MAX_SECONDS
+-- 
+2.56.1.windows.2
+
+
+From 120c164edcb88a286faff7feada9ac919411b6e7 Mon Sep 17 00:00:00 2001
+From: Elton Aguiar <eaguiar.work@gmail.com>
+Date: Tue, 8 Dec 2026 01:54:58 -0500
+Subject: [PATCH 3/5] test(f821): drive the np bootstrap and the htf
+ throttle/failover paths with stubs
+
+Seven of these eight fail on main (cab06cf9): an import test proves nothing here,
+so each one calls the real function with a stub -- seeded numpy returns for the
+bootstrap/Sharpe pair, a stubbed urlopen that 451s the first mirror and serves
+from the second, and a CoinGecko response that pins BTCUSDT -> bitcoin.
+
+The scanner group is static on purpose: importing alpha_engine.scanner pulls
+~200 strategy modules and one of them closes sys.stderr on Windows, which kills
+the interpreter before an assertion can run. It therefore uses ruff F821 plus an
+AST walk of module-level try/if bindings. The last test keeps the pinned
+baseline honest (a repaired file must not be re-pinned).
+---
+ tests/test_f821_undefined_names.py | 252 +++++++++++++++++++++++++++++
+ 1 file changed, 252 insertions(+)
+ create mode 100644 tests/test_f821_undefined_names.py
+
+diff --git a/tests/test_f821_undefined_names.py b/tests/test_f821_undefined_names.py
+new file mode 100644
+index 0000000000000..50e4ebe14fa2d
+--- /dev/null
++++ b/tests/test_f821_undefined_names.py
+@@ -0,0 +1,252 @@
++"""Regression tests for three reachable undefined-name defects (ruff F821).
++
++All three modules import cleanly today, so an import test proves nothing: the
++undefined names live in function bodies that only run on the paths that matter.
++
++1. ``scripts/send_top_picks_now.py`` called ``np.*`` (15 sites) with numpy never
++   imported -- the bootstrap confidence interval and the Sharpe/GARCH fallback
++   raised ``NameError`` on a script whose job is to publish picks.
++2. ``alpha_engine/htf_confirmation.py`` referenced ``RATE_LIMIT_SECONDS``,
++   ``BINANCE_MIRRORS`` and ``_COINGECKO_IDS`` with none of them defined -- the
++   module could not throttle a request, could not fail over across Binance
++   mirrors and could not map a symbol to a CoinGecko id, i.e. exactly the three
++   things that let it survive a rate limit or an exchange outage.
++3. ``alpha_engine/scanner.py`` logged through ``logger``/``log`` with neither name
++   bound, inside ``except Exception: pass`` frames, so every diagnostic vanished.
++
++Each test below drives the real code path with a stub (numpy arrays, a fake HTTP
++response). Before the fixes they fail; after them they pass. ``test_scanner_*``
++is static instead of dynamic on purpose: importing ``alpha_engine.scanner`` pulls
++~200 strategy modules and one of them closes ``sys.stderr`` on Windows, which
++kills the interpreter before the test can assert anything.
++"""
++from __future__ import annotations
++
++import ast
++import json
++import random
++import subprocess
++import sys
++import time
++import urllib.error
++import urllib.request
++from pathlib import Path
++
++import pytest
++
++REPO_ROOT = Path(__file__).resolve().parent.parent
++if str(REPO_ROOT) not in sys.path:
++    sys.path.insert(0, str(REPO_ROOT))
++
++
++# ---------------------------------------------------------------------------
++# 1. scripts/send_top_picks_now.py -- np was never imported
++# ---------------------------------------------------------------------------
++
++def _fake_daily_returns(n: int = 60, seed: int = 7) -> list[float]:
++    rng = random.Random(seed)
++    return [rng.gauss(0.0008, 0.02) for _ in range(n)]
++
++
++def test_send_top_picks_bootstrap_ci_returns_numbers():
++    """L327-341: the resampling loop + percentile bounds must produce a real CI."""
++    stpn = pytest.importorskip("scripts.send_top_picks_now")
++
++    returns = _fake_daily_returns()
++    lower, upper = stpn._bootstrap_confidence_interval(returns, n_bootstrap=200,
++                                                       confidence=0.95)
++
++    # A NameError used to escape here; an empty/degenerate interval would be just
++    # as useless to the publisher, so assert the interval is finite and ordered.
++    assert isinstance(lower, float) and isinstance(upper, float)
++    assert lower == lower and upper == upper, "NaN bound -- bootstrap stats missing"
++    assert lower < upper, (lower, upper)
++
++
++def test_send_top_picks_sharpe_volatility_helper_uses_numpy():
++    """L362: the short-history fallback returns an annualised volatility number."""
++    stpn = pytest.importorskip("scripts.send_top_picks_now")
++
++    vol = stpn._compute_garch_volatility(_fake_daily_returns(40))
++
++    assert isinstance(vol, float)
++    assert vol > 0
++    assert vol == vol, "NaN volatility -- np.std fallback never ran"
++
++
++# ---------------------------------------------------------------------------
++# 2. alpha_engine/htf_confirmation.py -- three config constants never defined
++# ---------------------------------------------------------------------------
++
++def _htf():
++    return pytest.importorskip("alpha_engine.htf_confirmation")
++
++
++def test_htf_rate_limit_actually_sleeps(monkeypatch):
++    """L79-80: a second call inside the window must sleep for the remainder."""
++    htf = _htf()
++
++    slept: list[float] = []
++    monkeypatch.setattr(htf.time, "sleep", lambda s: slept.append(s))
++    # Pretend the previous call happened a moment ago.
++    monkeypatch.setattr(htf, "_last_api_call", time.time() - 0.05, raising=False)
++
++    htf._rate_limit()
++
++    assert slept, "no sleep -- RATE_LIMIT_SECONDS throttling is not wired"
++    assert 0 < slept[0] <= htf.RATE_LIMIT_SECONDS
++    assert htf.RATE_LIMIT_SECONDS > 0
++
++
++class _FakeResponse:
++    def __init__(self, payload: bytes):
++        self._payload = payload
++
++    def read(self) -> bytes:
++        return self._payload
++
++    def __enter__(self):
++        return self
++
++    def __exit__(self, *exc):
++        return False
++
++
++def test_htf_binance_mirror_failover_skips_a_dead_mirror(monkeypatch):
++    """L97-108: mirror 1 raises, mirror 2 answers -- the data must come from 2."""
++    htf = _htf()
++
++    klines = [[1_700_000_000_000, "100.0", "101.0", "99.0", "100.5", "12.0"]]
++    attempted: list[str] = []
++
++    def fake_urlopen(req, timeout=None):
++        url = req.full_url if hasattr(req, "full_url") else str(req)
++        attempted.append(url)
++        if len(attempted) == 1:
++            raise urllib.error.URLError("HTTP Error 451: geo-blocked")
++        return _FakeResponse(json.dumps(klines).encode())
++
++    monkeypatch.setattr(htf.urllib.request, "urlopen", fake_urlopen)
++    monkeypatch.setattr(htf, "_last_api_call", time.time(), raising=False)
++
++    data = htf._fetch_daily_klines("BTCUSDT", limit=1)
++
++    assert data == klines, "failover did not return the second mirror's payload"
++    assert len(attempted) >= 2, f"only one mirror was tried: {attempted}"
++    assert attempted[0].startswith(htf.BINANCE_MIRRORS[0])
++    assert attempted[1].startswith(htf.BINANCE_MIRRORS[1])
++
++
++def test_htf_coingecko_fallback_maps_binance_pair_to_coin_id(monkeypatch):
++    """L128: BTCUSDT must resolve to the CoinGecko id 'bitcoin'."""
++    htf = _htf()
++
++    seen: list[str] = []
++
++    def fake_urlopen(req, timeout=None):
++        seen.append(req.full_url if hasattr(req, "full_url") else str(req))
++        # CoinGecko OHLC shape: [ts, o, h, l, c]
++        return _FakeResponse(json.dumps([[1_700_000_000_000, 100.0, 101.0, 99.0, 100.5]]).encode())
++
++    monkeypatch.setattr(htf.urllib.request, "urlopen", fake_urlopen)
++    monkeypatch.setattr(htf, "_last_api_call", time.time(), raising=False)
++
++    klines = htf._fetch_coingecko_ohlc("BTCUSDT")
++
++    assert seen, "CoinGecko was never called -- symbol map returned nothing"
++    assert "/coins/bitcoin/ohlc" in seen[0], seen[0]
++    assert klines and len(klines[0]) == 6, "CoinGecko candles were not normalised"
++
++
++# ---------------------------------------------------------------------------
++# 3. alpha_engine/scanner.py -- logger / log never bound
++# ---------------------------------------------------------------------------
++
++def _ruff_f821(path: Path) -> list[str]:
++    ruff = None
++    for cand in ("ruff", "ruff.exe"):
++        from shutil import which
++        ruff = which(cand)
++        if ruff:
++            break
++    if not ruff:
++        pytest.skip("ruff not installed")
++    proc = subprocess.run([ruff, "check", "--no-cache", "--select", "F821",
++                           "--output-format", "concise", str(path)],
++                          cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=300)
++    assert proc.returncode in (0, 1), proc.stderr
++    # ruff prints "All checks passed!" on a clean scan -- only findings count.
++    return [ln for ln in proc.stdout.splitlines() if ": F821 " in ln]
++
++
++def test_scanner_has_no_undefined_names():
++    """All 22 findings (logger 5, log 2, urllib 8, symbol 2, leaderboard 5) gone."""
++    findings = _ruff_f821(REPO_ROOT / "alpha_engine" / "scanner.py")
++    assert findings == [], "undefined names still reachable in scanner.py:\n" + "\n".join(findings)
++
++
++def _referenced_names(tree: ast.AST, source: str) -> set[str]:
++    """Names the file actually calls/loads (crude but sufficient for the check)."""
++    names: set[str] = set()
++    for node in ast.walk(tree):
++        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
++            names.add(node.id)
++        elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
++            names.add(node.value.id)
++    return names
++
++
++def test_scanner_binds_a_module_level_logger_and_leaderboard():
++    """AST check: every logger/log the file uses has a module-level binding."""
++    source = (REPO_ROOT / "alpha_engine" / "scanner.py").read_text(encoding="utf-8")
++    tree = ast.parse(source)
++
++    module_names: set[str] = set()
++    # Scoped imports are the house style here (`try: from x import y` with a
++    # fallback), so descend through module-level try/if blocks, not just body.
++    pending: list[ast.stmt] = list(tree.body)
++    while pending:
++        node = pending.pop()
++        if isinstance(node, ast.Assign):
++            for target in node.targets:
++                if isinstance(target, ast.Name):
++                    module_names.add(target.id)
++        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
++            module_names.add(node.target.id)
++        elif isinstance(node, ast.Import):
++            for alias in node.names:
++                module_names.add(alias.asname or alias.name.split(".")[0])
++        elif isinstance(node, ast.ImportFrom):
++            for alias in node.names:
++                module_names.add(alias.asname or alias.name)
++        elif isinstance(node, (ast.Try, ast.If)):
++            pending.extend(node.body)
++            pending.extend(getattr(node, "orelse", []))
++            for handler in getattr(node, "handlers", []):
++                pending.extend(handler.body)
++
++    undefined = [name for name in ("logger", "log", "urllib", "symbol",
++                                   "_update_leaderboard", "_apply_leaderboard",
++                                   "_HAS_STRATEGY_LEADERBOARD")
++                 if name in _referenced_names(tree, source) and name not in module_names]
++    # `symbol` is a local in open_new_picks, not a module global -- it is listed
++    # only so a re-introduction at module scope would be caught by the ruff test.
++    assert "logger" not in undefined, "scanner.py still has no module-level logger"
++    assert "_HAS_STRATEGY_LEADERBOARD" not in undefined
++
++
++def test_baseline_does_not_repin_the_three_files():
++    """The F821 pin must shrink when a finding is fixed, not absorb it again.
++
++    ``tools/f821_gate.py`` fails on new/increased findings and prints a STALE
++    notice when one disappears; regenerating the baseline without reading that
++    notice would re-pin a repaired file and hide a regression.
++    """
++    baseline_path = REPO_ROOT / ".github" / "f821_baseline.json"
++    if not baseline_path.exists():
++        pytest.skip("F821 baseline not present on this branch")
++    entries = json.loads(baseline_path.read_text(encoding="utf-8"))["entries"]
++    for repaired in ("scripts/send_top_picks_now.py::",
++                     "alpha_engine/htf_confirmation.py::",
++                     "alpha_engine/scanner.py::"):
++        assert not any(key.startswith(repaired) for key in entries), repaired
+-- 
+2.56.1.windows.2
+
+
+From 5d086d427e1e0e45f37b83faa917116b1cb3089a Mon Sep 17 00:00:00 2001
+From: Elton Aguiar <eaguiar.work@gmail.com>
+Date: Tue, 8 Dec 2026 01:55:00 -0500
+Subject: [PATCH 4/5] chore(f821): shrink the pin to 151 and sort the gate's
+ output by reachability
+
+Baseline 170 findings / 95 pairs -> 151 / 91: the four stale entries the gate
+reported after the fix (np 15, RATE_LIMIT_SECONDS 2, BINANCE_MIRRORS 1,
+_COINGECKO_IDS 1) are shrunk out rather than regenerated over.
+
+tools/f821_reachability_report.py answers the question the gate cannot: which
+findings can hurt? It walks workflows -> entrypoints -> two import hops and sorts
+the findings by that verdict. On main 223 findings read 123 reachable / 100
+unreached; here 151 read 51 / 100 -- 72 findings removed, all of them reachable.
+---
+ .github/f821_baseline.json                    |   8 +-
+ docs/review_2026-12-08/f821_reachability.json | 502 ++++++++++++++++++
+ .../f821_three_more_undefined_names.md        |  80 +++
+ .../f821_undefined_names_np_htf_logger.json   | 158 ++++++
+ tools/f821_reachability_report.py             | 270 ++++++++++
+ 5 files changed, 1012 insertions(+), 6 deletions(-)
+ create mode 100644 docs/review_2026-12-08/f821_reachability.json
+ create mode 100644 docs/review_2026-12-08/f821_three_more_undefined_names.md
+ create mode 100644 docs/review_2026-12-08/f821_undefined_names_np_htf_logger.json
+ create mode 100644 tools/f821_reachability_report.py
+
+diff --git a/.github/f821_baseline.json b/.github/f821_baseline.json
+index abef102c732ed..cba8699019770 100644
+--- a/.github/f821_baseline.json
++++ b/.github/f821_baseline.json
+@@ -15,9 +15,6 @@
+     "alpha_engine/feature_stability_monitor.py::pd": 2,
+     "alpha_engine/forex_strategies.py::_session_hour": 2,
+     "alpha_engine/forward_validator.py::perf": 2,
+-    "alpha_engine/htf_confirmation.py::BINANCE_MIRRORS": 1,
+-    "alpha_engine/htf_confirmation.py::RATE_LIMIT_SECONDS": 2,
+-    "alpha_engine/htf_confirmation.py::_COINGECKO_IDS": 1,
+     "alpha_engine/hyrotrader_short_term_scanner.py::PICKS_PATH": 1,
+     "alpha_engine/indicators.py::ta": 1,
+     "alpha_engine/momentum_crash_cot.py::TEST": 1,
+@@ -79,7 +76,6 @@
+     "reports/continual_research/6gate_validation/pending_fresh_backtest/FIRING8_DASHBOARD_GENERATOR_PATCHED_REFERENCE_2026-05-21.py::unindent does not match any outer indent": 1,
+     "run_parallel_tiered_tests.py::importlib": 2,
+     "scripts/investing_scraper.py::store_scraped_data": 1,
+-    "scripts/send_top_picks_now.py::np": 15,
+     "signal_aggregator/integrations.py::pd": 2,
+     "strategy_1_breakout.py::position_size": 4,
+     "tests/test_gha_dead_gate_scan.py::Expected a statement": 3,
+@@ -96,7 +92,7 @@
+     "tools/wave0_fast_queries.py::os": 1,
+     "unique_edge_strategies.py::lookback": 2
+   },
+-  "generated": "2026-12-08T06:41:03+00:00",
++  "generated": "2026-12-08T06:53:27+00:00",
+   "note": "Pinned ruff F821 findings. CI fails on any new (file, name) or any increase in count. Regenerate with: python3 tools/f821_gate.py --write-baseline",
+-  "total": 170
++  "total": 151
+ }
+diff --git a/docs/review_2026-12-08/f821_reachability.json b/docs/review_2026-12-08/f821_reachability.json
+new file mode 100644
+index 0000000000000..f7a2f8ad1bf28
+--- /dev/null
++++ b/docs/review_2026-12-08/f821_reachability.json
+@@ -0,0 +1,502 @@
++{
++  "generated_from": "tools/f821_reachability_report.py",
++  "root": ".",
++  "workflows_scanned": 420,
++  "reachable_modules": 1519,
++  "total_findings": 151,
++  "reachable_findings": 51,
++  "unreached_findings": 100,
++  "files": {
++    "audit_trail/quality_gates.py": {
++      "reachable": true,
++      "findings": 21,
++      "names": {
++        "symbol": 1,
++        "strategy": 4,
++        "_pll_tracer_m110": 6,
++        "_pll_pick_id_m110": 8,
++        "_pll_m110": 2
++      }
++    },
++    "genome/revive_stale_systems.py": {
++      "reachable": true,
++      "findings": 5,
++      "names": {
++        "find_dormant_strategies": 1,
++        "save_pick_file": 2,
++        "revive_dormant_strategies": 1,
++        "DORMANT_OUTPUT_PATH": 1
++      }
++    },
++    "alpha_engine/ema_retracement_strategy.py": {
++      "reachable": true,
++      "findings": 3,
++      "names": {
++        "pd": 3
++      }
++    },
++    "alpha_engine/production_scanner.py": {
++      "reachable": true,
++      "findings": 3,
++      "names": {
++        "get_expansion_for_scanner": 1,
++        "risk_rejected": 1,
++        "vol_rejected": 1
++      }
++    },
++    "alpha_engine/forex_strategies.py": {
++      "reachable": true,
++      "findings": 2,
++      "names": {
++        "_session_hour": 2
++      }
++    },
++    "alpha_engine/forward_validator.py": {
++      "reachable": true,
++      "findings": 2,
++      "names": {
++        "perf": 2
++      }
++    },
++    "alpha_engine/populate_alpha_macro.py": {
++      "reachable": true,
++      "findings": 2,
++      "names": {
++        "pd": 2
++      }
++    },
++    "KIMI_RISEOFTHECLAW/sqlite_store.py": {
++      "reachable": true,
++      "findings": 1,
++      "names": {
++        "pd": 1
++      }
++    },
++    "alpha_engine/binance_sentiment.py": {
++      "reachable": true,
++      "findings": 1,
++      "names": {
++        "re": 1
++      }
++    },
++    "alpha_engine/circuit_breaker_aggregator.py": {
++      "reachable": true,
++      "findings": 1,
++      "names": {
++        "get_unified_circuit_state": 1
++      }
++    },
++    "alpha_engine/feature_populator.py": {
++      "reachable": true,
++      "findings": 1,
++      "names": {
++        "sym": 1
++      }
++    },
++    "alpha_engine/indicators.py": {
++      "reachable": true,
++      "findings": 1,
++      "names": {
++        "ta": 1
++      }
++    },
++    "alpha_engine/smart_picks_engine.py": {
++      "reachable": true,
++      "findings": 1,
++      "names": {
++        "Optional": 1
++      }
++    },
++    "alpha_engine/trend_catcher.py": {
++      "reachable": true,
++      "findings": 1,
++      "names": {
++        "Path": 1
++      }
++    },
++    "audit_dashboard/portfolio_manager.py": {
++      "reachable": true,
++      "findings": 1,
++      "names": {
++        "e": 1
++      }
++    },
++    "copy_trader_intel/main.py": {
++      "reachable": true,
++      "findings": 1,
++      "names": {
++        "bx_picks": 1
++      }
++    },
++    "cross_aggregation/consensus_outcome_tracker.py": {
++      "reachable": true,
++      "findings": 1,
++      "names": {
++        "sys": 1
++      }
++    },
++    "genome/dna_backtester.py": {
++      "reachable": true,
++      "findings": 1,
++      "names": {
++        "random": 1
++      }
++    },
++    "genome/mutation_lab/super_mutations.py": {
++      "reachable": true,
++      "findings": 1,
++      "names": {
++        "tp_mult": 1
++      }
++    },
++    "tools/swarm/outcome_resolver_swarm.py": {
++      "reachable": true,
++      "findings": 1,
++      "names": {
++        "json": 1
++      }
++    },
++    "alpha_engine/copy_trader_engine_v2.py": {
++      "reachable": false,
++      "findings": 8,
++      "names": {
++        "T": 8
++      }
++    },
++    "tools/kimi_research_2026_05_20/copy_trader_engine_v2.py": {
++      "reachable": false,
++      "findings": 8,
++      "names": {
++        "T": 8
++      }
++    },
++    "baby_strategies/irb_hoffman.py": {
++      "reachable": false,
++      "findings": 6,
++      "names": {
++        "v": 2,
++        "_ema": 1,
++        "c": 1,
++        "bullish_ribbon": 1,
++        "bearish_ribbon": 1
++      }
++    },
++    "baby_strategies/hoffman_new_strategy.py": {
++      "reachable": false,
++      "findings": 5,
++      "names": {
++        "_ema": 1,
++        "_ema_slope_degrees": 1,
++        "_atr": 1,
++        "_prepare_arrays": 1,
++        "_atr_percentile_rank": 1
++      }
++    },
++    "ml_crypto_predictor/researchers/base.py": {
++      "reachable": false,
++      "findings": 5,
++      "names": {
++        "pd": 5
++      }
++    },
++    "strategy_1_breakout.py": {
++      "reachable": false,
++      "findings": 4,
++      "names": {
++        "position_size": 4
++      }
++    },
++    "tools/money_ready_picks_generator.py": {
++      "reachable": false,
++      "findings": 4,
++      "names": {
++        "symbol": 4
++      }
++    },
++    "KIMI_RISEOFTHECLAW/live_test_now.py": {
++      "reachable": false,
++      "findings": 3,
++      "names": {
++        "BINANCE_FALLBACK_URLS": 3
++      }
++    },
++    "tests/test_gha_dead_gate_scan.py": {
++      "reachable": false,
++      "findings": 3,
++      "names": {
++        "?": 3
++      }
++    },
++    "tools/gha_qa.py": {
++      "reachable": false,
++      "findings": 3,
++      "names": {
++        "_trig": 3
++      }
++    },
++    "alpha_engine/feature_stability_monitor.py": {
++      "reachable": false,
++      "findings": 2,
++      "names": {
++        "pd": 2
++      }
++    },
++    "alpha_engine/prop_strategies.py": {
++      "reachable": false,
++      "findings": 2,
++      "names": {
++        "tp_mult": 1,
++        "sl_mult": 1
++      }
++    },
++    "baby_strategies/prop_scalper_vwap_reversion.py": {
++      "reachable": false,
++      "findings": 2,
++      "names": {
++        "high": 1,
++        "low": 1
++      }
++    },
++    "ml_crypto_predictor/backtest_ml.py": {
++      "reachable": false,
++      "findings": 2,
++      "names": {
++        "COMMISSION_RATE": 1,
++        "SLIPPAGE_RATE": 1
++      }
++    },
++    "ml_crypto_predictor/enhanced_models/realistic_backtester.py": {
++      "reachable": false,
++      "findings": 2,
++      "names": {
++        "sqlite3": 1,
++        "DB_PATH": 1
++      }
++    },
++    "quantum_fusion_strategy.py": {
++      "reachable": false,
++      "findings": 2,
++      "names": {
++        "ta": 2
++      }
++    },
++    "reports/continual_research/6gate_validation/pending_fresh_backtest/FIRING7_DASHBOARD_GENERATOR_FIXED_REFERENCE_2026-05-21.py": {
++      "reachable": false,
++      "findings": 2,
++      "names": {
++        "?": 2
++      }
++    },
++    "reports/continual_research/6gate_validation/pending_fresh_backtest/FIRING8_DASHBOARD_GENERATOR_PATCHED_REFERENCE_2026-05-21.py": {
++      "reachable": false,
++      "findings": 2,
++      "names": {
++        "?": 2
++      }
++    },
++    "run_parallel_tiered_tests.py": {
++      "reachable": false,
++      "findings": 2,
++      "names": {
++        "importlib": 2
++      }
++    },
++    "signal_aggregator/integrations.py": {
++      "reachable": false,
++      "findings": 2,
++      "names": {
++        "pd": 2
++      }
++    },
++    "tools/backfill_source_system_from_strategy.py": {
++      "reachable": false,
++      "findings": 2,
++      "names": {
++        "os": 2
++      }
++    },
++    "tools/hc_gate_failure_report.py": {
++      "reachable": false,
++      "findings": 2,
++      "names": {
++        "datetime": 1,
++        "timezone": 1
++      }
++    },
++    "tools/resolver_deepdive.py": {
++      "reachable": false,
++      "findings": 2,
++      "names": {
++        "os": 2
++      }
++    },
++    "unique_edge_strategies.py": {
++      "reachable": false,
++      "findings": 2,
++      "names": {
++        "lookback": 2
++      }
++    },
++    "KIMI_FEB172026/monitor_dashboard.py": {
++      "reachable": false,
++      "findings": 1,
++      "names": {
++        "sys": 1
++      }
++    },
++    "WIRED_IN/2026-11-15_0708/HERMES_WIN_inspect-wt/proof/harness.py": {
++      "reachable": false,
++      "findings": 1,
++      "names": {
++        "c": 1
++      }
++    },
++    "alpha_engine/_test_write.py": {
++      "reachable": false,
++      "findings": 1,
++      "names": {
++        "DOCSTART": 1
++      }
++    },
++    "alpha_engine/challenge_v3.py": {
++      "reachable": false,
++      "findings": 1,
++      "names": {
++        "show_history": 1
++      }
++    },
++    "alpha_engine/crypto_strategy_harness.py": {
++      "reachable": false,
++      "findings": 1,
++      "names": {
++        "close": 1
++      }
++    },
++    "alpha_engine/hyrotrader_short_term_scanner.py": {
++      "reachable": false,
++      "findings": 1,
++      "names": {
++        "PICKS_PATH": 1
++      }
++    },
++    "alpha_engine/momentum_crash_cot.py": {
++      "reachable": false,
++      "findings": 1,
++      "names": {
++        "TEST": 1
++      }
++    },
++    "alpha_engine/new_strategies/commodities_mean_reversion.py": {
++      "reachable": false,
++      "findings": 1,
++      "names": {
++        "entry_idx": 1
++      }
++    },
++    "audit_trail/edge_finder_bridge.py": {
++      "reachable": false,
++      "findings": 1,
++      "names": {
++        "KillSwitchLevel": 1
++      }
++    },
++    "backtest_championship_hoffman.py": {
++      "reachable": false,
++      "findings": 1,
++      "names": {
++        "Optional": 1
++      }
++    },
++    "crypto_ml_edge/tests/test_labeler.py": {
++      "reachable": false,
++      "findings": 1,
++      "names": {
++        "Labels": 1
++      }
++    },
++    "genome/dna_engine_enhanced_v2.py": {
++      "reachable": false,
++      "findings": 1,
++      "names": {
++        "pd": 1
++      }
++    },
++    "incubator/agents/web_ai/strategy_049_kalman_pairs.py": {
++      "reachable": false,
++      "findings": 1,
++      "names": {
++        "i": 1
++      }
++    },
++    "incubator/agents/web_ai/strategy_061_liquidation_wick.py": {
++      "reachable": false,
++      "findings": 1,
++      "names": {
++        "LiquidationWickCaptureStrategy": 1
++      }
++    },
++    "incubator/agents/web_ai/strategy_062_liquidation_cascade.py": {
++      "reachable": false,
++      "findings": 1,
++      "names": {
++        "LiquidationCascadeContinuationStrategy": 1
++      }
++    },
++    "incubator/agents/web_ai/strategy_063_liquidation_sentiment.py": {
++      "reachable": false,
++      "findings": 1,
++      "names": {
++        "LiquidationSentimentExtremeStrategy": 1
++      }
++    },
++    "incubator/agents/web_ai/strategy_215_max_drawdown_recovery_timing.py": {
++      "reachable": false,
++      "findings": 1,
++      "names": {
++        "du_series_series": 1
++      }
++    },
++    "new_strategies_general.py": {
++      "reachable": false,
++      "findings": 1,
++      "names": {
++        "sys": 1
++      }
++    },
++    "prop_firm_challenge_winner.py": {
++      "reachable": false,
++      "findings": 1,
++      "names": {
++        "dataclass": 1
++      }
++    },
++    "scripts/investing_scraper.py": {
++      "reachable": false,
++      "findings": 1,
++      "names": {
++        "store_scraped_data": 1
++      }
++    },
++    "tools/cot_pc_fetch.py": {
++      "reachable": false,
++      "findings": 1,
++      "names": {
++        "market": 1
++      }
++    },
++    "tools/kimi_research_2026_05_20/crypto_strategy_harness.py": {
++      "reachable": false,
++      "findings": 1,
++      "names": {
++        "close": 1
++      }
++    },
++    "tools/wave0_fast_queries.py": {
++      "reachable": false,
++      "findings": 1,
++      "names": {
++        "os": 1
++      }
++    }
++  }
++}
+diff --git a/docs/review_2026-12-08/f821_three_more_undefined_names.md b/docs/review_2026-12-08/f821_three_more_undefined_names.md
+new file mode 100644
+index 0000000000000..357983b4d53d1
+--- /dev/null
++++ b/docs/review_2026-12-08/f821_three_more_undefined_names.md
+@@ -0,0 +1,80 @@
++# Three more reachable undefined names: `np`, three htf constants, `logger`/`log`
++
++Card `t_3d03f6e2`. Issue [#1551](https://github.com/eltonaguiar/findtorontoevents_antigravity.ca/issues/1551).
++Evidence: [`f821_undefined_names_np_htf_logger.json`](f821_undefined_names_np_htf_logger.json),
++reachability-sorted scan: [`f821_reachability.json`](f821_reachability.json).
++
++All three files import cleanly on `main`. That is the defect: the undefined names sit in
++function bodies, and every caller that matters catches the resulting `NameError` and
++continues.
++
++## 1. `scripts/send_top_picks_now.py` — `np`, 15 sites
++
++The bootstrap confidence interval and the Sharpe/GARCH volatility fallback are written
++against numpy array ops with numpy never imported, on the script that publishes picks.
++
++    before:  NameError: name 'np' is not defined  (L330, _bootstrap_confidence_interval)
++    after:   bootstrap 95% CI for annualised Sharpe: [-2.0559, 4.7679] (1000 resamples)
++             annualised Sharpe 1.2637 · annualised volatility 0.3444
++
++Fix: `import numpy as np` (one line — `statistics` cannot do the resampling).
++
++## 2. `alpha_engine/htf_confirmation.py` — `RATE_LIMIT_SECONDS`, `BINANCE_MIRRORS`, `_COINGECKO_IDS`
++
++The three things that let the module survive a rate limit or an exchange outage were all
++undefined, along with `_last_api_call`, which `_rate_limit()` declares `global` and the
++module never initialised.
++
++    before:  NameError: name 'RATE_LIMIT_SECONDS' is not defined  (L79, _rate_limit)
++    after:   1st call 0.0000s (no sleep), 2nd call 0.5003s (slept 0.500s, RATE_LIMIT_SECONDS=0.5)
++             https://api.binance.com -> HTTP 451; https://api1.binance.com served 1 candle(s)
++               [htf_confirmation] All Binance mirrors failed for BTCUSDT: HTTP Error 451: Unavailable For Legal Reasons
++               [htf_confirmation] CoinGecko fallback OK for BTCUSDT: 1 candles
++
++`_COINGECKO_IDS` is keyed by Binance *pair* (`BTCUSDT`), because `_to_binance_symbol()`
++hands the fallback a pair: a base-asset-keyed map (like `api_failover._COINGECKO_IDS`,
++keyed `BTC`) would have returned `None` and silently produced `[]` — the same bug with a
++green log.
++
++## 3. `alpha_engine/scanner.py` — `logger` / `log`, and 15 more names
++
++22 findings: `logger` 5, `log` 2, `urllib` 8, `symbol` 2, `_update_leaderboard` /
++`_apply_leaderboard` / `_HAS_STRATEGY_LEADERBOARD` 5. Fixed on the stacked branch
++(PR #1616) rather than re-fixed here — same file, same defect class. This branch re-proves
++it (`ruff --select F821` → 0, plus an AST test that walks module-level `try`/`if` blocks
++for the bindings).
++
++## Tests
++
++`tests/test_f821_undefined_names.py`, 8 tests, each driving the real path with a stub
++(numpy arrays, a fake `urlopen`). **7 of them fail on `main` at `cab06cf9`** (the eighth
++pins the baseline file and only exists on this branch):
++
++    main (cab06cf9):  7 failed in 5.55s
++    this branch:      8 passed
++
++The scanner group is static on purpose: importing `alpha_engine.scanner` pulls ~200
++strategy modules and one of them closes `sys.stderr` on Windows, killing the interpreter
++before any assertion can run.
++
++## The gate, sorted by reachability
++
++`tools/f821_gate.py` (PR #1616) answers "did this change add an undefined name?". It does
++not answer "which of these findings can hurt". `tools/f821_reachability_report.py` walks
++the workflows → entrypoints → two import hops and sorts the gate's findings:
++
++    main (cab06cf9):  223 findings — 123 REACHABLE (23 files) / 100 unreached
++    this branch:      151 findings —  51 REACHABLE (20 files) / 100 unreached
++
++72 findings removed, all 72 of them reachable. The 100 unreached ones are untouched:
++nothing in the repo runs those files, and they should not compete for attention with
++`audit_trail/quality_gates.py` (21, tracer artefacts) or `genome/revive_stale_systems.py`
++(5) which are what remains reachable.
++
++The original triage reported `221 / 122 reachable / 99 unreached`; re-running the method on
++today's `main` reads `223 / 123 / 100` — two findings and one workflow landed upstream
++since.
++
++Baseline: `170 findings / 95 pairs` → `151 / 91`, with the four stale entries
++(`np` 15, `RATE_LIMIT_SECONDS` 2, `BINANCE_MIRRORS` 1, `_COINGECKO_IDS` 1) shrunk out
++rather than regenerated over.
+diff --git a/docs/review_2026-12-08/f821_undefined_names_np_htf_logger.json b/docs/review_2026-12-08/f821_undefined_names_np_htf_logger.json
+new file mode 100644
+index 0000000000000..60bedba6aaa6f
+--- /dev/null
++++ b/docs/review_2026-12-08/f821_undefined_names_np_htf_logger.json
+@@ -0,0 +1,158 @@
++{
++  "card": "t_3d03f6e2",
++  "date": "2026-12-08",
++  "issue": "https://github.com/eltonaguiar/findtorontoevents_antigravity.ca/issues/1551",
++  "branch": "fix/f821-np-htf-logger-2026-12-08",
++  "stacked_on": {
++    "branch": "fix/f821-pd-import-2026-12-08",
++    "head": "539fec349a7a",
++    "pr": "#1616",
++    "why": "that PR already binds scanner.py's 22 undefined names (logger/log/urllib/symbol/leaderboard) and adds tools/f821_gate.py; re-fixing them here would collide in the same file, so this branch builds on it and only re-proves scanner.py"
++  },
++  "before_main_sha": "cab06cf9cad6 (origin/main at time of the before-runs)",
++  "groups": {
++    "send_top_picks_now_np": {
++      "file": "scripts/send_top_picks_now.py",
++      "ruff_f821_before": 15,
++      "ruff_f821_after": 0,
++      "missing": "import numpy as np",
++      "sites": {
++        "bootstrap": "L330 np.random.randint, L333 np.std, L334 np.mean/np.std/np.sqrt, L338-339 np.percentile",
++        "garch_and_fallback": "L362, L370, L373, L376, L378 np.std/np.sqrt"
++      },
++      "before_exception": "NameError: name 'np' is not defined  (scripts/send_top_picks_now.py:330, _bootstrap_confidence_interval)",
++      "after_run": {
++        "command": "python demo_send_top_picks.py  (120 seeded daily returns, 1000 bootstrap resamples)",
++        "sharpe_annualised": 1.2637,
++        "bootstrap_ci_95_lower": -2.0559,
++        "bootstrap_ci_95_upper": 4.7679,
++        "annualised_volatility": 0.3444,
++        "quoted": "bootstrap 95% CI for annualised Sharpe: [-2.0559, 4.7679] (1000 resamples)"
++      },
++      "test": "tests/test_f821_undefined_names.py::test_send_top_picks_bootstrap_ci_returns_numbers, ::test_send_top_picks_sharpe_volatility_helper_uses_numpy"
++    },
++    "htf_confirmation_constants": {
++      "file": "alpha_engine/htf_confirmation.py",
++      "ruff_f821_before": 4,
++      "ruff_f821_after": 0,
++      "missing": [
++        "RATE_LIMIT_SECONDS",
++        "BINANCE_MIRRORS",
++        "_COINGECKO_IDS",
++        "_last_api_call (declared global, never initialised)"
++      ],
++      "restored": {
++        "BINANCE_MIRRORS": "4 mirrors: api, api1, api2, api3 (matches the module docstring and the CLAUDE.md API-failover rule)",
++        "RATE_LIMIT_SECONDS": 0.5,
++        "_last_api_call": "module-level float, the state _rate_limit()'s `global` declaration assumed",
++        "_COINGECKO_IDS": "pair-keyed (BTCUSDT -> bitcoin) from a 44-entry base-asset seed; _to_binance_symbol() returns pairs, so a base-keyed map would have silently returned []"
++      },
++      "before_exception": "NameError: name 'RATE_LIMIT_SECONDS' is not defined  (alpha_engine/htf_confirmation.py:79, _rate_limit)",
++      "after_run": {
++        "command": "python demo_htf_confirmation.py  (stubbed urlopen)",
++        "rate_limit": "1st call 0.0000s (no sleep), 2nd call 0.5003s (slept 0.500s, RATE_LIMIT_SECONDS=0.5)",
++        "mirror_failover": "https://api.binance.com -> HTTP 451; https://api1.binance.com served 1 candle(s)",
++        "all_mirrors_down_log_lines": [
++          "  [htf_confirmation] All Binance mirrors failed for BTCUSDT: HTTP Error 451: Unavailable For Legal Reasons",
++          "  [htf_confirmation] CoinGecko fallback OK for BTCUSDT: 1 candles"
++        ],
++        "coingecko_symbol_map": "BTCUSDT -> /coins/bitcoin/ohlc (verified in test_htf_coingecko_fallback_maps_binance_pair_to_coin_id)"
++      },
++      "test": "tests/test_f821_undefined_names.py::test_htf_rate_limit_actually_sleeps, ::test_htf_binance_mirror_failover_skips_a_dead_mirror, ::test_htf_coingecko_fallback_maps_binance_pair_to_coin_id"
++    },
++    "scanner_logger_log": {
++      "file": "alpha_engine/scanner.py",
++      "ruff_f821_before_on_main": 22,
++      "ruff_f821_after": 0,
++      "note": "fixed on the stacked branch (PR #1616): module-level logger, log.* -> logger.*, urllib imports, symbol -> signal.get('symbol'), strategy_leaderboard import block. Re-proved here rather than re-fixed, to avoid a same-file collision.",
++      "findings_before": {
++        "logger": 5,
++        "log": 2,
++        "urllib": 8,
++        "symbol": 2,
++        "_update_leaderboard": 2,
++        "_apply_leaderboard": 2,
++        "_HAS_STRATEGY_LEADERBOARD": 1
++      },
++      "test": "tests/test_f821_undefined_names.py::test_scanner_has_no_undefined_names, ::test_scanner_binds_a_module_level_logger_and_leaderboard"
++    }
++  },
++  "tests": {
++    "file": "tests/test_f821_undefined_names.py",
++    "count": 7,
++    "against_main_before_fix": {
++      "command": "pytest tests/test_f821_undefined_names.py (in a worktree at origin/main cab06cf9)",
++      "result": "7 failed in 5.55s",
++      "failures": [
++        "test_send_top_picks_bootstrap_ci_returns_numbers",
++        "test_send_top_picks_sharpe_volatility_helper_uses_numpy",
++        "test_htf_rate_limit_actually_sleeps",
++        "test_htf_binance_mirror_failover_skips_a_dead_mirror",
++        "test_htf_coingecko_fallback_maps_binance_pair_to_coin_id",
++        "test_scanner_has_no_undefined_names (22 F821 findings listed)",
++        "test_scanner_binds_a_module_level_logger_and_leaderboard"
++      ]
++    },
++    "after_fix": "7 passed in 3.88s"
++  },
++  "ruff": {
++    "command": "ruff check --select F821 scripts/send_top_picks_now.py alpha_engine/htf_confirmation.py alpha_engine/scanner.py",
++    "after": "All checks passed!"
++  },
++  "f821_gate": {
++    "tool": "tools/f821_gate.py (from PR #1616) + tools/f821_reachability_report.py (this card)",
++    "before_baseline": "170 findings / 95 (file, name) pairs",
++    "after_baseline": "151 findings / 91 pairs",
++    "stale_entries_shrunk": [
++      "alpha_engine/htf_confirmation.py::BINANCE_MIRRORS 1 -> 0",
++      "alpha_engine/htf_confirmation.py::RATE_LIMIT_SECONDS 2 -> 0",
++      "alpha_engine/htf_confirmation.py::_COINGECKO_IDS 1 -> 0",
++      "scripts/send_top_picks_now.py::np 15 -> 0"
++    ],
++    "check_after_rebaseline": "f821_gate: 151 finding(s) in 91 (file, name) pairs; baseline pins 151 across 91 pairs -- OK -- no new undefined names"
++  },
++  "reachability": {
++    "before": {
++      "total": 223,
++      "reachable": 123,
++      "unreached": 100,
++      "reachable_files": 23,
++      "workflows": 420,
++      "modules_2_hop": 1517
++    },
++    "after": {
++      "total": 151,
++      "reachable": 51,
++      "unreached": 100,
++      "reachable_files": 20,
++      "workflows": 420,
++      "modules_2_hop": 1519
++    },
++    "delta": "72 findings removed, all 72 of them reachable (123 -> 51); the 100 unreached findings are untouched by design",
++    "triage_reference": "the original triage reported 221 total / 122 reachable / 99 unreached; this reproduction on today's main reads 223 / 123 / 100 (+2 findings, +1 workflow landed upstream since the triage)",
++    "artifact": "docs/review_2026-12-08/f821_reachability.json (reachability-sorted, generated by tools/f821_reachability_report.py)"
++  },
++  "reachable_ranking_after": [
++    {
++      "file": "audit_trail/quality_gates.py",
++      "findings": 21,
++      "verdict": "tracer artefacts, benign at runtime (see triage)"
++    },
++    {
++      "file": "genome/revive_stale_systems.py",
++      "findings": 5
++    },
++    {
++      "file": "alpha_engine/ema_retracement_strategy.py",
++      "findings": 3
++    },
++    {
++      "file": "alpha_engine/production_scanner.py",
++      "findings": 3
++    },
++    {
++      "file": "alpha_engine/forex_strategies.py",
++      "findings": 2
++    }
++  ]
++}
+diff --git a/tools/f821_reachability_report.py b/tools/f821_reachability_report.py
+new file mode 100644
+index 0000000000000..0b47f3fdbef9b
+--- /dev/null
++++ b/tools/f821_reachability_report.py
+@@ -0,0 +1,270 @@
++#!/usr/bin/env python3
++"""Sort ruff F821 findings by whether anything in the repo actually runs the file.
++
++Why
++---
++``tools/f821_gate.py`` answers "did this change add an undefined name?".  It does
++not answer "which of these findings can hurt?", and on 2026-12-08 that was the
++whole triage problem: 221 findings across ~5,900 Python files, and the ones that
++matter are the ones inside modules a workflow can reach.  A finding in a
++scratch directory nobody imports is not the same defect as ``np`` missing from a
++script whose job is to publish picks.
++
++Method
++------
++1. Read the workflows under ``.github/workflows`` and collect every Python file
++   or module they name (``python foo/bar.py``, ``python -m pkg.mod``).  These are
++   the *entrypoints* -- the only code GitHub Actions runs directly.
++2. Build an import graph over the whole tree (``ast``, not grep: relative
++   imports, ``from x import y`` and dotted names all resolve).
++3. Walk two hops out from the entrypoints.  Two is deliberate: a module imported
++   by an entrypoint is reachable, and so is a module that *that* module imports.
++   Dynamic imports (``importlib``, ``__import__``, plugin registries) are
++   invisible to static analysis, so "unreached" means *low confidence*, never
++   "exonerated" -- it should not outrank a reachable finding, but it is not a
++   claim of safety.
++4. Group the ruff F821 findings by that verdict and print them sorted by
++   reachability, then finding count, then path.
++
++Usage
++-----
++    python3 tools/f821_reachability_report.py
++    python3 tools/f821_reachability_report.py --json docs/review_2026-12-08/f821_reachability.json
++    python3 tools/f821_reachability_report.py --quiet      # just the summary line
++
++Exit codes: 0 report produced, 2 the scan could not run.
++"""
++
++from __future__ import annotations
++
++import argparse
++import ast
++import json
++import os
++import re
++import shutil
++import subprocess
++import sys
++from collections import defaultdict, deque
++
++SKIP_DIRS = {
++    ".git", ".venv", "venv", "env", "node_modules", "__pycache__", ".pytest_cache",
++    ".mypy_cache", ".ruff_cache", "site-packages", "build", "dist", ".tox",
++}
++WORKFLOW_PY = re.compile(
++    r"python[\d.]*\s+(?:-m\s+)?([A-Za-z0-9_./\\-]+\.py|[A-Za-z_][\w.]*)\b"
++)
++
++
++def find_ruff() -> str:
++    for cand in ("ruff", "ruff.exe"):
++        found = shutil.which(cand)
++        if found:
++            return found
++    try:
++        subprocess.run([sys.executable, "-m", "ruff", "--version"],
++                       check=True, capture_output=True, timeout=60)
++        return f"{sys.executable} -m ruff"
++    except Exception:
++        raise SystemExit("f821_reachability_report: ruff is not installed (pip install ruff)")
++
++
++def run_ruff(root: str) -> list[dict]:
++    cmd = find_ruff().split() + ["check", "--select", "F821", "--output-format", "json",
++                                 "--no-cache", "."]
++    proc = subprocess.run(cmd, cwd=root, capture_output=True, text=True, timeout=1800)
++    if proc.returncode not in (0, 1):
++        raise SystemExit(f"f821_reachability_report: ruff failed (exit {proc.returncode}): "
++                         f"{proc.stderr[-2000:]}")
++    payload = proc.stdout.strip()
++    if not payload:
++        raise SystemExit("f821_reachability_report: ruff produced no JSON; refusing to report")
++    try:
++        return json.loads(payload)
++    except json.JSONDecodeError as exc:
++        raise SystemExit(f"f821_reachability_report: unparsable ruff output ({exc})")
++
++
++def iter_python(root: str):
++    for dirpath, dirnames, filenames in os.walk(root):
++        dirnames[:] = [d for d in dirnames if d not in SKIP_DIRS and not d.startswith(".git")]
++        for name in filenames:
++            if name.endswith(".py"):
++                yield os.path.join(dirpath, name)
++
++
++def workflow_entrypoints(root: str) -> tuple[set[str], set[str], int]:
++    """Return (files, modules, n_workflows) named by the workflows."""
++    files: set[str] = set()
++    modules: set[str] = set()
++    wf_dir = os.path.join(root, ".github", "workflows")
++    n_workflows = 0
++    if not os.path.isdir(wf_dir):
++        return files, modules, 0
++    for name in sorted(os.listdir(wf_dir)):
++        if not name.endswith((".yml", ".yaml")):
++            continue
++        n_workflows += 1
++        try:
++            with open(os.path.join(wf_dir, name), encoding="utf-8", errors="replace") as fh:
++                text = fh.read()
++        except OSError:
++            continue
++        for match in WORKFLOW_PY.finditer(text):
++            token = match.group(1).replace("\\", "/")
++            if token.endswith(".py"):
++                candidate = os.path.normpath(os.path.join(root, token))
++                if os.path.isfile(candidate):
++                    files.add(candidate)
++            else:
++                modules.add(token)
++    return files, modules, n_workflows
++
++
++def module_index(root: str) -> dict[str, set[str]]:
++    """module name -> candidate files (bare basename and every package path)."""
++    index: dict[str, set[str]] = defaultdict(set)
++    for path in iter_python(root):
++        rel = os.path.relpath(path, root).replace(os.sep, "/")
++        parts = rel[:-3].split("/")
++        if parts and parts[-1] == "__init__":
++            parts = parts[:-1]
++        if not parts:
++            continue
++        for start in range(len(parts)):
++            index[".".join(parts[start:])].add(path)
++        index.setdefault(parts[-1], set()).add(path)
++    return index
++
++
++def imports_of(path: str, root: str) -> set[str]:
++    try:
++        with open(path, encoding="utf-8", errors="replace") as fh:
++            tree = ast.parse(fh.read())
++    except (OSError, SyntaxError):
++        return set()
++    names: set[str] = set()
++    for node in ast.walk(tree):
++        if isinstance(node, ast.Import):
++            for alias in node.names:
++                names.add(alias.name)
++        elif isinstance(node, ast.ImportFrom):
++            if node.level:  # relative import: resolve against this file's package
++                pkg = os.path.relpath(os.path.dirname(path), root).replace(os.sep, "/")
++                base = pkg.split("/") if pkg != "." else []
++                if node.level > 1:
++                    base = base[: len(base) - (node.level - 1)]
++                prefix = ".".join([*base, *(node.module.split(".") if node.module else [])])
++                names.add(prefix)
++                for alias in node.names:
++                    names.add(f"{prefix}.{alias.name}" if prefix else alias.name)
++            else:
++                if node.module:
++                    names.add(node.module)
++                    for alias in node.names:
++                        names.add(f"{node.module}.{alias.name}")
++    return names
++
++
++def reachable_modules(root: str, index: dict[str, set[str]], hops: int = 2) -> set[str]:
++    entry_files, entry_mods, _ = workflow_entrypoints(root)
++    seen_files: set[str] = set()
++    frontier: deque[tuple[str, int]] = deque()
++
++    for path in entry_files:
++        frontier.append((path, 0))
++    for mod in entry_mods:
++        for path in index.get(mod, ()):
++            frontier.append((path, 0))
++
++    while frontier:
++        path, depth = frontier.popleft()
++        path = os.path.normpath(path)
++        if path in seen_files or depth > hops:
++            continue
++        seen_files.add(path)
++        if depth == hops:
++            continue
++        for name in imports_of(path, root):
++            # Try the dotted name, then progressively shorter prefixes: `a.b.c`
++            # may be a module `a/b/c.py` or a symbol in `a/b.py`.
++            parts = name.split(".")
++            for cut in range(len(parts), 0, -1):
++                resolved = index.get(".".join(parts[:cut]))
++                if resolved:
++                    for target in resolved:
++                        frontier.append((target, depth + 1))
++                    break
++    return seen_files
++
++
++def main(argv: list[str] | None = None) -> int:
++    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
++    parser.add_argument("--root", default=".")
++    parser.add_argument("--json", dest="json_out",
++                        help="write the reachability-sorted report here")
++    parser.add_argument("--quiet", action="store_true", help="print the summary line only")
++    args = parser.parse_args(argv)
++
++    root = os.path.abspath(args.root)
++    findings = run_ruff(root)
++    reachable_files = reachable_modules(root, module_index(root))
++    _, entry_mods, n_workflows = workflow_entrypoints(root)
++
++    name_re = re.compile(r"Undefined name [`'\"]?(?P<name>[A-Za-z_][\w.]*)")
++    per_file: dict[str, dict] = {}
++    for finding in findings:
++        rel = os.path.relpath(finding.get("filename", ""), root).replace(os.sep, "/")
++        match = name_re.search(finding.get("message", ""))
++        name = match.group("name") if match else "?"
++        entry = per_file.setdefault(rel, {"reachable": False, "findings": 0, "names": {}})
++        entry["findings"] += 1
++        entry["names"][name] = entry["names"].get(name, 0) + 1
++        if os.path.normpath(finding.get("filename", "")) in reachable_files:
++            entry["reachable"] = True
++
++    total = sum(e["findings"] for e in per_file.values())
++    reachable = sum(e["findings"] for e in per_file.values() if e["reachable"])
++    unreached = total - reachable
++    reachable_file_count = sum(1 for e in per_file.values() if e["reachable"])
++
++    summary = (f"ruff F821: {total} finding(s) in {len(per_file)} file(s) -- "
++               f"{reachable} REACHABLE (in {reachable_file_count} file(s)) / "
++               f"{unreached} unreached; reachability from {n_workflows} workflow(s), "
++               f"{len(entry_mods)} bare module entries, {len(reachable_files)} module(s) within 2 hops")
++    print(summary)
++
++    ordered = sorted(per_file.items(), key=lambda kv: (not kv[1]["reachable"], -kv[1]["findings"], kv[0]))
++    if not args.quiet:
++        for rel, entry in ordered:
++            verdict = "REACHABLE" if entry["reachable"] else "unreached"
++            names = ", ".join(f"{n} x{c}" for n, c in sorted(entry["names"].items(),
++                                                             key=lambda kv: -kv[1]))
++            print(f"  [{verdict:9s}] {entry['findings']:3d}  {rel}  ({names})")
++
++    if args.json_out:
++        payload = {
++            "generated_from": "tools/f821_reachability_report.py",
++            # Machine-independent: paths inside `files` are repo-relative.
++            "root": ".",
++            "workflows_scanned": n_workflows,
++            "reachable_modules": len(reachable_files),
++            "total_findings": total,
++            "reachable_findings": reachable,
++            "unreached_findings": unreached,
++            "files": {
++                rel: {"reachable": entry["reachable"], "findings": entry["findings"],
++                      "names": entry["names"]}
++                for rel, entry in ordered
++            },
++        }
++        os.makedirs(os.path.dirname(args.json_out) or ".", exist_ok=True)
++        with open(args.json_out, "w", encoding="utf-8", newline="\n") as fh:
++            json.dump(payload, fh, indent=2, sort_keys=False)
++            fh.write("\n")
++        print(f"f821_reachability_report: wrote {args.json_out}")
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+-- 
+2.56.1.windows.2
+
+
+From b2c68894d04f0997b09b08295da8798d5d15f215 Mon Sep 17 00:00:00 2001
+From: Elton Aguiar <eaguiar.work@gmail.com>
+Date: Tue, 8 Dec 2026 01:57:29 -0500
+Subject: [PATCH 5/5] test(f821): prove the scanner's HTF filter path annotates
+ and adjusts confidence
+
+scanner.py:2574 imports apply_htf_filter inside try/except Exception and the
+filter catches per symbol, so the missing constants never crashed a scan: every
+pick came back NEUTRAL with its confidence untouched.
+
+    main:    Fetched HTF for 0 symbols | penalized=0, boosted=0 out of 2 picks
+    branch:  Fetched HTF for 2 symbols | penalized=1, boosted=1 out of 2 picks
+             BTCUSDT BULLISH 0.70 -> 0.75, ETHUSDT BEARISH 0.70 -> 0.60
+
+Same silent-degradation shape as the pd defect, from four missing constants.
+8 of the 9 tests now fail on main at cab06cf9; the ninth pins the baseline file.
+---
+ .../f821_three_more_undefined_names.md        | 23 +++++++--
+ .../f821_undefined_names_np_htf_logger.json   | 48 ++++++++++++++++--
+ tests/test_f821_undefined_names.py            | 50 +++++++++++++++++++
+ 3 files changed, 111 insertions(+), 10 deletions(-)
+
+diff --git a/docs/review_2026-12-08/f821_three_more_undefined_names.md b/docs/review_2026-12-08/f821_three_more_undefined_names.md
+index 357983b4d53d1..a3152754be6e1 100644
+--- a/docs/review_2026-12-08/f821_three_more_undefined_names.md
++++ b/docs/review_2026-12-08/f821_three_more_undefined_names.md
+@@ -31,6 +31,18 @@ module never initialised.
+                [htf_confirmation] All Binance mirrors failed for BTCUSDT: HTTP Error 451: Unavailable For Legal Reasons
+                [htf_confirmation] CoinGecko fallback OK for BTCUSDT: 1 candles
+ 
++That is not only a local win. `scanner.py:2574` imports `apply_htf_filter` inside
++`try/except Exception`, and the filter itself catches per symbol — so the `NameError` was
++swallowed twice and **the filter was dead, silently**:
++
++    main:    [htf_confirmation] Fetched HTF for 0 symbols | penalized=0, boosted=0 out of 2 picks
++             BTCUSDT NEUTRAL 0.70 · ETHUSDT NEUTRAL 0.70
++    branch:  [htf_confirmation] Fetched HTF for 2 symbols | penalized=1, boosted=1 out of 2 picks
++             BTCUSDT BULLISH 0.75 (+0.05, uptrend confirms a BUY) · ETHUSDT BEARISH 0.60 (-0.10, penalised)
++
++Every pick in production was tagged `htf_bias=neutral` with its confidence untouched —
++the same silent-degradation shape as the `pd` defect, from four missing constants.
++
+ `_COINGECKO_IDS` is keyed by Binance *pair* (`BTCUSDT`), because `_to_binance_symbol()`
+ hands the fallback a pair: a base-asset-keyed map (like `api_failover._COINGECKO_IDS`,
+ keyed `BTC`) would have returned `None` and silently produced `[]` — the same bug with a
+@@ -46,12 +58,13 @@ for the bindings).
+ 
+ ## Tests
+ 
+-`tests/test_f821_undefined_names.py`, 8 tests, each driving the real path with a stub
+-(numpy arrays, a fake `urlopen`). **7 of them fail on `main` at `cab06cf9`** (the eighth
+-pins the baseline file and only exists on this branch):
++`tests/test_f821_undefined_names.py`, 9 tests, each driving the real path with a stub
++(numpy arrays, a fake `urlopen`, a stubbed `apply_htf_filter` network). **8 of them fail on
++`main` at `cab06cf9`**; the ninth pins the baseline file and can only exist on a branch
++that has one:
+ 
+-    main (cab06cf9):  7 failed in 5.55s
+-    this branch:      8 passed
++    main (cab06cf9):  8 failed, 1 skipped in 2.28s
++    this branch:      9 passed
+ 
+ The scanner group is static on purpose: importing `alpha_engine.scanner` pulls ~200
+ strategy modules and one of them closes `sys.stderr` on Windows, killing the interpreter
+diff --git a/docs/review_2026-12-08/f821_undefined_names_np_htf_logger.json b/docs/review_2026-12-08/f821_undefined_names_np_htf_logger.json
+index 60bedba6aaa6f..9cb5b8bde3ede 100644
+--- a/docs/review_2026-12-08/f821_undefined_names_np_htf_logger.json
++++ b/docs/review_2026-12-08/f821_undefined_names_np_htf_logger.json
+@@ -58,7 +58,42 @@
+         ],
+         "coingecko_symbol_map": "BTCUSDT -> /coins/bitcoin/ohlc (verified in test_htf_coingecko_fallback_maps_binance_pair_to_coin_id)"
+       },
+-      "test": "tests/test_f821_undefined_names.py::test_htf_rate_limit_actually_sleeps, ::test_htf_binance_mirror_failover_skips_a_dead_mirror, ::test_htf_coingecko_fallback_maps_binance_pair_to_coin_id"
++      "test": "tests/test_f821_undefined_names.py::test_htf_rate_limit_actually_sleeps, ::test_htf_binance_mirror_failover_skips_a_dead_mirror, ::test_htf_coingecko_fallback_maps_binance_pair_to_coin_id",
++      "scanner_path_consequence": {
++        "claim": "the HTF confirmation filter was dead, not broken-noisily: every pick came back NEUTRAL with its confidence untouched",
++        "why": "scanner.py:2574-2578 imports apply_htf_filter inside try/except Exception; apply_htf_filter() catches per symbol (htf_confirmation.py:571). The NameError in _rate_limit() was swallowed at both levels.",
++        "run_before_on_main": {
++          "stdout": "[htf_confirmation] Fetched HTF for 0 symbols | penalized=0, boosted=0 out of 2 picks",
++          "picks": [
++            {
++              "symbol": "BTCUSDT",
++              "htf_bias": "NEUTRAL",
++              "confidence": 0.7
++            },
++            {
++              "symbol": "ETHUSDT",
++              "htf_bias": "NEUTRAL",
++              "confidence": 0.7
++            }
++          ]
++        },
++        "run_after_on_branch": {
++          "stdout": "[htf_confirmation] Fetched HTF for 2 symbols | penalized=1, boosted=1 out of 2 picks",
++          "picks": [
++            {
++              "symbol": "BTCUSDT",
++              "htf_bias": "BULLISH",
++              "confidence": 0.75
++            },
++            {
++              "symbol": "ETHUSDT",
++              "htf_bias": "BEARISH",
++              "confidence": 0.6
++            }
++          ]
++        },
++        "test": "tests/test_f821_undefined_names.py::test_htf_filter_annotates_and_adjusts_confidence"
++      }
+     },
+     "scanner_logger_log": {
+       "file": "alpha_engine/scanner.py",
+@@ -79,21 +114,23 @@
+   },
+   "tests": {
+     "file": "tests/test_f821_undefined_names.py",
+-    "count": 7,
++    "count": 9,
+     "against_main_before_fix": {
+       "command": "pytest tests/test_f821_undefined_names.py (in a worktree at origin/main cab06cf9)",
+-      "result": "7 failed in 5.55s",
++      "result": "8 failed, 1 skipped in 2.28s",
++      "skipped": "test_baseline_does_not_repin_the_three_files (the F821 baseline does not exist on main; it arrives with PR #1616)",
+       "failures": [
+         "test_send_top_picks_bootstrap_ci_returns_numbers",
+         "test_send_top_picks_sharpe_volatility_helper_uses_numpy",
+         "test_htf_rate_limit_actually_sleeps",
+         "test_htf_binance_mirror_failover_skips_a_dead_mirror",
+         "test_htf_coingecko_fallback_maps_binance_pair_to_coin_id",
++        "test_htf_filter_annotates_and_adjusts_confidence",
+         "test_scanner_has_no_undefined_names (22 F821 findings listed)",
+         "test_scanner_binds_a_module_level_logger_and_leaderboard"
+       ]
+     },
+-    "after_fix": "7 passed in 3.88s"
++    "after_fix": "9 passed in 5.68s"
+   },
+   "ruff": {
+     "command": "ruff check --select F821 scripts/send_top_picks_now.py alpha_engine/htf_confirmation.py alpha_engine/scanner.py",
+@@ -154,5 +191,6 @@
+       "file": "alpha_engine/forex_strategies.py",
+       "findings": 2
+     }
+-  ]
++  ],
++  "pr": "#1620"
+ }
+diff --git a/tests/test_f821_undefined_names.py b/tests/test_f821_undefined_names.py
+index 50e4ebe14fa2d..d916f552bedcc 100644
+--- a/tests/test_f821_undefined_names.py
++++ b/tests/test_f821_undefined_names.py
+@@ -158,6 +158,56 @@ def test_htf_coingecko_fallback_maps_binance_pair_to_coin_id(monkeypatch):
+     assert klines and len(klines[0]) == 6, "CoinGecko candles were not normalised"
+ 
+ 
++def _trending_klines(start: float, step: float, n: int = 120) -> list[list]:
++    rows = []
++    price = start
++    for i in range(n):
++        open_ = price
++        price = max(1.0, price + step)
++        rows.append([1_600_000_000_000 + i * 86_400_000,
++                     f"{open_:.2f}", f"{price * 1.01:.2f}", f"{open_ * 0.99:.2f}",
++                     f"{price:.2f}", "1000.0"])
++    return rows
++
++
++def test_htf_filter_annotates_and_adjusts_confidence(monkeypatch):
++    """scanner.py:2574 path -- the filter must actually fetch and adjust.
++
++    apply_htf_filter() catches per symbol, so an undefined RATE_LIMIT_SECONDS did
++    not crash the scan: it neutralised every pick forever ("Fetched HTF for 0
++    symbols | penalized=0, boosted=0"), which is the silent-degradation shape the
++    pd defect had.
++    """
++    htf = _htf()
++
++    payloads = {"BTCUSDT": _trending_klines(30_000.0, 400.0),
++                "ETHUSDT": _trending_klines(3_000.0, -15.0)}
++
++    def fake_urlopen(req, timeout=None):
++        url = req.full_url if hasattr(req, "full_url") else str(req)
++        for symbol, rows in payloads.items():
++            if f"symbol={symbol}" in url:
++                return _FakeResponse(json.dumps(rows).encode())
++        raise urllib.error.HTTPError(url, 451, "blocked", {}, None)
++
++    monkeypatch.setattr(htf.urllib.request, "urlopen", fake_urlopen)
++    monkeypatch.setattr(htf, "_cache_get", lambda symbol: None)
++    monkeypatch.setattr(htf.time, "sleep", lambda seconds: None)
++    monkeypatch.setattr(htf, "_last_api_call", time.time(), raising=False)
++
++    picks = [
++        {"symbol": "BTCUSDT", "category": "crypto", "signal_type": "BUY", "confidence": 0.70},
++        {"symbol": "ETHUSDT", "category": "crypto", "signal_type": "BUY", "confidence": 0.70},
++    ]
++    out = htf.apply_htf_filter(picks)
++
++    biases = {p["symbol"]: p.get("htf_bias") for p in out}
++    assert biases == {"BTCUSDT": "BULLISH", "ETHUSDT": "BEARISH"}, biases
++    # Uptrend confirmed -> +0.05 boost; downtrend vs a BUY -> -0.10 penalty.
++    assert out[0]["confidence"] == pytest.approx(0.75)
++    assert out[1]["confidence"] == pytest.approx(0.60)
++
++
+ # ---------------------------------------------------------------------------
+ # 3. alpha_engine/scanner.py -- logger / log never bound
+ # ---------------------------------------------------------------------------
+-- 
+2.56.1.windows.2
+

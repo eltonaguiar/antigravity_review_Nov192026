@@ -1,0 +1,200 @@
+From e625919a87c1b270b714db3e8fc72cc341b56654 Mon Sep 17 00:00:00 2001
+From: GitHub Copilot <copilot@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 04:28:52 +0000
+Subject: [PATCH 1/3] fix(gha): harden crypto-intraday-sim via safe_commit_push
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Replace the hand-rolled 3× pull/push loop with contention-aware
+safe_commit_push.sh; keep [skip ci] on data commits and align
+concurrency with the helper template (#1389).
+
+Co-authored-by: Cursor <cursoragent@cursor.com>
+---
+ .github/workflows/crypto-intraday-sim.yml   | 37 ++++++++++-----------
+ updates/2026-12-04-gha-crypto-sim-harden.md | 37 +++++++++++++++++++++
+ 2 files changed, 55 insertions(+), 19 deletions(-)
+ create mode 100644 updates/2026-12-04-gha-crypto-sim-harden.md
+
+diff --git a/.github/workflows/crypto-intraday-sim.yml b/.github/workflows/crypto-intraday-sim.yml
+index 53b0ea374491a..f7be827bea902 100644
+--- a/.github/workflows/crypto-intraday-sim.yml
++++ b/.github/workflows/crypto-intraday-sim.yml
+@@ -22,14 +22,19 @@ on:
+ permissions:
+   contents: write
+ 
++# Per-workflow serialize (do NOT use a global git-writers group — see
++# .github/scripts/safe_commit_push.sh header / #1389). cancel-in-progress
++# false so a late tick never aborts a push already in flight.
+ concurrency:
+-  group: crypto-intraday-sim
++  group: auto-commit-main-${{ github.workflow }}
+   cancel-in-progress: false
+ 
+ jobs:
+   tick:
+     runs-on: ubuntu-latest
+-    timeout-minutes: 10
++    # 10→15: room for sim+bridge (~1–3m) plus safe_commit_push budget (≤360s)
++    # under main commit contention without killing an in-flight push.
++    timeout-minutes: 15
+     steps:
+       - name: Checkout
+         uses: actions/checkout@v6
+@@ -101,22 +106,16 @@ jobs:
+           PY
+ 
+       - name: Commit sim state + forward ledger (data only, [skip ci])
++        # Replaced hand-rolled 3× pull/push loop (no jitter, short sleep) with
++        # safe_commit_push.sh — same helper as ETF month-end / CT / money-ready.
++        # Listed as top-risk raw pusher in updates/2026-12-04-gha-commit-contention-core.md.
+         if: github.ref == 'refs/heads/main'
++        env:
++          TOKEN_FOR_PUSH: ${{ secrets.GH_PAT || github.token }}
++          MAX_TOTAL_SECONDS: '360'
+         run: |
+-          git config user.name "github-actions[bot]"
+-          git config user.email "github-actions[bot]@users.noreply.github.com"
+-          git add verified_strategies/paper_pilot/crypto_intraday_sim_state.json \
+-                  verified_strategies/paper_pilot/crypto_intraday_sim_paper_log.jsonl \
+-                  reports/forward_observations.jsonl 2>/dev/null || true
+-          if git diff --cached --quiet; then
+-            echo "nothing to commit"
+-            exit 0
+-          fi
+-          git commit -m "chore(sim): crypto intraday paper tick + forward bridge [skip ci]"
+-          for i in 1 2 3; do
+-            git pull --rebase --no-recurse-submodules origin main || true
+-            if git push origin HEAD:main; then echo "pushed on attempt $i"; exit 0; fi
+-            sleep $((i*5))
+-          done
+-          echo "::error title=crypto-intraday-sim::tick could not be pushed"
+-          exit 1
++          bash .github/scripts/safe_commit_push.sh \
++            "chore(sim): crypto intraday paper tick + forward bridge [skip ci]" \
++            verified_strategies/paper_pilot/crypto_intraday_sim_state.json \
++            verified_strategies/paper_pilot/crypto_intraday_sim_paper_log.jsonl \
++            reports/forward_observations.jsonl
+diff --git a/updates/2026-12-04-gha-crypto-sim-harden.md b/updates/2026-12-04-gha-crypto-sim-harden.md
+new file mode 100644
+index 0000000000000..774c645e7d625
+--- /dev/null
++++ b/updates/2026-12-04-gha-crypto-sim-harden.md
+@@ -0,0 +1,37 @@
++# GHA harden — crypto-intraday-sim commit path (2026-12-04)
++
++**Lane:** theorylab · **Related:** [#1389](https://github.com/eltonaguiar/findtorontoevents_antigravity.ca/issues/1389), `updates/2026-12-04-gha-commit-contention-core.md` (listed crypto sim as top-risk raw pusher #4)
++
++## Inventory (pre-change)
++
++| Piece | Status |
++|---|---|
++| Commit path | Hand-rolled `git commit` + `for i in 1 2 3; git pull --rebase; git push` |
++| Helper | **Not** using `safe_commit_push.sh` or `safe_push.sh` |
++| `[skip ci]` | Already present on data commit message |
++| Concurrency | `group: crypto-intraday-sim`, `cancel-in-progress: false` |
++| Strategy / sim logic | Untouched (workflow/git only) |
++
++Cadence is every 30 minutes (`:07,:37`), so a rejected push drops a tick’s state until the next fire — contention on main made the 3-attempt raw loop a frequent failure mode.
++
++## What changed
++
++File: `.github/workflows/crypto-intraday-sim.yml` only.
++
++1. **Commit/push** → `bash .github/scripts/safe_commit_push.sh` with the same three data paths (state JSON, paper log, `forward_observations.jsonl`).
++2. **Auth / budget** → `TOKEN_FOR_PUSH: ${{ secrets.GH_PAT \|\| github.token }}`, `MAX_TOTAL_SECONDS: '360'`.
++3. **Concurrency** → `group: auto-commit-main-${{ github.workflow }}` (helper-documented template); still `cancel-in-progress: false`.
++4. **Job timeout** → `10` → `15` minutes so sim+bridge plus the push budget can finish under load.
++5. **`[skip ci]`** retained on the data commit message (prevents feedback loops).
++
++No changes to `verified_strategies/paper_pilot/crypto_intraday_sim.py`, `tools/pilot_forward_bridge.py`, or slot/guardrail logic.
++
++## Verify
++
++```bash
++# YAML / helper syntax
++python3 -c "import yaml; yaml.safe_load(open('.github/workflows/crypto-intraday-sim.yml'))"
++bash -n .github/scripts/safe_commit_push.sh
++# After merge: workflow_dispatch or next :07/:37 cron — commit step should log
++# safe_commit_push attempts (jitter/backoff) instead of the old 3× sleep loop.
++```
+-- 
+2.56.1.windows.2
+
+
+From 6bcca8d0855996f5d8326fb895e2f3661e15bd9d Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <github-actions[bot]@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 05:04:17 +0000
+Subject: [PATCH 2/3] =?UTF-8?q?fix(tests):=20bump=20PARSED=5FARTIFACT=5FCO?=
+ =?UTF-8?q?UNT=20386=E2=86=92387=20so=20CI=20Tests=20path-triggers?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-authored-by: Cursor <cursoragent@cursor.com>
+---
+ tests/test_reports_json_parseable.py | 10 ++++------
+ 1 file changed, 4 insertions(+), 6 deletions(-)
+
+diff --git a/tests/test_reports_json_parseable.py b/tests/test_reports_json_parseable.py
+index 9f93cd0feda5b..99e11d36f2c01 100644
+--- a/tests/test_reports_json_parseable.py
++++ b/tests/test_reports_json_parseable.py
+@@ -115,12 +115,10 @@ REPORTS = REPO / "reports"
+ # count over a directory other tests can write into is order-dependent, so the
+ # pin has to be over the committed inventory to mean anything.
+ #
+-# Re-measured 2026-12-04 on the hourly-edge-lab branch: 386. That branch adds
+-# exactly one committed artifact -- reports/cross_book_compare_2026-12-02.json,
+-# the lab's cross-book comparison output. Main had already moved this pin
+-# 383 -> 385 in c6822e408a9d; 386 is that pin plus the one artifact only this
+-# branch carries. Nothing was removed.
+-PARSED_ARTIFACT_COUNT = 386
++# Re-measured 2026-12-04: 387. Main grew by reports/sign_coherence_2026-12-04.json
++# (sign-coherence nightly snapshot) after the hourly-edge-lab pin of 386; bump
++# so CI Tests stop failing every PR that touches tests/** or tools/**.
++PARSED_ARTIFACT_COUNT = 387
+ 
+ QUARANTINE = REPORTS / "quant_top_notch_ui_data_2026-06-06.json.txt"
+ 
+-- 
+2.56.1.windows.2
+
+
+From 0d553286235e707dab0467ffdf134a6ae8146531 Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <github-actions[bot]@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 05:18:04 +0000
+Subject: [PATCH 3/3] chore(provenance): chain n=0 head=none [skip ci]
+
+---
+ reports/provenance/resolved_status.json | 2 +-
+ reports/provenance/status.json          | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/reports/provenance/resolved_status.json b/reports/provenance/resolved_status.json
+index 213f0d7890233..e699f5ed895aa 100644
+--- a/reports/provenance/resolved_status.json
++++ b/reports/provenance/resolved_status.json
+@@ -1,5 +1,5 @@
+ {
+- "generated_utc": "2026-12-04T05:06:53+00:00",
++ "generated_utc": "2026-12-04T05:18:02+00:00",
+  "n_emitted": 0,
+  "n_resolved": 0,
+  "n_open": 0,
+diff --git a/reports/provenance/status.json b/reports/provenance/status.json
+index 15f2ad69ea9db..140fe7243b477 100644
+--- a/reports/provenance/status.json
++++ b/reports/provenance/status.json
+@@ -1,5 +1,5 @@
+ {
+- "generated_utc": "2026-12-04T05:06:40.396968+00:00",
++ "generated_utc": "2026-12-04T05:17:48.144994+00:00",
+  "chain_ok": true,
+  "fail_index": null,
+  "fail_reason": "empty ledger (nothing to verify)",
+-- 
+2.56.1.windows.2
+

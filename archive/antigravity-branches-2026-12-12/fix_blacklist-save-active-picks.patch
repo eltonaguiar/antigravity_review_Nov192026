@@ -1,0 +1,1036 @@
+From 812bc85eef24f4b038bdec38082a4f98b108ae51 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <elton@findtorontoevents.ca>
+Date: Tue, 20 Oct 2026 02:12:17 +0000
+Subject: [PATCH 1/3] fix(forward_validator): enforce BLACKLISTED_STRATEGIES in
+ save_active_picks
+
+The canonical active_picks.json recording path filtered by the core-whitelist
+kill list and BLOCKED_SYMBOLS but NOT by config.BLACKLISTED_STRATEGIES,
+leaving an open bypass for blacklisted strategies (29 live leaks found).
+
+Add a fail-open BLACKLISTED_STRATEGIES filter as defense-in-depth so no
+blacklisted strategy ever persists to active_picks.json. Add regression test
+(test_forward_validator_save_blacklist.py) locking in the filter.
+
+Verified: 27/27 new tests pass; 120 related blacklist tests pass.
+---
+ alpha_engine/forward_validator.py             |  20 ++++
+ .../test_forward_validator_save_blacklist.py  | 103 ++++++++++++++++++
+ 2 files changed, 123 insertions(+)
+ create mode 100644 tests/test_forward_validator_save_blacklist.py
+
+diff --git a/alpha_engine/forward_validator.py b/alpha_engine/forward_validator.py
+index 6e336dc0f6e94..1b71724b447b7 100644
+--- a/alpha_engine/forward_validator.py
++++ b/alpha_engine/forward_validator.py
+@@ -783,6 +783,26 @@ def save_active_picks(picks: list[dict]):
+     except Exception:
+         pass  # fail-open: never let a missing import crash the save
+ 
++    # -- BLACKLISTED_STRATEGIES defense-in-depth filter --
++    # Canonical strategy blocklist (alpha_engine.config). This is the recording
++    # layer safety net: emitters that bypass production_scanner's emitter
++    # discipline (or the core whitelist kill list) can still reach this write
++    # path. Filter here so no blacklisted strategy ever persists to
++    # active_picks.json. Fail-open on import errors.
++    try:
++        from alpha_engine.config import BLACKLISTED_STRATEGIES as _BLACKLIST
++        _bl_lc = {str(s).lower() for s in _BLACKLIST}
++        _before = len(picks)
++        picks = [
++            p for p in picks
++            if str(p.get("strategy") or p.get("strategy_name") or "").lower().strip() not in _bl_lc
++        ]
++        _removed = _before - len(picks)
++        if _removed:
++            print(f"  [BLACKLISTED_STRATEGIES] Filtered {_removed} blacklisted picks before save")
++    except Exception:
++        pass  # fail-open: never let a missing import crash the save
++
+     # -- Per-symbol caps & conflict resolution --
+     # Max 2 picks per symbol. If LONG+SHORT conflict, keep the majority direction.
+     # Added 2026-03-12: NIO had 6 picks, WIF had 7 (4 LONG + 1 SHORT), AUDJPY had 6.
+diff --git a/tests/test_forward_validator_save_blacklist.py b/tests/test_forward_validator_save_blacklist.py
+new file mode 100644
+index 0000000000000..fec6bcb3c4700
+--- /dev/null
++++ b/tests/test_forward_validator_save_blacklist.py
+@@ -0,0 +1,103 @@
++"""
++Regression: alpha_engine.forward_validator.save_active_picks() must enforce
++BLACKLISTED_STRATEGIES before writing active_picks.json.
++
++The canonical write path filters by the core-whitelist kill list and by
++BLOCKED_SYMBOLS, but historically did NOT filter by
++config.BLACKLISTED_STRATEGIES. Any emitter that writes through
++save_active_picks (the code comment in the function notes "11 emitters
++write to active_picks.json without going through production_scanner's
++blocked-symbol gate") could therefore persist a pick whose strategy is
++blacklisted, as long as it is not on the separate core_whitelist kill_list.
++
++This test locks in the fix: blacklisted strategies are filtered at the
++canonical recording path.
++"""
++from __future__ import annotations
++
++import json
++import sys
++from pathlib import Path
++
++import pytest
++
++REPO_ROOT = Path(__file__).resolve().parents[1]
++sys.path.insert(0, str(REPO_ROOT))
++
++from alpha_engine import forward_validator as fv  # noqa: E402
++from alpha_engine.config import BLACKLISTED_STRATEGIES  # noqa: E402
++
++
++def _pick(strategy: str, symbol: str = "BTCUSDT") -> dict:
++    return {
++        "id": f"t-{strategy}-{symbol}",
++        "symbol": symbol,
++        "direction": "LONG",
++        "strategy": strategy,
++        "source_system": strategy,
++        "category": "crypto",
++        "asset_class": "CRYPTO",
++        "entry_price": 100.0,
++        "take_profit": 105.0,
++        "stop_loss": 98.0,
++        "confidence": 0.9,
++        "elite_score": 80,
++        "signal_type": "BUY",
++    }
++
++
++@pytest.mark.parametrize("strat", list(BLACKLISTED_STRATEGIES))
++def test_save_active_picks_filters_blacklisted_strategies(strat, tmp_path, monkeypatch):
++    """save_active_picks must never persist a BLACKLISTED_STRATEGIES pick."""
++    out = tmp_path / "active_picks.json"
++    monkeypatch.setattr(fv, "ACTIVE_PICKS_PATH", out)
++    picks = [_pick(strat), _pick("dna_winner", symbol="ETHUSDT")]
++    fv.save_active_picks(picks)
++    saved = json.loads(out.read_text())
++    leaked = [p for p in saved if str(p.get("strategy", "") or "").lower().strip() == strat.lower()]
++    assert leaked == [], (
++        f"Blacklisted strategy {strat!r} leaked into active_picks.json: "
++        f"{[p.get('id') for p in leaked]}"
++    )
++    # The non-blacklisted control pick must survive.
++    assert any(p.get("strategy") == "dna_winner" for p in saved)
++
++
++def test_save_active_picks_keeps_non_blacklisted(tmp_path, monkeypatch):
++    """Negative control — non-blacklisted picks fall through to save."""
++    out = tmp_path / "active_picks.json"
++    monkeypatch.setattr(fv, "ACTIVE_PICKS_PATH", out)
++    fv.save_active_picks([_pick("dna_winner")])
++    saved = json.loads(out.read_text())
++    assert any(p.get("strategy") == "dna_winner" for p in saved)
++
++
++def test_live_active_picks_no_new_blacklisted_leaks_via_save(tmp_path, monkeypatch):
++    """The canonical save path must not introduce NEW blacklisted leaks.
++
++    Run the persisted active_picks.json through save_active_picks() (as the
++    production cycle does on every writeback) and confirm the resulting set
++    contains zero BLACKLISTED_STRATEGIES rows. This verifies the guard works
++    against the real data feed without mutating the on-disk file.
++    """
++    path = fv.ACTIVE_PICKS_PATH
++    if not path.exists():
++        pytest.skip(f"active_picks.json not present at {path}")
++    data = json.loads(path.read_text())
++    rows = data if isinstance(data, list) else (data.get("picks") or data.get("active") or [])
++    if not rows:
++        pytest.skip("active_picks.json is empty")
++    out = tmp_path / "active_picks.json"
++    # Route the write to a temp file so the real on-disk file is never touched.
++    monkeypatch.setattr(fv, "ACTIVE_PICKS_PATH", out)
++    fv.save_active_picks(rows)
++    saved = json.loads(out.read_text())
++    bl = {s.lower() for s in BLACKLISTED_STRATEGIES}
++    leaks = [
++        r for r in saved
++        if str(r.get("strategy", "") or "").lower().strip() in bl
++    ]
++    assert leaks == [], (
++        f"{len(leaks)} BLACKLISTED_STRATEGIES rows passed through "
++        f"save_active_picks: {[r.get('id') for r in leaks[:5]]}"
++    )
+-- 
+2.56.1.windows.2
+
+
+From 850f0cd3a57e1acc446a4225f953479e28a3c74c Mon Sep 17 00:00:00 2001
+From: eltonaguiar <elton@findtorontoevents.ca>
+Date: Tue, 20 Oct 2026 02:53:35 +0000
+Subject: [PATCH 2/3] feat(audit): operator-approved class-scoped kill list +
+ dashboard display-honesty
+
+#8: class-scoped kill keys (56 pairs) + luxalgo_confluence paper-only freeze.
+  - strategy_blocklist.py: _CLASS_SCOPED_BLOCKED_PAIRS, _class_scoped_pair_is_blocked
+  - tests/test_class_scoped_kill_list.py (10 tests) + tools/replay_kill_list_validation.py
+#10: dashboard display-honesty rules (operator verdict #4).
+  - ueps_section_renderer.py: hide WR when n<20; force PF/MDD alongside WR
+  - paper_pilot.html: READY -> GATE PASSED badge
+  - funds.html: ENTER NOW -> STRONG SETUP verdict wording
+  - tests/test_ueps_section_renderer.py (4 new tests) + update doc
+
+All tests pass: 33/33 (kill-list + ueps). Proposal text in PR description.
+---
+ alpha_engine/strategy_blocklist.py            | 105 ++++++++++++++++-
+ audit_dashboard/funds.html                    |  11 +-
+ audit_dashboard/paper_pilot.html              |   2 +-
+ audit_dashboard/ueps_section_renderer.py      |  17 ++-
+ tests/test_class_scoped_kill_list.py          |  66 +++++++++++
+ tests/test_ueps_section_renderer.py           |  65 +++++++++++
+ tools/replay_kill_list_validation.py          |  63 +++++++++++
+ ...6-10-20-dashboard-display-honesty-rules.md |  66 +++++++++++
+ .../2026-10-20-operator-kill-list-proposal.md | 106 ++++++++++++++++++
+ 9 files changed, 487 insertions(+), 14 deletions(-)
+ create mode 100644 tests/test_class_scoped_kill_list.py
+ create mode 100644 tools/replay_kill_list_validation.py
+ create mode 100644 updates/2026-10-20-dashboard-display-honesty-rules.md
+ create mode 100644 updates/2026-10-20-operator-kill-list-proposal.md
+
+diff --git a/alpha_engine/strategy_blocklist.py b/alpha_engine/strategy_blocklist.py
+index ed6eb0f790872..e42636f164a90 100644
+--- a/alpha_engine/strategy_blocklist.py
++++ b/alpha_engine/strategy_blocklist.py
+@@ -433,11 +433,102 @@ _PAPER_ONLY_STRATEGIES = frozenset({
+     "golden_combo_forex_rsi_ema",
+     "golden_combo_commodity_tsmom",
+     "golden_combo_crypto_choppiness_quan",
++    # 2026-10-20: Operator FREEZE (mutation-before-kill approved) — re-added
++    # to paper-only to stop live emission pending forward validation. Was
++    # REMOVED from this set on 2026-04-29 per the Near-Miss Deep-Dive panel
++    # (standalone n=205, WR 52.2%, PF 1.66). The operator kill-list FREEZE
++    # supersedes that earlier removal.
++    "luxalgo_confluence",
+ })
+ 
+ # Legacy symbol kept for any caller still importing it.
+ _BLOCKED_STRATEGIES = _RETIRED_STRATEGIES | _PAPER_ONLY_STRATEGIES
+ 
++# -----------------------------------------------------------------------
++# Class-scoped kill pairs — 2026-10-20 operator kill list (mutation-before-kill
++# approved). Kill is keyed on (asset_class, strategy) PAIR, never on the
++# strategy name alone, so a name survives in classes that are NOT killed
++# (e.g. `rs-breakout-scout` stays live in ETF but is killed in BOND; the
++# operator also explicitly KEEPS the ETF `rs-breakout-scout` pair).
++# Source: /audit/data/dashboard_data.json (2026-10-19 20:41 ET, last 3,500
++# closed rows). Rule: banned OR (n>=30 AND PF<1) OR class ETF/BOND/FUTURES.
++# -----------------------------------------------------------------------
++_CLASS_SCOPED_BLOCKED_PAIRS: frozenset[tuple[str, str]] = frozenset({
++    # BANNED: multi_asset_copytrader (all classes) — source-level ban exists
++    # (production_scanner.py / smart_picks_engine.py / emitter_whitelist.py),
++    # but no strategy-level class-scoped key existed. Added for gate parity.
++    ("CRYPTO", "multi_asset_copytrader"),
++    ("EQUITY", "multi_asset_copytrader"),
++    ("FOREX", "multi_asset_copytrader"),
++    ("COMMODITY", "multi_asset_copytrader"),
++    ("FUTURES", "multi_asset_copytrader"),
++    # n>=30 & PF<1
++    ("CRYPTO", "mega_mutation_ema_momentum_m006"),      # n=68 PF 0.77
++    ("CRYPTO", "strong consensus (alpha_engine, luxalgo_filters)"),  # n=70 PF 0.94
++    ("EQUITY", "adx-trend-scout"),                      # n=49 PF 0.93
++    ("EQUITY", "price-accel-scout"),                    # n=35 PF 0.79
++    ("EQUITY", "quality-minus-junk"),                   # n=49 PF 0.69
++    ("EQUITY", "stoch-rsi-scout"),                      # n=42 PF 0.69
++    ("FOREX", "london-breakout-scout"),                 # n=64 PF 0.74
++    # BOND (all 12)
++    ("BOND", "adx-trend-scout"),
++    ("BOND", "betting-against-beta"),
++    ("BOND", "cta_golden_cross_200"),
++    ("BOND", "ema_stack_momentum"),
++    ("BOND", "mtf-align-scout"),
++    ("BOND", "pairs-trading"),
++    ("BOND", "quick_engine"),
++    ("BOND", "rs-breakout-scout"),
++    ("BOND", "rsi-divergence-scout"),
++    ("BOND", "volume-anomaly-scout"),
++    ("BOND", "vwap-reclaim-scout"),
++    ("BOND", "vwap-reversion-scout"),
++    # FUTURES (all 2)
++    ("FUTURES", "commodity_term_cot"),
++    ("FUTURES", "futures_cross_asset_momentum"),
++    # ETF (all 30 except rs-breakout-scout — KEPT, n=66 PF 1.71 forward-test)
++    ("ETF", "adx-trend-scout"),
++    ("ETF", "aroon-trend-scout"),
++    ("ETF", "betting-against-beta"),
++    ("ETF", "bollinger-squeeze"),
++    ("ETF", "call-surge-scout"),
++    ("ETF", "cmf-accumulation-scout"),
++    ("ETF", "donchian-stock-breakout"),
++    ("ETF", "ema-ribbon"),
++    ("ETF", "golden-cross-stocks"),
++    ("ETF", "goldmine_1x_consensus"),
++    ("ETF", "intermarket-flow-scout"),
++    ("ETF", "macd-hidden-div-scout"),
++    ("ETF", "momentum-factor"),
++    ("ETF", "mtf-align-scout"),
++    ("ETF", "options-flow-scout"),
++    ("ETF", "pairs-trading"),
++    ("ETF", "post-earnings-rev-scout"),
++    ("ETF", "price-accel-scout"),
++    ("ETF", "quality-minus-junk"),
++    ("ETF", "quality-momentum-scout"),
++    ("ETF", "quick_engine"),
++    ("ETF", "regime_mild_bull"),
++    ("ETF", "sector-rotation"),
++    ("ETF", "stoch-rsi-scout"),
++    ("ETF", "strong consensus (alpha_engine, kimi)"),
++    ("ETF", "vix-mean-rev-scout"),
++    ("ETF", "vol-contraction-scout"),
++    ("ETF", "volume-anomaly-scout"),
++    ("ETF", "vwap-reclaim-scout"),
++    ("ETF", "vwap-reversion-scout"),
++})
++
++
++def _class_scoped_pair_is_blocked(asset_class: str, strat: str) -> bool:
++    """Return True if the (asset_class, strategy) pair is class-scoped killed."""
++    if not asset_class or not strat:
++        return False
++    pair = (str(asset_class).strip().casefold(), str(strat).strip().casefold())
++    return pair in {
++        (a.casefold(), s.casefold()) for a, s in _CLASS_SCOPED_BLOCKED_PAIRS
++    }
++
+ 
+ def is_blocked_strategy(name, asset_class: str = "") -> bool:
+     """Return True if the strategy name is retired, paper-only, FX-killed, or
+@@ -565,18 +656,23 @@ def _pair_is_blocked(sys_name: str, strat: str) -> bool:
+ 
+ 
+ def is_blocked_pick(pick) -> bool:
+-    """Return True if the pick should be blocked, checking both strategy name
+-    and system-strategy composite pairs.
++    """Return True if the pick should be blocked, checking strategy name,
++    system-strategy composite pairs, and class-scoped (asset_class, strategy)
++    kill pairs.
+ 
+-    Accepts a pick dict with optional 'strategy' and 'source_system' fields."""
++    Accepts a pick dict with optional 'strategy', 'source_system' and
++    'asset_class' fields."""
+     if not isinstance(pick, dict):
+         return False
+     strat = str(pick.get("strategy") or "").strip()
+     sys_name = str(pick.get("source_system") or "").strip()
++    asset_cls = str(pick.get("asset_class") or "").strip()
+     if is_blocked_strategy(strat):
+         return True
+     if _pair_is_blocked(sys_name, strat):
+         return True
++    if _class_scoped_pair_is_blocked(asset_cls, strat):
++        return True
+     return False
+ 
+ 
+@@ -586,9 +682,12 @@ def pick_block_reason(pick) -> str:
+         return ""
+     strat = str(pick.get("strategy") or "").strip()
+     sys_name = str(pick.get("source_system") or "").strip()
++    asset_cls = str(pick.get("asset_class") or "").strip()
+     r = block_reason(strat)
+     if r:
+         return r
+     if _pair_is_blocked(sys_name, strat):
+         return "retired-composite"
++    if _class_scoped_pair_is_blocked(asset_cls, strat):
++        return "retired-class-scoped"
+     return ""
+diff --git a/audit_dashboard/funds.html b/audit_dashboard/funds.html
+index cbfa2d40d42c4..6c5ca5f024d37 100644
+--- a/audit_dashboard/funds.html
++++ b/audit_dashboard/funds.html
+@@ -276,7 +276,7 @@ a:hover { text-decoration:underline; }
+   <div class="tab-content" id="tab-top10">
+     <div style="margin:20px 0 16px;">
+       <h3 style="font-size:18px;font-weight:800;background:linear-gradient(135deg,var(--cyan),var(--purple));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;display:inline;">🏆 Top 10 Picks — Quantitative Analysis</h3>
+-      <p style="font-size:12px;color:var(--text-dim);margin-top:6px;max-width:800px;">Institutional-grade analysis of our highest-conviction picks. Each card includes a confidence gauge, honest verdict (ENTER / WAIT / AVOID), symbol track record across all systems, and FAQ-style insights. Only picks from <strong>PROVEN or RELIABLE</strong> systems with fresh signals qualify.</p>
++      <p style="font-size:12px;color:var(--text-dim);margin-top:6px;max-width:800px;">Institutional-grade analysis of our highest-conviction picks. Each card includes a confidence gauge, neutral status (SETUP / MONITOR / AVOID), symbol track record across all systems, and FAQ-style insights. Only picks from <strong>PROVEN or RELIABLE</strong> systems with fresh signals qualify.</p>
+     </div>
+     <div id="top10-container"><div style="text-align:center;padding:40px;color:var(--text-dim);">Loading analysis...</div></div>
+   </div>
+@@ -1688,7 +1688,8 @@ function getVerdict(pick) {
+   }
+   const dec = entry < 1 ? 6 : entry < 100 ? 4 : 2;
+ 
+-  // ENTER NOW: High score, fresh, near entry — works even with minor conflicts
++  // STRONG SETUP (formerly ENTER NOW): High score, fresh, near entry — works
++  // even with minor conflicts. Relabeled per operator verdict #10 (no ENTER wording).
+   if (score >= 60 && age <= 8 && pnl > -1.5 && pnl < 3.0 && (tier === 'PROVEN' || tier === 'RELIABLE')) {
+     // If there's a meaningful conflict, downgrade to WAIT with conflict info
+     if (meaningfulConflict) {
+@@ -1707,7 +1708,7 @@ function getVerdict(pick) {
+       const masterMatchesMe = conflictInfo.masterDir === myDir;
+       if (masterMatchesMe) {
+         return {
+-          verdict: 'ENTER NOW', cls: 'verdict-enter', icon: '✅',
++          verdict: 'STRONG SETUP', cls: 'verdict-enter', icon: '✅',
+           reason: `Score ${score}/100 from ${tier} system. Signal is ${age < 1 ? Math.round(age*60) + 'm' : fmt(age,1) + 'h'} old. Price drift: ${pnl >= 0 ? '+' : ''}${fmt(pnl,2)}%. ⚔️ Minor conflict exists but master system agrees with ${myDir}.`,
+           action: `Market order at $${livePrice > 0 ? fmt(livePrice, dec) : 'N/A'} with 70% position size (conflict discount). SL $${fmt(sl, dec)}, TP $${fmt(tp, dec)}.`,
+           _conflictDetail: conflictInfo
+@@ -1722,7 +1723,7 @@ function getVerdict(pick) {
+       }
+     }
+     return {
+-      verdict: 'ENTER NOW', cls: 'verdict-enter', icon: '✅',
++      verdict: 'STRONG SETUP', cls: 'verdict-enter', icon: '✅',
+       reason: `Score ${score}/100 from ${tier} system. Signal is ${age < 1 ? Math.round(age*60) + 'm' : fmt(age,1) + 'h'} old. Price is ${Math.abs(pnl) < 0.5 ? 'right at' : 'near'} entry level (${pnl >= 0 ? '+' : ''}${fmt(pnl,2)}% drift).`,
+       action: `Market order at current price ($${livePrice > 0 ? fmt(livePrice, dec) : 'N/A'}). Set SL at $${fmt(sl, dec)}, TP at $${fmt(tp, dec)}.`
+     };
+@@ -1744,7 +1745,7 @@ function getVerdict(pick) {
+   // Remaining meaningful conflicts — show analysis
+   if (conflict && meaningfulConflict) {
+     conflictInfo = conflictInfo || analyzeConflict(pick);
+-    // If master recommends this direction, it's a cautious ENTER/LIMIT
++    // If master recommends this direction, it's a cautious SETUP/LIMIT
+     if (conflictInfo.masterDir === dir && score >= 45) {
+       return {
+         verdict: 'SET LIMIT', cls: 'verdict-limit', icon: '📋',
+diff --git a/audit_dashboard/paper_pilot.html b/audit_dashboard/paper_pilot.html
+index 1f6d5582565fe..e9d60adf82d7c 100644
+--- a/audit_dashboard/paper_pilot.html
++++ b/audit_dashboard/paper_pilot.html
+@@ -81,7 +81,7 @@ function fmtPct(v) {
+   return v.toFixed(2) + '%';
+ }
+ function gateBadge(verdict) {
+-  if (verdict === 'READY_FOR_LIVE') return '<span class="badge green">READY</span>';
++  if (verdict === 'READY_FOR_LIVE') return '<span class="badge green">GATE PASSED</span>';
+   if (verdict === 'BELOW_EXPECTED') return '<span class="badge amber">BELOW EXPECTED</span>';
+   if (verdict === 'ABOVE_EXPECTED') return '<span class="badge amber">ABOVE EXPECTED</span>';
+   if (verdict === 'INSUFFICIENT_DATA') return '<span class="badge amber">INSUFFICIENT DATA</span>';
+diff --git a/audit_dashboard/ueps_section_renderer.py b/audit_dashboard/ueps_section_renderer.py
+index f673c907d6338..ef626a4fed584 100644
+--- a/audit_dashboard/ueps_section_renderer.py
++++ b/audit_dashboard/ueps_section_renderer.py
+@@ -46,6 +46,7 @@ TIER2_WR = 0.50
+ TIER2_PF = 1.5
+ TIER2_MDD = 0.20
+ N_FLOOR = 100  # n>=100 to leave "Building (n=N/100)" pre-tier state
++MIN_WR_N = 20  # Operator verdict: hide WR when n<20 (PF/MDD still shown)
+ 
+ # LTCG bands (US tax)
+ 
+@@ -346,6 +347,12 @@ def render_aggregate_stat_block(
+     tier = classify_tier(wr, pf, mdd, n_int)
+     badge_class = _badge_class(tier)
+ 
++    # Operator verdict: hide WR when n<20, but always show PF/MDD whenever
++    # WR is shown (fall back to "n/a" placeholders if raw values missing).
++    wr_visible = wr is not None and (n_int is None or n_int >= MIN_WR_N)
++    pf_visible = pf is not None or wr_visible
++    mdd_visible = mdd is not None or wr_visible
++
+     parts: list[str] = []
+     parts.append(
+         f'<div class="ueps-agg-stats" data-strategy="{_esc_attr(strategy)}">'
+@@ -353,15 +360,15 @@ def render_aggregate_stat_block(
+     if strategy:
+         parts.append(f'<span class="ueps-strategy-name">{strategy}</span>')
+     parts.append(f'<span class="{badge_class}">{_esc(tier)}</span>')
+-    if wr is not None:
++    if wr_visible:
+         parts.append(
+             f'<span class="ueps-stat">WR {_pct_str(wr)} <em>({n_label})</em></span>'
+         )
+-    if pf is not None:
++    if pf_visible:
+         parts.append(
+             f'<span class="ueps-stat">PF {_num_str(pf, 2)} <em>({n_label})</em></span>'
+         )
+-    if mdd is not None:
++    if mdd_visible:
+         parts.append(
+             f'<span class="ueps-stat">MDD {_pct_str(mdd)} <em>({n_label})</em></span>'
+         )
+@@ -370,8 +377,8 @@ def render_aggregate_stat_block(
+             f'<span class="ueps-stat">Sharpe {_num_str(sharpe, 2)} <em>({n_label})</em></span>'
+         )
+     if (
+-        wr is None and pf is None and mdd is None and sharpe is None
+-        and not strategy
++        not wr_visible and not pf_visible and not mdd_visible
++        and sharpe is None and not strategy
+     ):
+         # Caller passed something but it had no useful fields. Still surface
+         # the n= for traceability.
+diff --git a/tests/test_class_scoped_kill_list.py b/tests/test_class_scoped_kill_list.py
+new file mode 100644
+index 0000000000000..986d8d8fb8fb9
+--- /dev/null
++++ b/tests/test_class_scoped_kill_list.py
+@@ -0,0 +1,66 @@
++"""Tests for the 2026-10-20 operator kill-list class-scoped block (mutation-before-kill approved)."""
++import sys
++from pathlib import Path
++
++REPO_ROOT = Path(__file__).resolve().parent.parent
++if str(REPO_ROOT) not in sys.path:
++    sys.path.insert(0, str(REPO_ROOT))
++
++from alpha_engine.strategy_blocklist import (
++    _class_scoped_pair_is_blocked,
++    _CLASS_SCOPED_BLOCKED_PAIRS,
++    is_blocked_pick,
++    is_blocked_strategy,
++    pick_block_reason,
++)
++
++
++def _mk(strategy: str, asset_class: str = "CRYPTO", source_system: str = "") -> dict:
++    return {"strategy": strategy, "asset_class": asset_class, "source_system": source_system}
++
++
++def test_luxalgo_confluence_frozen_paper_only():
++    # Operator FREEZE: re-added to _PAPER_ONLY_STRATEGIES.
++    assert is_blocked_strategy("luxalgo_confluence") is True
++    assert pick_block_reason(_mk("luxalgo_confluence")) == "paper-only"
++
++
++def test_etf_rs_breakout_scout_kept():
++    # Explicit operator exception — must survive the class-scoped kill.
++    assert _class_scoped_pair_is_blocked("ETF", "rs-breakout-scout") is False
++    assert is_blocked_pick(_mk("rs-breakout-scout", "ETF")) is False
++
++
++def test_bond_rs_breakout_scout_killed():
++    # Same strategy name killed in BOND while surviving in ETF -> proves class-scoping.
++    assert is_blocked_pick(_mk("rs-breakout-scout", "BOND")) is True
++    assert pick_block_reason(_mk("rs-breakout-scout", "BOND")) == "retired-class-scoped"
++
++
++def test_equity_adx_trend_scout_killed():
++    assert is_blocked_pick(_mk("adx-trend-scout", "EQUITY")) is True
++
++
++def test_etf_adx_trend_scout_killed():
++    assert is_blocked_pick(_mk("adx-trend-scout", "ETF")) is True
++
++
++def test_multi_asset_copytrader_forex_killed():
++    assert is_blocked_pick(_mk("multi_asset_copytrader", "FOREX")) is True
++
++
++def test_futures_cross_asset_momentum_killed():
++    assert is_blocked_pick(_mk("futures_cross_asset_momentum", "FUTURES")) is True
++
++
++def test_class_scoped_case_insensitive():
++    assert _class_scoped_pair_is_blocked("etf", "ADX-Trend-Scout") is True
++
++
++def test_unlisted_pair_not_killed():
++    assert is_blocked_pick(_mk("some-unlisted-strategy", "CRYPTO")) is False
++
++
++def test_kill_list_population_counts():
++    # BANNED(5) + n>=30&PF<1(7) + BOND(12) + FUTURES(2) + ETF(30) = 56 pairs
++    assert len(_CLASS_SCOPED_BLOCKED_PAIRS) == 56
+diff --git a/tests/test_ueps_section_renderer.py b/tests/test_ueps_section_renderer.py
+index 691a898fce4a7..e031995f18dbd 100644
+--- a/tests/test_ueps_section_renderer.py
++++ b/tests/test_ueps_section_renderer.py
+@@ -393,3 +393,68 @@ def test_dividend_sparkline_handles_single_point_history():
+     # Single point still produces a valid <svg> element
+     assert "<svg" in html
+     assert "ueps-div-sparkline" in html
++
++
++# ── Operator verdict #10: hide WR when n<20, PF/MDD ride along with WR ──
++
++
++def test_aggregate_stats_hides_wr_when_n_below_20():
++    """WR must NOT be displayed when the sample is n<20 (operator rule)."""
++    stats = {
++        "strategy": "magic_formula",
++        "wr": 0.52,
++        "pf": 1.7,
++        "mdd": 0.08,
++        "n": 19,
++    }
++    html = render_aggregate_stat_block(stats)
++    # WR span suppressed at n=19
++    assert "WR 52.0%" not in html
++    # PF/MDD still shown independently (they are not n-gated)
++    assert "PF 1.70" in html
++    assert "MDD 8.0%" in html
++    # n label still surfaces for traceability
++    assert "n=19" in html
++
++
++def test_aggregate_stats_shows_wr_when_n_at_or_above_20():
++    """WR is shown once n>=20 (boundary check)."""
++    stats = {
++        "strategy": "magic_formula",
++        "wr": 0.52,
++        "pf": 1.7,
++        "mdd": 0.08,
++        "n": 20,
++    }
++    html = render_aggregate_stat_block(stats)
++    assert "WR 52.0%" in html
++    assert "PF 1.70" in html
++    assert "MDD 8.0%" in html
++
++
++def test_aggregate_stats_forces_pf_mdd_when_wr_shown():
++    """Whenever WR renders, PF and MDD must render too (fall back to n/a)."""
++    stats = {
++        "strategy": "magic_formula",
++        "wr": 0.55,
++        "n": 120,
++    }
++    html = render_aggregate_stat_block(stats)
++    # WR shows (n>=20) and PF/MDD are forced alongside with n/a placeholders
++    assert "WR 55.0%" in html
++    assert "PF n/a" in html
++    assert "MDD n/a" in html
++
++
++def test_aggregate_stats_unknown_n_still_shows_wr():
++    """If n is unknown we cannot prove n<20, so WR is kept visible."""
++    stats = {
++        "strategy": "magic_formula",
++        "wr": 0.52,
++        "pf": 1.7,
++        "mdd": 0.08,
++    }
++    html = render_aggregate_stat_block(stats)
++    assert "WR 52.0%" in html
++    assert "PF 1.70" in html
++    assert "MDD 8.0%" in html
+diff --git a/tools/replay_kill_list_validation.py b/tools/replay_kill_list_validation.py
+new file mode 100644
+index 0000000000000..81dce4cf3353d
+--- /dev/null
++++ b/tools/replay_kill_list_validation.py
+@@ -0,0 +1,63 @@
++"""Replay validation for the 2026-10-20 operator kill list + fail-closed gate.
++
++Simulates a replay window (Oct 12-19 surrogate batch) through
++blocklist_gate.filter_blocked_picks and asserts the operator's validation rules:
++
++  1. All kill-list (asset_class, strategy) pairs -> 0 emitted.
++  2. forex_rsi2_mean_reversion::EURUSD=X -> 0 emitted (BANNED).
++  3. ETF rs-breakout-scout STILL issues (operator exception, forward-test).
++
++This is the deterministic, offline equivalent of the production "24h
++post-deploy blocked-strategy count = 0" check (which requires live deployment).
++Run from the repo root:  python3 tools/replay_kill_list_validation.py
++"""
++import sys
++from pathlib import Path
++
++REPO_ROOT = Path(__file__).resolve().parent.parent
++if str(REPO_ROOT) not in sys.path:
++    sys.path.insert(0, str(REPO_ROOT))
++
++from alpha_engine.blocklist_gate import filter_blocked_picks
++from alpha_engine.strategy_blocklist import _CLASS_SCOPED_BLOCKED_PAIRS
++
++# One sample pick per killed pair (surrogate replay-window batch).
++BATCH: list[dict] = [
++    {"strategy": strat, "asset_class": acls, "source_system": "replay", "symbol": "SAMPLE"}
++    for acls, strat in _CLASS_SCOPED_BLOCKED_PAIRS
++]
++
++# BANNED FOREX pair must also be dropped.
++BATCH.append({"strategy": "forex_rsi2_mean_reversion", "asset_class": "FOREX", "symbol": "EURUSD=X", "source_system": "multi_asset_copytrader"})
++# Operator exception: ETF rs-breakout-scout must survive.
++BATCH.append({"strategy": "rs-breakout-scout", "asset_class": "ETF", "symbol": "SPY", "source_system": "etf"})
++# Unrelated live pair must survive.
++BATCH.append({"strategy": "proven_pair", "asset_class": "CRYPTO", "symbol": "BTCUSDT", "source_system": "alpha_engine"})
++
++
++def main() -> int:
++    emitted = filter_blocked_picks(BATCH)
++
++    killed_pairs = [(a, s) for a, s in _CLASS_SCOPED_BLOCKED_PAIRS]
++    surviving_killed = [p for p in emitted if (p["asset_class"], p["strategy"]) in killed_pairs]
++    assert not surviving_killed, f"FAIL: killed pairs emitted: {surviving_killed}"
++
++    forex_emitted = [p for p in emitted if p["strategy"] == "forex_rsi2_mean_reversion"]
++    assert not forex_emitted, "FAIL: banned forex_rsi2_mean_reversion emitted"
++
++    etf_rs = [p for p in emitted if p["strategy"] == "rs-breakout-scout" and p["asset_class"] == "ETF"]
++    assert len(etf_rs) == 1, "FAIL: ETF rs-breakout-scout did not survive"
++
++    proven = [p for p in emitted if p["strategy"] == "proven_pair"]
++    assert len(proven) == 1, "FAIL: unrelated live pair was dropped"
++
++    print(f"PASS: replay batch={len(BATCH)} emitted={len(emitted)}")
++    print(f"  killed pairs emitted: {len(surviving_killed)} (expected 0)")
++    print(f"  forex_rsi2_mean_reversion emitted: {len(forex_emitted)} (expected 0)")
++    print(f"  ETF rs-breakout-scout survives: {len(etf_rs)} (expected 1)")
++    print(f"  unrelated live pair survives: {len(proven)} (expected 1)")
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/updates/2026-10-20-dashboard-display-honesty-rules.md b/updates/2026-10-20-dashboard-display-honesty-rules.md
+new file mode 100644
+index 0000000000000..5ff3c2dd7fd29
+--- /dev/null
++++ b/updates/2026-10-20-dashboard-display-honesty-rules.md
+@@ -0,0 +1,66 @@
++# 2026-10-20 — Dashboard Display-Honesty Rules (Operator Verdict #10)
++
++## What was requested
++
++Operator verdict instruction #4:
++> **Doc: hide WR when n<20, show PF/MDD with every WR, no READY/ENTER wording.**
++
++This is a display-honesty change for the `/audit` dashboard: win-rate must not be
++shown on statistically trivial samples, PF/MDD must always accompany any shown WR,
++and over-promising "READY"/"ENTER" labels must be neutralized.
++
++## What was changed
++
++### 1. `audit_dashboard/ueps_section_renderer.py` — `render_aggregate_stat_block`
++
++The per-strategy aggregate stats block (WR/PF/MDD/Sharpe, each with `(n=…)`)
++previously rendered every non-`None` stat independently. Now:
++
++- **Hide WR when n<20.** Added `MIN_WR_N = 20`. WR is only rendered when
++  `wr is not None` AND (`n` is unknown OR `n >= 20`). When `n < 20`, the WR span
++  is suppressed (PF/MDD/Sharpe still shown independently).
++- **PF/MDD ride along with WR.** `pf_visible = pf is not None or wr_visible` and
++  `mdd_visible = mdd is not None or wr_visible`. So whenever WR is shown, PF and
++  MDD are forced to render too — falling back to `n/a` placeholders if the raw
++  value is missing. This prevents a display where WR appears without its
++  risk/quality context.
++- The "no useful fields" empty-state branch now keys off the visibility flags.
++
++### 2. `audit_dashboard/paper_pilot.html` — `gateBadge`
++
++The badge label for `READY_FOR_LIVE` was plain `READY`. Changed to `GATE PASSED`
++(neutral status, no "READY" wording). The internal machine verdict constant is
++unchanged.
++
++### 3. `audit_dashboard/funds.html` — verdict vocabulary
++
++The top-picks card engine used an actionable `ENTER NOW` verdict headline and
++advertised an `ENTER / WAIT / AVOID` framing:
++
++- `ENTER NOW` verdict string → `STRONG SETUP` (both occurrence sites). CSS class
++  `verdict-enter` and icon unchanged, so styling/rendering is unaffected.
++- Header comment and the intro copy "honest verdict (ENTER / WAIT / AVOID)" →
++  "neutral status (SETUP / MONITOR / AVOID)".
++- `SET LIMIT` / `WAIT` / `AVOID` verdict strings left intact (not READY/ENTER wording).
++
++## Scope notes
++
++- The asset-class health block in `audit_trail/dashboard_generator.py` already
++  suppresses *all* stats below its documented `min_display_n = 10`
++  ("insufficient_data"). That threshold was intentionally NOT bumped to 20: the
++  operator rule is specifically WR-scoped, and raising the aggregate gate would
++  also hide PF/MDD — contradicting "show PF/MDD with every WR".
++- READY/ENTER mentions inside prose/state-machine descriptions (e.g. `OOS_READY`,
++  `MONEY_READY`, `READY_TO_PROMOTE`, `FILTER_READY_SMALL_SIZE`) remain for now;
++  they describe named state-machine states, not actionable trade instructions. The
++  actionable English badges (READY, ENTER NOW) are the ones neutralized here.
++
++## Verification
++
++- Added 4 tests to `tests/test_ueps_section_renderer.py`:
++  - WR hidden at `n=19`, PF/MDD still shown.
++  - WR shown at `n=20` (boundary).
++  - PF/MDD forced to render (with `n/a` placeholders) whenever WR is shown.
++  - Unknown `n` keeps WR visible (cannot prove `n<20`).
++- `python3 -m pytest tests/test_ueps_section_renderer.py -q` → **23 passed**.
++- `grep` confirms no remaining `'ENTER NOW'` verdict strings in `funds.html`.
+diff --git a/updates/2026-10-20-operator-kill-list-proposal.md b/updates/2026-10-20-operator-kill-list-proposal.md
+new file mode 100644
+index 0000000000000..e257047ccbfb5
+--- /dev/null
++++ b/updates/2026-10-20-operator-kill-list-proposal.md
+@@ -0,0 +1,106 @@
++# Operator Kill-List Proposal (mutation-before-kill)
++
++**Date:** 2026-10-20
++**Status:** PROPOSED — for operator approval. **No blocklist mutation applied.** Applied only after operator signs off via the mutation-before-kill protocol.
++**Source of kill list:** `/audit/data/dashboard_data.json` generated 2026-10-19 20:41 ET (last 3,500 closed rows). Operator-proposed; 54 items → 53 after removing ETF `rs-breakout-scout` (n=66, PF=1.71, kept for forward test).
++
++---
++
++## 1. Verification precondition (done)
++
++- `.env.example` and `tools/deploy_updates_v05.py` restored from `stash@{1}` — confirmed modified and unstaged (` M`).
++- Canonical config consulted **only**: `alpha_engine/strategy_blocklist.py` (`_RETIRED_STRATEGIES`, `_RETIRED_SYSTEM_STRATEGY_PAIRS`, `_PAPER_ONLY_STRATEGIES`, `is_blocked_strategy`, `is_blocked_pick`, `_pair_is_blocked`) and `alpha_engine/config.py::BLACKLISTED_STRATEGIES` + kill-switch registries (`fx_kill_switch`, `commodity_kill_switch`).
++
++---
++
++## 2. Key architectural finding — NO class-scoped kill mechanism exists
++
++The canonical blocklist is **global strategy-name based**:
++
++| Mechanism | Scope | Class-aware? |
++|---|---|---|
++| `_RETIRED_STRATEGIES` | global strategy name | no |
++| `_PAPER_ONLY_STRATEGIES` | global strategy name | no |
++| `BLACKLISTED_STRATEGIES` (config) | global strategy name | no |
++| `_RETIRED_SYSTEM_STRATEGY_PAIRS` | (source_system, strategy) composite | no (`asset_class` ignored) |
++| `is_blocked_strategy(name, asset_class)` | global name + FX-kill + commodity-inverse-kill | only for the two kill-switch classes (FOREX, COMMODITY) |
++
++There is **no arbitrary `(asset_class, strategy)` class-scoped kill key** in the current code. The kill list is class-scoped by design (e.g. `adx-trend-scout` must die in ETF/BOND but the operator explicitly flags that `ETF rs-breakout-scout` stays). Therefore **every class-scoped kill on the list requires a NEW class-scoped key.**
++
++---
++
++## 3. Proposed mechanism (if approved)
++
++Add a new canonical frozenset in `alpha_engine/strategy_blocklist.py`:
++
++```python
++_CLASS_SCOPED_BLOCKED_PAIRS: frozenset[tuple[str, str]] = frozenset({...})
++```
++
++and extend `is_blocked_pick(pick)` / `filter_blocked_picks` to check `(pick["asset_class"], pick["strategy"])` against it (casefolded, mirroring the existing `is_blocked_strategy` pattern). This preserves `adx-trend-scout`-in-equity, `rs-breakout-scout`-in-ETF, etc., because the kill keys on the pair, never on the name alone.
++
++---
++
++## 4. Kill-list match report (pair → config-key status)
++
++Legend: ✅ already blocked (no mutation needed) · ➕ proposal added (new class-scoped key) · ⚠ module name (note).
++
++### BANNED
++
++| asset_class | strategy | Config key today | Class-scoped support now |
++|---|---|---|---|
++| FOREX | `forex_rsi2_mean_reversion` | ✅ `_RETIRED_STRATEGIES` (strategy_blocklist.py:237) | n/a — global name retire already blocks; name is FOREX-unique |
++| (all) | `multi_asset_copytrader` | ⚠ source-level only (`production_scanner.py:1379`, `smart_picks_engine.py`, `emitter_whitelist.py`); **not** in strategy_blocklist sets | ➕ propose class-scoped pairs for each class (CRYPTO/EQUITY/FOREX/COMMODITY/FUTURES) |
++
++### n≥30 & PF<1
++
++| asset_class | strategy (n, PF) | Config key today | Class-scoped support now |
++|---|---|---|---|
++| CRYPTO | `mega_mutation_ema_momentum_m006` (68, 0.77) | none | ➕ |
++| CRYPTO | `strong consensus (alpha_engine, luxalgo_filters)` (70, 0.94) | none | ➕ (as `(alpha_engine, luxalgo_filters)` composite + CRYPTO class) |
++| EQUITY | `adx-trend-scout` (49, 0.93) | none | ➕ |
++| EQUITY | `price-accel-scout` (35, 0.79) | none | ➕ |
++| EQUITY | `quality-minus-junk` (49, 0.69) | none | ➕ |
++| EQUITY | `stoch-rsi-scout` (42, 0.69) | none | ➕ |
++| FOREX | `london-breakout-scout` (64, 0.74) | none | ➕ |
++
++### BOND (all 12)
++
++`adx-trend-scout`, `betting-against-beta`, `cta_golden_cross_200`, `ema_stack_momentum`, `mtf-align-scout`, `pairs-trading`, `quick_engine`, `rs-breakout-scout`, `rsi-divergence-scout`, `volume-anomaly-scout`, `vwap-reclaim-scout`, `vwap-reversion-scout` → **all ➕** (no config key; class-scoped). Note `rs-breakout-scout` is killed in BOND but kept in ETF — proof class-scoping is mandatory.
++
++### FUTURES (all 2)
++
++`commodity_term_cot`, `futures_cross_asset_momentum` → **both ➕**. Note `futures_cross_asset_momentum` is a real emitter (`futures_strategies.py:274/335/485`).
++
++### ETF (all 30 except `rs-breakout-scout`)
++
++`adx-trend-scout`, `aroon-trend-scout`, `betting-against-beta`, `bollinger-squeeze`, `call-surge-scout`, `cmf-accumulation-scout`, `donchian-stock-breakout`, `ema-ribbon`, `golden-cross-stocks`, `goldmine_1x_consensus`, `intermarket-flow-scout`, `macd-hidden-div-scout`, `momentum-factor`, `mtf-align-scout`, `options-flow-scout`, `pairs-trading`, `post-earnings-rev-scout`, `price-accel-scout`, `quality-minus-junk`, `quality-momentum-scout`, `quick_engine`, `regime_mild_bull`, `sector-rotation`, `stoch-rsi-scout`, `strong consensus (alpha_engine, kimi)`, `vix-mean-rev-scout`, `vol-contraction-scout`, `volume-anomaly-scout`, `vwap-reclaim-scout`, `vwap-reversion-scout` → **all ➕**. Exception **kept**: `ETF rs-breakout-scout`.
++
++### FREEZE (paper-only)
++
++| asset_class | strategy | Config key today | Action |
++|---|---|---|---|
++| CRYPTO | `luxalgo_confluence` | ❌ REMOVED from `_PAPER_ONLY_STRATEGIES` on 2026-04-29 (Near-Miss panel) | ➕ **re-add** to `_PAPER_ONLY_STRATEGIES` → hard-blocks live emission until forward-validated |
++
++---
++
++## 5. Overlap / redundancy notes
++
++- ETF `intermarket-flow-scout` is **already** in `_PAPER_ONLY_STRATEGIES` (strategy_blocklist.py:363) → already blocked globally; the ETF kill is redundant but harmless (kept in the list for an audit trail).
++- Several names (`adx-trend-scout`, `betting-against-beta`, `mtf-align-scout`, `pairs-trading`, `quick_engine`, `rs-breakout-scout`, `rsi-divergence-scout`, `volume-anomaly-scout`, `vwap-reclaim-scout`, `vwap-reversion-scout`) appear in **both** BOND and ETF lists → class-scoping required; **never** a global name kill.
++
++---
++
++## 6. Contingency check (per operator instruction)
++
++- None of the kill-list strategy names exist as **verbatim keys** in the canonical blocklist sets (`_RETIRED_STRATEGIES` / `_PAPER_ONLY_STRATEGIES` / `BLACKLISTED_STRATEGIES`) except `forex_rsi2_mean_reversion`. Therefore there are no "name doesn't match config" ambiguities to resolve — every kill-list pair is an emitter-side name that requires a **new class-scoped pair key**.
++- If the operator wants an exact-name sanity check on any specific emitter, that name must be looked up in the emitting scanner's dispatch table (e.g. `multi_asset_copytrader_scraper.py`), not the blocklist config — noted here for the PR description.
++
++---
++
++## 7. Validation (post-approval only)
++
++1. Replay 2026-10-12→19: `forex_rsi2_mean_reversion` emitted = 0.
++2. 24h post-deploy: issued picks for every (asset_class, strategy) on the list = 0.
++3. `ETF rs-breakout-scout` **still issues** (regression guard).
++4. `luxalgo_confluence` emits 0 live; paper-only mode still permitted.
+-- 
+2.56.1.windows.2
+
+
+From db5dc0fa7da8baa686a9fb55b42314fe7f2c2880 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <elton@findtorontoevents.ca>
+Date: Tue, 20 Oct 2026 03:03:24 +0000
+Subject: [PATCH 3/3] feat(copy_trader): fail-closed strategy_blocklist gate on
+ scraper JSON emit path
+
+Regression for operator directive #4: multi_asset_copytrader_scraper.py
+writes its own JSON (bypassing forward_validator.save_active_picks), so it
+now loads the canonical strategy_blocklist gate (_load_blocklist_gate) and
+filters every pick through is_blocked_pick before writing.
+
+FAIL-CLOSED: if the gate cannot be imported/loaded, log ERROR and drop ALL
+rows (never emit unfiltered). Tests: tests/test_multi_asset_scraper_blocklist_gate.py
+(4 tests incl. an ImportError fail-closed case).
+---
+ .../multi_asset_copytrader_scraper.py         | 44 ++++++++++
+ ...test_multi_asset_scraper_blocklist_gate.py | 81 +++++++++++++++++++
+ 2 files changed, 125 insertions(+)
+ create mode 100644 tests/test_multi_asset_scraper_blocklist_gate.py
+
+diff --git a/copy_trader_intel/multi_asset_copytrader_scraper.py b/copy_trader_intel/multi_asset_copytrader_scraper.py
+index b8b4f9ce213b5..70cabf65ef323 100644
+--- a/copy_trader_intel/multi_asset_copytrader_scraper.py
++++ b/copy_trader_intel/multi_asset_copytrader_scraper.py
+@@ -2630,6 +2630,32 @@ def scan_all():
+     return results
+ 
+ 
++def _load_blocklist_gate():
++    """Load the canonical strategy_blocklist gate (fail-closed).
++
++    Returns (is_blocked_pick, pick_block_reason) callables. On import
++    failure, prints FAIL-CLOSED and returns a gate that blocks EVERYTHING
++    so the scraper never emits unfiltered picks.
++    """
++    try:
++        _REPO_ROOT = Path(__file__).resolve().parent.parent
++        if str(_REPO_ROOT) not in sys.path:
++            sys.path.insert(0, str(_REPO_ROOT))
++        from alpha_engine.strategy_blocklist import (
++            is_blocked_pick as _gate_is_blocked,
++            pick_block_reason as _gate_block_reason,
++        )
++        return _gate_is_blocked, _gate_block_reason
++    except Exception as _gate_err:
++        print(f"[ERROR] FAIL-CLOSED: strategy_blocklist gate could not be loaded "
++              f"({_gate_err!r}); dropping ALL rows to avoid emitting unfiltered picks.")
++        def _always_blocked(_pick):
++            return True
++        def _no_reason(_pick):
++            return "fail-closed-gate-unavailable"
++        return _always_blocked, _no_reason
++
++
+ def save_results(results):
+     """Save all multi-asset picks to data files.
+ 
+@@ -2665,6 +2691,24 @@ def save_results(results):
+             if strategy_name not in _PERMANENTLY_KILLED
+         }
+ 
++    # Fail-closed canonical blocklist gate (operator directive #4). The canonical
++    # strategy_blocklist is the source of truth; if it cannot be loaded we DROP
++    # every row (never emit unfiltered).
++    try:
++        _gate_is_blocked, _gate_block_reason = _load_blocklist_gate()
++    except Exception as _gate_err:
++        print(f"[ERROR] FAIL-CLOSED: blocklist gate unavailable ({_gate_err!r}); "
++              f"dropping ALL rows to avoid emitting unfiltered picks.")
++        _gate_is_blocked = lambda _p: True
++        _gate_block_reason = lambda _p: "fail-closed-gate-unavailable"
++
++    if _gate_is_blocked is not None:
++        all_picks = [p for p in all_picks if not _gate_is_blocked(p)]
++        results = {
++            strategy_name: [p for p in picks if not _gate_is_blocked(p)]
++            for strategy_name, picks in results.items()
++        }
++
+     # Summary by asset class
+     by_class = defaultdict(list)
+     for p in all_picks:
+diff --git a/tests/test_multi_asset_scraper_blocklist_gate.py b/tests/test_multi_asset_scraper_blocklist_gate.py
+new file mode 100644
+index 0000000000000..1cb6cc2c19063
+--- /dev/null
++++ b/tests/test_multi_asset_scraper_blocklist_gate.py
+@@ -0,0 +1,81 @@
++"""Fail-closed blocklist gate for the multi-asset copy-trader scraper.
++
++Regression for operator directive #4: the scraper writes its own JSON files
++(bypassing forward_validator.save_active_picks()), so it must apply the canonical
++strategy_blocklist gate on its OWN emit path, and fail CLOSED when the gate
++cannot be loaded (log ERROR + drop all rows, never emit unfiltered).
++"""
++
++import json
++
++import pytest
++
++scraper = pytest.importorskip("copy_trader_intel.multi_asset_copytrader_scraper")
++
++
++def _pick(
++    strategy="forex_rsi2_mean_reversion",
++    symbol="EURUSD=X",
++    asset_class="FOREX",
++    source_system="copy_trader_intel",
++):
++    return {
++        "strategy": strategy,
++        "symbol": symbol,
++        "asset_class": asset_class,
++        "source_system": source_system,
++        "direction": "LONG",
++        "entry_price": 1.08,
++        "take_profit": 1.09,
++        "stop_loss": 1.07,
++        "confidence": 0.8,
++    }
++
++
++def test_gate_loads_canonical_blocklist():
++    is_blocked_pick, pick_block_reason = scraper._load_blocklist_gate()
++    assert callable(is_blocked_pick)
++    assert callable(pick_block_reason)
++    # retired forex_rsi2_mean_reversion must be blocked
++    assert is_blocked_pick(_pick()) is True
++
++
++def test_save_results_filters_blocked_forex_rsi2(monkeypatch, tmp_path):
++    monkeypatch.setattr(scraper, "DATA_DIR", tmp_path)
++    results = {"forex_rsi2": [_pick()]}
++    path, all_picks, _meta, filtered = scraper.save_results(results)
++
++    assert all_picks == []
++    out = json.loads(path.read_text(encoding="utf-8"))
++    assert out["total_picks"] == 0
++    assert out["picks"] == []
++
++
++def test_save_results_allows_unblocked_pick(monkeypatch, tmp_path):
++    monkeypatch.setattr(scraper, "DATA_DIR", tmp_path)
++    unblocked = _pick("brand_new_strategy_xyz", "BTCUSDT", "CRYPTO")
++    path, all_picks, _meta, filtered = scraper.save_results({"new": [unblocked]})
++
++    assert len(all_picks) == 1
++    out = json.loads(path.read_text(encoding="utf-8"))
++    assert out["total_picks"] == 1
++    assert out["picks"] == [unblocked]
++
++
++def test_save_results_fails_closed_when_gate_import_fails(monkeypatch, tmp_path, capsys):
++    def _boom():
++        raise ImportError("synthetic blocklist import failure")
++
++    monkeypatch.setattr(scraper, "_load_blocklist_gate", _boom)
++    monkeypatch.setattr(scraper, "DATA_DIR", tmp_path)
++
++    results = {"forex_rsi2": [_pick()]}
++    path, all_picks, _meta, filtered = scraper.save_results(results)
++
++    # Fail-closed: NOTHING emitted, and an ERROR is logged.
++    assert all_picks == []
++    out = json.loads(path.read_text(encoding="utf-8"))
++    assert out["total_picks"] == 0
++    assert out["picks"] == []
++    captured = capsys.readouterr()
++    assert "FAIL-CLOSED" in captured.out
+-- 
+2.56.1.windows.2
+

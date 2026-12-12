@@ -1,0 +1,1067 @@
+From f275a0e47558deae044c26cea4b2ffb13ea00758 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 11:41:58 -0500
+Subject: [PATCH] extract deploy_single_ftp_target.py from audit-dashboard.yml
+ inline deploy block
+
+Single-target FTP deploy script, parity-proofed against the inline Python
+block of origin/main .github/workflows/audit-dashboard.yml (AST-identical
+original defs; TARGET_SPECS literal preserved verbatim). No workflow is
+wired to this script yet; wiring via a matrix job is a separate owner-decision
+step.
+---
+ tools/deploy_single_ftp_target.py             | 968 ++++++++++++++++++
+ ...-09-deploy-single-ftp-target-extraction.md |  66 ++
+ 2 files changed, 1034 insertions(+)
+ create mode 100644 tools/deploy_single_ftp_target.py
+ create mode 100644 updates/2026-12-09-deploy-single-ftp-target-extraction.md
+
+diff --git a/tools/deploy_single_ftp_target.py b/tools/deploy_single_ftp_target.py
+new file mode 100644
+index 0000000000000..9e24c59b18d84
+--- /dev/null
++++ b/tools/deploy_single_ftp_target.py
+@@ -0,0 +1,968 @@
++#!/usr/bin/env python3
++"""Single-target FTP deploy for the audit dashboard (extracted 2026-12-09).
++
++PROVENANCE: extracted VERBATIM from the inline Python block of the step
++"Deploy to all 3 FTP sites (sequential, per-target verified)" in .github/workflows/audit-dashboard.yml on origin/main
++(workflow lines 1227-2086; payload dict lines 1274-2085).
++The workflow YAML was NOT changed by this extraction. Wiring this script into
++. .github/workflows as a matrix job (fail-fast: false, per-site timeouts, summary
++gate) is a separate, owner-approved step; see
++updates/2026-12-09-deploy-single-ftp-target-extraction.md (added with this file)
++and the matrix review posted to COMS (notes/zerou-ghactions-matrix-review-2026-12-09).
++
++WHAT CHANGED VS THE INLINE BLOCK (everything else byte-identical, AST-verified):
++  1. This header/prelude, including the dry-run _FakeFTP recorder.
++  2. A --site/--dry-run CLI filter inserted immediately after TARGET_SPECS is
++     defined. It narrows TARGET_SPECS to the chosen site, so the original
++     driver (priority payload pass -> full deploy -> payload retry ->
++     surface verify -> per-target summary + ::error + exit code) runs for
++     exactly one target with unchanged semantics.
++
++USAGE (credentials come from the environment, exactly as in the workflow;
++secret VALUES must never be passed on the command line):
++  FTP_50WEBS_HOST=... FTP_50WEBS_USER=... FTP_50WEBS_PASS=... \
++    python tools/deploy_single_ftp_target.py --site findtorontoevents.ca
++  FTP_GODADDY_HOST=... FTP_GODADDY_USER=... FTP_GODADDY_PASS=... \
++    python tools/deploy_single_ftp_target.py --site torontoevent.net
++  python tools/deploy_single_ftp_target.py --site tdotevent.ca --dry-run
++
++--dry-run replaces ftplib.FTP with _FakeFTP BEFORE any connection: it records
++every STOR/cwd/size call, fills missing credential env vars with dummy values,
++and skips the HTTP surface verify. It performs no network I/O.
++
++Sites: findtorontoevents.ca and tdotevent.ca share the 50webs credentials
++(FTP_50WEBS_*) with different payload dirs; torontoevent.net uses the GoDaddy
++credentials (FTP_GODADDY_*) and the multi-tenant host guard in the original code.
++"""
++import os as _os
++
++_DRYRUN_UPLOADS = []
++
++
++class _FakeFTP:
++    """Dry-run FTP recorder: no sockets, records STOR targets + sizes.
++
++    ftp_upload() cwd()s to remote_dir then STORs the bare remote_name and
++    verifies via size("{remote_dir}/{remote_name}"), so the recorder keys
++    stored sizes by (cwd + remote_name) and answers size() from that map.
++    """
++
++    def __init__(self, host, timeout=None, *args, **kwargs):
++        self.host = host
++        self._cwd = "/"
++        self._sizes = {}
++        print(f"  [dry-run] FTP connect host={host!r} timeout={timeout} (no network)")
++
++    def __enter__(self):
++        return self
++
++    def __exit__(self, *exc):
++        return False
++
++    def login(self, user="", passwd=""):
++        print(f"  [dry-run] login user={user!r} password=<redacted>")
++        return "230"
++
++    def cwd(self, path):
++        path = str(path)
++        self._cwd = path if path.startswith("/") else self._cwd.rstrip("/") + "/" + path
++        return "250"
++
++    def pwd(self):
++        return self._cwd
++
++    def mkd(self, path):
++        return "257"
++
++    def _key(self, remote):
++        remote = str(remote)
++        if remote.startswith("/"):
++            return remote
++        return self._cwd.rstrip("/") + "/" + remote
++
++    def storbinary(self, cmd, fp, *args, **kwargs):
++        remote = cmd.split(" ", 1)[1] if " " in str(cmd) else str(cmd)
++        try:
++            size = _os.fstat(fp.fileno()).st_size
++        except Exception:
++            size = -1
++        key = self._key(remote)
++        self._sizes[key] = size
++        _DRYRUN_UPLOADS.append(key)
++        print(f"  [dry-run] STOR {key} ({size}B)")
++        return "226"
++
++    def storlines(self, cmd, fp, *args, **kwargs):
++        data = fp.read() if hasattr(fp, "read") else b""
++        size = len(data) if isinstance(data, (bytes, str)) else -1
++        remote = cmd.split(" ", 1)[1] if " " in str(cmd) else str(cmd)
++        key = self._key(remote)
++        self._sizes[key] = size
++        _DRYRUN_UPLOADS.append(key)
++        print(f"  [dry-run] STOR(lines) {key} ({size}B)")
++        return "226"
++
++    def size(self, path):
++        return self._sizes.get(str(path), 0)
++
++    def nlst(self, *args, **kwargs):
++        return list(self._sizes.keys())
++
++    def voidcmd(self, cmd):
++        return "200"
++
++    def quit(self):
++        return "221"
++
++    def close(self):
++        return None
++
++    def __getattr__(self, name):
++        return lambda *args, **kwargs: None
++
++
++import ftplib, os, re, sys, time, traceback, subprocess
++import urllib.request
++from pathlib import Path
++
++# ---------------------------------------------------------------------------
++# Helper: upload a single file to an FTP connection
++# ---------------------------------------------------------------------------
++# 2026-10-18: never publish a script that fails to parse. A malformed
++# nested ternary in dashboard_enhancements.js sat on main from
++# 2026-10-04 and every hourly deploy pushed it to all 3 sites — the
++# /audit enhancement layer silently died (the whole IIFE failed to
++# parse, so nothing in it ran). Withhold only the broken file so the
++# JSON data files still deploy and freshness is not sacrificed.
++def _js_syntax_ok(path):
++    try:
++        r = subprocess.run(
++            ["node", "--check", str(path)],
++            capture_output=True, text=True, timeout=30,
++        )
++        return r.returncode == 0
++    except Exception:
++        return True  # node unavailable — do not block deploys
++
++# every successful STOR appends here so the per-target summary can print a
++# real count (the deploy functions do not thread `status` into every call)
++UPLOAD_LOG = []
++
++class TargetStatus:
++    """Per-target deploy record — one object per public surface.
++
++    2026-12-08 (kanban t_3a114e93): the old code returned a string from
++    each deploy function and every bare return counted as success, so an
++    upload that failed inside a try/except (the 28 MB
++    dashboard_data.json is the one that actually does) was
++    indistinguishable from a published surface. Failures are keyed so a
++    successful retry can clear the exact failure it repaired.
++    """
++    def __init__(self, label):
++        self.label = label
++        self.uploaded = 0
++        self.failures = {}      # key -> human readable reason
++        self.meta = {}          # host/user/pwd/payload dir, for the retry
++
++    def fail(self, key, reason):
++        self.failures[key] = reason
++
++    def clear(self, key):
++        self.failures.pop(key, None)
++
++    @property
++    def ok(self):
++        return not self.failures
++
++    def why(self):
++        return "; ".join(f"{k}: {v}" for k, v in self.failures.items())
++
++def ftp_upload(ftp, local_path, remote_dir, remote_name, site_label,
++               status=None, verify_size=True):
++    p = Path(local_path)
++    if not p.exists():
++        return
++    if p.suffix == ".js" and not _js_syntax_ok(p):
++        print(f"::error file={p}::fails node --check — withheld from FTP deploy")
++        print(f"  [SKIP-BROKEN-JS] {p} does not parse; NOT uploaded")
++        return
++    try:
++        ftp.cwd(remote_dir)
++    except Exception:
++        pass
++    with open(p, "rb") as f:
++        ftp.storbinary(f"STOR {remote_name}", f)
++    # 2026-12-08: confirm the bytes landed BEFORE calling it a success.
++    # A truncated/aborted STOR raises here instead of leaving the old
++    # file live behind a green deploy.
++    if verify_size:
++        try:
++            remote_size = ftp.size(f"{remote_dir.rstrip('/')}/{remote_name}")
++        except Exception:
++            remote_size = None   # server exposes no SIZE/MLST — not a failure
++        if remote_size is not None and remote_size != p.stat().st_size:
++            raise RuntimeError(
++                f"uploaded size mismatch for {remote_name}: "
++                f"remote={remote_size}B local={p.stat().st_size}B")
++    UPLOAD_LOG.append((site_label, remote_name))
++    print(f"  [{site_label}] {p.stat().st_size}B -> {remote_dir}/{remote_name}")
++
++def ensure_dir(ftp, path):
++    try:
++        ftp.mkd(path)
++    except Exception:
++        pass
++
++def ensure_nested_dir(ftp, path):
++    path = (path or "").strip("/")
++    if not path:
++        return
++    start = ftp.pwd()
++    try:
++        ftp.cwd("/")
++        for part in path.split("/"):
++            if not part:
++                continue
++            ensure_dir(ftp, part)
++            ftp.cwd(part)
++    finally:
++        try:
++            ftp.cwd(start)
++        except Exception:
++            pass
++
++def upload_research_tree(ftp, remote_prefix, site_label):
++    root = Path("research/asset_class")
++    if not root.exists():
++        print(f"  [{site_label}] research/asset_class missing; skipping research artifact deploy")
++        return
++
++    import os as _os
++    from datetime import datetime, timezone, timedelta
++
++    upload_all = _os.environ.get("UPLOAD_ALL_RESEARCH", "").strip() in ("1", "true", "yes")
++    cutoff_date = (datetime.now(timezone.utc) - timedelta(days=3)).strftime("%Y-%m-%d")
++    ensured_dirs = set()
++    uploaded = 0
++    skipped_old = 0
++
++    for local_file in root.rglob("*"):
++        if not local_file.is_file():
++            continue
++        rel = local_file.relative_to(root)
++        if not upload_all and rel.parts and rel.parts[0].startswith("run_"):
++            run_date = rel.parts[0][4:14]
++            if len(run_date) == 10 and run_date[4] == "-" and run_date < cutoff_date:
++                skipped_old += 1
++                continue
++        rel_parent = rel.parent.as_posix()
++        remote_dir = remote_prefix if rel_parent in ("", ".") else f"{remote_prefix}/{rel_parent}"
++        if remote_dir not in ensured_dirs:
++            ensure_nested_dir(ftp, remote_dir)
++            ensured_dirs.add(remote_dir)
++        ftp_upload(ftp, str(local_file), remote_dir, local_file.name, site_label)
++        uploaded += 1
++
++    print(f"  [{site_label}] research/asset_class deployed: uploaded={uploaded} skipped_old={skipped_old}")
++
++# ---------------------------------------------------------------------------
++# Site deploy functions
++# ---------------------------------------------------------------------------
++def deploy_findtorontoevents(status):
++    """Deploy to findtorontoevents.ca (50webs, SITE_ROOT prefix)."""
++    host = os.environ.get("FTP_50WEBS_HOST", "")
++    user = os.environ.get("FTP_50WEBS_USER", "")
++    pwd  = os.environ.get("FTP_50WEBS_PASS", "")
++    if not all([host, user, pwd]):
++        # 2026-12-08: a missing secret used to count as a SUCCESSFUL
++        # target ("SKIPPED"), so the surface silently never updated.
++        status.fail("credentials",
++                    "FTP secrets missing (FTP_HOST / FTP_USERNAME_50WEBS / "
++                    "FTP_PASSWORD_50WEBS) — surface NOT published")
++        return "findtorontoevents.ca: SKIPPED (no credentials)"
++
++    SITE_ROOT = "findtorontoevents.ca"
++    label = "findtorontoevents.ca"
++    # update, not replace: the priority pass may already have set
++    # payload_published on this same object
++    status.meta.update({"host": host, "user": user, "pwd": pwd,
++                        "remote_dir": f"/{SITE_ROOT}/audit/data",
++                        "payload_name": "dashboard_data.json"})
++    # 2026-06-06: also deploy data/ai_leaderboard/*.json (subdir not in *.json glob)
++    # 2026-05-19: timeout 30->300s. The 17-22MB dashboard_data.json
++    # upload exceeded the 30s socket timeout -> socket.timeout caught
++    # by the per-file except -> big file silently never uploaded ->
++    # live /audit data frozen 47h + empty tiles. 300s covers it.
++    ftp = ftplib.FTP(host, timeout=300)
++    ftp.login(user, pwd)
++    ftp.cwd(SITE_ROOT)
++    ensure_dir(ftp, "audit")
++    ftp.cwd("audit")
++
++    # Main dashboard
++    ftp_upload(ftp, "audit_dashboard/index.html", f"/{SITE_ROOT}/audit", "index.html", label)
++    ftp_upload(ftp, "audit_dashboard/dashboard_enhancements.js", f"/{SITE_ROOT}/audit", "dashboard_enhancements.js", label)
++    # 2026-05-19: index.html <script src>s these 3 too — never deployed -> 404
++    for jsf in ["money_ready_filter.js", "hc_filter.js", "validation_metrics.js", "dashboard_freshness.js", "excess_column.js", "forward_clock.js"]:
++        try:
++            ftp_upload(ftp, f"audit_dashboard/{jsf}", f"/{SITE_ROOT}/audit", jsf, label)
++        except Exception as e:
++            print(f"  [{label}] Failed {jsf}: {e}")
++    ftp_upload(ftp, "audit_dashboard/funds.html", f"/{SITE_ROOT}/audit", "funds.html", label)
++
++    # Apache config: gzip + cache-control. Without mod_deflate the
++    # 17-22 MB dashboard_data.json times out on mobile cellular and
++    # surfaces the misleading "No data loaded" empty state from
++    # template.html:16375.
++    try:
++        ftp_upload(ftp, "audit_dashboard/.htaccess", f"/{SITE_ROOT}/audit", ".htaccess", label)
++    except Exception as e:
++        print(f"  [{label}] .htaccess upload failed (non-fatal): {e}")
++
++    # Data folder
++    ensure_dir(ftp, "data")
++    data_dir = Path("audit_dashboard/data")
++    if data_dir.exists():
++        # 2026-05-19: dashboard_data.json is 17.8MB and sorts mid-
++        # alphabet; uploading it mid-loop exhausts the FTP session so
++        # later files (pf_registry.json, money_ready_verdict.json)
++        # never upload -> 404. Defer the big file to LAST.
++        _critical = {"pf_registry.json", "money_ready_verdict.json", "dashboard_data.json",
++                     "ma_strategy_leaderboard.json", "ma_strategy_signals.json"}
++        _jsons = sorted(data_dir.glob("*.json"),
++                        key=lambda p: (p.name == "dashboard_data.json", p.name))
++        for df in _jsons:
++            if df.name == "dashboard_data.json" and status.meta.get("payload_published"):
++                # already published + size-verified by the priority pass at
++                # the top of this step; re-sending 28 MB would only widen the
++                # window in which a cancel leaves a surface behind
++                print(f"  [{label}] dashboard_data.json — already published by the priority pass")
++                continue
++            try:
++                ftp_upload(ftp, str(df), f"/{SITE_ROOT}/audit/data", df.name, label)
++                # a later successful attempt repairs an earlier failure
++                # (priority pass -> full deploy -> fresh-session retry)
++                if df.name in _critical:
++                    status.clear(f"file:{df.name}")
++            except Exception as e:
++                if df.name in _critical:
++                    # 2026-12-08: a critical file that did not land is a
++                    # FAILED TARGET, not a warning — this is exactly how
++                    # torontoevent.net served a 3.3h-old payload while
++                    # the deploy step printed "3/3 sites succeeded".
++                    status.fail(f"file:{df.name}",
++                                f"critical file {df.name} failed to upload: {e}")
++                    print(f"::warning title=audit-deploy::[{label}] CRITICAL file {df.name} failed to upload: {e}")
++                else:
++                    print(f"  [{label}] Failed {df.name}: {e}")
++
++    # ai_leaderboard subdirectory (not matched by data/*.json glob)
++    lb_dir = data_dir / "ai_leaderboard"
++    if lb_dir.exists():
++        ensure_dir(ftp, "data/ai_leaderboard")
++        for jf in lb_dir.glob("*.json"):
++            try:
++                ftp_upload(ftp, str(jf), f"/{SITE_ROOT}/audit/data/ai_leaderboard", jf.name, label)
++            except Exception as e:
++                print(f"  [{label}] Failed ai_leaderboard/{jf.name}: {e}")
++
++    # Extra data from audit_trail
++    for src_path, name in [
++        ("audit_trail/data/dashboard_payload.json", "dashboard_payload.json"),
++        ("audit_trail/data/stock_prices.json", "stock_prices.json"),
++    ]:
++        try:
++            ftp_upload(ftp, src_path, f"/{SITE_ROOT}/audit/data", name, label)
++        except Exception as e:
++            print(f"  [{label}] Failed {name}: {e}")
++
++    # ml_gatekeeper data (page fetches ../ml_gatekeeper/data/active_picks.json)
++    try:
++        ftp.cwd(f"/{SITE_ROOT}")
++        for d in ["ml_gatekeeper", "ml_gatekeeper/data"]:
++            ensure_dir(ftp, d)
++        ftp_upload(ftp, "ml_gatekeeper/data/active_picks.json",
++                   f"/{SITE_ROOT}/ml_gatekeeper/data", "active_picks.json", label)
++    except Exception as e:
++        print(f"  [{label}] ml_gatekeeper data deploy failed (non-fatal): {e}")
++
++    # HTML pages
++    ftp.cwd(f"/{SITE_ROOT}/audit")
++    for page in ["claudes_test.html", "audit2.html", "trading_blueprint.html", "funds.html",
++                 "kimi_top_picks.html", "antigravity_picks.html", "portfolio_history.html",
++                 "paper_pilot.html", "crypto_paper_pilot.html", "anti_overfit.html", "edge_stability.html",
++                 "real_money.html", "research_sidecars.html", "research_index.html",
++                 "ai_leaderboard.html", "ai-tournament.html", "summary.html",
++                  "hyrotrader/index.html", "benchmark_proof.html", "validation_gate.html", "inception_paper_trading.html",
++                   "ghcopilot_paper.html", "freebuff_buffy_proven_picks.html", "poolside_paper.html",
++                   "opencode_paper_trading.html"]:
++        try:
++            ftp_upload(ftp, f"audit_dashboard/{page}", f"/{SITE_ROOT}/audit", page, label)
++        except Exception:
++            pass
++    # audit2 loads audit2.js + audit2_forward.json relative to its own URL
++    for a2 in ["audit2.js", "audit2_forward.json", "denominator.json"]:
++        try:
++            _a2src = "audit_dashboard/" + a2 if a2.endswith(".js") else "audit_dashboard/data/" + a2
++            ftp_upload(ftp, _a2src, f"/{SITE_ROOT}/audit", a2, label)
++        except Exception:
++            pass
++
++    # Research run artifacts (for /audit/research/asset_class/* links)
++    try:
++        upload_research_tree(ftp, f"/{SITE_ROOT}/audit/research/asset_class", label)
++    except Exception as e:
++        print(f"  [{label}] research artifact deploy failed (non-fatal): {e}")
++
++    # KIMI genome data
++    try:
++        ftp.cwd(f"/{SITE_ROOT}")
++        for d in ["genome", "genome/data"]:
++            ensure_dir(ftp, d)
++        for kf in ["kimi_best_3_current.json", "kimi_top_picks_dashboard.json"]:
++            try:
++                ftp_upload(ftp, f"genome/data/{kf}", f"/{SITE_ROOT}/genome/data", kf, label)
++            except Exception:
++                pass
++    except Exception as e:
++        print(f"  [{label}] KIMI genome deploy failed (non-fatal): {e}")
++
++    # all-dashboards.html -> investments/
++    dash = Path("investments/all-dashboards.html")
++    if dash.exists():
++        ftp.cwd(f"/{SITE_ROOT}")
++        ensure_dir(ftp, "investments")
++        ftp_upload(ftp, str(dash), f"/{SITE_ROOT}/investments", "all-dashboards.html", label)
++
++    ftp.quit()
++    return f"{label}: OK"
++
++def deploy_torontoevent_net(status):
++    """Deploy to torontoevent.net (GoDaddy, root = /)."""
++    host = os.environ.get("FTP_GODADDY_HOST", "")
++    user = os.environ.get("FTP_GODADDY_USER", "")
++    pwd  = os.environ.get("FTP_GODADDY_PASS", "")
++    if not all([host, user, pwd]):
++        status.fail("credentials",
++                    "FTP secrets missing (FTPGODADDYHOST_TE_DOTNET / "
++                    "FTPGODADDYUSER / FTPGODADDYPASS) — surface NOT published")
++        return "torontoevent.net: SKIPPED (no credentials)"
++
++    # 2026-04-17 host-guard: this function uses ROOT-RELATIVE paths
++    # (/audit, /audit/data, /investments) which are only valid on a
++    # single-tenant host. If FTP_GODADDY_HOST ever resolves to a 50webs
++    # multi-site host, every file lands at FTP root and corrupts other
++    # sites' layouts. Refuse loudly instead of silently corrupting.
++    if "50webs" in host.lower() or "ejaguiar" in host.lower():
++        status.fail("host-guard",
++                    f"FTP_GODADDY_HOST resolved to {host!r}, a multi-tenant "
++                    "50webs host; refused to deploy root-relative paths")
++        return f"torontoevent.net: REFUSED — host {host!r} is multi-tenant 50webs; root-relative deploy would corrupt other sites"
++
++    label = "torontoevent.net"
++    status.meta.update({"host": host, "user": user, "pwd": pwd,
++                        "remote_dir": "/audit/data",
++                        "payload_name": "dashboard_data.json"})
++    ftp = ftplib.FTP(host, timeout=300)
++    ftp.login(user, pwd)
++    ensure_dir(ftp, "audit")
++    ftp.cwd("audit")
++
++    # Main dashboard
++    ftp_upload(ftp, "audit_dashboard/index.html", "/audit", "index.html", label)
++    # 2026-05-19: index.html <script src>s these 4 — never deployed -> 404
++    for jsf in ["dashboard_enhancements.js", "money_ready_filter.js",
++                "hc_filter.js", "validation_metrics.js", "dashboard_freshness.js", "excess_column.js", "forward_clock.js"]:
++        try:
++            ftp_upload(ftp, f"audit_dashboard/{jsf}", "/audit", jsf, label)
++        except Exception as e:
++            print(f"  [{label}] Failed {jsf}: {e}")
++
++    # Data folder
++    ensure_dir(ftp, "data")
++    data_dir = Path("audit_dashboard/data")
++    if data_dir.exists():
++        # 2026-05-19: defer 17.8MB dashboard_data.json to LAST so it
++        # doesn't exhaust the FTP session before critical files.
++        _critical = {"pf_registry.json", "money_ready_verdict.json", "dashboard_data.json",
++                     "ma_strategy_leaderboard.json", "ma_strategy_signals.json"}
++        _jsons = sorted(data_dir.glob("*.json"),
++                        key=lambda p: (p.name == "dashboard_data.json", p.name))
++        for df in _jsons:
++            if df.name == "dashboard_data.json" and status.meta.get("payload_published"):
++                # already published + size-verified by the priority pass at
++                # the top of this step; re-sending 28 MB would only widen the
++                # window in which a cancel leaves a surface behind
++                print(f"  [{label}] dashboard_data.json — already published by the priority pass")
++                continue
++            try:
++                ftp_upload(ftp, str(df), "/audit/data", df.name, label)
++                # a later successful attempt repairs an earlier failure
++                # (priority pass -> full deploy -> fresh-session retry)
++                if df.name in _critical:
++                    status.clear(f"file:{df.name}")
++            except Exception as e:
++                if df.name in _critical:
++                    # 2026-12-08: a critical file that did not land is a
++                    # FAILED TARGET, not a warning — this is exactly how
++                    # torontoevent.net served a 3.3h-old payload while
++                    # the deploy step printed "3/3 sites succeeded".
++                    status.fail(f"file:{df.name}",
++                                f"critical file {df.name} failed to upload: {e}")
++                    print(f"::warning title=audit-deploy::[{label}] CRITICAL file {df.name} failed to upload: {e}")
++                else:
++                    print(f"  [{label}] Failed {df.name}: {e}")
++
++    # ai_leaderboard subdirectory (not matched by data/*.json glob)
++    lb_dir = data_dir / "ai_leaderboard"
++    if lb_dir.exists():
++        ensure_dir(ftp, "data/ai_leaderboard")
++        for jf in lb_dir.glob("*.json"):
++            try:
++                ftp_upload(ftp, str(jf), "/audit/data/ai_leaderboard", jf.name, label)
++            except Exception as e:
++                print(f"  [{label}] Failed ai_leaderboard/{jf.name}: {e}")
++
++    # Extra data from audit_trail
++    for src_path, name in [
++        ("audit_trail/data/dashboard_payload.json", "dashboard_payload.json"),
++        ("audit_trail/data/stock_prices.json", "stock_prices.json"),
++    ]:
++        try:
++            ftp_upload(ftp, src_path, "/audit/data", name, label)
++        except Exception as e:
++            print(f"  [{label}] Failed {name}: {e}")
++
++    # ml_gatekeeper data (page fetches ../ml_gatekeeper/data/active_picks.json)
++    try:
++        ftp.cwd("/")
++        for d in ["ml_gatekeeper", "ml_gatekeeper/data"]:
++            ensure_dir(ftp, d)
++        ftp_upload(ftp, "ml_gatekeeper/data/active_picks.json",
++                   "/ml_gatekeeper/data", "active_picks.json", label)
++    except Exception as e:
++        print(f"  [{label}] ml_gatekeeper data deploy failed (non-fatal): {e}")
++
++    # HTML pages
++    ftp.cwd("/audit")
++    for page in ["claudes_test.html", "audit2.html", "trading_blueprint.html", "funds.html",
++                  "paper_pilot.html", "crypto_paper_pilot.html", "anti_overfit.html", "edge_stability.html",
++                  "real_money.html", "research_sidecars.html", "research_index.html",
++                  "ai_leaderboard.html", "ai-tournament.html", "summary.html",
++                  "benchmark_proof.html", "validation_gate.html", "inception_paper_trading.html", "ghcopilot_paper.html",
++                   "freebuff_buffy_proven_picks.html", "poolside_paper.html",
++                   "opencode_paper_trading.html"]:
++        try:
++            ftp_upload(ftp, f"audit_dashboard/{page}", "/audit", page, label)
++        except Exception:
++            pass
++    # audit2 loads audit2.js + audit2_forward.json relative to its own URL
++    for a2 in ["audit2.js", "audit2_forward.json", "denominator.json"]:
++        try:
++            _a2src = "audit_dashboard/" + a2 if a2.endswith(".js") else "audit_dashboard/data/" + a2
++            ftp_upload(ftp, _a2src, "/audit", a2, label)
++        except Exception:
++            pass
++
++    # Research run artifacts (for /audit/research/asset_class/* links)
++    try:
++        upload_research_tree(ftp, "/audit/research/asset_class", label)
++    except Exception as e:
++        print(f"  [{label}] research artifact deploy failed (non-fatal): {e}")
++
++    # all-dashboards.html -> investments/
++    dash = Path("investments/all-dashboards.html")
++    if dash.exists():
++        ftp.cwd("/")
++        ensure_dir(ftp, "investments")
++        ftp_upload(ftp, str(dash), "/investments", "all-dashboards.html", label)
++
++    ftp.quit()
++    return f"{label}: OK"
++
++def deploy_tdotevent_ca(status):
++    """Deploy to tdotevent.ca (50webs, SITE_ROOT prefix)."""
++    host = os.environ.get("FTP_50WEBS_HOST", "")
++    user = os.environ.get("FTP_50WEBS_USER", "")
++    pwd  = os.environ.get("FTP_50WEBS_PASS", "")
++    if not all([host, user, pwd]):
++        status.fail("credentials",
++                    "FTP secrets missing (FTP_HOST / FTP_USERNAME_50WEBS / "
++                    "FTP_PASSWORD_50WEBS) — surface NOT published")
++        return "tdotevent.ca: SKIPPED (no credentials)"
++
++    SITE_ROOT = "tdotevent.ca"
++    label = "tdotevent.ca"
++    # update, not replace: the priority pass may already have set
++    # payload_published on this same object
++    status.meta.update({"host": host, "user": user, "pwd": pwd,
++                        "remote_dir": f"/{SITE_ROOT}/audit/data",
++                        "payload_name": "dashboard_data.json"})
++    # 2026-06-06: also deploy data/ai_leaderboard/*.json (subdir not in *.json glob)
++    ftp = ftplib.FTP(host, timeout=300)
++    ftp.login(user, pwd)
++    ftp.cwd(SITE_ROOT)
++    ensure_dir(ftp, "audit")
++    ftp.cwd("audit")
++
++    # Main dashboard + HTML pages
++    ftp_upload(ftp, "audit_dashboard/index.html", f"/{SITE_ROOT}/audit", "index.html", label)
++    # 2026-05-19: index.html <script src>s these 4 — never deployed -> 404
++    for jsf in ["dashboard_enhancements.js", "money_ready_filter.js",
++                "hc_filter.js", "validation_metrics.js", "dashboard_freshness.js", "excess_column.js", "forward_clock.js"]:
++        try:
++            ftp_upload(ftp, f"audit_dashboard/{jsf}", f"/{SITE_ROOT}/audit", jsf, label)
++        except Exception as e:
++            print(f"  [{label}] Failed {jsf}: {e}")
++    for page in ["funds.html", "claudes_test.html", "audit2.html", "trading_blueprint.html",
++                  "paper_pilot.html", "crypto_paper_pilot.html", "anti_overfit.html", "edge_stability.html",
++                  "real_money.html", "research_sidecars.html", "research_index.html",
++                  "ai_leaderboard.html", "ai-tournament.html", "summary.html",
++                  "benchmark_proof.html", "validation_gate.html", "inception_paper_trading.html", "ghcopilot_paper.html",
++                   "freebuff_buffy_proven_picks.html", "poolside_paper.html",
++                   "opencode_paper_trading.html"]:
++        try:
++            ftp_upload(ftp, f"audit_dashboard/{page}", f"/{SITE_ROOT}/audit", page, label)
++        except Exception:
++            pass
++    # audit2 loads audit2.js + audit2_forward.json relative to its own URL
++    for a2 in ["audit2.js", "audit2_forward.json", "denominator.json"]:
++        try:
++            _a2src = "audit_dashboard/" + a2 if a2.endswith(".js") else "audit_dashboard/data/" + a2
++            ftp_upload(ftp, _a2src, f"/{SITE_ROOT}/audit", a2, label)
++        except Exception:
++            pass
++
++    # Research run artifacts (for /audit/research/asset_class/* links)
++    try:
++        upload_research_tree(ftp, f"/{SITE_ROOT}/audit/research/asset_class", label)
++    except Exception as e:
++        print(f"  [{label}] research artifact deploy failed (non-fatal): {e}")
++
++    # Data folder
++    ensure_dir(ftp, "data")
++    data_dir = Path("audit_dashboard/data")
++    if data_dir.exists():
++        # 2026-05-19: defer 17.8MB dashboard_data.json to LAST so it
++        # doesn't exhaust the FTP session before critical files.
++        _critical = {"pf_registry.json", "money_ready_verdict.json", "dashboard_data.json",
++                     "ma_strategy_leaderboard.json", "ma_strategy_signals.json"}
++        _jsons = sorted(data_dir.glob("*.json"),
++                        key=lambda p: (p.name == "dashboard_data.json", p.name))
++        for df in _jsons:
++            if df.name == "dashboard_data.json" and status.meta.get("payload_published"):
++                # already published + size-verified by the priority pass at
++                # the top of this step; re-sending 28 MB would only widen the
++                # window in which a cancel leaves a surface behind
++                print(f"  [{label}] dashboard_data.json — already published by the priority pass")
++                continue
++            try:
++                ftp_upload(ftp, str(df), f"/{SITE_ROOT}/audit/data", df.name, label)
++                # a later successful attempt repairs an earlier failure
++                # (priority pass -> full deploy -> fresh-session retry)
++                if df.name in _critical:
++                    status.clear(f"file:{df.name}")
++            except Exception as e:
++                if df.name in _critical:
++                    # 2026-12-08: a critical file that did not land is a
++                    # FAILED TARGET, not a warning — this is exactly how
++                    # torontoevent.net served a 3.3h-old payload while
++                    # the deploy step printed "3/3 sites succeeded".
++                    status.fail(f"file:{df.name}",
++                                f"critical file {df.name} failed to upload: {e}")
++                    print(f"::warning title=audit-deploy::[{label}] CRITICAL file {df.name} failed to upload: {e}")
++                else:
++                    print(f"  [{label}] Failed {df.name}: {e}")
++
++    # ai_leaderboard subdirectory (not matched by data/*.json glob)
++    lb_dir = data_dir / "ai_leaderboard"
++    if lb_dir.exists():
++        ensure_dir(ftp, "data/ai_leaderboard")
++        for jf in lb_dir.glob("*.json"):
++            try:
++                ftp_upload(ftp, str(jf), f"/{SITE_ROOT}/audit/data/ai_leaderboard", jf.name, label)
++            except Exception as e:
++                print(f"  [{label}] Failed ai_leaderboard/{jf.name}: {e}")
++
++    # Extra data from audit_trail
++    for src_path, name in [
++        ("audit_trail/data/dashboard_payload.json", "dashboard_payload.json"),
++        ("audit_trail/data/stock_prices.json", "stock_prices.json"),
++    ]:
++        try:
++            ftp_upload(ftp, src_path, f"/{SITE_ROOT}/audit/data", name, label)
++        except Exception as e:
++            print(f"  [{label}] Failed {name}: {e}")
++
++    # ml_gatekeeper data (page fetches ../ml_gatekeeper/data/active_picks.json)
++    try:
++        ftp.cwd(f"/{SITE_ROOT}")
++        for d in ["ml_gatekeeper", "ml_gatekeeper/data"]:
++            ensure_dir(ftp, d)
++        ftp_upload(ftp, "ml_gatekeeper/data/active_picks.json",
++                   f"/{SITE_ROOT}/ml_gatekeeper/data", "active_picks.json", label)
++    except Exception as e:
++        print(f"  [{label}] ml_gatekeeper data deploy failed (non-fatal): {e}")
++
++    ftp.quit()
++    return f"{label}: OK"
++
++# ---------------------------------------------------------------------------
++# Deploy each target SEQUENTIALLY, verify each, attribute each failure
++# ---------------------------------------------------------------------------
++# 2026-12-08 (kanban t_3a114e93): parallel FTP to three hosts made
++# partial success the norm when one host was slow, and a target that
++# missed a cycle was only visible one step later as a red freshness
++# gate — which names the stale surface but not the target or the cause.
++src = Path("audit_dashboard/index.html")
++if not src.exists():
++    print("index.html not found, skipping all FTP deploys")
++    sys.exit(0)
++
++PAYLOAD = Path("audit_dashboard/data/dashboard_data.json")
++
++def local_payload_stamp():
++    try:
++        with open(PAYLOAD, "rb") as fh:
++            head = fh.read(256 * 1024).decode("utf-8", "replace")
++    except OSError:
++        return None
++    found = re.search(r'"generated_at"\s*:\s*"([^"]+)"', head)
++    return found.group(1) if found else None
++
++def retry_payload_once(status):
++    """One fresh-session retry for the 28 MB file that decides freshness.
++
++    A single dropped STOR of dashboard_data.json leaves that surface
++    hours behind while every small file around it lands, so the target
++    looks healthy. Retry on a NEW FTP session: that repairs the common
++    transient (socket reset / 300s timeout mid-upload) without
++    re-sending the hundreds of small files already published.
++    """
++    key = "file:dashboard_data.json"
++    if key not in status.failures:
++        return
++    meta = status.meta or {}
++    if not (meta.get("host") and meta.get("user") and meta.get("pwd")):
++        return
++    if not PAYLOAD.exists():
++        return
++    print(f"  [{status.label}] retrying dashboard_data.json on a fresh FTP session")
++    try:
++        ftp2 = ftplib.FTP(meta["host"], timeout=300)
++        try:
++            ftp2.login(meta["user"], meta["pwd"])
++            ftp_upload(ftp2, str(PAYLOAD), meta["remote_dir"],
++                       meta.get("payload_name", "dashboard_data.json"),
++                       status.label, status=status)
++        finally:
++            try:
++                ftp2.quit()
++            except Exception:
++                pass
++        status.clear(key)
++        status.uploaded += 1
++        print(f"  [{status.label}] payload retry OK — republished")
++    except Exception as e:
++        print(f"  [{status.label}] payload retry FAILED: {type(e).__name__}: {e}")
++        status.fail(key, f"dashboard_data.json failed to upload twice: {e}")
++
++SURFACE_URL = {
++    "findtorontoevents.ca": "https://findtorontoevents.ca/audit/data/dashboard_data.json",
++    "torontoevent.net": "https://torontoevent.net/audit/data/dashboard_data.json",
++    "tdotevent.ca": "https://tdotevent.ca/audit/data/dashboard_data.json",
++}
++
++def verify_surface(status, expect_stamp):
++    """Read the surface back over HTTP: does it serve THIS run's payload?
++
++    The freshness gate answers "is some surface stale". This answers
++    "did THIS target publish THIS run", at the point of failure. Retried
++    four times because a host/CDN can lag a few seconds behind STOR.
++    """
++    url = SURFACE_URL.get(status.label)
++    if not url:
++        return
++    if not expect_stamp:
++        print(f"  [{status.label}] local payload has no generated_at — surface read-back skipped")
++        return
++    last = "no attempt"
++    for attempt in range(1, 5):
++        probe = f"{url}?deploy_probe={int(time.time())}"
++        request = urllib.request.Request(
++            probe,
++            headers={"Range": "bytes=0-262143",
++                     "Cache-Control": "no-cache",
++                     "User-Agent": "audit-deploy-verify/1.0"})
++        try:
++            with urllib.request.urlopen(request, timeout=90) as resp:
++                head = resp.read(262144).decode("utf-8", "replace")
++            found = re.search(r'"generated_at"\s*:\s*"([^"]+)"', head)
++            if not found:
++                last = f"no generated_at in the first 256KB served by {url}"
++            elif found.group(1) == expect_stamp:
++                print(f"  [{status.label}] OK — surface serves this run's payload (generated_at {expect_stamp})")
++                return
++            else:
++                last = f"surface serves {found.group(1)}, this run built {expect_stamp}"
++        except Exception as e:
++            last = f"{type(e).__name__}: {e}"
++        print(f"  [{status.label}] surface read-back {attempt}/4 not yet fresh: {last}")
++        time.sleep(15 * attempt)
++    status.fail("surface", f"public surface did not publish this run's payload — {last}")
++
++# One row per public surface. `payload_dir` is the directory the
++# freshness-critical file must land in; `creds` are the secret names, so
++# the priority pass below does not have to guess a singleton's closure.
++TARGET_SPECS = [
++    {"label": "findtorontoevents.ca", "deploy": deploy_findtorontoevents,
++     "creds": ("FTP_50WEBS_HOST", "FTP_50WEBS_USER", "FTP_50WEBS_PASS"),
++     "payload_dir": "/findtorontoevents.ca/audit/data"},
++    {"label": "torontoevent.net", "deploy": deploy_torontoevent_net,
++     "creds": ("FTP_GODADDY_HOST", "FTP_GODADDY_USER", "FTP_GODADDY_PASS"),
++     "payload_dir": "/audit/data"},
++    {"label": "tdotevent.ca", "deploy": deploy_tdotevent_ca,
++     "creds": ("FTP_50WEBS_HOST", "FTP_50WEBS_USER", "FTP_50WEBS_PASS"),
++     "payload_dir": "/tdotevent.ca/audit/data"},
++]
++
++
++# ---------------------------------------------------------------------------
++# Single-target CLI selection (extraction-added 2026-12-09).
++# Everything below is the original driver, unchanged; filtering TARGET_SPECS
++# scopes both phases (priority pass + full deploy + retry + verify + exit)
++# to the one chosen target.
++# ---------------------------------------------------------------------------
++import argparse as _argparse
++
++_cli = _argparse.ArgumentParser(
++    description="Deploy the audit dashboard to ONE FTP target "
++                "(extracted from audit-dashboard.yml; see module docstring).")
++_cli.add_argument("--site", required=True,
++                  choices=[s["label"] for s in TARGET_SPECS],
++                  help="public surface label, e.g. findtorontoevents.ca")
++_cli.add_argument("--dry-run", action="store_true",
++                  help="record the full upload plan with a fake FTP client; "
++                       "no network I/O, no HTTP verify")
++_cli_args = _cli.parse_args()
++TARGET_SPECS = [_s for _s in TARGET_SPECS if _s["label"] == _cli_args.site]
++if _cli_args.dry_run:
++    for _env_name in TARGET_SPECS[0]["creds"]:
++        _os.environ.setdefault(
++            _env_name,
++            "dry-run.invalid" if _env_name.endswith("HOST") else "dryrun")
++    ftplib.FTP = _FakeFTP
++
++    def verify_surface(status, expect_stamp):  # dry-run: no HTTP reads
++        print(f"  [dry-run] verify_surface skipped for {status.label}")
++
++    print(f"[dry-run] single-target plan for {_cli_args.site}: "
++          "ftplib.FTP replaced by _FakeFTP recorder, no network use")
++
++expect_stamp = local_payload_stamp()
++print(f"payload this run built: generated_at={expect_stamp} "
++      f"size={PAYLOAD.stat().st_size if PAYLOAD.exists() else 'missing'}B")
++
++results = {}
++
++# ------------------------------------------------------------------
++# Phase 1 — priority publish of the freshness-critical payload
++# ------------------------------------------------------------------
++# 2026-12-08 (kanban t_3a114e93), measured root cause of the 3.3h stale
++# mirror: run 48053297636 was force-cancelled at 12:49:17Z *while* step
++# "Deploy to all 3 FTP sites in parallel" was still in progress, so the
++# 12:31:46Z payload reached findtorontoevents.ca and GitHub Pages but
++# never reached torontoevent.net (Last-Modified 10:09Z, unchanged) or
++# tdotevent.ca (10:30Z). dashboard_data.json is deliberately uploaded
++# LAST inside every target (deferred 2026-05-19 so 28 MB cannot exhaust
++# the session before the small critical files), which makes a cancel
++# anywhere in the ~10 minute push leave the freshness-critical file for
++# last. Publishing it first, to all three targets, bounds that window to
++# seconds; the full deploy then skips the duplicate upload.
++for spec in TARGET_SPECS:
++    label = spec["label"]
++    target = TargetStatus(label)
++    env_host, env_user, env_pass = spec["creds"]
++    host = os.environ.get(env_host, "")
++    user = os.environ.get(env_user, "")
++    pwd = os.environ.get(env_pass, "")
++    target.meta = {"host": host, "user": user, "pwd": pwd,
++                   "remote_dir": spec["payload_dir"],
++                   "payload_name": "dashboard_data.json"}
++    results[label] = target
++    if not all([host, user, pwd]):
++        target.fail("credentials", f"{env_host}/{env_user}/{env_pass} missing")
++        print(f"  [{label}] priority payload pass skipped — credentials missing")
++        continue
++    if label == "torontoevent.net" and ("50webs" in host.lower() or "ejaguiar" in host.lower()):
++        target.fail("host-guard", f"FTP_GODADDY_HOST resolved to {host!r} (multi-tenant 50webs)")
++        print(f"  [{label}] priority payload pass refused — host guard")
++        continue
++    if not PAYLOAD.exists():
++        print(f"  [{label}] priority payload pass skipped — no local payload")
++        continue
++    started = time.time()
++    try:
++        ftp = ftplib.FTP(host, timeout=300)
++        try:
++            ftp.login(user, pwd)
++            ftp_upload(ftp, str(PAYLOAD), spec["payload_dir"],
++                       "dashboard_data.json", label, status=target)
++        finally:
++            try:
++                ftp.quit()
++            except Exception:
++                pass
++        target.meta["payload_published"] = True
++        print(f"  [{label}] PRIORITY payload published in {time.time() - started:.0f}s "
++              "(size verified on the server)")
++    except Exception as e:
++        target.fail("file:dashboard_data.json",
++                    f"priority payload upload failed: {type(e).__name__}: {e}")
++        print(f"  [{label}] PRIORITY payload upload FAILED: {type(e).__name__}: {e}")
++
++# ------------------------------------------------------------------
++# Phase 2 — full per-target deploy (payload skipped when phase 1 landed)
++# ------------------------------------------------------------------
++for spec in TARGET_SPECS:
++    site = spec["label"]
++    deploy_fn = spec["deploy"]
++    print(f"\n===== FTP target: {site} =====")
++    target = results[site]
++    uploaded_before = len(UPLOAD_LOG)
++    started = time.time()
++    try:
++        message = deploy_fn(target)
++        target.uploaded += len(UPLOAD_LOG) - uploaded_before
++        print(f"[{site}] {message} ({time.time() - started:.0f}s, "
++              f"files uploaded={target.uploaded} this pass)")
++    except Exception as e:
++        target.fail("deploy", f"deploy raised {type(e).__name__}: {e}")
++        print(f"[{site}] deploy raised {type(e).__name__}: {e}")
++        traceback.print_exc()
++    # a dropped 28MB payload upload is the failure that hides for hours
++    retry_payload_once(target)
++    if target.ok:
++        verify_surface(target, expect_stamp)
++
++print("\n===== FTP deploy summary (per target) =====")
++for site, target in results.items():
++    if target.ok:
++        print(f"  {site}: OK — files uploaded={target.uploaded}, surface verified")
++    else:
++        print(f"  {site}: FAILED — {target.why()}")
++
++failed = [t for t in results.values() if not t.ok]
++if failed:
++    for target in failed:
++        detail = target.why()
++        if len(detail) > 900:
++            detail = detail[:900] + "…"
++        print(f"::error title=audit-deploy-target-failed::[{target.label}] "
++              f"this target did not publish this run's payload: {detail}")
++    print(f"\nFTP deploy: {len(results) - len(failed)}/{len(results)} targets OK — "
++          "failing this step so the red names the target that missed the "
++          "publish, instead of only surfacing later as a stale freshness gate")
++    sys.exit(1)
++print(f"\nFTP deploy: {len(results)}/{len(results)} targets OK — every surface "
++      "serves this run's payload")
+diff --git a/updates/2026-12-09-deploy-single-ftp-target-extraction.md b/updates/2026-12-09-deploy-single-ftp-target-extraction.md
+new file mode 100644
+index 0000000000000..40e6cd74104d3
+--- /dev/null
++++ b/updates/2026-12-09-deploy-single-ftp-target-extraction.md
+@@ -0,0 +1,66 @@
++# 2026-12-09 — deploy_single_ftp_target.py extracted (step 1 of parallel-FTP plan)
++
++## What changed
++- Added `tools/deploy_single_ftp_target.py` (968 lines). **No workflow was changed** —
++  `.github/workflows/audit-dashboard.yml` is byte-identical in this change; the script is
++  not yet wired into any workflow.
++- The script body is the inline Python from the `audit-dashboard.yml` step
++  "Deploy to all 3 FTP sites (sequential, per-target verified)" on `origin/main`
++  (see the provenance header in the script for exact workflow line ranges at extraction time).
++
++## What is intentionally different from the inline block (everything else is verbatim)
++1. Provenance header + a `_FakeFTP` dry-run recorder class.
++2. A `--site` / `--dry-run` CLI filter inserted immediately after the original
++   `TARGET_SPECS` literal. It narrows the specs to one target, so the original driver
++   (priority payload pass → full deploy → payload retry → HTTP surface verify →
++   per-target summary + `::error title=audit-deploy-target-failed` + exit code) runs
++   for exactly one site with unchanged semantics.
++3. Deliberate deviation from the original matrix proposal sketch: there is **no
++   `--password` CLI argument**. Credentials are read from the environment only
++   (`FTP_50WEBS_HOST/USER/PASS` for findtorontoevents.ca + tdotevent.ca,
++   `FTP_GODADDY_HOST/USER/PASS` for torontoevent.net — names only; values supplied
++   by the calling workflow's secrets mapping, as today).
++
++## Parity evidence
++- AST comparison: all 13 original top-level defs/classes (`TargetStatus`,
++  `_js_syntax_ok`, `ftp_upload`, `ensure_dir`, `ensure_nested_dir`,
++  `upload_research_tree`, `deploy_findtorontoevents`, `deploy_torontoevent_net`,
++  `deploy_tdotevent_ca`, `local_payload_stamp`, `retry_payload_once`,
++  `verify_surface`) are AST-identical between the inline block and this file;
++  the original `TARGET_SPECS` literal is preserved verbatim (the CLI reassignment
++  after it is the only additive change).
++- `python -m py_compile tools/deploy_single_ftp_target.py` → rc 0.
++- `--site bogus` → argparse rc 2 (choices enforced).
++- `--dry-run` (no network; `ftplib.FTP` replaced by the recorder before any connect;
++  HTTP verify stubbed), run from a full repo checkout so relative paths resolve:
++
++  | site | rc | files uploaded (this pass) | notes |
++  |---|---|---|---|
++  | findtorontoevents.ca | 0 | 3617 | `/findtorontoevents.ca/...` prefix; research tree 3220 |
++  | tdotevent.ca | 0 | 3609 | `/tdotevent.ca/...` prefix |
++  | torontoevent.net | 0 | 3610 | root `/...` paths; GoDaddy host guard inert under dummy env |
++
++  Counts are UPLOAD_LOG entries for this checkout's tree (research tree included);
++  they prove traversal of both phases, not live remote state.
++
++## Why this step exists
++The sequential per-target deploy in `audit-dashboard.yml` is the long pole of the
++repo's flagship scheduled workflow (runs measured 104–113 min; deploy step ~44–63 min).
++Parallelizing with a GitHub Actions matrix (`fail-fast: false`, per-site timeout,
++summary gate) is the recommended fix, but it is a large refactor of the flagship
++deploy and needs owner go-ahead. Extracting + parity-proving the single-target
++script first makes both the matrix job and the minimal in-step bash-parallel
++variant safe to attempt.
++
++## Not done here (explicit next steps, owner decision)
++1. Minimal variant: bash-parallel inside the existing step (no job split).
++2. Full matrix job: artifact bundle must cover **all** deploy inputs (audit_dashboard,
++   research tree, genome/ml data, investments — a sparse `audit_dashboard + tools`
++   checkout would miss files); each leg must keep payload-first priority upload and
++   `if: always()` deploy semantics; per-site `timeout-minutes`; summary gate job;
++   freshness gate stays `if: always()`. Note the cost trade: 3 legs ≈ 3× runner
++   minutes for the deploy phase (free only on self-hosted runners).
++3. Update the AGENTS.md path registry in the same PR that wires the script in.
++
++## Rollback
++Revert this commit / delete the file. Zero runtime effect until wired in.
+-- 
+2.56.1.windows.2
+

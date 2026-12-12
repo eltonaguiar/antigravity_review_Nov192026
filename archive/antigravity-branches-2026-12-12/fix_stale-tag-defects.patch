@@ -1,0 +1,97 @@
+From a850f89bbb620048a041f3a4bb93c949333e633e Mon Sep 17 00:00:00 2001
+From: eltonaguiar <elton@findtorontoevents.ca>
+Date: Sun, 4 Oct 2026 05:30:04 +0000
+Subject: [PATCH] fix(audit): correct two defects in the per-tab/per-class
+ staleness code from #708
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Found during a code review of recent commits. Both are reproducible against the
+live payload.
+
+1) HIGH — assetClassStaleness() reported the wrong pick count.
+   The counter was incremented INSIDE the 'this pick is newer than the running
+   max' branch, so n equalled the number of left-to-right maxima, not the number
+   of picks. Replicated the exact branch against live dashboard_data.json:
+     active_raw/CRYPTO      JS n=4    TRUE n=3332
+     active_raw/FOREX       JS n=6    TRUE n=265
+     recent_closed/CRYPTO   JS n=1    TRUE n=2177
+     recent_closed/EQUITY   JS n=3    TRUE n=627
+     active/ETF             JS n=4    TRUE n=7
+   ...17 rows mismatched. The wrong n was rendered to the user (panel label and
+   tooltip). Now counted unconditionally; mismatches: 0.
+
+2) MED-HIGH — the closed/performance tabs could NEVER be tagged.
+   closed was mapped to the whole 'picks' object, and newestTimestamp() walks it
+   entirely, so the max was always picks.active's fresh timestamp. Proven by
+   rewinding EVERY date inside picks.recent_closed to 2026-01-05 (>270d):
+     newest(picks)             -> 2026-10-04T04:16:38Z   (GREEN, badge cannot fire)
+     newest(picks.recent_closed)-> 2026-01-05T00:00:00Z   (correctly RED)
+   The closed tab really renders D.picks.recent_closed and renderPerformance() is
+   closed-pick driven, so the badge was measuring the wrong source. TAB_SOURCES now
+   names the specific array each tab renders, not the parent object.
+
+3) LOW — stale tags were append-only. Once added they were never removed, so a
+   tab that later went fresh kept its STALE tag for the page lifetime (including
+   after window._freshnessEngine.refresh()). Now recomputed and replaced.
+
+Verified: node --check passes; both fix simulations run against the live payload
+(n mismatches 17 -> 0; mlhealth still correctly RED; closed/performance now
+measure recent_closed; untimestamped tabs stay untagged rather than guessed).
+---
+ audit_dashboard/dashboard_freshness.js | 24 ++++++++++++++++++------
+ 1 file changed, 18 insertions(+), 6 deletions(-)
+
+diff --git a/audit_dashboard/dashboard_freshness.js b/audit_dashboard/dashboard_freshness.js
+index 8f9301be16353..62c591aa9daf5 100644
+--- a/audit_dashboard/dashboard_freshness.js
++++ b/audit_dashboard/dashboard_freshness.js
+@@ -362,10 +362,16 @@
+   // smartpicks, ueps, verifiedalpha, links. Tabs whose payload keys we cannot
+   // prove are deliberately omitted rather than guessed.
+   var TAB_SOURCES = {
+-    active:       ['picks', 'systems'],
+-    closed:       ['picks', 'systems'],
+-    overview:     ['performance', 'picks', 'summary', 'systems'],
+-    performance:  ['picks', 'walkforward'],
++    // NOTE: use the SPECIFIC array a tab renders, not the whole 'picks' object.
++    // 'picks' also contains picks.active, whose timestamp is always fresh, so a
++    // max over the whole object is dominated by active and the closed/performance
++    // tabs could never be tagged no matter how stale recent_closed became
++    // (verified: rewinding every recent_closed date to 2026-01-05 still yielded a
++    // fresh max via picks.active).
++    active:       ['picks.active', 'systems'],
++    closed:       ['picks.recent_closed', 'systems'],
++    overview:     ['picks.active', 'picks.recent_closed', 'summary', 'systems'],
++    performance:  ['picks.recent_closed', 'walkforward'],
+     mlhealth:     ['ml_health'],
+     leaderboard:  ['leaderboard'],
+     dashboards:   ['audit_events', 'filter_events'],
+@@ -423,7 +429,11 @@
+     Object.keys(TAB_SOURCES).forEach(function(tab) {
+       var btn = document.querySelector('.tab-btn[data-tab="' + tab + '"]');
+       if (!btn) return;
+-      if (btn.querySelector('[data-stale-tag]')) return;
++      // Recompute every time: a previous run may have tagged this tab, and the
++      // data may since have gone fresh (e.g. after window._freshnessEngine.refresh()).
++      // Was append-only, so a stale tag could never be cleared for the page lifetime.
++      var prior = btn.querySelector('[data-stale-tag]');
++      if (prior) prior.remove();
+       var f = tabFreshness(D, TAB_SOURCES[tab]);
+       if (f.level !== 'red') return;
+       var tag = document.createElement('span');
+@@ -463,7 +473,9 @@
+         var ac = p.asset_class || 'UNKNOWN';
+         var ts = pickTimestamp(p);
+         if (!ts) return;
+-        if (!byClass[ac] || ts > byClass[ac].ts) byClass[ac] = { ts: ts, n: (byClass[ac] ? byClass[ac].n : 0) + 1 };
++        if (!byClass[ac]) byClass[ac] = { ts: ts, n: 0 };
++        if (ts > byClass[ac].ts) byClass[ac].ts = ts;
++        byClass[ac].n += 1;
+       });
+       Object.keys(byClass).forEach(function(ac) {
+         out.push({ group: g[0], assetClass: ac, ts: byClass[ac].ts, n: byClass[ac].n });
+-- 
+2.56.1.windows.2
+

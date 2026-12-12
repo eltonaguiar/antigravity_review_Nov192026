@@ -1,0 +1,248 @@
+From ebcd9fc8343c63d840afc1ea1952caab440f667c Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <github-actions[bot]@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 06:00:44 -0500
+Subject: [PATCH 1/7] test(gitleaks): temporary PR to prove the cache-key
+ allowlist suppresses the false positive
+
+---
+ .../workflows/zz-gitleaks-allowlist-proof.yml | 26 +++++++++++++++++++
+ updates/2026-12-10-gitleaks-proof-note.md     |  1 +
+ 2 files changed, 27 insertions(+)
+ create mode 100644 .github/workflows/zz-gitleaks-allowlist-proof.yml
+ create mode 100644 updates/2026-12-10-gitleaks-proof-note.md
+
+diff --git a/.github/workflows/zz-gitleaks-allowlist-proof.yml b/.github/workflows/zz-gitleaks-allowlist-proof.yml
+new file mode 100644
+index 0000000000000..8af18b33891c9
+--- /dev/null
++++ b/.github/workflows/zz-gitleaks-allowlist-proof.yml
+@@ -0,0 +1,26 @@
++name: zz Gitleaks allowlist proof (temporary)
++
++# Throwaway file, opened as a PR only to prove that the new .gitleaks.toml allowlist
++# suppresses the actions/cache "key:" false positive that blocks PR #1962.
++# Close and delete after the Secret Scan check reports.
++
++on:
++  workflow_dispatch:
++
++permissions:
++  contents: read
++
++jobs:
++  proof:
++    runs-on: ubuntu-latest
++    timeout-minutes: 5
++    steps:
++      - name: Restore pip wheel cache
++        uses: actions/cache@v6
++        with:
++          path: ~/.cache/pip
++          key: pip-walk-forward-py311-v1
++          restore-keys: |
++            pip-walk-forward-py311-
++      - name: Say something
++        run: echo "proof"
+diff --git a/updates/2026-12-10-gitleaks-proof-note.md b/updates/2026-12-10-gitleaks-proof-note.md
+new file mode 100644
+index 0000000000000..8738aa4d7a8b2
+--- /dev/null
++++ b/updates/2026-12-10-gitleaks-proof-note.md
+@@ -0,0 +1 @@
++Temporary: proves the .gitleaks.toml cache-key allowlist. To be reverted.
+-- 
+2.56.1.windows.2
+
+
+From 6afb3a984b51fc2984a51dbf0c7220ace5ec40f5 Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <github-actions[bot]@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 06:06:12 -0500
+Subject: [PATCH 2/7] chore: retrigger Secret Scan against current main config
+
+-- 
+2.56.1.windows.2
+
+
+From 8d6e48f350f791ce1b274f74ae4466adb06e8225 Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <github-actions[bot]@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 06:09:17 -0500
+Subject: [PATCH 3/7] test: add cryptoscan2026 canary to tell inert-allowlist
+ from bad-regex
+
+---
+ .github/workflows/zz-gitleaks-allowlist-proof.yml | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/.github/workflows/zz-gitleaks-allowlist-proof.yml b/.github/workflows/zz-gitleaks-allowlist-proof.yml
+index 8af18b33891c9..775cab980d7ea 100644
+--- a/.github/workflows/zz-gitleaks-allowlist-proof.yml
++++ b/.github/workflows/zz-gitleaks-allowlist-proof.yml
+@@ -22,5 +22,10 @@ jobs:
+           key: pip-walk-forward-py311-v1
+           restore-keys: |
+             pip-walk-forward-py311-
++      - name: Canary A - value the repo allowlist already claims to suppress
++        run: echo "cryptoscan2026"
++
+       - name: Say something
+         run: echo "proof"
++# canary-A: cryptoscan2026
++
+-- 
+2.56.1.windows.2
+
+
+From 89fe798443ca2184734ee418c8c6c5b4a94dc5f4 Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <github-actions[bot]@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 06:14:10 -0500
+Subject: [PATCH 4/7] test: unanchored cache-key allowlist regex (anchors did
+ not match the captured secret)
+
+---
+ .gitleaks.toml | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/.gitleaks.toml b/.gitleaks.toml
+index b2434c40b8819..fb1d4c05323db 100644
+--- a/.gitleaks.toml
++++ b/.gitleaks.toml
+@@ -46,7 +46,7 @@ regexes = [
+ [[allowlists]]
+ description = "GitHub Actions pip wheel cache keys (captured value, not a credential)"
+ regexes = [
+-  '''^pip-[a-z0-9][a-z0-9.-]*$''',
++  '''pip-[a-z0-9][a-z0-9.-]*''',
+ ]
+ 
+ # The rest of the pattern allowlist keeps the original (secret-targeted) semantics.
+-- 
+2.56.1.windows.2
+
+
+From 35b013cb2232a1f16596cb29023047cdf10d6825 Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <github-actions[bot]@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 06:16:43 -0500
+Subject: [PATCH 5/7] test: expression-prefixed cache key - does it dodge
+ generic-api-key?
+
+---
+ .github/workflows/zz-gitleaks-allowlist-proof.yml | 2 +-
+ .gitleaks.toml                                    | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/.github/workflows/zz-gitleaks-allowlist-proof.yml b/.github/workflows/zz-gitleaks-allowlist-proof.yml
+index 775cab980d7ea..6695d7709dc06 100644
+--- a/.github/workflows/zz-gitleaks-allowlist-proof.yml
++++ b/.github/workflows/zz-gitleaks-allowlist-proof.yml
+@@ -19,7 +19,7 @@ jobs:
+         uses: actions/cache@v6
+         with:
+           path: ~/.cache/pip
+-          key: pip-walk-forward-py311-v1
++          key: ${{ runner.os }}-pip-walk-forward-py311-v1
+           restore-keys: |
+             pip-walk-forward-py311-
+       - name: Canary A - value the repo allowlist already claims to suppress
+diff --git a/.gitleaks.toml b/.gitleaks.toml
+index fb1d4c05323db..b2434c40b8819 100644
+--- a/.gitleaks.toml
++++ b/.gitleaks.toml
+@@ -46,7 +46,7 @@ regexes = [
+ [[allowlists]]
+ description = "GitHub Actions pip wheel cache keys (captured value, not a credential)"
+ regexes = [
+-  '''pip-[a-z0-9][a-z0-9.-]*''',
++  '''^pip-[a-z0-9][a-z0-9.-]*$''',
+ ]
+ 
+ # The rest of the pattern allowlist keeps the original (secret-targeted) semantics.
+-- 
+2.56.1.windows.2
+
+
+From 5e9ff97b1529bacb4c5ccb61d8b3c3b00e624182 Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <github-actions[bot]@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 06:16:55 -0500
+Subject: [PATCH 6/7] test: strip the pip allowlist so the KEY FORM is what
+ gets tested
+
+---
+ .../workflows/zz-gitleaks-allowlist-proof.yml    |  2 +-
+ .gitleaks.toml                                   | 16 ----------------
+ 2 files changed, 1 insertion(+), 17 deletions(-)
+
+diff --git a/.github/workflows/zz-gitleaks-allowlist-proof.yml b/.github/workflows/zz-gitleaks-allowlist-proof.yml
+index 6695d7709dc06..87de273313a1d 100644
+--- a/.github/workflows/zz-gitleaks-allowlist-proof.yml
++++ b/.github/workflows/zz-gitleaks-allowlist-proof.yml
+@@ -1,7 +1,7 @@
+ name: zz Gitleaks allowlist proof (temporary)
+ 
+ # Throwaway file, opened as a PR only to prove that the new .gitleaks.toml allowlist
+-# suppresses the actions/cache "key:" false positive that blocks PR #1962.
++# proves an expression-prefixed key does not trip generic-api-key.
+ # Close and delete after the Secret Scan check reports.
+ 
+ on:
+diff --git a/.gitleaks.toml b/.gitleaks.toml
+index b2434c40b8819..dfb603ec850d3 100644
+--- a/.gitleaks.toml
++++ b/.gitleaks.toml
+@@ -33,22 +33,6 @@ regexes = [
+   '''\$\{\{\s*secrets\.[A-Z0-9_]+\s*(?:\|\|[^}]*)?\}\}''',
+ ]
+ 
+-# An actions/cache key is a namespace identifier, not a credential.
+-# 2026-12-10: PR #1962's pip wheel cache introduced `key: pip-walk-forward-py311-v1`;
+-# the generic-api-key rule matches the `key: <high-entropy value>` shape (entropy 3.70)
+-# and failed the PR on a line that grants nothing.
+-# Two earlier attempts FAILED and are recorded so nobody repeats them:
+-#   1. an inline `#gitleaks:allow` comment on the line - applied, run 48529663044 still failed;
+-#   2. regexTarget = "line" with ^\s*key:\s*pip-[\w.-]*$ - run 48530985915 still failed
+-#      (the unit gitleaks scans here comes from `git log -p`, so line anchoring is unreliable).
+-# This entry targets the SECRET (the default RegexTarget), which is format-independent: the
+-# captured value of a pip cache key always looks like pip-<slug>. Deliberately narrow.
+-[[allowlists]]
+-description = "GitHub Actions pip wheel cache keys (captured value, not a credential)"
+-regexes = [
+-  '''^pip-[a-z0-9][a-z0-9.-]*$''',
+-]
+-
+ # The rest of the pattern allowlist keeps the original (secret-targeted) semantics.
+ [[allowlists]]
+ description = "Repo-wide safe patterns"
+-- 
+2.56.1.windows.2
+
+
+From 001e9de6adfceef9765c0ad3da8c88547a571517 Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <github-actions[bot]@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 06:19:38 -0500
+Subject: [PATCH 7/7] test: exact-literal allowlist entry (is it anchors, or
+ are global allowlists inert?)
+
+---
+ .gitleaks.toml | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/.gitleaks.toml b/.gitleaks.toml
+index dfb603ec850d3..480bbc22b29b0 100644
+--- a/.gitleaks.toml
++++ b/.gitleaks.toml
+@@ -33,6 +33,13 @@ regexes = [
+   '''\$\{\{\s*secrets\.[A-Z0-9_]+\s*(?:\|\|[^}]*)?\}\}''',
+ ]
+ 
++# DECISIVE TEST: exact literal as a secret-target allowlist value.
++[[allowlists]]
++description = "exact literal test"
++regexes = [
++  '''pip-walk-forward-py311-v1''',
++]
++
+ # The rest of the pattern allowlist keeps the original (secret-targeted) semantics.
+ [[allowlists]]
+ description = "Repo-wide safe patterns"
+-- 
+2.56.1.windows.2
+

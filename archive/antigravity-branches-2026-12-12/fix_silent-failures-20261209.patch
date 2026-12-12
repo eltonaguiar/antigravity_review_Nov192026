@@ -1,0 +1,766 @@
+From 9c925db9f48ac54bd2f5f4bbaceb670218c4932b Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 07:41:26 -0500
+Subject: [PATCH 1/4] fix(crypto-smart-picks): stop swallowing the ADV fetcher
+ exit(1)
+
+The liquidity gate fails open when the CoinGecko ADV refresh dies: the
+fetcher already exits 1 on an empty snapshot (35e5095de) but `|| echo`
+ate it, so a total ADV outage reported green and the scanner ran with no
+liquidity gate.
+
+- drop `|| echo` from the fetcher step (failure reaches the job)
+- add a pre-scan assert: cache exists, parses, adv_by_symbol > 0
+- new `allow_empty_cache` dispatch input (default false) restores the old
+  warning path as an explicit opt-in
+---
+ .github/workflows/crypto-smart-picks.yml | 53 +++++++++++++++++++++++-
+ 1 file changed, 51 insertions(+), 2 deletions(-)
+
+diff --git a/.github/workflows/crypto-smart-picks.yml b/.github/workflows/crypto-smart-picks.yml
+index 8f1455f8c13ca..b9541e36da34b 100644
+--- a/.github/workflows/crypto-smart-picks.yml
++++ b/.github/workflows/crypto-smart-picks.yml
+@@ -14,6 +14,11 @@ on:
+           - scan
+           - backtest
+           - both
++      allow_empty_cache:
++        description: 'Run the scanner even if the CoinGecko ADV cache is missing/empty (disables the liquidity gate)'
++        required: false
++        default: false
++        type: boolean
+ 
+ concurrency:
+   group: crypto-smart-picks
+@@ -70,11 +75,55 @@ jobs:
+ 
+       - name: Refresh CoinGecko ADV cache
+         if: steps.mode.outputs.run_scan == 'true'
++        env:
++          GITHUB_ACTIONS: "true"
++          # Opt-in escape hatch only. Default is false, so an empty ADV snapshot
++          # fails the job instead of letting the liquidity gate fail open.
++          ALLOW_EMPTY_CACHE: ${{ inputs.allow_empty_cache || 'false' }}
+         run: |
+           echo "=== Refreshing CoinGecko 24h ADV cache (liquidity gate) ==="
+-          python tools/coingecko_adv_fetcher.py --top 500 || echo "::warning::CoinGecko ADV refresh failed or returned 0 symbols — gate will fail-open"
++          if [ "$ALLOW_EMPTY_CACHE" = "true" ]; then
++            echo "::warning::allow_empty_cache=true — a failed/empty ADV refresh is tolerated; the scanner runs WITHOUT the liquidity gate"
++            python tools/coingecko_adv_fetcher.py --top 500 \
++              || echo "::warning::CoinGecko ADV refresh failed or returned 0 symbols — gate will fail-open"
++          else
++            # tools/coingecko_adv_fetcher.py exits 1 on an empty snapshot (35e5095de)
++            # and that failure must reach the job conclusion — no `|| echo` here.
++            python tools/coingecko_adv_fetcher.py --top 500
++          fi
++
++      - name: Assert ADV cache populated (pre-scan liquidity-gate input)
++        if: steps.mode.outputs.run_scan == 'true'
+         env:
+-          GITHUB_ACTIONS: "true"
++          ALLOW_EMPTY_CACHE: ${{ inputs.allow_empty_cache || 'false' }}
++        run: |
++          python - <<'PY'
++          import json
++          import os
++          import sys
++          from pathlib import Path
++
++          cache = Path("alpha_engine/data/coingecko_adv_cache.json")
++          allow = os.environ.get("ALLOW_EMPTY_CACHE", "false").strip().lower() == "true"
++          level = "warning" if allow else "error"
++
++          def fail(msg):
++              print(f"::{level}::{msg}")
++              sys.exit(0 if allow else 1)
++
++          if not cache.is_file():
++              fail(f"coingecko_adv_cache.json missing at {cache} — the liquidity gate has no input")
++          try:
++              payload = json.loads(cache.read_text(encoding="utf-8"))
++          except Exception as exc:
++              fail(f"coingecko_adv_cache.json is not valid JSON: {exc}")
++          adv = payload.get("adv_by_symbol") or {}
++          if not isinstance(adv, dict):
++              fail(f"coingecko_adv_cache.json adv_by_symbol is {type(adv).__name__}, expected an object")
++          if len(adv) == 0:
++              fail("coingecko_adv_cache.json has 0 symbols — the liquidity gate would fail open")
++          print(f"ADV cache OK: {len(adv)} symbols (fetched {payload.get('_fetched_utc', 'unknown')})")
++          PY
+ 
+       - name: Run smart picks scanner
+         if: steps.mode.outputs.run_scan == 'true'
+-- 
+2.56.1.windows.2
+
+
+From 95e3534b38c98f6b067de81b6c1816756f8a4fa7 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 07:41:27 -0500
+Subject: [PATCH 2/4] fix(forward-signal-scanner): fail when a registry file is
+ missing
+
+15 of 181 TIER1_STRATEGIES entries pointed at files that were never
+committed (11 claude_code_01 crypto_*_v1 ships, 4 vt_* baby strategies),
+so load_strategy_class printed "[SKIP] strategy file not in repo" and the
+run exited 0 with 8.3% of the scan universe dead.
+
+- enforce_registry_files(): one ::error:: per missing entry + SystemExit(1)
+  before any scanning, wired into scan_for_signals()
+- remove the 15 dead registry entries (files confirmed absent from
+  origin/main; nothing restored by guesswork)
+- tests/test_forward_scanner_registry_files.py: pure-static guard that every
+  "file" path in the registry exists (runs in ci-tests)
+- forward-signal-scanner.yml: drop the `|| echo` on the freshpicks notify
+---
+ .github/workflows/forward-signal-scanner.yml  |   6 +-
+ .../backtest_team/forward_signal_scanner.py   | 243 ++++--------------
+ tests/test_forward_scanner_registry_files.py  | 101 ++++++++
+ 3 files changed, 154 insertions(+), 196 deletions(-)
+ create mode 100644 tests/test_forward_scanner_registry_files.py
+
+diff --git a/.github/workflows/forward-signal-scanner.yml b/.github/workflows/forward-signal-scanner.yml
+index 7c7381da19d96..244221ec31e92 100644
+--- a/.github/workflows/forward-signal-scanner.yml
++++ b/.github/workflows/forward-signal-scanner.yml
+@@ -37,6 +37,9 @@ jobs:
+         run: pip install requests numpy pandas scipy
+ 
+       - name: Run forward signal scanner
++        # Exits 1 when any TIER1_STRATEGIES entry points at a file missing from
++        # the repo (enforce_registry_files): a dead registry entry used to be
++        # skipped with exit 0, hiding an 8.3% smaller scan universe.
+         run: python incubator/backtest_team/forward_signal_scanner.py --full
+ 
+       - name: Send freshpicks to Discord
+@@ -44,7 +47,8 @@ jobs:
+         env:
+           DISCORD_WEBHOOK_FRESHPICKS: ${{ vars.DISCORD_ENABLED == 'true' && secrets.DISCORD_WEBHOOK_FRESHPICKS || '' }}
+           DISCORD_WEBHOOK_URL: ${{ vars.DISCORD_ENABLED == 'true' && secrets.DISCORD_WEBHOOK_URL || '' }}
+-        run: python discord_freshpicks_baby.py --send || echo "Freshpicks notification skipped"
++        # No `|| echo` here: a dropped freshpicks notification was invisible.
++        run: python discord_freshpicks_baby.py --send
+ 
+       - name: Commit results
+         run: |
+diff --git a/incubator/backtest_team/forward_signal_scanner.py b/incubator/backtest_team/forward_signal_scanner.py
+index 641dfe2b5efec..fde1dabecb0dc 100644
+--- a/incubator/backtest_team/forward_signal_scanner.py
++++ b/incubator/backtest_team/forward_signal_scanner.py
+@@ -929,143 +929,6 @@ TIER1_STRATEGIES = {
+             "academic_basis": "Connors & Alvarez: 65-72% WR, Sharpe 1.8-2.4, behavioral MR",
+         },
+     },
+-    # ─── THE LEAP COMPETITION WINNERS (Mar 5, 2026) ───
+-    # Reverse-engineered from TradingView "The Leap" Feb 2026 top-10 finishers
+-    # jazzioman (#3, +93.69%), Magicfingers0T0 (#5, +88.39%)
+-    "LeapMomentumBreakoutStrategy": {
+-        "file": "incubator/agents/claude_code_01/crypto_leap_momentum_breakout_v1.py",
+-        "agent": "claude_code_01",
+-        "best_pair": "SOLUSDT",
+-        "best_params": {},
+-        "tier1_sharpe": 0.0,
+-        "passed_pairs": ["BTCUSDT", "ETHUSDT", "SOLUSDT"],
+-        "survivor_validated": False,
+-        "validation_stats": {
+-            "source": "The Leap Feb 2026 — HTF EMA trend + Donchian breakout + ATR expansion",
+-        },
+-    },
+-    "LeapSwingTrailStrategy": {
+-        "file": "incubator/agents/claude_code_01/crypto_leap_swing_trail_v1.py",
+-        "agent": "claude_code_01",
+-        "best_pair": "SOLUSDT",
+-        "best_params": {},
+-        "tier1_sharpe": 0.0,
+-        "passed_pairs": ["BTCUSDT", "ETHUSDT", "SOLUSDT", "DOGEUSDT"],
+-        "survivor_validated": False,
+-        "validation_stats": {
+-            "source": "The Leap Feb 2026 — swing-low trailing stop (cited #1 edge by winners)",
+-        },
+-    },
+-    "LeapConcentrationAlphaStrategy": {
+-        "file": "incubator/agents/claude_code_01/crypto_leap_concentration_alpha_v1.py",
+-        "agent": "claude_code_01",
+-        "best_pair": "BTCUSDT",
+-        "best_params": {},
+-        "tier1_sharpe": 0.0,
+-        "passed_pairs": ["BTCUSDT", "ETHUSDT", "SOLUSDT"],
+-        "survivor_validated": False,
+-        "validation_stats": {
+-            "source": "The Leap Feb 2026 — 5-layer confluence (beat 99.2% of 59K traders)",
+-        },
+-    },
+-    # ─── LUXALGO REVERSE-ENGINEERED (Mar 5, 2026) ───
+-    "LiquidityClusterRejectionStrategy": {
+-        "file": "incubator/agents/claude_code_01/crypto_liquidity_cluster_rejection_v1.py",
+-        "agent": "claude_code_01",
+-        "best_pair": "BTCUSDT",
+-        "best_params": {},
+-        "tier1_sharpe": 0.0,
+-        "passed_pairs": ["BTCUSDT", "ETHUSDT"],
+-        "survivor_validated": False,
+-        "validation_stats": {
+-            "source": "LuxAlgo Liquidity Clusters Magnitude — wick touch counting at S/R",
+-        },
+-    },
+-    "MomentumCycleFadeStrategy": {
+-        "file": "incubator/agents/claude_code_01/crypto_momentum_cycle_fade_v1.py",
+-        "agent": "claude_code_01",
+-        "best_pair": "BTCUSDT",
+-        "best_params": {},
+-        "tier1_sharpe": 0.0,
+-        "passed_pairs": ["BTCUSDT", "ETHUSDT"],
+-        "survivor_validated": False,
+-        "validation_stats": {
+-            "source": "LuxAlgo Momentum Cycle Sentry — 5-layer EMA oscillator fade",
+-        },
+-    },
+-    "VolumeStructureBreakoutStrategy": {
+-        "file": "incubator/agents/claude_code_01/crypto_volume_structure_breakout_v1.py",
+-        "agent": "claude_code_01",
+-        "best_pair": "BTCUSDT",
+-        "best_params": {},
+-        "tier1_sharpe": 0.0,
+-        "passed_pairs": ["BTCUSDT", "ETHUSDT"],
+-        "survivor_validated": False,
+-        "validation_stats": {
+-            "source": "LuxAlgo Liquidity Structure & Order Flow — VAH/VAL/POC breakout",
+-        },
+-    },
+-    "ThermalHotZoneReversalStrategy": {
+-        "file": "incubator/agents/claude_code_01/crypto_thermal_hotzone_reversal_v1.py",
+-        "agent": "claude_code_01",
+-        "best_pair": "BTCUSDT",
+-        "best_params": {},
+-        "tier1_sharpe": 0.0,
+-        "passed_pairs": ["BTCUSDT", "ETHUSDT"],
+-        "survivor_validated": False,
+-        "validation_stats": {
+-            "source": "LuxAlgo Hot Zone Radar — volume density heatmap S/R reversal",
+-        },
+-    },
+-    "EventExpansionFadeStrategy": {
+-        "file": "incubator/agents/claude_code_01/crypto_event_expansion_fade_v1.py",
+-        "agent": "claude_code_01",
+-        "best_pair": "BTCUSDT",
+-        "best_params": {},
+-        "tier1_sharpe": 0.0,
+-        "passed_pairs": ["BTCUSDT", "ETHUSDT"],
+-        "survivor_validated": False,
+-        "validation_stats": {
+-            "source": "LuxAlgo NFP Price Zones — event volatility fade with anchor logic",
+-        },
+-    },
+-    # ─── TV RESEARCH REPORT STRATEGIES (Mar 5, 2026) ───
+-    "EthMomentumBreakoutStrategy": {
+-        "file": "incubator/agents/claude_code_01/crypto_eth_momentum_breakout_v1.py",
+-        "agent": "claude_code_01",
+-        "best_pair": "ETHUSDT",
+-        "best_params": {},
+-        "tier1_sharpe": 0.0,
+-        "passed_pairs": ["ETHUSDT"],
+-        "survivor_validated": False,
+-        "validation_stats": {
+-            "source": "TV top strategy — 197% return, PF 3.08, 14% DD on ETHUSDT",
+-        },
+-    },
+-    "RcCryptoScalperStrategy": {
+-        "file": "incubator/agents/claude_code_01/crypto_rc_scalper_v1.py",
+-        "agent": "claude_code_01",
+-        "best_pair": "BTCUSDT",
+-        "best_params": {},
+-        "tier1_sharpe": 0.0,
+-        "passed_pairs": ["BTCUSDT", "ETHUSDT", "SOLUSDT"],
+-        "survivor_validated": False,
+-        "validation_stats": {
+-            "source": "RC Crypto Scalper v3 — 407% leveraged 30m, BB squeeze + RSI(7)",
+-        },
+-    },
+-    "KstMomentumStrategy": {
+-        "file": "incubator/agents/claude_code_01/crypto_kst_momentum_v1.py",
+-        "agent": "claude_code_01",
+-        "best_pair": "BTCUSDT",
+-        "best_params": {},
+-        "tier1_sharpe": 0.0,
+-        "passed_pairs": ["BTCUSDT", "ETHUSDT", "SOLUSDT", "DOGEUSDT"],
+-        "survivor_validated": False,
+-        "validation_stats": {
+-            "source": "KST oscillator (4-period weighted ROC) — multi-symbol momentum",
+-        },
+-    },
+ 
+     # === HIGH-SHARPE ACADEMIC STRATEGIES (Backtested 2026-03-06) ===
+     # Research: Moskowitz/Ooi/Pedersen (2012), Barroso & Santa-Clara (2015),
+@@ -2154,34 +2017,6 @@ TIER1_STRATEGIES = {
+         "validation_stats": {"source": "web_ai DrawdownRecovery ETH variant"},
+     },
+     # ── 2026-04-14 vibe-trading session ships (claude-vibe-validation) ──
+-    "VTADXRsi2ETFStrategy": {
+-        "file": "baby_strategies/vt_adx_rsi2_etf.py",
+-        "agent": "vibe_trading_mega_v2_claude_ship",
+-        "best_pair": "SPY",
+-        "best_params": {"adx_period": 14, "adx_threshold": 20, "rsi_period": 2, "sma_period": 100},
+-        "tier1_sharpe": 0.250,
+-        "passed_pairs": ["SPY", "QQQ", "XLK"],
+-        "survivor_validated": True,
+-        "backtest_stats": {"wr": 54.75, "pf": 1.14, "trades": 179, "max_dd": -10.2},
+-        "validation_stats": {
+-            "trades": 179, "wr": 54.75, "symbols_profitable": "3/3",
+-            "note": "LOWEST DD (-10.2%) of any positive-Sharpe mega V2 run. ~36/yr. MIT upstream HKUDS/Vibe-Trading.",
+-        },
+-    },
+-    "VTADXRsi2EquityStrategy": {
+-        "file": "baby_strategies/vt_adx_rsi2_equity.py",
+-        "agent": "vibe_trading_mega_v2_claude_ship",
+-        "best_pair": "AAPL",
+-        "best_params": {"adx_period": 14, "adx_threshold": 20, "rsi_period": 2, "sma_period": 100},
+-        "tier1_sharpe": 0.328,
+-        "passed_pairs": ["AAPL", "MSFT", "NVDA"],
+-        "survivor_validated": True,
+-        "backtest_stats": {"wr": 53.24, "pf": 1.16, "trades": 216, "max_dd": -20.5},
+-        "validation_stats": {
+-            "trades": 216, "wr": 53.24, "symbols_profitable": "3/3",
+-            "note": "HIGHEST trade count of any mega V2 run (~43/yr). Signal overlay framing.",
+-        },
+-    },
+     "VTPatternSweepStrategy": {
+         "file": "baby_strategies/vt_pattern_sweep.py",
+         "agent": "claude_vibe_quant_analysis_toolkit",
+@@ -2210,34 +2045,6 @@ TIER1_STRATEGIES = {
+             "note": "HIGHEST Sharpe of any vt_* ship (1.02). CAGR +26%, +148pp excess vs SPY over 6.3yr. 63-bar momentum ranking, hold top 3, weekly rebalance. ~28/yr. DD WARNING: -32.9% exceeds -25% gate; cap weight.",
+         },
+     },
+-    "VTStatArbGDXSLVStrategy": {
+-        "file": "baby_strategies/vt_stat_arb_gdx_slv.py",
+-        "agent": "claude_vibe_stat_arb",
+-        "best_pair": "GDX",
+-        "best_params": {"fit_window": 252, "refit_every": 60, "z_window": 60, "entry_z": -1.8, "exit_z": 0.2},
+-        "tier1_sharpe": 0.556,
+-        "passed_pairs": ["GDX", "SLV"],
+-        "survivor_validated": True,
+-        "backtest_stats": {"wr": 60.0, "pf": 2.40, "trades": 15, "max_dd": -38.0},
+-        "validation_stats": {
+-            "trades": 15, "wr": 60.0, "symbols_profitable": "1/1",
+-            "note": "Cointegration-based pair trade (ADF p=0.0067, half-life 27.9d, Hurst 0.314). Only pair cleared 4-filter stat-arb screen out of 17 tested. PF 2.40 is 2nd highest of vt_* book after Donchian Gold 6.43. ~2.5/yr. HEDGE WARNING: -38% DD is one-sided encoding; operator should pair long GDX with short SLV.",
+-        },
+-    },
+-    "VTRestatementShortStrategy": {
+-        "file": "baby_strategies/vt_restatement_short.py",
+-        "agent": "claude_vibe_event_driven",
+-        "best_pair": "ANY_SP500",
+-        "best_params": {"severity_min": "MEDIUM", "min_price": 5.0, "hold_days": 30, "borrow_cost_annual": 0.03},
+-        "tier1_sharpe": None,
+-        "passed_pairs": ["HIGH_severity", "MEDIUM_severity"],
+-        "survivor_validated": True,
+-        "backtest_stats": {"wr_high": 51.3, "wr_medium": 54.5, "trades": 362, "edge_high": 23.1, "edge_medium": 26.4},
+-        "validation_stats": {
+-            "trades": 362, "wr": 52.8, "symbols_profitable": "pending",
+-            "note": "FIRST SHORT strategy in vt_* book. SEC 8-K Item 4.02 event-driven. ~80 picks/year after $5 price filter. RISK FILTERS REQUIRED IN RISK LAYER: price>=$5, ADV, HTB<15%, no open M&A, SSR awareness, <=0.5% NAV/name.",
+-        },
+-    },
+     # ─── Batch April 2026: New experimental strategies ───
+     "CommodityRangePositionReversionStrategy": {
+         "file": "baby_strategies/commodity_range_position_reversion.py",
+@@ -2258,6 +2065,44 @@ TIER1_STRATEGIES = {
+     },
+ }
+ 
++
++# ─── Registry integrity ───
++#
++# 2026-12-09: the registry used to carry entries whose `file` had never been
++# committed (15 of 181 on main). load_strategy_class() printed
++# "[SKIP] strategy file not in repo (stale registry entry)" and scan_for_signals()
++# carried on, so 8.3% of the scan universe was dead on every run and the job
++# still went green. A missing registry file is now a hard failure: the scan
++# universe is part of the result, and a silently shrunken one is a lie.
++
++
++def find_missing_registry_files(registry: Optional[Dict[str, Dict[str, Any]]] = None) -> List[Tuple[str, str]]:
++    """Return [(strategy_class, file_path)] for registry entries with no file on disk."""
++    missing: List[Tuple[str, str]] = []
++    for class_name, info in (registry or TIER1_STRATEGIES).items():
++        rel_path = str(info.get("file", "") or "")
++        if not rel_path or not (ROOT / rel_path).is_file():
++            missing.append((class_name, rel_path))
++    return missing
++
++
++def enforce_registry_files() -> None:
++    """Fail the run (and annotate every culprit) if a registry file is absent."""
++    missing = find_missing_registry_files()
++    total = len(TIER1_STRATEGIES)
++    if not missing:
++        print(f"[registry] all {total} registered strategy files present")
++        return
++    for class_name, rel_path in missing:
++        print(
++            f"::error file={rel_path}::[registry] {class_name}: registry file is missing from the repo ({rel_path}) — the scan universe would silently shrink"
++        )
++    print(
++        f"::error::{len(missing)}/{total} TIER1_STRATEGIES registry entries point at files that are not in the repo; refusing to run a partial scan"
++    )
++    raise SystemExit(1)
++
++
+ # Binance symbols to scan
+ # Expanded from 3 to 10 major cryptos (Mar 16 2026 audit: crypto_soc strategies
+ # were BTC-only, missing massive multi-symbol opportunity)
+@@ -2392,8 +2237,12 @@ def fetch_current_price(symbol: str) -> Optional[float]:
+ def load_strategy_class(class_name: str, file_path: str):
+     """Dynamically load a strategy class from its file"""
+     full_path = ROOT / file_path
+-    if not full_path.exists():
+-        print(f"  [SKIP] strategy file not in repo (stale registry entry): {file_path}")
++    if not full_path.is_file():
++        # Registry integrity is enforced up front by enforce_registry_files();
++        # if we still land here it is a hard error, not a quiet skip.
++        print(
++            f"::error file={file_path}::[registry] strategy file not in repo for {class_name} ({file_path})"
++        )
+         return None
+ 
+     mod_name = f"fwd_{class_name}"
+@@ -2708,6 +2557,10 @@ def scan_for_signals():
+     )
+     print("=" * 70)
+ 
++    # Every registered strategy must exist: a missing file used to be skipped
++    # with exit 0, which hid an 8% smaller scan universe.
++    enforce_registry_files()
++
+     new_signals = 0
+ 
+     for class_name, info in TIER1_STRATEGIES.items():
+diff --git a/tests/test_forward_scanner_registry_files.py b/tests/test_forward_scanner_registry_files.py
+new file mode 100644
+index 0000000000000..f6b04f6b19fb2
+--- /dev/null
++++ b/tests/test_forward_scanner_registry_files.py
+@@ -0,0 +1,101 @@
++#!/usr/bin/env python3
++"""Guard: every TIER1_STRATEGIES entry must point at a file that exists.
++
++WHY THIS FILE EXISTS
++    `incubator/backtest_team/forward_signal_scanner.py` keeps its scan universe
++    in `TIER1_STRATEGIES`, each entry carrying a `"file"` path. On 2026-12-09,
++    15 of 181 entries pointed at files that were never committed to the repo
++    (11 `crypto_*_v1.py` claude_code_01 ships plus 4 `vt_*` baby strategies).
++    `load_strategy_class()` printed
++
++        [SKIP] strategy file not in repo (stale registry entry): ...
++
++    and `scan_for_signals()` carried on, exiting 0 — so 8.3% of the scan
++    universe was dead on every single run and the conclusion stayed green.
++
++    The scanner now enforces the registry itself (`enforce_registry_files()` ->
++    SystemExit(1)); this test is the pure-static second net so the next file
++    deletion breaks CI instead of shrinking the scan silently.
++
++    No imports of the scanner module: it needs pandas/numpy/requests and would
++    reach the network. Everything here is ast parsing plus path checks.
++"""
++
++from __future__ import annotations
++
++import ast
++from pathlib import Path
++
++import pytest
++
++REPO_ROOT = Path(__file__).resolve().parent.parent
++SCANNER_PATH = (
++    REPO_ROOT / "incubator" / "backtest_team" / "forward_signal_scanner.py"
++)
++
++
++def _registry_entries() -> list[tuple[str, str]]:
++    """Return [(strategy_class, registry_file_path)] parsed from the source."""
++    tree = ast.parse(SCANNER_PATH.read_text(encoding="utf-8"))
++
++    registry = None
++    for node in tree.body:
++        if isinstance(node, ast.Assign) and any(
++            isinstance(target, ast.Name) and target.id == "TIER1_STRATEGIES"
++            for target in node.targets
++        ):
++            registry = node.value
++            break
++    assert registry is not None, "TIER1_STRATEGIES dict not found in scanner"
++
++    entries: list[tuple[str, str]] = []
++    for key_node, value_node in zip(registry.keys, registry.values):
++        assert isinstance(key_node, ast.Constant) and isinstance(
++            key_node.value, str
++        ), "registry keys must be plain string literals"
++        file_value = None
++        for sub_key, sub_value in zip(value_node.keys, value_node.values):
++            if (
++                isinstance(sub_key, ast.Constant)
++                and sub_key.value == "file"
++                and isinstance(sub_value, ast.Constant)
++                and isinstance(sub_value.value, str)
++            ):
++                file_value = sub_value.value
++                break
++        assert file_value, f"{key_node.value} has no literal 'file' path"
++        entries.append((key_node.value, file_value))
++    return entries
++
++
++REGISTRY_ENTRIES = _registry_entries()
++
++
++def test_registry_is_not_empty():
++    assert REGISTRY_ENTRIES, "TIER1_STRATEGIES parsed to zero entries"
++
++
++@pytest.mark.parametrize(
++    "class_name,rel_path",
++    REGISTRY_ENTRIES,
++    ids=[name for name, _ in REGISTRY_ENTRIES],
++)
++def test_registered_strategy_file_exists(class_name, rel_path):
++    target = REPO_ROOT / rel_path
++    assert target.is_file(), (
++        f"{class_name} registers {rel_path}, which is not in the repo. "
++        "Remove the dead registry entry (do not restore a guessed file) or "
++        "commit the strategy."
++    )
++
++
++def test_scanner_fails_on_missing_registry_file():
++    """The runtime guard must stay wired in, not just the static test."""
++    source = SCANNER_PATH.read_text(encoding="utf-8")
++    assert "def enforce_registry_files(" in source
++    assert "enforce_registry_files()" in source
++    # The old silent skip is exactly what this guard replaces.
++    assert (
++        "[SKIP] strategy file not in repo (stale registry entry): {file_path}"
++        not in source
++    )
+-- 
+2.56.1.windows.2
+
+
+From 9d8a0024a628bdacc7359bc3d7db04cd3959016d Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 07:41:28 -0500
+Subject: [PATCH 3/4] fix(dashboard-pick-trader): fail when the payload or its
+ picks are missing
+
+The only scheduled consumer of the audit dashboard picks no-op'd green
+whenever the production fetch failed, and also when the payload carried
+zero active picks.
+
+- fetch step: plain `curl -fsS --retry 3 --max-time 180` (no `|| echo`)
+- new gate step: payload must exist, parse, and carry a non-empty
+  picks.active list
+- trader: SystemExit(1) on an empty picks.active list or unloadable
+  portfolio files instead of a warning + exit 0
+---
+ .github/workflows/dashboard-pick-trader.yml | 29 +++++++++++++++++++--
+ alpha_engine/dashboard_pick_trader.py       | 13 ++++++---
+ 2 files changed, 36 insertions(+), 6 deletions(-)
+
+diff --git a/.github/workflows/dashboard-pick-trader.yml b/.github/workflows/dashboard-pick-trader.yml
+index 312bae4a0a6aa..c3846e4e34188 100644
+--- a/.github/workflows/dashboard-pick-trader.yml
++++ b/.github/workflows/dashboard-pick-trader.yml
+@@ -39,9 +39,34 @@ jobs:
+       - name: Fetch dashboard payload (gitignored, not in checkout)
+         run: |
+           mkdir -p audit_trail/data
++          # No `|| echo` fallback: production unreachable means the trader has no
++          # pick source at all, and a green job hid that outage.
+           curl -fsS --retry 3 --max-time 180 "https://findtorontoevents.ca/audit/data/dashboard_payload.json" \
+-            -o audit_trail/data/dashboard_payload.json \
+-            || echo "::warning::dashboard_payload.json fetch from production failed"
++            -o audit_trail/data/dashboard_payload.json
++
++      - name: Gate — dashboard payload must carry active picks
++        run: |
++          python - <<'PY'
++          import json
++          import sys
++          from pathlib import Path
++
++          path = Path("audit_trail/data/dashboard_payload.json")
++          if not path.is_file():
++              print(f"::error::{path} missing — the trader has no pick source")
++              sys.exit(1)
++          try:
++              payload = json.loads(path.read_text(encoding="utf-8"))
++          except Exception as exc:
++              print(f"::error::{path} is not valid JSON: {exc}")
++              sys.exit(1)
++          picks = payload.get("picks") or {}
++          active = picks.get("active") or []
++          if not isinstance(active, list) or not active:
++              print("::error::dashboard_payload.json has an empty picks.active list — the trader would no-op")
++              sys.exit(1)
++          print(f"dashboard payload OK: {len(active)} active picks (generated_at={payload.get('generated_at', 'unknown')})")
++          PY
+ 
+       - name: Run Dashboard Pick Trader
+         run: python alpha_engine/dashboard_pick_trader.py
+diff --git a/alpha_engine/dashboard_pick_trader.py b/alpha_engine/dashboard_pick_trader.py
+index 62fda79b36fb0..0c8b20417e431 100644
+--- a/alpha_engine/dashboard_pick_trader.py
++++ b/alpha_engine/dashboard_pick_trader.py
+@@ -149,8 +149,11 @@ def load_dashboard_picks():
+ 
+     active_picks = payload.get("picks", {}).get("active", [])
+     if not active_picks:
+-        print("[DASHBOARD TRADER] No active picks in dashboard payload")
+-        return []
++        # An empty dashboard payload is not a trading decision: every scheduled
++        # run used to log "No active picks" and exit 0, so a broken upstream
++        # looked identical to a quiet market.
++        print("::error::[DASHBOARD TRADER] dashboard_payload.json has an empty picks.active list - no pick source")
++        raise SystemExit(1)
+ 
+     print(f"[DASHBOARD TRADER] {len(active_picks)} total active picks in dashboard")
+ 
+@@ -357,8 +360,10 @@ def run_trader():
+     portfolio_20x = load_json(PORTFOLIO_20X_FILE)
+ 
+     if not portfolio_1x or not portfolio_20x:
+-        print("[DASHBOARD TRADER] Could not load portfolio files")
+-        return
++        # Same rule: a missing portfolio file means no state to trade, which is
++        # a failure of this job, not a quiet no-op.
++        print("::error::[DASHBOARD TRADER] Could not load portfolio files - no portfolio state to trade")
++        raise SystemExit(1)
+ 
+     # Check cooldowns
+     cooldown_1x = check_cooldown(portfolio_1x)
+-- 
+2.56.1.windows.2
+
+
+From 27831f758cb56aac78e6ecff2a83321923125765 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 07:41:29 -0500
+Subject: [PATCH 4/4] fix(hyro-daily): stop hiding step failures; gate
+ prop_challenge_gate
+
+All three steps were continue-on-error: true and the filter step
+overrode the workflow PYTHONPATH with '.', so a failed prop-challenge
+gate import ("prop_challenge_gate skipped") was invisible.
+
+- filter step inherits PYTHONPATH: ${{ github.workspace }}; output tees to
+  hyro_filter.log
+- continue-on-error removed from filter, closed-picks emitter and backtest
+- new gate: red if prop_challenge_gate was skipped for any reason other
+  than the module simply not existing in the repo
+- filter script now tags the absent-module case MODULE_ABSENT so the
+  workflow can warn loudly there instead of failing forever: there is no
+  alpha_engine/prop_challenge_gate.py on main (verified by tree search)
+---
+ .github/workflows/hyro-daily.yml    | 40 +++++++++++++++++++++++++----
+ tools/hyro_filter_from_dashboard.py | 17 +++++++++++-
+ 2 files changed, 51 insertions(+), 6 deletions(-)
+
+diff --git a/.github/workflows/hyro-daily.yml b/.github/workflows/hyro-daily.yml
+index 00745ea73accf..259717a56ef79 100644
+--- a/.github/workflows/hyro-daily.yml
++++ b/.github/workflows/hyro-daily.yml
+@@ -30,14 +30,46 @@ jobs:
+           python-version: '3.11'
+ 
+       - name: Hyro filter (live dashboard → hyrotrader_picks.json)
++        # No per-step PYTHONPATH here: it used to override the workflow-level
++        # `PYTHONPATH: ${{ github.workspace }}` with '.', so the prop-challenge
++        # gate import died with "No module named 'alpha_engine'" and the step
++        # carried on. Inherit the workflow value; keep the output on disk so the
++        # gate below can inspect it.
+         env:
+           GITHUB_ACTIONS: 'true'
+-          PYTHONPATH: '.'
+         run: |
++          set -o pipefail
+           python tools/hyro_filter_from_dashboard.py \
+             --daily-used 0 --overall-used 0 --trading-days 0 \
+-            --save --output audit_dashboard/data/hyrotrader_picks.json
+-        continue-on-error: true
++            --save --output audit_dashboard/data/hyrotrader_picks.json \
++            2>&1 | tee hyro_filter.log
++
++      - name: Gate — prop_challenge_gate must actually run
++        # A skip means the 5 HyroTrader rules did not apply, and this workflow
++        # exists to publish filtered output, so that must be visible.
++        # Two distinct cases, deliberately split:
++        #   * MODULE_ABSENT — alpha_engine/prop_challenge_gate.py is not in the
++        #     repo at all (true as of 2026-12-09). Warn loudly; a hard red every
++        #     single day would only train people to ignore this job.
++        #   * anything else — the module exists but the import blew up
++        #     (PYTHONPATH/regression). Fail.
++        run: |
++          if grep -q "prop_challenge_gate skipped: MODULE_ABSENT" hyro_filter.log; then
++            echo "::warning title=prop_challenge_gate not implemented::alpha_engine/prop_challenge_gate.py is missing from the repo — HyroTrader challenge rules were NOT applied to these picks"
++            grep -n "prop_challenge_gate skipped: MODULE_ABSENT" hyro_filter.log
++            exit 0
++          fi
++          if grep -q "prop_challenge_gate skipped" hyro_filter.log; then
++            echo "::error::prop_challenge_gate import failed during the filter run — the 5 HyroTrader rules were NOT applied"
++            grep -n "prop_challenge_gate skipped" hyro_filter.log
++            exit 1
++          fi
++          if ! grep -q "prop_challenge_gate mode=" hyro_filter.log; then
++            echo "::error::prop_challenge_gate produced no summary line — the gate did not run over the picks"
++            exit 1
++          fi
++          grep -n "prop_challenge_gate mode=" hyro_filter.log
++          echo "prop_challenge_gate gate: OK"
+ 
+       - name: Materialize hyrotrader closed picks from journal (for pf_registry)
+         # Reads hyrotrader_journal.json (real fills only — never auto-invented)
+@@ -45,7 +77,6 @@ jobs:
+         # source automatically. Empty journal → 0-row file (still written).
+         run: |
+           python tools/hyrotrader_closed_picks_emitter.py
+-        continue-on-error: true
+ 
+       - name: Hyro backtest (expanded symbols × strategies, LONG-only)
+         env:
+@@ -55,7 +86,6 @@ jobs:
+             --symbols BTCUSDT ETHUSDT SOLUSDT AVAXUSDT XRPUSDT APTUSDT ETCUSDT LINKUSDT SEIUSDT \
+             --rsi2-long 12 --rsi2-short 88 \
+             --save --output audit_dashboard/data/hyro_backtest_results.json --quiet
+-        continue-on-error: true
+ 
+       - name: Upload Hyro JSON artifacts
+         uses: actions/upload-artifact@v6
+diff --git a/tools/hyro_filter_from_dashboard.py b/tools/hyro_filter_from_dashboard.py
+index 16d0d0f3dfe21..8fec4667bc8e1 100644
+--- a/tools/hyro_filter_from_dashboard.py
++++ b/tools/hyro_filter_from_dashboard.py
+@@ -839,7 +839,22 @@ def main() -> int:
+                     f"breaches={s['breach_count']} "
+                     f"by_reason={s['rejections_by_reason']}"
+                 )
+-        except (ImportError, Exception) as exc:
++        except ModuleNotFoundError as exc:
++            # Distinguish "the module is not in this repo at all" from a real
++            # import failure: the former is a known gap (no
++            # alpha_engine/prop_challenge_gate.py on main as of 2026-12-09) and
++            # must be visible as a warning, not hidden in a green run; the
++            # latter is a regression and hyro-daily.yml fails on it.
++            if str(getattr(exc, "name", "") or "").startswith("alpha_engine.prop_challenge_gate"):
++                if not args.json_only:
++                    print(
++                        "  prop_challenge_gate skipped: MODULE_ABSENT "
++                        "alpha_engine.prop_challenge_gate does not exist in this repo — "
++                        "the 5 HyroTrader challenge rules were NOT applied"
++                    )
++            elif not args.json_only:
++                print(f"  prop_challenge_gate skipped: {exc}")
++        except Exception as exc:
+             if not args.json_only:
+                 print(f"  prop_challenge_gate skipped: {exc}")
+ 
+-- 
+2.56.1.windows.2
+

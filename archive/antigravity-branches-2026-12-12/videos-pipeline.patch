@@ -1,0 +1,2239 @@
+From efc1a36e5fc003076b3899ac72f5b25f6ab28df0 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <elton@findtorontoevents.ca>
+Date: Sat, 14 Nov 2026 21:52:43 +0000
+Subject: [PATCH] Add SAM video production pipeline (Phase 1 + 2) - 6 Manim
+ scenes: chain diagram, four gates, normalization states, reconciliation
+ tiers, rights algebra, top traps - render_all.py: batch render script -
+ compose_final.py: MoviePy compositor for masterclass + individual videos -
+ tts_narration.py: TTS generator (Piper, Coqui, ElevenLabs, OpenAI) -
+ merge_audio_video.py: video + audio merger - setup.sh: one-command
+ environment setup - SAM_KEY_CONCEPTS_SUMMARY.md: complete concept reference
+ from source materials - VIDEO_GENERATION_TOOLS_RESEARCH.md: tool evaluation -
+ README.md: full documentation
+
+---
+ videos/README.md                          | 241 +++++++++++++
+ videos/SAM_KEY_CONCEPTS_SUMMARY.md        | 309 +++++++++++++++++
+ videos/VIDEO_GENERATION_TOOLS_RESEARCH.md | 291 ++++++++++++++++
+ videos/compose_final.py                   | 214 ++++++++++++
+ videos/merge_audio_video.py               | 173 ++++++++++
+ videos/render_all.py                      |  88 +++++
+ videos/scenes/01_chain_diagram.py         | 395 ++++++++++++++++++++++
+ videos/setup.sh                           | 146 ++++++++
+ videos/tts_narration.py                   | 282 +++++++++++++++
+ 9 files changed, 2139 insertions(+)
+ create mode 100644 videos/README.md
+ create mode 100644 videos/SAM_KEY_CONCEPTS_SUMMARY.md
+ create mode 100644 videos/VIDEO_GENERATION_TOOLS_RESEARCH.md
+ create mode 100644 videos/compose_final.py
+ create mode 100644 videos/merge_audio_video.py
+ create mode 100644 videos/render_all.py
+ create mode 100644 videos/scenes/01_chain_diagram.py
+ create mode 100755 videos/setup.sh
+ create mode 100644 videos/tts_narration.py
+
+diff --git a/videos/README.md b/videos/README.md
+new file mode 100644
+index 0000000000000..694911f94952e
+--- /dev/null
++++ b/videos/README.md
+@@ -0,0 +1,241 @@
++# ServiceNow SAM Masterclass - Video Production
++
++## Overview
++This folder contains the complete pipeline for producing professional SAM (Software Asset Management) educational videos, covering all core concepts needed for CIS-SAM certification and job interviews.
++
++**Source Material**: 
++- GitHub: https://github.com/eltonaguiar/alt_parallelswarm_SAM (multi-agent fleet work)
++- Live Guide: https://eltonaguiar.github.io/ServiceNow_Learning_TSOM-_CSM_FSM_SalesCRM_HAM_ITSM/docs/modules/sam/sam-guide/
++
++---
++
++## Video Series (6 Core Topics)
++
++| # | Video | Core Concept | Key Interview Value |
++|---|-------|--------------|---------------------|
++| 1 | **The SAM Chain** | Install → Discovery Model → Software Model → Entitlement → Result | The backbone of every SAM question |
++| 2 | **The Four Gates** | Schema, CMDB, Discovery, Normalization prerequisites | "If any gate fails, data is garbage" |
++| 3 | **Normalization States** | Six states (not four!) with manual/revert rules | Common exam trap: "How many statuses?" |
++| 4 | **Reconciliation Tiers** | Product / Software Model / License Metric results | Three-tier drill-down logic |
++| 5 | **Rights Algebra** | Owned, Used, Available, Wasted, Unallocated | The math behind every compliance position |
++| 6 | **Top 7 Traps** | Metric mismatch, duplicate installs, unnormalized titles, maintenance-as-license, out-of-scope, first-recon-invoice, dead SaaS | Real-world implementation killers |
++
++---
++
++## Phase 1: Visual-Only Videos (Complete Pipeline)
++
++### Prerequisites
++```bash
++# System dependencies (Ubuntu/WSL2/Debian)
++sudo apt update && sudo apt install -y ffmpeg libcairo2-dev libpango1.0-dev pkg-config python3-dev build-essential
++
++# Python environment
++python3 -m venv sam-video-env
++source sam-video-env/bin/activate
++
++# Core packages
++pip install manim moviepy pillow numpy
++# Optional GPU acceleration for Manim:
++pip install manim[opengl]
++```
++
++### Render Scenes (Manim)
++```bash
++cd /home/eaguiar2015/findtorontoevents_antigravity.ca/.kilo/worktrees/samvideos-v2/videos
++
++# Render all scenes (1080p60)
++python render_all.py
++
++# Or render individually:
++manim -pqh scenes/01_chain_diagram.py ChainDiagram
++manim -pqh scenes/01_chain_diagram.py FourGates
++manim -pqh scenes/01_chain_diagram.py NormalizationStates
++manim -pqh scenes/01_chain_diagram.py ReconciliationTiers
++manim -pqh scenes/01_chain_diagram.py RightsAlgebra
++manim -pqh scenes/01_chain_diagram.py TopTraps
++```
++
++**Output**: `media/videos/01_chain_diagram/1080p60/*.mp4`
++
++### Compose Final Videos (MoviePy)
++```bash
++python compose_final.py
++```
++
++**Outputs**:
++- `output/SAM_Masterclass_Phase1_VisualOnly.mp4` — Full masterclass (~15-20 min)
++- `output/SAM_01_chain_diagram_Phase1.mp4` — Individual topic videos
++- `output/SAM_02_four_gates_Phase1.mp4`
++- `output/SAM_03_normalization_states_Phase1.mp4`
++- `output/SAM_04_reconciliation_tiers_Phase1.mp4`
++- `output/SAM_05_rights_algebra_Phase1.mp4`
++- `output/SAM_06_top_traps_Phase1.mp4`
++
++---
++
++## Phase 2: Videos with Narration (Add Audio)
++
++### Option A: Piper TTS (Local, Free, Fast) — RECOMMENDED START
++```bash
++pip install piper-tts
++
++# Download a voice (first run only)
++piper --model en_US-lessac-medium --download
++
++# Generate all narrations
++python tts_narration.py --provider piper --voice en_US-lessac-medium
++```
++
++### Option B: Coqui XTTS v2 (Local, Free, Voice Cloning)
++```bash
++pip install coqui-tts
++python tts_narration.py --provider coqui
++```
++
++### Option C: ElevenLabs (Cloud, Best Quality, 10k free chars/mo)
++```bash
++pip install elevenlabs
++export ELEVENLABS_API_KEY="your_key_here"
++python tts_narration.py --provider elevenlabs
++```
++
++### Option D: OpenAI TTS (Cloud, Pay-per-use, $15/1M chars)
++```bash
++pip install openai
++export OPENAI_API_KEY="your_key_here"
++python tts_narration.py --provider openai --voice onyx
++```
++
++### Merge Video + Audio
++```bash
++python merge_audio_video.py
++```
++
++**Outputs**:
++- `output_final/SAM_01_chain_diagram_FINAL.mp4` — Individual videos with narration
++- `output_final/SAM_Masterclass_FINAL.mp4` — Full masterclass with narration
++
++---
++
++## File Structure
++
++```
++videos/
++├── README.md                      # This file
++├── SAM_KEY_CONCEPTS_SUMMARY.md    # Complete concept reference for scripts
++├── VIDEO_GENERATION_TOOLS_RESEARCH.md  # Tool evaluation & recommendations
++├── render_all.py                  # Batch render all Manim scenes
++├── compose_final.py               # Assemble scenes into final videos (Phase 1)
++├── tts_narration.py               # Generate TTS narration (Phase 2)
++├── merge_audio_video.py           # Merge video + audio (Phase 2)
++├── scenes/
++│   └── 01_chain_diagram.py        # All 6 Manim scenes
++├── output/                        # Phase 1 outputs (visual only)
++│   ├── SAM_Masterclass_Phase1_VisualOnly.mp4
++│   └── SAM_*_Phase1.mp4
++├── narration/                     # Phase 2 audio files
++│   ├── 01_chain_diagram.wav
++│   ├── 02_four_gates.wav
++│   └── ...
++└── output_final/                  # Phase 2 outputs (with audio)
++    ├── SAM_Masterclass_FINAL.mp4
++    └── SAM_*_FINAL.mp4
++```
++
++---
++
++## Quick Start (One-Command)
++
++```bash
++cd /home/eaguiar2015/findtorontoevents_antigravity.ca/.kilo/worktrees/samvideos-v2/videos
++
++# 1. Setup (run once)
++./setup.sh  # Creates venv, installs deps
++
++# 2. Phase 1: Visual videos
++source sam-video-env/bin/activate
++python render_all.py
++python compose_final.py
++
++# 3. Phase 2: Add narration (choose one)
++# Local free (Piper):
++pip install piper-tts
++python tts_narration.py --provider piper
++python merge_audio_video.py
++
++# OR Cloud best quality (ElevenLabs):
++pip install elevenlabs
++export ELEVENLABS_API_KEY="xxx"
++python tts_narration.py --provider elevenlabs
++python merge_audio_video.py
++```
++
++---
++
++## Customization
++
++### Modify Scene Content
++Edit `scenes/01_chain_diagram.py` — each scene is a Manim `Scene` class:
++- `ChainDiagram` — The SAM chain animation
++- `FourGates` — Four gates with checkmarks
++- `NormalizationStates` — Color-coded table
++- `ReconciliationTiers` — Three-tier cards
++- `RightsAlgebra` — Equations + compliance positions
++- `TopTraps` — Seven trap cards
++
++### Adjust Timing/Style
++- `config.frame_rate = 30` — Frame rate
++- `config.pixel_height/width` — Resolution (1080p default)
++- `config.background_color = "#0d1117"` — Dark GitHub-style theme
++- Colors: `#58a6ff` (blue), `#7ee787` (green), `#d2a8ff` (purple), `#ffa657` (orange), `#ff7b72` (red), `#ffdf5d` (yellow)
++
++### Add New Topics
++1. Add narration script to `NARRATION_SCRIPTS` in `tts_narration.py`
++2. Create new Manim scene in `scenes/01_chain_diagram.py`
++3. Add to `SCENES` list in `render_all.py`
++4. Add to `SCENE_FILES` in `compose_final.py` and `merge_audio_video.py`
++
++---
++
++## Publishing Checklist
++
++### YouTube/Video Platform
++- [ ] Masterclass video: `output_final/SAM_Masterclass_FINAL.mp4`
++- [ ] Individual shorts: `output_final/SAM_*_FINAL.mp4`
++- [ ] Thumbnails: Create 1280x720 for each topic
++- [ ] Descriptions: Link to GitHub repo and live guide
++- [ ] Tags: `ServiceNow`, `SAM`, `CIS-SAM`, `ITAM`, `Software Asset Management`
++
++### GitHub Pages / Documentation
++- [ ] Embed in `ServiceNow_Learning` repo under `/docs/modules/sam/videos/`
++- [ ] Add to SAM guide "Video Library" section
++- [ ] Create playlist page with all 6 videos
++
++---
++
++## Troubleshooting
++
++| Issue | Solution |
++|-------|----------|
++| `manim` not found | `pip install manim` in venv |
++| Cairo errors | `sudo apt install libcairo2-dev libpango1.0-dev` |
++| FFmpeg not found | `sudo apt install ffmpeg` |
++| MoviePy TextClip fails | `sudo apt install python3-dev build-free` + ImageMagick |
++| Piper voice not found | `piper --model en_US-lessac-medium --download` |
++| ElevenLabs quota exceeded | Wait for monthly reset or upgrade plan |
++| Audio/video sync off | Check `merge_audio_video.py` duration matching logic |
++
++---
++
++## Credits
++
++**Source Content**: Multi-agent fleet (deepseek-flash, grok-4.6, beam, perplexity) via `alt_parallelswarm_SAM`
++**Live Guide**: `ServiceNow_Learning_TSOM-_CSM_FSM_SalesCRM_HAM_ITSM` deployed to GitHub Pages
++**Animation Engine**: Manim Community Edition
++**Video Composition**: MoviePy
++**TTS Options**: Piper, Coqui, ElevenLabs, OpenAI
++
++---
++
++## License
++MIT — Free to use, modify, and distribute for educational purposes.
+\ No newline at end of file
+diff --git a/videos/SAM_KEY_CONCEPTS_SUMMARY.md b/videos/SAM_KEY_CONCEPTS_SUMMARY.md
+new file mode 100644
+index 0000000000000..ecc5a19101158
+--- /dev/null
++++ b/videos/SAM_KEY_CONCEPTS_SUMMARY.md
+@@ -0,0 +1,309 @@
++# ServiceNow SAM (Software Asset Management) - Key Concepts Summary for Video Production
++
++## Source Materials
++- **GitHub Repo**: https://github.com/eltonaguiar/alt_parallelswarm_SAM (23 commits, multi-agent fleet work)
++- **GitHub Pages Guide**: https://eltonaguiar.github.io/ServiceNow_Learning_TSOM-_CSM_FSM_SalesCRM_HAM_ITSM/docs/modules/sam/sam-guide/
++- **Agents involved**: deepseek-flash, grok-4.6, beam, perplexity (external review)
++
++---
++
++## CORE CONCEPT: The One-Sentence Definition
++**SAM reconciles what you own (entitlements) against what exists and is used (normalized installs + usage) per software model and license metric, and turns the difference into a compliance position.**
++
++---
++
++## THE CHAIN (Memorize This Order)
++```
++CI (CMDB/IRE)
++  └─ cmdb_sam_sw_install            # one install on one device
++       └─ cmdb_sam_sw_discovery_model  # raw fingerprint, normalized
++            └─ cmdb_software_product_model  # purchased product profile
++                 └─ alm_license             # rights + metric + dates
++                      └─ reconciliation     # rights vs demand
++                           ├─ samp_product_result
++                           ├─ Software Model Results
++                           └─ samp_license_metric_result
++```
++**Install → Discovery Model → Software Model → Entitlement → Result**
++
++---
++
++## THE FOUR GATES (Prerequisites for SAM to Work)
++
++| Gate | Pass Condition |
++|------|----------------|
++| Schema + edition | Correct plugin; SAM tables present |
++| CMDB + CI identity | One CI per device; IRE rules reviewed |
++| Discovery feed | One trusted source populating installs |
++| Normalization + entitlements | Models normalize; every entitlement has model + metric |
++
++---
++
++## IRE RULE FAMILIES (CMDB Only)
++
++| Rule Family | Insert? | Update? | One-Liner |
++|-------------|---------|---------|-----------|
++| **Identification** | Yes | Yes | Same CI or new CI? |
++| **Reconciliation** (static/dynamic) | No | Yes | Which source may write this field? |
++| **Data refresh** | No | Yes | Is the value stale enough to hand off? |
++| **IRE data source** | Yes (blocks) | No | May this source create this class? |
++
++**Order**: Identify first. Match → reconcile + data refresh. No match → data source rule gates the insert.
++
++---
++
++## NORMALIZATION STATUSES (Six, Not Four)
++
++| Status | Manual Normalize? | Revert? |
++|--------|-------------------|---------|
++| New | No | No |
++| Match Not Found | Yes | No |
++| Publisher Normalized | Yes | Yes |
++| Partially Normalized | Yes | Yes |
++| Normalized | No | Yes |
++| Manually Normalized | No | No |
++
++**Key**: All reverts go to **Match Not Found**. Pattern-normalized models cannot be reverted.
++
++---
++
++## RECONCILIATION RESULTS (Three Tiers)
++
++| Tier | Table | Answers |
++|------|-------|---------|
++| Product | `samp_product_result` | Is the product compliant? Cost/savings? |
++| Software Model | Software Model Results | Which model is the problem? |
++| License Metric | `samp_license_metric_result` | Rights owned vs used vs available, by metric |
++
++**Run record**: `samp_reconciliation_result`. No documented single `sam_sw_reconciliation_result` analysis table.
++
++---
++
++## RIGHTS ALGEBRA (The Core Math)
++
++```
++Rights Owned = active entitlements sharing the metric
++Rights Used = allocated in use + not allocated in use + installed
++Rights Available = Owned − Used
++Allocated Not In Use = wasted rights → remove allocations
++Not Allocated In Use = unallocated consumption → create allocations or remove unallocated installs
++```
++
++---
++
++## KEY TABLES (Must Know for Interviews)
++
++| Table | Purpose |
++|-------|---------|
++| `cmdb_sam_sw_install` | Installs (source of truth for current software) |
++| `cmdb_sam_sw_discovery_model` | Raw fingerprints + normalized fields + status |
++| `cmdb_software_product_model` | Purchased product profile |
++| `alm_license` | Entitlement |
++| `samp_sw_usage` | Usage evidence (product-level, not install-level) |
++| `samp_product_result` | Product compliance/cost |
++| `samp_license_metric_result` | Rights per metric |
++| `samp_reconciliation_result` | Reconciliation run record |
++| `samp_sw_reclamation_candidate` | Reclamation candidates |
++| `sam_sw_dedup_rule` | Custom dedup rules |
++
++---
++
++## KEY PROPERTIES (System Config)
++
++| Property | Purpose |
++|----------|---------|
++| `com.snc.samp.recon.group` / `.subgroup` | Weekly reconciliation grouping |
++| `com.snc.samp.automaticsmrcreation` | Auto-create models for licensable products |
++| `com.snc.samp.exclude_device_flag` | Exclude CIs from SAM |
++| `com.snc.samp.manage.published.products` | Phase-wise scope |
++| `com.snc.samp.oracle.reconlevel` | Oracle VMware aggregation |
++| `com.snc.samp.enable.ml_normalization` | ML normalization |
++| `com.snc.samp.wide_net_normalization.enabled` | Wide-net normalization |
++| `sn_sam_workspace.sam_license_operations_list_count` | Workspace list count threshold |
++
++---
++
++## KEY JOBS (Cadence)
++
++| Job | Cadence |
++|-----|---------|
++| SAM - Normalize discovery models using content library rules | Daily |
++| SAM - Discovery Model Normalization job | Daily |
++| SAM - Daily Job | Daily |
++| SAM - Trigger Full Scan | Weekly |
++| SAM — Adjust Installs for excluded CIs | Not documented |
++| SAM - Software License Reconciliation | Weekly default (schedule configurable) |
++| SAM – Discovery Model to Software Model matching | Not documented |
++
++---
++
++## TOP TRAPS (Interview Gold)
++
++1. **Metric mismatch** between model and entitlement → silently meaningless result
++2. **Duplicate installs** from multiple sources → inflated demand; configure dedup
++3. **Unnormalized titles** → unlicensed/unknown; normalize before auto-create
++4. **Maintenance treated as a license** → false compliance
++5. **Leftover installs on out-of-scope devices** → phantom demand; Retired/Stolen CI status deletes installs, but leased/ignored devices need exclude-CI job
++5. **First reconciliation treated as an invoice** → wrong true-up; use it as data-quality loop
++6. **Dead SaaS connector** → "no waste" illusion; monitor health
++7. **Confusing vendor / publisher / PPN / model / discovery model / catalog item** → wrong links
++
++---
++
++## THE THREE RECORD TYPES (Never Confuse)
++
++1. **Software Model** (`cmdb_software_product_model`) — What you buy
++2. **Discovery Model** (`cmdb_sam_sw_discovery_model`) — What Discovery finds
++3. **Entitlement** (`alm_license`) — What you own/are entitled to
++
++---
++
++## COMPLIANCE POSITION STATES
++
++| State | Meaning |
++|-------|---------|
++| Compliant | Rights owned ≥ Rights used |
++| Under-licensed | Rights used > Rights owned (audit exposure) |
++| Over-licensed | Rights owned > Rights used (wasted spend) |
++
++---
++
++## PUBLISHER-SPECIFIC TRAPS
++
++| Publisher | Trap |
++|-----------|------|
++| Microsoft | User vs Device metrics; M365 E3/E5 bundle splitting |
++| Oracle | Processor metric; VMware/partitioning; audit scripts |
++| IBM | PVU/RVU; sub-capacity; ILMT required |
++| SAP | Named user vs package; indirect access |
++| Adobe | User vs device; Creative Cloud vs Document Cloud |
++| Salesforce | User licenses vs permission sets; platform vs app |
++
++---
++
++## SAAS LICENSE MANAGEMENT
++
++- SaaS License Management (SLM) plugin separate from SAM Pro
++- Connectors: Microsoft 365, Google Workspace, Salesforce, ServiceNow, Zoom, Slack, Box, Okta, 1Password, GitHub, Atlassian, etc.
++- Spend Detection finds SaaS from AP/expense data
++- Key metric: **Active users vs entitled users**
++
++---
++
++## OPTIMIZATION & RECLAMATION
++
++| Action | Trigger |
++|--------|---------|
++| Reclaim allocation | User hasn't used software in X days (configurable) |
++| Remove install | Device retired/stolen/excluded |
++| Downgrade license | User only needs subset of features |
++| Harvest SaaS seat | Inactive user > 30/60/90 days |
++| True-up | Under-licensed position before audit/renewal |
++
++---
++
++## CIS-SAM EXAM ALIGNMENT
++
++**Domains** (from official blueprint):
++1. SAM Fundamentals (15%)
++2. Software Models & Normalization (20%)
++3. Entitlements & License Metrics (20%)
++4. Reconciliation & Compliance (25%)
++5. Optimization & Reclamation (10%)
++6. Reporting & Dashboards (10%)
++
++---
++
++## MEMORY AIDS & MNEMONICS
++
++- **IRE**: Identification Before Reconciliation
++- **Business Rules**: BAA (Before, After, Async)
++- **Client Scripts**: LOCS (onLoad, onChange, onSubmit, onCellEdit)
++- **CMDB**: Retire Before Delete
++- **Order vs Priority**: Lower = First
++- **Transform Script**: Coalesce = Match
++- **Debugging**: Log First, Then Debug
++
++---
++
++## LAB FLOW (Teach-Back Ready)
++
++1. Choose and verify a software model
++2. Create an entitlement far below demand
++3. Confirm installs exist
++4. Run reconciliation
++5. Prove the fix (buy more or reclaim)
++6. Prove normalization matters (change model → re-reconcile)
++7. Teach back (write it down)
++
++---
++
++## WORKSPACES & DASHBOARDS
++
++| Workspace | Purpose |
++|-----------|---------|
++| Software Asset Workspace | Main SAM dashboard |
++| License Workbench | Entitlement management |
++| Normalization Workspace | Model normalization |
++| Publisher Audit Workspace | Audit preparation |
++
++**Key Indicators**: Compliance %, Spend avoided, Reclamation $, True-up $, License utilization %
++
++---
++
++## INTEGRATIONS
++
++| Integration | Purpose |
++|-------------|---------|
++| Discovery | Primary install source |
++| SCCM / Intune / Jamf / Tanium | Endpoint management via SGC |
++| ILMT / BigFix | IBM sub-capacity |
++| Flexera / Snow / OpenLM / Open iT | Third-party SAM tools |
++| SAP / Oracle / Citrix | Publisher-specific |
++| Procurement / CSD | Entitlement ingestion |
++| SSO / SaaS connectors | SaaS user mapping |
++
++---
++
++## VIDEO SCRIPT OUTLINE IDEAS (Phase 1: Visual Only)
++
++### Video 1: "SAM in 60 Seconds" (Overview)
++- The one-sentence definition
++- The chain diagram animation
++- SAM vs HAM vs ITAM table
++
++### Video 2: "The Four Gates" (Prerequisites)
++- Each gate with visual checkmarks
++- What happens when a gate fails
++
++### Video 3: "Normalization Statuses" (The Six States)
++- State machine animation
++- Manual normalize / revert rules
++
++### Video 4: "Reconciliation Deep Dive"
++- Three-tier results animation
++- Rights algebra visual
++
++### Video 5: "Top 7 Traps" (Interview Prep)
++- Each trap with before/after visual
++- How to detect and fix
++
++### Video 6: "Publisher Traps" (Microsoft, Oracle, IBM, SAP)
++- Metric mismatches
++- Audit-specific gotchas
++
++### Video 7: "The Lab Flow" (Hands-on Proof)
++- Step-by-step screen recording style
++- Teach-back moment
++
++### Video 8: "CIS-SAM Exam Map"
++- Domain percentages
++- Key topics per domain
++
++---
++
++## PHASE 2 AUDIO NOTES
++- Use natural TTS (ElevenLabs, OpenAI TTS, Coqui, Piper)
++- Script each video with speaker notes
++- Target 3-5 minutes per video
++- Include "pause and think" moments for interview prep
+\ No newline at end of file
+diff --git a/videos/VIDEO_GENERATION_TOOLS_RESEARCH.md b/videos/VIDEO_GENERATION_TOOLS_RESEARCH.md
+new file mode 100644
+index 0000000000000..0f4db5b879edc
+--- /dev/null
++++ b/videos/VIDEO_GENERATION_TOOLS_RESEARCH.md
+@@ -0,0 +1,291 @@
++# Video Generation Tools Research for SAM Video Production
++
++## Phase 1: Visual-Only Video Generation (No Audio)
++## Phase 2: Videos with Natural Voice Audio
++
++---
++
++## LOCAL COMPUTE (ASUS GX10 - Assumed RTX 3080/4080/4090 class GPU)
++
++### 1. Manim (Mathematical Animation Engine) - **TOP RECOMMENDATION**
++- **Type**: Python library for programmatic animations
++- **License**: MIT (free, open source)
++- **Local**: Runs entirely local, GPU accelerated via Cairo/FFmpeg
++- **Strengths**: 
++  - Perfect for diagrams, flowcharts, tables, mathematical concepts
++  - Programmatic = version controllable, reproducible
++  - Excellent for "chain" animations, table reveals, state machines
++  - Used by 3Blue1Brown, great for technical content
++- **SAM Fit**: Perfect for the chain diagram, normalization state machine, reconciliation flow, rights algebra
++- **Learning Curve**: Medium (Python required)
++- **Output**: MP4, GIF, PNG sequences
++- **GPU**: Uses Cairo (CPU) but can use OpenGL backend for GPU acceleration
++
++```bash
++pip install manim
++# or for GPU: pip install manim[opengl]
++```
++
++### 2. MoviePy - **VIDEO EDITING/COMPOSITING**
++- **Type**: Python video editing library
++- **License**: MIT
++- **Local**: Pure Python + FFmpeg
++- **Strengths**:
++  - Composite clips, add text overlays, transitions
++  - Concatenate Manim outputs with screenshots, screen recordings
++  - Subtitle/caption support
++- **SAM Fit**: Assemble final videos from Manim scenes + static assets
++- **Dependencies**: FFmpeg (system)
++
++```bash
++pip install moviepy
++```
++
++### 3. Remotion - **REACT-BASED VIDEO (If You Know React)**
++- **Type**: React framework for programmatic video
++- **License**: MIT (free for individuals/small teams)
++- **Local**: Node.js + FFmpeg + Chrome headless
++- **Strengths**:
++  - Write videos in React/TypeScript
++  - Great for data-driven animations, tables, charts
++  - Web tech stack = familiar for frontend devs
++- **SAM Fit**: Good if you prefer React over Python
++- **GPU**: Chrome headless can use GPU
++
++```bash
++npx create-video my-sam-videos
++```
++
++### 4. Stable Video Diffusion / AnimateDiff - **AI VIDEO GENERATION**
++- **Type**: Diffusion models for video generation
++- **License**: Various (mostly open weights)
++- **Local**: Requires 8GB+ VRAM (12GB+ recommended)
++- **Models**: SVD, SVD-XT, AnimateDiff, Hotshot-XL
++- **Strengths**: Generate video from text/image
++- **Weaknesses**: Hard to control precise technical diagrams; better for b-roll
++- **SAM Fit**: Limited - good for intro/outro animations, not technical content
++- **Tools**: ComfyUI, Automatic1111, Diffusers CLI
++
++### 5. OBS Studio + Python Scripting - **SCREEN RECORDING**
++- **Type**: Professional screen recording
++- **License**: GPL
++- **Local**: Native app
++- **Strengths**: Record ServiceNow instance demos, live walkthroughs
++- **SAM Fit**: Lab flow videos, "show me in ServiceNow" segments
++- **Automation**: `obs-websocket` + Python for scripted recordings
++
++---
++
++## CLOUD COMPUTE (Free Tiers / Paid)
++
++### 1. GitHub Actions (Free Tier: 2000 min/mo public, 120 min/mo private)
++- **Use Case**: Render Manim/MoviePy videos in CI
++- **GPU**: No GPU runners on free tier (self-hosted only)
++- **Cost**: Free for public repos
++- **Setup**: `.github/workflows/render-videos.yml`
++
++### 2. Google Colab (Free T4 GPU, Pro = A100)
++- **Use Case**: Run Manim, Stable Video Diffusion, TTS
++- **Free**: T4 GPU, 12hr sessions
++- **Pro**: $10/mo for A100, background execution
++- **SAM Fit**: Heavy rendering, AI video/audio generation
++
++### 3. Replicate / Fal.ai / RunPod (Pay-per-second GPU)
++- **Models**: SVD, AnimateDiff, Whisper, XTTS, Bark, Piper
++- **Cost**: ~$0.10-0.50/hr for consumer GPUs
++- **API**: Simple HTTP API
++- **SAM Fit**: Batch render, TTS generation
++
++### 4. Hugging Face Spaces (Free CPU, Paid GPU)
++- **Use Case**: Host video generation demos, TTS endpoints
++- **Free**: CPU only
++- **GPU**: $0.60/hr (T4) to $3.15/hr (A100)
++
++### 5. ElevenLabs API (Free Tier: 10k chars/mo)
++- **Best Natural Voices**: Industry leader
++- **Free**: 10,000 characters/month (~10 min audio)
++- **Paid**: $5/mo for 30k, $22/mo for 100k
++- **API**: Simple REST
++- **Voices**: 100+ pre-made, voice cloning
++
++### 6. OpenAI TTS API (Pay-per-use)
++- **Voices**: alloy, echo, fable, onyx, nova, shimmer
++- **Cost**: $15/1M chars (standard), $30/1M (HD)
++- **Quality**: Very natural, good pacing
++- **Latency**: Low (streaming available)
++
++### 7. Coqui TTS / XTTS v2 (Local, Open Source)
++- **License**: Coqui Public Model License
++- **Local**: Runs on GPU (6GB+ VRAM for XTTS)
++- **Quality**: Good, multilingual, voice cloning
++- **Models**: XTTS v2, VITS, Tacotron2
++- **API**: Python library, HTTP server option
++
++### 8. Piper TTS (Local, Fast, Lightweight)
++- **License**: MIT
++- **Local**: CPU or GPU, very fast
++- **Quality**: Good for English, 40+ languages
++- **Voices**: 100+ pre-trained
++- **Size**: ~50MB per voice
++- **Best for**: Local-first, offline, fast iteration
++
++### 9. Bark (Suno) / AudioLM-style (Local)
++- **License**: MIT
++- **Local**: GPU recommended
++- **Quality**: Very expressive, non-verbal sounds
++- **Weakness**: Slower, less consistent
++
++---
++
++## RECOMMENDED STACK FOR THIS PROJECT
++
++### Phase 1 (Visual Only) - LOCAL FIRST
++```
++┌─────────────────────────────────────────────────────────────┐
++│  MANIM (Core animations: diagrams, tables, state machines) │
++│  MOVIE PY (Compositing: combine scenes, add captions)      │
++│  OBS STUDIO (Screen recording: ServiceNow demos)           │
++│  FFMPEG (Final encoding, format conversion)                │
++└─────────────────────────────────────────────────────────────┘
++                            │
++                            ▼
++                   MP4 videos (no audio)
++```
++
++### Phase 2 (With Audio) - HYBRID
++```
++Phase 1 Outputs + TTS Audio
++                            │
++              ┌─────────────┴─────────────┐
++              ▼                           ▼
++     LOCAL (Piper/Coqui)           CLOUD (ElevenLabs/OpenAI)
++     - Free, unlimited             - Best quality
++     - Good quality                - Voice cloning
++     - Offline                     - 10k free chars/mo
++              │                           │
++              └─────────────┬─────────────┘
++                            ▼
++                   MOVIE PY (Merge video + audio)
++                            │
++                            ▼
++                   Final MP4 with narration
++```
++
++---
++
++## SPECIFIC SAM VIDEO MAPPING TO TOOLS
++
++| Video Concept | Primary Tool | Why |
++|---------------|--------------|-----|
++| Chain Diagram Animation | Manim | Programmatic node/edge animation |
++| Four Gates Checklist | Manim + MoviePy | Table reveal + checkmarks |
++| Normalization State Machine | Manim | State transition diagram |
++| Reconciliation 3-Tier Flow | Manim | Sankey/flow diagram |
++| Rights Algebra | Manim | Equation build-up animation |
++| Key Tables Reference | MoviePy | Static table with highlights |
++| Top Traps | Manim + MoviePy | Before/after comparison |
++| Publisher Traps | MoviePy | Card grid with logos |
++| Lab Flow | OBS + MoviePy | Screen recording + annotations |
++| CIS-SAM Exam Map | Manim | Pie chart + topic list |
++
++---
++
++## QUICK START COMMANDS
++
++### Install Local Stack (Ubuntu/WSL2/Linux)
++```bash
++# System deps
++sudo apt update && sudo apt install -y ffmpeg libcairo2-dev libpango1.0-dev \
++  pkg-config python3-dev build-essential
++
++# Python env
++python3 -m venv sam-video-env
++source sam-video-env/bin/activate
++
++# Core packages
++pip install manim moviepy pillow numpy
++
++# Optional: OpenGL backend for Manim (GPU)
++pip install manim[opengl]
++
++# TTS (Phase 2)
++pip install piper-tts  # or coqui-tts for XTTS
++```
++
++### Test Manim Install
++```bash
++manim --version
++# Should output: Manim Community v0.18.x
++
++# Quick test
++manim -pql -c "from manim import *; class Test(Scene): def construct(self): self.play(Write(Text('SAM Videos Ready!')))"
++```
++
++### Render Pipeline Script Template
++```python
++# render_sam_videos.py
++from manim import *
++from moviepy.editor import *
++import os
++
++OUTPUT_DIR = "videos/output"
++os.makedirs(OUTPUT_DIR, exist_ok=True)
++
++# 1. Render Manim scenes
++# manim -pqh scenes/chain_diagram.py ChainDiagram
++# manim -pqh scenes/normalization_states.py NormalizationStates
++# ... etc
++
++# 2. Composite with MoviePy
++clips = [
++    VideoFileClip("media/videos/chain_diagram/1080p60/ChainDiagram.mp4"),
++    VideoFileClip("media/videos/normalization_states/1080p60/NormalizationStates.mp4"),
++    # ...
++]
++
++final = concatenate_videoclips(clips, method="compose")
++final.write_videofile(f"{OUTPUT_DIR}/sam_masterclass_phase1.mp4", 
++                      codec="libx264", audio_codec="aac", fps=30)
++```
++
++---
++
++## FREE TIER BUDGET ESTIMATE (Monthly)
++
++| Resource | Free Tier | Paid Upgrade | Est. Monthly Cost |
++|----------|-----------|--------------|-------------------|
++| Local GPU (ASUS GX10) | Unlimited | - | $0 (electricity only) |
++| GitHub Actions | 2000 min | - | $0 (public repo) |
++| Google Colab | T4 GPU | Pro $10 | $0-10 |
++| ElevenLabs | 10k chars | $5-22 | $0-22 |
++| OpenAI TTS | - | Pay/use | ~$2-5 |
++| Replicate/RunPod | - | Pay/sec | ~$5-15 |
++| **Total (Phase 1)** | | | **$0** |
++| **Total (Phase 2)** | | | **$0-40** |
++
++---
++
++## NEXT STEPS
++
++1. **Set up local environment** (Manim + MoviePy + FFmpeg)
++2. **Create Manim scenes** for each core concept (start with Chain Diagram)
++3. **Test render pipeline** end-to-end
++4. **Phase 1**: Produce 8 visual-only videos
++5. **Phase 2**: Add TTS narration (start with Piper local, upgrade to ElevenLabs if needed)
++6. **Publish**: YouTube, GitHub Pages, or internal training portal
++
++---
++
++## ALTERNATIVE: NO-CODE / LOW-CODE OPTIONS
++
++If Python is not preferred:
++
++| Tool | Type | Cost | Best For |
++|------|------|------|----------|
++| Canva | Web video editor | Free tier | Simple slides, animations |
++| CapCut | Desktop/Mobile | Free | Quick edits, captions |
++| DaVinci Resolve | Desktop | Free | Professional editing |
++| Loom | Screen record | Free tier | Walkthroughs |
++| OBS + DaVinci | Local | Free | Full production |
++
++**Recommendation**: Stick with Manim + MoviePy for technical content quality and reproducibility. Use DaVinci Resolve only for final polish if needed.
+\ No newline at end of file
+diff --git a/videos/compose_final.py b/videos/compose_final.py
+new file mode 100644
+index 0000000000000..dfdd4daebb54b
+--- /dev/null
++++ b/videos/compose_final.py
+@@ -0,0 +1,214 @@
++#!/usr/bin/env python3
++"""
++Compose final SAM videos from rendered Manim scenes using MoviePy.
++Run from the videos/ directory after rendering: python compose_final.py
++"""
++
++import os
++from moviepy.editor import *
++
++# Configuration
++SCENES_DIR = "media/videos/01_chain_diagram"
++QUALITY_DIR = "1080p60"  # or 4K, 720p, 480p
++OUTPUT_DIR = "output"
++
++SCENE_FILES = [
++    ("ChainDiagram.mp4", "01_chain_diagram"),
++    ("FourGates.mp4", "02_four_gates"),
++    ("NormalizationStates.mp4", "03_normalization_states"),
++    ("ReconciliationTiers.mp4", "04_reconciliation_tiers"),
++    ("RightsAlgebra.mp4", "05_rights_algebra"),
++    ("TopTraps.mp4", "06_top_traps"),
++]
++
++# Video metadata
++VIDEO_META = {
++    "title": "ServiceNow SAM Masterclass",
++    "author": "ServiceNow Learning",
++    "description": "Core SAM concepts for CIS-SAM exam and job interviews",
++}
++
++def find_scene_file(scene_name, quality=QUALITY_DIR):
++    """Find the rendered scene file."""
++    path = os.path.join(SCENES_DIR, quality, scene_name)
++    if os.path.exists(path):
++        return path
++    # Try alternative quality dirs
++    for q in ["4K", "1080p60", "720p", "480p"]:
++        alt_path = os.path.join(SCENES_DIR, q, scene_name)
++        if os.path.exists(alt_path):
++            print(f"  Found at {q}: {alt_path}")
++            return alt_path
++    return None
++
++def create_intro_card(text, duration=3, fontsize=48, color="#58a6ff"):
++    """Create a simple text card for transitions."""
++    from moviepy.editor import TextClip, ColorClip
++    
++    bg = ColorClip(size=(1920, 1080), color=(13, 17, 23), duration=duration)
++    txt = TextClip(text, fontsize=fontsize, color=color, font="DejaVu-Sans-Bold",
++                   method='caption', size=(1600, None))
++    txt = txt.set_position('center').set_duration(duration)
++    return CompositeVideoClip([bg, txt])
++
++def create_outro_card(duration=4):
++    """Create outro card with links."""
++    from moviepy.editor import TextClip, ColorClip
++    
++    bg = ColorClip(size=(1920, 1080), color=(13, 17, 23), duration=duration)
++    
++    lines = [
++        "ServiceNow SAM Masterclass",
++        "",
++        "GitHub: github.com/eltonaguiar/alt_parallelswarm_SAM",
++        "Guide: eltonaguiar.github.io/ServiceNow_Learning_.../sam/sam-guide/",
++        "",
++        "CIS-SAM Exam Ready • Job Interview Ready",
++    ]
++    
++    txt = TextClip("\n".join(lines), fontsize=36, color="#c9d1d9", 
++                   font="DejaVu-Sans", method='caption', size=(1600, None))
++    txt = txt.set_position('center').set_duration(duration)
++    return CompositeVideoClip([bg, txt])
++
++def compose_masterclass():
++    """Compose all scenes into one masterclass video."""
++    print("Composing SAM Masterclass video...")
++    
++    clips = []
++    
++    # Intro
++    clips.append(create_intro_card("ServiceNow SAM Masterclass\nCore Concepts for CIS-SAM & Job Interviews", 4))
++    
++    # Scene transitions
++    scene_titles = [
++        "1. The SAM Chain: Install → Discovery Model → Software Model → Entitlement → Result",
++        "2. The Four Gates: Prerequisites for SAM to Work",
++        "3. Normalization States: Six States (Not Four!)",
++        "4. Reconciliation Results: Three Tiers",
++        "5. Rights Algebra: The Core Math of Compliance",
++        "6. Top 7 SAM Traps: Interview Gold",
++    ]
++    
++    for i, (scene_file, _) in enumerate(SCENE_FILES):
++        # Title card
++        clips.append(create_intro_card(scene_titles[i], 2.5, fontsize=36))
++        
++        # Scene
++        path = find_scene_file(scene_file)
++        if path:
++            clip = VideoFileClip(path)
++            clips.append(clip)
++            print(f"  Added: {scene_file} ({clip.duration:.1f}s)")
++        else:
++            print(f"  WARNING: Missing {scene_file}")
++            # Placeholder
++            clips.append(create_intro_card(f"[MISSING: {scene_file}]", 3, color="#f85149"))
++    
++    # Outro
++    clips.append(create_outro_card(5))
++    
++    # Concatenate
++    print("\nConcatenating clips...")
++    final = concatenate_videoclips(clips, method="compose")
++    
++    # Output
++    os.makedirs(OUTPUT_DIR, exist_ok=True)
++    output_path = os.path.join(OUTPUT_DIR, "SAM_Masterclass_Phase1_VisualOnly.mp4")
++    
++    print(f"Rendering to: {output_path}")
++    print(f"Total duration: {final.duration:.1f}s ({final.duration/60:.1f} min)")
++    
++    final.write_videofile(
++        output_path,
++        codec="libx264",
++        audio_codec="aac",
++        fps=30,
++        preset="medium",
++        bitrate="8000k",
++        threads=4,
++        logger="bar"
++    )
++    
++    print(f"\n✓ Masterclass video created: {output_path}")
++    return output_path
++
++def compose_individual_videos():
++    """Create individual topic videos (better for YouTube playlist)."""
++    print("\nCreating individual topic videos...")
++    
++    os.makedirs(OUTPUT_DIR, exist_ok=True)
++    
++    for i, (scene_file, short_name) in enumerate(SCENE_FILES):
++        path = find_scene_file(scene_file)
++        if not path:
++            print(f"  Skipping {short_name}: source not found")
++            continue
++        
++        clip = VideoFileClip(path)
++        
++        # Add title card at start
++        title_text = f"SAM Concept {i+1}: {short_name.replace('_', ' ').title()}"
++        title_card = create_intro_card(title_text, 2, fontsize=40)
++        
++        # Add brief outro
++        outro = create_intro_card("Next: " + (SCENE_FILES[i+1][1].replace('_', ' ').title() if i+1 < len(SCENE_FILES) else "End of Series"), 2, fontsize=32, color="#7ee787")
++        
++        combined = concatenate_videoclips([title_card, clip, outro], method="compose")
++        
++        output_path = os.path.join(OUTPUT_DIR, f"SAM_{short_name}_Phase1.mp4")
++        combined.write_videofile(
++            output_path,
++            codec="libx264",
++            audio_codec="aac",
++            fps=30,
++            preset="medium",
++            bitrate="6000k",
++            logger=None
++        )
++        print(f"  ✓ Created: {output_path}")
++
++def main():
++    print("=" * 60)
++    print("SAM Video Composer (MoviePy)")
++    print("=" * 60)
++    
++    # Check MoviePy
++    try:
++        import moviepy
++        print(f"MoviePy version: {moviepy.__version__}")
++    except ImportError:
++        print("✗ MoviePy not installed: pip install moviepy")
++        return
++    
++    # Check FFmpeg
++    try:
++        subprocess.run(["ffmpeg", "-version"], capture_output=True, check=True)
++        print("FFmpeg: Available")
++    except:
++        print("✗ FFmpeg not found. Install: sudo apt install ffmpeg")
++        return
++    
++    # Check source files exist
++    found = 0
++    for scene_file, _ in SCENE_FILES:
++        if find_scene_file(scene_file):
++            found += 1
++    print(f"Found {found}/{len(SCENE_FILES)} scene files")
++    
++    if found == 0:
++        print("No rendered scenes found. Run render_all.py first.")
++        return
++    
++    # Compose
++    compose_masterclass()
++    compose_individual_videos()
++    
++    print("\n" + "="*60)
++    print("COMPOSITION COMPLETE")
++    print("="*60)
++    print(f"Output directory: {os.path.abspath(OUTPUT_DIR)}")
++
++if __name__ == "__main__":
++    import subprocess
++    main()
+\ No newline at end of file
+diff --git a/videos/merge_audio_video.py b/videos/merge_audio_video.py
+new file mode 100644
+index 0000000000000..e3bcada2781d6
+--- /dev/null
++++ b/videos/merge_audio_video.py
+@@ -0,0 +1,173 @@
++#!/usr/bin/env python3
++"""
++Merge video files with TTS narration audio - Phase 2
++Creates final videos with synchronized audio narration.
++"""
++
++import os
++from moviepy.editor import *
++
++VIDEO_DIR = "output"
++AUDIO_DIR = "narration"
++OUTPUT_DIR = "output_final"
++
++SCENE_FILES = [
++    ("SAM_01_chain_diagram_Phase1.mp4", "01_chain_diagram.wav", "SAM_01_chain_diagram_FINAL.mp4"),
++    ("SAM_02_four_gates_Phase1.mp4", "02_four_gates.wav", "SAM_02_four_gates_FINAL.mp4"),
++    ("SAM_03_normalization_states_Phase1.mp4", "03_normalization_states.wav", "SAM_03_normalization_states_FINAL.mp4"),
++    ("SAM_04_reconciliation_tiers_Phase1.mp4", "04_reconciliation_tiers.wav", "SAM_04_reconciliation_tiers_FINAL.mp4"),
++    ("SAM_05_rights_algebra_Phase1.mp4", "05_rights_algebra.wav", "SAM_05_rights_algebra_FINAL.mp4"),
++    ("SAM_06_top_traps_Phase1.mp4", "06_top_traps.wav", "SAM_06_top_traps_FINAL.mp4"),
++]
++
++MASTERCLASS_VIDEO = "SAM_Masterclass_Phase1_VisualOnly.mp4"
++MASTERCLASS_AUDIO = "masterclass_full.wav"
++MASTERCLASS_OUTPUT = "SAM_Masterclass_FINAL.mp4"
++
++def merge_video_audio(video_path, audio_path, output_path):
++    """Merge a video file with an audio file."""
++    print(f"\nMerging: {os.path.basename(video_path)} + {os.path.basename(audio_path)}")
++    
++    try:
++        video = VideoFileClip(video_path)
++        audio = AudioFileClip(audio_path)
++        
++        print(f"  Video duration: {video.duration:.1f}s")
++        print(f"  Audio duration: {audio.duration:.1f}s")
++        
++        # If audio is longer, extend video with freeze frame
++        if audio.duration > video.duration:
++            print(f"  Audio longer by {audio.duration - video.duration:.1f}s - extending video")
++            # Add freeze frame at end
++            last_frame = video.to_ImageClip(t=video.duration - 0.01).set_duration(audio.duration - video.duration)
++            video = concatenate_videoclips([video, last_frame], method="compose")
++        # If video is longer, loop audio or trim video
++        elif video.duration > audio.duration:
++            print(f"  Video longer by {video.duration - audio.duration:.1f}s - trimming video")
++            video = video.subclip(0, audio.duration)
++        
++        # Set audio
++        final = video.set_audio(audio)
++        
++        # Write output
++        os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
++        final.write_videofile(
++            output_path,
++            codec="libx264",
++            audio_codec="aac",
++            fps=30,
++            preset="medium",
++            bitrate="8000k",
++            logger="bar"
++        )
++        
++        print(f"  ✓ Created: {output_path}")
++        return True
++        
++    except Exception as e:
++        print(f"  ✗ Error: {e}")
++        return False
++
++def create_masterclass_audio():
++    """Concatenate all narration files into one masterclass audio."""
++    print("\nCreating masterclass audio...")
++    
++    audio_clips = []
++    for _, audio_file, _ in SCENE_FILES:
++        path = os.path.join(AUDIO_DIR, audio_file)
++        if os.path.exists(path):
++            audio_clips.append(AudioFileClip(path))
++            print(f"  Added: {audio_file}")
++        else:
++            print(f"  Missing: {audio_file}")
++    
++    if not audio_clips:
++        print("No audio files found!")
++        return False
++    
++    master_audio = concatenate_audioclips(audio_clips)
++    output_path = os.path.join(AUDIO_DIR, MASTERCLASS_AUDIO)
++    
++    master_audio.write_audiofile(output_path, fps=44100, codec='pcm_s16le')
++    print(f"  ✓ Master audio: {output_path} ({master_audio.duration:.1f}s)")
++    return True
++
++def main():
++    print("=" * 60)
++    print("SAM Video + Audio Merger (Phase 2)")
++    print("=" * 60)
++    
++    # Check directories
++    if not os.path.exists(VIDEO_DIR):
++        print(f"✗ Video directory not found: {VIDEO_DIR}")
++        print("  Run compose_final.py first to generate Phase 1 videos")
++        return
++    
++    if not os.path.exists(AUDIO_DIR):
++        print(f"✗ Audio directory not found: {AUDIO_DIR}")
++        print("  Run tts_narration.py first to generate narration")
++        return
++    
++    # Check individual videos exist
++    print("\nChecking individual videos...")
++    missing_videos = []
++    for video_file, _, _ in SCENE_FILES:
++        path = os.path.join(VIDEO_DIR, video_file)
++        if not os.path.exists(path):
++            missing_videos.append(video_file)
++        else:
++            print(f"  ✓ {video_file}")
++    
++    if missing_videos:
++        print(f"Missing videos: {missing_videos}")
++        print("Run compose_final.py to generate them")
++    
++    # Check audio files exist
++    print("\nChecking narration audio...")
++    missing_audio = []
++    for _, audio_file, _ in SCENE_FILES:
++        path = os.path.join(AUDIO_DIR, audio_file)
++        if not os.path.exists(path):
++            missing_audio.append(audio_file)
++        else:
++            print(f"  ✓ {audio_file}")
++    
++    if missing_audio:
++        print(f"Missing audio: {missing_audio}")
++        print("Run tts_narration.py to generate them")
++        return
++    
++    # Merge individual videos
++    print("\n" + "="*60)
++    print("Merging individual topic videos...")
++    print("="*60)
++    
++    os.makedirs(OUTPUT_DIR, exist_ok=True)
++    success = 0
++    for video_file, audio_file, output_file in SCENE_FILES:
++        vpath = os.path.join(VIDEO_DIR, video_file)
++        apath = os.path.join(AUDIO_DIR, audio_file)
++        opath = os.path.join(OUTPUT_DIR, output_file)
++        
++        if merge_video_audio(vpath, apath, opath):
++            success += 1
++    
++    # Create and merge masterclass
++    print("\n" + "="*60)
++    print("Creating masterclass video...")
++    print("="*60)
++    
++    master_video_path = os.path.join(VIDEO_DIR, MASTERCLASS_VIDEO)
++    if os.path.exists(master_video_path):
++        if create_masterclass_audio():
++            master_audio_path = os.path.join(AUDIO_DIR, MASTERCLASS_AUDIO)
++            master_output = os.path.join(OUTPUT_DIR, MASTERCLASS_OUTPUT)
++            merge_video_audio(master_video_path, master_audio_path, master_output)
++    
++    print("\n" + "="*60)
++    print(f"PHASE 2 COMPLETE: {success}/{len(SCENE_FILES)} videos merged")
++    print(f"Final videos in: {os.path.abspath(OUTPUT_DIR)}")
++    print("="*60)
++
++if __name__ == "__main__":
++    main()
+\ No newline at end of file
+diff --git a/videos/render_all.py b/videos/render_all.py
+new file mode 100644
+index 0000000000000..86f71bce9ac92
+--- /dev/null
++++ b/videos/render_all.py
+@@ -0,0 +1,88 @@
++#!/usr/bin/env python3
++"""
++Render all SAM video scenes using Manim.
++Run from the videos/ directory: python render_all.py
++"""
++
++import subprocess
++import sys
++import os
++
++SCENES = [
++    ("ChainDiagram", "01_chain_diagram.mp4", "The SAM Chain Diagram"),
++    ("FourGates", "02_four_gates.mp4", "The Four Gates"),
++    ("NormalizationStates", "03_normalization_states.mp4", "Normalization States (Six)"),
++    ("ReconciliationTiers", "04_reconciliation_tiers.mp4", "Reconciliation Three Tiers"),
++    ("RightsAlgebra", "05_rights_algebra.mp4", "Rights Algebra"),
++    ("TopTraps", "06_top_traps.mp4", "Top 7 SAM Traps"),
++]
++
++SCENE_FILE = "scenes/01_chain_diagram.py"
++QUALITY = "h"  # h=1080p60, k=4K, m=720p, l=480p
++PREVIEW = False  # Set True to auto-open after render
++
++def render_scene(scene_class, output_name, description):
++    print(f"\n{'='*60}")
++    print(f"Rendering: {description}")
++    print(f"Scene: {scene_class} -> {output_name}")
++    print(f"{'='*60}")
++    
++    cmd = [
++        "manim",
++        f"-pq{QUALITY}",
++        SCENE_FILE,
++        scene_class,
++        "-o", output_name,
++    ]
++    
++    if not PREVIEW:
++        cmd.insert(2, "--disable_caching")
++    
++    try:
++        result = subprocess.run(cmd, check=True, capture_output=False)
++        print(f"✓ Success: {output_name}")
++        return True
++    except subprocess.CalledProcessError as e:
++        print(f"✗ Failed: {scene_class} (exit code {e.returncode})")
++        return False
++    except FileNotFoundError:
++        print("✗ Error: 'manim' command not found. Install with: pip install manim")
++        return False
++
++def main():
++    print("SAM Video Renderer")
++    print("=" * 60)
++    print(f"Scene file: {SCENE_FILE}")
++    print(f"Quality: {'1080p60' if QUALITY=='h' else '4K' if QUALITY=='k' else '720p' if QUALITY=='m' else '480p'}")
++    print(f"Preview mode: {PREVIEW}")
++    
++    if not os.path.exists(SCENE_FILE):
++        print(f"✗ Scene file not found: {SCENE_FILE}")
++        sys.exit(1)
++    
++    os.makedirs("output", exist_ok=True)
++    
++    results = []
++    for scene_class, output_name, description in SCENES:
++        success = render_scene(scene_class, output_name, description)
++        results.append((description, success))
++    
++    print("\n" + "="*60)
++    print("RENDER SUMMARY")
++    print("="*60)
++    all_ok = True
++    for desc, ok in results:
++        status = "✓ PASS" if ok else "✗ FAIL"
++        print(f"  {status}: {desc}")
++        if not ok:
++            all_ok = False
++    
++    if all_ok:
++        print("\n✓ All scenes rendered successfully!")
++        print(f"Output files in: {os.path.abspath('media/videos')}")
++    else:
++        print("\n✗ Some scenes failed. Check errors above.")
++        sys.exit(1)
++
++if __name__ == "__main__":
++    main()
+\ No newline at end of file
+diff --git a/videos/scenes/01_chain_diagram.py b/videos/scenes/01_chain_diagram.py
+new file mode 100644
+index 0000000000000..ec858d53116f8
+--- /dev/null
++++ b/videos/scenes/01_chain_diagram.py
+@@ -0,0 +1,395 @@
++from manim import *
++import os
++
++config.pixel_height = 1080
++config.pixel_width = 1920
++config.frame_rate = 30
++config.background_color = "#0d1117"
++
++class ChainDiagram(Scene):
++    def construct(self):
++        # Title
++        title = Text("The SAM Chain: Install → Discovery Model → Software Model → Entitlement → Result", 
++                     font_size=36, color="#58a6ff").to_edge(UP, buff=0.5)
++        self.play(Write(title), run_time=1.5)
++        self.wait(0.5)
++
++        # Define the chain nodes
++        nodes_data = [
++            ("CI\n(CMDB/IRE)", "#7ee787", "cmdb_ci"),
++            ("cmdb_sam_sw_install\n(one install per device)", "#d2a8ff", "install"),
++            ("cmdb_sam_sw_discovery_model\n(raw fingerprint + normalized)", "#ffa657", "discovery_model"),
++            ("cmdb_software_product_model\n(purchased product profile)", "#ff7b72", "software_model"),
++            ("alm_license\n(rights + metric + dates)", "#a5d6ff", "entitlement"),
++            ("RECONCILIATION\n(rights vs demand)", "#ffdf5d", "recon"),
++        ]
++
++        results_data = [
++            ("samp_product_result", "#7ee787"),
++            ("Software Model Results", "#d2a8ff"),
++            ("samp_license_metric_result", "#ffa657"),
++        ]
++
++        # Create nodes
++        nodes = []
++        for i, (label, color, key) in enumerate(nodes_data):
++            box = RoundedRectangle(
++                width=3.2, height=1.6,
++                corner_radius=0.15,
++                fill_color=color, fill_opacity=0.15,
++                stroke_color=color, stroke_width=2
++            )
++            text = Text(label, font_size=20, color=color, line_spacing=1.1).move_to(box.get_center())
++            group = VGroup(box, text)
++            nodes.append(group)
++
++        # Arrange horizontally
++        node_group = VGroup(*nodes).arrange(RIGHT, buff=1.0).next_to(title, DOWN, buff=1.0)
++        
++        # Create arrows between nodes
++        arrows = []
++        for i in range(len(nodes) - 1):
++            arrow = Arrow(
++                nodes[i].get_right(), nodes[i+1].get_left(),
++                buff=0.2, stroke_width=3, color="#8b949e",
++                tip_length=0.2
++            )
++            arrows.append(arrow)
++
++        # Create result boxes below reconciliation
++        result_nodes = []
++        for label, color in results_data:
++            box = RoundedRectangle(
++                width=3.0, height=1.0,
++                corner_radius=0.1,
++                fill_color=color, fill_opacity=0.1,
++                stroke_color=color, stroke_width=1.5
++            )
++            text = Text(label, font_size=18, color=color).move_to(box.get_center())
++            group = VGroup(box, text)
++            result_nodes.append(group)
++
++        result_group = VGroup(*result_nodes).arrange(RIGHT, buff=0.8)
++        result_group.next_to(nodes[-1], DOWN, buff=1.2)
++
++        # Arrows from reconciliation to results
++        recon_arrows = []
++        for rn in result_nodes:
++            arrow = Arrow(
++                nodes[-1].get_bottom() + DOWN * 0.2,
++                rn.get_top(),
++                buff=0.1, stroke_width=2, color="#8b949e",
++                tip_length=0.15
++            )
++            recon_arrows.append(arrow)
++
++        # Animate chain
++        for i, node in enumerate(nodes):
++            self.play(FadeIn(node, shift=UP * 0.3), run_time=0.5)
++            if i < len(arrows):
++                self.play(GrowArrow(arrows[i]), run_time=0.4)
++            self.wait(0.2)
++
++        # Show reconciliation highlight
++        self.play(nodes[-1][0].animate.set_fill(opacity=0.3), run_time=0.5)
++        self.wait(0.3)
++
++        # Show results
++        for i, rn in enumerate(result_nodes):
++            self.play(FadeIn(rn, shift=UP * 0.3), GrowArrow(recon_arrows[i]), run_time=0.4)
++
++        # Key insight text
++        insight = Text(
++            "Install → Discovery Model → Software Model → Entitlement → Result",
++            font_size=28, color="#58a6ff", weight=BOLD
++        ).next_to(result_group, DOWN, buff=1.0)
++        
++        self.play(Write(insight), run_time=1.0)
++        self.wait(2)
++
++        # Fade out
++        all_mobjects = VGroup(title, node_group, *arrows, result_group, *recon_arrows, insight)
++        self.play(FadeOut(all_mobjects), run_time=1.0)
++
++
++class FourGates(Scene):
++    def construct(self):
++        config.background_color = "#0d1117"
++        
++        title = Text("The Four Gates: Prerequisites for SAM to Work", 
++                     font_size=40, color="#58a6ff").to_edge(UP, buff=0.5)
++        self.play(Write(title), run_time=1.0)
++
++        gates = [
++            ("1. Schema +\nEdition", "Correct plugin installed\nSAM tables present", "#7ee787"),
++            ("2. CMDB +\nCI Identity", "One CI per device\nIRE rules reviewed", "#d2a8ff"),
++            ("3. Discovery\nFeed", "One trusted source\npopulating installs", "#ffa657"),
++            ("4. Normalization +\nEntitlements", "Models normalize\nEvery entitlement has model + metric", "#ff7b72"),
++        ]
++
++        gate_groups = []
++        for i, (gate_title, desc, color) in enumerate(gates):
++            box = RoundedRectangle(
++                width=4.2, height=2.8,
++                corner_radius=0.2,
++                fill_color=color, fill_opacity=0.1,
++                stroke_color=color, stroke_width=2
++            )
++            
++            num = Text(gate_title.split(".")[0] + ".", font_size=48, color=color, weight=BOLD)
++            num.move_to(box.get_top() + DOWN * 0.6 + LEFT * 1.6)
++            
++            g_title = Text(gate_title.split("\n")[0] + " " + gate_title.split("\n")[1], 
++                          font_size=24, color=color, weight=BOLD)
++            g_title.move_to(box.get_top() + DOWN * 0.6 + RIGHT * 0.3)
++            
++            desc_text = Text(desc, font_size=18, color="#c9d1d9", line_spacing=1.3)
++            desc_text.move_to(box.get_center() + DOWN * 0.2)
++            
++            check = Text("✓ PASS", font_size=24, color=color, weight=BOLD).move_to(box.get_bottom() + UP * 0.5)
++            check.set_opacity(0)
++            
++            group = VGroup(box, num, g_title, desc_text, check)
++            gate_groups.append(group)
++
++        gate_row = VGroup(*gate_groups).arrange(RIGHT, buff=0.6).next_to(title, DOWN, buff=1.0)
++
++        # Animate gates appearing
++        for i, gg in enumerate(gate_groups):
++            self.play(FadeIn(gg, shift=UP * 0.5), run_time=0.6)
++            self.play(gg[4].animate.set_opacity(1), run_time=0.3)  # checkmark
++            self.wait(0.2)
++
++        # Consequence text
++        consequence = Text(
++            "If ANY gate fails → reconciliation produces garbage data → wrong compliance position",
++            font_size=24, color="#f85149", weight=BOLD
++        ).next_to(gate_row, DOWN, buff=1.0)
++        
++        self.play(Write(consequence), run_time=1.0)
++        self.wait(2)
++        self.play(FadeOut(VGroup(title, gate_row, consequence)), run_time=1.0)
++
++
++class NormalizationStates(Scene):
++    def construct(self):
++        config.background_color = "#0d1117"
++        
++        title = Text("Normalization Statuses: Six States (Not Four!)", 
++                     font_size=38, color="#58a6ff").to_edge(UP, buff=0.5)
++        self.play(Write(title), run_time=1.0)
++
++        states = [
++            ("New", "Auto-created from\ndiscovery", "No", "No", "#7ee787"),
++            ("Match Not Found", "No match in\ncontent library", "Yes", "No", "#ffa657"),
++            ("Publisher\nNormalized", "Matched to publisher\ncontent", "Yes", "Yes → MNF", "#d2a8ff"),
++            ("Partially\nNormalized", "Partial match\n(version/edition missing)", "Yes", "Yes → MNF", "#a5d6ff"),
++            ("Normalized", "Fully matched\nto software model", "No", "Yes → MNF", "#7ee787"),
++            ("Manually\nNormalized", "Admin manually\nassigned model", "No", "No", "#ff7b72"),
++        ]
++
++        # Table header
++        headers = ["Status", "Meaning", "Manual\nNormalize?", "Revert?", "Reverts To"]
++        col_widths = [2.2, 2.8, 1.8, 1.2, 2.0]
++        
++        table = Table(
++            [headers] + [[s[0], s[1], s[2], s[3], "Match Not Found" if s[3]=="Yes" else "—"] for s in states],
++            col_widths=col_widths,
++            include_outer_lines=True,
++            line_config={"stroke_color": "#30363d", "stroke_width": 1},
++            element_to_mobject_config={"font_size": 16}
++        )
++        table.scale(0.7)
++        table.next_to(title, DOWN, buff=0.5)
++
++        # Color code rows
++        for i, (_, _, _, _, color) in enumerate(states):
++            for j in range(len(headers)):
++                cell = table.get_entries((i+1, j))
++                cell.set_color(color)
++                if j == 0:
++                    cell.set_weight(BOLD)
++
++        self.play(Create(table), run_time=2.0)
++        
++        # Highlight key insight
++        insight = Text(
++            "KEY: All reverts go to 'Match Not Found' • Pattern-normalized models CANNOT be reverted",
++            font_size=22, color="#ffdf5d", weight=BOLD
++        ).next_to(table, DOWN, buff=0.8)
++        
++        self.play(Write(insight), run_time=1.0)
++        self.wait(2.5)
++        self.play(FadeOut(VGroup(title, table, insight)), run_time=1.0)
++
++
++class ReconciliationTiers(Scene):
++    def construct(self):
++        config.background_color = "#0d1117"
++        
++        title = Text("Reconciliation Results: Three Tiers", 
++                     font_size=38, color="#58a6ff").to_edge(UP, buff=0.5)
++        self.play(Write(title), run_time=1.0)
++
++        tiers = [
++            ("PRODUCT TIER", "samp_product_result", 
++             ["Is the product compliant?", "What is the cost/savings?", "Roll-up view"],
++             "#7ee787"),
++            ("SOFTWARE MODEL TIER", "Software Model Results",
++             ["Which model is the problem?", "Drill-down from product", "Model-level compliance"],
++             "#d2a8ff"),
++            ("LICENSE METRIC TIER", "samp_license_metric_result",
++             ["Rights owned vs used vs available", "Per metric (user, device, core, PVU...)", "The math layer"],
++             "#ffa657"),
++        ]
++
++        tier_groups = []
++        for tier_name, table_name, bullets, color in tiers:
++            box = RoundedRectangle(
++                width=5.5, height=3.5,
++                corner_radius=0.15,
++                fill_color=color, fill_opacity=0.1,
++                stroke_color=color, stroke_width=2
++            )
++            
++            t_name = Text(tier_name, font_size=26, color=color, weight=BOLD)
++            t_name.move_to(box.get_top() + DOWN * 0.6)
++            
++            t_table = Text(f"Table: {table_name}", font_size=18, color="#8b949e", font="Monospace")
++            t_table.move_to(box.get_top() + DOWN * 1.1)
++            
++            bullet_items = VGroup(*[
++                Text(f"• {b}", font_size=18, color="#c9d1d9", line_spacing=1.4)
++                for b in bullets
++            ]).arrange(DOWN, aligned_edge=LEFT, buff=0.15)
++            bullet_items.move_to(box.get_center() + DOWN * 0.2)
++            
++            group = VGroup(box, t_name, t_table, bullet_items)
++            tier_groups.append(group)
++
++        tier_row = VGroup(*tier_groups).arrange(RIGHT, buff=0.8).next_to(title, DOWN, buff=0.8)
++
++        for tg in tier_groups:
++            self.play(FadeIn(tg, shift=UP * 0.4), run_time=0.6)
++
++        # Run record
++        run_record = Text(
++            "Run Record: samp_reconciliation_result  •  NO single 'sam_sw_reconciliation_result' table exists",
++            font_size=20, color="#ffdf5d", weight=BOLD
++        ).next_to(tier_row, DOWN, buff=0.8)
++        
++        self.play(Write(run_record), run_time=1.0)
++        self.wait(2.5)
++        self.play(FadeOut(VGroup(title, tier_row, run_record)), run_time=1.0)
++
++
++class RightsAlgebra(Scene):
++    def construct(self):
++        config.background_color = "#0d1117"
++        
++        title = Text("Rights Algebra: The Core Math of Compliance", 
++                     font_size=38, color="#58a6ff").to_edge(UP, buff=0.5)
++        self.play(Write(title), run_time=1.0)
++
++        equations = [
++            ("Rights Owned", "= Σ active entitlements sharing the metric", "#7ee787"),
++            ("Rights Used", "= Allocated In Use + Not Allocated In Use + Installed", "#ffa657"),
++            ("Rights Available", "= Rights Owned − Rights Used", "#d2a8ff"),
++            ("Allocated Not In Use", "= Wasted rights → REMOVE allocations", "#ff7b72"),
++            ("Not Allocated In Use", "= Unallocated consumption → CREATE allocations or REMOVE installs", "#a5d6ff"),
++        ]
++
++        eq_groups = []
++        for i, (name, formula, color) in enumerate(equations):
++            n = Text(name, font_size=24, color=color, weight=BOLD)
++            f = Text(formula, font_size=20, color="#c9d1d9", font="Monospace")
++            group = VGroup(n, f).arrange(RIGHT, buff=0.5)
++            eq_groups.append(group)
++
++        eq_column = VGroup(*eq_groups).arrange(DOWN, buff=0.6, aligned_edge=LEFT)
++        eq_column.next_to(title, DOWN, buff=1.0).to_edge(LEFT, buff=1.0)
++
++        for eg in eq_groups:
++            self.play(Write(eg), run_time=0.6)
++
++        # Compliance positions
++        positions = [
++            ("COMPLIANT", "Rights Owned ≥ Rights Used", "#7ee787"),
++            ("UNDER-LICENSED", "Rights Used > Rights Owned  (AUDIT EXPOSURE)", "#f85149"),
++            ("OVER-LICENSED", "Rights Owned > Rights Used  (WASTED SPEND)", "#ffdf5d"),
++        ]
++
++        pos_groups = []
++        for name, desc, color in positions:
++            box = RoundedRectangle(
++                width=5.5, height=1.2,
++                corner_radius=0.1,
++                fill_color=color, fill_opacity=0.15,
++                stroke_color=color, stroke_width=2
++            )
++            t = Text(f"{name}: {desc}", font_size=20, color=color, weight=BOLD)
++            t.move_to(box.get_center())
++            group = VGroup(box, t)
++            pos_groups.append(group)
++
++        pos_column = VGroup(*pos_groups).arrange(DOWN, buff=0.3)
++        pos_column.next_to(eq_column, RIGHT, buff=2.0)
++
++        for pg in pos_groups:
++            self.play(FadeIn(pg, shift=LEFT * 0.3), run_time=0.5)
++
++        self.wait(2.5)
++        self.play(FadeOut(VGroup(title, eq_column, pos_column)), run_time=1.0)
++
++
++class TopTraps(Scene):
++    def construct(self):
++        config.background_color = "#0d1117"
++        
++        title = Text("Top 7 SAM Traps (Interview Gold)", 
++                     font_size=38, color="#58a6ff").to_edge(UP, buff=0.5)
++        self.play(Write(title), run_time=1.0)
++
++        traps = [
++            ("1. Metric Mismatch", "Model metric ≠ Entitlement metric\n→ Silently meaningless result", "#f85149"),
++            ("2. Duplicate Installs", "Multiple discovery sources\n→ Inflated demand; configure dedup", "#ffa657"),
++            ("3. Unnormalized Titles", "Raw titles stay 'Unlicensed/Unknown'\n→ Normalize BEFORE auto-create", "#ffdf5d"),
++            ("4. Maintenance as License", "Support/maintenance treated as license\n→ False compliance position", "#ff7b72"),
++            ("5. Out-of-Scope Devices", "Leased/ignored devices keep installs\n→ Phantom demand; use exclude-CI job", "#d2a8ff"),
++            ("6. First Recon = Invoice", "Treating first run as true-up\n→ Use as data-quality loop instead", "#a5d6ff"),
++            ("7. Dead SaaS Connector", "Connector fails silently\n→ 'No waste' illusion; monitor health", "#7ee787"),
++        ]
++
++        trap_groups = []
++        for i, (name, desc, color) in enumerate(traps):
++            box = RoundedRectangle(
++                width=8.5, height=1.4,
++                corner_radius=0.1,
++                fill_color=color, fill_opacity=0.1,
++                stroke_color=color, stroke_width=1.5
++            )
++            n = Text(name, font_size=22, color=color, weight=BOLD)
++            d = Text(desc, font_size=18, color="#c9d1d9")
++            content = VGroup(n, d).arrange(RIGHT, buff=0.4).move_to(box.get_center())
++            group = VGroup(box, content)
++            trap_groups.append(group)
++
++        trap_column = VGroup(*trap_groups).arrange(DOWN, buff=0.25)
++        trap_column.next_to(title, DOWN, buff=0.5).scale(0.9)
++
++        for i, tg in enumerate(trap_column):
++            self.play(FadeIn(tg, shift=RIGHT * 0.3), run_time=0.4)
++            if i == 2:  # Pause at trap 3
++                self.wait(0.3)
++
++        self.wait(2.0)
++        self.play(FadeOut(VGroup(title, trap_column)), run_time=1.0)
++
++
++# Render commands:
++# manim -pqh 01_chain_diagram.py ChainDiagram
++# manim -pqh 01_chain_diagram.py FourGates
++# manim -pqh 01_chain_diagram.py NormalizationStates
++# manim -pqh 01_chain_diagram.py ReconciliationTiers
++# manim -pqh 01_chain_diagram.py RightsAlgebra
++# manim -pqh 01_chain_diagram.py TopTraps
+\ No newline at end of file
+diff --git a/videos/setup.sh b/videos/setup.sh
+new file mode 100755
+index 0000000000000..b1c1a9bdb5b82
+--- /dev/null
++++ b/videos/setup.sh
+@@ -0,0 +1,146 @@
++#!/bin/bash
++# Setup script for SAM Video Production Pipeline
++# Run from the videos/ directory
++
++set -e
++
++echo "========================================="
++echo "SAM Video Production - Environment Setup"
++echo "========================================="
++
++# Detect OS
++if [[ "$OSTYPE" == "linux-gnu"* ]]; then
++    OS="linux"
++elif [[ "$OSTYPE" == "darwin"* ]]; then
++    OS="macos"
++elif [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" ]]; then
++    OS="windows"
++else
++    OS="unknown"
++fi
++
++echo "Detected OS: $OS"
++
++# Install system dependencies
++if [[ "$OS" == "linux" ]]; then
++    echo ""
++    echo "Installing system dependencies (requires sudo)..."
++    sudo apt update
++    sudo apt install -y \
++        ffmpeg \
++        libcairo2-dev \
++        libpango1.0-dev \
++        pkg-config \
++        python3-dev \
++        python3-venv \
++        build-essential \
++        libgif-dev \
++        libjpeg-dev \
++        libpng-dev
++elif [[ "$OS" == "macos" ]]; then
++    echo ""
++    echo "Installing system dependencies via Homebrew..."
++    if ! command -v brew &> /dev/null; then
++        echo "Homebrew not found. Install from https://brew.sh"
++        exit 1
++    fi
++    brew install ffmpeg cairo pango pkg-config python3 giflib jpeg libpng
++elif [[ "$OS" == "windows" ]]; then
++    echo ""
++    echo "Windows detected. Please install manually:"
++    echo "  1. FFmpeg: https://ffmpeg.org/download.html"
++    echo "  2. Python 3.10+: https://python.org"
++    echo "  3. GTK3 (for Cairo): https://github.com/tschoonj/GTK-for-Windows-Runtime-Environment-Installer"
++    echo ""
++    read -p "Press Enter after installing dependencies..."
++fi
++
++# Create Python virtual environment
++echo ""
++echo "Creating Python virtual environment..."
++python3 -m venv sam-video-env
++source sam-video-env/bin/activate
++
++# Upgrade pip
++pip install --upgrade pip setuptools wheel
++
++# Install core Python packages
++echo ""
++echo "Installing Python packages..."
++pip install manim moviepy pillow numpy
++
++# Optional: OpenGL backend for Manim (GPU acceleration)
++echo ""
++read -p "Install Manim OpenGL backend for GPU acceleration? (y/N): " -n 1 -r
++echo
++if [[ $REPLY =~ ^[Yy]$ ]]; then
++    pip install "manim[opengl]"
++fi
++
++# Optional: TTS providers
++echo ""
++echo "TTS Provider Options (choose one or more):"
++echo "  1) Piper TTS (local, free, fast) - RECOMMENDED"
++echo "  2) Coqui XTTS v2 (local, free, voice cloning)"
++echo "  3) ElevenLabs (cloud, best quality, 10k free chars/mo)"
++echo "  4) OpenAI TTS (cloud, pay-per-use)"
++echo "  5) Skip TTS for now"
++read -p "Select TTS providers (e.g., 1,3): " tts_choice
++
++if [[ $tts_choice == *"1"* ]]; then
++    echo "Installing Piper TTS..."
++    pip install piper-tts
++    echo "Downloading default voice (en_US-lessac-medium)..."
++    python -c "import piper; piper.download_voice('en_US-lessac-medium')" 2>/dev/null || echo "Voice will download on first use"
++fi
++
++if [[ $tts_choice == *"2"* ]]; then
++    echo "Installing Coqui TTS..."
++    pip install coqui-tts
++fi
++
++if [[ $tts_choice == *"3"* ]]; then
++    echo "Installing ElevenLabs..."
++    pip install elevenlabs
++fi
++
++if [[ $tts_choice == *"4"* ]]; then
++    echo "Installing OpenAI..."
++    pip install openai
++fi
++
++# Verify installation
++echo ""
++echo "========================================="
++echo "Verifying Installation"
++echo "========================================="
++
++source sam-video-env/bin/activate
++
++echo -n "Manim: "
++manim --version
++
++echo -n "MoviePy: "
++python -c "import moviepy; print(moviepy.__version__)"
++
++echo -n "FFmpeg: "
++ffmpeg -version | head -1
++
++echo ""
++echo "========================================="
++echo "Setup Complete!"
++echo "========================================="
++echo ""
++echo "Next steps:"
++echo "  1. Activate environment:  source sam-video-env/bin/activate"
++echo "  2. Render scenes:         python render_all.py"
++echo "  3. Compose videos:        python compose_final.py"
++echo "  4. (Phase 2) Generate TTS: python tts_narration.py --provider piper"
++echo "  5. (Phase 2) Merge audio:  python merge_audio_video.py"
++echo ""
++echo "Output directories:"
++echo "  Phase 1 (visual):  output/"
++echo "  Phase 2 (audio):   narration/"
++echo "  Phase 2 (final):   output_final/"
++echo ""
++echo "See README.md for full documentation."
+\ No newline at end of file
+diff --git a/videos/tts_narration.py b/videos/tts_narration.py
+new file mode 100644
+index 0000000000000..2cb6b823d3486
+--- /dev/null
++++ b/videos/tts_narration.py
+@@ -0,0 +1,282 @@
++#!/usr/bin/env python3
++"""
++TTS Narration Generator for SAM Videos - Phase 2
++Supports: Piper (local, free), Coqui XTTS (local, free), ElevenLabs (cloud, free tier), OpenAI TTS (cloud, pay-per-use)
++"""
++
++import os
++import sys
++import json
++from pathlib import Path
++
++# Narration scripts for each scene
++NARRATION_SCRIPTS = {
++    "01_chain_diagram": """
++Welcome to the ServiceNow SAM Masterclass. This video covers the fundamental chain that drives all Software Asset Management.
++
++SAM reconciles what you own against what exists and is used, per software model and license metric, turning the difference into a compliance position.
++
++The chain has five links: First, a Configuration Item in the CMDB, governed by IRE rules. Second, an install record — one per device — in cmdb_sam_sw_install. Third, a discovery model in cmdb_sam_sw_discovery_model, carrying the raw fingerprint and normalized fields. Fourth, a software product model in cmdb_software_product_model, representing what you purchased. Fifth, an entitlement in alm_license, holding your rights, metric, and dates.
++
++Reconciliation compares rights versus demand and produces three result tiers: product-level in samp_product_result, software-model-level in Software Model Results, and license-metric-level in samp_license_metric_result. The run is recorded in samp_reconciliation_result.
++
++Memorize this chain: Install → Discovery Model → Software Model → Entitlement → Result. This is the backbone of every SAM question you'll face.
++""",
++    
++    "02_four_gates": """
++Before SAM can produce meaningful results, four gates must pass.
++
++Gate one: Schema and Edition. The correct SAM plugin must be installed, and SAM tables must be present. Without this, nothing works.
++
++Gate two: CMDB and CI Identity. There must be one CI per device, and IRE rules must be reviewed. Duplicate CIs mean duplicate installs.
++
++Gate three: Discovery Feed. One trusted source must populate installs. Multiple uncoordinated sources inflate demand.
++
++Gate four: Normalization and Entitlements. Models must normalize, and every entitlement must have a model and a metric. An entitlement without a metric is meaningless.
++
++If any gate fails, reconciliation produces garbage data, and you get the wrong compliance position. Verify all four before trusting any SAM report.
++""",
++    
++    "03_normalization_states": """
++Normalization statuses — there are six, not four. This is a common exam trap.
++
++New: Auto-created from discovery. No manual action, no revert.
++Match Not Found: No match in the content library. You CAN manually normalize. Cannot revert — it's already the floor.
++Publisher Normalized: Matched to publisher content. You CAN manually normalize. CAN revert — goes back to Match Not Found.
++Partially Normalized: Partial match, version or edition missing. You CAN manually normalize. CAN revert — goes back to Match Not Found.
++Normalized: Fully matched to a software model. No manual normalize needed. CAN revert — goes back to Match Not Found.
++Manually Normalized: Admin manually assigned the model. No manual normalize, no revert.
++
++Key rule: All reverts go to Match Not Found. Pattern-normalized models CANNOT be reverted. Know this table cold for the CIS-SAM exam.
++""",
++    
++    "04_reconciliation_tiers": """
++Reconciliation produces three tiers of results.
++
++Product tier: samp_product_result. Answers: Is the product compliant? What is the cost or savings? This is your executive roll-up view.
++
++Software Model tier: Software Model Results. Answers: Which specific model is the problem? Drill down from product to model.
++
++License Metric tier: samp_license_metric_result. Answers: Rights owned versus used versus available, per metric. This is the math layer — user, device, core, PVU, RVU, each calculated separately.
++
++The reconciliation run itself is recorded in samp_reconciliation_result. Note: There is NO single documented table called sam_sw_reconciliation_result. That's a common misconception.
++""",
++    
++    "05_rights_algebra": """
++The rights algebra is the core math of compliance. Master these five equations.
++
++Rights Owned equals the sum of active entitlements sharing the metric.
++Rights Used equals Allocated In Use plus Not Allocated In Use plus Installed.
++Rights Available equals Rights Owned minus Rights Used.
++Allocated Not In Use equals wasted rights — the fix is to remove allocations.
++Not Allocated In Use equals unallocated consumption — the fix is to create allocations or remove unallocated installs.
++
++Three compliance positions emerge:
++Compliant: Rights Owned greater than or equal to Rights Used.
++Under-licensed: Rights Used greater than Rights Owned — this is audit exposure.
++Over-licensed: Rights Owned greater than Rights Used — this is wasted spend.
++
++Every optimization action — reclamation, true-up, downgrade, harvest — moves you between these positions.
++""",
++    
++    "06_top_traps": """
++Top seven SAM traps. These appear constantly in exams and real implementations.
++
++Trap one: Metric mismatch. The software model metric differs from the entitlement metric. Result: silently meaningless reconciliation. Always verify metric alignment.
++
++Trap two: Duplicate installs. Multiple discovery sources feed the same device. Result: inflated demand. Configure deduplication rules in sam_sw_dedup_rule.
++
++Trap three: Unnormalized titles. Raw discovery titles stay unlicensed or unknown. Normalize BEFORE enabling auto-create software models.
++
++Trap four: Maintenance treated as a license. Support and maintenance contracts are not license entitlements. Including them creates false compliance.
++
++Trap five: Out-of-scope devices. Leased, ignored, or non-managed devices keep installs. Retired and Stolen CI status deletes installs automatically, but other states need the exclude-CI job.
++
++Trap six: First reconciliation treated as an invoice. The first run is a data quality loop, not a true-up. Fix the data, then re-reconcile.
++
++Trap seven: Dead SaaS connector. The connector fails silently. You see 'no waste' but it's an illusion. Monitor connector health religiously.
++""",
++}
++
++# TTS Provider configurations
++PROVIDERS = {
++    "piper": {
++        "name": "Piper TTS (Local, Free, Fast)",
++        "install": "pip install piper-tts",
++        "voices_dir": "~/.local/share/piper/voices",
++        "default_voice": "en_US-lessac-medium",
++        "cmd_template": 'piper --model {voice} --output_file "{output}" --text "{text}"',
++    },
++    "coqui": {
++        "name": "Coqui XTTS v2 (Local, Free, Voice Cloning)",
++        "install": "pip install coqui-tts",
++        "default_voice": "tts_models/multilingual/multi-dataset/xtts_v2",
++        "python_api": True,
++    },
++    "elevenlabs": {
++        "name": "ElevenLabs (Cloud, Best Quality, 10k free chars/mo)",
++        "install": "pip install elevenlabs",
++        "env_var": "ELEVENLABS_API_KEY",
++        "default_voice": "pNInz6obpgDQGcFmaJgB",  # Adam
++    },
++    "openai": {
++        "name": "OpenAI TTS (Cloud, Pay-per-use, $15/1M chars)",
++        "install": "pip install openai",
++        "env_var": "OPENAI_API_KEY",
++        "voices": ["alloy", "echo", "fable", "onyx", "nova", "shimmer"],
++        "default_voice": "onyx",
++    },
++}
++
++def generate_piper(text, output_path, voice="en_US-lessac-medium"):
++    """Generate TTS using Piper (local)."""
++    import subprocess
++    import shlex
++    
++    # Escape text for shell
++    escaped_text = text.replace('"', '\\"').replace("'", "\\'")
++    
++    cmd = f'piper --model {voice} --output_file "{output_path}" --text "{escaped_text}"'
++    
++    try:
++        result = subprocess.run(cmd, shell=True, capture_output=True, text=True, timeout=60)
++        if result.returncode == 0:
++            return True
++        else:
++            print(f"Piper error: {result.stderr}")
++            return False
++    except subprocess.TimeoutExpired:
++        print("Piper timeout")
++        return False
++    except FileNotFoundError:
++        print("Piper not installed. Run: pip install piper-tts")
++        return False
++
++def generate_coqui(text, output_path, voice="tts_models/multilingual/multi-dataset/xtts_v2", speaker_wav=None):
++    """Generate TTS using Coqui TTS (local)."""
++    try:
++        from TTS.api import TTS
++        tts = TTS(voice)
++        if speaker_wav:
++            tts.tts_to_file(text=text, file_path=output_path, speaker_wav=speaker_wav, language="en")
++        else:
++            tts.tts_to_file(text=text, file_path=output_path, language="en")
++        return True
++    except ImportError:
++        print("Coqui TTS not installed. Run: pip install coqui-tts")
++        return False
++    except Exception as e:
++        print(f"Coqui error: {e}")
++        return False
++
++def generate_elevenlabs(text, output_path, voice_id="pNInz6obpgDQGcFmaJgB", api_key=None):
++    """Generate TTS using ElevenLabs API."""
++    try:
++        from elevenlabs import generate, save, set_api_key
++        if api_key:
++            set_api_key(api_key)
++        import os
++        if not api_key:
++            api_key = os.getenv("ELEVENLABS_API_KEY")
++        if not api_key:
++            print("ElevenLabs API key not set. Set ELEVENLABS_API_KEY env var.")
++            return False
++        audio = generate(text=text, voice=voice_id, model="eleven_monolingual_v1")
++        save(audio, output_path)
++        return True
++    except ImportError:
++        print("ElevenLabs not installed. Run: pip install elevenlabs")
++        return False
++    except Exception as e:
++        print(f"ElevenLabs error: {e}")
++        return False
++
++def generate_openai(text, output_path, voice="onyx", api_key=None):
++    """Generate TTS using OpenAI API."""
++    try:
++        from openai import OpenAI
++        import os
++        if not api_key:
++            api_key = os.getenv("OPENAI_API_KEY")
++        if not api_key:
++            print("OpenAI API key not set. Set OPENAI_API_KEY env var.")
++            return False
++        client = OpenAI(api_key=api_key)
++        response = client.audio.speech.create(
++            model="tts-1-hd",
++            voice=voice,
++            input=text
++        )
++        response.stream_to_file(output_path)
++        return True
++    except ImportError:
++        print("OpenAI not installed. Run: pip install openai")
++        return False
++    except Exception as e:
++        print(f"OpenAI error: {e}")
++        return False
++
++def main():
++    import argparse
++    
++    parser = argparse.ArgumentParser(description="Generate TTS narration for SAM videos")
++    parser.add_argument("--provider", choices=["piper", "coqui", "elevenlabs", "openai"], 
++                       default="piper", help="TTS provider to use")
++    parser.add_argument("--voice", help="Voice ID/model to use")
++    parser.add_argument("--scene", help="Specific scene to generate (or all)")
++    parser.add_argument("--output-dir", default="narration", help="Output directory")
++    parser.add_argument("--list-providers", action="store_true", help="List available providers")
++    
++    args = parser.parse_args()
++    
++    if args.list_providers:
++        print("Available TTS Providers:")
++        for key, cfg in PROVIDERS.items():
++            print(f"  {key}: {cfg['name']}")
++            print(f"    Install: {cfg['install']}")
++        return
++    
++    # Create output directory
++    os.makedirs(args.output_dir, exist_ok=True)
++    
++    # Determine scenes to process
++    scenes = {args.scene: NARRATION_SCRIPTS[args.scene]} if args.scene else NARRATION_SCRIPTS
++    
++    # Provider-specific setup
++    provider_config = PROVIDERS[args.provider]
++    voice = args.voice or provider_config.get("default_voice")
++    
++    print(f"Provider: {provider_config['name']}")
++    print(f"Voice: {voice}")
++    print(f"Output dir: {args.output_dir}")
++    print(f"Scenes: {len(scenes)}")
++    print("-" * 50)
++    
++    success_count = 0
++    for scene_name, script in scenes.items():
++        output_path = os.path.join(args.output_dir, f"{scene_name}.wav")
++        print(f"\nGenerating: {scene_name}")
++        
++        if args.provider == "piper":
++            ok = generate_piper(script.strip(), output_path, voice)
++        elif args.provider == "coqui":
++            ok = generate_coqui(script.strip(), output_path, voice)
++        elif args.provider == "elevenlabs":
++            ok = generate_elevenlabs(script.strip(), output_path, voice)
++        elif args.provider == "openai":
++            ok = generate_openai(script.strip(), output_path, voice)
++        else:
++            ok = False
++        
++        if ok:
++            print(f"  ✓ Saved: {output_path}")
++            success_count += 1
++        else:
++            print(f"  ✗ Failed: {scene_name}")
++    
++    print(f"\n{'='*50}")
++    print(f"Complete: {success_count}/{len(scenes)} narrations generated")
++    print(f"Files in: {os.path.abspath(args.output_dir)}")
++
++if __name__ == "__main__":
++    main()
+\ No newline at end of file
+-- 
+2.56.1.windows.2
+

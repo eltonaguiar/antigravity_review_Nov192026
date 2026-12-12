@@ -1,0 +1,131 @@
+From 9fe8ee2fdbd5f4eae89247afc26eb5721dcbd80c Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 07:22:42 -0500
+Subject: [PATCH] fix(analyst-tracker): stop masking git add pathspec failures
+ and preserve SQLite DB
+
+- Replace glob-at-once git add predictions/data/*.csv 2>/dev/null || true
+  with per-file [ -f "$f" ] && git add loops so a missing *.csv never
+  aborts silently; real git errors now surface
+- Replace git reset *.db with per-file [ -e "$f" ] && git reset
+  loops so SQLite working DB state is preserved across jobs instead
+  of being silently discarded
+- Applied identically to both scrape-analysts and validate-prices
+  Commit results blocks
+
+Base SHA: 038b7cf59385981dc6af944e09bd5261e2830878
+
+[skip ci]
+---
+ .github/workflows/analyst-tracker.yml         | 20 +++++--
+ ...2026-12-11-pr4-analyst-tracker-pathspec.md | 60 +++++++++++++++++++
+ 2 files changed, 76 insertions(+), 4 deletions(-)
+ create mode 100644 updates/2026-12-11-pr4-analyst-tracker-pathspec.md
+
+diff --git a/.github/workflows/analyst-tracker.yml b/.github/workflows/analyst-tracker.yml
+index d79bc3263791c..31ef79e65c961 100644
+--- a/.github/workflows/analyst-tracker.yml
++++ b/.github/workflows/analyst-tracker.yml
+@@ -62,8 +62,14 @@ jobs:
+         run: |
+           git config user.name "github-actions[bot]"
+           git config user.email "github-actions[bot]@users.noreply.github.com"
+-          git add predictions/data/*.json predictions/data/*.csv 2>/dev/null || true
+-          git reset predictions/data/*.db predictions/data/*.db-journal 2>/dev/null || true
++          # Only stage files that actually exist; avoids fatal: pathspec errors when *.csv is absent
++          for f in predictions/data/*.json predictions/data/*.csv; do
++            [ -f "$f" ] && git add "$f"
++          done
++          # Ensure SQLite database files are never tracked/committed; do not fail if none exist
++          for f in predictions/data/*.db predictions/data/*.db-journal; do
++            [ -e "$f" ] && git reset -q "$f" 2>/dev/null || true
++          done
+           git diff --staged --quiet || git commit -m "Analyst tracker update $(date -u '+%Y-%m-%d %H:%M UTC') [skip ci]"
+           bash .github/scripts/safe_push.sh
+ 
+@@ -110,8 +116,14 @@ jobs:
+         run: |
+           git config user.name "github-actions[bot]"
+           git config user.email "github-actions[bot]@users.noreply.github.com"
+-          git add predictions/data/*.json predictions/data/*.csv 2>/dev/null || true
+-          git reset predictions/data/*.db predictions/data/*.db-journal 2>/dev/null || true
++          # Only stage files that actually exist; avoids fatal: pathspec errors when *.csv is absent
++          for f in predictions/data/*.json predictions/data/*.csv; do
++            [ -f "$f" ] && git add "$f"
++          done
++          # Ensure SQLite database files are never tracked/committed; do not fail if none exist
++          for f in predictions/data/*.db predictions/data/*.db-journal; do
++            [ -e "$f" ] && git reset -q "$f" 2>/dev/null || true
++          done
+           git diff --staged --quiet || git commit -m "Analyst validation $(date -u '+%Y-%m-%d %H:%M UTC') [skip ci]"
+           bash .github/scripts/safe_push.sh
+ 
+diff --git a/updates/2026-12-11-pr4-analyst-tracker-pathspec.md b/updates/2026-12-11-pr4-analyst-tracker-pathspec.md
+new file mode 100644
+index 0000000000000..35363be7cb128
+--- /dev/null
++++ b/updates/2026-12-11-pr4-analyst-tracker-pathspec.md
+@@ -0,0 +1,60 @@
++PR 4 — analyst-tracker pathspec fix (.github/workflows/analyst-tracker.yml)
++
++What was broken
++---------------
++Both `Commit results` steps (scrape-analysts L65-66, validate-prices L113-114)
++used:
++  git add predictions/data/*.json predictions/data/*.csv 2>/dev/null || true
++  git reset predictions/data/*.db predictions/data/*.db-journal 2>/dev/null || true
++
++Problems:
++1. `git add` of an unmatched glob is a fatal pathspec error; `2>/dev/null || true`
++   swallowed it, so a missing `*.csv` silently staged nothing instead of surfacing
++   the failure. (Confirmed failure mode from FTE #2118: "git add ...*.csv 无 CSV
++   时中止被 2>/dev/null || true 掩盖".)
++2. `git reset predictions/data/*.db ...` is meant to keep SQLite files out of git,
++   but masked reset failures the same way and could leave `.db` staged across jobs,
++   silently discarding working-DB changes on the next run.
++
++What changed
++------------
++Replaced both glob-at-once calls with per-file loops that only stage/reset files
++that actually exist:
++  for f in predictions/data/*.json predictions/data/*.csv; do
++    [ -f "$f" ] && git add "$f"
++  done
++  for f in predictions/data/*.db predictions/data/*.db-journal; do
++    [ -e "$f" ] && git reset -q "$f" 2>/dev/null || true
++  done
++
++- No fatal pathspec error when a glob matches nothing; real git errors still
++  surface (they exit non-zero, not swallowed for add).
++- `.db`/`.db-journal` explicitly de-staged so the working SQLite database is never
++  committed — preserving per-job scrape state instead of discarding it.
++- Applied identically to both scrape-analysts and validate-prices commit blocks.
++
++Verification
++------------
++- Bash syntax: `bash -n` on both multi-line run blocks (verified via local shell
++  parse of the substituted run script).
++- Confirmed both blocks now use the same per-file pattern (grep count: 2 loops).
++- Pathspec safety: loop globs expand to literal filename when unmatched, `[ -f ]`
++  guards skip non-files, so `git add` is never called with a dead glob.
++- Full workflow not executed locally (requires GH_PAT secrets + network + crawl4ai);
++  change is a pure source edit reviewed by diff.
++
++Production risk
++---------------
++Low — only changes commit-step shell, no scraper/validator logic. Eliminates
++silent suppression of genuine `git add` failures while keeping missing-file
++tolerance via `[ -f ]` guard.
++
++Rollback
++--------
++Revert commit on branch fix/pr4-analyst-tracker-pathspec; no data migration.
++
++Owner decision
++--------------
++None required. Safe to open PR against main; human/CI merge per repo policy.
++
++Base SHA: 038b7cf59385981dc6af944e09bd5261e2830878
+-- 
+2.56.1.windows.2
+

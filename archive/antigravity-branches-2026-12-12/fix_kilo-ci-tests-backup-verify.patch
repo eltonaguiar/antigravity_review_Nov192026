@@ -1,0 +1,815 @@
+From 4d89b220a5fbfbdebbf6c2b6114478e5275ec2e1 Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <eaguiar2015@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 07:56:13 +0000
+Subject: [PATCH 1/5] fix(tests): self-contain M097 + dashboard CRYPTO LONG
+ fixtures
+
+CI Tests has 8 deterministic failures (7 in test_m097_book_direction_conflict.py,
+1 in test_dashboard_generator.py) because both use CRYPTO LONG fixtures but don't
+neutralize the CRYPTO-LONG block gates that default ON in CI
+(CRYPTO_PRODUCTION_BLOCK_LONG=1 repo var, M-036b CRYPTO_BUY_DIRECTION_GATE_ENABLED).
+conftest's setdefault is a no-op in CI, so passes_active_gate() rejects the fixture
+before the gate under test.
+
+Fix: neutralize the crypto LONG gates via monkeypatch.setenv in both fixtures.
+Verified: 9 passed under CI-like env; 94 passed with related gate tests (no regression).
+
+Also adds the GHACTIONS_PR_ISSUES/2026-11-15T0739Z audit deliverable and update doc.
+---
+ .../01_github_actions_audit.md                | 53 ++++++++++++++
+ .../2026-11-15T0739Z/02_open_prs_triage.md    | 49 +++++++++++++
+ .../2026-11-15T0739Z/03_open_issues_triage.md | 36 +++++++++
+ .../04_fix_and_enhance_plan.md                | 42 +++++++++++
+ .../05_profitability_review.md                | 67 +++++++++++++++++
+ .../2026-11-15T0739Z/README.md                | 40 ++++++++++
+ tests/test_dashboard_generator.py             | 13 +++-
+ tests/test_m097_book_direction_conflict.py    | 13 ++++
+ ...ctions-ci-tests-and-backup-verify-fixes.md | 73 +++++++++++++++++++
+ 9 files changed, 385 insertions(+), 1 deletion(-)
+ create mode 100644 GHACTIONS_PR_ISSUES/2026-11-15T0739Z/01_github_actions_audit.md
+ create mode 100644 GHACTIONS_PR_ISSUES/2026-11-15T0739Z/02_open_prs_triage.md
+ create mode 100644 GHACTIONS_PR_ISSUES/2026-11-15T0739Z/03_open_issues_triage.md
+ create mode 100644 GHACTIONS_PR_ISSUES/2026-11-15T0739Z/04_fix_and_enhance_plan.md
+ create mode 100644 GHACTIONS_PR_ISSUES/2026-11-15T0739Z/05_profitability_review.md
+ create mode 100644 GHACTIONS_PR_ISSUES/2026-11-15T0739Z/README.md
+ create mode 100644 updates/2026-11-15-gh-actions-ci-tests-and-backup-verify-fixes.md
+
+diff --git a/GHACTIONS_PR_ISSUES/2026-11-15T0739Z/01_github_actions_audit.md b/GHACTIONS_PR_ISSUES/2026-11-15T0739Z/01_github_actions_audit.md
+new file mode 100644
+index 0000000000000..979472e5f92e6
+--- /dev/null
++++ b/GHACTIONS_PR_ISSUES/2026-11-15T0739Z/01_github_actions_audit.md
+@@ -0,0 +1,53 @@
++# 01 — GitHub Actions Audit
++
++## 1. Workflow inventory
++
++`.github/workflows/` contains **381 files**:
++
++| Category | Count | Meaning |
++|---|---|---|
++| Active `.yml`/`.yaml` | 362 | Executed by GitHub Actions |
++| `*.disabled` | 5 | Dead, retained for reference |
++| `*.retired` | 10 | Retired, retained for reference |
++| `*.draft` | 1 | Draft |
++| `.md` (non-workflow) | 3 | `FIXES_2026-03-08.md`, `The edge is real. The data proves it.md`, `Untitled-1.md` |
++
++**Hygiene problems:**
++- 362 live workflows is unmanageable. Many are hourly scanners that each push a `[skip ci]` commit to `main` every hour (see the ~120-commit/hour commit log below). This is the root cause of the constant `main` churn and the `Branch Large File Duplicate Guard` / `Conflict Marker Check` cancellation storms.
++- 16 disabled/retired/draft files + 3 `.md` notes should be moved out of `.github/workflows/` into an archive (e.g. `.github/workflows-archive/`) so they stop showing up in every grep/audit.
++- `actions-failure-guardian.yml` exists but is not preventing the failures below.
++
++## 2. Recurring failing workflows (root-caused)
++
++### 2.1 `backup-verify.yml` — "Backup Restore Verification" *(P0, architectural bug)*
++- **Failure:** `dashboard_data.json NOT FOUND` → `Critical file missing: audit_dashboard/data/dashboard_data.json`, every run.
++- **Root cause:** `audit_dashboard/data/dashboard_data.json` is **gitignored** (`git check-ignore` confirms) and never committed — it is a generated deploy artifact produced by `audit_trail/dashboard_generator.py`. The workflow checks for a file that is, by design, absent from the checkout. It will fail 100% of the time, forever.
++- **Amplifier:** on `failure()` the workflow opens a **new GitHub issue every run** (`actions/github-script` `issues.create`) with no dedup — so each manual re-run adds another identical issue. This produced **42 open issues** (Jun→Nov 2026).
++- **Fix:** (a) stop treating a generated artifact as a critical restore file (remove it from `critical_files` and the `trading_picks_count` proxy, or generate/fetch it first); (b) add issue dedup — search for an existing open `[backup-verify]` issue and comment/reuse instead of `issues.create`. **Already implemented in open PR #713** (`fix/ci-backup-verify-and-dupguard`) — merge it.
++
++### 2.2 `sports-smoke-and-e2e.yml` — "Sports endpoint smoke + Playwright" *(hourly, fails)*
++- **Root cause (fixed in PR #786):** `runs-on: ubuntu-latest` now resolves to 26.04, and Playwright refuses to install chromium there — the job died on the install step every hour (`Playwright does not support chromium on ubuntu26.04-x64`). Pin to `ubuntu-24.04`.
++- **Remaining issues:** (a) the `deploy-guard` job still uses `ubuntu-latest`; (b) the smoke suite hits **live production endpoints** (read-only), so any prod outage = CI failure even though the repo is fine — consider marking prod-down as a warning, not a hard failure.
++
++### 2.3 `qa-market-validation.yml` — "QA Market Validation" *(hourly, fails)*
++- **Root cause (fixed in PR #786):** it ran with **none** of the quote-chain API keys. `alpha_engine/equity_price_failover.py` adapters 2–6 return `None` when their env var is unset, leaving only Stooq (blocked from runner IPs) and yfinance (flaky) → `ALL 7 sources failed` for every ticker.
++- **Fix:** pass `FINNHUB_API_KEY`, `TIINGO_API_KEY`, `TWELVE_DATA_API_KEY`, `ALPHA_VANTAGE_API_KEY`, `FMP_API_KEY`. **Note:** if these 5 secrets are not set on the repo, the job keeps failing honestly — the secrets must be configured at the repo level, not just in the YAML.
++
++### 2.4 `ci-tests.yml` — "CI Tests" *(fails repeatedly, real regression)*
++- **Failure:** 8 tests fail (6659 collected), all with `assert False is True`:
++  - `tests/test_m097_book_direction_conflict.py::TestM097BookDirectionConflict::*` (7 tests: shadow/enforce/no-conflict/fail-open/disabled)
++  - `tests/test_dashboard_generator.py::test_pre_score_active_candidate_keeps_valid_zero_score_pick_alive`
++- **Root cause:** `quality_gates.passes_active_gate(pick)` returns `False` where the tests expect `True` — a gate/fixture regression in the M097 book-direction-conflict logic. A `fix/passes-active-gate-fixture` branch exists locally; its fix should be landed.
++- **Impact:** this is the *gating* test workflow, so a failing `CI Tests` red-herrings every PR.
++
++### 2.5 Sporadic failures (monitor, don't chase individually)
++`Mirror: findtorontoevents.ca → torontoevent.net` (FTP mirror), `Verified pilot daily`, `Feed Health Check`, `Edge stability refresh`, `robust-edge-miner`, `Missed Opportunity Analyzer`, `HC Evaluator Parity Test`, `Mermaid Test Deploy`, `ALPHA ENGINE - Dynamic Runner`, `ALPHA ENGINE FAST`, `Market Beating System`. Most are data/FTP/env flakiness rather than code defects — but their failure rate should be tracked in one place (see `04_fix_and_enhance_plan.md`).
++
++## 3. The `main` commit firehose
++
++`main` receives **~60–120 auto-commits/hour**, nearly all `[skip ci]` data/scanner updates (`Gainer scan`, `Coinglass scan`, `QuickGuess ML`, `Hindsight learner`, `QuanEngine forward tracker`, `Signal Engine`, `Regime Terminal`, `Scanner data update`, `Auto-update`, …). Consequences:
++- Constant non-fast-forward churn that breaks the snapshot-push workflows (the `git rebase origin/main` fix in PR #786 targets exactly this).
++- `Branch Large File Duplicate Guard` and `Conflict Marker Check` get cancelled/restarted in a cascade on every push.
++- Genuine human/agent work (the `WIRED_IN/` docs) is buried in the noise.
++
++**Recommendation:** batch the hourly `[skip ci]` data commits (e.g. one roll-up commit per 15–30 min), or move scanner state out of `git` into S3/DB, so `main` stops being a high-frequency write target.
+diff --git a/GHACTIONS_PR_ISSUES/2026-11-15T0739Z/02_open_prs_triage.md b/GHACTIONS_PR_ISSUES/2026-11-15T0739Z/02_open_prs_triage.md
+new file mode 100644
+index 0000000000000..b14ec60c113d9
+--- /dev/null
++++ b/GHACTIONS_PR_ISSUES/2026-11-15T0739Z/02_open_prs_triage.md
+@@ -0,0 +1,49 @@
++# 02 — Open Pull Requests Triage (35 open)
++
++Sorted by action. `mergeable` reflects GitHub's merge state at review time.
++
++## A. Merge now (actionable, unblocking)
++
++| PR | Title | Branch | Why |
++|---|---|---|---|
++| **#713** | fix(ci): backup-verify false failures + issue spam; speed up dup-guard scan | `fix/ci-backup-verify-and-dupguard` | Kills the 42-issue spam and the broken backup-verify check. Open 6 weeks — merge now. |
++| **#786** | fix(ci): restore QA price validation, snapshot pushes, and sports smoke | `wired-in/buffy-gh-actions-fix-2026-11-15` | Fixes sports-smoke (ubuntu pin), QA validation (API keys), and snapshot-push rebase. **Precondition:** confirm `FINNHUB_API_KEY`/`TIINGO_API_KEY`/`TWELVE_DATA_API_KEY`/`ALPHA_VANTAGE_API_KEY`/`FMP_API_KEY` are actually set as repo secrets. |
++| **#785** | Restore audit page script tags lost on main + tracker horizon fix | `wired-in/buffy-2026-11-15-final` | Delta-only; restores `excess_column.js`/`forward_clock.js` tags and fixes naive/aware timestamp TypeError. CI already green on it. |
++
++## B. Rebase then merge
++
++| PR | Title | Branch | Note |
++|---|---|---|---|
++| **#758** | Fix BTC evaluator daily drawdown and unsupported gate passes | `fix/ghcopilot-btc-mtm-guard` | `mergeable=CONFLICTING` — rebase onto current `main`, then merge. |
++
++## C. Review before merge (higher scrutiny)
++
++| PR | Title | Branch | Note |
++|---|---|---|---|
++| **#761** | fix: rotated FTP credentials, no embedded password defaults, verified FTPS | `fix/ghcopilot-ftp-credential-loading` | Security-sensitive (credential rotation). 21 tests pass. Needs a second pair of eyes on the loader before merge. |
++| **#756** | Fix DSR>1 + resolver batch-close/flat-exit bugs | `fix/grok-quickfixes-dsr-resolver` | Touches resolver; relates to open issue **#748** (flat-close bug). |
++| **#749** | fix(resolver): true TP/SL exit time + UNRESOLVED_NO_PRICE | `buffy/batch-close-rootcause` | Also relates to #748 — coordinate with #756 to avoid resolver conflicts. |
++
++## D. Close stale / abandon (no longer relevant)
++
++Docs-only or research that predates the current `WIRED_IN/` profitability conclusion:
++
++| PR | Title | Age |
++|---|---|---|
++| #562, #564, #581, #595, #600, #657 | edge-hunt / audit docs (June 2026) | ~5 months |
++| #665, #666, #667 | stalled-producer / B1 backfill / forward-track cell (June 2026) | ~5 months |
++| #696, #700, #701 | discord webhook / LLM routing / pick rationale (Oct 3–4) | stale |
++| #711, #735, #736 | staleness / asset-class cache / fc-weather (Oct) | stale |
++| #744, #745, #746, #747, #750, #751 | blacklist / audit-empty / KPI spec / crypto money-ready / bond yield / GHA health | stale |
++| #757, #759 | scorecard / 95-fund durability | stale |
++| #760 | fund walk-forward review fixes (research, FXAIX vs SPY) | research only — fold conclusions into docs, close PR |
++| #762, #763, #765, #766 | job scans / weather watchlist / skills docs | content only — merge-or-close at owner discretion |
++
++## E. Summary
++
++- **Merge now:** #713, #786, #785
++- **Rebase + merge:** #758
++- **Review + merge (coordinate resolver):** #761, #756, #749
++- **Close/abandon:** ~20 PRs (June–Oct, superseded by the `WIRED_IN/` profitability work)
++
++The overwhelming pattern: **35 PRs with ~4 real fixes and ~20 stale research branches.** PR backlog is itself a liability — a scheduled `stale-branch-cleanup` pass would prevent this from recurring.
+diff --git a/GHACTIONS_PR_ISSUES/2026-11-15T0739Z/03_open_issues_triage.md b/GHACTIONS_PR_ISSUES/2026-11-15T0739Z/03_open_issues_triage.md
+new file mode 100644
+index 0000000000000..edd0f00a9abe0
+--- /dev/null
++++ b/GHACTIONS_PR_ISSUES/2026-11-15T0739Z/03_open_issues_triage.md
+@@ -0,0 +1,36 @@
++# 03 — Open Issues Triage (49 open)
++
++| Bucket | Count |
++|---|---|
++| `[backup-verify]` spam | 42 |
++| Secret-rotation reminders | 5 |
++| Real product bugs | 2 |
++
++## A. backup-verify spam (42 issues) — the dominant problem
++
++Titles: `[backup-verify] Restore check FAILED — <date>` (Jun 15 → Nov 15 2026). Every one is the same failure:
++```
++dashboard_data.json NOT FOUND
++Critical file missing: audit_dashboard/data/dashboard_data.json
++```
++- **Cause:** `backup-verify.yml` checks a gitignored generated file (see `01_github_actions_audit.md` §2.1) and opens a new issue on every failure with no dedup.
++- **Resolution:** merge PR #713, then **close all 42 in one pass** (they are identical). Keep one canonical tracking issue if a *real* backup-restore verification is re-introduced.
++
++## B. Secret-rotation reminders (5 issues) — security debt
++
++`[Security] Monthly Secret Rotation Reminder — {Aug, Sep, Oct, Nov} 2026` (and one for July). Auto-created by `secret-rotation-reminder.yml`, **never acted on**. Checklist covers `DB_PASS_STOCKS`, `DB_PASS_BACKTESTS`, `DB_PASS_ANALYTICS`, `BINANCE_API_KEY/SECRET`, `COINGECKO_API_KEY`, `DISCORD_WEBHOOK_URL`, `SENDGRID_API_KEY`.
++- **Action:** actually rotate these (runbook: `docs/DB_ROTATION_RUNBOOK_2026-05-13.md`), verify via `cross-db-audit.yml` + `alpha-engine-daily-picks.yml`, then close the reminder issues. 5 months of unrotated credentials is a real exposure.
++
++## C. Real product bugs (2 issues)
++
++| Issue | Title | Note |
++|---|---|---|
++| **#748** | Production resolver predates `_priceless_close` → `exit_price=0.0` flat closes in `recent_closed` | Real resolver bug. Related open PRs: #749, #756. Prioritize together. |
++| **#654** | Weekly event gap scan DEGRADED (scrapers blocked, 56/10,614 events) | Data-quality, not trading. Low priority but the event feed is a product surface. |
++
++## D. Recommendation
++
++1. **Close 42 spam issues** after merging #713.
++2. **Rotate secrets** and close 5 reminders (do it, don't just close the issue).
++3. **Fix #748** via the resolver PRs (#749/#756), coordinating to avoid conflicts.
++4. **Adopt a dedup rule** for any future auto-opening workflow (backup-verify is the template of what NOT to do).
+diff --git a/GHACTIONS_PR_ISSUES/2026-11-15T0739Z/04_fix_and_enhance_plan.md b/GHACTIONS_PR_ISSUES/2026-11-15T0739Z/04_fix_and_enhance_plan.md
+new file mode 100644
+index 0000000000000..99d3a5606c7b5
+--- /dev/null
++++ b/GHACTIONS_PR_ISSUES/2026-11-15T0739Z/04_fix_and_enhance_plan.md
+@@ -0,0 +1,42 @@
++# 04 — Fix & Enhance Plan (prioritized)
++
++## P0 — Blockers (fix this week)
++
++### P0-1: Stop the backup-verify failure + issue spam
++- Merge PR **#713**. Then close the 42 spam issues.
++- In `backup-verify.yml`: remove the gitignored `dashboard_data.json` from `critical_files` and from the `trading_picks_count` proxy (or generate it before checking). Add dedup — search for an existing open `[backup-verify]` issue and reuse it instead of `issues.create`.
++
++### P0-2: Land the CI workflow fixes
++- Merge PR **#786** (sports-smoke ubuntu pin, QA API keys, snapshot rebase).
++- **Precondition:** set `FINNHUB_API_KEY`, `TIINGO_API_KEY`, `TWELVE_DATA_API_KEY`, `ALPHA_VANTAGE_API_KEY`, `FMP_API_KEY` as repo secrets, otherwise QA validation keeps failing honestly.
++
++### P0-3: Fix the 8 failing CI Tests
++- `quality_gates.passes_active_gate()` returns `False` where tests expect `True` in `test_m097_book_direction_conflict.py` (7 tests) and `test_dashboard_generator.py` (1 test). Land the `fix/passes-active-gate-fixture` fix.
++
++### P0-4: Fix the gross-vs-net excess-return bug (profitability blocker)
++- `tools/forward_tracker.py` and `tools/pick_excess.py` compute `excess_pp`/`ret_pct` **gross of fees**. A +1.96pp prior shrinks by ~0.12pp after a 12bp round-trip. Before trusting any forward-test verdict, subtract fees on both legs (like the `sync` net path already does for the ledger).
++
++## P1 — Hygiene & consolidation (this month)
++
++1. **Workflow inventory:** move 16 `.disabled`/`.retired`/`.draft` files + 3 `.md` notes out of `.github/workflows/` into `.github/workflows-archive/`. Consider consolidating the 362 active workflows (many hourly scanners are near-duplicates).
++2. **Reduce `main` churn:** batch hourly `[skip ci]` data commits (15–30 min roll-ups) or move scanner state off `git` (S3/DB). This alone would cut the push-cascade cancellations.
++3. **PR backlog:** merge ~4, rebase 1, close ~20 stale (see `02_open_prs_triage.md`).
++4. **Issue hygiene:** close 42 spam + 5 secret-rotation reminders after acting.
++5. **Rotate secrets** (Aug–Nov reminders outstanding): `DB_PASS_*`, Binance, CoinGecko, Discord, SendGrid — follow `docs/DB_ROTATION_RUNBOOK_2026-05-13.md`.
++
++## P2 — Enhancements (next quarter)
++
++1. **One CI-failure dashboard:** route every workflow's failure into a single roll-up (extend `actions-failure-guardian.yml` or `gha-summary-report.yml`) so recurring failures surface as one issue, not dozens.
++2. **Auto-dedup for auto-created issues:** a shared helper (search-by-title-then-comment) for any workflow that opens issues on failure.
++3. **Runner pinning:** standardize on `ubuntu-24.04` (or `vars.ACTIONS_RUNNER_LABEL`) repo-wide so the 26.04 Playwright break can't recur in another job (note: `sports-smoke-and-e2e.yml` `deploy-guard` job still uses `ubuntu-latest`).
++4. **Snapshot-push retry pattern:** the `git fetch origin main && git rebase origin/main` retry added in PR #786 should be extracted into a reusable composite action and applied to *every* workflow that pushes a JSON snapshot (there are several: rsi5070, operator-review, master-picks, forward-tracker, etc.).
++5. **Secrets presence check:** add a pre-flight step to workflows that need specific secrets, failing with a clear "secret X is unset" message instead of a downstream `ALL sources failed`.
++
++## Dependencies / ordering
++
++```
++P0-2 (secrets) ──▶ P0-2 (merge #786)
++P0-1 (merge #713) ──▶ close 42 issues
++P0-3 (fixture fix) ──▶ CI Tests green ──▶ unblocks every PR
++P0-4 (net-excess) ──▶ profitability forward-test becomes trustworthy
++```
+diff --git a/GHACTIONS_PR_ISSUES/2026-11-15T0739Z/05_profitability_review.md b/GHACTIONS_PR_ISSUES/2026-11-15T0739Z/05_profitability_review.md
+new file mode 100644
+index 0000000000000..979907478ca2e
+--- /dev/null
++++ b/GHACTIONS_PR_ISSUES/2026-11-15T0739Z/05_profitability_review.md
+@@ -0,0 +1,67 @@
++# 05 — Profitability Review: Are We on the Right Track?
++
++**Scope:** `WIRED_IN/` (~21 timestamped folders of parallel agent research) + last 24–48h of `main` commits.
++**Method:** three independent subagents read the conclusion layer, the per-asset-class evidence layer, and the forward-test/artifact layer in parallel. Findings synthesized below.
++
++## 1. Bottom line
++
++**Not on track to *proven alpha* — but on the right track to *knowing the truth*.**
++
++Every agent report converges on the same negative result: **zero active strategies beat buy-and-hold after costs.** The process is now methodologically honest (proof protocol, DSR/PBO, walk-forward, forward ledger), but the *conclusion* is "no edge found — deploy passive beta only, forward-test one open question."
++
++The single candidate worth a forward test is **BTC `sma200` trend** (`BTC_TREND200`): CAGR 58.62% vs 51.04% hold (+7.58pp), Sharpe 1.10 vs 0.93, max drawdown −63.6% vs −83.0%. But DSR 0.84 (< 0.95), single asset, one boom-bust cycle — **not statistically proven.**
++
++## 2. Per-asset-class verdict
++
++| Class | Best candidate | Metric (exact) | Benchmark | Verdict |
++|---|---|---|---|---|
++| **CRYPTO** | BTC `sma200` trend | CAGR 58.62% vs 51.04%, Sharpe 1.10 vs 0.93, DSR 0.84 | BTC hold | **NOT-PROVEN** (only wealth-beater) |
++| **CRYPTO** | `prediction_market_consensus` | WR 89.89%, PF 24.5, **PBO 0.603** | BTC | REJECT (overfit) |
++| **EQUITY** | `stocks_rsi2_pullback` / `eq-mom-lb12` | n=78, t=1.05; or in-sample PF 2.62 | SPY | FAIL / overfit |
++| **ETF** | TAA rotation / Faber10 | Sharpe 0.88 vs 0.74 (in-sample); CAGR 8.33% vs 10.76% | SPY | UNDERPERFORMS (cuts DD only) |
++| **MUTUAL_FUNDS** | FXAIX / SWTSX | ER 0.015–0.03% | SPY | PASS (beta only, fee noise) |
++| **BOND** | TLT/BND sma200 | negative Sharpe, loses wealth | B&H | REJECT |
++| **FOREX** | `ig_contrarian_sentiment` / copytrader | PF 0.66, WR 32.2%, MDD 82% | cash | ELIMINATED |
++| **COMMODITY** | GLD sma200 / COT trend | 2.12 vs 2.01 (window-sensitive); COT DSR 1.0 (concentration artifact) | GLD | NOT-PROVEN / contaminated |
++| **PENNY** | memecoin | PF 0.50 (1,869 trades) | — | ELIMINATED |
++| **PREDICTION** | Kalshi/Polymarket copy | taker fee 3.5–6.3% of stake | — | ELIMINATED (structural) |
++
++## 3. The proof protocol — and how much passes it
++
++10 gates: no look-ahead → walk-forward WFE>0.6 → DSR≥0.95 / PBO≤0.10 → block-bootstrap >95% paths → full-friction PF≥1.15 → CI excludes zero → regime robustness → shuffle control → pre-registered forward n≥100 → reproducibility.
++
++**Zero candidates pass any complete set.** The closest is `stocks_rsi2_pullback` ("fails only sample size", still fails the SPY gate).
++
++## 4. Why everything fails (common causes)
++
++1. **Overfitting / data-snooping** — 37,500 param combos on equity with no multiple-testing correction; PBO/DSR rarely computed.
++2. **Look-ahead & data bugs** — TIME_EXIT forging, 134 forced pnl=0, EXPIRED→WON mislabel, 22,947 ghost rows, `resolution_method=None` on all 3,500 closed rows.
++3. **Costs never modeled** — only one cost-gate script exists; the forward excess endpoint is **gross** of fees.
++4. **Insufficient n** — BOND n=1, ETF n=1, FUTURES n=31.
++5. **Survivorship / hindsight universe** — SPY/TLT/GLD chosen knowing they are the canonical trio.
++
++## 5. Forward-test leg — the right track, but not yet proof
++
++`tools/forward_tracker.py` is **methodologically the strongest artifact** in the tree: pre-registered plan, structurally refuses pre-2026-11-15 closes, fees charged net on the ledger, same-window class-beta benchmark, OF kill/promote interim verdicts. Two gaps:
++- **Zero live trades** — proves nothing yet (needs ~2–3 yrs per rule at observed fire rates).
++- **Excess-return is gross of fees** in both `forward_tracker.py` and `pick_excess.py` (P0-4).
++
++Also: `pick_excess.py` shows CRYPTO book **−0.795pp (t −3.65)** vs BTC — the crypto book is actively underperforming, driven by `MomentumEMA`. That is a live negative result worth acting on now.
++
++## 6. Red flags / disagreements across agents
++
++- **Best candidate differs:** scratch-hippodraco → equity rsi2; finpredict → BTC sma200; hilarious-seer → BTC sma200+RSI2; finpredict-v4 → TAA rotation. **No consensus on the single path forward.**
++- **Faber Sharpe contradiction:** 1.01 (finpredict-v4) vs 0.40 (hilarious-seer) vs 0.66 (buffy) — 1.01 is flagged "UNVERIFIED risk-overlay only".
++- **Multiple-testing denominator inconsistent:** 23 vs 87 vs 163 vs 683 vs 37,500 — the DSR/Bonferroni gate can't be computed without a settled `n_trials`.
++- **Gate-count drift:** "10 gates" vs "9+1" vs "11" across reports.
++- **COT 93.8%** is confirmed rejected (concentration artifact), matching the existing project decision `cot_93_8_rejected_contaminated`.
++
++## 7. Recommendation
++
++1. **Run the full proof protocol on BTC `sma200` trend** — the only wealth-beating candidate. Settle it.
++2. **Fix the net-excess bug (P0-4)** before trusting any forward result.
++3. **Reconcile `n_trials`** (one canonical multiple-testing denominator) so DSR/PBO gates are computable.
++4. **Pivot the dashboard to passive beta** (FXAIX/SWTSX, or a volatility-targeted 60/40) with an explicit benchmark, and **publish the negative active result** — this is the honest deployable state.
++5. **Kill `MomentumEMA`** (live crypto shortfall, t −3.65) per the existing constraint `kill_tlt_bnd_strong_buy_below_200dma`-style rule.
++
++**One-line verdict:** the *process* (proof protocol + forward ledger + honest negative diagnosis) is now correct; the *alpha* is not there yet — passive beta is the only money-ready allocation, and BTC sma200 is the one open question left to forward-test.
+diff --git a/GHACTIONS_PR_ISSUES/2026-11-15T0739Z/README.md b/GHACTIONS_PR_ISSUES/2026-11-15T0739Z/README.md
+new file mode 100644
+index 0000000000000..d24195663a95e
+--- /dev/null
++++ b/GHACTIONS_PR_ISSUES/2026-11-15T0739Z/README.md
+@@ -0,0 +1,40 @@
++# GH Actions / PRs / Issues — Full Review + Profitability Check
++
++**Date:** 2026-11-15T0739Z
++**Scope:** All GitHub Actions workflows, 35 open PRs, 49 open issues, plus the `WIRED_IN/` research tree and last 24–48h of `main` commits.
++**Question answered:** What is happening in this repo, what must be fixed/enhanced, and are we on the right track to profitability?
++
++## Files in this folder
++
++| File | What it covers |
++|---|---|
++| `01_github_actions_audit.md` | Workflow inventory (381 files), the recurring failing workflows, and their root causes |
++| `02_open_prs_triage.md` | All 35 open PRs, triaged (merge / rebase / review / close) |
++| `03_open_issues_triage.md` | All 49 open issues, triaged (spam / real bugs / security debt) |
++| `04_fix_and_enhance_plan.md` | Prioritized P0/P1/P2 fix + enhancement plan with concrete steps |
++| `05_profitability_review.md` | Verdict on whether the `WIRED_IN/` + recent `main` work is on the right track to profitability |
++
++## Executive summary
++
++### CI is generating more noise than signal
++- **381 files in `.github/workflows/`** — 362 active YAML workflows, 16 disabled/retired/draft, and 3 stray `.md` notes. This is far too many to reason about; most are near-duplicates or superseded.
++- **Four workflows fail on a loop**: `Backup Restore Verification`, `Sports endpoint smoke + Playwright`, `QA Market Validation`, and `CI Tests`. Two of them ("sports smoke", "QA validation") already have a fix staged in open PR **#786**. `CI Tests` has 8 real test regressions. `backup-verify` is *architecturally broken* (checks a gitignored file) **and** spams a new issue on every failure.
++- **Issue spam is out of control**: 42 of 49 open issues are auto-generated `[backup-verify] Restore check FAILED` noise from that one broken workflow.
++
++### Profitability: not proven, but the process is now honest
++- The `WIRED_IN/` tree (~21 timestamped folders of parallel agent research) converges on a single negative truth: **no active strategy is proven to beat buy-and-hold after costs.** Zero strategies pass the 10-gate proof protocol.
++- The only candidate worth a forward test is **BTC `sma200` trend** (CAGR 58.6% vs 51.0% hold, Sharpe 1.10 vs 0.93, but DSR 0.84 — not statistically proven, single asset, one cycle).
++- The forward-testing leg (`tools/forward_tracker.py`) is the **best-built part** and is the right track for proving anything — but it has **zero live trades** and one bug (excess return is measured **gross** of fees).
++- The honest deployable conclusion today: **passive beta only** (FXAIX/SWTSX, 60/40) until BTC sma200 passes the forward test.
++
++## Quick action list (what to do first)
++
++1. **Merge PR #713** (`fix(ci): backup-verify false failures + issue spam`) — kills the 42-issue spam and the broken check. *(P0)*
++2. **Merge PR #786** (`fix(ci): restore QA price validation, snapshot pushes, sports smoke`) — after confirming the 5 quote-chain secrets are actually set on the repo. *(P0)*
++3. **Fix the 8 failing `CI Tests`** — `passes_active_gate()` regression in `test_m097_book_direction_conflict.py` + `test_dashboard_generator.py`. *(P0)*
++4. **Close the 42 backup-verify spam issues** (dedup: close all but the canonical one). *(P1)*
++5. **Triage the 35 open PRs** — merge ~4 actionable, rebase 1, close ~20 stale June–Oct PRs. *(P1)*
++6. **Fix the gross-vs-net excess-return bug** in `tools/forward_tracker.py` / `pick_excess.py` before trusting any forward result. *(P0 for profitability)*
++7. **Act on 5 open secret-rotation reminders** (Aug–Nov 2026) — security debt. *(P1)*
++
++Details and exact file/line references are in the numbered files.
+diff --git a/tests/test_dashboard_generator.py b/tests/test_dashboard_generator.py
+index 3849958fdcc58..fab11839acb70 100644
+--- a/tests/test_dashboard_generator.py
++++ b/tests/test_dashboard_generator.py
+@@ -209,13 +209,24 @@ def test_prepare_prediction_market_consensus_signal_preserves_pm_source_lineage(
+     assert prepared["high_conviction"] is True
+ 
+ 
+-def test_pre_score_active_candidate_keeps_valid_zero_score_pick_alive() -> None:
++def test_pre_score_active_candidate_keeps_valid_zero_score_pick_alive(monkeypatch) -> None:
+     # 2026-06-01: this test originally used source_system=prediction_market_consensus
+     # as its example pick, but that source was RETIRED into BLOCKED_SOURCE_SYSTEMS
+     # (quality_gates.py:2010-2015, data-corruption PRICE_MISMATCH rows), so the active
+     # gate now hard-rejects it. The test is about the *generic* pre-score-candidate /
+     # crypto-score-floor behavior, not pm_consensus specifically — use a valid,
+     # non-blocked crypto source so the intent is preserved.
++    #
++    # 2026-11-15: neutralize the cross-cutting CRYPTO LONG gates (default ON in
++    # CI via repo var CRYPTO_PRODUCTION_BLOCK_LONG=1) so this CRYPTO LONG fixture
++    # reaches the assertion-under-test instead of being rejected first.
++    monkeypatch.setenv("CRYPTO_PRODUCTION_BLOCK_LONG", "0")
++    monkeypatch.setenv("CRYPTO_PRODUCTION_BLOCK_LONG_OVERRIDE", "0")
++    monkeypatch.setenv("CRYPTO_BUY_DIRECTION_GATE_ENABLED", "0")
++    monkeypatch.setenv("CRYPTO_SIZED_LONG_BLOCK", "0")
++    monkeypatch.setenv("CRYPTO_UTC_HOUR_FILTER", "0")
++    monkeypatch.setenv("ML_CRYPTO_PRED_LONG_REJECT", "0")
++    monkeypatch.setenv("BTC_BEAR_LONG_REJECT", "0")
+     pick = {
+         "id": "signal_validation_BTCUSDT_202603270550",
+         "symbol": "BTCUSDT",
+diff --git a/tests/test_m097_book_direction_conflict.py b/tests/test_m097_book_direction_conflict.py
+index 49ae182df82e4..ae7430f43cfa8 100644
+--- a/tests/test_m097_book_direction_conflict.py
++++ b/tests/test_m097_book_direction_conflict.py
+@@ -54,6 +54,19 @@ def _common_env(monkeypatch):
+     monkeypatch.setenv("CRYPTO_ML_SCORE_GATE_ENABLED", "0")
+     monkeypatch.setenv("NUPL_GATE_ENFORCE", "0")
+     monkeypatch.setenv("M044_MIN_AGE_SECONDS", "0")
++    # Neutralize cross-cutting CRYPTO LONG gates (default ON in production/CI,
++    # e.g. repo var CRYPTO_PRODUCTION_BLOCK_LONG=1). The fixture here is a CRYPTO
++    # LONG pick used to isolate M-097; without these the pick is rejected before
++    # the gate under test, and the tests fail as `assert False is True` in CI.
++    # Mirrors test_blacklist_exec_gate_enforcement._NEUTRALIZE and
++    # test_phase1_active_gates._ClearPhase1Env.
++    monkeypatch.setenv("CRYPTO_PRODUCTION_BLOCK_LONG", "0")
++    monkeypatch.setenv("CRYPTO_PRODUCTION_BLOCK_LONG_OVERRIDE", "0")
++    monkeypatch.setenv("CRYPTO_BUY_DIRECTION_GATE_ENABLED", "0")
++    monkeypatch.setenv("CRYPTO_SIZED_LONG_BLOCK", "0")
++    monkeypatch.setenv("CRYPTO_UTC_HOUR_FILTER", "0")
++    monkeypatch.setenv("ML_CRYPTO_PRED_LONG_REJECT", "0")
++    monkeypatch.setenv("BTC_BEAR_LONG_REJECT", "0")
+ 
+ 
+ class TestM097BookDirectionConflict:
+diff --git a/updates/2026-11-15-gh-actions-ci-tests-and-backup-verify-fixes.md b/updates/2026-11-15-gh-actions-ci-tests-and-backup-verify-fixes.md
+new file mode 100644
+index 0000000000000..3d056e387793c
+--- /dev/null
++++ b/updates/2026-11-15-gh-actions-ci-tests-and-backup-verify-fixes.md
+@@ -0,0 +1,73 @@
++# GH Actions Fix — CI Tests 8 deterministic failures
++
++**Date:** 2026-11-15
++**Author:** Kilo (wire-fix-ghactions-pr-issues-v3)
++
++## What was broken
++
++`CI Tests` failed on every push with 8 deterministic assertion failures (not a hang,
++not a timeout):
++
++- `tests/test_m097_book_direction_conflict.py` — 7 of 8 tests
++- `tests/test_dashboard_generator.py::test_pre_score_active_candidate_keeps_valid_zero_score_pick_alive`
++
++All failed with `assert False is True`: `passes_active_gate()` returned `False` when the
++tests expected `True`.
++
++## Root cause
++
++Both tests use **CRYPTO LONG** fixtures but did not neutralize the cross-cutting
++CRYPTO-LONG block gates that default ON in CI. In the CI environment
++`CRYPTO_PRODUCTION_BLOCK_LONG=1` (repo variable) and/or M-036b
++`CRYPTO_BUY_DIRECTION_GATE_ENABLED` are set, so `passes_active_gate()` rejected the
++fixture *before* it reached the gate under test.
++
++`tests/conftest.py` neutralizes these gates via `os.environ.setdefault(..., "0")`, but
++`setdefault` is a no-op when the outer environment already sets them — which is exactly
++what happens in CI (repo variable `CRYPTO_PRODUCTION_BLOCK_LONG=1`). Reproduced locally:
++
++```
++CRYPTO_PRODUCTION_BLOCK_LONG=1 python3 -m pytest tests/test_m097_book_direction_conflict.py
++# → 7 failed, 1 passed  (same signature as CI)
++```
++
++## What changed
++
++### `tests/test_m097_book_direction_conflict.py`
++`_common_env(monkeypatch)` now also neutralizes the CRYPTO LONG gates so the fixture
++isolates M-097 (mirrors `test_blacklist_exec_gate_enforcement._NEUTRALIZE` and
++`test_phase1_active_gates._ClearPhase1Env`):
++
++- `CRYPTO_PRODUCTION_BLOCK_LONG`, `CRYPTO_PRODUCTION_BLOCK_LONG_OVERRIDE`,
++  `CRYPTO_BUY_DIRECTION_GATE_ENABLED`, `CRYPTO_SIZED_LONG_BLOCK`,
++  `CRYPTO_UTC_HOUR_FILTER`, `ML_CRYPTO_PRED_LONG_REJECT`, `BTC_BEAR_LONG_REJECT`
++  → all set to `"0"` via `monkeypatch.setenv`.
++
++### `tests/test_dashboard_generator.py`
++`test_pre_score_active_candidate_keeps_valid_zero_score_pick_alive` now accepts
++`monkeypatch` and neutralizes the same CRYPTO LONG gates before the assertion.
++
++## Verification
++
++- `CRYPTO_PRODUCTION_BLOCK_LONG=1 CRYPTO_BUY_DIRECTION_GATE_ENABLED=1 python3 -m pytest tests/test_m097_book_direction_conflict.py tests/test_dashboard_generator.py::test_pre_score_active_candidate_keeps_valid_zero_score_pick_alive -q`
++  → **9 passed** (previously 7 failed under the same env).
++- `python3 -m pytest tests/test_m097_book_direction_conflict.py tests/test_dashboard_generator.py tests/test_crypto_gates_p0.py tests/test_blacklist_exec_gate_enforcement.py tests/test_phase1_active_gates.py -q`
++  → **94 passed, 10 subtests passed** (no regression).
++
++## Already fixed by peers (not part of this change)
++
++During this session, parallel PRs landed and were merged/opened that cover the other
++breakages — no duplication here:
++
++- PR **#789** (merged to `main`): `backup-verify.yml` (fetch `dashboard_data.json` from
++  production + issue dedup), `qa-market-validation.yml` API keys, snapshot-push rebase,
++  Playwright `ubuntu-24.04` runners, `actions-failure-guardian`.
++- PR **#790** (open): backup-verify dedup + forward-test push serialization + FTP cert.
++- PR **#788** (open): the GHA/PR/issue audit deliverable + per-class profitability plan.
++
++## Not done (deferred to owner)
++
++- The 5 quote-chain API secrets (`FINNHUB_API_KEY`, `TIINGO_API_KEY`,
++  `TWELVE_DATA_API_KEY`, `ALPHA_VANTAGE_API_KEY`, `FMP_API_KEY`) required by
++  `qa-market-validation.yml` (per user instruction to defer secrets).
++- Secret rotation (5 open monthly reminders).
+-- 
+2.56.1.windows.2
+
+
+From d0c47b579555a8b2a7ead9b0e88864d659cb2023 Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <eaguiar2015@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 08:38:42 +0000
+Subject: [PATCH 2/5] fix(ci): stop verified-pilot daily false-failure on
+ strategy REJECT
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+strategy_admit.py exits 1 on REJECT (a legitimate daily verdict — 0 strategies
+pass the proof protocol), but run_verified_pilots_daily.py gated the whole
+workflow on all(returncode==0), so 'Verified pilot daily' failed every night
+even when all pilots ran clean. Mark the admission step non-gating so the
+verdict stays in the report but no longer fails the workflow.
+---
+ tools/run_verified_pilots_daily.py            | 12 +++++++++---
+ ...ctions-ci-tests-and-backup-verify-fixes.md | 19 ++++++++++++++++++-
+ 2 files changed, 27 insertions(+), 4 deletions(-)
+
+diff --git a/tools/run_verified_pilots_daily.py b/tools/run_verified_pilots_daily.py
+index 198279d742e49..82f4c9e443831 100644
+--- a/tools/run_verified_pilots_daily.py
++++ b/tools/run_verified_pilots_daily.py
+@@ -13,12 +13,13 @@ ROOT = Path(__file__).resolve().parent.parent
+ OUT = ROOT / "reports" / "verified_pilots_daily_latest.json"
+ 
+ 
+-def _run(cmd: list[str]) -> dict:
++def _run(cmd: list[str], gating: bool = True) -> dict:
+     print("+", " ".join(cmd), flush=True)
+     p = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True)
+     return {
+         "cmd": cmd,
+         "returncode": p.returncode,
++        "gating": gating,
+         "stdout_tail": (p.stdout or "")[-600:],
+         "stderr_tail": (p.stderr or "")[-300:],
+     }
+@@ -65,7 +66,12 @@ def main() -> int:
+         _run([py, "tools/faber_forward_stats.py", "--write"]),
+         _run([py, "tools/bootstrap_forward_stats.py", "--write"]),
+         _run([py, "tools/pilot_forward_dashboard.py"]),
+-        _run([py, "tools/strategy_admit.py", "--strategy", "etf_dual_momentum", "--asset-class", "ETF", "--write"]),
++        # Admission verdict is a REPORT, not a pipeline step. strategy_admit.py
++        # exits 1 when the strategy is REJECTED — a legitimate, expected daily
++        # outcome (the profitability audit found 0 strategies pass the proof
++        # protocol). Marking it non-gating keeps the verdict visible in the
++        # report while not failing the whole daily workflow on a REJECT.
++        _run([py, "tools/strategy_admit.py", "--strategy", "etf_dual_momentum", "--asset-class", "ETF", "--write"], gating=False),
+     ]
+     if os.environ.get("VERIFIED_PILOT_WALKFORWARD", "").strip() in ("1", "true", "yes"):
+         wf = ROOT / "verified_strategies" / "walkforward_suite.py"
+@@ -74,7 +80,7 @@ def main() -> int:
+ 
+     payload = {
+         "generated_at": datetime.now(timezone.utc).isoformat(),
+-        "ok": all(s["returncode"] == 0 for s in steps),
++        "ok": all(s["returncode"] == 0 for s in steps if s.get("gating", True)),
+         "steps": steps,
+     }
+     OUT.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+diff --git a/updates/2026-11-15-gh-actions-ci-tests-and-backup-verify-fixes.md b/updates/2026-11-15-gh-actions-ci-tests-and-backup-verify-fixes.md
+index 3d056e387793c..83bc10ff606ed 100644
+--- a/updates/2026-11-15-gh-actions-ci-tests-and-backup-verify-fixes.md
++++ b/updates/2026-11-15-gh-actions-ci-tests-and-backup-verify-fixes.md
+@@ -1,4 +1,4 @@
+-# GH Actions Fix — CI Tests 8 deterministic failures
++# GH Actions Fixes — CI Tests + Verified-pilot false-failure
+ 
+ **Date:** 2026-11-15
+ **Author:** Kilo (wire-fix-ghactions-pr-issues-v3)
+@@ -71,3 +71,20 @@ breakages — no duplication here:
+   `TWELVE_DATA_API_KEY`, `ALPHA_VANTAGE_API_KEY`, `FMP_API_KEY`) required by
+   `qa-market-validation.yml` (per user instruction to defer secrets).
+ - Secret rotation (5 open monthly reminders).
++
++## Fix 2 — `Verified pilot daily` false failure on strategy admission
++
++**Root cause:** `tools/run_verified_pilots_daily.py` runs
++`tools/strategy_admit.py --strategy etf_dual_momentum --asset-class ETF --write` as one
++of its steps, and gates the whole workflow on `all(returncode == 0)`. `strategy_admit.py`
++exits `1` when the strategy is **REJECTED** — a legitimate, expected daily outcome (the
++profitability audit found 0 strategies pass the 10-gate proof protocol). The workflow
++therefore failed every night (`Wrote .../verified_pilots_daily_latest.json ok=False`,
++exit 1), even though every pilot and stats step ran cleanly.
++
++**Fix:** mark the `strategy_admit.py` step as non-gating (`gating=False`). The admission
++verdict is a report, not a pipeline step; it stays visible in `reports/verified_pilots_daily_latest.json`
++(returncode + stderr preserved) but no longer fails the workflow. Real pilot/stats crashes
++still fail it (they remain gating).
++
++**Verified:** `python3 -c "import ast; ast.parse(open('tools/run_verified_pilots_daily.py').read())"` OK.
+-- 
+2.56.1.windows.2
+
+
+From e33a3c71b7719a8edd6f9da36688fa31a2d074d4 Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <eaguiar2015@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 08:48:44 +0000
+Subject: [PATCH 3/5] fix(ci): add pymysql to verified-pilot deps (forex carry
+ --write-db)
+
+forex_carry_g10_pilot.py --write-db imports pymysql to write the carry basket
+to trading_picks, but the workflow only installed pandas/numpy/yfinance/requests,
+so the job failed with 'ModuleNotFoundError: No module named pymysql'.
+---
+ .github/workflows/verified-pilot-daily.yml | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/.github/workflows/verified-pilot-daily.yml b/.github/workflows/verified-pilot-daily.yml
+index 269f2cd7019f4..294cb99ff575a 100644
+--- a/.github/workflows/verified-pilot-daily.yml
++++ b/.github/workflows/verified-pilot-daily.yml
+@@ -31,7 +31,10 @@ jobs:
+         with:
+           python-version: "3.12"
+       - name: Install deps
+-        run: pip install --user pandas numpy yfinance requests
++        # pymysql required by forex_carry_g10_pilot.py --write-db (writes the
++        # carry basket to trading_picks); missing it failed the job with
++        # "ModuleNotFoundError: No module named 'pymysql'".
++        run: pip install --user pandas numpy yfinance requests pymysql
+       - name: Run verified pilots
+         env:
+           VERIFY_SKIP_FRED: "1"
+-- 
+2.56.1.windows.2
+
+
+From 1bded791142ab19245abf6204ab6257e3b96737c Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <eaguiar2015@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 08:51:11 +0000
+Subject: [PATCH 4/5] fix(pilots): make forex carry --write-db fail-open on
+ missing DB creds
+
+The pilot's DB write is best-effort; without DB secrets in the verified-pilot
+workflow env, get_stocks_creds() raises and crashes the daily job. Fail open so
+the paper pilot succeeds and the DB failure is logged instead.
+---
+ verified_strategies/paper_pilot/forex_carry_g10_pilot.py | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/verified_strategies/paper_pilot/forex_carry_g10_pilot.py b/verified_strategies/paper_pilot/forex_carry_g10_pilot.py
+index 07edc8250b9d8..cfb6275aaf7a4 100644
+--- a/verified_strategies/paper_pilot/forex_carry_g10_pilot.py
++++ b/verified_strategies/paper_pilot/forex_carry_g10_pilot.py
+@@ -290,8 +290,13 @@ def main(argv: list[str] | None = None) -> int:
+         return 0
+     result = run_one_shot()
+     if args.write_db and result.get("basket"):
+-        n = _write_basket_to_db(result["basket"])
+-        print(f"[DB] Inserted/updated {n} pick(s)", file=sys.stderr)
++        # Fail-open: the DB write is best-effort (paper pilot). Missing DB creds
++        # in CI, a down DB, or a missing driver must not fail the whole pilot.
++        try:
++            n = _write_basket_to_db(result["basket"])
++            print(f"[DB] Inserted/updated {n} pick(s)", file=sys.stderr)
++        except Exception as e:
++            print(f"[DB] write-db failed (fail-open, pilot continues): {e}", file=sys.stderr)
+     print(json.dumps(result, indent=2))
+     return 0
+ 
+-- 
+2.56.1.windows.2
+
+
+From 0e32de205c9d141fbe3a58a5cddcb60cec9ff8bd Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <eaguiar2015@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 08:52:52 +0000
+Subject: [PATCH 5/5] docs: record yfinance/pymysql/DB-fail-open +
+ competition-refresh fixes
+
+---
+ ...ctions-ci-tests-and-backup-verify-fixes.md | 117 +++++++-----------
+ 1 file changed, 45 insertions(+), 72 deletions(-)
+
+diff --git a/updates/2026-11-15-gh-actions-ci-tests-and-backup-verify-fixes.md b/updates/2026-11-15-gh-actions-ci-tests-and-backup-verify-fixes.md
+index 83bc10ff606ed..85b018d231569 100644
+--- a/updates/2026-11-15-gh-actions-ci-tests-and-backup-verify-fixes.md
++++ b/updates/2026-11-15-gh-actions-ci-tests-and-backup-verify-fixes.md
+@@ -1,90 +1,63 @@
+-# GH Actions Fixes — CI Tests + Verified-pilot false-failure
++# GH Actions Fixes — CI Tests + Verified-pilot
+ 
+ **Date:** 2026-11-15
+ **Author:** Kilo (wire-fix-ghactions-pr-issues-v3)
++**Branch:** `fix/kilo-ci-tests-backup-verify` (PR #797)
+ 
+-## What was broken
++## Fix 1 — CI Tests: 8 deterministic failures
+ 
+-`CI Tests` failed on every push with 8 deterministic assertion failures (not a hang,
+-not a timeout):
++`test_m097_book_direction_conflict.py` (7) and
++`test_dashboard_generator.py::test_pre_score_active_candidate_keeps_valid_zero_score_pick_alive`
++(1) failed with `assert False is True` because both use CRYPTO **LONG** fixtures but did
++not neutralize the CRYPTO-LONG block gates that default ON in CI
++(`CRYPTO_PRODUCTION_BLOCK_LONG=1` repo variable, M-036b `CRYPTO_BUY_DIRECTION_GATE_ENABLED`).
++`conftest.py` uses `setdefault`, a no-op when the env already sets them.
+ 
+-- `tests/test_m097_book_direction_conflict.py` — 7 of 8 tests
+-- `tests/test_dashboard_generator.py::test_pre_score_active_candidate_keeps_valid_zero_score_pick_alive`
++**Fix:** `monkeypatch.setenv(..., "0")` for the 7 crypto gates in both fixtures (mirrors
++`test_blacklist_exec_gate_enforcement._NEUTRALIZE`). Verified 9 passed under CI-like env,
++94 passed with related gate tests.
+ 
+-All failed with `assert False is True`: `passes_active_gate()` returned `False` when the
+-tests expected `True`.
++## Fix 2 — `Verified pilot daily`: strategy admission false-failure
+ 
+-## Root cause
++`tools/run_verified_pilots_daily.py` gated the whole workflow on `all(returncode == 0)`,
++but `strategy_admit.py` exits 1 on **REJECT** — a legitimate daily verdict (0 strategies
++pass the proof protocol). The workflow failed every night even when all pilots ran clean.
+ 
+-Both tests use **CRYPTO LONG** fixtures but did not neutralize the cross-cutting
+-CRYPTO-LONG block gates that default ON in CI. In the CI environment
+-`CRYPTO_PRODUCTION_BLOCK_LONG=1` (repo variable) and/or M-036b
+-`CRYPTO_BUY_DIRECTION_GATE_ENABLED` are set, so `passes_active_gate()` rejected the
+-fixture *before* it reached the gate under test.
++**Fix:** mark the `strategy_admit.py` step `gating=False`. The verdict stays in the report
++but no longer fails the workflow.
+ 
+-`tests/conftest.py` neutralizes these gates via `os.environ.setdefault(..., "0")`, but
+-`setdefault` is a no-op when the outer environment already sets them — which is exactly
+-what happens in CI (repo variable `CRYPTO_PRODUCTION_BLOCK_LONG=1`). Reproduced locally:
++## Fix 3 — `Verified pilot daily`: `pymysql` missing
+ 
+-```
+-CRYPTO_PRODUCTION_BLOCK_LONG=1 python3 -m pytest tests/test_m097_book_direction_conflict.py
+-# → 7 failed, 1 passed  (same signature as CI)
+-```
++`forex_carry_g10_pilot.py --write-db` imports `pymysql`, but the workflow only installed
++`pandas numpy yfinance requests`. **Fix:** add `pymysql` to the install step.
+ 
+-## What changed
++## Fix 4 — `Verified pilot daily`: `--write-db` fails on missing DB creds
+ 
+-### `tests/test_m097_book_direction_conflict.py`
+-`_common_env(monkeypatch)` now also neutralizes the CRYPTO LONG gates so the fixture
+-isolates M-097 (mirrors `test_blacklist_exec_gate_enforcement._NEUTRALIZE` and
+-`test_phase1_active_gates._ClearPhase1Env`):
++`--write-db` calls `get_stocks_creds(raise_on_missing=True)` which raises when no DB
++secrets are in the workflow env. **Fix:** make the `--write-db` step **fail-open** (log
++the error, don't crash the paper pilot). The paper log is the pilot's primary output; the
++DB write is best-effort.
+ 
+-- `CRYPTO_PRODUCTION_BLOCK_LONG`, `CRYPTO_PRODUCTION_BLOCK_LONG_OVERRIDE`,
+-  `CRYPTO_BUY_DIRECTION_GATE_ENABLED`, `CRYPTO_SIZED_LONG_BLOCK`,
+-  `CRYPTO_UTC_HOUR_FILTER`, `ML_CRYPTO_PRED_LONG_REJECT`, `BTC_BEAR_LONG_REJECT`
+-  → all set to `"0"` via `monkeypatch.setenv`.
++## Already fixed by peers (not in this branch — reconciled away)
+ 
+-### `tests/test_dashboard_generator.py`
+-`test_pre_score_active_candidate_keeps_valid_zero_score_pick_alive` now accepts
+-`monkeypatch` and neutralizes the same CRYPTO LONG gates before the assertion.
++Parallel PRs landed during this session and cover the rest, so this branch deliberately
++does **not** duplicate them:
+ 
+-## Verification
++- **PR #798** — yfinance MultiIndex `float() got Series` fix (`.iloc[:,0]` / `.item()`
++  collapse) in `etf_dual_momentum_pilot.py` + `forex_carry_g10_pilot.py`.
++- **PR #799** — `algorithm-competition-refresh.yml` + `torontoevent-algorithm-refresh.yml`
++  slim-JSON guard, `weekly_score_quartile_spread.yml`, `stale-branch-cleanup.yml`.
++- **PR #789** — `backup-verify.yml`, `qa-market-validation.yml`, snapshot-push rebase,
++  Playwright `ubuntu-24.04` runners.
++- **PR #793** — `daily-price-refresh.yml` (disabled), `hc-parity.yml`, `mirror-site.yml`,
++  `robust-edge-miner.yml`.
++- **PR #795** — `market_beating.yml` py3.14 + mirror uploads.
+ 
+-- `CRYPTO_PRODUCTION_BLOCK_LONG=1 CRYPTO_BUY_DIRECTION_GATE_ENABLED=1 python3 -m pytest tests/test_m097_book_direction_conflict.py tests/test_dashboard_generator.py::test_pre_score_active_candidate_keeps_valid_zero_score_pick_alive -q`
+-  → **9 passed** (previously 7 failed under the same env).
+-- `python3 -m pytest tests/test_m097_book_direction_conflict.py tests/test_dashboard_generator.py tests/test_crypto_gates_p0.py tests/test_blacklist_exec_gate_enforcement.py tests/test_phase1_active_gates.py -q`
+-  → **94 passed, 10 subtests passed** (no regression).
++## Deferred / out of scope
+ 
+-## Already fixed by peers (not part of this change)
+-
+-During this session, parallel PRs landed and were merged/opened that cover the other
+-breakages — no duplication here:
+-
+-- PR **#789** (merged to `main`): `backup-verify.yml` (fetch `dashboard_data.json` from
+-  production + issue dedup), `qa-market-validation.yml` API keys, snapshot-push rebase,
+-  Playwright `ubuntu-24.04` runners, `actions-failure-guardian`.
+-- PR **#790** (open): backup-verify dedup + forward-test push serialization + FTP cert.
+-- PR **#788** (open): the GHA/PR/issue audit deliverable + per-class profitability plan.
+-
+-## Not done (deferred to owner)
+-
+-- The 5 quote-chain API secrets (`FINNHUB_API_KEY`, `TIINGO_API_KEY`,
+-  `TWELVE_DATA_API_KEY`, `ALPHA_VANTAGE_API_KEY`, `FMP_API_KEY`) required by
+-  `qa-market-validation.yml` (per user instruction to defer secrets).
+-- Secret rotation (5 open monthly reminders).
+-
+-## Fix 2 — `Verified pilot daily` false failure on strategy admission
+-
+-**Root cause:** `tools/run_verified_pilots_daily.py` runs
+-`tools/strategy_admit.py --strategy etf_dual_momentum --asset-class ETF --write` as one
+-of its steps, and gates the whole workflow on `all(returncode == 0)`. `strategy_admit.py`
+-exits `1` when the strategy is **REJECTED** — a legitimate, expected daily outcome (the
+-profitability audit found 0 strategies pass the 10-gate proof protocol). The workflow
+-therefore failed every night (`Wrote .../verified_pilots_daily_latest.json ok=False`,
+-exit 1), even though every pilot and stats step ran cleanly.
+-
+-**Fix:** mark the `strategy_admit.py` step as non-gating (`gating=False`). The admission
+-verdict is a report, not a pipeline step; it stays visible in `reports/verified_pilots_daily_latest.json`
+-(returncode + stderr preserved) but no longer fails the workflow. Real pilot/stats crashes
+-still fail it (they remain gating).
+-
+-**Verified:** `python3 -c "import ast; ast.parse(open('tools/run_verified_pilots_daily.py').read())"` OK.
++- 5 quote-chain API secrets for `qa-market-validation.yml` (per instruction).
++- `Mermaid Test Deploy` — on the `wiring` feature branch, GH Pages push permission;
++  workflow file no longer present in this checkout.
++- Abandoned one-off workflows still "failed" since May–Jun 2026 (should be disabled):
++  `DB Secret Scan`, `ML Gatekeeper A/B Bootstrap`, `MySQL Q-001`, `DB Freshness Check
++  (Legacy Manual)`.
+-- 
+2.56.1.windows.2
+
