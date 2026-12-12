@@ -1,0 +1,787 @@
+From b0270d7543a54d5fb41d37c4ebb6946aee49836d Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 23:20:20 -0500
+Subject: [PATCH] fix(gha): fail loud on FTP upload failures and re-enable
+ stock_picks write
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Two workflows reported SUCCESS while doing nothing.
+
+1) torontoevent-deploy-live-monitor.yml: every upload was
+   `curl -T ... --silent || echo "  WARNING: failed to upload $f"`, so curl's
+   exit status was discarded. The latest run was green with 36 failed uploads,
+   each killed at --max-time 30, and the 50webs step carried
+   continue-on-error: true on top of that.
+
+   * new .github/scripts/ftp_upload_with_report.sh uploads ONE file, keeps
+     curl's exit code, prints `::error::` with the filename and curl's own
+     error text, records it in a failure log, and always exits 0 so every file
+     is still attempted;
+   * new .github/scripts/assert_ftp_uploads.sh ends each deploy step and exits
+     1 if any upload failed (or if nothing was attempted at all);
+   * the per-file curl loops, the FTP host guards, the PHP-5.2 stub logic and
+     the db_config.php generation are unchanged; each transfer is now bounded
+     (--max-time 30 for 50webs as before, --max-time 120 for GoDaddy which had
+     no bound at all);
+   * continue-on-error: true is gone from the 50webs step; the Summary step is
+     `if: always()` so it still publishes;
+   * a missing FTP credential now fails the step instead of exiting 0.
+
+2) stock-picks-writer.yml: the only write was gated on
+   `vars.STOCK_PICKS_WRITER_ENABLED == 'true'`, a repository variable that was
+   never created, so the step was skipped on every scheduled run and
+   `stock_picks` stayed frozen (~5,047h stale) while the workflow was green.
+
+   * the write is now ON BY DEFAULT for scheduled runs; the explicit opt-out is
+     `vars.STOCK_PICKS_WRITER_DISABLED == 'true'`;
+   * a new always-running "Decide write mode" step resolves the mode, writes it
+     to $GITHUB_OUTPUT and the step summary, and emits a ::warning:: when the
+     opt-out is set, so a skip can never be mistaken for a write;
+   * manual dispatch still needs inputs.commit=true;
+   * the write step fails loudly on a missing DB credential, a non-zero writer
+     exit, `candidate picks: 0`, or an all-invalid batch (idempotent re-runs,
+     i.e. "inserted 0 row(s); N already present", still pass).
+
+Tests: tests/test_silent_green_workflows.py (19 cases) — static YAML/text
+assertions for both workflows plus behavioural tests that execute both helpers
+against a fake curl (failure recorded, batch continues, step exits 1; success
+exits 0; zero attempts fails). Added to the writer workflow's own unit-test
+step (with pyyaml) so the gate cannot silently regress.
+---
+ .github/scripts/assert_ftp_uploads.sh         |  58 ++++
+ .github/scripts/ftp_upload_with_report.sh     |  76 +++++
+ .github/workflows/stock-picks-writer.yml      |  90 +++++-
+ .../torontoevent-deploy-live-monitor.yml      |  75 +++--
+ tests/test_silent_green_workflows.py          | 304 ++++++++++++++++++
+ 5 files changed, 563 insertions(+), 40 deletions(-)
+ create mode 100644 .github/scripts/assert_ftp_uploads.sh
+ create mode 100644 .github/scripts/ftp_upload_with_report.sh
+ create mode 100644 tests/test_silent_green_workflows.py
+
+diff --git a/.github/scripts/assert_ftp_uploads.sh b/.github/scripts/assert_ftp_uploads.sh
+new file mode 100644
+index 0000000000000..5f344f64c87ed
+--- /dev/null
++++ b/.github/scripts/assert_ftp_uploads.sh
+@@ -0,0 +1,58 @@
++#!/usr/bin/env bash
++# assert_ftp_uploads.sh — turn recorded FTP upload failures into a RED step.
++#
++# Run this ONCE at the end of a deploy step, after ftp_upload_with_report.sh has
++# been called for every file. Exits 1 if any upload failed, and also if no upload
++# was attempted at all (an empty glob looked exactly like a successful deploy).
++#
++# USAGE
++#   FTP_UPLOAD_STATE_DIR="$RUNNER_TEMP/ftp-upload-godaddy" \
++#     bash .github/scripts/assert_ftp_uploads.sh "torontoevent.net live-monitor/api"
++#
++# Optional: $GITHUB_STEP_SUMMARY receives a per-file failure table.
++set -uo pipefail
++
++LABEL="${1:-FTP deploy}"
++STATE_DIR="${FTP_UPLOAD_STATE_DIR:-${RUNNER_TEMP:-/tmp}/ftp-upload-state}"
++FAIL_LOG="$STATE_DIR/upload_failures.log"
++ATTEMPT_LOG="$STATE_DIR/upload_attempts.log"
++
++attempts=0
++if [ -s "$ATTEMPT_LOG" ]; then
++  attempts=$(grep -c '' "$ATTEMPT_LOG")
++fi
++
++failures=0
++if [ -s "$FAIL_LOG" ]; then
++  failures=$(grep -c '' "$FAIL_LOG")
++fi
++
++if [ "$attempts" -eq 0 ]; then
++  echo "::error::${LABEL}: no FTP upload was attempted (empty file glob / skipped loop?) — refusing to report success"
++  exit 1
++fi
++
++if [ "$failures" -eq 0 ]; then
++  echo "${LABEL}: ${attempts} file(s) uploaded OK"
++  exit 0
++fi
++
++echo "::error::${LABEL}: ${failures} of ${attempts} upload(s) FAILED — see per-file annotations above"
++while IFS=$'\t' read -r _ name rc msg; do
++  echo "  FAILED ${name} (curl exit ${rc#rc=}): ${msg}"
++done <"$FAIL_LOG"
++
++if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
++  {
++    echo ""
++    echo "### ❌ ${LABEL}: ${failures} of ${attempts} upload(s) failed"
++    echo ""
++    echo "| file | curl exit | curl error |"
++    echo "| --- | --- | --- |"
++    while IFS=$'\t' read -r _ name rc msg; do
++      echo "| \`${name}\` | \`${rc#rc=}\` | ${msg//|/\\|} |"
++    done <"$FAIL_LOG"
++  } >>"$GITHUB_STEP_SUMMARY"
++fi
++
++exit 1
+diff --git a/.github/scripts/ftp_upload_with_report.sh b/.github/scripts/ftp_upload_with_report.sh
+new file mode 100644
+index 0000000000000..1d0b0ced3c089
+--- /dev/null
++++ b/.github/scripts/ftp_upload_with_report.sh
+@@ -0,0 +1,76 @@
++#!/usr/bin/env bash
++# ftp_upload_with_report.sh — upload ONE file over FTP and RECORD the outcome.
++#
++# WHY THIS EXISTS
++# ---------------
++# The live-monitor deploy uploaded files with
++#   curl -T "$file" "ftp://..." --silent || echo "  WARNING: failed to upload $filename"
++# so a rejected or stalled transfer still exited 0. A run with 36 failed uploads
++# (each dying at --max-time 30) reported SUCCESS while nothing reached the host.
++#
++# CONTRACT
++#   * called once per file, so one bad file never aborts the rest of the batch
++#   * the curl exit code, the filename and curl's own error text are stored in
++#     $FTP_UPLOAD_STATE_DIR/upload_failures.log and echoed as ::error::
++#   * ALWAYS exits 0. The step's exit status is decided by
++#     assert_ftp_uploads.sh, run once after every file has been attempted.
++#
++# USAGE (inside a workflow step)
++#   FTP_UPLOAD_STATE_DIR="$RUNNER_TEMP/ftp-upload-godaddy"
++#   bash .github/scripts/ftp_upload_with_report.sh \
++#     <local-file> <ftp-url> [extra curl args...]
++#
++# Requires FTP_USER / FTP_PASS in the environment. CURL_BIN overrides the curl
++# binary (used by tests/test_silent_green_workflows.py).
++set -uo pipefail
++
++LOCAL="${1:-}"
++REMOTE="${2:-}"
++if [ -z "$LOCAL" ] || [ -z "$REMOTE" ]; then
++  echo "::error::usage: $0 <local-file> <remote-url> [curl args...]" >&2
++  exit 2
++fi
++shift 2
++
++if [ -z "${FTP_USER:-}" ]; then
++  echo "::error::ftp_upload_with_report: FTP_USER is not set" >&2
++  exit 2
++fi
++if [ -z "${FTP_PASS:-}" ]; then
++  echo "::error::ftp_upload_with_report: FTP_PASS is not set" >&2
++  exit 2
++fi
++
++CURL_BIN="${CURL_BIN:-curl}"
++STATE_DIR="${FTP_UPLOAD_STATE_DIR:-${RUNNER_TEMP:-/tmp}/ftp-upload-state}"
++mkdir -p "$STATE_DIR"
++FAIL_LOG="$STATE_DIR/upload_failures.log"
++ATTEMPT_LOG="$STATE_DIR/upload_attempts.log"
++touch "$FAIL_LOG" "$ATTEMPT_LOG"
++
++NAME="$(basename "$LOCAL")"
++ERR_FILE="$(mktemp)"
++trap 'rm -f "$ERR_FILE"' EXIT
++
++# --silent keeps the log readable; --show-error is what re-enables curl's own
++# diagnostic text, which is the thing the old `|| echo` threw away.
++echo "  Uploading $NAME ..."
++if "$CURL_BIN" -T "$LOCAL" "$REMOTE" \
++     --user "$FTP_USER:$FTP_PASS" \
++     --ftp-create-dirs --insecure --silent --show-error --fail \
++     "$@" 2>"$ERR_FILE"; then
++  echo "  OK   $NAME"
++  printf 'OK\t%s\n' "$REMOTE" >>"$ATTEMPT_LOG"
++  exit 0
++else
++  status=$?
++fi
++
++message="$(tr '\r\n' '  ' <"$ERR_FILE" | tr -s ' ' | sed -e 's/^ //' -e 's/ *$//')"
++[ -n "$message" ] || message="<curl produced no error text>"
++
++# Loud, immediate, and attributable to one file. The batch keeps going.
++echo "::error::FTP upload FAILED: $NAME -> $REMOTE (curl exit $status) -- $message"
++printf 'FAIL\t%s\trc=%s\t%s\n' "$NAME" "$status" "$message" >>"$FAIL_LOG"
++printf 'FAIL\t%s\n' "$REMOTE" >>"$ATTEMPT_LOG"
++exit 0
+diff --git a/.github/workflows/stock-picks-writer.yml b/.github/workflows/stock-picks-writer.yml
+index f2f79905de72a..9d21ccd52b53a 100644
+--- a/.github/workflows/stock-picks-writer.yml
++++ b/.github/workflows/stock-picks-writer.yml
+@@ -7,9 +7,21 @@ name: stock_picks writer (legacy table backfill)
+ # audit_dashboard/data/stocksunify2_active_picks.json. This workflow feeds that
+ # canonical file back into the legacy table via tools/stock_picks_writer.py.
+ #
+-# SAFE BY DEFAULT: the dry run below always executes; the write step only runs
+-# when the repo variable STOCK_PICKS_WRITER_ENABLED is 'true' (or a manual
+-# dispatch explicitly asks for commit). Nothing is written otherwise.
++# WRITE POLICY (2026-12-02) — read this before touching the gate
++# --------------------------------------------------------------
++# The write is ON BY DEFAULT for scheduled runs. It used to be gated on
++# `vars.STOCK_PICKS_WRITER_ENABLED == 'true'`, a repository variable that was
++# never created: every scheduled run skipped the write step and reported
++# SUCCESS while `stock_picks` stayed frozen — a silent green.
++#
++#   scheduled run                          -> writes (opt-out variable unset)
++#   workflow_dispatch                      -> writes only when inputs.commit is true
++#   vars.STOCK_PICKS_WRITER_DISABLED=true  -> does NOT write, and says so with a
++#                                             ::warning:: plus a summary line
++#
++# The opt-out is explicit and auditable, so a skip can never be mistaken for a
++# write. The writer is idempotent (pick_hash values already present are skipped)
++# and paper-only, so a daily re-run appends only genuinely new picks.
+ #
+ # Read-only on the repo: no commits, no deploys.
+ 
+@@ -44,17 +56,51 @@ jobs:
+ 
+       # setup-python ships the interpreter only -- pytest and the driver are not
+       # present, which is the same gap that made the php52 gate red on PR #1096.
++      # pyyaml is for tests/test_silent_green_workflows.py, which pins the gate
++      # below so this workflow cannot silently go back to skipping its write.
+       - name: Install dependencies
+-        run: python3 -m pip install --quiet --disable-pip-version-check pytest pymysql
++        run: python3 -m pip install --quiet --disable-pip-version-check pytest pymysql pyyaml
+ 
+       - name: Unit tests
+-        run: python3 -m pytest tests/test_stock_picks_writer.py -q
++        run: python3 -m pytest tests/test_stock_picks_writer.py tests/test_silent_green_workflows.py -q
+ 
+       - name: Dry run (always)
+         run: python3 tools/stock_picks_writer.py
+ 
++      # Always executes (never `if:`-skipped) so the decision AND its reason land
++      # in the log, the annotations and the step summary. A skipped step is
++      # invisible; that invisibility is what made this workflow green-but-idle.
++      - name: Decide write mode
++        id: mode
++        env:
++          WRITER_DISABLED: ${{ vars.STOCK_PICKS_WRITER_DISABLED }}
++          COMMIT_INPUT: ${{ github.event_name == 'workflow_dispatch' && inputs.commit || 'false' }}
++        run: |
++          set -uo pipefail
++          write=true
++          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
++            if [ "${COMMIT_INPUT}" = "true" ]; then
++              reason="manual dispatch with commit=true"
++            else
++              write=false
++              reason="manual dispatch without commit=true (dry run only)"
++            fi
++          else
++            reason="scheduled run (write enabled by default)"
++          fi
++          if [ "$write" = "true" ] && [ "${WRITER_DISABLED:-}" = "true" ]; then
++            write=false
++            reason="vars.STOCK_PICKS_WRITER_DISABLED=true (repository opt-out)"
++            echo "::warning::stock_picks write SKIPPED: repository opt-out STOCK_PICKS_WRITER_DISABLED=true is set. Nothing was written to MySQL."
++          fi
++          echo "stock_picks writer: write=$write ($reason)"
++          echo "write=$write" >> "$GITHUB_OUTPUT"
++          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
++            echo "- **stock_picks writer:** write=\`$write\` — $reason" >> "$GITHUB_STEP_SUMMARY"
++          fi
++
+       - name: Write to stock_picks
+-        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.commit) || vars.STOCK_PICKS_WRITER_ENABLED == 'true' }}
++        if: ${{ steps.mode.outputs.write == 'true' }}
+         env:
+           DB_PASSWORDS_JSON: ${{ secrets.DB_PASSWORDS_JSON }}
+           MYSQL_PASSWORD: ${{ secrets.MYSQL_PASSWORD }}
+@@ -62,4 +108,34 @@ jobs:
+           DB_STOCKS_HOST: ${{ secrets.DB_STOCKS_HOST }}
+           DB_STOCKS_USER: ${{ secrets.DB_STOCKS_USER }}
+           DB_STOCKS_NAME: ${{ secrets.DB_STOCKS_NAME }}
+-        run: python3 tools/stock_picks_writer.py --commit
++        run: |
++          # errexit is off on purpose: the exit code has to be inspected and
++          # reported, and the writer's own codes are meaningful.
++          set +e
++          set -o pipefail
++
++          if [ -z "${DB_PASSWORDS_JSON:-}" ] && [ -z "${MYSQL_PASSWORD:-}" ]; then
++            echo "::error::no database credentials in this run (DB_PASSWORDS_JSON and MYSQL_PASSWORD are both empty) - the write cannot happen"
++            exit 1
++          fi
++
++          LOG="$RUNNER_TEMP/stock_picks_writer.log"
++          python3 tools/stock_picks_writer.py --commit 2>&1 | tee "$LOG"
++          rc=${PIPESTATUS[0]}
++          if [ "$rc" -ne 0 ]; then
++            echo "::error::stock_picks_writer --commit exited $rc (2=input missing, 3=cannot connect, 4=write failed and rolled back)"
++            exit "$rc"
++          fi
++
++          # A green writer that writes nothing is the exact defect this workflow
++          # was created to fix. Idempotence is fine (every pick already present);
++          # an empty source or an all-invalid batch is not.
++          if grep -qE 'candidate picks: 0' "$LOG"; then
++            echo "::error::the canonical source produced 0 candidate picks - nothing was written"
++            exit 1
++          fi
++          if grep -qE 'inserted 0 row\(s\); 0 already present' "$LOG"; then
++            echo "::error::inserted 0 rows with 0 existing matches - every pick was skipped as invalid"
++            exit 1
++          fi
++          grep -E '^\[stock_picks_writer\] inserted' "$LOG" || true
+diff --git a/.github/workflows/torontoevent-deploy-live-monitor.yml b/.github/workflows/torontoevent-deploy-live-monitor.yml
+index 8fcac9ed44b49..3325c14e7cf7b 100644
+--- a/.github/workflows/torontoevent-deploy-live-monitor.yml
++++ b/.github/workflows/torontoevent-deploy-live-monitor.yml
+@@ -91,10 +91,15 @@ jobs:
+           FTP_SERVER: ${{ secrets.FTPGODADDYHOST_TE_DOTNET }}
+           FTP_USER: ${{ secrets.FTPGODADDYUSER }}
+           FTP_PASS: ${{ secrets.FTPGODADDYPASS }}
++          FTP_UPLOAD_STATE_DIR: ${{ runner.temp }}/ftp-upload-torontoevent
+         run: |
+-          if [ -z "$FTP_SERVER" ] || [ -z "$FTP_USER" ]; then
+-            echo "::warning::FTP credentials not configured. Skipping deploy."
+-            exit 0
++          set -uo pipefail
++
++          # A missing credential used to print a warning and exit 0, which reads as
++          # a successful deploy while nothing is shipped. Fail instead.
++          if [ -z "${FTP_SERVER:-}" ] || [ -z "${FTP_USER:-}" ]; then
++            echo "::error::FTP credentials not configured (FTPGODADDYHOST_TE_DOTNET / FTPGODADDYUSER) - refusing to report a green no-op deploy."
++            exit 1
+           fi
+ 
+           # 2026-04-17 host-guard: this step writes to root paths (/live-monitor/...).
+@@ -103,45 +108,54 @@ jobs:
+           bash .github/scripts/assert_ftp_host.sh "$FTP_SERVER" reject 50webs
+           bash .github/scripts/assert_ftp_host.sh "$FTP_SERVER" reject ejaguiar
+ 
++          rm -rf "$FTP_UPLOAD_STATE_DIR"
++          mkdir -p "$FTP_UPLOAD_STATE_DIR"
++          export FTP_UPLOAD_STATE_DIR
++
+           echo "=== Deploying live-monitor/api/ to torontoevent.net ==="
+ 
+-          # Deploy each PHP file individually (create-dirs on first upload)
++          # Deploy each PHP file individually (create-dirs on first upload).
++          # ftp_upload_with_report.sh records EVERY failure and always exits 0, so
++          # one dead file cannot hide the rest; assert_ftp_uploads.sh at the end of
++          # the step is what makes any failed upload fail the job.
++          # --max-time bounds each transfer so a stalled socket cannot eat the 30m cap.
+           for file in live-monitor/api/*.php; do
++            [ -f "$file" ] || continue
+             filename=$(basename "$file")
+-            echo "  Uploading $filename ..."
+-            curl -T "$file" \
+-              "ftp://$FTP_SERVER/live-monitor/api/$filename" \
+-              --user "$FTP_USER:$FTP_PASS" \
+-              --ftp-create-dirs --insecure --silent || echo "  WARNING: failed to upload $filename"
++            bash .github/scripts/ftp_upload_with_report.sh \
++              "$file" "ftp://$FTP_SERVER/live-monitor/api/$filename" --max-time 120
+           done
+ 
+           # Deploy HTML/JS frontend files
+           for file in live-monitor/*.html live-monitor/*.js; do
+             [ -f "$file" ] || continue
+             filename=$(basename "$file")
+-            echo "  Uploading $filename ..."
+-            curl -T "$file" \
+-              "ftp://$FTP_SERVER/live-monitor/$filename" \
+-              --user "$FTP_USER:$FTP_PASS" \
+-              --ftp-create-dirs --insecure --silent || echo "  WARNING: failed to upload $filename"
++            bash .github/scripts/ftp_upload_with_report.sh \
++              "$file" "ftp://$FTP_SERVER/live-monitor/$filename" --max-time 120
+           done
+ 
++          bash .github/scripts/assert_ftp_uploads.sh "torontoevent.net live-monitor/api"
+           echo "=== Deploy complete ==="
+ 
+       - name: Deploy live-monitor/api/ to findtorontoevents.ca (50webs)
+         env:
+           FTP_USER: ${{ secrets.FTP_USERNAME_50WEBS }}
+           FTP_PASS: ${{ secrets.FTP_PASSWORD_50WEBS }}
++          FTP_UPLOAD_STATE_DIR: ${{ runner.temp }}/ftp-upload-50webs
+           DB_PASSWORDS_JSON: ${{ secrets.DB_PASSWORDS_JSON }}
+           THE_ODDS_API_KEY: ${{ secrets.THE_ODDS_API_KEY }}
+           ODDS_API_IO_KEY: ${{ secrets.ODDS_API_IO_KEY }}
+           MASSIVE_API_KEY: ${{ secrets.MASSIVE_API_KEY }}
+           FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
+         run: |
+-          if [ -z "$FTP_USER" ]; then
+-            echo "::warning::50webs FTP credentials not configured. Skipping."
+-            exit 0
++          set -uo pipefail
++          if [ -z "${FTP_USER:-}" ]; then
++            echo "::error::50webs FTP credentials not configured (FTP_USERNAME_50WEBS) - refusing to report a green no-op deploy."
++            exit 1
+           fi
++          rm -rf "$FTP_UPLOAD_STATE_DIR"
++          mkdir -p "$FTP_UPLOAD_STATE_DIR"
++          export FTP_UPLOAD_STATE_DIR
+           echo "=== Writing 50webs db_config.php ==="
+           python3 - <<'PYEOF'
+           import os, json
+@@ -190,11 +204,8 @@ jobs:
+               echo "  Skipping $filename (repo file needs PHP 5.4+/7+; 50webs stub written below)"
+               continue
+             fi
+-            echo "  Uploading $filename ..."
+-            curl -T "$file" \
+-              "ftp://ftps2.50webs.com/findtorontoevents.ca/live-monitor/api/$filename" \
+-              --user "$FTP_USER:$FTP_PASS" \
+-              --ftp-create-dirs --insecure --silent --max-time 30 || echo "  WARNING: failed to upload $filename"
++            bash .github/scripts/ftp_upload_with_report.sh \
++              "$file" "ftp://ftps2.50webs.com/findtorontoevents.ca/live-monitor/api/$filename" --max-time 30
+           done
+           echo "=== 50webs: deploy PHP-5.2-safe sports failover stubs (replaces any broken site-wide parse error) ==="
+           python3 - <<'PYEOF'
+@@ -221,23 +232,20 @@ jobs:
+           PYEOF
+           for f in /tmp/sports_failover_proxy_50webs.php /tmp/sports_failover_config_50webs.php; do
+             name=$(basename "$f" | sed 's/_50webs//')
+-            echo "  Uploading stub $name"
+-            curl -T "$f" \
+-              "ftp://ftps2.50webs.com/findtorontoevents.ca/live-monitor/api/$name" \
+-              --user "$FTP_USER:$FTP_PASS" \
+-              --ftp-create-dirs --insecure --silent --max-time 30 || echo "  WARNING: failed to upload $name"
++            bash .github/scripts/ftp_upload_with_report.sh \
++              "$f" "ftp://ftps2.50webs.com/findtorontoevents.ca/live-monitor/api/$name" --max-time 30
+           done
+           for file in live-monitor/*.html live-monitor/*.js; do
+             [ -f "$file" ] || continue
+             filename=$(basename "$file")
+-            echo "  Uploading $filename ..."
+-            curl -T "$file" \
+-              "ftp://ftps2.50webs.com/findtorontoevents.ca/live-monitor/$filename" \
+-              --user "$FTP_USER:$FTP_PASS" \
+-              --ftp-create-dirs --insecure --silent --max-time 30 || echo "  WARNING: failed to upload $filename"
++            bash .github/scripts/ftp_upload_with_report.sh \
++              "$file" "ftp://ftps2.50webs.com/findtorontoevents.ca/live-monitor/$filename" --max-time 30
+           done
++
++          # THIS is what turns 36 silently-failing uploads into a red run. The
++          # step's continue-on-error is gone: a failed mirror is a failed deploy.
++          bash .github/scripts/assert_ftp_uploads.sh "findtorontoevents.ca (50webs) live-monitor"
+           echo "=== 50webs deploy complete ==="
+-        continue-on-error: true
+ 
+       - name: Verify endpoints on torontoevent.net
+         run: |
+@@ -265,6 +273,7 @@ jobs:
+           echo "  pair_fingerprint performance: $pf_status"
+ 
+       - name: Summary
++        if: always()
+         run: |
+           echo "## [torontoevent.net] Live Monitor APIs Deployed" >> $GITHUB_STEP_SUMMARY
+           echo "" >> $GITHUB_STEP_SUMMARY
+diff --git a/tests/test_silent_green_workflows.py b/tests/test_silent_green_workflows.py
+new file mode 100644
+index 0000000000000..9d4aa97d485aa
+--- /dev/null
++++ b/tests/test_silent_green_workflows.py
+@@ -0,0 +1,304 @@
++"""Guards against the two silent-green workflow defects fixed on 2026-12-02.
++
++1. `.github/workflows/torontoevent-deploy-live-monitor.yml` uploaded every file
++   with `curl ... --silent || echo "  WARNING: failed ..."`. The `|| echo` throws
++   away curl's exit status, so the latest run reported SUCCESS with 36 failed
++   uploads (each dying at `--max-time 30`). The fix routes every upload through
++   `.github/scripts/ftp_upload_with_report.sh` (records file + exit code + curl's
++   error, keeps going) and ends each step with `assert_ftp_uploads.sh` (exits 1).
++
++2. `.github/workflows/stock-picks-writer.yml` gated its only write on
++   `vars.STOCK_PICKS_WRITER_ENABLED == 'true'`. That repository variable does not
++   exist, so the write step was skipped on every scheduled run and `stock_picks`
++   stayed frozen while the workflow reported success.
++
++These tests are static (YAML/text) plus behavioural (the two shell helpers are
++executed against a fake curl), so they need no network, no MySQL and no runner.
++"""
++from __future__ import annotations
++
++import os
++import re
++import shutil
++import subprocess
++from pathlib import Path
++
++import pytest
++import yaml
++
++REPO_ROOT = Path(__file__).resolve().parents[1]
++WF_DIR = REPO_ROOT / ".github" / "workflows"
++SCRIPTS = REPO_ROOT / ".github" / "scripts"
++DEPLOY_WF = WF_DIR / "torontoevent-deploy-live-monitor.yml"
++WRITER_WF = WF_DIR / "stock-picks-writer.yml"
++UPLOAD_HELPER = SCRIPTS / "ftp_upload_with_report.sh"
++ASSERT_HELPER = SCRIPTS / "assert_ftp_uploads.sh"
++
++
++# --------------------------------------------------------------------------
++# helpers
++# --------------------------------------------------------------------------
++def _load(path: Path) -> dict:
++    return yaml.safe_load(path.read_text(encoding="utf-8"))
++
++
++def _run_blocks(workflow: dict):
++    """Yield (job_id, step_name, run_script) for every `run:` in the workflow."""
++    for job_id, job in (workflow.get("jobs") or {}).items():
++        for step in job.get("steps") or []:
++            if step.get("run"):
++                yield job_id, step.get("name") or step.get("uses"), step["run"]
++
++
++def _bash() -> str:
++    """Path to a real bash. Git's bash is preferred over a WSL bash on Windows."""
++    candidates = []
++    if os.environ.get("GIT_BASH"):
++        candidates.append(os.environ["GIT_BASH"])
++    if os.name == "nt":
++        candidates += [
++            r"C:\Program Files\Git\usr\bin\bash.exe",
++            r"C:\Program Files\Git\bin\bash.exe",
++        ]
++    found = shutil.which("bash")
++    if found:
++        candidates.append(found)
++    for cand in candidates:
++        if cand and Path(cand).exists():
++            return cand
++    pytest.skip("no bash available to exercise the FTP upload helpers")
++
++
++def _posix(path: Path) -> str:
++    """Windows paths in forward-slash form: bash on Windows accepts these."""
++    return path.as_posix()
++
++
++def _fake_curl(tmp_path: Path, exit_code: int, stderr_text: str) -> Path:
++    body = "#!/usr/bin/env bash\n"
++    if stderr_text:
++        body += f'printf "%s\\n" {stderr_text!r} >&2\n'
++    body += f"exit {exit_code}\n"
++    path = tmp_path / "fake_curl"
++    path.write_text(body, newline="\n", encoding="utf-8")
++    path.chmod(0o755)
++    return path
++
++
++def _helper_env(tmp_path: Path, curl: Path, with_creds: bool = True) -> dict:
++    env = {k: v for k, v in os.environ.items() if not k.startswith(("FTP_", "CURL_"))}
++    env["FTP_UPLOAD_STATE_DIR"] = _posix(tmp_path / "state")
++    env["CURL_BIN"] = _posix(curl)
++    env["RUNNER_TEMP"] = _posix(tmp_path)
++    if with_creds:
++        env["FTP_USER"] = "user"
++        env["FTP_PASS"] = "pass"
++    return env
++
++
++def _upload(tmp_path: Path, env: dict, local: str, remote: str, *args: str):
++    (tmp_path / local).write_text("payload\n", encoding="utf-8")
++    cmd = [_bash(), _posix(UPLOAD_HELPER), _posix(tmp_path / local), remote, *args]
++    return subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=120)
++
++
++def _assert_step(tmp_path: Path, env: dict, label: str = "test deploy"):
++    cmd = [_bash(), _posix(ASSERT_HELPER), label]
++    return subprocess.run(cmd, capture_output=True, text=True, env=env, timeout=120)
++
++
++# --------------------------------------------------------------------------
++# 1. live-monitor deploy: no silent masking, failures fail the step
++# --------------------------------------------------------------------------
++def test_deploy_workflow_parses():
++    wf = _load(DEPLOY_WF)
++    assert "deploy" in wf["jobs"]
++
++
++def test_no_upload_is_masked_with_or_echo():
++    """A failed UPLOAD must never be turned into a successful exit status.
++
++    The endpoint probe at the end of the job may still use `|| echo "000"` — it
++    is a diagnostic, not a deploy — so only curl *transfers* are checked.
++    """
++    wf = _load(DEPLOY_WF)
++    offenders = []
++    for job, name, script in _run_blocks(wf):
++        for line in script.splitlines():
++            if "curl" not in line and "failed to upload" not in line:
++                continue
++            if "||" in line and ("upload" in line.lower() or "-T" in line):
++                offenders.append((job, name, line.strip()))
++    assert offenders == [], f"upload failure still masked by `||`: {offenders}"
++
++
++def test_no_continue_on_error_left_in_deploy_workflow():
++    raw = DEPLOY_WF.read_text(encoding="utf-8")
++    assert re.search(r"^\s*continue-on-error:", raw, re.M) is None
++
++
++def test_every_upload_goes_through_the_reporting_helper():
++    wf = _load(DEPLOY_WF)
++    call_re = re.compile(r"^\s*bash \.github/scripts/ftp_upload_with_report\.sh", re.M)
++    upload_calls = 0
++    for job, name, script in _run_blocks(wf):
++        assert "curl -T" not in script, f"raw curl -T left in step {name!r}"
++        upload_calls += len(call_re.findall(script))
++    # api/*.php (godaddy), *.html+*.js (godaddy), api/*.php (50webs),
++    # the two PHP-5.2 stubs, *.html+*.js (50webs)
++    assert upload_calls == 5, upload_calls
++
++
++def test_ftp_host_guards_are_intact():
++    raw = DEPLOY_WF.read_text(encoding="utf-8")
++    assert 'assert_ftp_host.sh "$FTP_SERVER" reject 50webs' in raw
++    assert 'assert_ftp_host.sh "$FTP_SERVER" reject ejaguiar' in raw
++
++
++def test_each_uploading_step_ends_with_the_fail_loud_assert():
++    wf = _load(DEPLOY_WF)
++    checked = 0
++    for step in wf["jobs"]["deploy"]["steps"]:
++        script = step.get("run") or ""
++        if "ftp_upload_with_report.sh" not in script:
++            continue
++        checked += 1
++        assert "assert_ftp_uploads.sh" in script, f"step {step['name']!r} never asserts"
++        tail = [ln.strip() for ln in script.strip().splitlines() if ln.strip()]
++        assert "assert_ftp_uploads.sh" in " ".join(tail[-14:]), (
++            f"assert_ftp_uploads.sh is not at the end of step {step['name']!r}"
++        )
++    assert checked == 2
++
++
++def test_missing_credentials_fail_instead_of_reporting_green():
++    wf = _load(DEPLOY_WF)
++    for step in wf["jobs"]["deploy"]["steps"]:
++        script = step.get("run") or ""
++        if "FTP credentials not configured" in script or "50webs FTP credentials" in script:
++            assert "exit 1" in script, step["name"]
++            assert "::warning::" not in script.split("credentials")[0], step["name"]
++
++
++def test_summary_runs_even_when_the_deploy_fails():
++    wf = _load(DEPLOY_WF)
++    summary = [s for s in wf["jobs"]["deploy"]["steps"] if s.get("name") == "Summary"][0]
++    assert summary.get("if") == "always()"
++
++
++# --------------------------------------------------------------------------
++# 2. stock_picks writer: on by default, opt-out is explicit and loud
++# --------------------------------------------------------------------------
++def test_writer_workflow_parses():
++    wf = _load(WRITER_WF)
++    names = [s.get("name") or s.get("uses") for s in wf["jobs"]["write"]["steps"]]
++    assert "Dry run (always)" in names
++
++
++def test_dead_enabled_gate_is_gone():
++    """`vars.STOCK_PICKS_WRITER_ENABLED` may only survive as historical comment."""
++    raw = WRITER_WF.read_text(encoding="utf-8")
++    mentions = [ln for ln in raw.splitlines() if "STOCK_PICKS_WRITER_ENABLED" in ln]
++    assert len(mentions) == 1, mentions
++    assert mentions[0].lstrip().startswith("#"), mentions[0]
++
++
++def test_opt_out_variable_replaces_it():
++    raw = WRITER_WF.read_text(encoding="utf-8")
++    assert "vars.STOCK_PICKS_WRITER_DISABLED" in raw
++    assert "::warning::" in raw
++
++
++def test_write_step_is_gated_on_the_resolved_decision():
++    wf = _load(WRITER_WF)
++    steps = wf["jobs"]["write"]["steps"]
++    decide = [s for s in steps if s.get("name") == "Decide write mode"]
++    write = [s for s in steps if s.get("name") == "Write to stock_picks"]
++    assert decide and decide[0].get("id") == "mode"
++    assert write and write[0]["if"] == "${{ steps.mode.outputs.write == 'true' }}"
++    assert "--commit" in write[0]["run"]
++
++
++def test_dry_run_still_precedes_the_write():
++    wf = _load(WRITER_WF)
++    names = [s.get("name") or s.get("uses") for s in wf["jobs"]["write"]["steps"]]
++    assert names.index("Unit tests") < names.index("Dry run (always)")
++    assert names.index("Dry run (always)") < names.index("Decide write mode")
++    assert names.index("Decide write mode") < names.index("Write to stock_picks")
++
++
++def test_writer_fails_loudly_when_it_writes_nothing():
++    wf = _load(WRITER_WF)
++    write = [s for s in wf["jobs"]["write"]["steps"] if s.get("name") == "Write to stock_picks"][0]
++    assert "candidate picks: 0" in write["run"]
++    assert "PIPESTATUS" in write["run"]
++    assert "::error::" in write["run"]
++
++
++# --------------------------------------------------------------------------
++# 3. behaviour: the helpers themselves
++# --------------------------------------------------------------------------
++def test_upload_helper_records_failure_and_keeps_the_batch_going(tmp_path):
++    curl = _fake_curl(tmp_path, 28, "curl: (28) Operation timed out after 30001 milliseconds")
++    env = _helper_env(tmp_path, curl)
++
++    first = _upload(tmp_path, env, "a.php", "ftp://host/live-monitor/api/a.php", "--max-time", "30")
++    second = _upload(tmp_path, env, "b.php", "ftp://host/live-monitor/api/b.php", "--max-time", "30")
++
++    # The helper must never abort the batch; the step-level assert decides.
++    assert first.returncode == 0
++    assert second.returncode == 0
++    assert "::error::FTP upload FAILED: a.php" in first.stdout
++    assert "curl exit 28" in first.stdout
++    assert "Operation timed out" in first.stdout
++
++    failures = (tmp_path / "state" / "upload_failures.log").read_text(encoding="utf-8")
++    assert failures.count("\n") == 2
++    assert "a.php" in failures and "b.php" in failures
++    assert "rc=28" in failures
++
++
++def test_assert_helper_fails_the_step_on_any_failure(tmp_path):
++    curl = _fake_curl(tmp_path, 28, "curl: (28) timed out")
++    env = _helper_env(tmp_path, curl)
++    _upload(tmp_path, env, "a.php", "ftp://host/a.php")
++    _upload(tmp_path, env, "b.php", "ftp://host/b.php")
++
++    result = _assert_step(tmp_path, env, "50webs live-monitor")
++    assert result.returncode == 1
++    assert "2 of 2 upload(s) FAILED" in result.stdout
++    assert "a.php" in result.stdout and "b.php" in result.stdout
++
++
++def test_assert_helper_passes_when_every_upload_succeeded(tmp_path):
++    curl = _fake_curl(tmp_path, 0, "")
++    env = _helper_env(tmp_path, curl)
++    _upload(tmp_path, env, "a.php", "ftp://host/a.php")
++
++    result = _assert_step(tmp_path, env, "godaddy live-monitor")
++    assert result.returncode == 0, result.stdout + result.stderr
++    assert "uploaded OK" in result.stdout
++
++
++def test_assert_helper_refuses_to_pass_with_no_attempts(tmp_path):
++    curl = _fake_curl(tmp_path, 0, "")
++    env = _helper_env(tmp_path, curl)
++    env["FTP_UPLOAD_STATE_DIR"] = _posix(tmp_path / "empty-state")
++
++    result = _assert_step(tmp_path, env, "empty deploy")
++    assert result.returncode == 1
++    assert "no FTP upload was attempted" in result.stdout
++
++
++def test_upload_helper_requires_credentials(tmp_path):
++    curl = _fake_curl(tmp_path, 0, "")
++    env = _helper_env(tmp_path, curl, with_creds=False)
++    env["FTP_USER"] = "user"
++    (tmp_path / "a.php").write_text("x\n", encoding="utf-8")
++
++    result = subprocess.run(
++        [_bash(), _posix(UPLOAD_HELPER), _posix(tmp_path / "a.php"), "ftp://host/a.php"],
++        capture_output=True, text=True, env=env, timeout=60,
++    )
++    assert result.returncode == 2
++    assert "FTP_PASS is not set" in result.stderr
+-- 
+2.56.1.windows.2
+

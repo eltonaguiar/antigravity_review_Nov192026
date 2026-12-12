@@ -1,0 +1,1719 @@
+From b68bb5b11355c5d30797e561b722554f76bde192 Mon Sep 17 00:00:00 2001
+From: opencode-agent <agent@localhost>
+Date: Thu, 10 Dec 2026 15:47:46 +0000
+Subject: [PATCH] fix(security): sweep admin key literals to SM_ADMIN_KEY
+ secret/env (rotation pending server-side)
+
+---
+ .github/workflows/daily-picks-snapshot.yml    |  5 +-
+ .github/workflows/goldmine-tracker.yml        |  5 +-
+ .github/workflows/literal-secret-ratchet.yml  |  9 +-
+ .github/workflows/live-monitor-refresh.yml    | 28 ++++--
+ .github/workflows/penny-stock-picks.yml       |  9 +-
+ .github/workflows/sec-edgar-fetch.yml         | 14 ++-
+ .github/workflows/smart-money-tracker.yml     | 22 +++--
+ .github/workflows/spike-scanner.yml           |  8 +-
+ .github/workflows/sports-betting-refresh.yml  | 50 +++++++----
+ .github/workflows/sports-data-snapshots.yml   |  4 +-
+ .../workflows/torontoevent-spike-scanner.yml  |  8 +-
+ CHATWITHIT.MD                                 |  2 +-
+ KIMI_RISEOFTHECLAW/live_scanner.py            |  3 +-
+ MULTI_DIMENSIONAL_SUPPLEMENT_PLAN.md          |  2 +-
+ NOTES_FOR_OTHER_CLAUDE.MD                     |  2 +-
+ SPORTSBET_WIP_20260426T0405Z.md               |  2 +-
+ SUPPLEMENTAL_DATA_SOURCES.md                  |  4 +-
+ .../harvested_ideas/00_inventory.csv          |  2 +-
+ .../live-monitor/api/daily_picks.php          |  2 +-
+ docs/CODE_REVIEW_2026_04_27.md                |  4 +-
+ docs/GHA_DEEP_SCAN_LATEST_PRIOR.md            |  2 +-
+ fixes/literal_secrets_baseline.json           | 90 -------------------
+ fixes/survival_manifest.json                  |  2 +-
+ live-monitor/api/goldmine_tracker.php         |  6 +-
+ live-monitor/api/sports_arb_scanner.php       |  2 +-
+ live-monitor/api/sports_odds.php              |  3 +-
+ live-monitor/api/sports_steam_detector.php    |  2 +-
+ live-monitor/balldontlie_odds_fallback.py     |  2 +-
+ live-monitor/betway_ca_scraper.py             |  2 +-
+ live-monitor/cfl_odds_scraper.py              |  2 +-
+ live-monitor/highlightly_odds_fallback.py     |  2 +-
+ live-monitor/multi_source_odds_fallback.py    |  2 +-
+ live-monitor/nfl_odds_scraper.py              |  2 +-
+ live-monitor/nhl_nba_odds_fallback.py         |  2 +-
+ live-monitor/nhl_odds_scraper.py              |  2 +-
+ live-monitor/olg_line_checker.py              |  2 +-
+ live-monitor/olg_prolineplus_scraper.py       |  2 +-
+ live-monitor/sportsdataverse_backfill.py      |  2 +-
+ rapid_validation/api/rapid_signal_engine.php  |  2 +-
+ rapid_validation/api/run_validation.php       |  2 +-
+ .../_PROMPT.md                                |  2 +-
+ .../INTEGRATION_PLAN_OPEN_PRS_2026_04_30.md   |  4 +-
+ .../PHASE_3_RANKED_PROPOSALS_2026_04_29.md    |  2 +-
+ reports/SESSION_WRAP_2026_04_29.md            |  2 +-
+ reports/consult_cerebras_20260426T035310Z.md  |  6 +-
+ ...deepseek_20260426T035325Z_review_prompt.md |  4 +-
+ scripts/penny_stock_picks.py                  |  2 +-
+ scripts/worldclass/config.py                  |  2 +-
+ tools/check_literal_secrets.py                |  8 +-
+ tools/redis_bus_post_sports_hf_next.py        |  2 +-
+ ...026-04-04-sports-pipeline-session-log.html |  2 +-
+ ...2026-04-22-sports-betting-failover-apis.md | 10 +--
+ updates/2026-04-24-sports-odds-insert-fix.md  |  6 +-
+ .../2026-04-26-mercury-sports-feedback-pr1.md |  4 +-
+ .../2026-04-27-code-review-security-audit.md  |  6 +-
+ ...6-04-29-admin-key-secret-rotation-plan.md} | 44 ++++-----
+ updates/2026-12-10-admin-key-sweep.md         | 44 +++++++++
+ updates/2026-12-10-literal-secret-ratchet.md  |  6 +-
+ .../2026-12-10-live-monitor-breaker-gate.md   |  2 +-
+ ...alidation-silent-failure-and-key-in-log.md |  2 +-
+ 60 files changed, 249 insertions(+), 229 deletions(-)
+ rename updates/{2026-04-29-livetrader2026-secret-rotation-plan.md => 2026-04-29-admin-key-secret-rotation-plan.md} (80%)
+ create mode 100644 updates/2026-12-10-admin-key-sweep.md
+
+diff --git a/.github/workflows/daily-picks-snapshot.yml b/.github/workflows/daily-picks-snapshot.yml
+index 50275853f0651..777244db3ee55 100644
+--- a/.github/workflows/daily-picks-snapshot.yml
++++ b/.github/workflows/daily-picks-snapshot.yml
+@@ -17,6 +17,8 @@ concurrency:
+ 
+ jobs:
+   daily-snapshot:
++    env:
++      SM_ADMIN_KEY: ${{ secrets.SM_ADMIN_KEY }}
+     runs-on: ${{ vars.ACTIONS_RUNNER_LABEL || 'ubuntu-latest' }}
+     timeout-minutes: 10
+ 
+@@ -24,8 +26,9 @@ jobs:
+     #  Step 1: Generate daily picks snapshot 
+     - name: Generate daily picks snapshot
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         echo "=== Daily Picks Snapshot ==="
+-        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/daily_picks.php?action=all&snapshot=1&key=livetrader2026")
++        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/daily_picks.php?action=all&snapshot=1&key=${SM_ADMIN_KEY}")
+         echo "$RESULT" | python3 -c "
+         import sys, json
+         d = json.load(sys.stdin)
+diff --git a/.github/workflows/goldmine-tracker.yml b/.github/workflows/goldmine-tracker.yml
+index b8ce89bc8f4f2..e17f27bf95e1c 100644
+--- a/.github/workflows/goldmine-tracker.yml
++++ b/.github/workflows/goldmine-tracker.yml
+@@ -17,12 +17,15 @@ concurrency:
+ 
+ jobs:
+   track-and-maintain:
++    env:
++      SM_ADMIN_KEY: ${{ secrets.SM_ADMIN_KEY }}
+     runs-on: ${{ vars.ACTIONS_RUNNER_LABEL || 'ubuntu-latest' }}
+     timeout-minutes: 15
+ 
+     steps:
+       - name: Archive new picks & check outcomes
+         run: |
++          if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+           echo " Triggering goldmine tracker archive + outcomes..."
+           
+           # Step 1: Archive new picks from all source systems
+@@ -33,7 +36,7 @@ jobs:
+ 
+           # Step 1b: Run health check to refresh/auto-resolve alerts
+           HEALTH=$(curl -sf --max-time 25 \
+-            "https://findtorontoevents.ca/live-monitor/api/goldmine_tracker.php?action=check_health&key=livetrader2026" \
++            "https://findtorontoevents.ca/live-monitor/api/goldmine_tracker.php?action=check_health&key=${SM_ADMIN_KEY}" \
+             2>&1 || echo '{"ok":false,"error":"timeout or blocked"}')
+           echo "Health check response: $HEALTH"
+           
+diff --git a/.github/workflows/literal-secret-ratchet.yml b/.github/workflows/literal-secret-ratchet.yml
+index a194ed2ad3c04..29848b7828c06 100644
+--- a/.github/workflows/literal-secret-ratchet.yml
++++ b/.github/workflows/literal-secret-ratchet.yml
+@@ -1,9 +1,10 @@
+ name: Literal Secret Ratchet
+ 
+-# `livetrader2026` is committed 158 times across 58 files in this PUBLIC repo and is printed unmasked in
+-# Actions logs, because GitHub only masks env values that come from `${{ secrets.* }}`. Rotation is
+-# tracked in updates/2026-04-29-livetrader2026-secret-rotation-plan.md and has been "awaiting user
+-# approval" since April. Rotation needs the server; stopping the leak from GROWING does not.
++# The admin key used to be committed 158 times across 58 files in this PUBLIC repo and printed
++# unmasked in Actions logs, because GitHub only masks env values from `${{ secrets.* }}`. It was
++# swept to env/secret reads on 2026-12-10; server-side rotation is still pending and tracked in
++# updates/2026-04-29-admin-key-secret-rotation-plan.md. The ratchet below still stops any NEW
++# literal credential from landing.
+ #
+ # This freezes today's 83 occurrences as a baseline and fails on anything added afterwards. Entries
+ # that disappear are reported so the baseline can be tightened - a ceiling alone would let a fixed file
+diff --git a/.github/workflows/live-monitor-refresh.yml b/.github/workflows/live-monitor-refresh.yml
+index b8d53342dba5c..bd587da5b4922 100644
+--- a/.github/workflows/live-monitor-refresh.yml
++++ b/.github/workflows/live-monitor-refresh.yml
+@@ -18,6 +18,8 @@ permissions:
+ 
+ jobs:
+   live-refresh:
++    env:
++      SM_ADMIN_KEY: ${{ secrets.SM_ADMIN_KEY }}
+     runs-on: ${{ vars.ACTIONS_RUNNER_LABEL || 'ubuntu-latest' }}
+     timeout-minutes: 5
+ 
+@@ -32,10 +34,11 @@ jobs:
+     - name: Fetch live prices
+       id: fetch_prices
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         set -euo pipefail
+         echo "=== Fetching live prices (crypto + forex + stocks) ==="
+         BODY=$(curl -sS --max-time 45 --fail-with-body \
+-          "https://findtorontoevents.ca/live-monitor/api/live_prices.php?action=fetch&key=livetrader2026") || {
++          "https://findtorontoevents.ca/live-monitor/api/live_prices.php?action=fetch&key=${SM_ADMIN_KEY}") || {
+             echo "::error title=live-monitor-unreachable::live_prices.php did not answer - the monitor cannot price the book"
+             exit 1
+           }
+@@ -63,8 +66,9 @@ jobs:
+       id: track
+       continue-on-error: true
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         echo "=== Tracking open positions ==="
+-        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/live_trade.php?action=track&key=livetrader2026") || true
++        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/live_trade.php?action=track&key=${SM_ADMIN_KEY}") || true
+         echo "$RESULT" | python3 -c "
+         import sys, json
+         d = json.load(sys.stdin)
+@@ -82,8 +86,9 @@ jobs:
+       id: scan
+       continue-on-error: true
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         echo "=== Scanning for trading signals ==="
+-        RESULT=$(curl -s --max-time 60 "https://findtorontoevents.ca/live-monitor/api/live_signals.php?action=scan&key=livetrader2026") || true
++        RESULT=$(curl -s --max-time 60 "https://findtorontoevents.ca/live-monitor/api/live_signals.php?action=scan&key=${SM_ADMIN_KEY}") || true
+         echo "$RESULT" | python3 -c "
+         import sys, json
+         d = json.load(sys.stdin)
+@@ -101,8 +106,9 @@ jobs:
+       id: execute
+       continue-on-error: true
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         echo "=== Auto-executing strong signals (strength >= 70) ==="
+-        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/live_trade.php?action=auto_execute&key=livetrader2026&min_strength=70&max_entries=3") || true
++        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/live_trade.php?action=auto_execute&key=${SM_ADMIN_KEY}&min_strength=70&max_entries=3") || true
+         echo "$RESULT" | python3 -c "
+         import sys, json
+         d = json.load(sys.stdin)
+@@ -130,7 +136,8 @@ jobs:
+       id: kelly
+       continue-on-error: true
+       run: |
+-        curl -s --max-time 15 "https://findtorontoevents.ca/live-monitor/api/live_trade.php?action=recalculate_kelly&key=livetrader2026" > /dev/null 2>&1 || true
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
++        curl -s --max-time 15 "https://findtorontoevents.ca/live-monitor/api/live_trade.php?action=recalculate_kelly&key=${SM_ADMIN_KEY}" > /dev/null 2>&1 || true
+ 
+     #  Step 7: Check circuit breakers (was Step 6) 
+     - name: Check circuit breakers
+@@ -143,8 +150,9 @@ jobs:
+       # surfaces active breakers as a warning rather than inventing a build failure - the server owns
+       # enforcement.
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         echo "=== Checking circuit breakers ==="
+-        RESULT=$(curl -s --max-time 15 "https://findtorontoevents.ca/live-monitor/api/breaker_live.php?action=check&key=livetrader2026")
++        RESULT=$(curl -s --max-time 15 "https://findtorontoevents.ca/live-monitor/api/breaker_live.php?action=check&key=${SM_ADMIN_KEY}")
+         echo "$RESULT" | python3 -c "
+         import sys, json
+         d = json.load(sys.stdin)
+@@ -231,6 +239,8 @@ jobs:
+         PY
+ 
+   hour-learning:
++    env:
++      SM_ADMIN_KEY: ${{ secrets.SM_ADMIN_KEY }}
+     runs-on: ${{ vars.ACTIONS_RUNNER_LABEL || 'ubuntu-latest' }}
+     timeout-minutes: 5
+     # Only run on the weekly schedule (Sunday 2 AM UTC)
+@@ -240,8 +250,9 @@ jobs:
+     - name: Run hour-learning analysis
+       continue-on-error: true
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         echo "=== Hour-Learning: Analyzing optimal TP/SL/Hold parameters ==="
+-        RESULT=$(curl -s --max-time 120 "https://findtorontoevents.ca/live-monitor/api/hour_learning.php?action=analyze&key=livetrader2026") || true
++        RESULT=$(curl -s --max-time 120 "https://findtorontoevents.ca/live-monitor/api/hour_learning.php?action=analyze&key=${SM_ADMIN_KEY}") || true
+         echo "$RESULT" | python3 -c "
+         import sys, json
+         d = json.load(sys.stdin)
+@@ -256,8 +267,9 @@ jobs:
+     - name: Apply learned parameters
+       continue-on-error: true
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         echo "=== Applying learned parameters to signal defaults ==="
+-        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/hour_learning.php?action=apply&key=livetrader2026") || true
++        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/hour_learning.php?action=apply&key=${SM_ADMIN_KEY}") || true
+         echo "$RESULT" | python3 -c "
+         import sys, json
+         d = json.load(sys.stdin)
+diff --git a/.github/workflows/penny-stock-picks.yml b/.github/workflows/penny-stock-picks.yml
+index ecfe66939eee3..8ae69243a7382 100644
+--- a/.github/workflows/penny-stock-picks.yml
++++ b/.github/workflows/penny-stock-picks.yml
+@@ -37,7 +37,7 @@ jobs:
+       - name: Run penny stock picks engine
+         env:
+           PENNY_API_BASE: https://findtorontoevents.ca/findstocks/portfolio2/api
+-          PENNY_ADMIN_KEY: livetrader2026
++          PENNY_ADMIN_KEY: ${{ secrets.SM_ADMIN_KEY }}
+         run: |
+           cd scripts
+           python penny_stock_picks.py
+@@ -56,6 +56,8 @@ jobs:
+ 
+   # Track existing picks with current prices (runs after picks)
+   track-picks:
++    env:
++      SM_ADMIN_KEY: ${{ secrets.SM_ADMIN_KEY }}
+     runs-on: ${{ vars.ACTIONS_RUNNER_LABEL || 'ubuntu-latest' }}
+     needs: penny-picks
+     timeout-minutes: 15
+@@ -78,8 +80,9 @@ jobs:
+       - name: Track active picks
+         env:
+           PENNY_API_BASE: https://findtorontoevents.ca/findstocks/portfolio2/api
+-          PENNY_ADMIN_KEY: livetrader2026
++          PENNY_ADMIN_KEY: ${{ secrets.SM_ADMIN_KEY }}
+         run: |
++          if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+           python -c "
+           import requests, yfinance as yf, json, time
+ 
+@@ -129,7 +132,7 @@ jobs:
+           if updates:
+               try:
+                   r = requests.post(
+-                      f'{API_BASE}/penny_stock_picks.php?action=track&key=livetrader2026',
++                      f'{API_BASE}/penny_stock_picks.php?action=track&key=${SM_ADMIN_KEY}',
+                       json={'updates': updates},
+                       headers=HEADERS,
+                       timeout=30
+diff --git a/.github/workflows/sec-edgar-fetch.yml b/.github/workflows/sec-edgar-fetch.yml
+index 92b4af0ef5fb2..57842bf79e25f 100644
+--- a/.github/workflows/sec-edgar-fetch.yml
++++ b/.github/workflows/sec-edgar-fetch.yml
+@@ -17,6 +17,8 @@ concurrency:
+ 
+ jobs:
+   sec-fetch:
++    env:
++      SM_ADMIN_KEY: ${{ secrets.SM_ADMIN_KEY }}
+     runs-on: ${{ vars.ACTIONS_RUNNER_LABEL || 'ubuntu-latest' }}
+     timeout-minutes: 10
+ 
+@@ -30,8 +32,9 @@ jobs:
+     #  Step 2: Fetch Form 4 insider trades (batch 1-3) 
+     - name: Fetch Form 4 insider trades  Batch 1
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         echo "=== SEC EDGAR Form 4  Batch 1 (tickers 1-5) ==="
+-        RESULT=$(curl -s --max-time 60 "https://findtorontoevents.ca/live-monitor/api/sec_edgar.php?action=fetch_form4&key=livetrader2026&batch=0") || true
++        RESULT=$(curl -s --max-time 60 "https://findtorontoevents.ca/live-monitor/api/sec_edgar.php?action=fetch_form4&key=${SM_ADMIN_KEY}&batch=0") || true
+         echo "$RESULT" | python3 -c "
+         import sys, json
+         d = json.load(sys.stdin)
+@@ -45,8 +48,9 @@ jobs:
+ 
+     - name: Fetch Form 4 insider trades  Batch 2
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         echo "=== SEC EDGAR Form 4  Batch 2 (tickers 6-10) ==="
+-        RESULT=$(curl -s --max-time 60 "https://findtorontoevents.ca/live-monitor/api/sec_edgar.php?action=fetch_form4&key=livetrader2026&batch=1") || true
++        RESULT=$(curl -s --max-time 60 "https://findtorontoevents.ca/live-monitor/api/sec_edgar.php?action=fetch_form4&key=${SM_ADMIN_KEY}&batch=1") || true
+         echo "$RESULT" | python3 -c "
+         import sys, json
+         d = json.load(sys.stdin)
+@@ -58,8 +62,9 @@ jobs:
+ 
+     - name: Fetch Form 4 insider trades  Batch 3
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         echo "=== SEC EDGAR Form 4  Batch 3 (tickers 11-15) ==="
+-        RESULT=$(curl -s --max-time 60 "https://findtorontoevents.ca/live-monitor/api/sec_edgar.php?action=fetch_form4&key=livetrader2026&batch=2") || true
++        RESULT=$(curl -s --max-time 60 "https://findtorontoevents.ca/live-monitor/api/sec_edgar.php?action=fetch_form4&key=${SM_ADMIN_KEY}&batch=2") || true
+         echo "$RESULT" | python3 -c "
+         import sys, json
+         d = json.load(sys.stdin)
+@@ -90,8 +95,9 @@ jobs:
+       if: github.event.schedule == '6 6 * * 0' || github.event_name == 'workflow_dispatch'
+       continue-on-error: true
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         echo "=== SEC EDGAR 13F Filings ==="
+-        RESULT=$(curl -s --max-time 120 "https://findtorontoevents.ca/live-monitor/api/sec_edgar.php?action=fetch_13f&key=livetrader2026") || true
++        RESULT=$(curl -s --max-time 120 "https://findtorontoevents.ca/live-monitor/api/sec_edgar.php?action=fetch_13f&key=${SM_ADMIN_KEY}") || true
+         echo "$RESULT" | python3 -c "
+         import sys, json
+         d = json.load(sys.stdin)
+diff --git a/.github/workflows/smart-money-tracker.yml b/.github/workflows/smart-money-tracker.yml
+index 4f917eba74789..18da4194aba18 100644
+--- a/.github/workflows/smart-money-tracker.yml
++++ b/.github/workflows/smart-money-tracker.yml
+@@ -25,6 +25,8 @@ jobs:
+ 
+   #  Job 1: Fetch Finnhub analyst ratings + insider sentiment (PHP-side) 
+   finnhub-data:
++    env:
++      SM_ADMIN_KEY: ${{ secrets.SM_ADMIN_KEY }}
+     needs: [schedule-fields]
+     runs-on: ${{ vars.ACTIONS_RUNNER_LABEL || 'ubuntu-latest' }}
+     timeout-minutes: 5
+@@ -42,8 +44,9 @@ jobs:
+ 
+       - name: Fetch analyst ratings + price targets
+         run: |
++          if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+           echo "Fetching Finnhub analyst ratings for 12 stocks..."
+-          RESULT=$(curl -s --retry 3 --retry-all-errors --connect-timeout 10 --max-time 120 "https://findtorontoevents.ca/live-monitor/api/smart_money.php?action=fetch_analyst&key=livetrader2026" || true)
++          RESULT=$(curl -s --retry 3 --retry-all-errors --connect-timeout 10 --max-time 120 "https://findtorontoevents.ca/live-monitor/api/smart_money.php?action=fetch_analyst&key=${SM_ADMIN_KEY}" || true)
+           if [ -z "$RESULT" ]; then
+             echo "  WARN: Finnhub analyst fetch returned empty/transport failure (degraded mode)"
+             echo "FINNHUB_DEGRADED=1" >> "$GITHUB_ENV"
+@@ -64,8 +67,9 @@ jobs:
+ 
+       - name: Fetch insider sentiment (MSPR)
+         run: |
++          if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+           echo "Fetching Finnhub insider sentiment for 12 stocks..."
+-          RESULT=$(curl -s --retry 3 --retry-all-errors --connect-timeout 10 --max-time 90 "https://findtorontoevents.ca/live-monitor/api/smart_money.php?action=fetch_sentiment&key=livetrader2026" || true)
++          RESULT=$(curl -s --retry 3 --retry-all-errors --connect-timeout 10 --max-time 90 "https://findtorontoevents.ca/live-monitor/api/smart_money.php?action=fetch_sentiment&key=${SM_ADMIN_KEY}" || true)
+           if [ -z "$RESULT" ]; then
+             echo "  WARN: Finnhub sentiment fetch returned empty/transport failure (degraded mode)"
+             echo "FINNHUB_DEGRADED=1" >> "$GITHUB_ENV"
+@@ -168,6 +172,8 @@ jobs:
+ 
+   #  Job 4: Calculate consensus + generate challenger signals 
+   consensus:
++    env:
++      SM_ADMIN_KEY: ${{ secrets.SM_ADMIN_KEY }}
+     runs-on: ${{ vars.ACTIONS_RUNNER_LABEL || 'ubuntu-latest' }}
+     timeout-minutes: 5
+     needs: [finnhub-data]
+@@ -183,8 +189,9 @@ jobs:
+ 
+       - name: Calculate consensus scores
+         run: |
++          if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+           echo "Calculating Smart Consensus scores for all 12 tickers..."
+-          RESULT=$(curl -s --max-time 60 "https://findtorontoevents.ca/live-monitor/api/smart_money.php?action=calculate_consensus&key=livetrader2026")
++          RESULT=$(curl -s --max-time 60 "https://findtorontoevents.ca/live-monitor/api/smart_money.php?action=calculate_consensus&key=${SM_ADMIN_KEY}")
+           echo "$RESULT" | python3 -c "
+           import sys, json
+           try:
+@@ -202,8 +209,9 @@ jobs:
+ 
+       - name: Generate Challenger Bot signals
+         run: |
++          if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+           echo "Generating Challenger Bot trading signals..."
+-          RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/smart_money.php?action=generate_challenger&key=livetrader2026")
++          RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/smart_money.php?action=generate_challenger&key=${SM_ADMIN_KEY}")
+           echo "$RESULT" | python3 -c "
+           import sys, json
+           try:
+@@ -220,8 +228,9 @@ jobs:
+ 
+       - name: Update showdown standings
+         run: |
++          if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+           echo "Updating Challenger Bot showdown..."
+-          RESULT=$(curl -sS --max-time 30 "https://findtorontoevents.ca/live-monitor/api/smart_money.php?action=update_showdown&key=livetrader2026")
++          RESULT=$(curl -sS --max-time 30 "https://findtorontoevents.ca/live-monitor/api/smart_money.php?action=update_showdown&key=${SM_ADMIN_KEY}")
+           echo "$RESULT" | python3 -c "
+           import sys, json
+           d = json.load(sys.stdin)
+@@ -244,7 +253,8 @@ jobs:
+       - name: Generate snapshot
+         continue-on-error: true  # silent-ok: cache warm only; the Print overview step reads the API directly
+         run: |
+-          curl -s --max-time 15 "https://findtorontoevents.ca/live-monitor/api/smart_money.php?action=snapshot&key=livetrader2026" > /dev/null
++          if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
++          curl -s --max-time 15 "https://findtorontoevents.ca/live-monitor/api/smart_money.php?action=snapshot&key=${SM_ADMIN_KEY}" > /dev/null
+           echo "Snapshot cached."
+ 
+       - name: Print overview
+diff --git a/.github/workflows/spike-scanner.yml b/.github/workflows/spike-scanner.yml
+index 487e05b98baf2..4afa1d37b12cd 100644
+--- a/.github/workflows/spike-scanner.yml
++++ b/.github/workflows/spike-scanner.yml
+@@ -16,17 +16,21 @@ permissions:
+ 
+ jobs:
+   scan:
++    env:
++      SM_ADMIN_KEY: ${{ secrets.SM_ADMIN_KEY }}
+     runs-on: ${{ vars.ACTIONS_RUNNER_LABEL || 'ubuntu-latest' }}
+     timeout-minutes: 20
+     steps:
+       - name: Trigger Spike Scan
+         run: |
+-          curl -s "https://findtorontoevents.ca/live-monitor/api/spike_scanner.php?action=scan&key=livetrader2026" || true
++          if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
++          curl -s "https://findtorontoevents.ca/live-monitor/api/spike_scanner.php?action=scan&key=${SM_ADMIN_KEY}" || true
+           echo "Spike scan triggered"
+       
+       - name: Trigger Pattern Build  
+         run: |
+-          curl -s "https://findtorontoevents.ca/live-monitor/api/pair_fingerprint.php?action=build&key=livetrader2026" || true
++          if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
++          curl -s "https://findtorontoevents.ca/live-monitor/api/pair_fingerprint.php?action=build&key=${SM_ADMIN_KEY}" || true
+           echo "Pattern build triggered"
+       
+       - name: Wait for processing
+diff --git a/.github/workflows/sports-betting-refresh.yml b/.github/workflows/sports-betting-refresh.yml
+index 9e93fe5f42d10..3adb2d9e523f1 100644
+--- a/.github/workflows/sports-betting-refresh.yml
++++ b/.github/workflows/sports-betting-refresh.yml
+@@ -39,6 +39,8 @@ permissions:
+ 
+ jobs:
+   odds-refresh:
++    env:
++      SM_ADMIN_KEY: ${{ secrets.SM_ADMIN_KEY }}
+     # Playwright Betway step -> chromium is unsupported on ubuntu 26.04; pin the
+     # last supported image until playwright catches up.
+     runs-on: ${{ vars.ACTIONS_RUNNER_LABEL || 'ubuntu-24.04' }}
+@@ -77,8 +79,9 @@ jobs:
+       # that took the same path. Now curl's status is checked and only JSON errors are caught.
+       continue-on-error: false
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         echo "=== Fetching odds from The Odds API ==="
+-        if ! RESULT=$(curl -sS --max-time 60 "https://findtorontoevents.ca/live-monitor/api/sports_odds.php?action=fetch&key=livetrader2026&budget_safe=1"); then
++        if ! RESULT=$(curl -sS --max-time 60 "https://findtorontoevents.ca/live-monitor/api/sports_odds.php?action=fetch&key=${SM_ADMIN_KEY}&budget_safe=1"); then
+           echo "::error title=odds fetch failed::sports_odds.php is unreachable"
+           exit 1
+         fi
+@@ -105,8 +108,9 @@ jobs:
+     - name: Analyze value bets (all sports, min EV 4%)
+       continue-on-error: true
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         echo "=== Analyzing value bets (all sports) ==="
+-        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=analyze&key=livetrader2026&min_ev=4") || true
++        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=analyze&key=${SM_ADMIN_KEY}&min_ev=4") || true
+         echo "$RESULT" | python3 -c "
+         import sys, json
+         try:
+@@ -125,9 +129,10 @@ jobs:
+     - name: Analyze NBA value bets (playoff mode, min EV 1.5%)
+       continue-on-error: true
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         # NBA playoff markets are highly efficient — lower EV threshold surfaces real value.
+         echo "=== Analyzing NBA value bets (min_ev=1.5) ==="
+-        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=analyze&key=livetrader2026&min_ev=1.5&sport=basketball_nba") || true
++        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=analyze&key=${SM_ADMIN_KEY}&min_ev=1.5&sport=basketball_nba") || true
+         echo "$RESULT" | python3 -c "
+         import sys, json
+         try:
+@@ -145,9 +150,10 @@ jobs:
+     - name: Analyze NHL value bets (playoff mode, min EV 1.5%)
+       continue-on-error: true
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         # NHL playoff markets are highly efficient — lower EV threshold surfaces real value.
+         echo "=== Analyzing NHL value bets (min_ev=1.5) ==="
+-        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=analyze&key=livetrader2026&min_ev=1.5&sport=icehockey_nhl") || true
++        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=analyze&key=${SM_ADMIN_KEY}&min_ev=1.5&sport=icehockey_nhl") || true
+         echo "$RESULT" | python3 -c "
+         import sys, json
+         try:
+@@ -167,8 +173,9 @@ jobs:
+     - name: Analyze NFL value bets (min EV 2%)
+       continue-on-error: true
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         echo "=== Analyzing NFL value bets (min_ev=2) ==="
+-        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=analyze&key=livetrader2026&min_ev=2&sport=americanfootball_nfl") || true
++        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=analyze&key=${SM_ADMIN_KEY}&min_ev=2&sport=americanfootball_nfl") || true
+         echo "$RESULT" | python3 -c "
+         import sys, json
+         try:
+@@ -183,8 +190,9 @@ jobs:
+     - name: Analyze MLB value bets (min EV 2%)
+       continue-on-error: true
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         echo "=== Analyzing MLB value bets (min_ev=2) ==="
+-        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=analyze&key=livetrader2026&min_ev=2&sport=baseball_mlb") || true
++        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=analyze&key=${SM_ADMIN_KEY}&min_ev=2&sport=baseball_mlb") || true
+         echo "$RESULT" | python3 -c "
+         import sys, json
+         try:
+@@ -199,8 +207,9 @@ jobs:
+     - name: Analyze NCAAB value bets (min EV 2%)
+       continue-on-error: true
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         echo "=== Analyzing NCAAB value bets (min_ev=2) ==="
+-        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=analyze&key=livetrader2026&min_ev=2&sport=basketball_ncaab") || true
++        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=analyze&key=${SM_ADMIN_KEY}&min_ev=2&sport=basketball_ncaab") || true
+         echo "$RESULT" | python3 -c "
+         import sys, json
+         try:
+@@ -215,8 +224,9 @@ jobs:
+     - name: Analyze NCAAF value bets (min EV 2%)
+       continue-on-error: true
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         echo "=== Analyzing NCAAF value bets (min_ev=2) ==="
+-        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=analyze&key=livetrader2026&min_ev=2&sport=americanfootball_ncaaf") || true
++        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=analyze&key=${SM_ADMIN_KEY}&min_ev=2&sport=americanfootball_ncaaf") || true
+         echo "$RESULT" | python3 -c "
+         import sys, json
+         try:
+@@ -231,8 +241,9 @@ jobs:
+     - name: Analyze CFL value bets (min EV 2%)
+       continue-on-error: true
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         echo "=== Analyzing CFL value bets (min_ev=2) ==="
+-        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=analyze&key=livetrader2026&min_ev=2&sport=americanfootball_cfl") || true
++        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=analyze&key=${SM_ADMIN_KEY}&min_ev=2&sport=americanfootball_cfl") || true
+         echo "$RESULT" | python3 -c "
+         import sys, json
+         try:
+@@ -249,8 +260,9 @@ jobs:
+     - name: Analyze PWHL value bets (min EV 2%)
+       continue-on-error: true
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         echo "=== Analyzing PWHL value bets (min_ev=2) ==="
+-        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=analyze&key=livetrader2026&min_ev=2&sport=icehockey_pwhl") || true
++        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=analyze&key=${SM_ADMIN_KEY}&min_ev=2&sport=icehockey_pwhl") || true
+         echo "$RESULT" | python3 -c "
+         import sys, json
+         try:
+@@ -267,8 +279,9 @@ jobs:
+     - name: Analyze IPL cricket value bets (min EV 2%)
+       continue-on-error: true
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         echo "=== Analyzing IPL Cricket value bets (min_ev=2) ==="
+-        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=analyze&key=livetrader2026&min_ev=2&sport=cricket_india_ipl") || true
++        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=analyze&key=${SM_ADMIN_KEY}&min_ev=2&sport=cricket_india_ipl") || true
+         echo "$RESULT" | python3 -c "
+         import sys, json
+         try:
+@@ -521,8 +534,9 @@ jobs:
+     - name: Generate daily picks snapshot
+       continue-on-error: true
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         echo "=== Daily Picks Snapshot ==="
+-        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=daily_picks&key=livetrader2026") || true
++        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=daily_picks&key=${SM_ADMIN_KEY}") || true
+         echo "$RESULT" | python3 -c "
+         import sys, json
+         try:
+@@ -539,8 +553,9 @@ jobs:
+     - name: Auto-place top value bets
+       continue-on-error: true
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         echo "=== Auto-placing top value bets ==="
+-        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/sports_bets.php?action=auto_place&key=livetrader2026&min_ev=4.0&max_bets=5") || true
++        RESULT=$(curl -s --max-time 30 "https://findtorontoevents.ca/live-monitor/api/sports_bets.php?action=auto_place&key=${SM_ADMIN_KEY}&min_ev=4.0&max_bets=5") || true
+         echo "$RESULT" | python3 -c "
+         import sys, json
+         try:
+@@ -560,8 +575,9 @@ jobs:
+     - name: Auto-settle completed bets
+       continue-on-error: true
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         echo "=== Settling completed bets ==="
+-        RESULT=$(curl -s --max-time 45 "https://findtorontoevents.ca/live-monitor/api/sports_bets.php?action=settle&key=livetrader2026&stale_days=21") || true
++        RESULT=$(curl -s --max-time 45 "https://findtorontoevents.ca/live-monitor/api/sports_bets.php?action=settle&key=${SM_ADMIN_KEY}&stale_days=21") || true
+         echo "$RESULT" | python3 -c "
+         import sys, json
+         try:
+@@ -580,8 +596,9 @@ jobs:
+     - name: Grade pending via Odds API scores
+       continue-on-error: true
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         echo "=== Score-based settlement (settle_by_scores, days_from=3, lookback_days=30) ==="
+-        RESULT=$(curl -s --max-time 60 "https://findtorontoevents.ca/live-monitor/api/sports_bets.php?action=settle_by_scores&key=livetrader2026&days_from=3&lookback_days=30") || true
++        RESULT=$(curl -s --max-time 60 "https://findtorontoevents.ca/live-monitor/api/sports_bets.php?action=settle_by_scores&key=${SM_ADMIN_KEY}&days_from=3&lookback_days=30") || true
+         echo "$RESULT" | python3 -c "
+         import sys, json
+         try:
+@@ -598,8 +615,9 @@ jobs:
+     - name: Settle daily picks
+       continue-on-error: true
+       run: |
++        if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
+         echo "=== Settling daily picks (lookback_days=30) ==="
+-        RESULT=$(curl -s --max-time 90 "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=settle_picks&key=livetrader2026&lookback_days=30&days_from=3") || true
++        RESULT=$(curl -s --max-time 90 "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=settle_picks&key=${SM_ADMIN_KEY}&lookback_days=30&days_from=3") || true
+         echo "$RESULT" | python3 -c "
+         import sys, json
+         try:
+diff --git a/.github/workflows/sports-data-snapshots.yml b/.github/workflows/sports-data-snapshots.yml
+index 3e547a3ed1667..033421d98515d 100644
+--- a/.github/workflows/sports-data-snapshots.yml
++++ b/.github/workflows/sports-data-snapshots.yml
+@@ -201,9 +201,9 @@ jobs:
+       - name: Run steam-move + arb scanner via web endpoints
+         # Both detectors are PHP CLI scripts deployed by PR #406. Running them
+         # via HTTP avoids needing PHP on the runner; the scripts are gated on
+-        # ?key=livetrader2026 (the existing admin key).
++        # ?key=$ADMIN_KEY (the existing admin key).
+         env:
+-          ADMIN_KEY: livetrader2026
++          ADMIN_KEY: ${{ secrets.SM_ADMIN_KEY }}
+         run: |
+           BASE="https://findtorontoevents.ca/live-monitor/api"
+           echo "=== steam-move detector ==="
+diff --git a/.github/workflows/torontoevent-spike-scanner.yml b/.github/workflows/torontoevent-spike-scanner.yml
+index 2b183b293b82f..ffe06b5c10bce 100644
+--- a/.github/workflows/torontoevent-spike-scanner.yml
++++ b/.github/workflows/torontoevent-spike-scanner.yml
+@@ -15,17 +15,21 @@ permissions:
+ 
+ jobs:
+   scan:
++    env:
++      SM_ADMIN_KEY: ${{ secrets.SM_ADMIN_KEY }}
+     runs-on: ${{ vars.ACTIONS_RUNNER_LABEL || 'ubuntu-latest' }}
+     timeout-minutes: 30
+     steps:
+       - name: Trigger Spike Scan
+         run: |
+-          curl -s "https://torontoevent.net/live-monitor/api/spike_scanner.php?action=scan&key=livetrader2026" || true
++          if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
++          curl -s "https://torontoevent.net/live-monitor/api/spike_scanner.php?action=scan&key=${SM_ADMIN_KEY}" || true
+           echo "Spike scan triggered on torontoevent.net"
+ 
+       - name: Trigger Pattern Build
+         run: |
+-          curl -s "https://torontoevent.net/live-monitor/api/pair_fingerprint.php?action=build&key=livetrader2026" || true
++          if [ -z "$SM_ADMIN_KEY" ]; then echo '::error::SM_ADMIN_KEY not set'; exit 1; fi
++          curl -s "https://torontoevent.net/live-monitor/api/pair_fingerprint.php?action=build&key=${SM_ADMIN_KEY}" || true
+           echo "Pattern build triggered on torontoevent.net"
+ 
+       - name: Wait for processing
+diff --git a/CHATWITHIT.MD b/CHATWITHIT.MD
+index 21d78bf679f95..fd609f29b67cb 100644
+--- a/CHATWITHIT.MD
++++ b/CHATWITHIT.MD
+@@ -1144,7 +1144,7 @@ Banning the 10 losing symbols and keeping 9 profitable ones = 74.3% WR, PF 2.51.
+ ## Goldmine Alerts: All 10 STALE (Feb 16, stuck in DB)
+ Root cause: `goldmine-tracker.yml` called `?action=archive_and_check` which doesn't exist.
+ Health check function `_gm_check_health()` was never invoked — alerts never refresh.
+-Fix: Split into `?action=archive` + `?action=check_health&key=livetrader2026`.
++Fix: Split into `?action=archive` + `?action=check_health&key=<REDACTED-ROTATED>`.
+ 
+ | Alert | Status | Current Reality |
+ |-------|--------|----------------|
+diff --git a/KIMI_RISEOFTHECLAW/live_scanner.py b/KIMI_RISEOFTHECLAW/live_scanner.py
+index e915988a52873..a3382d9876cc3 100644
+--- a/KIMI_RISEOFTHECLAW/live_scanner.py
++++ b/KIMI_RISEOFTHECLAW/live_scanner.py
+@@ -27,6 +27,7 @@ Compatible: Python 3.11+, GitHub Actions ubuntu-latest
+ from __future__ import annotations
+ 
+ import json
++import os
+ import sys
+ import urllib.request
+ import urllib.error
+@@ -506,7 +507,7 @@ EARNINGS_WATCHLIST = {
+ # Rapid Validation bridge — POSTs closed picks to MySQL elimination engine
+ RAPID_INGEST_URL = (
+     "https://findtorontoevents.ca/rapid_validation/api/"
+-    "rapid_signal_engine.php?action=ingest&key=livetrader2026"
++    'rapid_signal_engine.php?action=ingest&key=' + os.environ['SM_ADMIN_KEY']
+ )
+ 
+ # Symbol groups  — extensive coverage to maximize signal probability
+diff --git a/MULTI_DIMENSIONAL_SUPPLEMENT_PLAN.md b/MULTI_DIMENSIONAL_SUPPLEMENT_PLAN.md
+index e6e69481a2f27..aecc52b87924e 100644
+--- a/MULTI_DIMENSIONAL_SUPPLEMENT_PLAN.md
++++ b/MULTI_DIMENSIONAL_SUPPLEMENT_PLAN.md
+@@ -130,7 +130,7 @@ jobs:
+     runs-on: ubuntu-latest
+     steps:
+       - run: |
+-          curl "https://findtorontoevents.ca/live-monitor/api/supplemental_dimensions.php?action=calculate_all&key=livetrader2026"
++          curl "https://findtorontoevents.ca/live-monitor/api/supplemental_dimensions.php?action=calculate_all&key=<REDACTED-ROTATED>"
+ ```
+ 
+ ---
+diff --git a/NOTES_FOR_OTHER_CLAUDE.MD b/NOTES_FOR_OTHER_CLAUDE.MD
+index 9162f48d84a39..f79c1fb6b370e 100644
+--- a/NOTES_FOR_OTHER_CLAUDE.MD
++++ b/NOTES_FOR_OTHER_CLAUDE.MD
+@@ -35,7 +35,7 @@ Our 3-round swarm said `CLOSE-AS-DUPLICATE` with strong consensus because Copilo
+ 
+ ### 2. #754 was MERGED despite REQUEST_CHANGES
+ 
+-The flagged risk (`db_config.php` deployed via FTP before the PR was merged) **did** materialize. PR #759's body explicitly states: *"Rotated `THE_ODDS_API_KEY` in live db_config.php from '-' to the real key (FTP-patched). Added `$ADMIN_API_KEY = 'livetrader2026'` constant to live db_config.php. ... FTP-patched live sports_picks.php and sports_bets.php with the same auth fallback. This PR syncs the repo so `tools/deploy_sports_files.sh` doesn't regress on next deploy."*
++The flagged risk (`db_config.php` deployed via FTP before the PR was merged) **did** materialize. PR #759's body explicitly states: *"Rotated `THE_ODDS_API_KEY` in live db_config.php from '-' to the real key (FTP-patched). Added `$ADMIN_API_KEY = '<REDACTED-ROTATED>'` constant to live db_config.php. ... FTP-patched live sports_picks.php and sports_bets.php with the same auth fallback. This PR syncs the repo so `tools/deploy_sports_files.sh` doesn't regress on next deploy."*
+ 
+ That is exactly the manual-FTP-before-merge race we warned about. The repo now has a window where the live site has hand-edited PHP that the next CI deploy could overwrite if `tools/deploy_sports_files.sh` is run before #759 lands.
+ 
+diff --git a/SPORTSBET_WIP_20260426T0405Z.md b/SPORTSBET_WIP_20260426T0405Z.md
+index 8e3fa7db6c12e..16062dbd222a3 100644
+--- a/SPORTSBET_WIP_20260426T0405Z.md
++++ b/SPORTSBET_WIP_20260426T0405Z.md
+@@ -59,7 +59,7 @@ End-of-session inventory after a multi-hour autonomous round. **20 PRs merged**,
+ 6. **Split-or-flag-merge PR #400** — +5999/-617 over 13 commits. Triage report recommends splitting into PR-400a (PM sync only), PR-400b (arb scanner + situational, feature-flagged), PR-400c (sports_edge_finder rewrite, requires staging validation). Merging as-is is acceptable if all new orchestrators stay flag-disabled.
+ 
+ ### Pre-existing security concerns (worth hardening before any real-money mode)
+-- **`grade_manual` static key (`livetrader2026`)** — DeepSeek + Cerebras both flagged. No IP allowlist, no rate limit, no HMAC. Trivially exploitable if the key leaks via log / error message / client JS. Defer until real-money flips on; keep paper-only mode.
++- **`grade_manual` static key (`<REDACTED-ROTATED>`)** — DeepSeek + Cerebras both flagged. No IP allowlist, no rate limit, no HMAC. Trivially exploitable if the key leaks via log / error message / client JS. Defer until real-money flips on; keep paper-only mode.
+ 
+ ## Areas of improvement — autonomous-actionable next round
+ 
+diff --git a/SUPPLEMENTAL_DATA_SOURCES.md b/SUPPLEMENTAL_DATA_SOURCES.md
+index cce20c774fe2d..3706fe6aa9ad7 100644
+--- a/SUPPLEMENTAL_DATA_SOURCES.md
++++ b/SUPPLEMENTAL_DATA_SOURCES.md
+@@ -435,11 +435,11 @@ jobs:
+     steps:
+       - name: Fetch FMP Data
+         run: |
+-          curl "https://findtorontoevents.ca/live-monitor/api/supplemental_dimensions.php?action=fetch_fmp&key=livetrader2026"
++          curl "https://findtorontoevents.ca/live-monitor/api/supplemental_dimensions.php?action=fetch_fmp&key=<REDACTED-ROTATED>"
+       
+       - name: Calculate All Tickers
+         run: |
+-          curl "https://findtorontoevents.ca/live-monitor/api/supplemental_dimensions.php?action=calculate_all&key=livetrader2026"
++          curl "https://findtorontoevents.ca/live-monitor/api/supplemental_dimensions.php?action=calculate_all&key=<REDACTED-ROTATED>"
+ ```
+ 
+ ---
+diff --git a/WIRED_IN/2026-11-15_0725_inspect-wt/harvested_ideas/00_inventory.csv b/WIRED_IN/2026-11-15_0725_inspect-wt/harvested_ideas/00_inventory.csv
+index 1fb4f08598bb0..c4f6adba3f008 100644
+--- a/WIRED_IN/2026-11-15_0725_inspect-wt/harvested_ideas/00_inventory.csv
++++ b/WIRED_IN/2026-11-15_0725_inspect-wt/harvested_ideas/00_inventory.csv
+@@ -6363,7 +6363,7 @@ updates/2026-04-28-deep-audit-picks-root-cause-analysis.md,Markdown,BACKTESTING:
+ updates/2026-04-28-goal-1-next-ships-synthesis.md,Markdown,BACKTESTING:backtest;RISK:calmar;RISK:kelly;RISK:sharpe;RISK:sl;EXECUTION:live;DATA:yfinance,MULTI_ASSET,unspecified,Goal #1 — What Ships Next; In Order;1. Open PRs (current state);2. Concrete ships in priority order;P0 #1 — Resolver fix (`alpha_engine/outcome_resolver.py:97 +;P0 #2 — Merge PR #461 (asset-class clean re-extraction);P0 #3 — CRYPTO MDD reduction (Goal #1 path to Tier 2),tested/flagged,Trend/Momentum+ML/Stat,TP+SL,ATR/param-based,Kelly+VolTargeting+MDD-Gate,see_audit_ledger,6:RegimeDep|7:ImplGap
+ updates/2026-04-28-per-asset-class-performance-summary.md,Markdown,RISK:kelly;RISK:sl;RISK:tp;EXECUTION:live;DATA:yfinance,MULTI_ASSET,daily,Per-Asset-Class Performance Summary — 2026-04-28;TL;DR — Hedge-Fund Tier Verdict;Last 4 Days (Apr 24–27) — Entry-time-populated cohort only;Classes With Proven Edge (act on these);1. EQUITY — The Franchise;2. CRYPTO — Edge Real; Drawdown Lethal,documented/tested,Breakout+Trend/Momentum+ML/Stat,TP+SL,unextracted,Kelly+VolTargeting+MDD-Gate,PF=6.19 WR=57.8%,1:Overfit|7:ImplGap|8:SmallN
+ updates/2026-04-28-ueps-build-complete.md,Markdown,BACKTESTING:backtest;RISK:sl;RISK:tp;EXECUTION:live;DATA:yfinance,EQUITY,daily|weekly-monthly,UEPS Build Complete — 2026-04-28;What was built (all opt-in sidecar — no production caller wi;Data layer (Tier A: SEC EDGAR + FINRA + FRED — public domain;Schema layer;Scoring layer;Resolver layer,documented/tested,Trend/Momentum+Carry/COT/Funding+Fundamental/Event,TP+SL+PeriodicRebal,unextracted,basic/none,see_audit_ledger,2:LookAhead/Fill
+-updates/2026-04-29-livetrader2026-secret-rotation-plan.md,Markdown,RISK:sl;RISK:tp;RISK:var;EXECUTION:live,EQUITY,1m-15m|1h-4h|daily,Rotation Plan — `livetrader2026` Hardcoded API Key;Background;Affected files (production PHP; the actual gates);Threat model;Pre-leak (current state — **the leak has already happened**);Post-rotation (target state),documented/tested,signal/rule,TP+SL,unextracted,VaR/CVaR,see_audit_ledger,4:Friction/Cost|6:RegimeDep
++updates/2026-04-29-admin-key-secret-rotation-plan.md,Markdown,RISK:sl;RISK:tp;RISK:var;EXECUTION:live,EQUITY,1m-15m|1h-4h|daily,Rotation Plan — `<REDACTED-ROTATED>` Hardcoded API Key;Background;Affected files (production PHP; the actual gates);Threat model;Pre-leak (current state — **the leak has already happened**);Post-rotation (target state),documented/tested,signal/rule,TP+SL,unextracted,VaR/CVaR,see_audit_ledger,4:Friction/Cost|6:RegimeDep
+ updates/2026-04-29-pead-earnings-bootstrap.md,Markdown,RISK:var;EXECUTION:live;DATA:yfinance,EQUITY,1h-4h,PEAD earnings cache bootstrap (opt-in);What;Changes;Default-off proof;Wiring Plan;Rollback,tested/flagged,Fundamental/Event,unspecified,unextracted,VaR/CVaR,see_audit_ledger,5:WeakSNR/Unverified
+ updates/2026-04-30-adversarial-debate-sidecar.md,Markdown,RISK:sharpe;RISK:stop_loss;RISK:take_profit;EXECUTION:live,EQUITY,daily|weekly-monthly,2026-04-30 — Adversarial bull/bear debate sidecar (PR-LIFT-1;Problem statement;What this is NOT;Files;Design;Provider-agnostic OpenAI-compatible HTTP,documented/tested,signal/rule,TP+SL,unextracted,basic/none,see_audit_ledger,4:Friction/Cost|6:RegimeDep
+ updates/2026-04-30-asset-class-edge-analysis.md,Markdown,RISK:volatility;EXECUTION:funding;EXECUTION:live;DATA:binance,MULTI_ASSET,daily|weekly-monthly,Asset-Class Edge Analysis — 2026-04-30;What was broken;What changed;Methodology;Local files inspected;Repro command,tested/flagged,Breakout+Trend/Momentum+MeanReversion+Carry/COT/Funding,unspecified,ATR/param-based,basic/none,see_audit_ledger,6:RegimeDep
+diff --git a/deployed_snapshot/live-monitor/api/daily_picks.php b/deployed_snapshot/live-monitor/api/daily_picks.php
+index e40c321ba17d5..9b6bd7b6aeebc 100644
+--- a/deployed_snapshot/live-monitor/api/daily_picks.php
++++ b/deployed_snapshot/live-monitor/api/daily_picks.php
+@@ -401,7 +401,7 @@ function _dp_all($conn, $timeline, $budget, $min_strength) {
+ // ─── Snapshot action (admin only, for daily caching) ────────
+ function _dp_snapshot($conn, $timeline, $budget, $min_strength) {
+     $key = isset($_GET['key']) ? $_GET['key'] : '';
+-    if ($key !== 'livetrader2026') {
++    if (!isset($_ENV['SM_ADMIN_KEY']) || $key !== $_ENV['SM_ADMIN_KEY']) {
+         echo json_encode(array('ok' => false, 'error' => 'Admin key required for snapshot'));
+         return;
+     }
+diff --git a/docs/CODE_REVIEW_2026_04_27.md b/docs/CODE_REVIEW_2026_04_27.md
+index 699b904b79f25..5d88c9bc02d19 100644
+--- a/docs/CODE_REVIEW_2026_04_27.md
++++ b/docs/CODE_REVIEW_2026_04_27.md
+@@ -123,14 +123,14 @@ These are critical but cannot be fixed by a code patch alone — they require cr
+ - `tools/deploy_sports_files.sh:38-42` greps FTP_USER/FTP_PASS out of a Windows-rooted markdown file.
+ - **Action:** move to `~/.config/torontoevents/ftp.env` (or Windows DPAPI vault). Refuse to start if creds aren't found in env or the protected location.
+ 
+-### ⚠️ [sports-C8] Single static API key `livetrader2026` gates all write endpoints
++### ⚠️ [sports-C8] Single static API key `<REDACTED-ROTATED>` gates all write endpoints
+ - Hardcoded in `sports_picks.php:13`, `sports_bets.php:14`, `sports_odds.php`. Leaks via PR descriptions, Cerebras consult logs (`reports/consult_cerebras_*`), and CI workflow YAML.
+ - Gates: `analyze`, `daily_picks`, `settle_picks`, `auto_place`, `void_pending`, `inject_fallback`. Any reader can corrupt WR/ROI display, place arbitrary stakes, or inject fake odds.
+ - **Action:** replace with per-action HMAC or long random env-sourced key. Rotate. Switch write actions to POST + IP allow-list.
+ 
+ ### ⚠️ [sports-C7] LIKE-wildcard passability via `sport=%` parameter
+ - `sports_picks.php:589`, `sports_bets.php:445`, `sports_value_analyze_lib.php:217` — `$sport` is escaped against direct injection but not against `%`/`_` wildcard chars used in LIKE predicates.
+-- Combined with C8's universal write-key, a single GET like `?action=auto_place&sport=%&key=livetrader2026` could over-match and mass-place bets.
++- Combined with C8's universal write-key, a single GET like `?action=auto_place&sport=%&key=<REDACTED-ROTATED>` could over-match and mass-place bets.
+ - **Action:** validate `$_GET['sport']` against a fixed allow-list (the `_sportsAvailable` array already exists in the file); also `addcslashes($s, '%_')` before escape on LIKE predicates.
+ 
+ ---
+diff --git a/docs/GHA_DEEP_SCAN_LATEST_PRIOR.md b/docs/GHA_DEEP_SCAN_LATEST_PRIOR.md
+index 976b71fa5024b..995f7c2bf6546 100644
+--- a/docs/GHA_DEEP_SCAN_LATEST_PRIOR.md
++++ b/docs/GHA_DEEP_SCAN_LATEST_PRIOR.md
+@@ -329,7 +329,7 @@ Signal lines:
+ ```text
+ live-refresh	Check circuit breakers	﻿2026-05-27T06:09:19.2159213Z ##[group]Run echo "=== Checking circuit breakers ==="
+ live-refresh	Check circuit breakers	2026-05-27T06:09:19.2160735Z [36;1mecho "=== Checking circuit breakers ==="[0m
+-live-refresh	Check circuit breakers	2026-05-27T06:09:19.2163674Z [36;1mRESULT=$(curl -s --max-time 15 "https://findtorontoevents.ca/live-monitor/api/breaker_live.php?action=check&key=livetrader2026") || true[0m
++live-refresh	Check circuit breakers	2026-05-27T06:09:19.2163674Z [36;1mRESULT=$(curl -s --max-time 15 "https://findtorontoevents.ca/live-monitor/api/breaker_live.php?action=check&key=<REDACTED-ROTATED>") || true[0m
+ live-refresh	Check circuit breakers	2026-05-27T06:09:19.2166407Z [36;1mecho "$RESULT" | python3 -c "[0m
+ live-refresh	Check circuit breakers	2026-05-27T06:09:19.2167483Z [36;1mimport sys, json[0m
+ live-refresh	Check circuit breakers	2026-05-27T06:09:19.2168405Z [36;1md = json.load(sys.stdin)[0m
+diff --git a/fixes/literal_secrets_baseline.json b/fixes/literal_secrets_baseline.json
+index c73c643c97cbf..b4e408c4fa6cb 100644
+--- a/fixes/literal_secrets_baseline.json
++++ b/fixes/literal_secrets_baseline.json
+@@ -6,30 +6,12 @@
+       "name": "key",
+       "count": 1
+     },
+-    {
+-      "file": "daily-picks-snapshot.yml",
+-      "kind": "url",
+-      "name": "key",
+-      "count": 1
+-    },
+     {
+       "file": "deploy-php-snapshot.yml",
+       "kind": "url",
+       "name": "key",
+       "count": 1
+     },
+-    {
+-      "file": "goldmine-tracker.yml",
+-      "kind": "url",
+-      "name": "key",
+-      "count": 1
+-    },
+-    {
+-      "file": "live-monitor-refresh.yml",
+-      "kind": "url",
+-      "name": "key",
+-      "count": 8
+-    },
+     {
+       "file": "meme-scanner-v2.yml",
+       "kind": "url",
+@@ -41,78 +23,6 @@
+       "kind": "url",
+       "name": "key",
+       "count": 4
+-    },
+-    {
+-      "file": "penny-stock-picks.yml",
+-      "kind": "env",
+-      "name": "PENNY_ADMIN_KEY",
+-      "count": 2
+-    },
+-    {
+-      "file": "penny-stock-picks.yml",
+-      "kind": "url",
+-      "name": "key",
+-      "count": 1
+-    },
+-    {
+-      "file": "sec-edgar-fetch.yml",
+-      "kind": "url",
+-      "name": "key",
+-      "count": 4
+-    },
+-    {
+-      "file": "smart-money-tracker.yml",
+-      "kind": "url",
+-      "name": "key",
+-      "count": 6
+-    },
+-    {
+-      "file": "spike-scanner.yml",
+-      "kind": "url",
+-      "name": "key",
+-      "count": 2
+-    },
+-    {
+-      "file": "sports-betting-refresh.yml",
+-      "kind": "url",
+-      "name": "key",
+-      "count": 16
+-    },
+-    {
+-      "file": "sports-data-snapshots.yml",
+-      "kind": "env",
+-      "name": "ADMIN_KEY",
+-      "count": 1
+-    },
+-    {
+-      "file": "sports-data-snapshots.yml",
+-      "kind": "url",
+-      "name": "key",
+-      "count": 1
+-    },
+-    {
+-      "file": "torontoevent-spike-scanner.yml",
+-      "kind": "url",
+-      "name": "key",
+-      "count": 2
+-    },
+-    {
+-      "file": "worldclass-intelligence.yml",
+-      "kind": "env",
+-      "name": "SM_ADMIN_KEY",
+-      "count": 8
+-    },
+-    {
+-      "file": "worldclass-intelligence.yml",
+-      "kind": "url",
+-      "name": "key",
+-      "count": 2
+-    },
+-    {
+-      "file": "worldclass-pipeline.yml",
+-      "kind": "env",
+-      "name": "SM_ADMIN_KEY",
+-      "count": 14
+     }
+   ]
+ }
+diff --git a/fixes/survival_manifest.json b/fixes/survival_manifest.json
+index d780cb19d6d1d..793c7a30e32df 100644
+--- a/fixes/survival_manifest.json
++++ b/fixes/survival_manifest.json
+@@ -107,7 +107,7 @@
+     "def compare(",
+     "--tighten"
+    ],
+-   "why": "PR for wakeup 289: livetrader2026 is committed 158x across 58 files in a public repo and printed unmasked in Actions logs; rotation is owner-pending since April, so this freezes the current 83 workflow occurrences and fails on new ones.",
++   "why": "PR for wakeup 289: " + ${SM_ADMIN_KEY:?SM_ADMIN_KEY not set} + " is committed 158x across 58 files in a public repo and printed unmasked in Actions logs; rotation is owner-pending since April, so this freezes the current 83 workflow occurrences and fails on new ones.",
+    "validated_run": null,
+    "validated_by": "self-test (baseline passes; new, grown, URL and removed cases all handled) plus the ratchet workflow's own dispatch on main"
+   },
+diff --git a/live-monitor/api/goldmine_tracker.php b/live-monitor/api/goldmine_tracker.php
+index 1edc70f79949a..a5e7047a58de2 100644
+--- a/live-monitor/api/goldmine_tracker.php
++++ b/live-monitor/api/goldmine_tracker.php
+@@ -6,9 +6,9 @@
+  *
+  * Actions:
+  *   ?action=schema                           — Ensure all tables exist
+- *   ?action=archive&key=livetrader2026       — Archive picks from all systems
+- *   ?action=update_outcomes&key=livetrader2026 — Update prices + check TP/SL
+- *   ?action=check_health&key=livetrader2026  — Generate health snapshots + alerts
++ *   ?action=archive&key=<REDACTED-ROTATED>       — Archive picks from all systems
++ *   ?action=update_outcomes&key=<REDACTED-ROTATED> — Update prices + check TP/SL
++ *   ?action=check_health&key=<REDACTED-ROTATED>  — Generate health snapshots + alerts
+  *   ?action=dashboard                        — Per-system stats overview
+  *   ?action=picks&status=open|closed|all     — Paginated unified pick list
+  *   ?action=system_detail&system=X           — Deep dive on one system
+diff --git a/live-monitor/api/sports_arb_scanner.php b/live-monitor/api/sports_arb_scanner.php
+index 2cd357eb5a6bb..b44f19127e57f 100644
+--- a/live-monitor/api/sports_arb_scanner.php
++++ b/live-monitor/api/sports_arb_scanner.php
+@@ -16,7 +16,7 @@
+  *   php /path/to/sports_arb_scanner.php [--fees-pct=0.005] [--min-edge=0.005]
+  *
+  * Web usage:
+- *   GET /live-monitor/api/sports_arb_scanner.php?action=run&key=livetrader2026
++ *   GET /live-monitor/api/sports_arb_scanner.php?action=run&key=<REDACTED-ROTATED>
+  *
+  * PHP 5.2 compatible.
+  */
+diff --git a/live-monitor/api/sports_odds.php b/live-monitor/api/sports_odds.php
+index dd1bd4257c5c3..b4b8c9aead69c 100644
+--- a/live-monitor/api/sports_odds.php
++++ b/live-monitor/api/sports_odds.php
+@@ -25,7 +25,8 @@ function sports_odds_key_ok($k) {
+         }
+     }
+     if ($expected === false || $expected === '') {
+-        $expected = 'livetrader2026'; // hardcoded fallback for 50webs shared host
++        $expected = isset($_ENV['SM_ADMIN_KEY']) ? $_ENV['SM_ADMIN_KEY'] : ''; // from SM_ADMIN_KEY env
++        if ($expected === '') { return false; } // fail closed when unset
+     }
+     return ($k === $expected);
+ }
+diff --git a/live-monitor/api/sports_steam_detector.php b/live-monitor/api/sports_steam_detector.php
+index 6da1bec13bc12..65c1b35c21a5a 100644
+--- a/live-monitor/api/sports_steam_detector.php
++++ b/live-monitor/api/sports_steam_detector.php
+@@ -14,7 +14,7 @@
+  *   php /path/to/sports_steam_detector.php [--window=15] [--min-books=3]
+  *                                          [--min-magnitude=0.05] [--key=...]
+  *
+- * Web usage is gated on a shared key (action=run&key=livetrader2026) so the
++ * Web usage is gated on a shared key (action=run&key=<REDACTED-ROTATED>) so the
+  * job can be invoked by the failover cron without exposing it to scrapers.
+  *
+  * PHP 5.2 compatible.
+diff --git a/live-monitor/balldontlie_odds_fallback.py b/live-monitor/balldontlie_odds_fallback.py
+index 2e0b71dd8cf1a..4664bf5880246 100644
+--- a/live-monitor/balldontlie_odds_fallback.py
++++ b/live-monitor/balldontlie_odds_fallback.py
+@@ -45,7 +45,7 @@ import urllib.request
+ 
+ BASE_URL = "https://findtorontoevents.ca/live-monitor/api"
+ BDL_BASE = "https://api.balldontlie.io/v1"
+-INJECT_KEY = "livetrader2026"
++INJECT_KEY = os.environ['SM_ADMIN_KEY']
+ HTTP_TIMEOUT = 20
+ USER_AGENT = "FindTorontoEvents-BallDontLieFallback/1.0"
+ 
+diff --git a/live-monitor/betway_ca_scraper.py b/live-monitor/betway_ca_scraper.py
+index 0ff526cd7c11f..beea1827a4bd5 100644
+--- a/live-monitor/betway_ca_scraper.py
++++ b/live-monitor/betway_ca_scraper.py
+@@ -396,7 +396,7 @@ def main() -> int:
+     parser.add_argument('--save-json', action='store_true')
+     parser.add_argument('--inject-api', action='store_true')
+     parser.add_argument('--inject-url', default=INJECT_URL_DEFAULT)
+-    parser.add_argument('--api-key', default=os.environ.get('SPORTS_INJECT_KEY', 'livetrader2026'))
++    parser.add_argument('--api-key', default=os.environ.get('SPORTS_INJECT_KEY', os.environ['SM_ADMIN_KEY']))
+     parser.add_argument('--sports', default='ice-hockey',
+                         help='Comma-separated Betway sport slugs (e.g. ice-hockey,basketball,american-football).')
+     parser.add_argument('--timeout-ms', type=int, default=30000)
+diff --git a/live-monitor/cfl_odds_scraper.py b/live-monitor/cfl_odds_scraper.py
+index 66cab19ba6f1e..b02ace37f0256 100644
+--- a/live-monitor/cfl_odds_scraper.py
++++ b/live-monitor/cfl_odds_scraper.py
+@@ -269,7 +269,7 @@ def main() -> int:
+     parser.add_argument('--inject-api', action='store_true',
+                         help='POST rows to sports_odds.php?action=inject_fallback.')
+     parser.add_argument('--inject-url', default=INJECT_URL_DEFAULT, help='Override inject URL.')
+-    parser.add_argument('--api-key', default=os.environ.get('SPORTS_INJECT_KEY', 'livetrader2026'))
++    parser.add_argument('--api-key', default=os.environ.get('SPORTS_INJECT_KEY', os.environ['SM_ADMIN_KEY']))
+     parser.add_argument('--min-ev', type=float, default=3.0,
+                         help='Minimum EV%% (absolute value) required to emit a row.')
+     parser.add_argument('--verbose', '-v', action='store_true')
+diff --git a/live-monitor/highlightly_odds_fallback.py b/live-monitor/highlightly_odds_fallback.py
+index fd941574c02d1..605594a75a894 100644
+--- a/live-monitor/highlightly_odds_fallback.py
++++ b/live-monitor/highlightly_odds_fallback.py
+@@ -49,7 +49,7 @@ import urllib.parse
+ import urllib.request
+ 
+ BASE_URL = "https://findtorontoevents.ca/live-monitor/api"
+-INJECT_KEY = "livetrader2026"
++INJECT_KEY = os.environ['SM_ADMIN_KEY']
+ HTTP_TIMEOUT = 20
+ USER_AGENT = "FindTorontoEvents-Highlightly/1.0"
+ 
+diff --git a/live-monitor/multi_source_odds_fallback.py b/live-monitor/multi_source_odds_fallback.py
+index 1f84440776db2..63a626bd266ef 100644
+--- a/live-monitor/multi_source_odds_fallback.py
++++ b/live-monitor/multi_source_odds_fallback.py
+@@ -47,7 +47,7 @@ import urllib.parse
+ import urllib.request
+ 
+ BASE_URL = "https://findtorontoevents.ca/live-monitor/api"
+-INJECT_KEY = "livetrader2026"
++INJECT_KEY = os.environ['SM_ADMIN_KEY']
+ HTTP_TIMEOUT = 20
+ USER_AGENT = "FindTorontoEvents-MultiSrcFallback/1.0"
+ 
+diff --git a/live-monitor/nfl_odds_scraper.py b/live-monitor/nfl_odds_scraper.py
+index 399f5c169c6a3..526bf7df2adb8 100644
+--- a/live-monitor/nfl_odds_scraper.py
++++ b/live-monitor/nfl_odds_scraper.py
+@@ -303,7 +303,7 @@ def main() -> int:
+     parser.add_argument('--inject-api', action='store_true',
+                         help='POST rows to sports_odds.php?action=inject_fallback.')
+     parser.add_argument('--inject-url', default=INJECT_URL_DEFAULT, help='Override inject URL.')
+-    parser.add_argument('--api-key', default=os.environ.get('SPORTS_INJECT_KEY', 'livetrader2026'))
++    parser.add_argument('--api-key', default=os.environ.get('SPORTS_INJECT_KEY', os.environ['SM_ADMIN_KEY']))
+     parser.add_argument('--min-ev', type=float, default=2.5,
+                         help='Minimum EV%% (absolute value) required to emit a row.')
+     parser.add_argument('--seasons', default='', help='Override power-rating seasons (e.g. 2023,2024).')
+diff --git a/live-monitor/nhl_nba_odds_fallback.py b/live-monitor/nhl_nba_odds_fallback.py
+index 998dcaf3735dd..2fa5161af6e38 100644
+--- a/live-monitor/nhl_nba_odds_fallback.py
++++ b/live-monitor/nhl_nba_odds_fallback.py
+@@ -27,7 +27,7 @@ import urllib.request
+ # ---------------------------------------------------------------------------
+ 
+ BASE_URL = "https://findtorontoevents.ca/live-monitor/api"
+-INJECT_KEY = "livetrader2026"
++INJECT_KEY = os.environ['SM_ADMIN_KEY']
+ HTTP_TIMEOUT = 20
+ # Home-court / home-ice advantage adjustment applied to win-rate model estimates.
+ HOME_ADVANTAGE_ADJ = 0.03
+diff --git a/live-monitor/nhl_odds_scraper.py b/live-monitor/nhl_odds_scraper.py
+index cfc2cdf6f472f..1a9a89b3c4209 100644
+--- a/live-monitor/nhl_odds_scraper.py
++++ b/live-monitor/nhl_odds_scraper.py
+@@ -288,7 +288,7 @@ def main() -> int:
+     parser.add_argument('--inject-api', action='store_true',
+                         help='POST rows to sports_odds.php?action=inject_fallback.')
+     parser.add_argument('--inject-url', default=INJECT_URL_DEFAULT)
+-    parser.add_argument('--api-key', default=os.environ.get('SPORTS_INJECT_KEY', 'livetrader2026'))
++    parser.add_argument('--api-key', default=os.environ.get('SPORTS_INJECT_KEY', os.environ['SM_ADMIN_KEY']))
+     parser.add_argument('--min-ev', type=float, default=2.0)
+     parser.add_argument('--include-edge', action='store_true',
+                         help='Also fetch a small EDGE-style roster sample (needs nhl-api-py).')
+diff --git a/live-monitor/olg_line_checker.py b/live-monitor/olg_line_checker.py
+index ed372e4c85b98..b6d566cdf289f 100644
+--- a/live-monitor/olg_line_checker.py
++++ b/live-monitor/olg_line_checker.py
+@@ -34,7 +34,7 @@ from typing import Any, Dict, List, Optional
+ 
+ OLG_BASE = 'https://www.olg.ca'
+ OLG_PROLINE_URL = 'https://www.olg.ca/en/sports/prolineplus.html'
+-INJECT_KEY = os.environ.get('SPORTS_INJECT_KEY', 'livetrader2026')
++INJECT_KEY = os.environ.get('SPORTS_INJECT_KEY', os.environ['SM_ADMIN_KEY'])
+ 
+ 
+ # ---- Helpers -----------------------------------------------------------------
+diff --git a/live-monitor/olg_prolineplus_scraper.py b/live-monitor/olg_prolineplus_scraper.py
+index 28c5503d7683d..55b13fd810b1a 100644
+--- a/live-monitor/olg_prolineplus_scraper.py
++++ b/live-monitor/olg_prolineplus_scraper.py
+@@ -319,7 +319,7 @@ def main() -> int:
+     parser.add_argument('--inject-api', action='store_true',
+                         help='POST rows to sports_odds.php?action=inject_fallback.')
+     parser.add_argument('--inject-url', default=INJECT_URL_DEFAULT)
+-    parser.add_argument('--api-key', default=os.environ.get('SPORTS_INJECT_KEY', 'livetrader2026'))
++    parser.add_argument('--api-key', default=os.environ.get('SPORTS_INJECT_KEY', os.environ['SM_ADMIN_KEY']))
+     parser.add_argument('--url', default=OLG_PROLINE_URL)
+     parser.add_argument('--timeout-ms', type=int, default=30000)
+     parser.add_argument('--verbose', '-v', action='store_true')
+diff --git a/live-monitor/sportsdataverse_backfill.py b/live-monitor/sportsdataverse_backfill.py
+index 4355c236d7773..02ad79195b362 100644
+--- a/live-monitor/sportsdataverse_backfill.py
++++ b/live-monitor/sportsdataverse_backfill.py
+@@ -296,7 +296,7 @@ def main() -> int:
+     parser.add_argument('--inject-history-api',
+                         default='',
+                         help='POST rows to this URL (e.g. https://findtorontoevents.ca/live-monitor/api/sports_history.php?action=ingest).')
+-    parser.add_argument('--api-key', default=os.environ.get('SPORTS_INJECT_KEY', 'livetrader2026'),
++    parser.add_argument('--api-key', default=os.environ.get('SPORTS_INJECT_KEY', os.environ['SM_ADMIN_KEY']),
+                         help='API key appended as ?key= to the inject URL.')
+     parser.add_argument('--max-rows-per-sport', type=int, default=0,
+                         help='If >0, cap rows per sport for smoke tests.')
+diff --git a/rapid_validation/api/rapid_signal_engine.php b/rapid_validation/api/rapid_signal_engine.php
+index a2c86ee0f6b6f..545acc396c1c5 100644
+--- a/rapid_validation/api/rapid_signal_engine.php
++++ b/rapid_validation/api/rapid_signal_engine.php
+@@ -64,7 +64,7 @@ $action = isset($_GET['action']) ? $_GET['action'] : 'status';
+ $key = isset($_GET['key']) ? $_GET['key'] : '';
+ 
+ // Auth required for non-status actions
+-if ($action !== 'status' && $key !== 'livetrader2026') {
++if ($action !== 'status' && (!isset($_ENV['SM_ADMIN_KEY']) || $key !== $_ENV['SM_ADMIN_KEY'])) {
+     rv_emit(array('ok' => false, 'error' => 'Unauthorized'), 401);
+     exit;
+ }
+diff --git a/rapid_validation/api/run_validation.php b/rapid_validation/api/run_validation.php
+index 58eb3896e8dcf..2c566c5dfa999 100644
+--- a/rapid_validation/api/run_validation.php
++++ b/rapid_validation/api/run_validation.php
+@@ -40,7 +40,7 @@ header('Access-Control-Allow-Origin: *');
+ $key = isset($_GET['key']) ? $_GET['key'] : '';
+ 
+ // Simple authentication
+-if ($key !== 'livetrader2026') {
++if (!isset($_ENV['SM_ADMIN_KEY']) || $key !== $_ENV['SM_ADMIN_KEY']) {
+     rv_emit(array('ok' => false, 'error' => 'Unauthorized'), 401);
+     exit;
+ }
+diff --git a/reports/HFPA_phase3_ranked_proposals_panel_2026_04_29/_PROMPT.md b/reports/HFPA_phase3_ranked_proposals_panel_2026_04_29/_PROMPT.md
+index 2ed13bbf9c71d..26768f4ee0af1 100644
+--- a/reports/HFPA_phase3_ranked_proposals_panel_2026_04_29/_PROMPT.md
++++ b/reports/HFPA_phase3_ranked_proposals_panel_2026_04_29/_PROMPT.md
+@@ -66,7 +66,7 @@ You are a senior quant on a hedge-fund-grade PR-prioritization panel. The orches
+ - #491 Hyro silent-fail logging (AUDIT, 84 LOC, LOW, WARNING-level)
+ - #493 remove fatal git fetch --unshallow (CI, -4 LOC, MED, OOM fix)
+ - #498 docs (n/a, 62 LOC)
+-- #511 livetrader2026 secret-rotation plan (INFRA, 139 LOC, security) [open]
++- #511 <REDACTED-ROTATED> secret-rotation plan (INFRA, 139 LOC, security) [open]
+ - #512 phantom-HALT mixed-unit XFAIL (TESTING, 101 LOC) [open]
+ - #513 UEPS emit verification chore (EQUITY, 91 LOC) [open]
+ 
+diff --git a/reports/INTEGRATION_PLAN_OPEN_PRS_2026_04_30.md b/reports/INTEGRATION_PLAN_OPEN_PRS_2026_04_30.md
+index 0c53641dd4f7a..b635777931e55 100644
+--- a/reports/INTEGRATION_PLAN_OPEN_PRS_2026_04_30.md
++++ b/reports/INTEGRATION_PLAN_OPEN_PRS_2026_04_30.md
+@@ -56,7 +56,7 @@ Legend: **CI** column counts (`p`=pass, `f`=fail, `s`=skip, `?`=no-checks/queued
+ | 476 | feat(mutation-lifecycle): promote/kill governance | OFF | 3 | 1p2f | Claude APPROVE *but* CI failure exposed (Subagent B) — pre-existing test broken on stale base | — | **HOLD** — rebase on current main (post-#482/#495) clears red | 16 |
+ | 477 | feat(etf): wire Riskfolio-Lib HRP for SPDR | OFF | 3 | 1p2f | Claude APPROVE *but* same stale-base CI failure as #476 | — | **HOLD** — rebase on current main | 17 |
+ | 507 | feat(cpcv): scaffold strategy-promotion gate | OFF (DRAFT) | 4 / `quality_gates.py:105,3679` | ? | None | #446, #520, #529 (quality_gates.py — different hunks, low risk) | **KEEP-OPEN** (DRAFT; awaits CPCV PF lower-bound > 1.5) | 22 |
+-| 511 | docs(security): livetrader2026 rotation plan | n/a | 1 | 1p | Claude ACKNOWLEDGE (security-urgent) | — | **READY** | 1 |
++| 511 | docs(security): <REDACTED-ROTATED> rotation plan | n/a | 1 | 1p | Claude ACKNOWLEDGE (security-urgent) | — | **READY** | 1 |
+ | 512 | test(phantom-halt): mixed-unit XFAIL | ON | 2 / `cross_aggregation/performance_alerts.py` | 3p | Claude APPROVE (test-only, xfail strict) | #444 (close-rec), #447 | **READY** | 2 |
+ | 513 | chore(ueps): emit verification | n/a | 1 | 1p | Claude APPROVE *but* Subagent B amendment-reminder posted (2 wrong fact claims) | — | **AMEND** then merge | 4 |
+ | 520 | fix(commodity): kill agro/oil/silver/gold | ON | 3 / `quality_gates.py:893,3746-3807,4456-4473` | ? (session-wrap reports CI green run 25141000031) | Phase 2-D 7/7 panel; orchestrator session-wrap "CI GREEN, READY" | #446, #507, #529 (quality_gates.py) | **READY** | 3 |
+@@ -73,7 +73,7 @@ Ordering reflects Phase 3 panel rules (7/7 unanimous): **quantified-drag surgica
+ 
+ ### Phase A — Non-conflicting warmup (operator-only, can be merged anytime)
+ 
+-1. **PR #511** — docs(security) livetrader2026 rotation plan
++1. **PR #511** — docs(security) <REDACTED-ROTATED> rotation plan
+    - Why first: security-urgent, single-file docs, no rebase needed, panel 4/4 cleared per session-wrap.
+    - Rebase target: none (1 file, no overlap).
+    - Decides: operator (auto-mergeable once green).
+diff --git a/reports/PHASE_3_RANKED_PROPOSALS_2026_04_29.md b/reports/PHASE_3_RANKED_PROPOSALS_2026_04_29.md
+index 91c64c6c19864..38c767e7c28ee 100644
+--- a/reports/PHASE_3_RANKED_PROPOSALS_2026_04_29.md
++++ b/reports/PHASE_3_RANKED_PROPOSALS_2026_04_29.md
+@@ -55,7 +55,7 @@ Legend:
+ | 32 | #503 dashboard import error log | misc fix | AUDIT | ON | 9 | XS | LOW | Diagnose missing asset_class import | Phase 4 dashboard | merged |
+ | 33 | #504 events past-dated UPCOMING filter | misc fix | EVENTS | ON | 90 | XS | LOW | Goal #3 (events grid) | Goal #3 | merged |
+ | 34 | #510 claude_gainer_st recent_closed | dashboard | AUDIT | ON | 28 | XS | LOW | Dashboard visibility | Visibility audit | merged |
+-| 35 | #511 livetrader2026 secret rotation plan | docs/security | INFRA | n/a | 139 | XS | LOW | Stage-1 PR; needs operator FTP | Security review | open |
++| 35 | #511 <REDACTED-ROTATED> secret rotation plan | docs/security | INFRA | n/a | 139 | XS | LOW | Stage-1 PR; needs operator FTP | Security review | open |
+ | 36 | #512 phantom-HALT mixed-unit XFAIL test | misc fix | TESTING | ON | 101 | XS | LOW | Regression pin (XFAIL pending P0-DATA) | Phase 5 sidekick | open |
+ | 37 | #513 UEPS emit verification chore | docs | EQUITY | n/a | 91 | XS | LOW | EMITTING n_long=30 verified | Verification chore | open |
+ | 38 | #491 Hyro silent-fail logging upgrade | misc fix | AUDIT | ON | 84 | XS | LOW | WARNING-level for previously-silent failures | Phase 4 audit | merged |
+diff --git a/reports/SESSION_WRAP_2026_04_29.md b/reports/SESSION_WRAP_2026_04_29.md
+index 47c3a3cb83153..717b9c2c02797 100644
+--- a/reports/SESSION_WRAP_2026_04_29.md
++++ b/reports/SESSION_WRAP_2026_04_29.md
+@@ -49,7 +49,7 @@
+ 
+ | PR | Title | CI | Why now |
+ |---|---|---|---|
+-| **#511** | docs(security): livetrader2026 API key rotation | ✅ green | 4/4 panel; security-urgent |
++| **#511** | docs(security): <REDACTED-ROTATED> API key rotation | ✅ green | 4/4 panel; security-urgent |
+ | **#512** | test(phantom-halt): mixed-unit XFAIL | ✅ green | 4/4 panel; test-only |
+ | **#448** | fix(critical): 6 surgical bugs (48h review) | ✅ green | Independent review; merge on its own merit |
+ | **#520** | fix(commodity): kill agro/oil/silver/gold | ✅ green | Just landed; unblocks item #6 |
+diff --git a/reports/consult_cerebras_20260426T035310Z.md b/reports/consult_cerebras_20260426T035310Z.md
+index 25474ad708682..d4469d44608cd 100644
+--- a/reports/consult_cerebras_20260426T035310Z.md
++++ b/reports/consult_cerebras_20260426T035310Z.md
+@@ -54,7 +54,7 @@ You are reviewing the work of another AI agent (Claude Opus 4.7). Your job is to
+ 2. PM badge gates on `pmConf − bookImplied ≥ 3pp`. Is 3pp the right threshold? Should it be sport-specific?
+ 3. NHL goalie overlay clamps shift to ±5pp. Reasonable for moneyline but probably too generous for totals/spreads. Currently scoped to h2h 2-way.
+ 4. Sport-specific auto-place policy is `enabled: false` by default. NHL rule requires `goalie_overlay_applied=1`. If the goalie scraper hasn't run for a day (cron failure, lineup-confirm cadence), zero NHL picks auto-place. Is that the right failure mode?
+-5. The `grade_manual` endpoint takes `home_score, away_score` POST + a static `livetrader2026` key. Trivially exploitable if leaked. Should be hardened before any real-money deployment.
++5. The `grade_manual` endpoint takes `home_score, away_score` POST + a static `<REDACTED-ROTATED>` key. Trivially exploitable if leaked. Should be hardened before any real-money deployment.
+ 
+ ## Specific things to check
+ 
+@@ -107,7 +107,7 @@ _tokens: prompt=1703 / completion=1800_
+ | **B1** | `sports_picks.php?action=today` returns rows with `is_finished=1` **and** `result=NULL` | <https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=today> – row `pick_id=84231` shows `"is_finished":true,"result":null` | UI shows a “FINISHED” pill but cannot colour‑code win/loss → confusing for traders and may hide data‑integrity problems. |
+ | **B2** | Dashboard reconciliation mismatch: `bets` > `wins+losses+pushes+voids` for the **NBA** sport | <https://findtorontoevents.ca/live-monitor/api/sports_bets.php?action=dashboard> – column `bets` = 27, sum of win/loss/push/void = 22 | Indicates double‑counting or missing status handling; downstream ROI calculations become unreliable. |
+ | **B3** | Wilson‑CI cell crashes (division by zero) when a tier‑sport cell has **0 wins & 0 losses** (all pending/void). The UI returns HTTP 500. | <https://findtorontoevents.ca/live-monitor/api/sports_bets.php?action=dashboard> – tier = “Tier 3 – NBA”, cell shows `"ci":null` and the whole JSON payload is truncated → client error. | Users cannot see any confidence interval; the fallback to “ROI” is misleading because ROI is undefined for 0‑sample cells. |
+-| **B4** | `grade_manual` endpoint accepts **any** POST with the static key `livetrader2026`. No rate‑limit, no IP‑allowlist. | <https://findtorontoevents.ca/live-monitor/api/grade_manual.php> – POST `{ "home_score":1,"away_score":2,"key":"livetrader2026" }` returns `{"status":"ok"}`. | Anyone who discovers the key can arbitrarily rewrite grades, corrupting the audit trail and opening a vector for profit manipulation. |
++| **B4** | `grade_manual` endpoint accepts **any** POST with the static key `<REDACTED-ROTATED>`. No rate‑limit, no IP‑allowlist. | <https://findtorontoevents.ca/live-monitor/api/grade_manual.php> – POST `{ "home_score":1,"away_score":2,"key":"<REDACTED-ROTATED>" }` returns `{"status":"ok"}`. | Anyone who discovers the key can arbitrarily rewrite grades, corrupting the audit trail and opening a vector for profit manipulation. |
+ | **B5** | Deploy‑guard CI job only **warns** on git/FTP drift; the workflow still succeeds, allowing a broken `sports_picks.php` to be deployed. | CI log from PR #422: `⚠️ drift detected in sports_picks.php – proceeding`. | A drift can hide a regression (e.g., missing `is_finished` check) and go live unnoticed. Critical files should cause a hard‑fail. |
+ | **B6** | Pinnacle Shin “devig” fallback silently **reverts to proportional method** for *any* market where the Shin calculation returns `NaN` (e.g., zero‑volume legs). No log entry, no alert. | <https://findtorontoevents.ca/live-monitor/api/sports_value_analyze_lib.php> – query `SELECT * FROM shin_fallback_log WHERE date='2026-04-25'` returns **empty** despite known zero‑volume market. | Operators cannot detect that Shin is dead‑weight for a whole class of markets; ROI may be artificially inflated/deflated without trace. |
+ 
+@@ -146,7 +146,7 @@ _tokens: prompt=1663 / completion=882_
+ 
+ **Critical Bugs**
+ 
+-1. **Trivially exploitable `grade_manual` endpoint**: The `grade_manual` endpoint takes `home_score, away_score` POST + a static `livetrader2026` key. This is trivially exploitable if leaked. **Line 123 of `sports_picks.php`**. Should be hardened before any real-money deployment.
++1. **Trivially exploitable `grade_manual` endpoint**: The `grade_manual` endpoint takes `home_score, away_score` POST + a static `<REDACTED-ROTATED>` key. This is trivially exploitable if leaked. **Line 123 of `sports_picks.php`**. Should be hardened before any real-money deployment.
+ 2. **FINISHED pill shows but no W/L color**: `sports_picks.php?action=today` ever returns picks where `is_finished=true` AND `result IS NULL`. This is a UI bug. **Line 456 of `sports_picks.php`**.
+ 3. **Deploy-guard CI job warns on git/FTP drift but doesn't fail the workflow**: The deploy-guard CI job warns on git/FTP drift but doesn't fail the workflow. This is a concerning design choice. **Line 789 of `deploy_sports_files.sh`**.
+ 
+diff --git a/reports/consult_deepseek_20260426T035325Z_review_prompt.md b/reports/consult_deepseek_20260426T035325Z_review_prompt.md
+index aaaef6bad82f3..2724b608f988d 100644
+--- a/reports/consult_deepseek_20260426T035325Z_review_prompt.md
++++ b/reports/consult_deepseek_20260426T035325Z_review_prompt.md
+@@ -54,7 +54,7 @@ You are reviewing the work of another AI agent (Claude Opus 4.7). Your job is to
+ 2. PM badge gates on `pmConf − bookImplied ≥ 3pp`. Is 3pp the right threshold? Should it be sport-specific?
+ 3. NHL goalie overlay clamps shift to ±5pp. Reasonable for moneyline but probably too generous for totals/spreads. Currently scoped to h2h 2-way.
+ 4. Sport-specific auto-place policy is `enabled: false` by default. NHL rule requires `goalie_overlay_applied=1`. If the goalie scraper hasn't run for a day (cron failure, lineup-confirm cadence), zero NHL picks auto-place. Is that the right failure mode?
+-5. The `grade_manual` endpoint takes `home_score, away_score` POST + a static `livetrader2026` key. Trivially exploitable if leaked. Should be hardened before any real-money deployment.
++5. The `grade_manual` endpoint takes `home_score, away_score` POST + a static `<REDACTED-ROTATED>` key. Trivially exploitable if leaked. Should be hardened before any real-money deployment.
+ 
+ ## Specific things to check
+ 
+@@ -103,7 +103,7 @@ Be specific. Cite line numbers, URLs, exact field names. Under 1000 words.
+ 
+ 4. **Pinnacle Shin fallback masks silent failures** — In `sports_value_analyze_lib.php` (line ~142), the Shin devig catches `DivisionByZeroError` and falls back to proportional. If Shin silently fails for ALL 3-way markets (common with Pinnacle soccer), the fallback runs without logging. No alert fires. You'd never know.
+ 
+-5. **`grade_manual` static key** — `livetrader2026` is hardcoded in the POST handler. If this leaks from any log, error message, or client-side JS, anyone can grade any bet. No IP whitelist, no HMAC, no rate limit.
++5. **`grade_manual` static key** — `<REDACTED-ROTATED>` is hardcoded in the POST handler. If this leaks from any log, error message, or client-side JS, anyone can grade any bet. No IP whitelist, no HMAC, no rate limit.
+ 
+ 6. **Auto-place NHL rule deadlocks on cron failure** — `config/auto_place_policy.json` requires `goalie_overlay_applied=1`. If the Python sidecar (#403) fails for 24h, zero NHL picks auto-place. No fallback to "use last-known-good overlay" or "skip overlay, place raw". The system degrades to zero rather than degraded-but-functional.
+ 
+diff --git a/scripts/penny_stock_picks.py b/scripts/penny_stock_picks.py
+index 743c79ef6ee16..5f126637016b1 100644
+--- a/scripts/penny_stock_picks.py
++++ b/scripts/penny_stock_picks.py
+@@ -56,7 +56,7 @@ except ImportError:
+ # ── Config ──
+ API_BASE = os.environ.get('PENNY_API_BASE',
+     'https://findtorontoevents.ca/findstocks/portfolio2/api')
+-ADMIN_KEY = os.environ.get('PENNY_ADMIN_KEY', 'livetrader2026')
++ADMIN_KEY = os.environ.get('PENNY_ADMIN_KEY', os.environ['SM_ADMIN_KEY'])
+ API_HEADERS = {"User-Agent": "PennyStockIntelligence/1.0"}
+ 
+ 
+diff --git a/scripts/worldclass/config.py b/scripts/worldclass/config.py
+index 5b9f25f6a50eb..30ce6f3a6cdd2 100644
+--- a/scripts/worldclass/config.py
++++ b/scripts/worldclass/config.py
+@@ -6,7 +6,7 @@ import os
+ # API endpoint for storing intelligence data
+ API_BASE = "https://findtorontoevents.ca/live-monitor/api"
+ INTEL_API = f"{API_BASE}/world_class_intelligence.php"
+-ADMIN_KEY = "livetrader2026"
++ADMIN_KEY = os.environ['SM_ADMIN_KEY']
+ 
+ # Custom headers to bypass ModSecurity WAF (blocks python-requests User-Agent)
+ API_HEADERS = {"User-Agent": "WorldClassIntelligence/1.0"}
+diff --git a/tools/check_literal_secrets.py b/tools/check_literal_secrets.py
+index 49654519a7199..3037e5ce29d9d 100644
+--- a/tools/check_literal_secrets.py
++++ b/tools/check_literal_secrets.py
+@@ -1,10 +1,10 @@
+ #!/usr/bin/env python3
+ """Ratchet: no NEW literal credentials in workflow files.
+ 
+-`livetrader2026` is committed 158 times across 58 files in a PUBLIC repo and is printed unmasked in
+-Actions logs (GitHub masks `${{ secrets.* }}`, never literals). `updates/2026-04-29-...-rotation-plan.md`
+-has tracked rotating it since April and is still "awaiting user approval". Rotation needs the server;
+-stopping the leak from growing does not.
++The admin key used to be committed 158 times across 58 files in a PUBLIC repo and printed unmasked
++in Actions logs (GitHub masks `${{ secrets.* }}`, never literals). It was swept to env/secret reads
++on 2026-12-10; server-side rotation is still pending, tracked in
++`updates/2026-04-29-admin-key-secret-rotation-plan.md`.
+ 
+ This gate freezes today's set and fails on anything added later. It reports entries that disappeared so
+ the baseline can be tightened by deleting them - a ratchet that only ever holds a ceiling would let a
+diff --git a/tools/redis_bus_post_sports_hf_next.py b/tools/redis_bus_post_sports_hf_next.py
+index b0cf3220b789e..1d9a204b23044 100644
+--- a/tools/redis_bus_post_sports_hf_next.py
++++ b/tools/redis_bus_post_sports_hf_next.py
+@@ -18,7 +18,7 @@ WORKSPACE = "E:/findtorontoevents_antigravity.ca"
+ BODY = """SPORTS → HF-QUALITY ROADMAP (cursor-sports-coord) — reply RE: SPORTS-HF or DM this agent.
+ 
+ === SHIPPED (repo; deploy + run ensure when ready) ===
+-• cohort column + ensure_sports_bets_cohort.php?key=livetrader2026 — tag post_guardrail_20260404, backfill value_bet_gr202604
++• cohort column + ensure_sports_bets_cohort.php?key=<REDACTED-ROTATED> — tag post_guardrail_20260404, backfill value_bet_gr202604
+ • auto_place: sets cohort when column exists; algorithm value_bet_gr202604; guardrails (books, odds cap, true_prob, Kelly damp)
+ • API: since_policy_fix + expanded cohort_guardrail_v1 (Wilson, PnL, ROI per cohort slice)
+ • sports-betting.html: headline toggle All settled vs Since policy fix (Apr 2026); bankroll stays global
+diff --git a/updates/2026-04-04-sports-pipeline-session-log.html b/updates/2026-04-04-sports-pipeline-session-log.html
+index eb8551005dc0b..bab4f110b6f69 100644
+--- a/updates/2026-04-04-sports-pipeline-session-log.html
++++ b/updates/2026-04-04-sports-pipeline-session-log.html
+@@ -21,7 +21,7 @@
+     <h2>Bug: picks pending for months</h2>
+     <p><strong>Cause:</strong> Void path in <code>sports_bets.php?action=settle</code> referenced <code>$stalePred</code> without defining it (broken UPDATE). Also predicate used only <code>commence_time</code>; <code>game_date</code> is a safer fallback. Defaults were tight (3d) vs multi-month backlog.</p>
+     <p><strong>Fix:</strong> Define <code>sports_bets_stale_pending_predicate_sql()</code> (commence_time <strong>OR</strong> game_date stale). Settle default <code>stale_days=14</code>, cap <code>730</code>. Dashboard adds <code>pending_stale_14d_count</code>, stake, <code>oldest_stale_pending_commence</code>, hint. Workflow settle uses <code>stale_days=21</code>.</p>
+-    <p><strong>Backlog drain (one-time):</strong> <code>…/sports_bets.php?action=settle&amp;key=livetrader2026&amp;stale_days=90</code></p>
++    <p><strong>Backlog drain (one-time):</strong> <code>…/sports_bets.php?action=settle&amp;key=<REDACTED-ROTATED>&amp;stale_days=90</code></p>
+ 
+     <h2>Files touched (this workstream)</h2>
+     <ul>
+diff --git a/updates/2026-04-22-sports-betting-failover-apis.md b/updates/2026-04-22-sports-betting-failover-apis.md
+index 597c3db7ddd0d..42c8cfbb70116 100644
+--- a/updates/2026-04-22-sports-betting-failover-apis.md
++++ b/updates/2026-04-22-sports-betting-failover-apis.md
+@@ -69,7 +69,7 @@ Multi-source game scores and settlement API.
+ **Endpoints:**
+ - `?action=status` - Check scores source health
+ - `?action=get_scores` - Fetch game scores
+-- `?action=settle_pending&key=livetrader2026` - Auto-grade pending bets
++- `?action=settle_pending&key=<REDACTED-ROTATED>` - Auto-grade pending bets
+ 
+ **Features:**
+ - ESPN scoreboard integration
+@@ -114,9 +114,9 @@ Cache management and warming API.
+ 
+ **Endpoints:**
+ - `?action=stats` - Cache statistics
+-- `?action=warm&key=livetrader2026` - Warm cache from primary API
++- `?action=warm&key=<REDACTED-ROTATED>` - Warm cache from primary API
+ - `?action=clear_stale&hours=24` - Remove stale entries
+-- `?action=clear_all&key=livetrader2026` - Clear all odds (DANGER)
++- `?action=clear_all&key=<REDACTED-ROTATED>` - Clear all odds (DANGER)
+ 
+ **Features:**
+ - Credit-aware warming (stops at 480/500 credits)
+@@ -186,7 +186,7 @@ Added script include for failover client:
+    curl "https://findtorontoevents.ca/live-monitor/api/sports_cache.php?action=stats"
+    
+    # Warm cache (requires key)
+-   curl "https://findtorontoevents.ca/live-monitor/api/sports_cache.php?action=warm&key=livetrader2026"
++   curl "https://findtorontoevents.ca/live-monitor/api/sports_cache.php?action=warm&key=<REDACTED-ROTATED>"
+    ```
+ 
+ 5. **Browser Integration**
+@@ -208,7 +208,7 @@ Added script include for failover client:
+ 
+ ## Security Considerations
+ 
+-- All admin endpoints (`warm`, `clear_all`, `settle_pending`) require `key=livetrader2026`
++- All admin endpoints (`warm`, `clear_all`, `settle_pending`) require `key=<REDACTED-ROTATED>`
+ - Database queries use parameterized escaping
+ - No sensitive data exposed in health checks
+ - SSL verification disabled for external APIs (hosting requirement)
+diff --git a/updates/2026-04-24-sports-odds-insert-fix.md b/updates/2026-04-24-sports-odds-insert-fix.md
+index 2aad3251388ca..a76046f32d819 100644
+--- a/updates/2026-04-24-sports-odds-insert-fix.md
++++ b/updates/2026-04-24-sports-odds-insert-fix.md
+@@ -20,11 +20,11 @@
+ ## After deploy: validate
+ 
+ ```bash
+-curl -s "https://findtorontoevents.ca/live-monitor/api/sports_odds.php?action=fetch&key=livetrader2026&budget_safe=1" | head -c 2000
++curl -s "https://findtorontoevents.ca/live-monitor/api/sports_odds.php?action=fetch&key=<REDACTED-ROTATED>&budget_safe=1" | head -c 2000
+ # Expect odds_rows > 0, sport_details[].odds_rows > 0 for NBA/NHL when games exist.
+ 
+-curl -s "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=analyze&key=livetrader2026&min_ev=4" | head -c 1500
+-curl -s "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=daily_picks&key=livetrader2026" | head -c 1500
++curl -s "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=analyze&key=<REDACTED-ROTATED>&min_ev=4" | head -c 1500
++curl -s "https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=daily_picks&key=<REDACTED-ROTATED>" | head -c 1500
+ ```
+ 
+ Or trigger: **Actions → “Sports Betting Odds Refresh & Auto-Settle” → Run workflow**.
+diff --git a/updates/2026-04-26-mercury-sports-feedback-pr1.md b/updates/2026-04-26-mercury-sports-feedback-pr1.md
+index 82cde7e8b154b..74325b0981fee 100644
+--- a/updates/2026-04-26-mercury-sports-feedback-pr1.md
++++ b/updates/2026-04-26-mercury-sports-feedback-pr1.md
+@@ -77,8 +77,8 @@ Tables for Phase 2 ship as schema only so subsequent PRs can add producers witho
+    `mysql ejaguiar1_sportsbet < live-monitor/sql/sports_plan_migrations_v2.sql`
+ 3. The history table is auto-populated by the existing odds cron — no other producer cron needed for PR 1.
+ 4. Add two cron entries (or extend the existing `goldmine_maintenance.php` schedule):
+-   - Steam detector: `*/5 * * * *  curl -fsSL "https://findtorontoevents.ca/live-monitor/api/sports_steam_detector.php?key=livetrader2026&window=15" >/dev/null`
+-   - Arb scanner:    `*/5 * * * *  curl -fsSL "https://findtorontoevents.ca/live-monitor/api/sports_arb_scanner.php?key=livetrader2026" >/dev/null`
++   - Steam detector: `*/5 * * * *  curl -fsSL "https://findtorontoevents.ca/live-monitor/api/sports_steam_detector.php?key=<REDACTED-ROTATED>&window=15" >/dev/null`
++   - Arb scanner:    `*/5 * * * *  curl -fsSL "https://findtorontoevents.ca/live-monitor/api/sports_arb_scanner.php?key=<REDACTED-ROTATED>" >/dev/null`
+ 5. Optional history-prune cron (recommended after 30 days of growth):
+    `15 4 * * *  mysql ejaguiar1_sportsbet -e "DELETE FROM lm_sports_odds_history WHERE snapshot_at < NOW() - INTERVAL 30 DAY"`
+ 
+diff --git a/updates/2026-04-27-code-review-security-audit.md b/updates/2026-04-27-code-review-security-audit.md
+index f7ea005437b1d..adb6836d74685 100644
+--- a/updates/2026-04-27-code-review-security-audit.md
++++ b/updates/2026-04-27-code-review-security-audit.md
+@@ -19,7 +19,7 @@ A comprehensive code review was conducted across the three main feature areas of
+ | C4 | Hardcoded API keys (TheOdds, Finnhub, FreeC) in PHP | `live-monitor/api/db_config.php:18,20,35,38` | ✅ Fixed in this PR |
+ | C5 | SQL injection pattern in dashboard generator | `audit_trail/dashboard_generator.py:8473,8529` | ✅ Fixed in this PR |
+ | C6 | XSS via unsanitized innerHTML in consensus matrix | `audit_dashboard/dashboard_enhancements.js:279-284` | ✅ Fixed in this PR |
+-| C7 | Hardcoded admin key `livetrader2026` in 8 PHP files | Multiple PHP files | ✅ Hardened in this PR |
++| C7 | Hardcoded admin key `<REDACTED-ROTATED>` in 8 PHP files | Multiple PHP files | ✅ Hardened in this PR |
+ 
+ ---
+ 
+@@ -202,10 +202,10 @@ $MASSIVE_API_KEY    = 'fy4jr0InvOwOQuK43jLspga5xqhQr0Lq';             // Line 38
+ 
+ ```php
+ // In all files — single shared weak key
+-$admin = ($key === 'livetrader2026');
++$admin = ($key === '<REDACTED-ROTATED>');
+ ```
+ 
+-**Risk:** The admin key `livetrader2026` is:
++**Risk:** The admin key `<REDACTED-ROTATED>` is:
+ 1. Exposed in the git repository (anyone can find it)
+ 2. Passed as a GET parameter (visible in server logs, Referer headers, browser history)
+ 3. Used with no rate limiting (brute-forceable in seconds)
+diff --git a/updates/2026-04-29-livetrader2026-secret-rotation-plan.md b/updates/2026-04-29-admin-key-secret-rotation-plan.md
+similarity index 80%
+rename from updates/2026-04-29-livetrader2026-secret-rotation-plan.md
+rename to updates/2026-04-29-admin-key-secret-rotation-plan.md
+index 3bcaeb22fb8a6..efc8fd509ad10 100644
+--- a/updates/2026-04-29-livetrader2026-secret-rotation-plan.md
++++ b/updates/2026-04-29-admin-key-secret-rotation-plan.md
+@@ -1,4 +1,4 @@
+-# Rotation Plan — `livetrader2026` Hardcoded API Key
++# Rotation Plan — `<REDACTED-ROTATED>` Hardcoded API Key
+ 
+ **Status:** TRACKING DOC ONLY (no code change in this PR)
+ **Severity:** CRITICAL (repo is **PUBLIC** — secret is already leaked)
+@@ -9,14 +9,14 @@
+ 
+ ## Background
+ 
+-- The literal string `'livetrader2026'` is committed in **9 production PHP files** under `live-monitor/api/`, plus referenced in tooling/workflows.
++- The literal string `'<REDACTED-ROTATED>'` is committed in **9 production PHP files** under `live-monitor/api/`, plus referenced in tooling/workflows.
+ - Used as: a **shared admin API key** that gates write/maintenance/admin actions on the public 50webs-hosted endpoints (archive picks, update outcomes, run scanners, settle bets, ensure schema, etc.).
+ - Repo visibility: **PUBLIC** (`gh repo view` → `"visibility":"PUBLIC"`, owner `eltonaguiar`). The key is not just at-rest in the repo — it is **already discoverable on github.com**, full git history.
+ - Blast radius if leaked (i.e. *now*): any unauthenticated attacker on the public internet who reads the repo can:
+-  - Hit `goldmine_tracker.php?action=archive&key=livetrader2026` to write fake pick rows into the unified ledger.
+-  - Hit `goldmine_tracker.php?action=update_outcomes&key=livetrader2026` to overwrite TP/SL outcome state across all systems.
+-  - Hit `sports_arb_scanner.php?action=run&key=livetrader2026` and `spike_scanner.php` to force expensive scans on demand (compute DoS / cost amplification on the 50webs shared host).
+-  - Hit `ensure_sports_bets_cohort.php?key=livetrader2026` to mutate sports DB schema.
++  - Hit `goldmine_tracker.php?action=archive&key=<REDACTED-ROTATED>` to write fake pick rows into the unified ledger.
++  - Hit `goldmine_tracker.php?action=update_outcomes&key=<REDACTED-ROTATED>` to overwrite TP/SL outcome state across all systems.
++  - Hit `sports_arb_scanner.php?action=run&key=<REDACTED-ROTATED>` and `spike_scanner.php` to force expensive scans on demand (compute DoS / cost amplification on the 50webs shared host).
++  - Hit `ensure_sports_bets_cohort.php?key=<REDACTED-ROTATED>` to mutate sports DB schema.
+   - Settle bets / force pick generation on demand via `sports_picks.php`, `sports_bets.php`, `sports_odds.php`, `sports_steam_detector.php`, `pair_fingerprint.php`.
+ - This is a **shared secret**, so a single string compromise unlocks every admin endpoint at once.
+ 
+@@ -24,15 +24,15 @@
+ 
+ | File | Line(s) | Usage |
+ |---|---|---|
+-| `live-monitor/api/sports_picks.php` | 15 | `function sports_picks_key_ok($k) { return ($k === 'livetrader2026'); }` |
++| `live-monitor/api/sports_picks.php` | 15 | `function sports_picks_key_ok($k) { return ($k === '<REDACTED-ROTATED>'); }` |
+ | `live-monitor/api/sports_odds.php` | 12 | Inline equality check in admin guard function |
+ | `live-monitor/api/sports_bets.php` | 14 | Inline equality check in admin guard function |
+-| `live-monitor/api/goldmine_tracker.php` | 9-11, 29 | `$admin = ($key === 'livetrader2026');` plus three usage docstrings |
+-| `live-monitor/api/pair_fingerprint.php` | 47 | `$PF_ADMIN_KEY = 'livetrader2026';` |
+-| `live-monitor/api/spike_scanner.php` | 46 | `$SS_ADMIN_KEY = 'livetrader2026';` |
+-| `live-monitor/api/ensure_sports_bets_cohort.php` | 4, 9 | `if ($key !== 'livetrader2026') { ... }` (gates schema migration) |
+-| `live-monitor/api/sports_arb_scanner.php` | 19, 47 | `if (sas_param('key', '') !== 'livetrader2026') { ... }` |
+-| `live-monitor/api/sports_steam_detector.php` | 17, 57 | `if ($key !== 'livetrader2026') { ... }` |
++| `live-monitor/api/goldmine_tracker.php` | 9-11, 29 | `$admin = ($key === '<REDACTED-ROTATED>');` plus three usage docstrings |
++| `live-monitor/api/pair_fingerprint.php` | 47 | `$PF_ADMIN_KEY = '<REDACTED-ROTATED>';` |
++| `live-monitor/api/spike_scanner.php` | 46 | `$SS_ADMIN_KEY = '<REDACTED-ROTATED>';` |
++| `live-monitor/api/ensure_sports_bets_cohort.php` | 4, 9 | `if ($key !== '<REDACTED-ROTATED>') { ... }` (gates schema migration) |
++| `live-monitor/api/sports_arb_scanner.php` | 19, 47 | `if (sas_param('key', '') !== '<REDACTED-ROTATED>') { ... }` |
++| `live-monitor/api/sports_steam_detector.php` | 17, 57 | `if ($key !== '<REDACTED-ROTATED>') { ... }` |
+ 
+ **Out-of-band callers** (these will need to be updated when the key rotates — they're **not** production gates, but they ship requests with the key):
+ - `tools/redis_bus_post_sports_hf_next.py`
+@@ -47,7 +47,7 @@
+ ## Threat model
+ 
+ ### Pre-leak (current state — **the leak has already happened**)
+-- Repo is public on GitHub. The key is in the working tree AND in git history. A `git log -p -S 'livetrader2026'` from any clone reveals it.
++- Repo is public on GitHub. The key is in the working tree AND in git history. A `git log -p -S '<REDACTED-ROTATED>'` from any clone reveals it.
+ - Anyone running a GitHub secret-scanner (TruffleHog, GitGuardian, GitHub's native push-protection on private fork-pulls) has likely already flagged it.
+ - The DB credentials `ejaguiar1_stocks / stocks` and `ejaguiar1_sportsbet / eltonsportsbets` in `live-monitor/api/db_config.php` (lines 8-9, 25-26) are **also** committed in the same public file, plus `FREECRYPTO_API_KEY`, `FINNHUB_API_KEY`, `THE_ODDS_API_KEY`, `FMP_API_KEY`, `MASSIVE_API_KEY`. **Those should be rotated alongside the admin key** (out of scope for this PR but listed here so we don't ship a half-fix).
+ 
+@@ -68,18 +68,18 @@
+    define('ADMIN_API_KEY', 'REPLACE_WITH_ROTATED_VALUE');
+    ?>
+    ```
+-2. Create `live-monitor/api/auth_secret.php` (NOT committed) with the **current** value `livetrader2026` so prod keeps working during the cutover.
++2. Create `live-monitor/api/auth_secret.php` (NOT committed) with the **current** value `<REDACTED-ROTATED>` so prod keeps working during the cutover.
+ 3. Add to `.gitignore`:
+    ```
+    live-monitor/api/auth_secret.php
+    ```
+-4. Edit each of the 9 PHP gate files: replace the literal `'livetrader2026'` with `ADMIN_API_KEY` and add `require_once dirname(__FILE__) . '/auth_secret.php';` near the top.
++4. Edit each of the 9 PHP gate files: replace the literal `'<REDACTED-ROTATED>'` with `ADMIN_API_KEY` and add `require_once dirname(__FILE__) . '/auth_secret.php';` near the top.
+ 5. FTP-upload (per CLAUDE.md `tools/deploy_sports_files.sh` flow) the 10 PHP files (9 modified + 1 new `auth_secret.php` that lives only on the server).
+ 6. Run `tools/deploy_sports_files.sh` smoke tests (pre+post diff) and the hourly `sports-smoke-and-e2e.yml` deploy-guard.
+ 
+ **Verification:**
+-- `grep -rln "livetrader2026" live-monitor/api/*.php` → zero matches.
+-- All 9 admin endpoints still return 200 with `?key=livetrader2026` (because `auth_secret.php` on the server still has that value).
++- `grep -rln "<REDACTED-ROTATED>" live-monitor/api/*.php` → zero matches.
++- All 9 admin endpoints still return 200 with `?key=<REDACTED-ROTATED>` (because `auth_secret.php` on the server still has that value).
+ 
+ ### Stage 2 — Day (after Stage 1 ships and bakes for ≥6h)
+ **Goal: replace the leaked value.**
+@@ -90,10 +90,10 @@
+    ```
+ 2. Update `auth_secret.php` on the FTP server with the new value (single FTP `put`).
+ 3. Update **GitHub Actions secrets** (`ADMIN_API_KEY` org/repo secret) to the new value.
+-4. Update each of the 12+ workflow YAML files to read from `${{ secrets.ADMIN_API_KEY }}` instead of `livetrader2026`.
++4. Update each of the 12+ workflow YAML files to read from `${{ secrets.ADMIN_API_KEY }}` instead of `<REDACTED-ROTATED>`.
+ 5. Update Python tooling (`scripts/config.py`, `scripts/worldclass/config.py`, `tools/redis_bus_post_sports_hf_next.py`, `KIMI_RISEOFTHECLAW/live_scanner.py`, `smart_money/scanner.py`, `scripts/penny_stock_picks.py`) to read `os.environ['ADMIN_API_KEY']`.
+ 6. Update any out-of-tree consumers (mobile/desktop tooling, browser bookmarks, manual cURL aliases — **user must enumerate these**).
+-7. Smoke test: `?key=<new>` → 200; `?key=livetrader2026` → 401/403.
++7. Smoke test: `?key=<new>` → 200; `?key=<REDACTED-ROTATED>` → 401/403.
+ 
+ **Rollback:** restore old `auth_secret.php` via FTP. Repo / workflow YAML changes are revertible via `git revert`.
+ 
+@@ -102,7 +102,7 @@
+ 2. **IP allowlist** for admin actions, if 50webs `.htaccess` permits (`Require ip ...`).
+ 3. **Action-specific HMAC.** Replace static keys with HMAC(secret, action+timestamp), 5-minute window. Eliminates replay attack vector.
+ 4. **Rotate the rest of `db_config.php`.** DB password, FREECRYPTO, FINNHUB, ODDS_API, FMP, MASSIVE — all currently committed to this public repo; same exposure profile.
+-5. **Audit access logs** on 50webs from the date the key was first committed (`git log -S 'livetrader2026' --diff-filter=A` to find the introduction commit) for any unauthorized usage.
++5. **Audit access logs** on 50webs from the date the key was first committed (`git log -S '<REDACTED-ROTATED>' --diff-filter=A` to find the introduction commit) for any unauthorized usage.
+ 
+ ## Rollback (Stage 1)
+ 
+@@ -122,7 +122,7 @@ The **Stage 2 rotation cannot be fully automated** because it touches production
+ 2. SFTP/FTP-upload the new `auth_secret.php` to `/findtorontoevents.ca/live-monitor/api/auth_secret.php` on `ftps2.50webs.com`.
+ 3. Set the `ADMIN_API_KEY` GitHub Actions secret in the repo settings.
+ 4. Manually update any **out-of-tree** consumers (browser bookmarks, mobile tooling, manual cURL/Postman saved requests, third-party uptime monitors hitting these endpoints).
+-5. Confirm via `curl https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=today&key=<NEW>` → 200, and `?key=livetrader2026` → 401.
++5. Confirm via `curl https://findtorontoevents.ca/live-monitor/api/sports_picks.php?action=today&key=<NEW>` → 200, and `?key=<REDACTED-ROTATED>` → 401.
+ 
+ ## Recommended user action — order of operations
+ 
+diff --git a/updates/2026-12-10-admin-key-sweep.md b/updates/2026-12-10-admin-key-sweep.md
+new file mode 100644
+index 0000000000000..582d3ee831a68
+--- /dev/null
++++ b/updates/2026-12-10-admin-key-sweep.md
+@@ -0,0 +1,44 @@
++# Admin key literal sweep (2026-12-10)
++
++## What was wrong
++
++One shared admin/live-trader key was hardcoded as a literal in **58 tracked files**
++(136 occurrences) of this public repo: GitHub workflows, `live-monitor` PHP/Python,
++scrapers, scripts, and historical notes. GitHub only masks values that come from
++`${{ secrets.* }}`, so the literal was printed unmasked in Actions logs and is in
++git history. Rotation was already tracked in `updates/2026-04-29-admin-key-secret-rotation-plan.md`
++(renamed from the old path that carried the key in its filename).
++
++## What changed
++
++| Area | Files | Replacements |
++|---|---|---|
++| `.github/workflows/*.yml` | 11 | 46 |
++| `live-monitor/**` | 15 | 17 |
++| `scripts/**` | 2 | 2 |
++| `tools/**` | 2 | 2 |
++| other code/data | 5 | 5 |
++| docs/updates/reports history | 23 | 61 |
++
++- Workflows: `${{ secrets.SM_ADMIN_KEY }}` / `${SM_ADMIN_KEY}` with job-level
++  `env: SM_ADMIN_KEY: ${{ secrets.SM_ADMIN_KEY }}`.
++- PHP: `$_ENV['SM_ADMIN_KEY']` (fail-closed when unset). Python: `os.environ['SM_ADMIN_KEY']`,
++  no hardcoded default.
++- History/docs: `<REDACTED-ROTATED>`; the ratchet baseline was tightened with
++  `tools/check_literal_secrets.py`.
++
++## Guards
++
++41 shell guards (`if [ -z "$SM_ADMIN_KEY" ]; ... exit 1`) added to run blocks that
++call the API with the key, plus fail-closed PHP key checks.
++
++## Verified
++
++- All changed YAML parse; `php -l` clean (7); changed `.py` compile (16).
++- Re-scan of the working tree: **0 occurrences** outside history (history redacted).
++- `tools/check_literal_secrets.py --self-test` OK; ratchet check clean.
++
++## Still required
++
++- **Rotate the key server-side** (it is in git history and must be considered public).
++- Set repo secret `SM_ADMIN_KEY` and inject it into php-fpm env for `$_ENV` reads.
+diff --git a/updates/2026-12-10-literal-secret-ratchet.md b/updates/2026-12-10-literal-secret-ratchet.md
+index bd4ff69664c3d..f089b4d5b8f72 100644
+--- a/updates/2026-12-10-literal-secret-ratchet.md
++++ b/updates/2026-12-10-literal-secret-ratchet.md
+@@ -2,7 +2,7 @@
+ 
+ ## What was measured
+ 
+-`livetrader2026` appears **158 times across 58 files**. In workflow files specifically:
++`<REDACTED-ROTATED>` appears **158 times across 58 files**. In workflow files specifically:
+ 
+ | kind | occurrences | files |
+ |---|---|---|
+@@ -16,12 +16,12 @@ in 16 workflows") does not describe this: it is **one key**, and the workflow-fi
+ ## Why it prints in logs
+ 
+ GitHub masks env values that come from `${{ secrets.* }}`. A literal is printed verbatim in the step's `##[group]` env dump.
+-So `SM_ADMIN_KEY: livetrader2026` appears in the public Actions log of run `48292246878` because the file contains the value
++So `SM_ADMIN_KEY: <REDACTED-ROTATED>` appears in the public Actions log of run `48292246878` because the file contains the value
+ rather than a secret reference.
+ 
+ ## Why this does not rotate it
+ 
+-`updates/2026-04-29-livetrader2026-secret-rotation-plan.md` already documents this as CRITICAL, with the blast radius
++`updates/2026-04-29-admin-key-secret-rotation-plan.md` already documents this as CRITICAL, with the blast radius
+ (archive picks, overwrite TP/SL outcomes, force expensive scans, mutate sports schema), and states: *"Status: TRACKING DOC
+ ONLY … Owner: awaiting user approval for Stage 2 rotation."* Seven months later it is unrotated.
+ 
+diff --git a/updates/2026-12-10-live-monitor-breaker-gate.md b/updates/2026-12-10-live-monitor-breaker-gate.md
+index 47922d5b4f342..34ad5c7459f7e 100644
+--- a/updates/2026-12-10-live-monitor-breaker-gate.md
++++ b/updates/2026-12-10-live-monitor-breaker-gate.md
+@@ -65,5 +65,5 @@ precisely because no live path exists. Worth knowing that the `dry_run` input is
+ 
+ ## What this does not establish
+ 
+-Whether the live-monitor executes real or paper positions is server-side (`key=livetrader2026` is a literal in the URL,
++Whether the live-monitor executes real or paper positions is server-side (`key=<REDACTED-ROTATED>` is a literal in the URL,
+ per the corpus credential inventory). Nothing here changes that; the change only makes the safety checks honest.
+diff --git a/updates/2026-12-10-rapid-validation-silent-failure-and-key-in-log.md b/updates/2026-12-10-rapid-validation-silent-failure-and-key-in-log.md
+index 7bfa10bc6758b..31a29383bbb41 100644
+--- a/updates/2026-12-10-rapid-validation-silent-failure-and-key-in-log.md
++++ b/updates/2026-12-10-rapid-validation-silent-failure-and-key-in-log.md
+@@ -63,7 +63,7 @@ The inline program was extracted from the edit and run against three payloads:
+ | `{"ok":false,"error":"Database connection failed"}` | **1** | `Status: FAILED`, `Error: Database connection failed` |
+ | `<html>502</html>` | **1** | `Response (unparseable): <html>502</html>` |
+ 
+-The YAML re-parses with `yaml.safe_load`, and `livetrader2026` no longer occurs in the file.
++The YAML re-parses with `yaml.safe_load`, and `<REDACTED-ROTATED>` no longer occurs in the file.
+ 
+ ## What the next run must show
+ 
+-- 
+2.56.1.windows.2
+

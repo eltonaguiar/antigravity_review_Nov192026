@@ -1,0 +1,136 @@
+From 5b96523c35d992589651de7334de80a138c628fa Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 01:05:04 -0500
+Subject: [PATCH] Fix three green-but-broken workflows (masked step failures)
+
+1. audit-dashboard: regenerate_predictable_scanner_picks.py returned exit 2
+   when active_picks.json had no crypto picks, turning a legitimate no-op
+   (crypto-only curators, non-crypto market window) into a masked step
+   failure. Return 0 instead; keep refusing to overwrite existing files.
+
+2. audit-drift-telemetry: pending_spa_scan.py --fail-on-alert behind
+   continue-on-error masked a real governance alert. Surface low-WR (<25%)
+   strategies as GitHub warning annotations and exit 0 (warn-only as
+   documented), so the alert is visible instead of a false-green run.
+
+3. backfill: inventory SELECT (full-table GROUP BY) exceeded the 60s
+   read_timeout on the shared MySQL host after inserts had committed.
+   Raise read/write_timeout to 300s and make the informational inventory
+   query non-fatal so the backfill step passes.
+---
+ .github/workflows/audit-drift-telemetry.yml   | 22 ++++++++++--
+ audit_trail/backfill_missing_sources.py       | 34 +++++++++++++------
+ tools/regenerate_predictable_scanner_picks.py | 11 ++++--
+ 3 files changed, 52 insertions(+), 15 deletions(-)
+
+diff --git a/.github/workflows/audit-drift-telemetry.yml b/.github/workflows/audit-drift-telemetry.yml
+index 407ef25ac23b9..fb87da1877d2d 100644
+--- a/.github/workflows/audit-drift-telemetry.yml
++++ b/.github/workflows/audit-drift-telemetry.yml
+@@ -99,9 +99,27 @@ jobs:
+             -OutputPromPath audit_dashboard/data/drift_metrics.prom
+ 
+       - name: Pending SPA governance check
++        # Warn-only by design: report PENDING_SPA strategies with WR below 25%
++        # as GitHub warning annotations (visible in the run summary) instead of
++        # a hard fail. A hard fail behind `continue-on-error: true` was
++        # invisible and produced a false-green run while strategies sat below
++        # the threshold.
+         run: |
+-          python tools/pending_spa_scan.py --fail-on-alert --wr-threshold 25
+-        continue-on-error: true   # warn-only; flip to false after 7-day shadow period
++          python tools/pending_spa_scan.py --json > tmp/pending_spa_governance.json
++          python - <<'PY'
++          import json, sys
++          d = json.load(open("tmp/pending_spa_governance.json"))
++          if d.get("error"):
++              print(f"::warning title=SPA governance skipped::{d['error']}")
++              sys.exit(0)
++          low = [s for s in d.get("pending_spa", []) if s["wr"] < 0.25]
++          for s in d.get("pending_spa", []):
++              flag = "LOW_WR" if s["wr"] < 0.25 else ""
++              print(f"{s['strategy']:<48} n={s['n']:>2}  WR={s['wr']:>6.1%}  {flag}")
++          for s in low:
++              print(f"::warning title=SPA governance: low WR::{s['strategy']} WR={s['wr']:.1%} n={s['n']}")
++          print(f"SPA governance: {len(d.get('pending_spa', []))} pending, {len(low)} below 25% WR")
++          PY
+ 
+       - name: Data source health check (C-008)
+         run: |
+diff --git a/audit_trail/backfill_missing_sources.py b/audit_trail/backfill_missing_sources.py
+index 4f9d671dac4de..8baf3c2eaa9f0 100644
+--- a/audit_trail/backfill_missing_sources.py
++++ b/audit_trail/backfill_missing_sources.py
+@@ -307,8 +307,14 @@ def main():
+             password="", database="ejaguiar1_stocks",
+         )
+     creds.setdefault("connect_timeout", 30)
+-    creds.setdefault("read_timeout", 30)
+-    creds.setdefault("write_timeout", 30)
++    # get_stocks_creds() already supplies read_timeout=60, which the final
++    # inventory query (a full-table GROUP BY on the remote shared host
++    # mysql.50webs.com) exceeded in CI — "Lost connection to MySQL server
++    # during query (timed out)" — even though the inserts had already
++    # committed. Give the summary query enough headroom; the writes below are
++    # autocommit and unaffected.
++    creds["read_timeout"] = 300
++    creds["write_timeout"] = 300
+     creds.setdefault("autocommit", True)
+     conn = pymysql.connect(**creds)
+     cur = conn.cursor()
+@@ -328,14 +334,22 @@ def main():
+         print(f"  Inserted: {n}")
+         total += n
+ 
+-    # Verify
+-    cur.execute("SELECT source_system, COUNT(*) FROM at_local_picks GROUP BY source_system ORDER BY 2 DESC")
+-    print(f"\n=== COMPLETE INVENTORY ({total} new rows) ===")
+-    grand = 0
+-    for sys, cnt in cur.fetchall():
+-        print(f"  {sys:<40} {cnt:>5}")
+-        grand += cnt
+-    print(f"  {'TOTAL':<40} {grand:>5}")
++    # Verify (non-fatal). The backfill inserts above are autocommit and already
++    # durable; this inventory query is informational and can be slow on the
++    # shared host. A timeout here must not turn an otherwise-successful backfill
++    # into a failed step, so report it and carry on.
++    try:
++        cur.execute("SELECT source_system, COUNT(*) FROM at_local_picks "
++                    "GROUP BY source_system ORDER BY 2 DESC")
++        print(f"\n=== COMPLETE INVENTORY ({total} new rows) ===")
++        grand = 0
++        for sys, cnt in cur.fetchall():
++            print(f"  {sys:<40} {cnt:>5}")
++            grand += cnt
++        print(f"  {'TOTAL':<40} {grand:>5}")
++    except Exception as e:
++        print(f"\n[WARN] Inventory query failed ({total} rows already committed): {e}",
++              file=sys.stderr)
+ 
+     conn.close()
+ 
+diff --git a/tools/regenerate_predictable_scanner_picks.py b/tools/regenerate_predictable_scanner_picks.py
+index 3c674585b3fca..9deeb3405706e 100644
+--- a/tools/regenerate_predictable_scanner_picks.py
++++ b/tools/regenerate_predictable_scanner_picks.py
+@@ -215,9 +215,14 @@ def main(argv: list[str] | None = None) -> int:
+         return 0
+ 
+     if not predictable and not scanner:
+-        print("[WARN] No picks derived from source — refusing to overwrite existing files.",
+-              file=sys.stderr)
+-        return 2
++        # Not a failure: both curators are crypto-only by design, and a window
++        # with no crypto picks in active_picks.json (e.g. only stocks/forex/
++        # commodity active) is a normal transient state. Refusing to overwrite
++        # the existing files is the correct protective behaviour, so report it
++        # and exit 0 instead of marking the step failed for a legitimate no-op.
++        print("[WARN] No crypto picks in source — nothing to regenerate; "
++              "existing files left untouched.", file=sys.stderr)
++        return 0
+ 
+     if predictable:
+         _write(OUT_PREDICTABLE, predictable)
+-- 
+2.56.1.windows.2
+

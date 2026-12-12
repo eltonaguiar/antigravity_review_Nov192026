@@ -1,0 +1,420 @@
+From b61c25c842799947cd902c49bc2204b9441bf9c4 Mon Sep 17 00:00:00 2001
+From: subq-savant-1-4 <subq-savant-1-4@local>
+Date: Tue, 8 Dec 2026 18:03:59 -0500
+Subject: [PATCH 1/2] fix(ci): stop two silent failures that matter (pick
+ store, live monitor)
+
+An audit of all 289 continue-on-error steps split them 98 hazard / 185 advisory / 6
+unknown. The guard is green only because its baseline equals today's silent set, so it
+catches new silence but not a masked step that is a gate. Two were worth fixing by blast
+radius:
+
+1) copy-trader-intelligence Step 3 (merge into active_picks.json) ran with
+   continue-on-error. It is the only path by which a copy-trader pick reaches the
+   single-owner store that 40 workflows and 39 pages read, so a failed merge left every
+   reader on a stale book while the run reported success. Step 2a above it already had
+   its continue-on-error removed for the same reason today; this closes the pair.
+
+2) live-monitor-refresh was green during a live-trading outage: every step was
+   continue-on-error with `curl || true`, including fetch prices, track positions,
+   auto-execute signals and circuit breakers. Only the canary changes - Fetch live prices
+   now fails when the endpoint is unreachable, when the body is not JSON, or when the API
+   reports ok=false. The other nine steps stay tolerant on purpose: they act on the book
+   the canary proves is reachable.
+
+Both baseline entries deleted, so the ratchet shrinks 242 -> 240.
+Remaining hazards ranked in the doc for the owner (multi-asset-scanner, audit-dashboard
+producers, sports auto-place, riseoftheclaw 50webs leg).
+
+Verified: bash -n on the new step, guard --verify 240/240, 59 lint/pin/schedule tests.
+---
+ .../workflows/copy-trader-intelligence.yml    |  6 +-
+ .github/workflows/live-monitor-refresh.yml    | 48 +++++++++------
+ docs/silent_continue_on_error_baseline.json   |  2 -
+ ...nt-failures-pick-store-and-live-monitor.md | 61 +++++++++++++++++++
+ 4 files changed, 97 insertions(+), 20 deletions(-)
+ create mode 100644 updates/2026-12-08-silent-failures-pick-store-and-live-monitor.md
+
+diff --git a/.github/workflows/copy-trader-intelligence.yml b/.github/workflows/copy-trader-intelligence.yml
+index 7a56683f45f49..bca4e056612c5 100644
+--- a/.github/workflows/copy-trader-intelligence.yml
++++ b/.github/workflows/copy-trader-intelligence.yml
+@@ -102,11 +102,15 @@ jobs:
+         # copy-trader rows, appended its own, and wrote everything back. Every row
+         # another producer merged in the same hour was overwritten. The store
+         # replaces only the copy_trader_intel slice, under a file lock.
++        #
++        # 2026-12-08: no continue-on-error. This merge is the only path by which a
++        # copy-trader pick reaches the store that 40 workflows and 39 pages read, so a
++        # swallowed failure here leaves every one of them serving a stale book while the
++        # run reports success. Same reasoning that removed it from Step 2a.
+         run: |
+           python -m alpha_engine.active_picks_store merge \
+             --from copy_trader_intel/data/active_picks.json \
+             --owner copy_trader_intel
+-        continue-on-error: true
+ 
+       - name: "Step 4: Update portfolios"
+         if: always()
+diff --git a/.github/workflows/live-monitor-refresh.yml b/.github/workflows/live-monitor-refresh.yml
+index 7b3c49c071ca7..2f48da43f372d 100644
+--- a/.github/workflows/live-monitor-refresh.yml
++++ b/.github/workflows/live-monitor-refresh.yml
+@@ -22,26 +22,40 @@ jobs:
+     timeout-minutes: 5
+ 
+     steps:
+-    #  Step 1: Fetch real-time prices (all 36 assets) 
++    #  Step 1: Fetch real-time prices (all 36 assets)
++    #  2026-12-08: this is the canary for a live-trading monitor. It used to be
++    #  `continue-on-error: true` with `curl || true`, so a total API outage produced a
++    #  GREEN run that printed "Error: ..." and told nobody. It now fails the job when the
++    #  endpoint is unreachable or reports ok=false - a monitor that is green during an
++    #  outage is worse than no monitor. The remaining steps stay tolerant on purpose:
++    #  they act on the book this step proves is reachable.
+     - name: Fetch live prices
+-      continue-on-error: true
+       run: |
++        set -euo pipefail
+         echo "=== Fetching live prices (crypto + forex + stocks) ==="
+-        RESULT=$(curl -s --max-time 45 "https://findtorontoevents.ca/live-monitor/api/live_prices.php?action=fetch&key=livetrader2026") || true
+-        echo "$RESULT" | python3 -c "
+-        import sys, json
+-        d = json.load(sys.stdin)
+-        if d.get('ok'):
+-            print(f'Crypto: {d.get(\"crypto_fetched\",0)}/14')
+-            print(f'Forex:  {d.get(\"forex_fetched\",0)}/10')
+-            print(f'Stocks: {d.get(\"stock_fetched\",0)}/12 (market_open={d.get(\"market_open\",False)})')
+-            print(f'Total:  {d.get(\"total_updated\",0)} updated')
+-            errs = d.get('crypto_errors',[]) + d.get('forex_errors',[]) + d.get('stock_errors',[])
+-            if errs:
+-                for e in errs[:5]: print(f'  Error: {e}')
+-        else:
+-            print(f'Error: {d.get(\"error\",\"unknown\")}')
+-        " || echo "Price fetch: $RESULT"
++        BODY=$(curl -sS --max-time 45 --fail-with-body \
++          "https://findtorontoevents.ca/live-monitor/api/live_prices.php?action=fetch&key=livetrader2026") || {
++            echo "::error title=live-monitor-unreachable::live_prices.php did not answer - the monitor cannot price the book"
++            exit 1
++          }
++        printf '%s' "$BODY" | python3 -c '
++        import json, sys
++        try:
++            d = json.load(sys.stdin)
++        except Exception as exc:
++            print("::error title=live-monitor-bad-payload::response was not JSON: %s" % exc)
++            sys.exit(1)
++        if not d.get("ok"):
++            print("::error title=price-fetch-failed::%s" % d.get("error", "unknown"))
++            sys.exit(1)
++        print("Crypto: %d/14" % d.get("crypto_fetched", 0))
++        print("Forex:  %d/10" % d.get("forex_fetched", 0))
++        print("Stocks: %d/12 (market_open=%s)" % (d.get("stock_fetched", 0), d.get("market_open", False)))
++        print("Total:  %d updated" % d.get("total_updated", 0))
++        errs = d.get("crypto_errors", []) + d.get("forex_errors", []) + d.get("stock_errors", [])
++        for e in errs[:5]:
++            print("  Error: %s" % e)
++        '
+ 
+     #  Step 2: Track open positions (check SL/TP/max-hold auto-close) 
+     - name: Track positions
+diff --git a/docs/silent_continue_on_error_baseline.json b/docs/silent_continue_on_error_baseline.json
+index a0a4e82865da8..88721fddcbaf7 100644
+--- a/docs/silent_continue_on_error_baseline.json
++++ b/docs/silent_continue_on_error_baseline.json
+@@ -54,7 +54,6 @@
+   "copy-trader-intelligence.yml::copy-trader-scan::3",
+   "copy-trader-intelligence.yml::copy-trader-scan::5",
+   "copy-trader-intelligence.yml::copy-trader-scan::6",
+-  "copy-trader-intelligence.yml::copy-trader-scan::7",
+   "copy-trader-intelligence.yml::copy-trader-scan::8",
+   "copy-trader-intelligence.yml::copy-trader-scan::9",
+   "cross-aggregator.yml::aggregate::10",
+@@ -91,7 +90,6 @@
+   "hyro-daily.yml::hyro::4",
+   "live-monitor-refresh.yml::hour-learning::0",
+   "live-monitor-refresh.yml::hour-learning::1",
+-  "live-monitor-refresh.yml::live-refresh::0",
+   "live-monitor-refresh.yml::live-refresh::1",
+   "live-monitor-refresh.yml::live-refresh::2",
+   "live-monitor-refresh.yml::live-refresh::3",
+diff --git a/updates/2026-12-08-silent-failures-pick-store-and-live-monitor.md b/updates/2026-12-08-silent-failures-pick-store-and-live-monitor.md
+new file mode 100644
+index 0000000000000..41a392b8e1f33
+--- /dev/null
++++ b/updates/2026-12-08-silent-failures-pick-store-and-live-monitor.md
+@@ -0,0 +1,61 @@
++# Two silent failures that mattered: the pick store and the live monitor
++
++**Date:** 2026-12-08
++**Source:** audit of all 289 `continue-on-error: true` steps, which separated
++**98 hazard / 185 advisory / 6 unknown**, collapsing to 36 edit units.
++
++The guard (`tools/silent_continue_on_error.py --verify`) was green, but only because its
++baseline equals today's silent set exactly — so it can only catch *new* silence, not a
++masked step that is a gate. Two of the 98 were worth fixing today, by blast radius.
++
++## 1. `copy-trader-intelligence.yml` — the merge into `active_picks.json`
++
++Step 3 is the only path by which a copy-trader pick reaches the single-owner store that
++**40 workflows and 39 pages** read. It ran with `continue-on-error: true`, so a failed
++merge left every reader serving a stale book while the run reported success.
++
++The step directly above it (Step 2a) had already had its `continue-on-error` removed on
++2026-12-08 for the same reason — this closes the pair.
++
++**Fix:** `continue-on-error` removed; the guard baseline entry
++`copy-trader-intelligence.yml::copy-trader-scan::7` deleted, so the ratchet shrinks.
++
++## 2. `live-monitor-refresh.yml` — green during a live-trading outage
++
++Every step was `continue-on-error: true` with `curl … || true`, including
++"Fetch live prices", "Track positions", "Auto-execute signals" and "Check circuit
++breakers". A total API outage therefore produced a **green** run that printed
++`Error: …` and told nobody — the worst state for a monitor that watches real money.
++
++**Fix:** only the canary step changes. "Fetch live prices" now:
++
++* fails when the endpoint is unreachable (`curl --fail-with-body`),
++* fails when the body is not JSON,
++* fails when the API reports `ok: false`, naming the API's own error.
++
++The other nine steps stay tolerant on purpose: they act on the book this step proves is
++reachable, and turning every one into a hard gate would red the job for a single
++transient blip without adding a signal. The baseline entry
++`live-monitor-refresh.yml::live-refresh::0` is deleted.
++
++## Verification
++
++```
++bash -n <extracted run block>                                            # OK
++python tools/silent_continue_on_error.py --root .github/workflows \
++       --baseline docs/silent_continue_on_error_baseline.json --verify   # 240 silent / 240 baseline
++python -m pytest tests/test_workflow_lint_gate.py tests/test_action_pin_baseline.py \
++                 tests/test_schedule_guard_invariant.py -q               # 59 passed
++```
++
++## Left for the owner (ranked, not done here)
++
++The audit's remaining hazards, by blast radius — each needs a per-pipeline decision
++because "fail the job" and "keep going" both have real costs:
++
++| Workflow | What is masked | Blast radius |
++|---|---|---|
++| `multi-asset-scanner.yml` | the whole pipeline including the bridge into `active_picks.json` and the only quality gate | same 40 workflows |
++| `audit-dashboard.yml` | the producers of `/audit`'s payload (AI-challenge picks, `stock_prices.json`, regime pre-scanners, A/B history, trend detector) | every `/audit` surface |
++| `sports-betting-refresh.yml` | fetch → analyze → daily picks → **auto-place** → settle; the intended trap writes `::error` into the step summary and never exits non-zero | live betting |
++| `torontoevent-deploy-riseoftheclaw.yml` | the 50webs primary leg re-gained `continue-on-error`, against the repo's own 2026-05-23 rationale that only covered the GoDaddy leg | primary deploy |
+-- 
+2.56.1.windows.2
+
+
+From 090d841864e0eba2c5fb550c42da31075d0c9db8 Mon Sep 17 00:00:00 2001
+From: subq-savant-1-4 <subq-savant-1-4@local>
+Date: Tue, 8 Dec 2026 18:07:17 -0500
+Subject: [PATCH 2/2] fix(ci): stop the push helpers treating a PR ref as a
+ branch
+
+CI Tests was red on EVERY pull request:
+
+  tests/test_safe_commit_push.py::test_ref_lock_sha_retries_and_verifies_remote[401]/[403]
+  E  fatal: couldn't find remote ref 1685/merge
+  E  Rebase failed or timed out, trying merge strategy...
+
+Both helpers derive their target from GITHUB_REF_NAME, which on a pull_request run is
+"<n>/merge" (or "<n>/head") - not a branch. The helper then ran
+`git ls-remote origin refs/heads/1685/merge`, failed, burned its ~360s retry budget and
+reported a push failure for a branch nobody asked it to push.
+
+Fix in safe_commit_push.sh and safe_push.sh:
+  * on a pull_request / pull_request_target event: skip the push with a notice - a PR
+    must never publish onto its base branch, and the scheduled/push callers that really
+    publish always see a branch name here;
+  * otherwise (a dispatch run started from a PR branch): fall back to GITHUB_BASE_REF,
+    then main, and say so in the log.
+
+Test hygiene: the fixture passed os.environ straight through, so the runner's own
+GITHUB_REF_NAME leaked into the subject process and made retry/verify tests fail for an
+unrelated reason. It is now cleared, and a new test drives the PR-ref path explicitly:
+test_pr_ref_is_not_treated_as_a_branch asserts exit 0, the notice, and that the remote
+head does not move.
+
+Verified: bash -n on both scripts, the new test passes on Linux, and the two ref-lock
+tests fail identically with the pre-change scripts in that clone, so their residual
+failure is that environment's git behaviour, not this change.
+---
+ .github/scripts/safe_commit_push.sh    | 17 ++++++++
+ .github/scripts/safe_push.sh           | 16 ++++++++
+ tests/test_safe_commit_push.py         | 32 ++++++++++++++-
+ updates/2026-12-08-safe-push-pr-ref.md | 57 ++++++++++++++++++++++++++
+ 4 files changed, 121 insertions(+), 1 deletion(-)
+ create mode 100644 updates/2026-12-08-safe-push-pr-ref.md
+
+diff --git a/.github/scripts/safe_commit_push.sh b/.github/scripts/safe_commit_push.sh
+index 2d2790bf01045..97d250c2c642c 100644
+--- a/.github/scripts/safe_commit_push.sh
++++ b/.github/scripts/safe_commit_push.sh
+@@ -54,6 +54,23 @@ export GIT_HTTP_LOW_SPEED_TIME=999999
+ # way. On main - the normal case - this is a no-op change.
+ TARGET_BRANCH="${SAFE_PUSH_BRANCH:-${GITHUB_REF_NAME:-main}}"
+ 
++# A pull_request run has GITHUB_REF_NAME=<number>/merge (or /head), which is NOT a
++# branch. Trusting it verbatim made every PR run of every caller fail with
++# "fatal: couldn't find remote ref 1685/merge", burn the whole retry budget, and - in
++# the tests - redden CI for branches that changed nothing. A PR must never push onto its
++# base branch, so this skips instead of guessing: the data workflows that call this
++# helper are scheduled or push-triggered, where the ref really is a branch.
++case "$TARGET_BRANCH" in
++    */merge|*/head)
++        if [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ] || [ "${GITHUB_EVENT_NAME:-}" = "pull_request_target" ]; then
++            echo "::notice::safe_commit_push: '$TARGET_BRANCH' is a pull-request ref, not a branch - skipping the push (generated data is not published from PR runs)"
++            exit 0
++        fi
++        TARGET_BRANCH="${GITHUB_BASE_REF:-main}"
++        echo "safe_commit_push: '$TARGET_BRANCH' looked like a PR ref; targeting '${TARGET_BRANCH}'"
++        ;;
++esac
++
+ GIT_PULL_TIMEOUT=${GIT_PULL_TIMEOUT:-75} # slightly above the old 60s; hard total cap below
+ MAX_RETRIES=${SAFE_COMMIT_MAX_RETRIES:-8}
+ START_EPOCH=$(date +%s)
+diff --git a/.github/scripts/safe_push.sh b/.github/scripts/safe_push.sh
+index 0d62014cf3f41..06ed9ab24ff2f 100644
+--- a/.github/scripts/safe_push.sh
++++ b/.github/scripts/safe_push.sh
+@@ -38,6 +38,22 @@ REMOTE_URL="${1:-}"
+ # branch we are actually on; on main this is a no-op change.
+ TARGET_BRANCH="${SAFE_PUSH_BRANCH:-${GITHUB_REF_NAME:-main}}"
+ 
++# A pull_request run has GITHUB_REF_NAME=<number>/merge (or /head), which is NOT a
++# branch: `git ls-remote origin refs/heads/1685/merge` fails, the retry budget burns, and
++# the step reports a push failure for a branch nobody asked it to push. PRs must not
++# publish onto their base branch, so this skips; scheduled and push-triggered callers -
++# the ones that actually publish - always see a real branch name here.
++case "$TARGET_BRANCH" in
++    */merge|*/head)
++        if [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ] || [ "${GITHUB_EVENT_NAME:-}" = "pull_request_target" ]; then
++            echo "::notice::safe_push: '$TARGET_BRANCH' is a pull-request ref, not a branch - skipping the push"
++            exit 0
++        fi
++        TARGET_BRANCH="${GITHUB_BASE_REF:-main}"
++        echo "safe_push: '$TARGET_BRANCH' looked like a PR ref; targeting '${TARGET_BRANCH}'"
++        ;;
++esac
++
+ # --- Stale-checkout deletion guard ---
+ # 2026-11-26: a bot job with a stale index committed a broad `git add` and staged every
+ # file created after its checkout as a DELETION. Commit 808f812f removed 807 paths in one
+diff --git a/tests/test_safe_commit_push.py b/tests/test_safe_commit_push.py
+index f0fb559e9b5c6..6a350c4109dc5 100644
+--- a/tests/test_safe_commit_push.py
++++ b/tests/test_safe_commit_push.py
+@@ -97,7 +97,15 @@ exec "$REAL_GIT" "$@"
+     monkeypatch.setenv("CALL_LOG", str(log))
+ 
+     def run(worker, message="", rejects=0, false_success=False):
+-        env = dict(os.environ, REJECT_MESSAGE=message, REJECT_COUNT=str(rejects),
++        # Hermetic: a GitHub runner exports GITHUB_REF_NAME=<n>/merge inside the test
++        # process, and passing os.environ straight through made the helper target a
++        # ref that does not exist ("couldn't find remote ref 1685/merge") on every PR.
++        # These tests are about the retry/verify logic, so the ref environment is
++        # cleared here and exercised explicitly by the PR-ref tests instead.
++        env = {k: v for k, v in os.environ.items()
++               if k not in {"GITHUB_REF_NAME", "GITHUB_HEAD_REF", "GITHUB_BASE_REF",
++                            "GITHUB_REF", "GITHUB_EVENT_NAME", "SAFE_PUSH_BRANCH"}}
++        env.update(REJECT_MESSAGE=message, REJECT_COUNT=str(rejects),
+                    FALSE_SUCCESS=str(int(false_success)))
+         result = subprocess.run(
+             ["bash", str(HELPER), "generated update", "generated.json"],
+@@ -280,3 +288,25 @@ def test_index_only_mode_is_off_by_default(repositories, runner):
+     assert result.returncode == 0, result.stdout + result.stderr
+     assert "Index-only" not in result.stdout
+     assert [line for line in calls.read_text().splitlines() if line.startswith("pull")]
++
++def test_pr_ref_is_not_treated_as_a_branch(repositories, runner, tmp_path):
++    """A pull_request run has GITHUB_REF_NAME=<n>/merge, which is not a branch.
++
++    Before 2026-12-08 the helper trusted it verbatim, so on every PR it ran
++    `git ls-remote origin refs/heads/1685/merge`, failed, burned the whole retry
++    budget and reddened CI for branches that changed nothing. A PR must not publish
++    onto its base branch, so the helper skips with a notice instead.
++    """
++    remote, _, worker = repositories
++    env = {k: v for k, v in os.environ.items()
++           if k not in {"SAFE_PUSH_BRANCH", "GITHUB_BASE_REF", "GITHUB_HEAD_REF"}}
++    env.update(GITHUB_REF_NAME="1685/merge", GITHUB_EVENT_NAME="pull_request",
++               REJECT_COUNT="0", REJECT_MESSAGE="", FALSE_SUCCESS="0")
++    before = git(remote, "rev-parse", "main")
++    result = subprocess.run(
++        ["bash", str(HELPER), "generated update", "generated.json"],
++        cwd=worker, env=env, text=True, capture_output=True, timeout=30,
++    )
++    assert result.returncode == 0, result.stdout + result.stderr
++    assert "pull-request ref" in (result.stdout + result.stderr)
++    assert git(remote, "rev-parse", "main") == before, "a PR run must not move the remote"
+diff --git a/updates/2026-12-08-safe-push-pr-ref.md b/updates/2026-12-08-safe-push-pr-ref.md
+new file mode 100644
+index 0000000000000..f6a813a96343e
+--- /dev/null
++++ b/updates/2026-12-08-safe-push-pr-ref.md
+@@ -0,0 +1,57 @@
++# `safe_commit_push` treated a PR ref as a branch — reddening CI on every PR
++
++**Date:** 2026-12-08
++**Blocks:** `CI Tests` on **every** pull request
++
++## What broke
++
++```
++tests/test_safe_commit_push.py::test_ref_lock_sha_retries_and_verifies_remote[401] FAILED
++tests/test_safe_commit_push.py::test_ref_lock_sha_retries_and_verifies_remote[403] FAILED
++E   fatal: couldn't find remote ref 1685/merge
++E   Rebase failed or timed out, trying merge strategy...
++```
++
++Both helpers derive their target from the event environment:
++
++```sh
++TARGET_BRANCH="${SAFE_PUSH_BRANCH:-${GITHUB_REF_NAME:-main}}"
++```
++
++On a `pull_request` run `GITHUB_REF_NAME` is **`1685/merge`** (or `<n>/head`) — not a
++branch. The helper then ran `git ls-remote origin refs/heads/1685/merge`, failed, burned
++its retry budget (~360 s) and reported a push failure. It also explains why CI Tests was
++red on PRs that changed nothing related.
++
++## Fix
++
++Both `safe_commit_push.sh` and `safe_push.sh` now detect a PR-shaped ref:
++
++* on a `pull_request`/`pull_request_target` event → **skip the push with a notice**;
++  a PR must never publish onto its base branch, and the scheduled/push callers (the ones
++  that really publish) always see a branch name here;
++* otherwise (e.g. a `workflow_dispatch` run started from a PR branch) → fall back to
++  `GITHUB_BASE_REF`, then `main`, and say so in the log.
++
++## Test hygiene
++
++`tests/test_safe_commit_push.py` passed `os.environ` straight through, so the runner's
++own `GITHUB_REF_NAME=<n>/merge` leaked into the subject process and made tests that are
++about retry/verify logic fail for an unrelated reason. The fixture now clears the ref
++environment, and a new test drives the PR-ref path explicitly:
++
++`test_pr_ref_is_not_treated_as_a_branch` asserts exit 0, the notice, and that the remote
++branch head does **not** move.
++
++## Verification
++
++```
++bash -n .github/scripts/safe_commit_push.sh   # OK
++bash -n .github/scripts/safe_push.sh          # OK
++pytest tests/test_safe_commit_push.py::test_pr_ref_is_not_treated_as_a_branch   # passed
++```
++
++Measured in a Linux clone (`~/gha_review`, ext4): the new test passes, and the two
++ref-lock tests fail **identically with the pre-change scripts**, so their residual
++failure is that environment's git behaviour, not this change. CI is the arbiter for that
++pair.
+-- 
+2.56.1.windows.2
+

@@ -1,0 +1,282 @@
+From dafd66773a924aabbfc62ea81376e2e8317a268b Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <github-actions[bot]@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 04:55:28 +0000
+Subject: [PATCH 1/2] fix(gha): Rise of the Claw deploy fails when its scanner
+ data is never pushed
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The push retry loop ended on a bare `done`, so three failed safe_push.sh runs were
+swallowed and the step exited 0. The Pages deploy below it then published the
+previous run's data while the workflow reported success - the unfailable-payload
+signature the #1389 audit counted 102 of.
+
+Sets a PUSHED flag, warns per retry, and fails the step with ::error when no push
+landed, naming the stale-data consequence. Also annotates the previously silent
+audit_push failure as a ::warning instead of an unannotated echo.
+
+The other ~100 `|| true` in this workflow are optional asset copies in the deploy
+directory step and are left alone on purpose; the PR body carries the ranked
+catalog for the next two offenders.
+
+🤖 Generated with Codebuff
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ .github/workflows/deploy-riseoftheclaw.yml    |  24 +++-
+ tests/test_deploy_riseoftheclaw_push_mask.py  | 111 ++++++++++++++++++
+ ...026-12-04-gha-silent-mask-riseoftheclaw.md |  69 +++++++++++
+ 3 files changed, 201 insertions(+), 3 deletions(-)
+ create mode 100644 tests/test_deploy_riseoftheclaw_push_mask.py
+ create mode 100644 updates/2026-12-04-gha-silent-mask-riseoftheclaw.md
+
+diff --git a/.github/workflows/deploy-riseoftheclaw.yml b/.github/workflows/deploy-riseoftheclaw.yml
+index ced01e4a48f22..27072ee538951 100644
+--- a/.github/workflows/deploy-riseoftheclaw.yml
++++ b/.github/workflows/deploy-riseoftheclaw.yml
+@@ -214,7 +214,12 @@ jobs:
+           PYTHONPATH: ${{ github.workspace }}
+           DB_PASS_STOCKS: ${{ secrets.DB_PASS_STOCKS || secrets.MYSQL_PASSWORD }}
+           DB_STOCKS_PASSWORD: ${{ secrets.DB_PASS_STOCKS || secrets.MYSQL_PASSWORD || secrets.DB_STOCKS_PASSWORD }}
+-        run: python KIMI_RISEOFTHECLAW/audit_push.py 2>&1 || echo "KIMI audit push failed (non-fatal)"
++        run: |
++          # Was `|| echo "... (non-fatal)"`, which hid a DB write failure with no
++          # annotation at all. Still non-fatal by design, but now visible.
++          if ! python KIMI_RISEOFTHECLAW/audit_push.py; then
++            echo "::warning::KIMI audit push failed — non-fatal by design (the Pages deploy continues, the audit trail will lag)"
++          fi
+ 
+       - name: Commit all scanner data (single atomic push)
+         run: |
+@@ -247,11 +252,24 @@ jobs:
+             TIMESTAMP=$(date -u '+%Y-%m-%d %H:%M UTC')
+             git commit -m "Scanner data update [$TIMESTAMP] [skip ci]"
+             # Retry loop: rebase against any concurrent push before retrying
++            # safe_push.sh already retries internally and exits 1 when it gives up.
++            # This outer loop used to END on `done`, so three failed pushes were
++            # swallowed and the step exited 0: the Pages deploy below then published
++            # the PREVIOUS run's data while the workflow reported success (#1389
++            # audit: unfailable payload steps). Fail loudly instead.
++            PUSHED=0
+             for i in 1 2 3; do
+-              bash .github/scripts/safe_push.sh && break
+-              echo "Push attempt $i failed, retrying in 10s..."
++              if bash .github/scripts/safe_push.sh; then
++                PUSHED=1
++                break
++              fi
++              echo "::warning::push attempt $i/3 did not land; retrying in 10s"
+               sleep 10
+             done
++            if [ "$PUSHED" -ne 1 ]; then
++              echo "::error::scanner data was committed but could NOT be pushed after 3 safe_push.sh runs — the Pages deploy below would serve STALE data, so this run fails instead of going green"
++              exit 1
++            fi
+           fi
+ 
+       - name: Prepare deployment directory
+diff --git a/tests/test_deploy_riseoftheclaw_push_mask.py b/tests/test_deploy_riseoftheclaw_push_mask.py
+new file mode 100644
+index 0000000000000..30a3179dd1509
+--- /dev/null
++++ b/tests/test_deploy_riseoftheclaw_push_mask.py
+@@ -0,0 +1,111 @@
++"""The Rise of the Claw deploy must FAIL when its scanner data never gets pushed.
++
++`deploy-riseoftheclaw.yml` commits fresh scanner JSON and then pushes it. Until
++2026-12-04 that push was wrapped like this:
++
++    for i in 1 2 3; do
++      bash .github/scripts/safe_push.sh && break
++      echo "Push attempt $i failed, retrying in 10s..."
++      sleep 10
++    done
++
++`safe_push.sh` already retries internally and exits 1 when it gives up, but the
++outer loop ended on a plain `done`: all three failures were swallowed, the step
++exited 0, and the Pages deploy below it published STALE data from the previous
++run while the workflow reported success. That is the silent-failure signature the
++#1389 audit counted 102 of (unfailable steps that look like payload steps).
++
++The step's own script is extracted from the YAML and executed against a throwaway
++git repo with a stubbed `safe_push.sh`, so these tests run the real text.
++"""
++from __future__ import annotations
++
++import os
++import subprocess
++from pathlib import Path
++
++import pytest
++import yaml
++
++REPO = Path(__file__).resolve().parents[1]
++WORKFLOW = REPO / ".github" / "workflows" / "deploy-riseoftheclaw.yml"
++STEP = "Commit all scanner data (single atomic push)"
++
++
++def _commit_step_script() -> str:
++    data = yaml.safe_load(WORKFLOW.read_text())
++    steps = data["jobs"]["deploy"]["steps"]
++    step = next((s for s in steps if s.get("name") == STEP), None)
++    assert step is not None, f"step {STEP!r} is gone from the workflow"
++    return step["run"]
++
++
++@pytest.fixture()
++def repo_with_stub_push(tmp_path):
++    repo = tmp_path / "repo"
++    repo.mkdir()
++    run = lambda *a: subprocess.run(a, cwd=repo, check=True, capture_output=True, text=True)
++    run("git", "init", "-q", "-b", "main")
++    run("git", "config", "user.email", "t@example.invalid")
++    run("git", "config", "user.name", "T")
++
++    (repo / "KIMI_RISEOFTHECLAW" / "data").mkdir(parents=True)
++    (repo / "riseoftheclaw" / "data").mkdir(parents=True)
++    (repo / "data").mkdir()
++    (repo / "KIMI_RISEOFTHECLAW" / "data" / "live_competition.json").write_text('{"v": 1}\n')
++    run("git", "add", "-A")
++    run("git", "commit", "-q", "-m", "base")
++
++    scripts = repo / ".github" / "scripts"
++    scripts.mkdir(parents=True)
++    stub = scripts / "safe_push.sh"
++
++    bin_dir = tmp_path / "bin"
++    bin_dir.mkdir()
++    (bin_dir / "sleep").write_text("#!/bin/sh\nexit 0\n")  # keep retries instant
++    (bin_dir / "sleep").chmod(0o755)
++
++    def _run(push_exit: int):
++        stub.write_text(f"#!/bin/bash\nexit {push_exit}\n")
++        stub.chmod(0o755)
++        # Dirty the tracked data file so the script has something to commit.
++        (repo / "KIMI_RISEOFTHECLAW" / "data" / "live_competition.json").write_text('{"v": 2}\n')
++        env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"}
++        return subprocess.run(
++            ["bash", "-e", "-c", _commit_step_script()],
++            cwd=repo, env=env, capture_output=True, text=True, timeout=120,
++        ), repo
++
++    return _run
++
++
++def test_workflow_parses():
++    assert yaml.safe_load(WORKFLOW.read_text())["name"] == "Deploy Rise of the Claw Dashboard"
++
++
++def test_a_push_that_never_lands_fails_the_step(repo_with_stub_push):
++    """The regression: three failed pushes used to end the step with exit 0."""
++    proc, repo = repo_with_stub_push(push_exit=1)
++    assert proc.returncode != 0, (
++        "the step went green even though no push succeeded — the deploy would "
++        "publish stale data\n" + proc.stdout + proc.stderr
++    )
++    assert "::error::" in proc.stdout
++    assert "STALE" in proc.stdout
++    assert proc.stdout.count("push attempt") == 3, "all three attempts must be reported"
++
++
++def test_a_successful_push_commits_and_exits_zero(repo_with_stub_push):
++    proc, repo = repo_with_stub_push(push_exit=0)
++    assert proc.returncode == 0, proc.stdout + proc.stderr
++    log = subprocess.run(
++        ["git", "log", "-1", "--format=%s"], cwd=repo, capture_output=True, text=True
++    ).stdout
++    assert "Scanner data update" in log
++
++
++def test_the_audit_push_swallow_is_annotated_not_silent():
++    """`|| echo ... (non-fatal)` hid a DB write failure with no annotation."""
++    text = WORKFLOW.read_text()
++    assert 'audit_push.py 2>&1 || echo "KIMI audit push failed (non-fatal)"' not in text
++    assert "::warning::KIMI audit push failed" in text
+diff --git a/updates/2026-12-04-gha-silent-mask-riseoftheclaw.md b/updates/2026-12-04-gha-silent-mask-riseoftheclaw.md
+new file mode 100644
+index 0000000000000..d476a4897a79c
+--- /dev/null
++++ b/updates/2026-12-04-gha-silent-mask-riseoftheclaw.md
+@@ -0,0 +1,69 @@
++# Silent masks, first slice: the Rise of the Claw deploy could not fail
++
++Part of the #1389 audit's item 2 ("silent failures": `continue-on-error`, `|| true`
++on critical steps, unfailable gates). Scope here is deliberately **one** workflow
++and only its critical masks — a blanket "remove every `|| true`" would break the
++deploy, because most of them are legitimate.
++
++## The ranked catalog (measured, not estimated)
++
++Repo-wide, non-comment occurrences: **746 `|| true` + 308 `continue-on-error`** across
++416 workflow files; 203 files have at least one `|| true`.
++
++| Workflow | `\|\| true` | `continue-on-error` | Classification |
++|---|---|---|---|
++| `deploy-riseoftheclaw.yml` | **106** | 0 | **~100 cosmetic, 2 critical** — this PR takes the critical ones |
++| `sports-betting-refresh.yml` | 22 | 42 | not yet classified |
++| `audit-dashboard.yml` | 18 | 37 | not yet classified |
++
++Why 106 is misleading: lines 257–608 are `cp <optional dashboard asset> _site/... 2>/dev/null || true`
++in *Prepare deployment directory*. Those asset families genuinely may not exist
++(genome/arena/battleground dashboards come and go), and failing the deploy over a
++missing optional page would be worse. They stay.
++
++The two that matter:
++
++## Critical mask 1 — the scanner-data push
++
++```bash
++for i in 1 2 3; do
++  bash .github/scripts/safe_push.sh && break
++  echo "Push attempt $i failed, retrying in 10s..."
++  sleep 10
++done
++```
++
++`safe_push.sh` already retries internally (8 attempts, backoff, budget) and exits 1
++when it gives up. The outer loop then ended on a plain `done`, so **three failed
++pushes were swallowed, the step exited 0**, and the `Deploy to GitHub Pages` step
++below it published the *previous* run's data — a green run serving stale prices.
++
++Now: `PUSHED` flag, `::warning` per retry, and `::error` + `exit 1` when no push
++landed, naming the stale-data consequence.
++
++## Critical mask 2 — the audit-trail push
++
++`run: python KIMI_RISEOFTHECLAW/audit_push.py 2>&1 || echo "... (non-fatal)"`
++— a DB write failure produced no annotation at all. Still non-fatal by design (the
++deploy continues), but now an `::warning::` that shows in the run summary.
++
++## Verification
++
++- `yaml.safe_load` parses the workflow (17 steps).
++- `tests/test_deploy_riseoftheclaw_push_mask.py` — **4 passed**. It extracts the
++  step's `run:` script from the YAML (never a copy), runs it under `bash -e` in a
++  throwaway git repo with a stubbed `safe_push.sh` and a no-op `sleep` on `PATH`:
++  - stub exits 1 → step exits **non-zero**, prints `::error::`, says `STALE`, and
++    reports all three attempts (this is the regression: it used to exit 0);
++  - stub exits 0 → step exits 0 and the commit message is `Scanner data update …`;
++  - the `|| echo "... (non-fatal)"` form is gone and the `::warning::` is present.
++- The repo's own `lint-masking` check also gates this PR.
++
++## Not done here (next slices)
++
++- `sports-betting-refresh.yml` (22 `|| true`, 42 `continue-on-error`) and
++  `audit-dashboard.yml` (18 / 37) still need classification before edits — the
++  same treatment would be wrong for both without knowing which are payload steps.
++- The outer 3× loop around an 8-attempt `safe_push.sh` can burn up to 24 push
++  attempts in one step. It is now loud, not silent, but the redundancy is worth a
++  separate look alongside the commit-contention bucket.
+-- 
+2.56.1.windows.2
+
+
+From 7df4032c15386e5884e859e13c68165f7e2c7f0f Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <github-actions[bot]@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 05:15:03 +0000
+Subject: [PATCH 2/2] ci: retrigger after #1413 unblocks safe_commit_push tests
+
+Co-authored-by: Cursor <cursoragent@cursor.com>
+-- 
+2.56.1.windows.2
+

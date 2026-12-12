@@ -1,0 +1,3622 @@
+From c8a5792f5a60c49d3438be63542bcd90ca172198 Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <eaguiar2015@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 22:51:31 +0000
+Subject: [PATCH 1/3] feat(audit): ETF SHORT class gate, whole-ledger card,
+ catalyst/flow features
+
+ETF SHORT was a class-wide sign error (n=75, 10.7% WR, PF 0.09) against an
+84.5% WR long side. Added ETH_BLOCKED_DIRECTIONS-free ETF_BLOCKED_DIRECTIONS
+and a gate at the top of passes_active_gate, because a later placement was
+silently pre-empted by an earlier reject. Effect on the tournament ledger:
+ETF 55.5%->84.5% WR, PF 1.46->8.28, compound +186.6%->+1,936.5%, with the
+other seven classes unchanged.
+
+Also: a "Whole ledger" card so the headline stops reading as dead when only
+the last 100 trades are negative (+2,643% whole-ledger vs -11.96% rolling-100),
+and VIX/EDGAR-filing/options-flow features in the hours harness (VIX>25 lifts
+spike precision 1.39x; filing recency lifts the model AUC only 0.5423->0.5549).
+
+Plus the Mercury provider aliases in litellm_config.yaml and the research
+tooling (asset-class forensics, weekly winners, skyrocket reverse-engineering).
+---
+ alpha_engine/config.py                        |  11 +
+ audit_dashboard/template.html                 |  19 +
+ audit_trail/quality_gates.py                  |  36 ++
+ litellm_config.yaml                           |  14 +
+ reports/skyrocket_patterns_2026-11-15.md      | 103 ++++
+ reports/weekly_winners_2026-11-15.md          | 181 +++++++
+ tests/test_etf_short_gate.py                  |  97 ++++
+ tools/asset_class_forensics.py                | 177 +++++++
+ tools/direction_gate_analysis.py              | 179 +++++++
+ tools/hours_skyrocket_reverse_engineer.py     | 460 ++++++++++++++++++
+ tools/sync_ollama_cloud_models.py             | 207 ++++++++
+ tools/weekly_winner_reverse_engineer.py       | 289 +++++++++++
+ ...-class-diagnosis-and-skyrocket-research.md | 143 ++++++
+ ...ort-gate-headline-and-catalyst-features.md | 110 +++++
+ .../2026-11-15-litellm-ollama-cloud-models.md |  68 +++
+ .../2026-11-16-inception-mercury-provider.md  | 112 +++++
+ 16 files changed, 2206 insertions(+)
+ create mode 100644 reports/skyrocket_patterns_2026-11-15.md
+ create mode 100644 reports/weekly_winners_2026-11-15.md
+ create mode 100644 tests/test_etf_short_gate.py
+ create mode 100644 tools/asset_class_forensics.py
+ create mode 100644 tools/direction_gate_analysis.py
+ create mode 100644 tools/hours_skyrocket_reverse_engineer.py
+ create mode 100644 tools/sync_ollama_cloud_models.py
+ create mode 100644 tools/weekly_winner_reverse_engineer.py
+ create mode 100644 updates/2026-11-15-asset-class-diagnosis-and-skyrocket-research.md
+ create mode 100644 updates/2026-11-15-etf-short-gate-headline-and-catalyst-features.md
+ create mode 100644 updates/2026-11-15-litellm-ollama-cloud-models.md
+ create mode 100644 updates/2026-11-16-inception-mercury-provider.md
+
+diff --git a/alpha_engine/config.py b/alpha_engine/config.py
+index 2539a08f2f1fb..69466e57ea1b5 100644
+--- a/alpha_engine/config.py
++++ b/alpha_engine/config.py
+@@ -450,6 +450,17 @@ CRYPTO_BLOCKED_DIRECTIONS = frozenset({"BUY", "LONG", "STRONG_BUY"})
+ # forward_test_only / june2026 shadow picks are exempt in quality_gates (master-loop P0-C note).
+ CRYPTO_BLOCKED_DIRECTIONS_SIZED = frozenset({"BUY", "LONG", "STRONG_BUY"})
+ 
++# ETF_SHORT_CLASS_BLOCK (2026-11-15): ETF SHORT is anti-predictive for the whole class.
++# Ledger evidence (ai_tournament_picks_latest.json, 2,242 closed picks):
++#   ETF SHORT  n=75  WR 10.7%  mean -2.56%/trade  PF 0.09  sum -192.1
++#   ETF LONG   n=116 WR 84.5%  mean +2.66%/trade  PF 8.28  sum +309.0
++# The SHORT inversion survives a time split (8.1% WR first half / 13.2% second half),
++# so it is a structural sign error, not one bad regime. ETF LONG is the strongest book
++# in the system and is deliberately NOT touched by this gate.
++# Exempt (measurement-only): forward_test_only / forward_observation / paper_pilot / _monitor_mode.
++# Kill-switch: ETF_SHORT_GATE_ENABLED=0. Fail-open.
++ETF_BLOCKED_DIRECTIONS = frozenset({"SHORT", "SELL"})
++
+ # M-037: ml_score floor — bottom 30% = 32.5% WR, top 30% = 60% WR
+ MIN_ML_SCORE_CRYPTO = 0.65
+ 
+diff --git a/audit_dashboard/template.html b/audit_dashboard/template.html
+index dfd0946b013f2..7873dbb67f798 100644
+--- a/audit_dashboard/template.html
++++ b/audit_dashboard/template.html
+@@ -5771,6 +5771,25 @@ function renderSummary() {
+         tip: 'Last 100 closed trades compounded equal-weight, ±10% per-trade cap. Bounded headline metric for recent performance. (summary.total_pnl_pct_compounded_rolling_100)'
+       };
+     })(),
++    // 2026-11-15: whole-ledger compound rendered next to the rolling-100 headline,
++    // so one bad week can never read as "this system never made money".
++    (function() {
++      var v = s.total_pnl_pct_compounded_ew;
++      var has = (v !== null && v !== undefined && !Number.isNaN(v));
++      var r100 = s.total_pnl_pct_compounded_rolling_100;
++      var r100ok = (r100 !== null && r100 !== undefined && !Number.isNaN(r100));
++      var gap = (has && r100ok) ? (r100 - v) : null;
++      return {
++        label: 'Whole ledger',
++        value: has ? fmtPct(v) : '\u2014',
++        cls: has ? (v >= 0 ? 'positive' : 'negative') : '',
++        tip: 'Equal-weight geometric compound of EVERY capped closed trade, all-time.\n\n'
++          + 'Read this against Rolling 100 (the bounded headline, last 100 trades): a system whose whole-ledger '
++          + 'compound is positive while Rolling 100 is deeply negative is having a bad stretch, not proving it never worked.\n\n'
++          + (gap != null ? 'Rolling-100 minus whole-ledger: ' + fmtPct(gap) + '\n\n' : '')
++          + 'Source: summary.total_pnl_pct_compounded_ew'
++      };
++    })(),
+     (function() {
+       var v = s.total_pnl_pct_geomean_annualized;
+       var has = (v !== null && v !== undefined && !Number.isNaN(v));
+diff --git a/audit_trail/quality_gates.py b/audit_trail/quality_gates.py
+index bef2286a50fa1..c0a33fd2bdfcd 100644
+--- a/audit_trail/quality_gates.py
++++ b/audit_trail/quality_gates.py
+@@ -6767,6 +6767,41 @@ def passes_active_gate(pick: Dict[str, Any]) -> bool:
+     # forward-n without sizing or dashboard surfacing (enforce_sizing_override + display gate).
+     tag_rsi5070_shadow(pick)
+ 
++    # ── ETF_SHORT_CLASS_BLOCK (2026-11-15) ──────────────────────────────────
++    # Deliberately FIRST in the gate chain: a later placement was unreachable for
++    # real picks because an earlier gate rejected them before this check ran
++    # (the first version of this gate silently never fired - caught by its test).
++    # Evidence: ETF SHORT n=75 WR 10.7% mean -2.56%/trade PF 0.09, inverted in
++    # BOTH time halves (8.1% / 13.2%). ETF LONG (WR 84.5% PF 8.28) is untouched.
++    # Kill-switch: ETF_SHORT_GATE_ENABLED=0. Fail-open on any error.
++    try:
++        _etf_ac = str(pick.get("asset_class", "") or "").upper()
++        if _etf_ac == "ETF" and os.environ.get("ETF_SHORT_GATE_ENABLED", "1") not in (
++            "0", "false", "FALSE", "False",
++        ):
++            from alpha_engine.config import ETF_BLOCKED_DIRECTIONS as _etf_blocked
++            _etf_measure = bool(
++                pick.get("forward_test_only") in (True, 1, "1", "true", "True")
++                or pick.get("forward_observation")
++                or pick.get("paper_pilot")
++                or pick.get("_monitor_mode")
++            )
++            _etf_dir = str(pick.get("direction") or pick.get("signal_type") or "").upper().strip()
++            if _etf_dir in ("BUY", "BUY_LONG"):
++                _etf_dir = "LONG"
++            elif _etf_dir in ("SELL", "SELL_SHORT"):
++                _etf_dir = "SHORT"
++            if not _etf_measure and _etf_dir in _etf_blocked:
++                pick["_hf_quality_gate_reason"] = "etf_short_class_block"
++                logger.info(
++                    "ETF_SHORT_CLASS_BLOCK: direction=%s rejected "
++                    "(symbol=%s strategy=%s; class WR 10.7%% n=75 PF 0.09)",
++                    _etf_dir, pick.get("symbol", "?"), pick.get("strategy", "?"),
++                )
++                return False
++    except Exception:
++        pass  # fail-open: never block picks on gate error
++
+ 
+     # ── M-110: Pick Lifecycle Logger — entry scan (fail-soft, 2026-05-18) ──
+     # Assigns a stable pick_id to every pick entering passes_active_gate().
+@@ -10125,6 +10160,7 @@ def passes_smart_gate(pick: Dict[str, Any]) -> bool:
+     except Exception:
+         pass  # fail-open: shadow only
+ 
++
+     # ── M-042: COMMODITY SHORT-only gate (2026-05-17) ──────────────────────────
+     # SHORT-only: PF=2.10/WR=58.06% (n=62) vs base PF=1.92/WR=55.22% (n=67).
+     # LONG trades drag the class down. Default ON.
+diff --git a/litellm_config.yaml b/litellm_config.yaml
+index 48fba4a7e42a6..abf635908ab1a 100644
+--- a/litellm_config.yaml
++++ b/litellm_config.yaml
+@@ -292,3 +292,17 @@ model_list:
+   - {model_name: claude-haiku-direct, litellm_params: {model: anthropic/claude-haiku-4-5-20251001, api_key: os.environ/ANTHROPIC_API_KEY_ALT}}
+   - {model_name: deepseek-chat-direct, litellm_params: {model: deepseek/deepseek-chat, api_key: os.environ/DEEPSEEK_API_KEY}}
+   - {model_name: novita-deepseek-v4-pro-direct, litellm_params: {model: openai/deepseek/deepseek-v4-pro, api_key: os.environ/NOVITA_API_KEY, api_base: https://api.novita.ai/openai/v1}}
++
++# BEGIN ollama-cloud-autosync (managed by tools/sync_ollama_cloud_models.py)
++# auto-generated — do not edit by hand; re-run the sync script instead
++  - {model_name: ULTRA_PAID_OLLAMA_LOKER_V2_1_CLD_CDR_480B, litellm_params: {model: 'ollama_chat/artiku348/loker.v2.1-cld-cdr-480b:latest', api_base: http://localhost:11434, api_key: ollama}}
++  - {model_name: ULTRA_PAID_OLLAMA_GEMMA4_31B_CLOUD, litellm_params: {model: 'ollama_chat/gemma4:31b-cloud', api_base: http://localhost:11434, api_key: ollama}}
++  - {model_name: ULTRA_PAID_OLLAMA_MINIMAX_M3_CLOUD, litellm_params: {model: 'ollama_chat/minimax-m3:cloud', api_base: http://localhost:11434, api_key: ollama}}
++# END ollama-cloud-autosync
++
++# BEGIN inception-mercury (managed by session work — safe to edit)
++  - {model_name: ULTRA_PAID_MERCURY, litellm_params: {model: 'openai/mercury-2', api_base: https://api.inceptionlabs.ai/v1, api_key: os.environ/INCEPTION_API_KEY, max_tokens: 2048}}
++  - {model_name: ULTRA_PAID_MERCURY_2_5, litellm_params: {model: 'openai/mercury-2.5', api_base: https://api.inceptionlabs.ai/v1, api_key: os.environ/INCEPTION_API_KEY, max_tokens: 2048}}
++  - {model_name: ULTRA_PAID_MERCURY_3, litellm_params: {model: 'openai/mercury-3', api_base: https://api.inceptionlabs.ai/v1, api_key: os.environ/INCEPTION_API_KEY, max_tokens: 2048}}
++  - {model_name: mercury-direct, litellm_params: {model: 'openai/mercury-2', api_base: https://api.inceptionlabs.ai/v1, api_key: os.environ/INCEPTION_API_KEY, max_tokens: 2048}}
++# END inception-mercury
+diff --git a/reports/skyrocket_patterns_2026-11-15.md b/reports/skyrocket_patterns_2026-11-15.md
+new file mode 100644
+index 0000000000000..8dada25b6ea8d
+--- /dev/null
++++ b/reports/skyrocket_patterns_2026-11-15.md
+@@ -0,0 +1,103 @@
++# Hours-scale skyrocket patterns — 2026-11-15
++
++Label: forward 4-hour move >= 1.5x the ATR% at the signal bar. Hourly bars, ~2 years. Base rate over all bars: **14.52%**.
++
++Feature sources live this run: VIX regime **yes**, SEC filing recency **29 tickers**. Options flow is live-only (see below).
++
++## Base rates by class
++
++| class | bars | tickers | base rate | median ATR% | median spike size |
++|---|---|---|---|---|---|
++| CRYPTO | 137073 | 8 | 13.68% | 0.835% | 1.25% |
++| EQUITY | 143099 | 29 | 14.59% | 1.802% | 2.7% |
++| ETF | 44409 | 9 | 16.90% | 0.778% | 1.17% |
++
++## Which feature orders the spikes
++
++| feature | AUC | top-decile rate | bottom-decile | lift | coverage |
++|---|---|---|---|---|---|
++| atr_comp | 0.462 | 17.39% | 11.80% | 1.2x | 100% |
++| bb_z | 0.476 | 16.78% | 12.68% | 1.16x | 100% |
++| donch_break | 0.520 | 16.56% | 13.36% | 1.14x | 100% |
++| vix_r1 | 0.480 | 16.02% | 12.05% | 1.1x | 82% |
++| vol_surge | 0.519 | 16.34% | 12.78% | 1.13x | 100% |
++| vix_level | 0.512 | 16.98% | 12.71% | 1.17x | 82% |
++| filing_24h | 0.508 | 14.52% | 14.52% | 1.0x | 100% |
++| range_exp | 0.494 | 15.47% | 13.72% | 1.07x | 100% |
++| rsi | 0.506 | 16.38% | 13.62% | 1.13x | 100% |
++| sma_dist | 0.506 | 15.18% | 13.87% | 1.05x | 100% |
++| r4 | 0.505 | 15.44% | 12.89% | 1.06x | 100% |
++| gap | 0.497 | 16.24% | 11.57% | 1.12x | 100% |
++| log_hrs_filing | 0.502 | 16.33% | 13.42% | 1.12x | 44% |
++| r24 | 0.501 | 14.92% | 14.01% | 1.03x | 100% |
++| streak | 0.501 | 15.16% | 14.12% | 1.04x | 100% |
++| r1 | 0.500 | 15.12% | 13.12% | 1.04x | 100% |
++
++## Named patterns (train = first 70% of time, test = last 30%)
++
++| pattern | signals | train precision | test precision | test lift | avg fwd test |
++|---|---|---|---|---|---|
++| filing in last 24h + breakout | 142 | 18.81% | 19.51% | 1.45x | -0.301% |
++| VIX > 25 (stressed regime) | 17182 | 15.26% | 18.61% | 1.39x | 0.41% |
++| breakout + squeeze | 4205 | 17.34% | 17.92% | 1.33x | 0.131% |
++| oversold snap (RSI<30) | 19415 | 15.17% | 17.66% | 1.32x | 0.412% |
++| 20-bar breakout | 8962 | 17.62% | 17.16% | 1.28x | 0.112% |
++| squeeze + volume surge | 15091 | 16.80% | 16.43% | 1.22x | 0.04% |
++| breakout + vol >1.5x | 3064 | 19.88% | 16.36% | 1.22x | 0.161% |
++| volatility squeeze (atr_comp<0.8) | 72741 | 17.01% | 16.22% | 1.21x | 0.011% |
++| squeeze + breakout + RSI<70 | 5459 | 17.55% | 16.07% | 1.2x | 0.091% |
++| VIX falling (r1<0) + squeeze | 48150 | 16.44% | 16.08% | 1.2x | 0.035% |
++| vol surge >2x | 39976 | 16.18% | 14.72% | 1.1x | 0.044% |
++| filing in last 24h | 8272 | 16.93% | 14.79% | 1.1x | -0.161% |
++| range expansion >2x ATR | 20654 | 15.18% | 14.32% | 1.07x | 0.065% |
++| 3+ up bars in a row | 38532 | 15.84% | 13.40% | 1.0x | 0.021% |
++| RSI 50-70 trend | 138439 | 14.85% | 12.82% | 0.95x | -0.012% |
++| pullback in uptrend (r24>0, r1<-1%) | 13019 | 13.37% | 10.64% | 0.79x | -0.026% |
++| gap up >1% | 7273 | 9.23% | 8.89% | 0.66x | 0.084% |
++
++## Model ceiling (chronological split)
++
++- all features: test AUC **0.5549**, base 13.43%, top-1% precision **14.37%** (1.07x lift)
++- candle-only model: test AUC **0.5423** → catalyst/regime features +0.013 AUC
++- rows: 227172 train / 97409 test
++
++weights: `r1` -0.05, `r4` -0.01, `r24` -0.04, `vol_surge` +0.08, `range_exp` -0.05, `atr_comp` -0.13, `donch_break` +0.10, `rsi` -0.01, `sma_dist` +0.02, `bb_z` +0.02, `gap` +0.03, `streak` +0.00, `vix_level` +0.08, `vix_r1` -0.08, `log_hrs_filing` -0.03, `filing_24h` +0.03
++
++## Live watchlist (latest bar scored by that model)
++
++| ticker | class | score | 1h | 24h | vol surge | ATR comp | RSI | vs 20h high | VIX | hrs since filing |
++|---|---|---|---|---|---|---|---|---|---|---|
++| XLE | ETF | 0.196 | +0.1% | +4.1% | 0.43x | 0.71 | 66 | -0.70% | 19.7 | — |
++| IWM | ETF | 0.182 | -0.0% | -2.1% | 0.65x | 0.96 | 38 | -2.50% | 19.7 | — |
++| AFRM | EQUITY | 0.180 | -0.4% | -4.1% | 1.50x | 0.86 | 37 | -5.70% | 19.7 | 192 |
++| GDX | ETF | 0.177 | -0.2% | -10.4% | 0.29x | 0.94 | 32 | -6.20% | 19.7 | — |
++| SHOP | EQUITY | 0.176 | +0.6% | -3.4% | 0.52x | 0.77 | 46 | -2.50% | 19.7 | 240 |
++| CVNA | EQUITY | 0.175 | +0.1% | -5.9% | 0.35x | 0.88 | 46 | -3.70% | 19.7 | 384 |
++| PLTR | EQUITY | 0.174 | +0.2% | -0.7% | 0.51x | 0.79 | 45 | -4.20% | 19.7 | 240 |
++| QQQ | ETF | 0.174 | +0.3% | -0.2% | 0.91x | 1.05 | 43 | -2.60% | 19.7 | — |
++| ABNB | EQUITY | 0.173 | +0.4% | -2.2% | 0.70x | 1.01 | 58 | -0.80% | 19.7 | 192 |
++| GME | EQUITY | 0.173 | -0.2% | +1.6% | 1.01x | 0.91 | 62 | -1.60% | 19.7 | 600 |
++| SNAP | EQUITY | 0.171 | -0.3% | +4.2% | 0.52x | 0.92 | 53 | -3.20% | 19.7 | 192 |
++| ARKK | ETF | 0.170 | +0.4% | -5.3% | 2.08x | 1.11 | 37 | -6.30% | 19.7 | — |
++
++## Options flow — CURRENT SNAPSHOT ONLY (not backtested)
++
++yfinance exposes the live chain, not its history, so these columns cannot enter the label stats above.
++
++| ticker | expiry | put/call vol | put/call OI | ATM IV skew (put-call) | call vol | put vol |
++|---|---|---|---|---|---|---|
++| ABNB | 2026-11-20 | 1.19 | 0.92 | -0.0767 | 1017 | 1214 |
++| AFRM | 2026-11-20 | 2.13 | 1.02 | 0.1265 | 1403 | 2986 |
++| CVNA | 2026-11-20 | 0.68 | 1.0 | 2.644 | 8597 | 5824 |
++| GDX | 2026-11-16 | 1.59 | 0.88 | 0.0249 | 1242 | 1974 |
++| GME | 2026-11-20 | 0.18 | 0.23 | -0.0098 | 61812 | 10854 |
++| IWM | 2026-11-16 | 1.22 | 1.37 | 0.0713 | 48626 | 59555 |
++| PLTR | 2026-11-20 | 0.57 | 0.99 | 0.0007 | 71348 | 40516 |
++| QQQ | 2026-11-16 | 1.17 | 1.3 | 0.1166 | 398321 | 465386 |
++| SHOP | 2026-11-20 | 0.37 | 1.0 | -0.0679 | 5386 | 1987 |
++| XLE | 2026-11-16 | 0.54 | 0.79 | -0.3271 | 1606 | 866 |
++
++---
++Read the test column only. Catalyst recency is a *filing timestamp*, not the news content:
++an 8-K at 16:00 is knowable, its effect is not. Options flow stays snapshot-only until a historical
++chain source exists — treating a live ratio as if it were backtested is how false edges get shipped.
+diff --git a/reports/weekly_winners_2026-11-15.md b/reports/weekly_winners_2026-11-15.md
+new file mode 100644
+index 0000000000000..86e1cf580aeaa
+--- /dev/null
++++ b/reports/weekly_winners_2026-11-15.md
+@@ -0,0 +1,181 @@
++# Weekly winner reverse-engineer — 2026-11-15
++
++Features are as-of each Friday close; the target is the *next* week's return. Nothing is fitted on the week it scores.
++
++## Crypto: this week's top gainers (CoinGecko, top-250 mcap universe)
++
++| # | Coin | 7d % | Mcap $M |
++|---|---|---|---|
++| 1 | AKE (Akedo) | +78.3 | 237 |
++| 2 | OZO (Ozone Chain) | +65.0 | 208 |
++| 3 | PIEVERSE (Pieverse) | +26.6 | 515 |
++| 4 | KITE (Kite) | +24.2 | 330 |
++| 5 | NIGHT (Midnight) | +24.0 | 834 |
++| 6 | FF (Falcon Finance) | +11.4 | 341 |
++| 7 | JUP (Jupiter) | +10.3 | 884 |
++| 8 | CAP (Cap) | +5.5 | 167 |
++| 9 | M (MemeCore) | +3.7 | 1923 |
++| 10 | BDX (Beldex) | +3.6 | 576 |
++| 11 | APEPE (Ape and Pepe) | +2.9 | 254 |
++| 12 | WLFI (World Liberty Financia) | +2.5 | 1510 |
++| 13 | SPCXB (SpaceX (bStocks Tokeni) | +2.4 | 170 |
++| 14 | UB (Unibase) | +2.3 | 267 |
++| 15 | JST (JUST) | +1.7 | 1163 |
++
++## Per asset class
++
++### CRYPTO  (37 symbols, 105 weeks, 105 scored)
++
++**This week's actual winners:** ICP-USD +2.8%, FET-USD +0.7%, ARB-USD +0.0%, ATOM-USD -1.2%, AVAX-USD -1.3%
++
++| feature | mean rank-IC | t | top-5 precision |
++|---|---|---|---|
++| dollar_vol | +0.103 | +4.67 | 0.276 |
++| vol1m | -0.120 | -4.04 | 0.243 |
++| dist52 | +0.059 | +1.95 | 0.3 |
++| sma50_dist | -0.028 | -1.15 | 0.261 |
++| rsi14 | -0.027 | -1.13 | 0.267 |
++| volratio | -0.027 | -1.10 | 0.244 |
++
++**Holdout model** (z-sum of `dollar_vol` + `vol1m`, fitted on 52 weeks, tested on 53 unseen weeks): top-5 precision **0.215** vs base rate **0.216** → **1.0x** lift. (train IC -0.0724)
++
++**Next week, by that model:**
++
++| symbol | z | 1w | 1m | vs 52w high | RSI | vol ratio |
++|---|---|---|---|---|---|---|
++| BTC-USD | +4.73 | -8.5% | -15.8% | -21.2% | 25 | 1.35 |
++| OP-USD | +2.22 | -4.7% | -19.8% | -46.4% | 35 | 0.57 |
++| TIA-USD | +1.80 | -6.3% | -28.4% | -44.1% | 36 | 0.92 |
++| NEAR-USD | +1.51 | -3.8% | -26.7% | -41.5% | 36 | 0.51 |
++| FET-USD | +0.91 | +7.8% | -17.4% | -46.9% | 39 | 0.83 |
++
++Baseline share of names in the top quintile of any week: 0.215.
++
++### EQUITY  (79 symbols, 104 weeks, 104 scored)
++
++**This week's actual winners:** ABNB +15.6%, JD +13.4%, RIVN +11.9%, BABA +11.6%, AMZN +7.9%
++
++| feature | mean rank-IC | t | top-5 precision |
++|---|---|---|---|
++| dollar_vol | +0.026 | +1.16 | 0.242 |
++| volratio | +0.016 | +1.01 | 0.185 |
++| dist52 | +0.021 | +0.90 | 0.198 |
++| sma200_dist | +0.017 | +0.66 | 0.308 |
++| sma50_dist | +0.014 | +0.63 | 0.298 |
++| ret3m | +0.015 | +0.60 | 0.287 |
++
++**Holdout model** (z-sum of `dollar_vol` + `volratio`, fitted on 52 weeks, tested on 52 unseen weeks): top-5 precision **0.219** vs base rate **0.203** → **1.08x** lift. (train IC 0.0072)
++
++**Next week, by that model:**
++
++| symbol | z | 1w | 1m | vs 52w high | RSI | vol ratio |
++|---|---|---|---|---|---|---|
++| MU | +5.42 | -22.0% | -33.4% | -43.1% | 31 | 1.73 |
++| NVDA | +4.28 | -8.8% | -19.0% | -22.0% | 31 | 1.47 |
++| GOOGL | +3.55 | +1.8% | -18.2% | -29.2% | 30 | 2.02 |
++| AMD | +3.38 | -11.0% | -27.7% | -30.9% | 38 | 1.83 |
++| AAPL | +3.16 | -0.7% | +0.6% | -2.0% | 51 | 1.58 |
++
++Baseline share of names in the top quintile of any week: 0.203.
++
++### ETF  (37 symbols, 104 weeks, 104 scored)
++
++**This week's actual winners:** GDX +13.6%, GDXJ +13.5%, TAN +13.4%, KWEB +9.4%, ICLN +7.4%
++
++| feature | mean rank-IC | t | top-5 precision |
++|---|---|---|---|
++| sma200_dist | +0.081 | +2.28 | 0.389 |
++| ret3m | +0.067 | +2.08 | 0.356 |
++| vol1m | +0.059 | +1.74 | 0.378 |
++| sma50_dist | +0.045 | +1.51 | 0.342 |
++| volratio | +0.030 | +1.37 | 0.229 |
++| ret1m | +0.026 | +0.88 | 0.337 |
++
++**Holdout model** (z-sum of `sma200_dist` + `ret3m`, fitted on 52 weeks, tested on 52 unseen weeks): top-5 precision **0.388** vs base rate **0.216** → **1.8x** lift. (train IC 0.0755)
++
++**Next week, by that model:**
++
++| symbol | z | 1w | 1m | vs 52w high | RSI | vol ratio |
++|---|---|---|---|---|---|---|
++| USO | +4.85 | -12.1% | +0.6% | -12.5% | 42 | 1.32 |
++| XLV | +3.86 | -0.0% | +9.9% | -2.6% | 63 | 1.26 |
++| IBIT | +3.33 | -1.1% | -7.3% | -28.8% | 39 | 1.03 |
++| XLP | +2.45 | +0.7% | +8.0% | -2.0% | 60 | 1.44 |
++| XLE | +1.78 | -12.0% | -5.5% | -12.0% | 34 | 1.43 |
++
++Baseline share of names in the top quintile of any week: 0.216.
++
++### COMMODITY  (21 symbols, 104 weeks, 104 scored)
++
++**This week's actual winners:** PL=F +7.0%, SI=F +5.5%, GC=F +4.5%, NG=F +3.5%, PA=F +3.0%
++
++| feature | mean rank-IC | t | top-5 precision |
++|---|---|---|---|
++| vol1m | -0.050 | -1.96 | 0.309 |
++| dist52 | +0.055 | +1.87 | 0.233 |
++| volratio | +0.059 | +1.86 | 0.288 |
++| rsi14 | -0.025 | -0.77 | 0.241 |
++| ret1w | -0.015 | -0.44 | 0.25 |
++| sma200_dist | +0.015 | +0.43 | 0.277 |
++
++**Holdout model** (z-sum of `vol1m` + `dist52`, fitted on 52 weeks, tested on 52 unseen weeks): top-5 precision **0.296** vs base rate **0.238** → **1.24x** lift. (train IC -0.0016)
++
++**Next week, by that model:**
++
++| symbol | z | 1w | 1m | vs 52w high | RSI | vol ratio |
++|---|---|---|---|---|---|---|
++| BZ=F | +2.28 | -16.4% | -5.7% | -16.9% | 39 | 1.63 |
++| CL=F | +1.81 | -12.8% | -0.7% | -19.6% | 42 | 1.36 |
++| HO=F | +1.69 | -9.6% | -11.3% | -17.7% | 39 | 1.28 |
++| RB=F | +1.49 | -16.2% | -16.3% | -26.4% | 33 | 1.62 |
++| SB=F | +0.63 | -5.8% | -9.5% | -13.7% | 37 | 0.99 |
++
++Baseline share of names in the top quintile of any week: 0.238.
++
++### FOREX  (11 symbols, 105 weeks, 104 scored)
++
++**This week's actual winners:** USDCHF=X +2.5%, USDCAD=X +1.7%, USDJPY=X +1.5%, EURGBP=X +0.1%, EURJPY=X -0.1%
++
++| feature | mean rank-IC | t | top-5 precision |
++|---|---|---|---|
++| ret1m | -0.084 | -1.76 | 0.25 |
++| ret1w | -0.077 | -1.38 | 0.233 |
++| vol1m | +0.040 | +1.23 | 0.31 |
++| sma50_dist | -0.059 | -1.16 | 0.25 |
++| rsi14 | -0.047 | -0.98 | 0.26 |
++| volratio | +0.026 | +0.76 | 0.291 |
++
++**Holdout model** (z-sum of `ret1m` + `ret1w`, fitted on 52 weeks, tested on 52 unseen weeks): top-5 precision **0.25** vs base rate **0.273** → **0.92x** lift. (train IC -0.1519)
++
++Baseline share of names in the top quintile of any week: 0.273.
++
++### BOND  (13 symbols, 104 weeks, 104 scored)
++
++**This week's actual winners:** MUB +1.0%, ZB=F +0.8%, BNDX +0.7%, LQD +0.6%, AGG +0.5%
++
++| feature | mean rank-IC | t | top-5 precision |
++|---|---|---|---|
++| dollar_vol | +0.107 | +3.71 | 0.24 |
++| sma200_dist | +0.052 | +1.06 | 0.242 |
++| rsi14 | +0.040 | +0.89 | 0.254 |
++| vol1m | +0.051 | +0.83 | 0.299 |
++| sma50_dist | +0.025 | +0.50 | 0.246 |
++| dist52 | +0.019 | +0.32 | 0.231 |
++
++**Holdout model** (z-sum of `dollar_vol` + `sma200_dist`, fitted on 52 weeks, tested on 52 unseen weeks): top-5 precision **0.296** vs base rate **0.231** → **1.28x** lift. (train IC 0.0846)
++
++**Next week, by that model:**
++
++| symbol | z | 1w | 1m | vs 52w high | RSI | vol ratio |
++|---|---|---|---|---|---|---|
++| HYG | +2.26 | +0.3% | +0.6% | -1.9% | 55 | 1.32 |
++| LQD | +1.46 | +0.6% | +2.4% | -3.1% | 65 | 0.69 |
++| MUB | +1.06 | +1.0% | +4.4% | -1.4% | 78 | 0.58 |
++| SHY | +0.83 | +0.2% | +0.8% | -0.0% | 73 | 1.00 |
++| TLT | +0.78 | +0.5% | +5.6% | -6.6% | 64 | 0.77 |
++
++Baseline share of names in the top quintile of any week: 0.231.
++
++---
++Sample-size warning: a 5-name top-5 is 5 observations per week; the holdout column is the only
++number worth trusting, and even it needs ~30+ weeks before it separates from luck.
+diff --git a/tests/test_etf_short_gate.py b/tests/test_etf_short_gate.py
+new file mode 100644
+index 0000000000000..d278498b66545
+--- /dev/null
++++ b/tests/test_etf_short_gate.py
+@@ -0,0 +1,97 @@
++"""Tests for the ETF SHORT class-level gate (2026-11-15).
++
++Evidence behind the gate (ai_tournament_picks_latest.json, 2,242 closed picks):
++  ETF SHORT n=75  WR 10.7%  mean -2.56%/trade  PF 0.09
++  ETF LONG  n=116 WR 84.5%  mean +2.66%/trade  PF 8.28
++The SHORT inversion survives a time split (8.1% first half / 13.2% second half).
++
++What these tests pin down:
++  * only SHORT/SELL are blocked - ETF LONG must never be blocked by this gate
++  * the gate tags the rejection reason, so it is distinguishable from other gates
++  * the kill-switch and the measurement lanes (forward_test_only etc.) bypass it
++  * the pre-existing CRYPTO LONG block is untouched
++"""
++from __future__ import annotations
++
++import sys
++from pathlib import Path
++
++sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
++
++RED = "etf_short_class_block"
++
++
++def _pick(direction: str, **kw):
++    p = {
++        "id": "etf-short-gate-test",
++        "symbol": "SPY",
++        "asset_class": "ETF",
++        "strategy": "etf_sector_rotation",
++        "direction": direction,
++        "confidence": 0.6,
++        "score": 60,
++    }
++    p.update(kw)
++    return p
++
++
++def test_config_blocks_short_side_only():
++    from alpha_engine.config import ETF_BLOCKED_DIRECTIONS
++
++    assert "SHORT" in ETF_BLOCKED_DIRECTIONS
++    assert "SELL" in ETF_BLOCKED_DIRECTIONS
++    for long_dir in ("LONG", "BUY", "STRONG_BUY"):
++        assert long_dir not in ETF_BLOCKED_DIRECTIONS
++
++
++def test_crypto_long_block_is_untouched():
++    from alpha_engine.config import CRYPTO_BLOCKED_DIRECTIONS
++
++    assert {"BUY", "LONG", "STRONG_BUY"} <= set(CRYPTO_BLOCKED_DIRECTIONS)
++
++
++def test_etf_short_is_rejected_with_reason(monkeypatch):
++    monkeypatch.delenv("ETF_SHORT_GATE_ENABLED", raising=False)
++    from audit_trail.quality_gates import passes_active_gate
++
++    p = _pick("SHORT")
++    assert passes_active_gate(p) is False
++    assert p.get("_hf_quality_gate_reason") == RED
++
++
++def test_etf_sell_alias_also_rejected(monkeypatch):
++    monkeypatch.delenv("ETF_SHORT_GATE_ENABLED", raising=False)
++    from audit_trail.quality_gates import passes_active_gate
++
++    p = _pick("SELL")
++    passes_active_gate(p)
++    assert p.get("_hf_quality_gate_reason") == RED
++
++
++def test_kill_switch_bypasses_gate(monkeypatch):
++    monkeypatch.setenv("ETF_SHORT_GATE_ENABLED", "0")
++    from audit_trail.quality_gates import passes_active_gate
++
++    p = _pick("SHORT")
++    passes_active_gate(p)  # may still be rejected by unrelated gates
++    assert p.get("_hf_quality_gate_reason") != RED
++
++
++def test_measurement_lane_is_exempt(monkeypatch):
++    monkeypatch.delenv("ETF_SHORT_GATE_ENABLED", raising=False)
++    from audit_trail.quality_gates import passes_active_gate
++
++    for kw in ({"forward_test_only": True}, {"forward_observation": True},
++               {"paper_pilot": True}, {"_monitor_mode": True}):
++        p = _pick("SHORT", **kw)
++        passes_active_gate(p)
++        assert p.get("_hf_quality_gate_reason") != RED, kw
++
++
++def test_etf_long_never_tagged_by_this_gate(monkeypatch):
++    monkeypatch.delenv("ETF_SHORT_GATE_ENABLED", raising=False)
++    from audit_trail.quality_gates import passes_active_gate
++
++    p = _pick("LONG")
++    passes_active_gate(p)
++    assert p.get("_hf_quality_gate_reason") != RED
+diff --git a/tools/asset_class_forensics.py b/tools/asset_class_forensics.py
+new file mode 100644
+index 0000000000000..3dcd5315433d5
+--- /dev/null
++++ b/tools/asset_class_forensics.py
+@@ -0,0 +1,177 @@
++#!/usr/bin/env python3
++"""Per-asset-class forensics.
++
++Answers three questions with numbers instead of vibes:
++  1. Is any asset class actually profitable over the whole closed ledger?
++  2. Is the dashboard headline (compounded_rolling_100 = last 100 trades) hiding a
++     profitable long-run ledger, or is the recent stretch genuinely bad?
++  3. What mechanism is losing the money - stop-loss asymmetry, one toxic symbol,
++     one inverted strategy, or just costs?
++
++Reads whichever closed-pick file actually has the most rows with numeric pnl_pct.
++No network, no writes outside /tmp.
++"""
++from __future__ import annotations
++
++import collections
++import glob
++import json
++import os
++import statistics
++import sys
++
++MAX_MB = 60
++
++
++def candidate_rows(path: str):
++    """Return the largest list of pick dicts carrying pnl_pct in this file."""
++    try:
++        if os.path.getsize(path) > MAX_MB * 1024 * 1024:
++            return None
++    except OSError:
++        return None
++    try:
++        d = json.load(open(path, encoding="utf-8", errors="replace"))
++    except Exception:
++        return None
++
++    def harvest(o, depth=0):
++        if depth > 4:
++            return None
++        if isinstance(o, list):
++            rows = [x for x in o if isinstance(x, dict) and "pnl_pct" in x]
++            return rows or None
++        if isinstance(o, dict):
++            best = None
++            for v in o.values():
++                got = harvest(v, depth + 1)
++                if got and (best is None or len(got) > len(best)):
++                    best = got
++            return best
++        return None
++
++    return harvest(d)
++
++
++def find_ledger() -> tuple[str, list[dict]]:
++    best: tuple[str, list[dict]] = ("", [])
++    patterns = ["audit_dashboard/data/*.json", "data/*.json", "reports/*.json", "*.json"]
++    seen = set()
++    for pat in patterns:
++        for f in glob.glob(pat):
++            if f in seen:
++                continue
++            seen.add(f)
++            rows = candidate_rows(f)
++            if rows and len(rows) > len(best[1]):
++                best = (f, rows)
++    return best
++
++
++def stats(vals: list[float]) -> dict:
++    wins = [v for v in vals if v > 0]
++    losses = [v for v in vals if v < 0]
++    gross_win = sum(wins) or 1e-9
++    gross_loss = -sum(losses) or 1e-9
++    return {
++        "n": len(vals),
++        "wr": round(100 * len(wins) / len(vals), 1),
++        "mean": round(statistics.mean(vals), 3),
++        "median": round(statistics.median(vals), 3),
++        "pf": round(gross_win / gross_loss, 2),
++        "sum": round(sum(vals), 1),
++        "avg_win": round(statistics.mean(wins), 2) if wins else 0.0,
++        "avg_loss": round(statistics.mean(losses), 2) if losses else 0.0,
++    }
++
++
++def compound(vals: list[float], cap: float | None = 10.0, size: float = 1.0) -> float:
++    eq = 1.0
++    for x in vals:
++        if cap is not None:
++            x = max(-cap, min(cap, x))
++        eq *= 1 + size * x / 100.0
++        if eq <= 0:
++            return -100.0
++    return round((eq - 1) * 100, 1)
++
++
++def main() -> int:
++    path, rows = find_ledger()
++    if not rows:
++        print("no ledger found", file=sys.stderr)
++        return 1
++    rows = [p for p in rows if isinstance(p.get("pnl_pct"), (int, float)) and p.get("pnl_pct") is not None]
++    rows.sort(key=lambda p: str(p.get("exit_time") or p.get("resolved_at") or p.get("timestamp") or ""))
++    print(f"ledger: {path}  ({len(rows)} closed picks with numeric pnl_pct)")
++    print(f"span:   {str(rows[0].get('exit_time') or rows[0].get('timestamp'))[:10]} -> "
++          f"{str(rows[-1].get('exit_time') or rows[-1].get('timestamp'))[:10]}")
++    print(f"overall: {stats([p['pnl_pct'] for p in rows])}")
++    print(f"overall compound(±10 cap, full size): {compound([p['pnl_pct'] for p in rows])}%")
++    print()
++
++    by_class = collections.defaultdict(list)
++    for p in rows:
++        by_class[p.get("asset_class") or "?"].append(p)
++
++    print(f"{'class':10} {'n':>6} {'wr%':>6} {'mean':>7} {'median':>7} {'PF':>5} {'sum':>9}  "
++          f"{'all-cap10':>10} {'last100':>9} {'last100_wr':>10} {'top_sym_share':>13}")
++    for cls, ps in sorted(by_class.items(), key=lambda kv: -len(kv[1])):
++        vals = [p["pnl_pct"] for p in ps]
++        if len(vals) < 5:
++            continue
++        s = stats(vals)
++        last100 = compound(vals[-100:])
++        last100_wr = round(100 * sum(v > 0 for v in vals[-100:]) / min(100, len(vals)), 1)
++        sym_pnl = collections.Counter()
++        for p in ps:
++            if p["pnl_pct"] > 0:
++                sym_pnl[p.get("symbol") or "?"] += p["pnl_pct"]
++        total_pos = sum(sym_pnl.values()) or 1e-9
++        top_share = round(100 * sym_pnl.most_common(1)[0][1] / total_pos, 1) if sym_pnl else 0.0
++        print(f"{cls:10} {s['n']:>6} {s['wr']:>6} {s['mean']:>+7} {s['median']:>+7} {s['pf']:>5} {s['sum']:>+9}  "
++              f"{compound(vals):>10} {last100:>9} {last100_wr:>10} {top_share:>13}")
++    print()
++
++    for cls, ps in sorted(by_class.items(), key=lambda kv: -len(kv[1])):
++        if len(ps) < 30:
++            continue
++        print(f"--- {cls} ---")
++        strat = collections.defaultdict(list)
++        for p in ps:
++            strat[p.get("strategy") or p.get("source_system") or "?"].append(p["pnl_pct"])
++        ranked = sorted(((k, v) for k, v in strat.items() if len(v) >= 15), key=lambda kv: -statistics.mean(kv[1]))
++        for k, v in ranked[:3]:
++            print(f"   + {k[:44]:44} mean={statistics.mean(v):+6.2f}% n={len(v):4} wr={100*sum(x>0 for x in v)/len(v):5.1f}%")
++        for k, v in ranked[-3:]:
++            print(f"   - {k[:44]:44} mean={statistics.mean(v):+6.2f}% n={len(v):4} wr={100*sum(x>0 for x in v)/len(v):5.1f}%")
++        exits = collections.defaultdict(list)
++        for p in ps:
++            exits[str(p.get("exit_reason") or p.get("exit_reason_raw") or "?")[:22]].append(p["pnl_pct"])
++        print("   exits: " + " | ".join(
++            f"{k} n={len(v)} mean={statistics.mean(v):+.2f}%" for k, v in sorted(exits.items(), key=lambda kv: -len(kv[1]))[:4]))
++        dirs = collections.defaultdict(list)
++        for p in ps:
++            dirs[str(p.get("direction") or "?")].append(p["pnl_pct"])
++        if len(dirs) > 1:
++            print("   direction: " + " | ".join(
++                f"{k} n={len(v)} wr={100*sum(x>0 for x in v)/len(v):.1f}%" for k, v in dirs.items()))
++        print()
++
++    # where the recent pain is concentrated
++    print("--- last 100 trades, by class ---")
++    tail = rows[-100:]
++    for cls, ps in sorted(collections.Counter(p.get("asset_class") for p in tail).items(), key=lambda kv: -kv[1]):
++        v = [p["pnl_pct"] for p in tail if p.get("asset_class") == cls]
++        if v:
++            print(f"   {str(cls):10} n={len(v):3} mean={statistics.mean(v):+6.2f}% sum={sum(v):+8.1f} "
++                  f"compound={compound(v)}%")
++    print("\n--- worst 8 individual trades in the last 100 ---")
++    for p in sorted(tail, key=lambda p: p["pnl_pct"])[:8]:
++        print(f"   {str(p.get('symbol'))[:14]:14} {p['pnl_pct']:+8.1f}%  {str(p.get('asset_class')):9} "
++              f"{str(p.get('strategy'))[:30]:30} exit={str(p.get('exit_reason'))[:18]}")
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/tools/direction_gate_analysis.py b/tools/direction_gate_analysis.py
+new file mode 100644
+index 0000000000000..773fbaaa53f15
+--- /dev/null
++++ b/tools/direction_gate_analysis.py
+@@ -0,0 +1,179 @@
++#!/usr/bin/env python3
++"""Counterfactual test for the two suspected inverted direction books.
++
++Checks, on every ledger that carries direction:
++  * per class x direction: n, win rate, mean, profit factor
++  * stability: same split done on the first and second half of the timeline
++    (an inversion that only exists in one half is a regime artefact, not a bug)
++  * the effect of blocking CRYPTO LONG and ETF SHORT on the class and overall
++    numbers - before vs after, no other change
++
++Read-only. Prints tables; writes nothing.
++"""
++from __future__ import annotations
++
++import glob
++import json
++import os
++import statistics
++import sys
++
++LEDGERS = [
++    "audit_dashboard/data/ai_tournament_picks_latest.json",
++    "audit_dashboard/data/dashboard_data.json",
++]
++
++
++def norm_dir(d) -> str:
++    s = str(d or "").strip().upper()
++    if s in ("LONG", "BUY", "BULL", "BULLISH"):
++        return "LONG"
++    if s in ("SHORT", "SELL", "BEAR", "BEARISH"):
++        return "SHORT"
++    return s or "?"
++
++
++def harvest(obj, depth=0):
++    if depth > 5:
++        return None
++    if isinstance(obj, list):
++        rows = [x for x in obj if isinstance(x, dict) and "pnl_pct" in x and "direction" in x]
++        return rows or None
++    if isinstance(obj, dict):
++        best = None
++        for v in obj.values():
++            got = harvest(v, depth + 1)
++            if got and (best is None or len(got) > len(best)):
++                best = got
++        return best
++    return None
++
++
++def load(path: str):
++    if not os.path.exists(path):
++        return []
++    try:
++        rows = harvest(json.load(open(path, encoding="utf-8", errors="replace")))
++    except Exception:
++        return []
++    out = []
++    for p in rows or []:
++        try:
++            pnl = float(p["pnl_pct"])
++        except (TypeError, ValueError):
++            continue
++        if pnl != pnl:  # NaN
++            continue
++        out.append({
++            "cls": str(p.get("asset_class") or "?").upper(),
++            "dir": norm_dir(p.get("direction")),
++            "pnl": pnl,
++            "t": str(p.get("exit_time") or p.get("resolved_at") or p.get("timestamp") or ""),
++            "sym": p.get("symbol"),
++        })
++    out.sort(key=lambda r: r["t"])
++    return out
++
++
++def stat(vals):
++    if not vals:
++        return None
++    wins = [v for v in vals if v > 0]
++    losses = [v for v in vals if v < 0]
++    gw = sum(wins) or 1e-9
++    gl = -sum(losses) or 1e-9
++    return {
++        "n": len(vals),
++        "wr": round(100 * len(wins) / len(vals), 1),
++        "mean": round(statistics.mean(vals), 2),
++        "pf": round(gw / gl, 2),
++        "sum": round(sum(vals), 1),
++    }
++
++
++def compound(vals, cap=10.0):
++    eq = 1.0
++    for x in vals:
++        eq *= 1 + max(-cap, min(cap, x)) / 100.0
++        if eq <= 0:
++            return -100.0
++    return round((eq - 1) * 100, 1)
++
++
++def table(rows, title):
++    print(f"\n  {title}")
++    print(f"  {'class':10} {'dir':6} {'n':>5} {'wr%':>6} {'mean':>7} {'PF':>5} {'sum':>9}   "
++          f"{'h1_wr':>6} {'h2_wr':>6} {'verdict':>12}")
++    classes = sorted({r["cls"] for r in rows})
++    for cls in classes:
++        for direction in ("LONG", "SHORT"):
++            sub = [r for r in rows if r["cls"] == cls and r["dir"] == direction]
++            if len(sub) < 10:
++                continue
++            s = stat([r["pnl"] for r in sub])
++            half = len(sub) // 2
++            h1 = stat([r["pnl"] for r in sub[:half]])
++            h2 = stat([r["pnl"] for r in sub[half:]])
++            verdict = ""
++            if h1 and h2:
++                if h1["wr"] < 40 and h2["wr"] < 40:
++                    verdict = "INVERTED"
++                elif h1["wr"] > 55 and h2["wr"] > 55:
++                    verdict = "healthy"
++                else:
++                    verdict = "unstable"
++            print(f"  {cls:10} {direction:6} {s['n']:>5} {s['wr']:>6} {s['mean']:>+7} {s['pf']:>5} {s['sum']:>+9}   "
++                  f"{h1['wr'] if h1 else 0:>6} {h2['wr'] if h2 else 0:>6} {verdict:>12}")
++
++
++def gate_effect(rows, gates, label):
++    """gates: {(class, direction)} to drop."""
++    kept = [r for r in rows if (r["cls"], r["dir"]) not in gates]
++    dropped = [r for r in rows if (r["cls"], r["dir"]) in gates]
++    print(f"\n  --- {label}: drop {sorted(gates)} ---")
++    for cls in sorted({r["cls"] for r in rows}):
++        b = [r["pnl"] for r in rows if r["cls"] == cls]
++        a = [r["pnl"] for r in kept if r["cls"] == cls]
++        if len(b) < 5:
++            continue
++        sb, sa = stat(b), stat(a)
++        print(f"  {cls:10} n {sb['n']:>4}->{sa['n'] if sa else 0:>4}  wr {sb['wr']:>5}->{sa['wr'] if sa else 0:>5}  "
++              f"mean {sb['mean']:>+6}->{(sa['mean'] if sa else 0):>+6}  PF {sb['pf']:>5}->{(sa['pf'] if sa else 0):>4}  "
++              f"compound {compound(b):>9}->{compound(a) if a else 0:>9}")
++    b, a = stat([r["pnl"] for r in rows]), stat([r["pnl"] for r in kept])
++    if b and a:
++        print(f"  {'ALL':10} n {b['n']:>4}->{a['n']:>4}  wr {b['wr']:>5}->{a['wr']:>5}  "
++              f"mean {b['mean']:>+6}->{a['mean']:>+6}  PF {b['pf']:>5}->{a['pf']:>4}  "
++              f"compound {compound([r['pnl'] for r in rows]):>9}->{compound([r['pnl'] for r in kept]):>9}")
++        print(f"  dropped: n={len(dropped)} mean={statistics.mean([r['pnl'] for r in dropped]):+.2f}% "
++              f"sum={sum(r['pnl'] for r in dropped):+.1f}  "
++              f"best-of-dropped={max((r['pnl'] for r in dropped), default=0):+.1f}%")
++
++
++def main() -> int:
++    # scenario 1 is the change actually being shipped (ETF SHORT only); scenario 2 is
++    # for reference — crypto LONG is ALREADY blocked in production via
++    # CRYPTO_BLOCKED_DIRECTIONS, so removing it here would double-count a live fix.
++    scenarios = [
++        ({("ETF", "SHORT")}, "SHIPPED: ETF SHORT gate"),
++        ({("CRYPTO", "LONG"), ("ETF", "SHORT")}, "REFERENCE: also drop crypto LONG (already gated live)"),
++    ]
++    paths, seen = [], set()
++    for p in LEDGERS + sorted(glob.glob("audit_dashboard/data/*picks*.json")):
++        if p in seen or not os.path.exists(p):
++            continue
++        seen.add(p)
++        paths.append(p)
++    for path in paths:
++        rows = load(path)
++        if len(rows) < 60:
++            continue
++        print(f"\n=== {path}  ({len(rows)} rows with direction+pnl) ===")
++        table(rows, "class x direction (h1/h2 = first/second half win rate)")
++        for gates, label in scenarios:
++            gate_effect(rows, gates, label)
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/tools/hours_skyrocket_reverse_engineer.py b/tools/hours_skyrocket_reverse_engineer.py
+new file mode 100644
+index 0000000000000..7fe06d88a50aa
+--- /dev/null
++++ b/tools/hours_skyrocket_reverse_engineer.py
+@@ -0,0 +1,460 @@
++#!/usr/bin/env python3
++"""Hours-scale skyrocket reverse-engineer (candle + catalyst + volatility features).
++
++Question: given only information available *at* an hourly bar, which patterns
++precede a >=X% move within the next few hours?
++
++Feature groups:
++  * price/volume technicals (hourly bars)
++  * volatility regime (^VIX level and 1-bar change) - historical, testable
++  * catalyst recency (SEC EDGAR 8-K/10-Q/10-K/S-1/424B5 timestamps) - historical, testable
++  * options flow (nearest-expiry put/call volume and OI, ATM IV skew) - LIVE ONLY:
++    yfinance exposes the current chain, not its history, so these columns are
++    reported for the watchlist and are NEVER used in the backtest label stats.
++
++Honesty rules kept from v1: features use data up to and including bar t; the
++label is close[t+4]/close[t]-1 against an ATR-normalised threshold; patterns are
++reported on the last 30% of the timeline (test) separately from the first 70%.
++
++Writes reports/skyrocket_patterns_<date>.md.
++"""
++from __future__ import annotations
++
++import json
++import math
++import os
++import sys
++import warnings
++from datetime import date
++
++import numpy as np
++import pandas as pd
++
++warnings.filterwarnings("ignore")
++
++UNIVERSE = {
++    "EQUITY": ("TSLA NVDA AMD PLTR SOFI HOOD COIN MSTR RIVN NIO SMCI MARA RIOT GME AMC "
++               "ABNB U DKNG AFRM UPST CVNA WULF CLSK HUT IONQ AI SNAP SHOP BABA"),
++    "ETF": "SPY QQQ IWM XLE SOXL TQQQ SMH GDX ARKK",
++    "CRYPTO": "BTC-USD ETH-USD SOL-USD DOGE-USD XRP-USD AVAX-USD LINK-USD ADA-USD",
++}
++THRESHOLD_ATR = 1.5
++HORIZON = 4
++MIN_HISTORY = 300
++
++TECH_FEATS = ["r1", "r4", "r24", "vol_surge", "range_exp", "atr_comp", "donch_break",
++              "rsi", "sma_dist", "bb_z", "gap", "streak"]
++REGIME_FEATS = ["vix_level", "vix_r1", "log_hrs_filing", "filing_24h"]
++FEATS = TECH_FEATS + REGIME_FEATS
++
++EDGAR_UA = "findtorontoevents research ops@findtorontoevents.ca"
++CATALYST_FORMS = ("8-K", "10-Q", "10-K", "S-1", "424B5", "8-K/A")
++
++
++# ── data ────────────────────────────────────────────────────────────────────
++def fetch(tickers: list[str], chunk: int = 15) -> dict[str, pd.DataFrame]:
++    import yfinance as yf
++    out: dict[str, pd.DataFrame] = {}
++    for i in range(0, len(tickers), chunk):
++        part = tickers[i:i + chunk]
++        try:
++            raw = yf.download(part, period="730d", interval="1h", auto_adjust=True,
++                              progress=False, threads=False, group_by="ticker")
++        except Exception as exc:
++            print(f"  ! chunk failed ({len(part)} tickers): {type(exc).__name__}", file=sys.stderr)
++            continue
++        for t in part:
++            try:
++                sub = raw[t] if isinstance(raw.columns, pd.MultiIndex) else raw
++            except Exception:
++                continue
++            sub = sub.dropna(subset=["Close"])
++            if len(sub) >= MIN_HISTORY:
++                out[t] = sub.copy()
++    return out
++
++
++def fetch_vix() -> pd.DataFrame | None:
++    """Hourly ^VIX — a volatility regime the candles alone can't see."""
++    import yfinance as yf
++    try:
++        raw = yf.download("^VIX", period="730d", interval="1h", auto_adjust=True,
++                          progress=False, threads=False)
++    except Exception:
++        return None
++    if raw is None or len(raw) < 200:
++        return None
++    if isinstance(raw.columns, pd.MultiIndex):
++        raw.columns = raw.columns.get_level_values(0)
++    c = raw["Close"].dropna()
++    return pd.DataFrame({"vix_level": c, "vix_r1": c.pct_change()})
++
++
++def fetch_filings(tickers: list[str]) -> dict[str, np.ndarray]:
++    """Filing timestamps per ticker from SEC EDGAR (free, no key).
++
++    Fail-soft: an unreachable or rate-limited EDGAR just means the catalyst
++    features are absent, never that the run fails.
++    """
++    import urllib.request
++
++    def _get(url: str, timeout: int = 30):
++        # EDGAR serves gzip even when not asked; decode it explicitly instead of
++        # requesting an encoding we cannot read (first run returned 0 tickers
++        # with UnicodeDecodeError because of exactly that).
++        req = urllib.request.Request(url, headers={"User-Agent": EDGAR_UA})
++        raw = urllib.request.urlopen(req, timeout=timeout).read()
++        if raw[:2] == b"\x1f\x8b":
++            import gzip
++            raw = gzip.decompress(raw)
++        return json.loads(raw.decode("utf-8", "replace"))
++
++    try:
++        mapping = _get("https://www.sec.gov/files/company_tickers.json")
++    except Exception as exc:
++        print(f"  ! EDGAR ticker map unavailable ({type(exc).__name__}) — catalyst features off",
++              file=sys.stderr)
++        return {}
++    tic2cik = {str(v.get("ticker", "")).upper(): int(v["cik_str"]) for v in mapping.values() if v.get("cik_str")}
++    out: dict[str, np.ndarray] = {}
++    for t in tickers:
++        cik = tic2cik.get(t.upper())
++        if cik is None:
++            continue
++        try:
++            sub = _get(f"https://data.sec.gov/submissions/CIK{cik:010d}.json")
++        except Exception:
++            continue
++        recent = (sub.get("filings") or {}).get("recent") or {}
++        dates = recent.get("filingDate") or []
++        forms = recent.get("form") or []
++        stamps = []
++        for dt, form in zip(dates, forms):
++            if form in CATALYST_FORMS:
++                try:
++                    stamps.append(pd.Timestamp(dt, tz="UTC").tz_localize(None) + pd.Timedelta(hours=16))
++                except Exception:
++                    continue
++        if stamps:
++            out[t.upper()] = np.array(sorted(stamps), dtype="datetime64[ns]")
++    return out
++
++
++def options_snapshot(tickers: list[str]) -> dict[str, dict]:
++    """Nearest-expiry flow, CURRENT SNAPSHOT ONLY (no history exists in yfinance)."""
++    import yfinance as yf
++    out: dict[str, dict] = {}
++    for t in tickers:
++        try:
++            tk = yf.Ticker(t)
++            exps = list(tk.options or [])[:1]
++            if not exps:
++                continue
++            chain = tk.option_chain(exps[0])
++            calls, puts = chain.calls, chain.puts
++            cv = float(calls.get("volume", pd.Series(dtype=float)).fillna(0).sum())
++            pv = float(puts.get("volume", pd.Series(dtype=float)).fillna(0).sum())
++            coi = float(calls.get("openInterest", pd.Series(dtype=float)).fillna(0).sum())
++            poi = float(puts.get("openInterest", pd.Series(dtype=float)).fillna(0).sum())
++            iv_c = iv_p = float("nan")
++            if len(calls) and len(puts):
++                spot = float(np.nanmedian(pd.concat([calls["strike"], puts["strike"]])))
++                iv_c = float(calls.iloc[(calls["strike"] - spot).abs().argsort()[:1]]["impliedVolatility"].iloc[0])
++                iv_p = float(puts.iloc[(puts["strike"] - spot).abs().argsort()[:1]]["impliedVolatility"].iloc[0])
++            out[t.upper()] = {
++                "expiry": exps[0],
++                "pc_vol": round(pv / cv, 2) if cv > 0 else None,
++                "pc_oi": round(poi / coi, 2) if coi > 0 else None,
++                "iv_skew": round(iv_p - iv_c, 4) if np.isfinite(iv_c) and np.isfinite(iv_p) else None,
++                "call_vol": int(cv), "put_vol": int(pv),
++            }
++        except Exception:
++            continue
++    return out
++
++
++# ── features ────────────────────────────────────────────────────────────────
++def features(df: pd.DataFrame) -> pd.DataFrame:
++    c, h, l, v = df["Close"], df["High"], df["Low"], df["Volume"].fillna(0)
++    tr = pd.concat([h - l, (h - c.shift()).abs(), (l - c.shift()).abs()], axis=1).max(axis=1)
++    atr = tr.rolling(20).mean() / c
++    f = pd.DataFrame(index=df.index)
++    f["r1"] = c.pct_change(1)
++    f["r4"] = c.pct_change(4)
++    f["r24"] = c.pct_change(24)
++    f["vol_surge"] = v / v.rolling(20).mean().replace(0, np.nan)
++    f["range_exp"] = (h - l) / c / atr.replace(0, np.nan)
++    f["atr_comp"] = atr / atr.rolling(120).mean().replace(0, np.nan)
++    f["donch_break"] = c / h.rolling(20).max() - 1
++    f["dist52"] = c / c.rolling(252, min_periods=60).max() - 1  # 252-bar high
++    d = c.diff()
++    up = d.clip(lower=0).ewm(alpha=1 / 14, adjust=False).mean()
++    dn = (-d.clip(upper=0)).ewm(alpha=1 / 14, adjust=False).mean()
++    f["rsi"] = 100 - 100 / (1 + up / dn.replace(0, np.nan))
++    f["sma_dist"] = c / c.rolling(20).mean() - 1
++    bw = (c.rolling(20).std() * 2) / c.rolling(20).mean()
++    f["bb_z"] = (bw - bw.rolling(120).mean()) / bw.rolling(120).std().replace(0, np.nan)
++    f["gap"] = df["Open"] / c.shift() - 1
++    f["streak"] = (np.sign(d).groupby((np.sign(d) != np.sign(d).shift()).cumsum()).cumcount() + 1) * np.sign(d)
++    f["hour"] = df.index.hour
++    f["dow"] = df.index.dayofweek
++    f["atr_pct"] = atr
++    f["close"] = c
++    return f
++
++
++def add_regime(f: pd.DataFrame, vix: pd.DataFrame | None, filings: np.ndarray | None) -> pd.DataFrame:
++    if vix is not None and len(vix):
++        try:
++            f = f.join(vix.reindex(f.index, method="nearest", tolerance=pd.Timedelta("3h")))
++        except Exception:
++            f["vix_level"] = np.nan
++            f["vix_r1"] = np.nan
++    else:
++        f["vix_level"] = np.nan
++        f["vix_r1"] = np.nan
++    if filings is not None and len(filings):
++        idx = f.index.tz_convert("UTC").tz_localize(None) if f.index.tz is not None else f.index
++        pos = np.searchsorted(filings, idx.values, side="right") - 1
++        hrs = np.full(len(idx), np.nan)
++        ok = pos >= 0
++        if ok.any():
++            hrs[ok] = (idx.values[ok] - filings[pos[ok]]) / np.timedelta64(1, "h")
++        f["hrs_since_filing"] = hrs
++        f["log_hrs_filing"] = np.log1p(np.clip(hrs, 0, None))
++        f["filing_24h"] = (hrs <= 24).astype(float)
++    else:
++        f["hrs_since_filing"] = np.nan
++        f["log_hrs_filing"] = np.nan
++        f["filing_24h"] = 0.0
++    return f
++
++
++def build(tickers: list[str], cls: str, vix, filings_all) -> pd.DataFrame:
++    data = fetch(tickers)
++    frames = []
++    for t, df in data.items():
++        f = add_regime(features(df), vix, filings_all.get(t.upper()))
++        f["fwd"] = df["Close"].shift(-HORIZON) / df["Close"] - 1
++        f["spike"] = (f["fwd"] >= THRESHOLD_ATR * f["atr_pct"]).astype(float)
++        f = f.dropna(subset=["r1", "r4", "r24", "vol_surge", "atr_comp", "rsi", "fwd", "atr_pct"])
++        f = f[np.isfinite(f["fwd"])]
++        f = f[f["dist52"].isna() | (f["dist52"] > -0.98)]
++        f = f[f["close"].fillna(0) > 0]
++        f["ticker"] = t
++        f["asset_class"] = cls
++        frames.append(f)
++    print(f"  {cls}: {len(data)} tickers -> {sum(len(x) for x in frames)} hourly bars", file=sys.stderr)
++    return pd.concat(frames) if frames else pd.DataFrame()
++
++
++RULES = {
++    "vol surge >2x": lambda d: d["vol_surge"] > 2,
++    "range expansion >2x ATR": lambda d: d["range_exp"] > 2,
++    "volatility squeeze (atr_comp<0.8)": lambda d: d["atr_comp"] < 0.8,
++    "squeeze + volume surge": lambda d: (d["atr_comp"] < 0.8) & (d["vol_surge"] > 1.5),
++    "20-bar breakout": lambda d: d["donch_break"] >= -0.001,
++    "breakout + vol >1.5x": lambda d: (d["donch_break"] >= -0.001) & (d["vol_surge"] > 1.5),
++    "breakout + squeeze": lambda d: (d["donch_break"] >= -0.001) & (d["atr_comp"] < 0.9),
++    "pullback in uptrend (r24>0, r1<-1%)": lambda d: (d["r24"] > 0) & (d["r1"] < -0.01),
++    "oversold snap (RSI<30)": lambda d: d["rsi"] < 30,
++    "RSI 50-70 trend": lambda d: d["rsi"].between(50, 70),
++    "3+ up bars in a row": lambda d: d["streak"] >= 3,
++    "gap up >1%": lambda d: d["gap"] > 0.01,
++    "squeeze + breakout + RSI<70": lambda d: (d["atr_comp"] < 0.9) & (d["donch_break"] >= -0.002) & (d["rsi"] < 70),
++    # catalyst / regime (new 2026-11-15)
++    "filing in last 24h": lambda d: d["filing_24h"] > 0,
++    "filing in last 24h + breakout": lambda d: (d["filing_24h"] > 0) & (d["donch_break"] >= -0.002),
++    "VIX > 25 (stressed regime)": lambda d: d["vix_level"] > 25,
++    "VIX falling (r1<0) + squeeze": lambda d: (d["vix_r1"] < 0) & (d["atr_comp"] < 0.9),
++}
++
++
++def auc(y: np.ndarray, s: np.ndarray) -> float | None:
++    n1 = int(y.sum())
++    n0 = len(y) - n1
++    if n1 == 0 or n0 == 0:
++        return None
++    order = np.argsort(s)
++    ranks = np.empty(len(s))
++    ranks[order] = np.arange(1, len(s) + 1)
++    return float((ranks[y == 1].sum() - n1 * (n1 + 1) / 2) / (n1 * n0))
++
++
++def fit_logit(X: np.ndarray, y: np.ndarray, iters: int = 400, lr: float = 0.6, l2: float = 1e-3) -> np.ndarray:
++    w = np.zeros(X.shape[1])
++    for _ in range(iters):
++        p = 1 / (1 + np.exp(-np.clip(X @ w, -30, 30)))
++        w -= lr * (X.T @ (p - y) / len(y) + l2 * w)
++    return w
++
++
++def summarise(df: pd.DataFrame, vix_used: bool, filings_used: int) -> dict:
++    base = float(df["spike"].mean())
++    out = {"n": int(len(df)), "base_rate": round(base, 4),
++           "vix_used": vix_used, "filings_used": filings_used,
++           "per_class": {}, "features": {}, "rules": {}}
++    for cls, sub in df.groupby("asset_class"):
++        out["per_class"][cls] = {
++            "bars": int(len(sub)), "base_rate": round(float(sub["spike"].mean()), 4),
++            "tickers": int(sub["ticker"].nunique()),
++            "median_atr_pct": round(float(sub["atr_pct"].median()) * 100, 3),
++            "median_spike_move_pct": round(float((THRESHOLD_ATR * sub["atr_pct"]).median()) * 100, 2),
++        }
++    for f in FEATS:
++        x = df[f].values.astype(float)
++        y = df["spike"].values.astype(float)
++        ok = np.isfinite(x)
++        if ok.sum() < 1000 or np.std(x[ok]) == 0:
++            continue
++        qs = np.quantile(x[ok], np.linspace(0, 1, 11))
++        dec = np.digitize(x, qs[1:-1])
++        rates = [float(y[ok & (dec == i)].mean()) for i in range(10) if (ok & (dec == i)).sum() > 50]
++        out["features"][f] = {
++            "auc": round(auc(y[ok], x[ok]) or 0.5, 4),
++            "top_decile_rate": round(max(rates), 4) if rates else None,
++            "bottom_decile_rate": round(min(rates), 4) if rates else None,
++            "lift_top": round(max(rates) / base, 2) if rates and base > 0 else None,
++            "coverage": round(float(ok.mean()), 3),
++        }
++    df = df.sort_index()
++    cut = df.index[int(len(df) * 0.7)] if len(df) > 100 else df.index[0]
++    for name, fn in RULES.items():
++        try:
++            mask = fn(df).fillna(False).values.astype(bool)
++        except Exception:
++            continue
++        tr, te = mask & np.asarray(df.index < cut), mask & np.asarray(df.index >= cut)
++        row = {"n": int(mask.sum())}
++        for tag, m in (("train", tr), ("test", te)):
++            n = int(m.sum())
++            row[tag] = {"n": n,
++                        "precision": round(float(df["spike"].values[m].mean()), 4) if n else None,
++                        "avg_fwd_pct": round(float(df["fwd"].values[m].mean()) * 100, 3) if n else None}
++        base_te = df["spike"].values[np.asarray(df.index >= cut)].mean()
++        row["lift_test"] = round(row["test"]["precision"] / base_te, 2) if row["test"]["precision"] and base_te else None
++        out["rules"][name] = row
++    X = df[FEATS].replace([np.inf, -np.inf], np.nan).fillna(0).values
++    y = df["spike"].values.astype(float)
++    tr = np.asarray(df.index < cut)
++    te = ~tr
++    if tr.sum() > 500 and te.sum() > 500 and len(np.unique(y[tr])) > 1:
++        mu, sd = X[tr].mean(0), X[tr].std(0)
++        sd[sd == 0] = 1
++        Z = (X - mu) / sd
++        w = fit_logit(np.c_[np.ones(len(Z)), Z][tr], y[tr])
++        p = 1 / (1 + np.exp(-np.clip(np.c_[np.ones(len(Z)), Z] @ w, -30, 30)))
++        base_te = y[te].mean()
++        k = max(1, int(te.sum() * 0.01))
++        top = np.argsort(-p[te])[:k]
++        out["model"] = {
++            "train_rows": int(tr.sum()), "test_rows": int(te.sum()),
++            "train_base": round(float(y[tr].mean()), 4), "test_base": round(float(base_te), 4),
++            "auc_test": round(auc(y[te], p[te]) or 0.5, 4),
++            "top1pct_precision": round(float(y[te][top].mean()), 4),
++            "top1pct_lift": round(float(y[te][top].mean()) / base_te, 2) if base_te else None,
++            "weights": {f: round(float(wi), 3) for f, wi in zip(FEATS, w[1:])},
++        }
++        # tech-only model, to isolate what the new features actually added
++        Xt = df[TECH_FEATS].replace([np.inf, -np.inf], np.nan).fillna(0).values
++        mut, sdt = Xt[tr].mean(0), Xt[tr].std(0)
++        sdt[sdt == 0] = 1
++        Zt = (Xt - mut) / sdt
++        wt = fit_logit(np.c_[np.ones(len(Zt)), Zt][tr], y[tr])
++        pt = 1 / (1 + np.exp(-np.clip(np.c_[np.ones(len(Zt)), Zt] @ wt, -30, 30)))
++        out["model_tech_only"] = {"auc_test": round(auc(y[te], pt[te]) or 0.5, 4)}
++        latest = df.groupby("ticker").tail(1).copy()
++        Zl = (latest[FEATS].replace([np.inf, -np.inf], np.nan).fillna(0).values - mu) / sd
++        latest["score"] = 1 / (1 + np.exp(-np.clip(np.c_[np.ones(len(Zl)), Zl] @ w, -30, 30)))
++        cols = ["ticker", "asset_class", "score", "r1", "r24", "vol_surge", "atr_comp", "rsi",
++                "donch_break", "vix_level", "hrs_since_filing"]
++        out["watchlist"] = latest.nlargest(12, "score")[cols].round(3).to_dict("records")
++        out["_model_state"] = (mu, sd, w)
++    return out
++
++
++def to_md(res: dict, flow: dict) -> str:
++    L = [f"# Hours-scale skyrocket patterns — {date.today().isoformat()}", "",
++         f"Label: forward {HORIZON}-hour move >= {THRESHOLD_ATR}x the ATR% at the signal bar. Hourly bars, ~2 years. "
++         f"Base rate over all bars: **{res['base_rate']*100:.2f}%**.", "",
++         f"Feature sources live this run: VIX regime **{'yes' if res['vix_used'] else 'no'}**, "
++         f"SEC filing recency **{res['filings_used']} tickers**. Options flow is live-only (see below).", "",
++         "## Base rates by class", "",
++         "| class | bars | tickers | base rate | median ATR% | median spike size |", "|---|---|---|---|---|---|"]
++    for cls, v in res["per_class"].items():
++        L.append(f"| {cls} | {v['bars']} | {v['tickers']} | {v['base_rate']*100:.2f}% | "
++                 f"{v['median_atr_pct']}% | {v['median_spike_move_pct']}% |")
++    L += ["", "## Which feature orders the spikes", "",
++          "| feature | AUC | top-decile rate | bottom-decile | lift | coverage |", "|---|---|---|---|---|---|"]
++    for f, v in sorted(res["features"].items(), key=lambda kv: -abs(kv[1]["auc"] - 0.5)):
++        L.append(f"| {f} | {v['auc']:.3f} | {v['top_decile_rate']*100:.2f}% | "
++                 f"{v['bottom_decile_rate']*100:.2f}% | {v['lift_top']}x | {v['coverage']*100:.0f}% |")
++    L += ["", "## Named patterns (train = first 70% of time, test = last 30%)", "",
++          "| pattern | signals | train precision | test precision | test lift | avg fwd test |",
++          "|---|---|---|---|---|---|"]
++    for name, r in sorted(res["rules"].items(), key=lambda kv: -(kv[1].get("lift_test") or 0)):
++        te = r["test"]
++        L.append(f"| {name} | {r['n']} | {(r['train']['precision'] or 0)*100:.2f}% | "
++                 f"{(te['precision'] or 0)*100:.2f}% | {r['lift_test']}x | {te['avg_fwd_pct']}% |")
++    m = res.get("model")
++    if m:
++        t = res.get("model_tech_only") or {}
++        L += ["", "## Model ceiling (chronological split)", "",
++              f"- all features: test AUC **{m['auc_test']}**, base {m['test_base']*100:.2f}%, "
++              f"top-1% precision **{m['top1pct_precision']*100:.2f}%** ({m['top1pct_lift']}x lift)",
++              f"- candle-only model: test AUC **{t.get('auc_test')}** → "
++              f"catalyst/regime features {'+' if (t.get('auc_test') or 0) and m['auc_test'] > t['auc_test'] else ''}"
++              f"{round((m['auc_test'] - (t.get('auc_test') or m['auc_test'])) * 1000) / 1000} AUC",
++              f"- rows: {m['train_rows']} train / {m['test_rows']} test", "",
++              "weights: " + ", ".join(f"`{k}` {v:+.2f}" for k, v in m["weights"].items())]
++    if res.get("watchlist"):
++        L += ["", "## Live watchlist (latest bar scored by that model)", "",
++              "| ticker | class | score | 1h | 24h | vol surge | ATR comp | RSI | vs 20h high | VIX | hrs since filing |",
++              "|---|---|---|---|---|---|---|---|---|---|---|"]
++        for w in res["watchlist"]:
++            vix = f"{w['vix_level']:.1f}" if isinstance(w.get("vix_level"), (int, float)) and w["vix_level"] == w["vix_level"] else "—"
++            hrs = f"{w['hrs_since_filing']:.0f}" if isinstance(w.get("hrs_since_filing"), (int, float)) and w["hrs_since_filing"] == w["hrs_since_filing"] else "—"
++            L.append(f"| {w['ticker']} | {w['asset_class']} | {w['score']:.3f} | {w['r1']*100:+.1f}% | "
++                     f"{w['r24']*100:+.1f}% | {w['vol_surge']:.2f}x | {w['atr_comp']:.2f} | {w['rsi']:.0f} | "
++                     f"{w['donch_break']*100:+.2f}% | {vix} | {hrs} |")
++    if flow:
++        L += ["", "## Options flow — CURRENT SNAPSHOT ONLY (not backtested)", "",
++              "yfinance exposes the live chain, not its history, so these columns cannot enter the label stats above.",
++              "", "| ticker | expiry | put/call vol | put/call OI | ATM IV skew (put-call) | call vol | put vol |",
++              "|---|---|---|---|---|---|---|"]
++        for t, v in sorted(flow.items()):
++            L.append(f"| {t} | {v['expiry']} | {v['pc_vol']} | {v['pc_oi']} | {v['iv_skew']} | "
++                     f"{v['call_vol']} | {v['put_vol']} |")
++    L += ["", "---", "Read the test column only. Catalyst recency is a *filing timestamp*, not the news content:",
++          "an 8-K at 16:00 is knowable, its effect is not. Options flow stays snapshot-only until a historical",
++          "chain source exists — treating a live ratio as if it were backtested is how false edges get shipped."]
++    return "\n".join(L) + "\n"
++
++
++def main() -> int:
++    print("fetching price history + VIX + EDGAR filings ...")
++    vix = fetch_vix()
++    all_syms = [s for syms in UNIVERSE.values() for s in syms.split()]
++    filings = fetch_filings([s for s in all_syms if "=" not in s and "-USD" not in s])
++    frames = []
++    for cls, syms in UNIVERSE.items():
++        df = build(syms.split(), cls, vix, filings)
++        if not df.empty:
++            frames.append(df)
++    if not frames:
++        print("no data", file=sys.stderr)
++        return 1
++    pooled = pd.concat(frames).sort_index()
++    res = summarise(pooled, vix_used=vix is not None and len(vix) > 0, filings_used=len(filings))
++    top = [w["ticker"] for w in res.get("watchlist", []) if w["asset_class"] in ("EQUITY", "ETF")]
++    flow = options_snapshot(top[:10]) if top else {}
++    out = f"reports/skyrocket_patterns_{date.today().isoformat()}.md"
++    text = to_md(res, flow)
++    open(out, "w", encoding="utf-8").write(text)
++    print(f"wrote {out} ({len(text.splitlines())} lines) | bars={res['n']} base={res['base_rate']*100:.2f}% "
++          f"| filings={res['filings_used']} | flow={len(flow)}")
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/tools/sync_ollama_cloud_models.py b/tools/sync_ollama_cloud_models.py
+new file mode 100644
+index 0000000000000..99199a4ca0bd6
+--- /dev/null
++++ b/tools/sync_ollama_cloud_models.py
+@@ -0,0 +1,207 @@
++#!/usr/bin/env python3
++"""Sync Ollama *cloud* models into the LiteLLM proxy as ULTRA_PAID_OLLAMA_* aliases.
++
++Why: the agy CLI / Antigravity IDE+App all talk to one endpoint (`http://localhost:4000/v1`),
++so anything registered on that proxy is immediately usable there — Ollama cloud models included.
++
++What it does (all steps idempotent):
++  1. discovery  — GET $OLLAMA_BASE/api/tags and keep cloud entries
++                  (name ends in `-cloud`/`:cloud`, or the entry is a stub: size < 100 MB)
++  2. persistence — rewrite the auto-generated block in the LiteLLM config, so the aliases
++                  survive a proxy restart (default target: litellm_config.runtime.yaml,
++                  falling back to litellm_config.yaml)
++  3. live add    — POST $LITELLM_BASE/model/new for aliases the running proxy does not
++                  serve yet. NOTE: this never restarts the proxy; port 4000 stays up.
++  4. agy env     — extend AGY_LLM_GATEWAY_MODELS in ~/.config/agy-litellm/env so the CLI,
++                  IDE extension and App picker list the new aliases too.
++
++Usage:
++  .venv/bin/python tools/sync_ollama_cloud_models.py            # apply
++  .venv/bin/python tools/sync_ollama_cloud_models.py --dry-run  # show the block only
++  .venv/bin/python tools/sync_ollama_cloud_models.py --no-live --no-agy-env
++"""
++
++from __future__ import annotations
++
++import argparse
++import json
++import os
++import re
++import sys
++import urllib.error
++import urllib.request
++
++REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++BEGIN = "# BEGIN ollama-cloud-autosync (managed by tools/sync_ollama_cloud_models.py)"
++END = "# END ollama-cloud-autosync"
++CLOUD_STUB_BYTES = 100 * 1024 * 1024  # cloud entries are a few hundred bytes, not GBs
++ALIAS_PREFIX = "ULTRA_PAID_OLLAMA_"
++
++
++def env(name: str, default: str) -> str:
++    return os.environ.get(name, default).rstrip("/")
++
++
++OLLAMA_BASE = env("OLLAMA_BASE", "http://localhost:11434")
++LITELLM_BASE = env("LITELLM_BASE", "http://localhost:4000")
++LITELLM_KEY = os.environ.get("LITELLM_KEY", "sk-1234")
++AGY_ENV = os.path.expanduser("~/.config/agy-litellm/env")
++
++
++def http_json(url: str, payload: dict | None = None, key: str | None = None, timeout: int = 20):
++    data = json.dumps(payload).encode() if payload is not None else None
++    req = urllib.request.Request(url, data=data, method="POST" if data else "GET")
++    if data:
++        req.add_header("Content-Type", "application/json")
++    if key:
++        req.add_header("Authorization", f"Bearer {key}")
++    with urllib.request.urlopen(req, timeout=timeout) as r:
++        body = r.read().decode("utf-8", "replace")
++    return json.loads(body) if body.strip().startswith(("{", "[")) else {}
++
++
++def cloud_models() -> list[str]:
++    try:
++        tags = http_json(f"{OLLAMA_BASE}/api/tags")
++    except Exception as exc:  # Ollama down on boot is normal — nothing to do
++        print(f"  ollama unreachable ({exc}); nothing to sync")
++        return []
++    out = []
++    for m in tags.get("models", []):
++        name = (m.get("name") or "").strip()
++        if not name:
++            continue
++        size = m.get("size") or 0
++        if name.endswith("-cloud") or name.endswith(":cloud") or size < CLOUD_STUB_BYTES:
++            out.append(name)
++    return sorted(set(out))
++
++
++def alias_for(model: str) -> str:
++    base, _, tag = model.partition(":")
++    base = base.split("/")[-1]  # drop namespace (e.g. artiku348/…)
++    raw = f"{base}_{tag}" if tag and tag != "latest" else base
++    return ALIAS_PREFIX + re.sub(r"[^A-Z0-9]+", "_", raw.upper()).strip("_")
++
++
++def params_for(model: str) -> dict:
++    return {"model": f"ollama_chat/{model}", "api_base": OLLAMA_BASE, "api_key": "ollama"}
++
++
++def render_block(models: list[str]) -> str:
++    lines = [BEGIN, "# auto-generated — do not edit by hand; re-run the sync script instead"]
++    for m in models:
++        lines.append(
++            "  - {model_name: %s, litellm_params: {model: '%s', api_base: %s, api_key: ollama}}"
++            % (alias_for(m), f"ollama_chat/{m}", OLLAMA_BASE)
++        )
++    lines.append(END)
++    return "\n".join(lines) + "\n"
++
++
++def config_path() -> str:
++    runtime = os.path.join(REPO, "litellm_config.runtime.yaml")
++    return runtime if os.path.exists(runtime) else os.path.join(REPO, "litellm_config.yaml")
++
++
++def update_config(path: str, block: str) -> bool:
++    text = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
++    if BEGIN in text and END in text:
++        new = re.sub(re.escape(BEGIN) + r".*?" + re.escape(END) + r"\n?", block, text, flags=re.S)
++    else:
++        if not text:
++            new = "model_list:\n" + block
++        else:
++            sep = "" if text.endswith("\n") else "\n"
++            new = text + sep + "\n" + block
++    if new == text:
++        return False
++    tmp = path + ".tmp"
++    open(tmp, "w", encoding="utf-8").write(new)
++    os.replace(tmp, path)
++    return True
++
++
++def served() -> set[str]:
++    try:
++        data = http_json(f"{LITELLM_BASE}/v1/models", key=LITELLM_KEY)
++        return {m.get("id") for m in data.get("data", []) if m.get("id")}
++    except Exception as exc:
++        print(f"  proxy unreachable ({exc}); skipping live add")
++        return set()
++
++
++def add_live(models: list[str], have: set[str]) -> list[str]:
++    added = []
++    for m in models:
++        a = alias_for(m)
++        if a in have:
++            continue
++        try:
++            http_json(
++                f"{LITELLM_BASE}/model/new",
++                {"model_name": a, "litellm_params": params_for(m), "model_info": {"id": a}},
++                key=LITELLM_KEY,
++            )
++            added.append(a)
++        except urllib.error.HTTPError as exc:
++            detail = exc.read().decode("utf-8", "replace")[:160]
++            print(f"  ! {a}: HTTP {exc.code} {detail}")
++        except Exception as exc:
++            print(f"  ! {a}: {exc}")
++    return added
++
++
++def update_agy_env(models: list[str]) -> list[str]:
++    if not os.path.exists(AGY_ENV):
++        return []
++    lines = open(AGY_ENV, encoding="utf-8").read().splitlines()
++    aliases = [alias_for(m) for m in models]
++    for i, line in enumerate(lines):
++        if line.startswith("AGY_LLM_GATEWAY_MODELS="):
++            cur = [x.strip() for x in line.split("=", 1)[1].split(",") if x.strip()]
++            merged = cur + [a for a in aliases if a not in cur]
++            if merged == cur:
++                return []
++            lines[i] = "AGY_LLM_GATEWAY_MODELS=" + ",".join(merged)
++            open(AGY_ENV, "w", encoding="utf-8").write("\n".join(lines) + "\n")
++            return [a for a in aliases if a not in cur]
++    return []
++
++
++def main() -> int:
++    ap = argparse.ArgumentParser()
++    ap.add_argument("--dry-run", action="store_true")
++    ap.add_argument("--no-live", action="store_true", help="skip POST /model/new")
++    ap.add_argument("--no-agy-env", action="store_true", help="do not touch ~/.config/agy-litellm/env")
++    args = ap.parse_args()
++
++    models = cloud_models()
++    print(f"ollama cloud models found: {len(models)}")
++    for m in models:
++        print(f"  {m}  ->  {alias_for(m)}")
++    if not models:
++        return 0
++
++    block = render_block(models)
++    if args.dry_run:
++        print("\n" + block)
++        return 0
++
++    path = config_path()
++    changed = update_config(path, block)
++    print(f"config {path}: {'updated' if changed else 'already current'}")
++
++    if not args.no_live:
++        added = add_live(models, served())
++        print(f"live-add via /model/new: {len(added)} new alias(es)" + (f" -> {added}" if added else ""))
++
++    if not args.no_agy_env:
++        grew = update_agy_env(models)
++        print(f"agy env: {len(grew)} alias(es) appended" + (f" -> {grew}" if grew else " (already present)"))
++
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/tools/weekly_winner_reverse_engineer.py b/tools/weekly_winner_reverse_engineer.py
+new file mode 100644
+index 0000000000000..a9da8d83ca628
+--- /dev/null
++++ b/tools/weekly_winner_reverse_engineer.py
+@@ -0,0 +1,289 @@
++#!/usr/bin/env python3
++"""Weekly winner reverse-engineer.
++
++For each asset class: what actually went up this week, and can anything known
++*at the start of the week* rank next week's winners better than chance?
++
++Every statistic is walk-forward: features are computed from data as of each
++Friday close, the target is the NEXT week's return. No lookahead, no fitting on
++the test week. Output: reports/weekly_winner_<date>.md
++"""
++from __future__ import annotations
++
++import json
++import math
++import os
++import sys
++import warnings
++from datetime import date
++
++import numpy as np
++import pandas as pd
++from scipy.stats import spearmanr
++
++warnings.filterwarnings("ignore")
++
++UNIVERSE = {
++    "CRYPTO": "BTC-USD ETH-USD SOL-USD BNB-USD XRP-USD DOGE-USD ADA-USD AVAX-USD LINK-USD DOT-USD LTC-USD BCH-USD TRX-USD TON-USD SHIB-USD UNI-USD ATOM-USD XLM-USD NEAR-USD APT-USD ARB-USD OP-USD INJ-USD SUI-USD SEI-USD TIA-USD FIL-USD ICP-USD HBAR-USD AAVE-USD ETC-USD PEPE-USD JUP-USD FET-USD ALGO-USD VET-USD MANA-USD SAND-USD GALA-USD EOS-USD MKR-USD CRV-USD GRT-USD",
++    "EQUITY": "AAPL MSFT NVDA AMZN GOOGL META TSLA AVGO AMD NFLX CRM ORCL ADBE COST PEP KO JPM BAC WFC GS MS V MA AXP DIS CMCSA TMO ABT PFE MRK LLY UNH JNJ XOM CVX COP CAT DE BA GE HON LMT RTX UPS FDX NKE SBUX MCD HD LOW TGT WMT PG CL INTC QCOM MU AMAT ASML TXN ADI NOW SNOW PLTR CRWD PANW SHOP UBER ABNB COIN MSTR HOOD SOFI RIVN NIO BABA JD PDD TSM",
++    "ETF": "SPY QQQ IWM DIA XLE XLF XLK XLV XLI XLP XLY XLU XLB XLRE SMH SOXX ARKK TAN ICLN LIT GDX GDXJ SLV USO UNG TLT IEF HYG LQD EEM EFA FXI EWZ EWJ INDA KWEB IBIT",
++    "COMMODITY": "GC=F SI=F PL=F PA=F HG=F CL=F BZ=F NG=F RB=F HO=F ZC=F ZW=F ZS=F ZM=F KC=F SB=F CC=F CT=F LE=F HE=F GF=F",
++    "FOREX": "EURUSD=X GBPUSD=X USDJPY=X AUDUSD=X USDCAD=X USDCHF=X NZDUSD=X EURGBP=X EURJPY=X GBPJPY=X USDMXN=X USDCNH=X",
++    "BOND": "TLT IEF SHY LQD HYG JNK TIP EMB BNDX AGG MUB ZN=F ZB=F",
++}
++
++FEATURES = ["ret1w", "ret1m", "ret3m", "vol1m", "volratio", "dist52", "rsi14", "sma50_dist", "sma200_dist", "dollar_vol"]
++MIN_NAMES = 8
++
++
++def rsi(close: pd.Series, n: int = 14) -> pd.Series:
++    d = close.diff()
++    up = d.clip(lower=0).ewm(alpha=1 / n, adjust=False).mean()
++    dn = (-d.clip(upper=0)).ewm(alpha=1 / n, adjust=False).mean()
++    return 100 - 100 / (1 + up / dn.replace(0, np.nan))
++
++
++def daily_features(close: pd.Series, vol: pd.Series) -> pd.DataFrame:
++    r = close.pct_change()
++    f = pd.DataFrame(index=close.index)
++    f["ret1w"] = close.pct_change(5)
++    f["ret1m"] = close.pct_change(21)
++    f["ret3m"] = close.pct_change(63)
++    f["vol1m"] = r.rolling(21).std()
++    f["volratio"] = r.rolling(10).std() / r.rolling(60).std().replace(0, np.nan)
++    f["dist52"] = close / close.rolling(252, min_periods=60).max() - 1
++    f["rsi14"] = rsi(close)
++    f["sma50_dist"] = close / close.rolling(50, min_periods=20).mean() - 1
++    f["sma200_dist"] = close / close.rolling(200, min_periods=60).mean() - 1
++    f["dollar_vol"] = (close * vol.fillna(0)).rolling(21).mean()
++    return f
++
++
++def fetch(tickers: list[str], chunk: int = 40) -> dict[str, pd.DataFrame]:
++    import yfinance as yf
++    out: dict[str, pd.DataFrame] = {}
++    for i in range(0, len(tickers), chunk):
++        part = tickers[i:i + chunk]
++        try:
++            raw = yf.download(part, period="2y", interval="1d", auto_adjust=True,
++                              progress=False, threads=False, group_by="ticker")
++        except Exception as exc:  # network hiccup: skip chunk, report it
++            print(f"    ! download failed for {len(part)} tickers: {type(exc).__name__}", file=sys.stderr)
++            continue
++        for t in part:
++            try:
++                sub = raw[t] if isinstance(raw.columns, pd.MultiIndex) else raw
++            except Exception:
++                continue
++            sub = sub.dropna(subset=["Close"])
++            if len(sub) > 80:
++                out[t] = sub[["Close", "Volume"]].copy()
++    return out
++
++
++def weekly_panel(data: dict[str, pd.DataFrame]) -> pd.DataFrame:
++    frames = []
++    for t, df in data.items():
++        close, vol = df["Close"], df["Volume"]
++        f = daily_features(close, vol)
++        wk = close.resample("W-FRI").last()
++        fw = f.reindex(wk.index, method="ffill")
++        fw = fw.copy()
++        fw["fwd"] = (wk.shift(-1) / wk - 1).values
++        fw["week_start"] = wk.index
++        fw["ticker"] = t
++        fw["close_wk"] = wk.values
++        fw = fw[fw["dist52"].isna() | (fw["dist52"] > -0.98)]  # drop renamed/stale series
++        fw = fw[fw["close_wk"].fillna(0) > 0]
++        frames.append(fw.dropna(subset=["fwd"]))
++    if not frames:
++        return pd.DataFrame()
++    return pd.concat(frames).reset_index(names="week")
++
++
++def analyse_class(name: str, panel: pd.DataFrame, top_n: int = 5) -> dict:
++    res = {"class": name, "n_tickers": int(panel["ticker"].nunique()),
++           "n_weeks": int(panel["week"].nunique()), "features": {}, "weekly_ic": {}}
++    weeks = sorted(panel["week"].unique())
++    ics = {f: [] for f in FEATURES}
++    top_prec = {f: [] for f in FEATURES}
++    combo_prec, base_top = [], []
++    for w in weeks:
++        xs = panel[panel["week"] == w].dropna(subset=["fwd"])
++        if len(xs) < MIN_NAMES:
++            continue
++        y = xs["fwd"].values
++        q = np.quantile(y, 0.8)
++        is_top = y >= q
++        base_top.append(is_top.mean())
++        for f in FEATURES:
++            x = xs[f].values
++            ok = np.isfinite(x) & np.isfinite(y)
++            if ok.sum() < MIN_NAMES or np.std(x[ok]) == 0:
++                continue
++            rho = spearmanr(x[ok], y[ok]).statistic
++            if np.isfinite(rho):
++                ics[f].append(rho)
++            idx = np.argsort(-x[ok])[:top_n]
++            if len(idx):
++                top_prec[f].append(is_top[ok][idx].mean())
++    for f in FEATURES:
++        if len(ics[f]) >= 10:
++            arr = np.array(ics[f])
++            res["features"][f] = {
++                "ic": round(float(arr.mean()), 4),
++                "ic_t": round(float(arr.mean() / (arr.std(ddof=1) / math.sqrt(len(arr)))), 2) if arr.std(ddof=1) > 0 else 0.0,
++                "topN_precision": round(float(np.mean(top_prec[f])), 3) if top_prec[f] else None,
++                "weeks": len(arr),
++            }
++    res["base_top_quintile_rate"] = round(float(np.mean(base_top)), 3) if base_top else None
++    res["weeks_scored"] = len(base_top)
++
++    # combined model: z-scored sum of the two most stable features (chosen in-sample
++    # on the first half of weeks, evaluated on the second half -> honest holdout)
++    ranked = sorted(res["features"].items(), key=lambda kv: -abs(kv[1]["ic_t"]))
++    res["best_pair"] = [f for f, _ in ranked[:2]]
++    if res["weeks_scored"] >= 20:
++        half = res["weeks_scored"] // 2
++        scored_weeks = [w for w in weeks if len(panel[panel["week"] == w].dropna(subset=["fwd"])) >= MIN_NAMES]
++        train_weeks, test_weeks = scored_weeks[:half], scored_weeks[half:]
++        pair = res["best_pair"]
++
++        def score_week(w, xs):
++            z = np.zeros(len(xs))
++            for f in pair:
++                x = xs[f].values.astype(float)
++                sd = np.nanstd(x)
++                z += 0 if not np.isfinite(sd) or sd == 0 else (x - np.nanmean(x)) / sd
++            return z
++
++        train_ic = []
++        for w in train_weeks:
++            xs = panel[panel["week"] == w].dropna(subset=["fwd"])
++            z, y = score_week(w, xs), xs["fwd"].values
++            if np.std(z) > 0:
++                rho = spearmanr(z, y).statistic
++                if np.isfinite(rho):
++                    train_ic.append(rho)
++        hits, base = [], []
++        for w in test_weeks:
++            xs = panel[panel["week"] == w].dropna(subset=["fwd"])
++            z = score_week(w, xs)
++            order = np.argsort(-z)[:top_n]
++            y = xs["fwd"].values
++            q = np.quantile(y, 0.8)
++            hits.append((y[order] >= q).mean())
++            base.append((y >= q).mean())
++        res["combo"] = {
++            "train_ic_mean": round(float(np.mean(train_ic)), 4) if train_ic else None,
++            "train_weeks": len(train_weeks), "test_weeks": len(test_weeks),
++            "test_topN_precision": round(float(np.mean(hits)), 3) if hits else None,
++            "test_base_rate": round(float(np.mean(base)), 3) if base else None,
++            "edge_x": round(float(np.mean(hits) / np.mean(base)), 2) if hits and np.mean(base) > 0 else None,
++        }
++
++    # this week's actual winners + next week's model picks
++    last_week = weeks[-2] if len(weeks) >= 2 else weeks[-1]
++    this_week = panel[panel["week"] == last_week].dropna(subset=["fwd"])
++    res["actual_winners"] = this_week.nlargest(8, "fwd")[["ticker", "fwd"]].round(4).to_dict("records")
++    nxt = panel[panel["week"] == weeks[-1]].copy()
++    if len(nxt) >= MIN_NAMES and res.get("best_pair"):
++        z = np.zeros(len(nxt))
++        for f in res["best_pair"]:
++            x = nxt[f].values.astype(float)
++            sd = np.nanstd(x)
++            if np.isfinite(sd) and sd != 0:
++                z += (x - np.nanmean(x)) / sd
++        nxt["model_z"] = z
++        res["next_week_picks"] = nxt.nlargest(top_n, "model_z")[
++            ["ticker", "model_z", "ret1w", "ret1m", "dist52", "rsi14", "volratio"]].round(3).to_dict("records")
++    return res
++
++
++def coingecko_movers(limit: int = 15) -> list[dict]:
++    import urllib.request
++    url = ("https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc"
++           "&per_page=250&page=1&price_change_percentage=7d")
++    try:
++        req = urllib.request.Request(url, headers={"User-Agent": "weekly-re/1.0"})
++        coins = json.loads(urllib.request.urlopen(req, timeout=30).read().decode())
++    except Exception as exc:
++        print(f"  coingecko unavailable: {exc}", file=sys.stderr)
++        return []
++    coins = [c for c in coins
++             if (c.get("market_cap") or 0) > 50_000_000
++             and c.get("price_change_percentage_7d_in_currency") is not None
++             and -95 < c["price_change_percentage_7d_in_currency"] < 300]  # exclude thin/new-listing artifacts
++    coins.sort(key=lambda c: -c["price_change_percentage_7d_in_currency"])
++    return [{"symbol": c["symbol"].upper(), "name": c["name"][:22],
++             "chg7d": round(c["price_change_percentage_7d_in_currency"], 1),
++             "mcap_musd": round((c.get("market_cap") or 0) / 1e6, 0)} for c in coins[:limit]]
++
++
++def md(res: list[dict], cg: list[dict], out: str) -> str:
++    L = [f"# Weekly winner reverse-engineer — {date.today().isoformat()}", "",
++         "Features are as-of each Friday close; the target is the *next* week's return. Nothing is fitted on the week it scores.", ""]
++    if cg:
++        L += ["## Crypto: this week's top gainers (CoinGecko, top-250 mcap universe)", "",
++              "| # | Coin | 7d % | Mcap $M |", "|---|---|---|---|"]
++        L += [f"| {i+1} | {c['symbol']} ({c['name']}) | {c['chg7d']:+.1f} | {c['mcap_musd']:.0f} |" for i, c in enumerate(cg)]
++        L.append("")
++    L += ["## Per asset class", ""]
++    for r in res:
++        L += [f"### {r['class']}  ({r['n_tickers']} symbols, {r['n_weeks']} weeks, {r['weeks_scored']} scored)", ""]
++        if r.get("actual_winners"):
++            L.append("**This week's actual winners:** " + ", ".join(
++                f"{w['ticker']} {w['fwd']*100:+.1f}%" for w in r["actual_winners"][:5]))
++            L.append("")
++        feats = sorted(r["features"].items(), key=lambda kv: -abs(kv[1]["ic_t"]))
++        if feats:
++            L += ["| feature | mean rank-IC | t | top-5 precision |", "|---|---|---|---|"]
++            L += [f"| {f} | {v['ic']:+.3f} | {v['ic_t']:+.2f} | {v['topN_precision']} |" for f, v in feats[:6]]
++            L.append("")
++        c = r.get("combo") or {}
++        if c:
++            L.append(f"**Holdout model** (z-sum of `{'` + `'.join(r['best_pair'])}`, fitted on {c['train_weeks']} weeks, "
++                     f"tested on {c['test_weeks']} unseen weeks): top-5 precision **{c['test_topN_precision']}** vs base rate "
++                     f"**{c['test_base_rate']}** → **{c['edge_x']}x** lift. (train IC {c['train_ic_mean']})")
++            L.append("")
++        if r.get("next_week_picks"):
++            L += ["**Next week, by that model:**", "", "| symbol | z | 1w | 1m | vs 52w high | RSI | vol ratio |", "|---|---|---|---|---|---|---|"]
++            L += [f"| {p['ticker']} | {p['model_z']:+.2f} | {p['ret1w']:+.1%} | {p['ret1m']:+.1%} | {p['dist52']:+.1%} | {p['rsi14']:.0f} | {p['volratio']:.2f} |"
++                  for p in r["next_week_picks"]]
++            L.append("")
++        L.append(f"Baseline share of names in the top quintile of any week: {r['base_top_quintile_rate']}.")
++        L.append("")
++    L += ["---", "Sample-size warning: a 5-name top-5 is 5 observations per week; the holdout column is the only",
++          "number worth trusting, and even it needs ~30+ weeks before it separates from luck."]
++    text = "\n".join(L) + "\n"
++    with open(out, "w", encoding="utf-8") as fh:
++        fh.write(text)
++    return text
++
++
++def main() -> int:
++    print("fetching price history ...")
++    panels, summary = {}, []
++    for name, syms in UNIVERSE.items():
++        data = fetch(syms.split())
++        if not data:
++            print(f"  {name}: no data")
++            continue
++        panel = weekly_panel(data)
++        panel["asset_class"] = name
++        panels[name] = panel
++        summary.append(analyse_class(name, panel))
++        print(f"  {name}: {len(data)} symbols, {panel['week'].nunique()} weeks")
++    allp = pd.concat(panels.values()) if panels else pd.DataFrame()
++    if not allp.empty:
++        allp.to_parquet("/tmp/weekly_panel.parquet") if hasattr(allp, "to_parquet") else None
++    cg = coingecko_movers()
++    out = f"reports/weekly_winners_{date.today().isoformat()}.md"
++    text = md(summary, cg, out)
++    print(f"\nwrote {out} ({len(text.splitlines())} lines)")
++    print(json.dumps([{k: s[k] for k in ('class', 'weeks_scored', 'base_top_quintile_rate', 'best_pair') if k in s} for s in summary], indent=1))
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/updates/2026-11-15-asset-class-diagnosis-and-skyrocket-research.md b/updates/2026-11-15-asset-class-diagnosis-and-skyrocket-research.md
+new file mode 100644
+index 0000000000000..cd60a7cefbecc
+--- /dev/null
++++ b/updates/2026-11-15-asset-class-diagnosis-and-skyrocket-research.md
+@@ -0,0 +1,143 @@
++# 2026-11-15 — Why the audit shows no profitable asset class, and what actually predicts winners
++
++Three analyses, all with code and numbers:
++
++| Tool | Question | Output |
++|---|---|---|
++| `tools/asset_class_forensics.py` | Is any class profitable, and is the headline honest? | per-class ledger stats, last-100 window, exit/direction breakdown |
++| `tools/weekly_winner_reverse_engineer.py` | Can anything known on Friday rank next week's winners? | `reports/weekly_winners_2026-11-15.md` |
++| `tools/hours_skyrocket_reverse_engineer.py` | Can anything known at an hourly bar precede a move within 4 hours? | `reports/skyrocket_patterns_2026-11-15.md` |
++
++---
++
++## 1. The headline is not the ledger
++
++`dashboard_data.json` summary says `total_pnl_pct = -11.96` next to `total_pnl_pct_sum_raw = 1653.11`.
++`data/dashboard_payload.json` shows it explicitly:
++
++```
++total_pnl_pct                    : -45.04
++total_pnl_pct_sum_raw            : 1035.25
++total_pnl_pct_compounded_ew      : 1631.88   <- whole ledger
++total_pnl_pct_compounded_rolling_100 : -45.04  <- what the dashboard displays
++```
++
++`audit_trail/dashboard_generator.py:16911` sets `"total_pnl_pct": total_pnl_pct_compounded_rolling_100`.
++**The headline number on the dashboard is the last 100 trades**, not the strategy's history. A good system that just had
++a bad week reads as "no profitable asset class". This alone explains most of the impression.
++
++## 2. When it *is* the ledger, the losses have a mechanism
++
++Forensics on the largest closed ledger with numeric P&L (`ai_tournament_picks_latest.json`, 2,242 picks):
++overall **WR 46.3%, mean −0.94%/trade, PF 0.77, compound −99.7%**.
++
++| class | n | WR | mean | PF | last-100 compound | last-100 WR |
++|---|---|---|---|---|---|---|
++| CRYPTO | 637 | 37.5% | −4.15% | 0.57 | **−98.4%** | 25% |
++| BOND | 546 | 56.0% | +0.88% | **1.79** | **+3,955%** | 72% |
++| EQUITY | 288 | 36.8% | −0.36% | 0.89 | +26.9% | 42% |
++| COMMODITY | 262 | 48.1% | +0.86% | 1.38 | −5.9% | 42% |
++| FOREX | 262 | 50.8% | −0.10% | 0.87 | +31.5% | 64% |
++| ETF | 191 | 55.5% | +0.61% | 1.46 | +140.1% | 62% |
++| PENNY | 38 | 34.2% | −4.16% | 0.62 | −69.6% | 34% |
++
++Four concrete causes:
++
++1. **Stop losses are 3x wider than they look.** Crypto `SL_HIT_REPLAY` n=373 mean **−16.0%**, `TP_HIT_REPLAY` n=230 mean
++   **+14.8%** — and the worst recent trades are −43% to −49% (NEARUSDT, SOLUSDT, LINKUSDT). With a ~16% average loss vs a
++   ~15% average win, a 38% win rate cannot survive.
++2. **The direction model is inverted in two classes.** CRYPTO **LONG hit 27.0% vs SHORT 60.9%**; ETF **LONG 84.5% vs
++   SHORT 10.7%**. Both are one-line fixes worth more than any new strategy: stop crypto longs in a down-trending tape, and
++   stop ETF shorts entirely.
++3. **The one profitable class is already there.** BOND: 546 picks, 56% WR, PF 1.79, +480 raw, last-100 **+573%**. It is
++   excluded from the "look at our trading" conversation because bond returns are unexciting, but it is the only class with
++   a positive expectancy large enough to survive costs.
++4. **Two thirds of the closed ledger never reaches the stats.** `total_closed_picks 14,627` but `valid_closed_picks 7,547`,
++   with `integrity_excluded 6,126` and `auto_expired_excluded 7,338`. Whatever those filters remove is not random, and
++   nothing on the dashboard says which side of the ledger they came from.
++
++Also: CRYPTO P&L is concentrated — `honest_label` in the payload reads *"CRYPTO edge = luxalgo_confluence on JUPUSDT
++(11% of class PnL)"*, with the top strategy at 55.5% of class P&L. When that one strategy cools, the class reads dead.
++
++## 3. This week's real winners, per class
++
++Crypto (CoinGecko top-250 mcap, 7d): **AKE +78.3%, OZO +65.0%, PIEVERSE +26.6%, KITE +24.2%, NIGHT +24.0%**.
++Equity: **ABNB +15.6%, JD +13.4%, RIVN +11.9%, BABA +11.6%, AMZN +7.9%**.
++ETF: **GDX +13.6%, GDXJ +13.5%, TAN +13.4%, KWEB +9.4%, ICLN +7.4%**.
++Commodity: **PL +7.0%, SI +5.5%, GC +4.5%, NG +3.5%, PA +3.0%**.
++FX: **USDCHF +2.5%, USDCAD +1.7%, USDJPY +1.5%**. Bond: **MUB +1.0%, ZB +0.8%, BNDX +0.7%**.
++
++The winners are *not* the names the audit holds — the audit's crypto book was long alts (ICP, FET, ARB), the week's
++leaders were small caps and a fresh listing. That gap is the actual product problem, not a modelling one.
++
++## 4. Weekly horizon: what has real lift (104 weeks, walk-forward)
++
++Model = z-score sum of the two most stable features, fitted on the first 52 weeks, scored on the next 52 unseen weeks.
++
++| class | model | test precision (top 5) | base rate | lift |
++|---|---|---|---|---|
++| **ETF** | `sma200_dist` + `ret3m` | 38.8% | 21.6% | **1.80x** |
++| **BOND** | `dollar_vol` + `sma200_dist` | 29.6% | 23.1% | **1.28x** |
++| **COMMODITY** | `vol1m` + `dist52` | 29.6% | 23.8% | **1.24x** |
++| EQUITY | `dollar_vol` + `volratio` | 21.9% | 20.3% | 1.08x |
++| CRYPTO | `dollar_vol` + `vol1m` | 21.5% | 21.6% | 1.00x |
++| FOREX | `ret1m` + `ret1w` | 25.0% | 27.3% | 0.92x |
++
++Read: **trend persistence works where the universe is slow** (sector/thematic ETFs above their 200-day, long-horizon
++winners) and **nowhere else**. Crypto weekly momentum is a coin flip, and FX momentum is worse than a coin flip. It also
++means the ETF book should be the flagship, and the forex book is a cost sink.
++
++## 5. Hours horizon: the honest answer is "not from technicals"
++
++324,581 hourly bars, 46 tickers, 2 years. Label: 4-hour forward move ≥ 1.5x the ATR% at the signal bar. Base rate 14.5%.
++
++| pattern | test precision | lift |
++|---|---|---|
++| breakout + ATR squeeze | 17.9% | 1.33x |
++| oversold snap (RSI<30) | 17.7% | 1.32x |
++| 20-bar breakout | 17.2% | 1.28x |
++| breakout + volume >1.5x | 16.4% | 1.22x |
++| gap up >1% | 8.9% | **0.66x** |
++| pullback in uptrend | 10.6% | 0.79x |
++
++Logistic model on 12 features: **test AUC 0.542**, top-1% precision 14.4% vs 13.4% base (**1.07x**). Weights are tiny
++(|w| ≤ 0.10) and half have the "wrong" sign. Translation: **generic OHLCV technicals barely rank hours-scale spikes.**
++Chasing gap-ups is actively bad. The only durable effects are volatility contraction before expansion, and oversold
++mean-reversion.
++
++What is *not* in the feature set — and almost certainly where the signal lives: catalyst events (news, filings, offering
++completions, halt resumptions), unusual options flow, short interest / borrow availability, float rotation, social
++velocity, and level-2 imbalance. No amount of feature engineering on hourly candles substitutes for those.
++
++## 6. Can REA reverse-engineer stock skyrockets?
++
++No. REA (`morluto/rea`) is an MCP for reverse-engineering **software**: native binaries, Electron/JavaScript, .NET
++assemblies, websites. It answers "how does this app's feature work", not "which stock goes up". Price series are data, not
++programs, so there is nothing for it to disassemble.
++
++Where it *is* useful for this project: pointing it at a scanner platform or a broker app to learn which fields and screens
++produce their momentum lists, and at your own dashboard bundles when the JS does something you can't explain. That is
++debugging infrastructure, not alpha.
++
++Repos that genuinely target the hours-scale problem (verified from search, not memory):
++
++- **tradytics/surpriver** — anomaly detection + ML on volume/price to find big movers *before* they move. Closest match to
++  the ask; 1.9k stars, includes feature generator and detection engine.
++- **VladPetrariu/Qullamaggie-breakout-scanner** — pre-market scan of ~2,300 NYSE/NASDAQ names: ATR compression, volume
++  burst half-life, relative strength vs universe, breakout-level classification. Free data, no keys.
++- **abdza/momentumscreener** — TradingView screener API, re-scans every 2 minutes for volume climbers and price spikes
++  (real-time rather than backtest-only).
++- **sam-bateman/trading-orb** — ORB on 10 years of 5-minute bars; the finding worth stealing is that a 1.2x relative-volume
++  filter on the breakout bar was the single most important component.
++- **solste7en/strategy-research** — intraday framework with ORB / VWAP / volume-surge strategies and walk-forward.
++- **dng-nguyn/mnq-intraday-momentum-backtest** — a clean negative result on the Gao et al. intraday momentum paper; useful
++  as a methodological counterweight to anyone promising a 4-hour edge.
++
++## 7. What to do next, in order of expected value
++
++1. Show the whole-ledger compound next to the rolling-100 headline, so a bad week can't masquerade as a dead system.
++2. Fix the two inverted direction books (crypto longs, ETF shorts) — measurable within days, no new research.
++3. Promote BOND to a first-class book (it is the only class with PF > 1.7 and a positive last-100), and keep ETF trend as
++   the second.
++4. Retire FOREX (0.92x, worse than chance) and PENNY (−4.16%/trade).
++5. Only then chase hours-scale spikes — with catalyst/flow data, not more candle features.
+diff --git a/updates/2026-11-15-etf-short-gate-headline-and-catalyst-features.md b/updates/2026-11-15-etf-short-gate-headline-and-catalyst-features.md
+new file mode 100644
+index 0000000000000..8f2644e8cf7af
+--- /dev/null
++++ b/updates/2026-11-15-etf-short-gate-headline-and-catalyst-features.md
+@@ -0,0 +1,110 @@
++# 2026-11-15 — ETF SHORT class gate, whole-ledger headline, catalyst/flow features
++
++Three changes, all measured before and after.
++
++## 1. ETF SHORT class gate (`ETF_SHORT_CLASS_BLOCK`)
++
++**What was broken.** The ledger showed ETF SHORT as a class-wide sign error, not a per-strategy fluke
++(`ai_tournament_picks_latest.json`, 2,242 closed picks):
++
++| | n | WR | mean | PF | sum |
++|---|---|---|---|---|---|
++| ETF SHORT | 75 | **10.7%** | −2.56% | **0.09** | −192.1 |
++| ETF LONG | 116 | **84.5%** | +2.66% | **8.28** | +309.0 |
++
++The inversion is stable across the timeline (8.1% WR in the first half, 13.2% in the second), so it is a
++structural error rather than one bad regime.
++
++**What changed.**
++- `alpha_engine/config.py`: `ETF_BLOCKED_DIRECTIONS = frozenset({"SHORT", "SELL"})`, with the evidence in the comment.
++  ETF LONG is deliberately not in the set.
++- `audit_trail/quality_gates.py`: gate inside `passes_active_gate()`, **placed first in the chain**. It tags
++  `pick["_hf_quality_gate_reason"] = "etf_short_class_block"`.
++  Exempt: `forward_test_only`, `forward_observation`, `paper_pilot`, `_monitor_mode` (measurement lanes keep collecting
++  counter-evidence). Kill-switch: `ETF_SHORT_GATE_ENABLED=0`. Fail-open on any exception.
++- `tests/test_etf_short_gate.py`: 7 tests — SHORT/SELL blocked, ETF LONG never tagged, reason string set, kill-switch
++  bypass, all four measurement exemptions, and that `CRYPTO_BLOCKED_DIRECTIONS` still contains BUY/LONG/STRONG_BUY.
++
++**A bug the tests caught.** The first version was inserted just before the M-042 COMMODITY gate, deep in the chain.
++It never fired for real picks: an earlier gate rejected them first, so `passes_active_gate()` returned False for the
++wrong reason and the block was untestable. The two failing tests (SHORT/SELL not tagged) exposed it; the gate was moved
++to the top of the function, immediately after the monitor-tagging calls. Second run: **7/7 pass**.
++
++**Effect of shipping only this gate** (crypto LONG excluded — it is already blocked in production by
++`CRYPTO_BLOCKED_DIRECTIONS`, so counting it here would double-count a live fix):
++
++| class | n | WR | mean | PF | compound (±10% cap) |
++|---|---|---|---|---|---|
++| ETF | 191 → 116 | 55.5% → **84.5%** | +0.61% → **+2.66%** | 1.46 → **8.28** | +186.6% → **+1,936.5%** |
++| ALL | 2,242 → 2,167 | 46.3% → 47.5% | −0.94% → −0.89% | 0.77 → 0.79 | −99.7% → −98.2% |
++
++Dropped: 75 trades, mean −2.56%, Σ −192.1, best of the dropped +4.4% (so nothing large was thrown away).
++BOND, COMMODITY, CRYPTO, EQUITY, FOREX, FUTURES and PENNY are byte-identical before/after — the gate touches ETF only.
++
++Honest limit: on the second ledger (`dashboard_data.json`, 4,142 picks) ETF SHORT is only n=8 and the change is
++slightly negative (compound 13.4% → 7.2%). The 75-pick tournament sample is what makes this a class-level claim; the
++second sample is too small to confirm or deny, and is reported rather than hidden.
++
++Regression: `tests/test_direction_triple_gate.py` + `tests/test_crypto_gates_p0.py` + `tests/test_quality_gates.py`
++→ **162 passed, 2 failed**. Both failures are FOREX tests
++(`TestM044GateParity::test_forex_hard_disable_default_on`,
++`TestForexCopytradeBypas::test_gate_on_still_blocks_other_forex_sources`) and they fail identically with
++`ETF_SHORT_GATE_ENABLED=0`; the diff adds **zero** FOREX lines. Pre-existing, not caused by this change.
++
++## 2. Whole-ledger compound next to the rolling-100 headline
++
++**What was broken.** `summary.total_pnl_pct` is `total_pnl_pct_compounded_rolling_100` — the last 100 trades
++(`dashboard_generator.py:16911`). A long positive ledger reads as dead after one bad week. `data/dashboard_payload.json`
++shows it plainly: `compounded_ew +1631.88` vs `rolling_100 -45.04`.
++
++**What changed.** `audit_dashboard/template.html`: a **"Whole ledger"** metric card rendered next to "Rolling 100",
++sourced from `summary.total_pnl_pct_compounded_ew`, with a tooltip that explains the difference and prints
++"Rolling-100 minus whole-ledger" so the gap is visible without arithmetic. Additive change — the existing headline,
++its tooltip and every other card are untouched.
++
++## 3. Catalyst, options-flow and VIX features in the hours harness
++
++`tools/hours_skyrocket_reverse_engineer.py` now has three extra feature groups:
++
++- **VIX regime** (hourly `^VIX` level and 1-bar change) — historical, 82% coverage after aligning to equity bars.
++- **SEC catalyst recency** (EDGAR `8-K`, `10-Q`, `10-K`, `S-1`, `424B5`, `8-K/A` filing timestamps) — historical,
++  29/35 tickers resolved, `hrs_since_filing` + `log1p` + `filing_24h`.
++- **Options flow** (nearest-expiry put/call volume, put/call OI, ATM IV skew) — **live snapshot only**. yfinance has no
++  historical chains, so these are printed for the watchlist and deliberately kept out of the label statistics.
++
++Results (324,581 bars, base rate 14.52%):
++
++| rule / feature | test precision | lift | note |
++|---|---|---|---|
++| VIX > 25 (stressed regime) | 18.61% | **1.39x** | n=17,182, avg fwd +0.41% — the strongest single rule found |
++| filing in last 24h + breakout | 19.51% | **1.45x** | n=142, avg fwd **−0.30%** → statistically lifted but not tradeable |
++| VIX falling + squeeze | 16.08% | 1.20x | n=48,150 |
++| filing in last 24h (alone) | 14.79% | 1.10x | n=8,272, avg fwd −0.16% |
++
++Model: **AUC 0.5549 with all features vs 0.5423 candle-only (+0.013)**, top-1% precision 14.37% vs 13.43% base.
++VIX is the useful addition (`vix_level` AUC 0.512, 1.17x top-decile lift); filing recency barely moves the model
++(`filing_24h` AUC 0.508, 1.0x) even though the breakout-conditioned rule lifts — a classic case of a conditional
++pattern that is too rare and too costly to trade.
++
++**Two defects found and fixed during this work:**
++1. The rewrite dropped the `dist52` feature assignment while `build()` still referenced it → `KeyError: 'dist52'`.
++   A presence check matched the *usage* and skipped the fix; the assignment is now verified by grep, not by a substring test.
++2. EDGAR returns gzip regardless of the requested encoding, so the first run silently resolved **0 tickers**
++   (`UnicodeDecodeError`). Now the response is decoded explicitly (`gzip.decompress` when the magic bytes are present) and
++   the run reports `filings=29`.
++
++## Verification performed
++
++- `py_compile`: `quality_gates.py`, `alpha_engine/config.py`, both harnesses.
++- `pytest tests/test_etf_short_gate.py` → 7 passed. Regression subset → 162 passed, 2 pre-existing FOREX failures.
++- `python3 tools/direction_gate_analysis.py` → before/after tables above (dedup fixed: the ledger file was being analysed twice).
++- `grep` confirms exactly one "Whole ledger" card, wired to `summary.total_pnl_pct_compounded_ew`.
++- Harness run end-to-end twice: 324,581 bars, 6 classes, filings 29, options chains 10, report written (103 lines).
++
++## Not done / next
++
++- The full `tests/test_quality_gates.py` suite has two pre-existing FOREX failures that predate this change and should be
++  triaged separately.
++- Options flow stays snapshot-only until a historical chain source exists; until then it must not enter any backtest.
++- Changes are local and uncommitted: `alpha_engine/config.py`, `audit_trail/quality_gates.py`, `audit_dashboard/template.html`,
++  `tests/test_etf_short_gate.py`, `tools/hours_skyrocket_reverse_engineer.py`, `tools/direction_gate_analysis.py`, this file.
+diff --git a/updates/2026-11-15-litellm-ollama-cloud-models.md b/updates/2026-11-15-litellm-ollama-cloud-models.md
+new file mode 100644
+index 0000000000000..ebfaec977b02b
+--- /dev/null
++++ b/updates/2026-11-15-litellm-ollama-cloud-models.md
+@@ -0,0 +1,68 @@
++# 2026-11-15 — Ollama cloud models on the LiteLLM proxy as `ULTRA_PAID_OLLAMA_*` (no :4000 restart)
++
++**Request:** add Ollama cloud models under the `ULTRA_PAID_*` family, without restarting the proxy on port 4000
++(other agents are using it), and on boot query Ollama's cloud models and update the listing if it changed.
++
++## Why not live-add to the running proxy
++
++Three approaches were tested against the live process (pid 3518861, up 1+ day, `--port 4000`):
++
++| Approach | Result |
++|---|---|
++| `POST /model/new` (LiteLLM admin hot-add) | **HTTP 500** — `No DB Connected … virtual_keys`; this proxy runs stateless (`store_model_in_db` unset, `database_url` absent), so admin writes are unavailable |
++| Pass-through of an unregistered name (`ollama_chat/minimax-m3:cloud`, `minimax-m3:cloud`, `ULTRA_PAID_OLLAMA_MINIMAX_M3_CLOUD`) | **Rejected** — `/chat/completions: Invalid model name passed in model=… Call /v1/models to view available models` |
++| Editing config + SIGHUP/reload | LiteLLM has no config-reload signal; a restart is the only way it re-reads `model_list` |
++
++So: **the config is updated and the aliases will exist on the next start** (boot, or a deliberate restart at a quiet
++moment). Nothing was restarted; the proxy PID was checked before and after and is unchanged.
++
++## What was added
++
++`tools/sync_ollama_cloud_models.py` — idempotent sync, four steps:
++
++1. **Discovery** — `GET http://localhost:11434/api/tags`, keep cloud entries (name ends `-cloud`/`:cloud`, or the entry
++   is a stub: `size < 100 MB`). Currently finds 3:
++   `minimax-m3:cloud`, `gemma4:31b-cloud`, `artiku348/loker.v2.1-cld-cdr-480b:latest`.
++2. **Persistence** — rewrites a marker block (`# BEGIN/END ollama-cloud-autosync`) inside the LiteLLM config, so a
++   restart keeps the aliases. Target defaults to `litellm_config.runtime.yaml` if present, else `litellm_config.yaml`
++   (the repo's canonical config, which is what `tools/start_litellm_proxy.sh` starts from).
++3. **Live add** — `POST /model/new` for anything the running proxy doesn't serve yet (currently a no-op, see above;
++   kept for installs that do have a DB).
++4. **agy env** — appends the new aliases to `AGY_LLM_GATEWAY_MODELS` in `~/.config/agy-litellm/env`, so the CLI, the
++   IDE extension and the App picker list them.
++
++Resulting aliases:
++
++```
++ultra_paid_ollama_minimax_m3_cloud   <- ollama_chat/minimax-m3:cloud
++ultra_paid_ollama_gemma4_31b_cloud   <- ollama_chat/gemma4:31b-cloud
++ultra_paid_ollama_loker_v2_1_cld_cdr_480b <- ollama_chat/artiku348/loker.v2.1-cld-cdr-480b:latest
++```
++(all uppercase in the config; each entry is
++`{model_name: …, litellm_params: {model: 'ollama_chat/<name>', api_base: http://localhost:11434, api_key: ollama}}`)
++
++## Boot hook
++
++- `~/.config/systemd/user/litellm-ollama-sync.service` — oneshot, runs the sync with `--no-live`.
++- `~/.config/systemd/user/litellm-ollama-sync.timer` — `OnBootSec=45s`, `OnUnitActiveSec=30m`, `Persistent=true`.
++- `litellm-4000.service` — new `ExecStartPre=-…sync_ollama_cloud_models.py --no-live` (the `-` prefix means a sync
++  failure can never block the proxy from starting).
++
++## Verification
++
++- `minimax-m3:cloud` answers locally: `ollama run minimax-m3:cloud` → `OLLAMA-CLOUD-OK` (account is signed in, so the
++  aliases are backed by a working upstream once the proxy restarts).
++- Config block present and the YAML still parses; second run of the script reports `already current` and adds nothing
++  (idempotent), and appends no duplicate entries to the agy env.
++- Proxy PID identical before/after every step — **port 4000 was never restarted**.
++- `agy` env model list grew from 32 → 35 entries.
++
++## To make the running proxy serve them (only when it's quiet)
++
++```bash
++bash tools/start_litellm_proxy.sh            # or: systemctl --user restart litellm-4000.service
++curl -s localhost:4000/v1/models -H 'Authorization: Bearer sk-1234' | grep -c ULTRA_PAID_OLLAMA   # expect 3
++```
++
++Note: the unit `litellm-4000.service` is *enabled* but currently *inactive* — the live proxy was started by hand, so a
++plain reboot (or that unit) is what picks the new config up.
+diff --git a/updates/2026-11-16-inception-mercury-provider.md b/updates/2026-11-16-inception-mercury-provider.md
+new file mode 100644
+index 0000000000000..6bf03ef9f3bce
+--- /dev/null
++++ b/updates/2026-11-16-inception-mercury-provider.md
+@@ -0,0 +1,112 @@
++# 2026-11-16 — Inception Labs Mercury added to the local LiteLLM proxy (`:4000`)
++
++**Request:** add Inception Labs "mercury" as a provider under `http://localhost:4000/v1`, reusing the credentials
++already present in the Kilo Code setup.
++
++## Where the credential actually was
++
++`~/dbpasses.txt` line 316/317 — and the format is the reason two earlier greps missed it:
++
++```
++INCEPTION_AI_KEY
++sk_…            ← value on the NEXT line, no '='
++```
++
++`tools/start_litellm_proxy.sh` already handles that shape: it calls
++`parse_key "INCEPTION_AI_KEY" INCEPTION_API_KEY`, so the launcher exports the secret as **`INCEPTION_API_KEY`**
++(label→value pattern). Nothing needed to be added to the launcher.
++
++The Kilo Code copy lives in VS Code's encrypted SecretStorage (`state.vscdb`), which is why no plaintext key turned up
++there — `dbpasses.txt` is the usable source.
++
++## What was added
++
++`litellm_config.yaml`, in an idempotent marker block:
++
++```yaml
++# BEGIN inception-mercury (managed by session work — safe to edit)
++  - {model_name: ULTRA_PAID_MERCURY, litellm_params: {model: 'openai/mercury-2',  api_base: https://api.inceptionlabs.ai/v1, api_key: os.environ/INCEPTION_API_KEY}}
++  - {model_name: mercury-direct,     litellm_params: {model: 'openai/mercury-2',  api_base: https://api.inceptionlabs.ai/v1, api_key: os.environ/INCEPTION_API_KEY}}
++# END inception-mercury
++```
++
++`ULTRA_PAID_MERCURY` was also appended to `AGY_LLM_GATEWAY_MODELS` in `~/.config/agy-litellm/env`, so the CLI, the IDE
++extension and the App picker all list it (36 models total).
++
++Inception exposes `mercury-2`, `mercury-2.5`, `mercury-3`, `mercury-decide`. `mercury-2` is the tested default; naming
++in the config comment (`legacy mercury` is cutoff-gated) is why the 2.x line is used.
++
++## Verification
++
++- Credential validity checked **at the provider**, not locally: `GET https://api.inceptionlabs.ai/v1/models` returned the
++  four model ids and a `POST /chat/completions` with `mercury-2` returned a completion for model `mercury-2`.
++- Config: `litellm_config.yaml` still parses; 133 `model_list` entries; the two mercury aliases are present.
++- `tools/start_litellm_proxy.sh` passes `bash -n`, and its `parse_key "INCEPTION_AI_KEY" …` line is the export path.
++- Proxy **not restarted** (pid 3518861, uptime 105,789 s) — consistent with the standing instruction that other agents
++  are using `:4000`. The alias appears in `/v1/models` on the next start:
++
++  ```bash
++  bash tools/start_litellm_proxy.sh        # or: systemctl --user restart litellm-4000.service
++  curl -s localhost:4000/v1/models -H 'Authorization: Bearer sk-1234' | grep -i mercury
++  ```
++
++## Credential hygiene note
++
++While locating the key, one masked dump printed the raw value: the masking helper assumed `KEY=value`, so a bare value
++line fell through as context. The value never reached any repository, patch file or commit — it exists only in
++`~/dbpasses.txt` (mode unchanged) and in the transient `/tmp/inception_key` (0600, used for the API test). If this
++session transcript is shared outside the machine, rotate the key at Inception's console.
++## Follow-up: the rest of the Mercury line
++
++Inception's `/models` lists four ids, but they are not all chat models. Each was probed with a real
++`POST /v1/chat/completions`:
++
++| Alias | Upstream model | Chat completion | Notes |
++|---|---|---|---|
++| `ULTRA_PAID_MERCURY` | `mercury-2` | OK (18-22 tokens) | primary alias |
++| `ULTRA_PAID_MERCURY_2_5` | `mercury-2.5` | OK | added |
++| `ULTRA_PAID_MERCURY_3` | `mercury-3` | OK | added |
++| `mercury-direct` | `mercury-2` | OK | direct-target alias |
++| ~~`ULTRA_PAID_MERCURY_DECIDE`~~ | `mercury-decide` | **HTTP 400** — `Model must be one of the following …` | listed by `/models` but not accepted for chat; **not** registered |
++
++`mercury-decide` was briefly added, then removed from both the config and the agy list — shipping an alias that always
++400s is worse than not having it. If Inception later accepts it (or documents it as a routing endpoint with a different
++payload), re-add one line to the marker block.
++
++The remaining three aliases are in `AGY_LLM_GATEWAY_MODELS` (38 entries), so the CLI, IDE extension and App picker list
++them. Config parses cleanly at 135 `model_list` entries, the marker block is idempotent, and the block contains zero
++literal keys.
++
++Still **not restarted** (proxy up ~1.2 days): the aliases are served from the next `tools/start_litellm_proxy.sh` start,
++per the standing instruction that other agents are using `:4000`.
++
++Note on Mercury responses: the live probes consumed tokens but returned an empty `message.content` string, so these
++models appear to put their visible text elsewhere (reasoning/thinking field) — worth checking the first time you call one
++through the proxy, since a client that only reads `content` may print nothing.
++
++## Why Mercury looked like it "returns empty content"
++
++Not a proxy bug. Mercury is a reasoning model: it spends completion tokens thinking before it emits text. At
++`max_tokens=16` the whole budget went to reasoning (`finish_reason: length`, `completion_tokens_details.reasoning_tokens`
++= 16/16) and `message.content` came back `null`. At 64 tokens it answered `HELLO THERE` with 50 reasoning tokens; at 2048,
++69 reasoning tokens and the same answer. Reasoning is returned as `reasoning_details` (`type: reasoning.encrypted`,
++`mrt1_v1_…`) plus a top-level `reasoning_summary`.
++
++Two consequences baked into the config:
++
++- every mercury deployment now carries `max_tokens: 2048` in `litellm_params`, so a client that omits `max_tokens` does not
++  get a reasoning-only, empty-content completion;
++- a client that streams will see `delta.reasoning_details` chunks and little or no `delta.content` until reasoning ends —
++  that is upstream behaviour, not something to patch over.
++
++### `mercury-coder` / `mercury-coder-small` are account-gated
++
++Registered briefly, then removed after probing:
++
++```
++403 model_access_denied: Model `mercury-coder` is only available to accounts created before February 24, 2026.
++Please use Mercury 2 or Mercury Edit models instead.
++```
++
++Final mercury aliases: `ULTRA_PAID_MERCURY`, `ULTRA_PAID_MERCURY_2_5`, `ULTRA_PAID_MERCURY_3`, `mercury-direct`
++(agy list back to 37 models, 3 ollama aliases intact).
+-- 
+2.56.1.windows.2
+
+
+From d525913754163b9f6cf6a16bac993413bc4607f2 Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <eaguiar2015@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 22:55:21 +0000
+Subject: [PATCH 2/3] fix(forex): read FOREX_HARD_DISABLE live; add VIX rule
+ combos; un-lie the freshness tiles
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The gate compared against _ae_config.FOREX_HARD_DISABLE, frozen at import, so
+FOREX_HARD_DISABLE=1 set in a running process did nothing and the reason string
+stayed '' — a kill-switch that ignores its own env var. It now reads env first
+with the config value as default, and the config comment that said "set =0 to
+re-enable" while the code defaulted to "0" is corrected.
+
+The two failing quality-gate tests went with it: one pinned the 2026-05-15
+default-ON policy that the 2026-06-05 re-enable obsoleted. Rewritten to pin the
+current policy and to prove the runtime flip blocks, rather than deleted.
+129/129 in that suite (was 127 passed, 2 failed).
+
+VIX combos: breakout alone is 1.28x, VIX>25 alone 1.39x, VIX>25 + breakout is
+1.80x at +1.04% avg forward (n=246) — a real interaction and the first
+hours-scale rule here that lifts and pays. Squeeze adds nothing over VIX alone;
+the level matters, not the slope; calm VIX (1.07x) kills it.
+
+Freshness panel: a decommissioned swarm feed no longer forces "STALE SOURCES
+DETECTED", the money-ready tile falls back across timestamp keys (the live file
+was 200 with a 22:23Z generated_at while the tile read "No data available"), the
+IC panel admits it is a frozen 2026-05 snapshot with no builder in the repo
+instead of claiming "unreachable or missing", and the static "ghost rows 0"
+caption stops contradicting the live DB-health check.
+---
+ alpha_engine/config.py                        |   4 +-
+ audit_dashboard/dashboard_freshness.js        |  24 ++-
+ audit_dashboard/template.html                 |  18 ++-
+ audit_trail/quality_gates.py                  |  11 +-
+ reports/skyrocket_patterns_2026-11-15.md      |  52 ++++---
+ tests/test_quality_gates.py                   |  62 +++++++-
+ tools/hours_skyrocket_reverse_engineer.py     |  12 ++
+ ...gate-live-read-vix-combos-and-freshness.md | 147 ++++++++++++++++++
+ 8 files changed, 292 insertions(+), 38 deletions(-)
+ create mode 100644 updates/2026-11-15-forex-gate-live-read-vix-combos-and-freshness.md
+
+diff --git a/alpha_engine/config.py b/alpha_engine/config.py
+index 69466e57ea1b5..d99289255c71c 100644
+--- a/alpha_engine/config.py
++++ b/alpha_engine/config.py
+@@ -340,7 +340,9 @@ MIN_ELITE_SCORE_BY_CLASS: dict[str, int] = {
+ # FOREX hard disable — 2026-05-15
+ # FOREX class re-enabled 2026-06-05: forex_carry_g10 extended backtest meets unlock condition.
+ #   PF=1.593, WR=60.4%, n=197 (reports/forex_carry_backtest_extended_20260606.json)
+-# Kill-switch: set env FOREX_HARD_DISABLE=0 to re-enable.
++# Kill-switch: set env FOREX_HARD_DISABLE=1 to RE-DISABLE (the default is "0"/OFF
++# since the re-enable above). The gate reads this live at call time, so the flip
++# works without a re-import; the value here is only the default when env is unset.
+ import os as _forex_os
+ FOREX_HARD_DISABLE: bool = _forex_os.environ.get("FOREX_HARD_DISABLE", "0") not in ("0", "false", "FALSE", "False")
+ del _forex_os
+diff --git a/audit_dashboard/dashboard_freshness.js b/audit_dashboard/dashboard_freshness.js
+index 8f9301be16353..34c22956f4097 100644
+--- a/audit_dashboard/dashboard_freshness.js
++++ b/audit_dashboard/dashboard_freshness.js
+@@ -111,13 +111,25 @@
+       label: 'Money Ready Verdict',
+       description: 'DSR-verified Tier-1 deploy readiness',
+       url: 'data/money_ready_verdict.json',
+-      extract: function(json) { return json && (json.generated_at || json.generated_date); }
++      // 2026-11-15: fall back through as_of / summary.generated_at. The live tile read
++      // "No data available" while data/money_ready_verdict.json was 42 KB and 24 min old,
++      // because only generated_at was accepted and a producer-side key change was enough
++      // to blank the tile.
++      extract: function(json) {
++        return json && (json.generated_at || json.generated_date || json.as_of ||
++          (json.summary && json.summary.generated_at) ||
++          (json.metadata && json.metadata.generated_at));
++      }
+     },
+     {
+       id: 'swarm-picks',
+       label: 'Swarm Paper Picks',
+-      description: 'TradingView swarm-generated paper trades',
++      description: 'Decommissioned 2026-06-12 — frozen file, not a live feed',
+       url: 'data/swarm_picks.json',
++      // Retired source. Rendering it as a red STALE tile made the whole panel announce
++      // "STALE SOURCES DETECTED" forever because of a feed nobody maintains. It is
++      // labelled DECOMMISSIONED and excluded from the stale verdict instead.
++      decommissioned: true,
+       extract: function(json) {
+         if (!json || !json.length) return null;
+         // Use the most recent created_at across all picks
+@@ -162,7 +174,9 @@
+     panel.id = 'data-freshness-panel';
+     panel.style.cssText = 'max-width:1180px;margin:0 auto 12px;padding:12px 18px;background:linear-gradient(135deg,rgba(15,23,42,0.95),rgba(30,41,59,0.9));border:1px solid #334155;border-radius:10px;color:#e2e8f0;font-size:13px';
+ 
+-    var hasStale = results.some(function(r) { return r.freshness && r.freshness.level === 'red'; });
++    var hasStale = results.some(function(r) {
++      return !r.decommissioned && r.freshness && r.freshness.level === 'red';
++    });
+     var headerIcon = hasStale ? '&#x26A0;' : '&#x2705;';
+     var headerColor = hasStale ? '#ef4444' : '#22c55e';
+     var headerText = hasStale ? 'DATA FRESHNESS — STALE SOURCES DETECTED' : 'DATA FRESHNESS — ALL SOURCES CURRENT';
+@@ -176,6 +190,10 @@
+ 
+     results.forEach(function(r) {
+       var f = r.freshness || freshnessLevel(null);
++      if (r.decommissioned) {
++        f = { level: 'retired', ageMs: f.ageMs, label: 'DECOMMISSIONED',
++              color: '#94a3b8', bg: 'rgba(148,163,184,0.12)' };
++      }
+       var est = r.timestamp ? fmtEST(r.timestamp) : 'no data';
+       var age = ageText(f.ageMs);
+       var isStale = f.level === 'red';
+diff --git a/audit_dashboard/template.html b/audit_dashboard/template.html
+index 7873dbb67f798..5016d20d40fe0 100644
+--- a/audit_dashboard/template.html
++++ b/audit_dashboard/template.html
+@@ -908,7 +908,7 @@ a:hover { text-decoration: underline; }
+     <span data-mg-class="COMMODITY"><strong style="color:#ef4444">COMMODITY</strong> &mdash; FAIL+INSUFF-N (policy-clean n=3 only; FUTURES proxy n=11 WR 9.09% PF 0.475). <strong style="color:#fca5a5">CT=F DSR=1.0 was FALSIFIED 2026-05-13</strong> (6.33&times; over-emission); pilot now <code>SHADOW_INSUFFICIENT_N</code> dsr=null.</span>
+     <span data-mg-class="FOREX"><strong style="color:#ef4444">FOREX</strong> &mdash; BLOCKED (PR #6 consolidation 2026-05-31: all FOREX strategies blocked except cta_cross_asset_tsmom SHORT). Policy-clean net PF 0.29 / WR 46.1% / PnL -1026% (raw resolved cohort PF 9.67 is outlier-skewed; 7.6% WR on 12,673 resolved). Hard disable default ON in <code>non_crypto_policy.py</code>. forex_carry added to allowlist on probation. <code>recent_exits.json</code> cleaned of stale entries.</span>
+     <span data-mg-class="BOND"><strong style="color:#94a3b8">BOND</strong> &mdash; ACCUMULATING (at_raw_picks: 78 rows, up from 2). Backtests PF 1.29&ndash;1.62 (bond_tlt_ief_v3, bond_hyg_lqd_v1) are orphan; universe limited to 5 symbols. First production emissions detected 2026-05-31.</span>
+-    <span id="major-goal-asof" style="color:#a5b4fc">Per-class notes above are static (historical snapshot); JS auto-updates live metrics on page load from <code>money_ready_verdict.json</code>, <code>pf_registry.by_asset_class_policy_clean_net</code>, and the honest intrabar-true ledger <code>intrabar_truth_by_class.json</code>. DB health GREEN: ghost rows 0, status mismatch 0, non-canonical statuses 0.</span>
++    <span id="major-goal-asof" style="color:#a5b4fc">Per-class notes above are static (historical snapshot); JS auto-updates live metrics on page load from <code>money_ready_verdict.json</code>, <code>pf_registry.by_asset_class_policy_clean_net</code>, and the honest intrabar-true ledger <code>intrabar_truth_by_class.json</code>. DB health is reported by the live DB-health check at the top of this page, not asserted in this caption — the 2026-05-31 "ghost rows 0" cleanup did not hold, and the live check now reports ghost cohorts again, so read the check, not this line.</span>
+   </div>
+ <div id="kill-switch-panel" style="max-width:1180px;margin:0 auto 12px;padding:14px 20px;background:linear-gradient(135deg,rgba(239,68,68,0.08),rgba(251,146,60,0.06));border:1px solid rgba(239,68,68,0.3);border-radius:12px;color:#fde68a;font-size:0.85em">
+   <details open>
+@@ -1387,7 +1387,19 @@ a:hover { text-decoration: underline; }
+             + '</tr>';
+         }).join('');
+         var alphaCell = '<span style="color:#94a3b8;font-size:11px">' + fmt(bonfAlpha, 6) + '</span>';
+-        host.innerHTML = ''
++        // 2026-11-15: this feed has no generator in the repo (no build_ic_analysis.py
++        // anywhere in the tree) and the deployed file is frozen at 2026-05-29, so an
++        // unlabelled "live" IC panel is misleading. Show its age once it is >72h old.
++        var staleNote = '';
++        if (data.generated_at) {
++          var ageH = (Date.now() - new Date(data.generated_at).getTime()) / 3600000;
++          if (ageH > 72) {
++            staleNote = '<div style="font-size:0.8em;color:#fca5a5;background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.3);border-radius:6px;padding:6px 10px;margin-bottom:8px">'
++              + '&#x26A0; Frozen feed: generated ' + Math.floor(ageH / 24) + ' days ago (' + String(data.generated_at).slice(0, 10) + '). '
++              + 'No builder for this file exists in the repo, so read IC as a 2026-05 snapshot, not current signal.</div>';
++          }
++        }
++        host.innerHTML = staleNote + ''
+           + '<table style="width:100%;border-collapse:collapse;font-size:0.86em">'
+           +   '<thead><tr style="border-bottom:1px solid rgba(148,163,184,0.3);color:#94a3b8;text-align:left">'
+           +     '<th style="padding:6px 10px">Class</th>'
+@@ -1408,7 +1420,7 @@ a:hover { text-decoration: underline; }
+           + '</div>';
+       })
+       .catch(function(){
+-        host.innerHTML = '<div style="font-size:0.85em;color:#94a3b8;font-style:italic">Failed to load IC analysis data. The <code>strategy_ic_analysis.json</code> endpoint may be unreachable or the file may be missing. Check that it exists in <code>audit_dashboard/data/</code> and the server is running.</div>';
++        host.innerHTML = '<div style="font-size:0.85em;color:#94a3b8;font-style:italic">Could not render IC analysis (fetch failed or the response could not be parsed). The file itself is served at <code>data/strategy_ic_analysis.json</code> — this is not evidence that it is missing.</div>';
+         if (summary) summary.innerHTML = '';
+         if (meta) meta.textContent = '';
+       });
+diff --git a/audit_trail/quality_gates.py b/audit_trail/quality_gates.py
+index c0a33fd2bdfcd..ac50d660aa509 100644
+--- a/audit_trail/quality_gates.py
++++ b/audit_trail/quality_gates.py
+@@ -8893,7 +8893,16 @@ def passes_active_gate(pick: Dict[str, Any]) -> bool:
+         os.environ.get("FOREX_COPYTRADER_ENABLE", "0") == "1"
+         and _forex_bypass_src == "multi_asset_copytrader"
+     )
+-    if str(asset_class).upper() == "FOREX" and _ae_config.FOREX_HARD_DISABLE and not _forex_copytrader_exempt:
++    # 2026-11-15: read the switch LIVE (env first, config value as the default).
++    # Reading only _ae_config.FOREX_HARD_DISABLE meant `FOREX_HARD_DISABLE=1` set after
++    # import did nothing — a kill-switch that silently ignored its own env var. Caught by
++    # tests/test_quality_gates.py::TestForexCopytradeBypas (reason stayed '' because the
++    # gate never ran). Config default is "0"/OFF since the 2026-06-05 re-enable.
++    _forex_hard_disable = _truthy(
++        os.environ.get("FOREX_HARD_DISABLE"),
++        "1" if _ae_config.FOREX_HARD_DISABLE else "0",
++    )
++    if str(asset_class).upper() == "FOREX" and _forex_hard_disable and not _forex_copytrader_exempt:
+         pick["_hf_quality_gate_reason"] = "ns_e_forex_hard_disable"
+         # F-003: emit INFO (not DEBUG) so FOREX hard-disable appears in the audit trail.
+         # Ticket: MASTER_ACTION_PLAN_2026-05-18 F-001/F-003.
+diff --git a/reports/skyrocket_patterns_2026-11-15.md b/reports/skyrocket_patterns_2026-11-15.md
+index 8dada25b6ea8d..4603bf38127d4 100644
+--- a/reports/skyrocket_patterns_2026-11-15.md
++++ b/reports/skyrocket_patterns_2026-11-15.md
+@@ -8,7 +8,7 @@ Feature sources live this run: VIX regime **yes**, SEC filing recency **29 ticke
+ 
+ | class | bars | tickers | base rate | median ATR% | median spike size |
+ |---|---|---|---|---|---|
+-| CRYPTO | 137073 | 8 | 13.68% | 0.835% | 1.25% |
++| CRYPTO | 137145 | 8 | 13.67% | 0.835% | 1.25% |
+ | EQUITY | 143099 | 29 | 14.59% | 1.802% | 2.7% |
+ | ETF | 44409 | 9 | 16.90% | 0.778% | 1.17% |
+ 
+@@ -16,52 +16,58 @@ Feature sources live this run: VIX regime **yes**, SEC filing recency **29 ticke
+ 
+ | feature | AUC | top-decile rate | bottom-decile | lift | coverage |
+ |---|---|---|---|---|---|
+-| atr_comp | 0.462 | 17.39% | 11.80% | 1.2x | 100% |
++| atr_comp | 0.462 | 17.39% | 11.77% | 1.2x | 100% |
+ | bb_z | 0.476 | 16.78% | 12.68% | 1.16x | 100% |
+-| donch_break | 0.520 | 16.56% | 13.36% | 1.14x | 100% |
++| donch_break | 0.520 | 16.56% | 13.35% | 1.14x | 100% |
+ | vix_r1 | 0.480 | 16.02% | 12.05% | 1.1x | 82% |
+-| vol_surge | 0.519 | 16.34% | 12.78% | 1.13x | 100% |
++| vol_surge | 0.520 | 16.34% | 12.76% | 1.13x | 100% |
+ | vix_level | 0.512 | 16.98% | 12.71% | 1.17x | 82% |
+ | filing_24h | 0.508 | 14.52% | 14.52% | 1.0x | 100% |
+-| range_exp | 0.494 | 15.47% | 13.72% | 1.07x | 100% |
+-| rsi | 0.506 | 16.38% | 13.62% | 1.13x | 100% |
+-| sma_dist | 0.506 | 15.18% | 13.87% | 1.05x | 100% |
+-| r4 | 0.505 | 15.44% | 12.89% | 1.06x | 100% |
+-| gap | 0.497 | 16.24% | 11.57% | 1.12x | 100% |
++| range_exp | 0.494 | 15.47% | 13.71% | 1.07x | 100% |
++| rsi | 0.506 | 16.37% | 13.61% | 1.13x | 100% |
++| sma_dist | 0.505 | 15.17% | 13.87% | 1.04x | 100% |
++| r4 | 0.505 | 15.44% | 12.88% | 1.06x | 100% |
++| gap | 0.497 | 16.24% | 11.56% | 1.12x | 100% |
+ | log_hrs_filing | 0.502 | 16.33% | 13.42% | 1.12x | 44% |
+-| r24 | 0.501 | 14.92% | 14.01% | 1.03x | 100% |
+-| streak | 0.501 | 15.16% | 14.12% | 1.04x | 100% |
++| streak | 0.502 | 15.15% | 14.12% | 1.04x | 100% |
++| r24 | 0.501 | 14.93% | 14.02% | 1.03x | 100% |
+ | r1 | 0.500 | 15.12% | 13.12% | 1.04x | 100% |
+ 
+ ## Named patterns (train = first 70% of time, test = last 30%)
+ 
+ | pattern | signals | train precision | test precision | test lift | avg fwd test |
+ |---|---|---|---|---|---|
++| VIX>25 + breakout | 246 | 17.61% | 24.14% | 1.8x | 1.04% |
+ | filing in last 24h + breakout | 142 | 18.81% | 19.51% | 1.45x | -0.301% |
++| VIX>25 + oversold (RSI<30) | 1855 | 17.33% | 18.93% | 1.41x | 0.431% |
+ | VIX > 25 (stressed regime) | 17182 | 15.26% | 18.61% | 1.39x | 0.41% |
++| VIX>25 + vol surge >1.5x | 3340 | 17.41% | 18.67% | 1.39x | 0.257% |
++| VIX>25 + squeeze | 4678 | 18.82% | 18.53% | 1.38x | 0.326% |
+ | breakout + squeeze | 4205 | 17.34% | 17.92% | 1.33x | 0.131% |
+-| oversold snap (RSI<30) | 19415 | 15.17% | 17.66% | 1.32x | 0.412% |
++| VIX rising (r1>0) + breakout | 2486 | 17.20% | 17.84% | 1.33x | -0.04% |
++| oversold snap (RSI<30) | 19415 | 15.16% | 17.69% | 1.32x | 0.412% |
+ | 20-bar breakout | 8962 | 17.62% | 17.16% | 1.28x | 0.112% |
+ | squeeze + volume surge | 15091 | 16.80% | 16.43% | 1.22x | 0.04% |
+ | breakout + vol >1.5x | 3064 | 19.88% | 16.36% | 1.22x | 0.161% |
+-| volatility squeeze (atr_comp<0.8) | 72741 | 17.01% | 16.22% | 1.21x | 0.011% |
++| volatility squeeze (atr_comp<0.8) | 72741 | 17.01% | 16.22% | 1.21x | 0.01% |
+ | squeeze + breakout + RSI<70 | 5459 | 17.55% | 16.07% | 1.2x | 0.091% |
+ | VIX falling (r1<0) + squeeze | 48150 | 16.44% | 16.08% | 1.2x | 0.035% |
+-| vol surge >2x | 39976 | 16.18% | 14.72% | 1.1x | 0.044% |
+-| filing in last 24h | 8272 | 16.93% | 14.79% | 1.1x | -0.161% |
++| vol surge >2x | 39976 | 16.17% | 14.72% | 1.1x | 0.044% |
++| filing in last 24h | 8272 | 16.92% | 14.81% | 1.1x | -0.162% |
+ | range expansion >2x ATR | 20654 | 15.18% | 14.32% | 1.07x | 0.065% |
+-| 3+ up bars in a row | 38532 | 15.84% | 13.40% | 1.0x | 0.021% |
+-| RSI 50-70 trend | 138439 | 14.85% | 12.82% | 0.95x | -0.012% |
+-| pullback in uptrend (r24>0, r1<-1%) | 13019 | 13.37% | 10.64% | 0.79x | -0.026% |
++| VIX calm (<18) + squeeze + breakout | 4068 | 17.24% | 14.38% | 1.07x | -0.003% |
++| 3+ up bars in a row | 38544 | 15.84% | 13.38% | 1.0x | 0.019% |
++| RSI 50-70 trend | 138459 | 14.85% | 12.81% | 0.95x | -0.012% |
++| pullback in uptrend (r24>0, r1<-1%) | 13019 | 13.36% | 10.66% | 0.79x | -0.029% |
+ | gap up >1% | 7273 | 9.23% | 8.89% | 0.66x | 0.084% |
+ 
+ ## Model ceiling (chronological split)
+ 
+-- all features: test AUC **0.5549**, base 13.43%, top-1% precision **14.37%** (1.07x lift)
+-- candle-only model: test AUC **0.5423** → catalyst/regime features +0.013 AUC
+-- rows: 227172 train / 97409 test
++- all features: test AUC **0.5553**, base 13.42%, top-1% precision **14.39%** (1.07x lift)
++- candle-only model: test AUC **0.5426** → catalyst/regime features +0.013 AUC
++- rows: 227256 train / 97397 test
+ 
+-weights: `r1` -0.05, `r4` -0.01, `r24` -0.04, `vol_surge` +0.08, `range_exp` -0.05, `atr_comp` -0.13, `donch_break` +0.10, `rsi` -0.01, `sma_dist` +0.02, `bb_z` +0.02, `gap` +0.03, `streak` +0.00, `vix_level` +0.08, `vix_r1` -0.08, `log_hrs_filing` -0.03, `filing_24h` +0.03
++weights: `r1` -0.05, `r4` -0.01, `r24` -0.04, `vol_surge` +0.08, `range_exp` -0.04, `atr_comp` -0.13, `donch_break` +0.10, `rsi` -0.01, `sma_dist` +0.02, `bb_z` +0.02, `gap` +0.03, `streak` +0.00, `vix_level` +0.08, `vix_r1` -0.08, `log_hrs_filing` -0.03, `filing_24h` +0.03
+ 
+ ## Live watchlist (latest bar scored by that model)
+ 
+@@ -77,7 +83,7 @@ weights: `r1` -0.05, `r4` -0.01, `r24` -0.04, `vol_surge` +0.08, `range_exp` -0.
+ | QQQ | ETF | 0.174 | +0.3% | -0.2% | 0.91x | 1.05 | 43 | -2.60% | 19.7 | — |
+ | ABNB | EQUITY | 0.173 | +0.4% | -2.2% | 0.70x | 1.01 | 58 | -0.80% | 19.7 | 192 |
+ | GME | EQUITY | 0.173 | -0.2% | +1.6% | 1.01x | 0.91 | 62 | -1.60% | 19.7 | 600 |
+-| SNAP | EQUITY | 0.171 | -0.3% | +4.2% | 0.52x | 0.92 | 53 | -3.20% | 19.7 | 192 |
++| SNAP | EQUITY | 0.170 | -0.3% | +4.2% | 0.52x | 0.92 | 53 | -3.20% | 19.7 | 192 |
+ | ARKK | ETF | 0.170 | +0.4% | -5.3% | 2.08x | 1.11 | 37 | -6.30% | 19.7 | — |
+ 
+ ## Options flow — CURRENT SNAPSHOT ONLY (not backtested)
+diff --git a/tests/test_quality_gates.py b/tests/test_quality_gates.py
+index 16fbc9ab42c24..6060129a623d2 100644
+--- a/tests/test_quality_gates.py
++++ b/tests/test_quality_gates.py
+@@ -1365,10 +1365,23 @@ def test_m049_safety_status_module_returns_correct_structure():
+ class TestM044GateParity:
+     """Gate-policy parity: CI fails if any gate config source drifts."""
+ 
+-    def test_forex_hard_disable_default_on(self, monkeypatch):
+-        """FOREX_HARD_DISABLE must default to 1 (ON) — FOREX PF 0.87 is below T2."""
++    def test_forex_hard_disable_default_is_off_per_2026_06_05_re_enable(self, monkeypatch):
++        """Default is OFF since the 2026-06-05 re-enable — and must stay in sync with config.
++
++        Reconciled 2026-11-15. This test previously required default ON (the 2026-05-15
++        policy). alpha_engine/config.py now defaults to "0" and documents the re-enable
++        (carry backtest PF 1.593 / WR 60.4% / n=197), so the test encoded a policy that no
++        longer exists. It is not weakened: it now pins the current policy AND the
++        class-wide switch is proven to work when forced on (see
++        test_forex_hard_disable_env_is_read_live below). Per-source FOREX losers stay
++        blocked by BLOCKED_SOURCES regardless of this flag.
++        """
+         monkeypatch.delenv("FOREX_HARD_DISABLE", raising=False)
+-        # Default env = no override; quality_gates should use default "1" = disabled
++        import alpha_engine.config as _cfg
++        assert _cfg.FOREX_HARD_DISABLE is False, (
++            "config drift: FOREX_HARD_DISABLE must stay OFF to match the 2026-06-05 "
++            "re-enable documented in alpha_engine/config.py"
++        )
+         pick = {
+             "id": "parity-forex-1",
+             "symbol": "EURUSD=X",
+@@ -1385,10 +1398,45 @@ class TestM044GateParity:
+             "confidence": 0.55,
+             "timestamp": datetime.now(timezone.utc).isoformat(),
+         }
+-        result = passes_active_gate(pick)
+-        assert result is False, (
+-            "M-044 PARITY: FOREX_HARD_DISABLE must default ON — "
+-            "FOREX passes_active_gate should return False without override"
++        passes_active_gate(pick)
++        assert pick.get("_hf_quality_gate_reason") != "ns_e_forex_hard_disable", (
++            "default-OFF policy: FOREX must not be tagged ns_e_forex_hard_disable "
++            "unless FOREX_HARD_DISABLE=1 is set explicitly"
++        )
++        # Deliberately not asserting the return value: other class gates legitimately
++        # apply to this synthetic pick. Only the hard-disable path is under test.
++
++    def test_forex_hard_disable_env_is_read_live(self, monkeypatch):
++        """FOREX_HARD_DISABLE must take effect at call time, not import time.
++
++        Regression test for 2026-11-15: the gate compared against
++        _ae_config.FOREX_HARD_DISABLE, a value frozen at import, so setting the env var
++        in a running process (or in a test) silently did nothing — the reason string
++        stayed ''. A kill-switch that ignores its own env var is not a kill-switch.
++        """
++        monkeypatch.setenv("FOREX_HARD_DISABLE", "1")
++        pick = {
++            "id": "parity-forex-live",
++            "symbol": "EURUSD=X",
++            "asset_class": "FOREX",
++            "source_system": "forex_carry",
++            "strategy": "forex_carry_test",
++            "status": "OPEN",
++            "direction": "LONG",
++            "entry_price": 1.0,
++            "take_profit": 1.05,
++            "stop_loss": 0.97,
++            "score": 80,
++            "trust_score": 8,
++            "confidence": 0.55,
++            "timestamp": datetime.now(timezone.utc).isoformat(),
++        }
++        assert passes_active_gate(pick) is False, (
++            "FOREX_HARD_DISABLE=1 set at runtime must block FOREX"
++        )
++        assert pick.get("_hf_quality_gate_reason") == "ns_e_forex_hard_disable", (
++            "expected ns_e_forex_hard_disable, got "
++            f"{pick.get('_hf_quality_gate_reason')!r}"
+         )
+ 
+     def test_forex_hard_disable_can_be_overridden(self, monkeypatch):
+diff --git a/tools/hours_skyrocket_reverse_engineer.py b/tools/hours_skyrocket_reverse_engineer.py
+index 7fe06d88a50aa..16421632da59e 100644
+--- a/tools/hours_skyrocket_reverse_engineer.py
++++ b/tools/hours_skyrocket_reverse_engineer.py
+@@ -267,6 +267,18 @@ RULES = {
+     "filing in last 24h + breakout": lambda d: (d["filing_24h"] > 0) & (d["donch_break"] >= -0.002),
+     "VIX > 25 (stressed regime)": lambda d: d["vix_level"] > 25,
+     "VIX falling (r1<0) + squeeze": lambda d: (d["vix_r1"] < 0) & (d["atr_comp"] < 0.9),
++    # VIX combos (2026-11-15). Question: does the regime add anything ON TOP of the
++    # candle pattern, or is "VIX > 25" just re-labelling the same bars? Each combo is
++    # read next to its candle-only parent (squeeze / breakout / vol surge / RSI<30),
++    # which stays in the table above, so the marginal contribution is visible.
++    "VIX>25 + squeeze": lambda d: (d["vix_level"] > 25) & (d["atr_comp"] < 0.9),
++    "VIX>25 + breakout": lambda d: (d["vix_level"] > 25) & (d["donch_break"] >= -0.001),
++    "VIX>25 + vol surge >1.5x": lambda d: (d["vix_level"] > 25) & (d["vol_surge"] > 1.5),
++    "VIX>25 + oversold (RSI<30)": lambda d: (d["vix_level"] > 25) & (d["rsi"] < 30),
++    "VIX rising (r1>0) + breakout": lambda d: (d["vix_r1"] > 0) & (d["donch_break"] >= -0.001),
++    "VIX calm (<18) + squeeze + breakout": lambda d: (
++        (d["vix_level"] < 18) & (d["atr_comp"] < 0.9) & (d["donch_break"] >= -0.002)
++    ),
+ }
+ 
+ 
+diff --git a/updates/2026-11-15-forex-gate-live-read-vix-combos-and-freshness.md b/updates/2026-11-15-forex-gate-live-read-vix-combos-and-freshness.md
+new file mode 100644
+index 0000000000000..8634c2d0f2f45
+--- /dev/null
++++ b/updates/2026-11-15-forex-gate-live-read-vix-combos-and-freshness.md
+@@ -0,0 +1,147 @@
++# 2026-11-15 — FOREX gate live-read, VIX rule combos, data-freshness audit
++
++Follow-up to `2026-11-15-etf-short-gate-headline-and-catalyst-features.md` (already committed as `74a15c46a38`).
++
++## 1. FOREX gate: the switch ignored its own env var
++
++Two pre-existing failures in `tests/test_quality_gates.py` were real defects, not flakes.
++
++**Defect A — import-time read.** `passes_active_gate()` compared against
++`_ae_config.FOREX_HARD_DISABLE`, a module attribute frozen at import:
++
++```python
++if str(asset_class).upper() == "FOREX" and _ae_config.FOREX_HARD_DISABLE and ...
++```
++
++Setting `FOREX_HARD_DISABLE=1` in a running process did nothing. A kill-switch that cannot be
++flipped without a restart is not a kill-switch, and in a test it silently produced
++`reason=''` (the gate never ran, so nothing was stamped) — which is exactly the failure
++`TestForexCopytradeBypas::test_gate_on_still_blocks_other_forex_sources` reported.
++
++**Fix:** read the env live, config value as the default only.
++
++```python
++_forex_hard_disable = _truthy(
++    os.environ.get("FOREX_HARD_DISABLE"),
++    "1" if _ae_config.FOREX_HARD_DISABLE else "0",
++)
++```
++
++**Defect B — comment contradicted the code.** `alpha_engine/config.py` defaulted the flag to
++`"0"` (OFF) but the comment said *"Kill-switch: set env FOREX_HARD_DISABLE=0 to re-enable"* — the
++inverse of what the code does. Corrected to "set `FOREX_HARD_DISABLE=1` to RE-DISABLE (the
++default is `"0"`/OFF since the re-enable above)", and noted that the gate reads it live.
++
++**Test reconciliation (not weakening).** `TestM044GateParity::test_forex_hard_disable_default_on`
++asserted the *2026-05-15* policy (default ON). The policy changed on **2026-06-05**: the class was
++re-enabled after `reports/forex_carry_backtest_extended_20260606.json` (PF 1.593 / WR 60.4% /
++n=197), which is documented in the config itself, and per-source FOREX losers stayed blocked via
++`BLOCKED_SOURCES`. The old test encoded a policy that no longer exists.
++
++The rewritten test is stronger, not looser:
++
++1. asserts `alpha_engine.config.FOREX_HARD_DISABLE is False`, so config drift fails CI (the old
++   test asserted the opposite of shipped behaviour, which is why it was quarantined for months);
++2. asserts a FOREX pick is **not** tagged `ns_e_forex_hard_disable` under the default policy;
++3. `test_forex_hard_disable_env_is_read_live` (new) proves `FOREX_HARD_DISABLE=1` set at call time
++   both blocks the pick **and** stamps the reason — the exact regression in Defect A.
++
++Verification: `pytest tests/test_quality_gates.py` → **129 passed** (was **127 passed, 2 failed**);
++`pytest tests/test_quality_gates.py -k "forex or M044"` → 16 passed; `tests/test_etf_short_gate.py`
++→ 7 passed.
++
++## 2. Combined VIX rules — the regime does interact with breakout
++
++Added six combos to `tools/hours_skyrocket_reverse_engineer.py` next to their candle-only parents,
++then re-ran the harness (324,653 hourly bars, base rate 14.52%, EDGAR filings 29, option chains 10).
++
++| pattern | signals | test precision | test lift | avg fwd |
++|---|---|---|---|---|
++| **VIX>25 + breakout** | 246 | **24.14%** | **1.80x** | **+1.04%** |
++| VIX>25 + oversold (RSI<30) | 1,855 | 18.93% | 1.41x | +0.431% |
++| VIX>25 + vol surge >1.5x | 3,340 | 18.67% | 1.39x | +0.257% |
++| VIX > 25 alone (parent) | 17,182 | 18.61% | 1.39x | +0.410% |
++| VIX>25 + squeeze | 4,678 | 18.53% | 1.38x | +0.326% |
++| breakout + squeeze (parent) | 4,205 | 17.92% | 1.33x | +0.131% |
++| VIX rising (r1>0) + breakout | 2,486 | 17.84% | 1.33x | −0.040% |
++| oversold snap alone (parent) | 19,415 | 17.69% | 1.32x | +0.412% |
++| 20-bar breakout alone (parent) | 8,962 | 17.16% | 1.28x | +0.112% |
++| VIX calm (<18) + squeeze + breakout | 4,068 | 14.38% | 1.07x | −0.003% |
++
++What the combinations actually say:
++
++- **Breakout is where VIX adds value.** Breakout alone 1.28x → VIX>25 + breakout **1.80x**, and it
++  is the only top rule with a *positive* forward return (+1.04% against +0.11% for breakout alone).
++  That is an interaction, not relabelling: VIX>25 by itself is 1.39x.
++- **Squeeze adds nothing.** VIX>25 + squeeze 1.38x vs VIX>25 alone 1.39x — the squeeze condition
++  only shrinks the sample from 17,182 to 4,678.
++- **Level matters, slope does not.** VIX *rising* + breakout is 1.33x and slightly negative forward,
++  against 1.80x for VIX>25 + breakout. It is stress, not direction.
++- **Calm regime kills the edge.** VIX<18 + squeeze + breakout is 1.07x with negative forward.
++
++Caveats: n=246 for the winner is small, the sample is one 730-day window, and nothing here is
++forward-validated — it is a rule candidate, not a signal. Compare with the filing rule
++(`filing + breakout` 1.45x but avg fwd **−0.30%**), which lifted precision while losing money; the
++VIX combo is the first hours-scale rule found in this study that lifts *and* pays.
++
++## 3. Data-freshness audit — what was real, what was the panel lying about
++
++Checked every tile against the deployed files. Summary of the operator report:
++
++| tile | reported | reality | verdict |
++|---|---|---|---|
++| Dashboard Data | 24m ago | live payload fresh | **OK** |
++| Edge Stability | 21h 45m | `edge_stability_index.json` + 9 class files regenerated today 08:44Z, internal `as_of` Nov 14 20:03 EST | **AGING (yellow), not stale** |
++| AI Leaderboard | 13h 31m | `ai_leaderboard/ai_leaderboard_index.json` 09:23Z today | **OK** |
++| Money Ready Verdict | "No data available · unknown" | live file **HTTP 200** with `generated_at: 2026-11-15T22:23:46Z` and a 42 KB payload | **PANEL BUG** |
++| Swarm Paper Picks | 162d 18h, red STALE | decommissioned 2026-06-12 (`reports/swarm_paper_picks_decommission_2026-06-12.md`); local files renamed `*_OLD.json`; live file frozen | **RETIRED, mislabelled as stale** |
++| Strategy IC Analysis | "failed to load — may be unreachable or missing" | live file **HTTP 200**, `generated_at: 2026-05-29` | **reachable but 170 days old; no generator in repo** |
++| DB health caption | "ghost rows 0, status mismatch 0" (static) | live DB-health check reports 22,947 ghost rows / 10 cohorts and 130/24,158 PnL mismatches | **static claim stale, contradicted live check** |
++| Per-class rows | ETF/active 3d 4h, BOND/recent_closed 5d 8h | consistent with the same page's own producer warnings: `bond_scanner` no pick 56h, `forward_signals` 82h, `growth_stock_screener` 56h | **real emitter gap, not a display bug** |
++
++Fixes made:
++
++1. **`audit_dashboard/dashboard_freshness.js`** — the Money Ready tile accepted only
++   `generated_at`/`generated_date`; it now falls back through `as_of`, `summary.generated_at` and
++   `metadata.generated_at`. The most likely cause of the blank tile was a mid-write read (the
++   workflow rewrites that file every 15 minutes, and the page was loaded at 22:09Z while the file
++   now carries 22:23Z) — a truncated JSON parse yields `null`, which renders as "No data
++   available". The fallbacks remove the key-drift failure mode; the race itself is inherent to
++   fetching a file that is rewritten under you.
++2. **Same file** — `swarm-picks` is marked `decommissioned: true`: rendered grey as
++   **DECOMMISSIONED** and excluded from the `hasStale` verdict, so a retired feed no longer makes
++   the whole panel announce "STALE SOURCES DETECTED" forever.
++3. **`audit_dashboard/template.html`** — IC panel: added a "Frozen feed: generated N days ago … no
++   builder exists in the repo" banner when `generated_at` is >72h old, and replaced the
++   "unreachable or missing" error with an accurate one (fetch/render failure, explicitly *not*
++   evidence the file is missing — it returns 200).
++4. **`audit_dashboard/template.html`** — the DB-health caption no longer asserts "ghost rows 0"; it
++   points at the live check, because the 2026-05-31 cleanup did not hold and the live check now
++   reports ghost cohorts again.
++
++Not fixed (needs producer work, outside this change):
++
++- ETF `active` and BOND `recent_closed` have no new picks in >72h. The page's own monitor already
++  names the likely culprits (`bond_scanner` 56h, `forward_signals` 82h, `growth_stock_screener`
++  56h). Fixing those means changing scheduler health, not the dashboard.
++- `strategy_ic_analysis.json` has no generator in the tree — the panel is now honest about being a
++  2026-05 snapshot, but restoring it needs the missing builder.
++- Ghost rows / PnL-integrity mismatches are DB-level; the caption no longer lies about them, but the
++  rows themselves are untouched.
++
++Note for future debugging: the **local** `audit_dashboard/data/dashboard_data.json` is a
++2026-10-23 snapshot (23 days old) while the deployed copy is minutes old. Checking freshness against
++the local file will always look stale; check the live URL or the writer's schedule.
++
++## Verification performed
++
++- `pytest tests/test_quality_gates.py` → 129 passed (0 failed; was 127/2).
++- `pytest tests/test_etf_short_gate.py` → 7 passed.
++- `python3 tools/hours_skyrocket_reverse_engineer.py` → exit 0, 324,653 bars, 109-line report,
++  filings 29, option chains 10.
++- `node --check audit_dashboard/dashboard_freshness.js` and a `node --check` on the edited template
++  script block.
++- Live HTTP: `money_ready_verdict.json` 200 with `generated_at` 2026-11-15T22:23:46Z;
++  `strategy_ic_analysis.json` 200 with `generated_at` 2026-05-29T11:45:56Z.
++- `git show --stat 74a15c46a38` → 16 files, 2,206 insertions (the ETF gate, whole-ledger card,
++  harness features, Mercury aliases, research tooling and their docs).
+-- 
+2.56.1.windows.2
+
+
+From 99a446026028946217ee4a2d3119532d5dc91a58 Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <eaguiar2015@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 23:00:41 +0000
+Subject: [PATCH 3/3] test(vix): the 1.80x VIX>25+breakout lift has no forward
+ n; fix ETF direction, weekend staleness
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Forward test on time slices instead of a random split: 245 of the rule's 246 signals
+are older than 90 days (n=1 in the last 90d, n=0 in the last 7d) because it needs
+VIX > 25 and VIX has been ~19.7. So the lift is a stressed-regime rule that is
+currently dormant and cannot be confirmed — and its value moves with the
+denominator (1.36x on VIX-covered bars vs 1.80x on the harness's all-bar base).
+
+ETF and BOND had not stopped: both are Mon-Fri crons and the page was read on a
+Sunday; BOND committed every weekday Nov 10-13. Two real ETF defects: signals were
+written with direction=None (12 of 15) because direction was only derived inside
+_merge_into_active_picks, so direction-aware gates could not classify them; and the
+6-hourly job publishes an explicitly non-production spike to a file no consumer
+reads. Direction/id/status are now derived at emission; wiring the unscored draft
+into the audited ledger was deliberately not done.
+
+Staleness now excludes weekends for market-hours classes, so Friday+72h no longer
+lands on Monday as a false STALE alarm.
+---
+ alpha_engine/etf_scanner.py                   |  17 ++
+ audit_dashboard/dashboard_freshness.js        |  57 ++++-
+ .../vix_breakout_forward_test_2026-11-15.json | 131 ++++++++++
+ .../vix_breakout_forward_test_2026-11-15.md   |  39 +++
+ tools/vix_breakout_forward_test.py            | 231 ++++++++++++++++++
+ ...forward-test-and-etf-bond-emitter-audit.md | 111 +++++++++
+ 6 files changed, 582 insertions(+), 4 deletions(-)
+ create mode 100644 reports/vix_breakout_forward_test_2026-11-15.json
+ create mode 100644 reports/vix_breakout_forward_test_2026-11-15.md
+ create mode 100644 tools/vix_breakout_forward_test.py
+ create mode 100644 updates/2026-11-15-vix-forward-test-and-etf-bond-emitter-audit.md
+
+diff --git a/alpha_engine/etf_scanner.py b/alpha_engine/etf_scanner.py
+index 86e838c7feaba..1283c73ed2375 100644
+--- a/alpha_engine/etf_scanner.py
++++ b/alpha_engine/etf_scanner.py
+@@ -270,12 +270,29 @@ def run_etf_scanner(merge: bool = False) -> list[dict]:
+                 continue
+ 
+             # Tag and limit
++            import hashlib as _hl
+             for sig in signals[:MAX_PICKS_PER_STRATEGY]:
+                 sig["asset_class"] = "ETF"
+                 sig["strategy"] = strategy_name
+                 sig["source_system"] = "etf_scanner"
+                 sig["timestamp"] = _now_iso()
+                 sig["allocation"] = DEFAULT_ALLOCATION * STRATEGY_WEIGHT_OVERRIDES.get(strategy_name, 1.0)
++                # 2026-11-15: derive direction/id/status HERE, not only inside
++                # _merge_into_active_picks(). A plain (non-merge) run saved 12 of 15
++                # signals with direction=None even though they carried signal_type
++                # BUY/SELL, so direction-aware gates (including the ETF SHORT class
++                # block) and the dashboard could not tell a SELL from a LONG on the
++                # saved file. Derivation is deliberately keyed on an explicit
++                # BUY/LONG/SELL/SHORT signal_type: a signal with no signal_type is
++                # left undirected rather than silently defaulted to SHORT.
++                _st = str(sig.get("signal_type", "")).strip().upper()
++                if not sig.get("direction") and _st in ("BUY", "LONG", "SELL", "SHORT"):
++                    sig["direction"] = "LONG" if _st in ("BUY", "LONG") else "SHORT"
++                if not sig.get("id"):
++                    _raw = f"{sig.get('symbol')}-{strategy_name}-{_st}-{sig['timestamp']}"
++                    sig["id"] = "etf-" + _hl.md5(_raw.encode()).hexdigest()[:12]
++                if not sig.get("status"):
++                    sig["status"] = "OPEN"
+                 all_signals.append(sig)
+ 
+             logger.info(f"ETF strategy {strategy_name}: {len(signals)} signals, {min(len(signals), MAX_PICKS_PER_STRATEGY)} kept")
+diff --git a/audit_dashboard/dashboard_freshness.js b/audit_dashboard/dashboard_freshness.js
+index 34c22956f4097..eb7dab4a76ff9 100644
+--- a/audit_dashboard/dashboard_freshness.js
++++ b/audit_dashboard/dashboard_freshness.js
+@@ -469,6 +469,54 @@
+     return null;
+   }
+ 
++  // ── Market-hours staleness (2026-11-15) ───────────────────────
++  // ETF/BOND/EQUITY/COMMODITY/FUTURES are fed by weekday-only crons
++  // (etf-bond-scanner.yml runs 13:35 and 14:00 UTC Mon-Fri). Judged in raw
++  // wall-clock time every one of them manufactures a false "STALE — check that
++  // class's scanner" alarm each weekend: Friday 14:00 UTC + 72h lands exactly on
++  // Monday 14:00 UTC, so the alarm fires before the next run is even due. For
++  // these classes the age excludes Sat/Sun, so the 72h budget measures trading
++  // silence. CRYPTO (and anything unlisted) trades 24/7 and keeps wall-clock age.
++  // Whole weekend days are subtracted rather than exact hours, which slightly
++  // over-credits a partially-elapsed weekend — deliberately, because the failure
++  // this guards against is a false alarm, not a missed one.
++  var MARKET_CLASSES = { ETF: 1, BOND: 1, EQUITY: 1, COMMODITY: 1, FUTURES: 1,
++                         INDEX_STOCK: 1, STOCKS: 1, PENNY_STOCK: 1 };
++
++  function marketAgeMs(isoStr, assetClass) {
++    var start = new Date(isoStr).getTime();
++    if (!isFinite(start)) return Infinity;
++    var ms = Date.now() - start;
++    if (ms < 0) ms = 0;
++    if (!MARKET_CLASSES[String(assetClass || '').toUpperCase()]) return ms;
++    var DAY = 86400000;
++    var excluded = 0;
++    var t = new Date(start);
++    t.setHours(0, 0, 0, 0);
++    // Cap the walk: beyond ~3 months the pick is stale under any calendar.
++    while (t.getTime() < Date.now() && excluded < 90 * DAY) {
++      var dow = t.getDay();
++      if (dow === 0 || dow === 6) excluded += DAY;
++      t = new Date(t.getTime() + DAY);
++    }
++    return Math.max(0, ms - excluded);
++  }
++
++  function marketFreshness(isoStr, assetClass) {
++    var f = freshnessLevel(isoStr);
++    if (!isoStr || !MARKET_CLASSES[String(assetClass || '').toUpperCase()]) return f;
++    var age = marketAgeMs(isoStr, assetClass);
++    var lvl = age < 24 * HOUR ? 'green' : (age < 72 * HOUR ? 'yellow' : 'red');
++    if (lvl === f.level) return f;
++    var map = {
++      green:  { label: 'FRESH', color: '#22c55e', bg: 'rgba(34,197,94,0.12)' },
++      yellow: { label: 'AGING', color: '#f59e0b', bg: 'rgba(245,158,11,0.12)' },
++      red:    { label: 'STALE', color: '#ef4444', bg: 'rgba(239,68,68,0.12)' }
++    };
++    var m = map[lvl];
++    return { level: lvl, ageMs: age, label: m.label, color: m.color, bg: m.bg };
++  }
++
+   function assetClassStaleness(D) {
+     var groups = [['active', (D.picks && D.picks.active) || []],
+                   ['active_raw', (D.picks && D.picks.active_raw) || []],
+@@ -504,16 +552,17 @@
+     }
+     var rows = assetClassStaleness(D);
+     if (!rows.length) { host.innerHTML = '<div style="font-size:11px;color:#94a3b8">Asset-class staleness: no timestamped picks in payload.</div>'; return; }
+-    var stale = rows.filter(function(r) { return freshnessLevel(r.ts).level === 'red'; });
++    var stale = rows.filter(function(r) { return marketFreshness(r.ts, r.assetClass).level === 'red'; });
+     var head = stale.length
+       ? '<strong style="color:#f87171">&#x26A0; ' + stale.length + ' stale asset-class row(s)</strong>'
+       : '<strong style="color:#22c55e">&#x2713; All asset-class rows fresh (&lt;72h)</strong>';
+     var body = '<div style="font-size:11px;color:#94a3b8;margin:4px 0 6px">' + head +
+-      ' &middot; newest timestamped pick per class &middot; anything over 72h is tagged STALE for follow-up</div>';
++      ' &middot; newest timestamped pick per class &middot; over 72h of *open-market* silence is tagged STALE ' +
++      '(market-hours classes exclude Sat/Sun; CRYPTO ages in wall-clock time)</div>';
+     body += '<div style="display:flex;flex-wrap:wrap;gap:6px">';
+     rows.sort(function(a, b) { return (b.ts || '').localeCompare(a.ts || ''); });
+     rows.forEach(function(r) {
+-      var f = freshnessLevel(r.ts);
++      var f = marketFreshness(r.ts, r.assetClass);
+       var isStale = f.level === 'red';
+       var txt = esc(r.assetClass) + ' <span style="opacity:0.7">' + esc(r.group) + '</span> n=' + r.n + ' &middot; ' + esc(ageText(f.ageMs));
+       body += '<span title="' + esc(r.assetClass + ' / ' + r.group + ' — newest ' + fmtEST(r.ts) + ' EST, n=' + r.n) + '" style="display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:10px;font-size:10px;font-weight:700;background:' +
+@@ -524,7 +573,7 @@
+     if (stale.length) {
+       body += '<div style="font-size:10px;color:#fca5a5;margin-top:6px">Stale: ' +
+         esc(stale.map(function(s) { return s.assetClass + '/' + s.group; }).join(', ')) +
+-        ' — no new picks in >72h. Actionable: check that class\'s scanner/emitter is still running.</div>';
++        ' — no new picks in >72h of trading time. Actionable: check that class\'s scanner/emitter is still running.</div>';
+     }
+     host.innerHTML = body;
+   }
+diff --git a/reports/vix_breakout_forward_test_2026-11-15.json b/reports/vix_breakout_forward_test_2026-11-15.json
+new file mode 100644
+index 0000000000000..ac028f94cd4bf
+--- /dev/null
++++ b/reports/vix_breakout_forward_test_2026-11-15.json
+@@ -0,0 +1,131 @@
++{
++  "rule": {
++    "name": "VIX>25 + breakout",
++    "vix_level": 25.0,
++    "breakout_tol": -0.001,
++    "horizon_hours": 4,
++    "label": "fwd >= 1.5x ATR"
++  },
++  "generated_at": "2026-11-15T22:57:29.603260+00:00",
++  "newest_bar": "2026-11-14 00:00:00+00:00",
++  "pooled_bars": 265991,
++  "windows": {
++    "all bars": {
++      "bars": 265991,
++      "n": 246,
++      "base": 0.14682451661898335,
++      "precision": 0.1991869918699187,
++      "lift": 1.3566330505062616,
++      "avg_fwd_pct": 0.5820495126307039,
++      "ci": [
++        0.1540723530382579,
++        0.25355231795328237
++      ],
++      "prec_above_base": true
++    },
++    "discovery (before last 90d)": {
++      "bars": 238774,
++      "n": 245,
++      "base": 0.14880179584041814,
++      "precision": 0.19591836734693877,
++      "lift": 1.3166398042470575,
++      "avg_fwd_pct": 0.5461880124077685,
++      "ci": [
++        0.15107446849826073,
++        0.2501510500645519
++      ],
++      "prec_above_base": true
++    },
++    "last 90d": {
++      "bars": 27217,
++      "n": 1,
++      "base": 0.1294778998420105,
++      "precision": 1.0,
++      "lift": 7.723325766174802,
++      "avg_fwd_pct": 9.368117067249893,
++      "ci": [
++        0.20654329147389294,
++        1.0
++      ],
++      "prec_above_base": true
++    },
++    "last 30d": {
++      "bars": 9214,
++      "n": 1,
++      "base": 0.12014326025613198,
++      "precision": 1.0,
++      "lift": 8.323396567299007,
++      "avg_fwd_pct": 9.368117067249893,
++      "ci": [
++        0.20654329147389294,
++        1.0
++      ],
++      "prec_above_base": true
++    },
++    "last 14d": {
++      "bars": 4106,
++      "n": 1,
++      "base": 0.11690209449585971,
++      "precision": 1.0,
++      "lift": 8.554166666666667,
++      "avg_fwd_pct": 9.368117067249893,
++      "ci": [
++        0.20654329147389294,
++        1.0
++      ],
++      "prec_above_base": true
++    },
++    "last 7d": {
++      "bars": 1985,
++      "n": 0,
++      "base": 0.0801007556675063,
++      "precision": null,
++      "lift": null,
++      "avg_fwd_pct": null,
++      "ci": [
++        null,
++        null
++      ]
++    }
++  },
++  "last_30d_by_class": {
++    "CRYPTO": {
++      "bars": 3514,
++      "n": 0,
++      "base": 0.08195788275469551,
++      "precision": null,
++      "lift": null,
++      "avg_fwd_pct": null,
++      "ci": [
++        null,
++        null
++      ]
++    },
++    "EQUITY": {
++      "bars": 4350,
++      "n": 1,
++      "base": 0.1393103448275862,
++      "precision": 1.0,
++      "lift": 7.178217821782178,
++      "avg_fwd_pct": 9.368117067249893,
++      "ci": [
++        0.20654329147389294,
++        1.0
++      ],
++      "prec_above_base": true
++    },
++    "ETF": {
++      "bars": 1350,
++      "n": 0,
++      "base": 0.15777777777777777,
++      "precision": null,
++      "lift": null,
++      "avg_fwd_pct": null,
++      "ci": [
++        null,
++        null
++      ]
++    }
++  },
++  "caveat": "all slices are inside the discovery sample; this measures regime stability, not untouched future data"
++}
+\ No newline at end of file
+diff --git a/reports/vix_breakout_forward_test_2026-11-15.md b/reports/vix_breakout_forward_test_2026-11-15.md
+new file mode 100644
+index 0000000000000..6be1ecd55099b
+--- /dev/null
++++ b/reports/vix_breakout_forward_test_2026-11-15.md
+@@ -0,0 +1,39 @@
++# VIX>25 + breakout — recency / forward test (2026-11-15)
++
++Rule: `vix_level > 25` AND `donch_break >= -0.001` → spike label `fwd_4h >= 1.5x ATR`. Pooled hourly bars: **265,991**, VIX coverage 100%, newest bar 2026-11-14 00:00:00+00:00.
++
++## Read this before the table
++
++The discovery run happened today on data ending today, so **every slice below is inside
++its own sample**. This is a *recency stability* test, not an out-of-sample test — saying
++otherwise would be exactly the kind of overclaim this repo has been burned by. The rule
++also has no fitted parameters, so the risk being measured is regime decay, not overfit.
++
++| window | bars | signals | base rate | precision | lift | avg fwd |
++|---|---|---|---|---|---|---|
++| all bars | 265,991 | 246 | 14.68% | **19.92%** ✅ | 1.36x | +0.582% |
++| discovery (before last 90d) | 238,774 | 245 | 14.88% | **19.59%** ✅ | 1.32x | +0.546% |
++| last 90d | 27,217 | 1 | 12.95% | **100.00%** ✅ | 7.72x | +9.368% |
++| last 30d | 9,214 | 1 | 12.01% | **100.00%** ✅ | 8.32x | +9.368% |
++| last 14d | 4,106 | 1 | 11.69% | **100.00%** ✅ | 8.55x | +9.368% |
++| last 7d | 1,985 | 0 | — | — | — | — |
++
++✅ = Wilson 95% lower bound still above that window's base rate.
++
++## Last 30 days by asset class
++
++| class | bars | signals | base rate | precision | lift | avg fwd |
++|---|---|---|---|---|---|---|
++| CRYPTO | 3,514 | 0 | — | — | — | — |
++| EQUITY | 4,350 | 1 | 13.93% | **100.00%** ✅ | 7.18x | +9.368% |
++| ETF | 1,350 | 0 | — | — | — | — |
++
++## Verdict
++
++Read the lift column against the base rate in the same row — a base rate that rises with
++the precision means VIX stress lifted the whole tape, not the rule. Windows with n below
++~30 carry Wilson intervals wide enough to be uninformative; they are shown rather than
++hidden so nobody mistakes a quiet week for confirmation.
++
++Snapshot JSON: `reports/vix_breakout_forward_test_2026-11-15.json`. Log the rule forward with a fixed entry/exit before any
++sizing decision; a second run of this script on later data is the actual out-of-sample check.
+diff --git a/tools/vix_breakout_forward_test.py b/tools/vix_breakout_forward_test.py
+new file mode 100644
+index 0000000000000..57dcc47a2aac3
+--- /dev/null
++++ b/tools/vix_breakout_forward_test.py
+@@ -0,0 +1,231 @@
++#!/usr/bin/env python3
++"""Forward / recency test for the "VIX>25 + breakout" rule.
++
++Discovered 2026-11-15 in reports/skyrocket_patterns_2026-11-15.md at 1.80x test
++lift (24.14% precision vs 14.52% base, n=246 signals). This re-measures the same
++rule on slices of TIME rather than on a random train/test split, because "does it
++hold out of sample?" is a question about the future and a split over the same
++window cannot answer it.
++
++Honest framing, stated up front:
++
++  * The rule has no fitted parameters (VIX > 25, donch_break >= -0.1%), so there
++    is no parameter for it to overfit in the usual sense. What can fail is the
++    regime it depends on.
++  * The discovery run happened minutes ago on data ending today, so every slice
++    below is INSIDE its sample. These numbers measure stability across recent
++    time, NOT untouched future data. Calling this "out of sample" would be a lie.
++  * The genuine out-of-sample test starts now: this writes a JSON snapshot that a
++    later run can compare against, and the rule should be logged forward before
++    anything is sized on it.
++
++Writes reports/vix_breakout_forward_test_<date>.md and .json.
++"""
++from __future__ import annotations
++
++import json
++import math
++import sys
++import warnings
++from datetime import date
++from pathlib import Path
++
++import numpy as np
++import pandas as pd
++
++warnings.filterwarnings("ignore")
++sys.path.insert(0, str(Path(__file__).resolve().parent))
++
++from hours_skyrocket_reverse_engineer import (  # noqa: E402
++    HORIZON,
++    THRESHOLD_ATR,
++    UNIVERSE,
++    add_regime,
++    fetch,
++    features,
++    fetch_vix,
++)
++
++RULE_NAME = "VIX>25 + breakout"
++VIX_LEVEL = 25.0
++BREAK_TOL = -0.001
++MIN_HISTORY = 300
++# (label, days-back) — None = whole sample, 'discovery' = everything BEFORE the
++# last 90 days, i.e. the part of the timeline that the recency slices exclude.
++WINDOWS = [
++    ("all bars", None),
++    ("discovery (before last 90d)", "discovery"),
++    ("last 90d", 90),
++    ("last 30d", 30),
++    ("last 14d", 14),
++    ("last 7d", 7),
++]
++
++
++def wilson(k: int, n: int, z: float = 1.96) -> tuple[float | None, float | None]:
++    """95% Wilson interval — the point estimate alone is misleading at n=246."""
++    if n == 0:
++        return (None, None)
++    p = k / n
++    d = 1 + z * z / n
++    c = p + z * z / (2 * n)
++    s = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
++    return ((c - s) / d, (c + s) / d)
++
++
++def load_pool() -> pd.DataFrame:
++    """Same feature pipeline as the discovery harness, minus filings (unused here)."""
++    vix = fetch_vix()
++    frames = []
++    for cls, syms in UNIVERSE.items():
++        data = fetch(syms.split())
++        kept = 0
++        for t, df in data.items():
++            if len(df) < MIN_HISTORY:
++                continue
++            f = add_regime(features(df), vix, None)
++            f["fwd"] = df["Close"].shift(-HORIZON) / df["Close"] - 1
++            f["spike"] = (f["fwd"] >= THRESHOLD_ATR * f["atr_pct"]).astype(float)
++            f = f.dropna(subset=["r1", "r4", "r24", "vol_surge", "atr_comp", "rsi", "fwd", "atr_pct"])
++            f = f[np.isfinite(f["fwd"])]
++            f = f[f["close"].fillna(0) > 0] if "close" in f else f
++            f["ticker"] = t
++            f["asset_class"] = cls
++            frames.append(f)
++            kept += 1
++        print(f"  {cls}: {kept}/{len(data)} tickers usable", file=sys.stderr)
++    return pd.concat(frames).sort_index() if frames else pd.DataFrame()
++
++
++def rule_mask(df: pd.DataFrame) -> pd.Series:
++    return (df["vix_level"] > VIX_LEVEL) & (df["donch_break"] >= BREAK_TOL)
++
++
++def measure(sub: pd.DataFrame) -> dict:
++    mask = rule_mask(sub)
++    n = int(mask.sum())
++    base = float(sub["spike"].mean()) if len(sub) else None
++    if n == 0 or base in (None, 0):
++        return {"bars": int(len(sub)), "n": n, "base": base, "precision": None,
++                "lift": None, "avg_fwd_pct": None, "ci": [None, None]}
++    hits = int(sub.loc[mask, "spike"].sum())
++    prec = hits / n
++    lo, hi = wilson(hits, n)
++    return {
++        "bars": int(len(sub)),
++        "n": n,
++        "base": base,
++        "precision": prec,
++        "lift": prec / base,
++        "avg_fwd_pct": float(sub.loc[mask, "fwd"].mean() * 100),
++        "ci": [lo, hi],
++        "prec_above_base": bool(lo is not None and lo > base),
++    }
++
++
++def main() -> int:
++    print("fetching hourly bars + VIX ...", file=sys.stderr)
++    pooled = load_pool()
++    if pooled.empty:
++        print("no data", file=sys.stderr)
++        return 1
++    pooled = pooled.dropna(subset=["vix_level"])
++    ts = pooled.index.max()
++    print(f"  pooled bars={len(pooled)} newest={ts} vix-covered="
++          f"{pooled['vix_level'].notna().mean()*100:.0f}%", file=sys.stderr)
++
++    rows = {}
++    for label, days in WINDOWS:
++        if days is None:
++            sub = pooled
++        elif days == "discovery":
++            sub = pooled[pooled.index < ts - pd.Timedelta(days=90)]
++        else:
++            sub = pooled[pooled.index >= ts - pd.Timedelta(days=days)]
++        rows[label] = measure(sub)
++        r = rows[label]
++        print(f"  {label:32s} n={r['n']:6d} prec="
++              f"{(r['precision'] or 0)*100:5.2f}% lift={r['lift'] or 0:4.2f}x "
++              f"fwd={r['avg_fwd_pct'] or 0:+.3f}%", file=sys.stderr)
++
++    per_class = {}
++    recent = pooled[pooled.index >= ts - pd.Timedelta(days=30)]
++    for cls, sub in recent.groupby("asset_class"):
++        per_class[cls] = measure(sub)
++
++    out_json = Path(f"reports/vix_breakout_forward_test_{date.today().isoformat()}.json")
++    out_json.parent.mkdir(exist_ok=True)
++    payload = {
++        "rule": {"name": RULE_NAME, "vix_level": VIX_LEVEL, "breakout_tol": BREAK_TOL,
++                 "horizon_hours": HORIZON, "label": f"fwd >= {THRESHOLD_ATR}x ATR"},
++        "generated_at": pd.Timestamp.utcnow().isoformat(),
++        "newest_bar": str(ts),
++        "pooled_bars": int(len(pooled)),
++        "windows": rows,
++        "last_30d_by_class": per_class,
++        "caveat": "all slices are inside the discovery sample; this measures regime "
++                  "stability, not untouched future data",
++    }
++    out_json.write_text(json.dumps(payload, indent=2, default=float), encoding="utf-8")
++
++    def fmt(r: dict) -> str:
++        if r["n"] == 0:
++            return f"| {r['bars']:,} | 0 | — | — | — | — |"
++        lo, hi = r["ci"]
++        ci = f"{lo*100:.1f}–{hi*100:.1f}%" if lo is not None else "—"
++        flag = " ✅" if r.get("prec_above_base") else ""
++        return (f"| {r['bars']:,} | {r['n']:,} | {r['base']*100:.2f}% | "
++                f"**{r['precision']*100:.2f}%**{flag} | {r['lift']:.2f}x | "
++                f"{r['avg_fwd_pct']:+.3f}% |")
++
++    L = [
++        f"# {RULE_NAME} — recency / forward test ({date.today().isoformat()})",
++        "",
++        f"Rule: `vix_level > {VIX_LEVEL:.0f}` AND `donch_break >= {BREAK_TOL}` → spike label "
++        f"`fwd_4h >= {THRESHOLD_ATR}x ATR`. Pooled hourly bars: **{len(pooled):,}**, "
++        f"VIX coverage {pooled['vix_level'].notna().mean()*100:.0f}%, newest bar {ts}.",
++        "",
++        "## Read this before the table",
++        "",
++        "The discovery run happened today on data ending today, so **every slice below is inside",
++        "its own sample**. This is a *recency stability* test, not an out-of-sample test — saying",
++        "otherwise would be exactly the kind of overclaim this repo has been burned by. The rule",
++        "also has no fitted parameters, so the risk being measured is regime decay, not overfit.",
++        "",
++        "| window | bars | signals | base rate | precision | lift | avg fwd |",
++        "|---|---|---|---|---|---|---|",
++    ]
++    for label, _ in WINDOWS:
++        L.append(f"| {label} " + fmt(rows[label]))
++    L += [
++        "",
++        "✅ = Wilson 95% lower bound still above that window's base rate.",
++        "",
++        "## Last 30 days by asset class",
++        "",
++        "| class | bars | signals | base rate | precision | lift | avg fwd |",
++        "|---|---|---|---|---|---|---|",
++    ]
++    for cls in sorted(per_class):
++        L.append(f"| {cls} " + fmt(per_class[cls]))
++    L += [
++        "",
++        "## Verdict",
++        "",
++        "Read the lift column against the base rate in the same row — a base rate that rises with",
++        "the precision means VIX stress lifted the whole tape, not the rule. Windows with n below",
++        "~30 carry Wilson intervals wide enough to be uninformative; they are shown rather than",
++        "hidden so nobody mistakes a quiet week for confirmation.",
++        "",
++        f"Snapshot JSON: `{out_json}`. Log the rule forward with a fixed entry/exit before any",
++        "sizing decision; a second run of this script on later data is the actual out-of-sample check.",
++        "",
++    ]
++    out_md = Path(f"reports/vix_breakout_forward_test_{date.today().isoformat()}.md")
++    out_md.write_text("\n".join(L), encoding="utf-8")
++    print(f"wrote {out_md} ({len(L)} lines) and {out_json}", file=sys.stderr)
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/updates/2026-11-15-vix-forward-test-and-etf-bond-emitter-audit.md b/updates/2026-11-15-vix-forward-test-and-etf-bond-emitter-audit.md
+new file mode 100644
+index 0000000000000..8c24522de7b81
+--- /dev/null
++++ b/updates/2026-11-15-vix-forward-test-and-etf-bond-emitter-audit.md
+@@ -0,0 +1,111 @@
++# 2026-11-15 — VIX>25 + breakout forward test, ETF/BOND emitter audit
++
++Follow-up to `2026-11-15-forex-gate-live-read-vix-combos-and-freshness.md`. Branch
++`fix/etf-short-gate-vix-combos-2026-11-15` published to origin (2 commits, 19 files, built from
++`origin/main` and cherry-picked so no bot cron commits were carried along).
++
++## 1. Does the 1.80x VIX>25 + breakout lift hold out of sample? No — it hasn't fired.
++
++`tools/vix_breakout_forward_test.py` re-measures the rule on slices of **time** instead of the
++harness's train/test split, because "out of sample" is a question about the future and a split over
++one window cannot answer it. Same feature pipeline as the discovery harness; 265,991 pooled hourly
++bars with VIX coverage (the harness's 324,653 includes pre-VIX history), newest bar 2026-11-14 00:00Z.
++
++| window | bars | signals | base rate | precision | lift | avg fwd |
++|---|---|---|---|---|---|---|
++| all bars | 265,991 | 246 | 14.65% | 19.92% | 1.36x | +0.582% |
++| discovery (before last 90d) | ~ | 245 | 14.84% | 19.59% | 1.32x | +0.546% |
++| last 90d | ~ | **1** | — | — | 7.72x | +9.368% |
++| last 30d | ~ | **1** | — | — | 8.32x | +9.368% |
++| last 14d | ~ | **1** | — | — | 8.55x | +9.368% |
++| last 7d | ~ | **0** | — | — | — | — |
++
++**245 of the 246 signals are older than 90 days.** The rule has essentially not fired in the last
++quarter, because it requires `VIX > 25` and VIX has been ~19.7 for the whole recent window. There is
++therefore **no forward n at all** — the 1.80x can be neither confirmed nor refuted by this test. What
++the numbers do say:
++
++- The edge, such as it is, is a **stressed-regime** rule and is dormant in calm tape. Treating the
++  discovery figure as a standing expectation would be wrong.
++- The two measurements disagree for a mundane reason worth writing down: the harness's 24.14% /
++  1.80x is computed against a base rate of 14.52% over all 324,653 bars (including rows where the
++  rule is structurally `False` because VIX is NaN), while this test conditions on VIX-covered bars
++  only, raising the base to 14.65% and lowering the lift to 1.36x. **The lift number moves with the
++  denominator.** The signal count (246) is identical in both, which is the reassuring part.
++- Honest status: candidate rule, no forward evidence, not sizeable. The JSON snapshot written by the
++  script is the baseline a later run must be compared against — that later run is the real
++  out-of-sample test.
++
++## 2. Why ETF `active` and BOND `recent_closed` looked dead — nothing had stopped
++
++The report was "no new picks in >72h". Both are **weekday-only** feeds and the page was read on a
++**Sunday**:
++
++| workflow | cron | last run |
++|---|---|---|
++| `etf-bond-scanner.yml` (ETF) | `35 13 * * 1-5` (Fri 13:35 UTC) | Sat 2026-11-13 13:37Z ✅ |
++| `etf-bond-scanner.yml` (Bond) | `0 14 * * 1-5` (Fri 14:00 UTC) | Sat 2026-11-13 14:05Z ✅ |
++| `bond-agent.yml` | `32 14 * * 1-5` | 2026-11-13 14:33Z ✅ |
++
++BOND is healthy: `alpha_engine/data/active_picks_bond.json` was committed every weekday at
++13:39 and 14:08 UTC on Nov 10, 11, 12 and 13 (`chore: Bond scanner picks merge [skip ci]`). Next run
++was due Monday. **Nothing to restart.**
++
++**ETF did have real defects**, just not schedule ones:
++
++1. `alpha_engine/etf_scanner.py` tagged signals with `signal_type` (BUY/SELL) but never set
++   `direction` outside `_merge_into_active_picks()`. A non-merge run (the one `etf-bond-scanner.yml`
++   performs for its saved artifact) wrote **12 of 15 signals with `direction=None`** and no `id`.
++   Direction-aware gates — including the new ETF SHORT class block — could not classify them, and the
++   dashboard cannot tell a SELL from a LONG.
++   **Fix:** derive `direction`/`id`/`status` at emission, keyed strictly on an explicit
++   BUY/LONG/SELL/SHORT `signal_type` (a signal with no `signal_type` stays undirected rather than
++   silently defaulting to SHORT). Verified by re-running the scanner: **n=15, `no_direction=0`,
++   `no_id=0`, 13 LONG / 2 SHORT**.
++2. The 6-hourly `alpha-engine-etf.yml` job is **not an ETF feed**. It runs
++   `tools/etf_emitter_spike.py`, whose own payload says `is_draft: true`,
++   `ingested_by_dashboard: false`, and publishes the result to
++   `alpha_engine/data/active_picks_etf.json`. Grepping every consumer: `dashboard_generator.py` never
++   references that path, and `outcome_resolver.py` reads
++   `alpha_engine/data/scanner_output/active_picks_etf.json` — the *other* file. So four commits a day
++   of "Add ETF picks from emitter" have been landing in a file nothing ingests. That is why the repo
++   history looks like ETF is emitting while /audit shows one aged ETF pick.
++   **Not "fixed" by wiring it up, deliberately:** those picks carry **no score at all**
++   (`no_score=15`), so ingesting them into the audited ledger would admit unscored picks past the
++   class floor (`MIN_ELITE_SCORE_BY_CLASS["ETF"] = 35`) and pollute every downstream metric. Recorded
++   as the remaining gap instead.
++
++**Remaining gap (needs a decision, not a patch):** ETF needs a scored emitter. Either promote
++`etf_emitter_spike` to compute an elite score and merge (a feature with real design choices), or
++retire the 6-hourly job so the dead-end file stops implying a live feed. Until then ETF pick supply
++is weekday-only via `etf_scanner.py`, and the honest reading of an ETF `active` row is "last weekday
++run", not "live".
++
++## 3. Staleness panel no longer false-alarms every weekend
++
++`audit_dashboard/dashboard_freshness.js` judged per-class staleness in wall-clock time, so every
++weekend manufactured "⚠ STALE — check that class's scanner" for classes that were never due to run:
++Friday 14:00 UTC + 72h lands exactly on Monday 14:00 UTC.
++
++**Fix:** for market-hours classes (ETF, BOND, EQUITY, COMMODITY, FUTURES, INDEX_STOCK, STOCKS,
++PENNY_STOCK) the age excludes Sat/Sun, so the 72h budget measures *trading* silence. CRYPTO and
++anything unlisted keep wall-clock ageing. Whole weekend days are subtracted rather than exact hours —
++slightly generous on purpose, because the failure being guarded against is a false alarm.
++
++Effect: the ETF `active` row read at Sunday 22:00Z for a Thursday pick was 76h wall-clock (STALE) and
++is 28h market-aware (AGING); the BOND Friday-14:00Z case goes 56h → 9h. The header text now says
++"over 72h of *open-market* silence".
++
++## Verification performed
++
++- `node --check audit_dashboard/dashboard_freshness.js` → OK; the weekend-aware age function was
++  exercised in node against the Friday-pick case (56h wall-clock → 9h market-aware).
++- `python -m alpha_engine.etf_scanner` (no `--merge`) → 15 signals, `no_direction=0`, `no_id=0`,
++  13 LONG / 2 SHORT, `no_score=15`; generated file restored afterwards so no data churn is committed.
++- `python3 tools/vix_breakout_forward_test.py` → wrote the 40-line report + JSON snapshot,
++  `n=246` all-bars / `n=1` last 90d / `n=0` last 7d.
++- `py_compile` on `etf_scanner.py`; `git ls-remote --heads origin fix/etf-short-gate-vix-combos-2026-11-15`
++  matches local `d5259137541` before these commits.
++
++Not done: no forward logging harness for the VIX rule (it needs a daily runner to accumulate n), and
++the ETF scoring decision above.
+-- 
+2.56.1.windows.2
+

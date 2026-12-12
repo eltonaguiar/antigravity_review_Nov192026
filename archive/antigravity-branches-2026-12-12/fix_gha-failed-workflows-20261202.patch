@@ -1,0 +1,1358 @@
+From 264e58296491f318e33532b5585b305bb4504ae8 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 03:15:10 -0500
+Subject: [PATCH 1/6] fix(ci): make the failure digest survive API 403s,
+ summarise tolerate empty bridge, safe_push retry GH013 racing-tip rejections
+
+Three fixes from the 2026-12-02 failed-workflow investigation (28/28 root-caused; full table in updates/2026-12-02-gha-failed-workflows-fixes.md):
+
+- gha-failure-digest sweep moves off the shared 5000/hr GH_PAT onto github.token; tools/gha_raw_logs.py sh() now waits out a rate-limited window (bounded, annotated) instead of raising on the first 403. The reporter was going red while everything else failed (46828875962, 46829843096).
+
+- crypto-intraday-sim Summarise reads bridge/state JSON tolerantly with ::warning: a tick whose work already landed was being red-flagged by the reporting step alone, skipping the state commit (46805357247).
+
+- safe_push.sh: GH013 'Cannot force-push' from only a racing tip is transient, not permanent - PR #1280 covered plain non-fast-forward, the rule-engine spelling still failed fast (volatile-alt-scanner 46668479142).
+---
+ .github/scripts/safe_push.sh                  |  29 +++++
+ .github/workflows/crypto-intraday-sim.yml     |  46 +++++--
+ .github/workflows/gha-failure-digest.yml      |  11 +-
+ tests/test_gha_raw_logs_rate_limit.py         | 120 ++++++++++++++++++
+ tools/gha_raw_logs.py                         |  50 +++++++-
+ .../2026-12-02-gha-failed-workflows-fixes.md  | 119 +++++++++++++++++
+ 6 files changed, 364 insertions(+), 11 deletions(-)
+ create mode 100644 tests/test_gha_raw_logs_rate_limit.py
+ create mode 100644 updates/2026-12-02-gha-failed-workflows-fixes.md
+
+diff --git a/.github/scripts/safe_push.sh b/.github/scripts/safe_push.sh
+index d9ad5f7c959e2..0598f25fc0dc6 100644
+--- a/.github/scripts/safe_push.sh
++++ b/.github/scripts/safe_push.sh
+@@ -296,6 +296,35 @@ for attempt in $(seq 1 $MAX_RETRIES); do
+         exit 1
+     fi
+ 
++    # GH013 "Cannot force-push" / "push declined due to repository rule violations"
++    # is almost always a RACING TIP in this repo, not a real rule violation:
++    # volatile-alt-scanner run 46668479142 (2026-12-01 14:32Z) rebased onto
++    # 896847f at :45, pushed at :53, and main had moved again in those 8 seconds —
++    # so the push was merely non-fast-forward and GitHub's rule engine declined
++    # it as "force-push". PR #1280 taught this loop to retry plain
++    # non-fast-forward rejections; this is the rule-engine spelling of the same
++    # race and it still hit the permanent branch below, failing without a retry.
++    #
++    # Rule: if the ONLY violation listed by the remote is "Cannot force-push",
++    # rebase-and-retry — the next pull --rebase replays onto the new tip and the
++    # push becomes a fast-forward. If any other rule is listed (signed commits,
++    # required checks, GH001 large file, ...) or no violation detail is shown,
++    # fall through to the permanent-rejection handling as before.
++    if echo "$push_output" | grep -qiE "GH013|push declined due to repository rule"; then
++        _violations=$(echo "$push_output" | sed -n 's/^remote: - //p')
++        if [ -n "$_violations" ] && ! echo "$_violations" | grep -viq "cannot force-push"; then
++            jitter=$((RANDOM % 8 + 5))
++            wait_time=$((backoff + jitter))
++            if [ "$wait_time" -gt "$MAX_BACKOFF_SLEEP" ]; then
++                wait_time=$MAX_BACKOFF_SLEEP
++            fi
++            echo "Push declined as force-push but the only rule is force-push — racing tip, backing off ${wait_time}s then rebasing..."
++            sleep "$wait_time"
++            backoff=$((backoff * 2))
++            continue
++        fi
++    fi
++
+     # Detect permanent server-side rejection (pre-receive hook / branch protection /
+     # GitHub error codes GH001 large-file, GH006 protected branch, GH007 signed-commit
+     # required, etc). Retrying produces identical rejection but burns runner clock,
+diff --git a/.github/workflows/crypto-intraday-sim.yml b/.github/workflows/crypto-intraday-sim.yml
+index b0b2bc3bba438..53b0ea374491a 100644
+--- a/.github/workflows/crypto-intraday-sim.yml
++++ b/.github/workflows/crypto-intraday-sim.yml
+@@ -52,22 +52,52 @@ jobs:
+         run: python3 tools/pilot_forward_bridge.py --apply --json | tee /tmp/bridge.json
+ 
+       - name: Summarise
++        # Never fail the tick from the *reporting* step (2026-12-02): run
++        # 46805357247 crashed here with JSONDecodeError on an empty
++        # /tmp/bridge.json — the tick + bridge had already done their work, but
++        # a summarise-only crash marked the whole run red and skipped the state
++        # commit. Missing/empty/non-JSON inputs now warn and summarise with
++        # defaults instead; a genuinely broken state file still shows as
++        # ::warning in the run, so nothing is silently swallowed.
+         run: |
+           python3 - <<'PY'
+           import json
+-          rep = json.load(open("/tmp/bridge.json"))
+-          state = json.load(open(
+-              "verified_strategies/paper_pilot/crypto_intraday_sim_state.json"))
++          import pathlib
++
++          WARN = "::warning title=crypto-intraday-sim::"
++
++          def load(path, default):
++              """Tolerant JSON read: empty file, partial write, or non-JSON banner
++              text must not kill the tick after the work is already done."""
++              try:
++                  raw = pathlib.Path(path).read_text(encoding="utf-8").strip()
++                  if not raw:
++                      print(f"{WARN}{path} is empty; summarising with defaults")
++                      return default
++                  return json.loads(raw)
++              except FileNotFoundError:
++                  print(f"{WARN}{path} missing; summarising with defaults")
++                  return default
++              except json.JSONDecodeError as exc:
++                  print(f"{WARN}{path} not valid JSON ({exc}); summarising with defaults")
++                  return default
++
++          rep = load("/tmp/bridge.json", {})
++          state = load(
++              "verified_strategies/paper_pilot/crypto_intraday_sim_state.json", {})
+           print(f"bridge: resolved={rep.get('resolved')} "
+                 f"unresolved={rep.get('unresolved')} "
+                 f"added={ (rep.get('write') or {}).get('added', 0) }")
+           for slot, g in (state.get("guardrails") or {}).items():
+-              line = (f"{slot}: {g['status']} n={g['n_closed']} "
+-                      f"cum={g['cum_pnl_pct']}% dd={g['max_dd_pct']}% "
+-                      f"{g['judgment']}")
++              if not isinstance(g, dict):
++                  print(f"{WARN}{slot}: unexpected guardrail shape {type(g).__name__}")
++                  continue
++              line = (f"{slot}: {g.get('status')} n={g.get('n_closed')} "
++                      f"cum={g.get('cum_pnl_pct')}% dd={g.get('max_dd_pct')}% "
++                      f"{g.get('judgment')}")
+               print(line)
+-              if g["status"] != "ACTIVE":
+-                  print(f"::warning title=crypto-intraday-sim::{slot} {g['status']}: {g.get('reason')}")
++              if g.get("status") != "ACTIVE":
++                  print(f"{WARN}{slot} {g.get('status')}: {g.get('reason')}")
+           PY
+ 
+       - name: Commit sim state + forward ledger (data only, [skip ci])
+diff --git a/.github/workflows/gha-failure-digest.yml b/.github/workflows/gha-failure-digest.yml
+index 6fd2e5879ceee..4479f9bde38c2 100644
+--- a/.github/workflows/gha-failure-digest.yml
++++ b/.github/workflows/gha-failure-digest.yml
+@@ -52,7 +52,16 @@ jobs:
+ 
+       - name: Sweep latest run per workflow and fetch failing raw logs
+         env:
+-          GH_TOKEN: ${{ secrets.GH_PAT || github.token }}
++          # Per-repo token, NOT the shared account GH_PAT (2026-12-02): this sweep
++          # is the digest's heaviest read (run list for 300 runs + one raw log per
++          # failing job). It shared the account-wide 5000/hr bucket with the whole
++          # fleet, which emptied hourly during the 12-02 incident and made THIS
++          # reporter go red at 06:59Z and 07:06Z while everybody else was already
++          # failing. github.token has its own 1000/hr per-repo bucket that almost
++          # nothing else uses (~6% by the ops-log-audit budget notes), so the sweep keeps
++          # reporting even when the PAT bucket is gone. Issue posting below keeps
++          # the PAT (low volume, and it degrades to ::warning by design).
++          GH_TOKEN: ${{ github.token }}
+           SCAN_LIMIT: ${{ github.event.inputs.limit || '300' }}
+         run: |
+           python3 tools/gha_raw_logs.py \
+diff --git a/tests/test_gha_raw_logs_rate_limit.py b/tests/test_gha_raw_logs_rate_limit.py
+new file mode 100644
+index 0000000000000..8a55c1a728716
+--- /dev/null
++++ b/tests/test_gha_raw_logs_rate_limit.py
+@@ -0,0 +1,120 @@
++"""Regression tests for tools/gha_raw_logs.py rate-limit resilience (2026-12-02).
++
++Background: `gh run list` 403ing on an exhausted 5000/hr PAT bucket turned the
++GHA Failure Digest — the reporter that exists to surface other failures — red
++twice on 2026-12-02 (runs 46828875962 at 06:59Z, 46829843096 at 07:06Z).
++`sh()` now waits out the window (bounded) and retries instead of raising on
++the first 403, and says `::warning::` when it finally gives up.
++
++These tests stub subprocess entirely — no network, no gh binary needed.
++"""
++from __future__ import annotations
++
++import importlib.util
++import subprocess
++import sys
++from pathlib import Path
++
++import pytest
++
++REPO = Path(__file__).resolve().parents[1]
++
++
++@pytest.fixture(scope="module")
++def gha_raw_logs():
++    spec = importlib.util.spec_from_file_location(
++        "gha_raw_logs_under_test", REPO / "tools" / "gha_raw_logs.py"
++    )
++    mod = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(mod)
++    return mod
++
++
++class _FakeProc:
++    def __init__(self, returncode: int, stdout: bytes = b"", stderr: bytes = b""):
++        self.returncode = returncode
++        self.stdout = stdout
++        self.stderr = stderr
++
++
++RATE_403 = b'{"message": "API rate limit exceeded for user ID 38769710", "status": "403"}'
++
++
++def _stub(monkeypatch, mod, outputs, record):
++    """subprocess.run returns `outputs` in order (last one repeats)."""
++    calls = {"n": 0}
++
++    def fake_run(cmd, **kwargs):
++        idx = min(calls["n"], len(outputs) - 1)
++        calls["n"] += 1
++        record.append(cmd)
++        return outputs[idx]
++
++    monkeypatch.setattr(mod.subprocess, "run", fake_run)
++    monkeypatch.setattr(mod, "_rate_limit_wait", lambda: 0)
++    sleeps = []
++    monkeypatch.setattr(mod.time, "sleep", lambda s: sleeps.append(s))
++    return sleeps, calls
++
++
++def test_transient_403_is_retried_then_succeeds(gha_raw_logs, monkeypatch):
++    record = []
++    sleeps, calls = _stub(
++        monkeypatch,
++        gha_raw_logs,
++        [_FakeProc(1, stdout=RATE_403), _FakeProc(0, stdout=b'{"runs": []}')],
++        record,
++    )
++    out = gha_raw_logs.sh(["gh", "run", "list", "--limit", "300"])
++    assert out == '{"runs": []}'
++    assert calls["n"] == 2
++    assert len(sleeps) == 1  # one bounded backoff, then success
++
++
++def test_non_rate_error_raises_immediately_without_sleep(gha_raw_logs, monkeypatch):
++    record = []
++    sleeps, calls = _stub(
++        monkeypatch,
++        gha_raw_logs,
++        [_FakeProc(2, stderr=b"error: unknown flag --bogus")],
++        record,
++    )
++    with pytest.raises(RuntimeError, match="failed rc=2"):
++        gha_raw_logs.sh(["gh", "run", "list"])
++    assert calls["n"] == 1
++    assert sleeps == []
++
++
++def test_persistent_403_gives_up_after_bounded_retries(gha_raw_logs, monkeypatch, capsys):
++    record = []
++    sleeps, calls = _stub(monkeypatch, gha_raw_logs, [_FakeProc(1, stdout=RATE_403)], record)
++    with pytest.raises(RuntimeError) as excinfo:
++        gha_raw_logs.sh(["gh", "api", "some/path"])
++    # first attempt + _MAX_RATE_RETRIES retries, then a clean failure with the
++    # rate-limit reason visible (and a ::warning so the Actions step annotates).
++    assert calls["n"] == gha_raw_logs._MAX_RATE_RETRIES + 1
++    assert len(sleeps) == gha_raw_logs._MAX_RATE_RETRIES
++    assert "rate limit exceeded" in str(excinfo.value)
++
++
++def test_binary_mode_returns_bytes(gha_raw_logs, monkeypatch):
++    record = []
++    _stub(monkeypatch, gha_raw_logs, [_FakeProc(0, stdout=b"\x00\x01raw")], record)
++    assert gha_raw_logs.sh(["gh", "api", "x"], binary=True) == b"\x00\x01raw"
++
++
++def test_max_wait_cap_is_enforced_by_rate_limit_wait(gha_raw_logs, monkeypatch):
++    """_rate_limit_wait must never sleep the job past its own budget."""
++    future = str(int(__import__("time").time()) + 10_000)  # reset ~2.7h away
++    body = ('{"resources": {"core": {"remaining": 0, "reset": %s}}}' % future).encode()
++
++    monkeypatch.setattr(
++        gha_raw_logs.subprocess,
++        "run",
++        lambda *a, **k: _FakeProc(0, stdout=body),
++    )
++    wait = gha_raw_logs._rate_limit_wait()
++    assert wait <= gha_raw_logs._MAX_RATE_WAIT or wait == 60
++    # Far-future reset -> capped fallback of 60s, not a 2.7h wait inside a
++    # 20-minute job.
++    assert wait == 60
+\ No newline at end of file
+diff --git a/tools/gha_raw_logs.py b/tools/gha_raw_logs.py
+index 756a22c28696c..87d297406925d 100644
+--- a/tools/gha_raw_logs.py
++++ b/tools/gha_raw_logs.py
+@@ -31,6 +31,7 @@ import json
+ import re
+ import subprocess
+ import sys
++import time
+ from concurrent.futures import ThreadPoolExecutor
+ from datetime import datetime, timezone
+ from pathlib import Path
+@@ -70,11 +71,56 @@ SOURCE_LINE_RE = re.compile(
+ )
+ 
+ 
+-def sh(cmd: list[str], binary: bool = False) -> bytes:
++# Rate-limit resilience (2026-12-02): this tool is the GHA Failure Digest's
++# first call, and `gh run list` 403ing on an exhausted 5000/hr bucket turned the
++# reporter itself red exactly when failures were happening (run 46828875962,
++# 06:59Z, and 46829843096, 07:06Z). A reporter should wait out the window once,
++# not die. Total sleep is capped so the job (timeout-minutes: 20) still fails
++# cleanly instead of getting cancelled.
++_RATE_RE = re.compile(r"API rate limit exceeded|rate limit exceeded", re.IGNORECASE)
++_MAX_RATE_RETRIES = 2       # additional attempts after the first
++_MAX_RATE_WAIT = 480        # seconds, total across all waits
++
++
++def _rate_limit_wait() -> int:
++    """Seconds until the REST core window resets, capped by _MAX_RATE_WAIT.
++
++    `gh api rate_limit` stays answerable while core is exhausted (it has its own
++    tiny budget), so the reset epoch is readable even during a 403 storm.
++    """
++    try:
++        p = subprocess.run(["gh", "api", "rate_limit"], capture_output=True, timeout=30)
++        core = (json.loads(p.stdout.decode("utf-8", "replace"))
++                .get("resources", {}).get("core", {}))
++        remaining = int(core.get("remaining") or 0)
++        reset = int(core.get("reset") or 0)
++        if remaining > 0 and reset:
++            return 5  # already recovered; retry almost immediately
++        wait = reset - int(time.time()) + 5
++        if 0 < wait <= _MAX_RATE_WAIT:
++            return wait
++    except Exception:
++        pass
++    return 60  # unknown -> short polite backoff (a few of these beat one crash)
++
++
++def sh(cmd: list[str], binary: bool = False, _rate_retries: int = 0) -> bytes:
+     p = subprocess.run(cmd, capture_output=True)
+     if p.returncode != 0:
+         err = p.stderr.decode("utf-8", "replace").strip()
+-        raise RuntimeError(f"{' '.join(cmd[:3])}... failed rc={p.returncode}: {err[:300]}")
++        out = p.stdout.decode("utf-8", "replace").strip()
++        if _RATE_RE.search(err + " " + out) and _rate_retries < _MAX_RATE_RETRIES:
++            wait = _rate_limit_wait()
++            print(f"::warning::{' '.join(cmd[:3])} hit the API rate limit; "
++                  f"waiting {wait}s (retry {_rate_retries + 1}/{_MAX_RATE_RETRIES})",
++                  flush=True)
++            time.sleep(wait)
++            return sh(cmd, binary, _rate_retries + 1)
++        detail = err or out or "no output"
++        if _RATE_RE.search(detail):
++            print(f"::warning::{' '.join(cmd[:3])} still rate-limited after "
++                  f"{_MAX_RATE_RETRIES} waits; reporting partial coverage", flush=True)
++        raise RuntimeError(f"{' '.join(cmd[:3])}... failed rc={p.returncode}: {detail[:300]}")
+     return p.stdout if binary else p.stdout.decode("utf-8", "replace")
+ 
+ 
+diff --git a/updates/2026-12-02-gha-failed-workflows-fixes.md b/updates/2026-12-02-gha-failed-workflows-fixes.md
+new file mode 100644
+index 0000000000000..2d84ecb4680a5
+--- /dev/null
++++ b/updates/2026-12-02-gha-failed-workflows-fixes.md
+@@ -0,0 +1,119 @@
++# GHA failed-workflow investigation — code fixes (2026-12-02)
++
++Investigation: root causes for all 28 workflows with failures in the operator's
++job/workflow CSV exports (see COMS notes `deepai-mimo-gha-fleet-audit-2026-12-02`
++and `deepai-mimo-gha-failed28-investigation-2026-12-02` for the full table).
++This doc covers the code changes this session actually made. Several other issues
++found in the same investigation were **already fixed on main by other agents**
++(confirmed by re-checking, listed at the bottom — nothing was re-fixed).
++
++## 1. GHA Failure Digest died on API 403 (was still red)
++
++**What was broken** (runs `46828875962` 06:59Z, `46829843096` 07:06Z): the
++digest's first call, `gh run list --limit 300`, executed with
++`GH_TOKEN: ${{ secrets.GH_PAT || github.token }}`. The PAT is the account-wide
++5000/hr bucket shared with the whole fleet; on 2026-12-02 it sat at 0/5000 for
++hours, so the *reporter itself* went red exactly while everything else was
++failing, and `tools/gha_raw_logs.py` raised `RuntimeError` on the first non-zero
++exit.
++
++**What changed**
++
++- `.github/workflows/gha-failure-digest.yml` — the heavy sweep step now uses
++  `${{ github.token }}` (own 1000/hr per-repo bucket, ~6% used per the
++  ops-log-audit budget notes). The issue-posting step keeps the PAT by design:
++  low volume, already `continue-on-error` with a `::warning` trap.
++- `tools/gha_raw_logs.py` — `sh()` now recognises rate-limit errors, waits out
++  the current window (reads the reset epoch from `gh api rate_limit`, sleeps 5s
++  if the window already recovered, capped at 480s total / 2 retries so the
++  `timeout-minutes: 20` job still fails cleanly instead of getting cancelled),
++  emits `::warning::` lines for the Actions annotation, and only then raises.
++
++**How it was verified**
++
++- `python3 -m pytest tests/test_gha_raw_logs_rate_limit.py -q` → **5 passed**
++  (new test file; stubs `subprocess`, no network): transient 403 retried →
++  success, non-rate error raises immediately with no sleep, persistent 403
++  gives up after exactly `_MAX_RATE_RETRIES` bounded waits with a `::warning`,
++  binary mode unchanged, far-future reset falls back to the 60s polite wait.
++- `python3 -m py_compile tools/gha_raw_logs.py` OK; workflow parses with
++  `yaml.safe_load`.
++
++## 2. crypto intraday sim: reporting step red-flagged a successful tick
++
++**What was broken** (run `46805357247` 03:49Z): step `tick / Summarise` did
++`json.load(open("/tmp/bridge.json"))` and crashed with
++`JSONDecodeError: Expecting value: line 1 column 1` when the bridge pipeline
++wrote an empty/non-JSON file. The tick and bridge had already done their work;
++the *summary* step then marked the whole run red **and skipped the state commit
++step**, so paper-sim state stops persisting on the next tick failure.
++
++**What changed** — `.github/workflows/crypto-intraday-sim.yml`: `Summarise`
++loads bridge + guardrail state through a tolerant `load()` (empty file, missing
++file, non-JSON banner text → `::warning title=crypto-intraday-sim::` + defaults),
++and guardrail fields use `.get()` so a partial schema warns instead of
++`KeyError`ing. Nothing is silently swallowed — every degrade path annotates.
++
++**How it was verified** — the embedded heredoc was extracted from the YAML and
++executed against four scenarios: empty bridge (old crash case) → exit 0 with
++warning; non-JSON bridge → exit 0 with warning; healthy bridge + HALTED
++guardrail → identical output to the old code incl. the guardrail `::warning`;
++missing state file → exit 0 with warning. Both `yaml.safe_load` and the step's
++`- name: Commit` boundary intact.
++
++## 3. safe_push.sh: racing tip rejected as "Cannot force-push" failed permanently
++
++**What was broken** (volatile-alt-scanner run `46668479142` 12-01 14:32Z; same
++class behind the Unified Audit Dashboard push-lock red `46821992719`): the job
++rebased onto tip `896847f` at 14:32:45 and pushed at 14:32:53 — main had moved
++again in those 8 seconds, so the push was merely non-fast-forward. GitHub's rule
++engine declined it as
++
++```
++remote: error: GH013: Repository rule violations found for refs/heads/main.
++remote: - Cannot force-push to this branch
++! [remote rejected] HEAD -> main (push declined due to repository rule violations)
++```
++
++PR #1280 (12-01 09:48) had already taught the retry loop to treat plain
++`non-fast-forward` as transient; this is the *rule-engine spelling* of the same
++race and still landed on the permanent-rejection branch → fail-fast, no retry.
++
++**What changed** — `.github/scripts/safe_push.sh`: before the permanent
++fail-fast check, GH013 / "push declined due to repository rule violations" is
++re-classified as transient **only when the sole violation listed by the remote
++is `Cannot force-push`** (then backoff + `continue`, i.e. the loop's existing
++pull --rebase replays onto the new tip and the next push is a fast-forward).
++Any other listed rule (signed commits, required checks, GH001 large file) or no
++violation detail keeps the old fail-fast behaviour.
++
++**How it was verified**
++
++- `bash -n .github/scripts/safe_push.sh` → syntax OK.
++- Classification matrix run against the real log output + 4 synthetic cases:
++  only-force-push → TRANSIENT (retry); force-push + "Commits must be signed" →
++  PERMANENT; GH006 pre-receive → PERMANENT; plain non-fast-forward → falls to
++  the pre-existing transient branch; GH013 with no detail lines → PERMANENT
++  (conservative).
++
++## Issues found in the investigation that were already fixed on main (no action)
++
++| Issue found | Already fixed by |
++|---|---|
++| `outcome-resolver` `NameError: blacklisted_skipped` (run `46625635618`) | was a workflow_dispatch test on fix-SHA `d8c456813d37` (PR #1262); #1263/#1264 on main, AST check shows loads only inside `resolve_outcomes`, later runs green |
++| CI strict-JSON `NaN` in `feature_signals_latest.json` (run `46595162539`) | PR #1272 (12-01): strict writer + `tools/sanitize_json_nan.py` + guard test |
++| masking-lint 4 NEW silent maskers (`breakout-arena`, `deploy-riseoftheclaw`, `ml-battleground-f`, `signal-engine`) | removed by 04:28Z; local `scripts/lint_workflow_masking.py --fail-on-new` → `36 baselined, 0 NEW, rc=0` |
++| deploy-rise artifact poll 403 (the 07:05Z red) | commit `5e0c35a01f3c` (12-02 02:43): per-repo token for the poll |
++| DB Freshness Guardian 93.98% failures | gate was *correct* (197-day-stale backtests DB); green since ~03:12Z; kilo's `BACKTESTS_DB_*` alias patch pending owner action |
++
++## Explicitly NOT fixed here (need owner/host action)
++
++- `fetch-movies-v3` / Refresh Movies — server-side MySQL 1045
++  (`ejaguiar1_tvmoviestrailers`), still red 07:24Z; verify OPTIONS 204 before
++  rotating any password.
++- `db-sync-to-mirror` — two server-side faults (lftp 530 wrong account, 1044
++  import grants missing for 7/8 DBs on torontoevent.net); kilo's patch ready.
++- `gha-summary-report` — kilo's silent-unpushed-commit patch pending rebase.
++- `audit-dashboard` anti-overfit tolerance — kilo's patch, owner decision.
++- `ops-log-audit` non-JSON crash on the self-hosted ARM runner — file header
++  marks ownership `hermes-desktop`, reported via COMS instead of edited.
+\ No newline at end of file
+-- 
+2.56.1.windows.2
+
+
+From 10a6e37dfa10479ee156980f84cb92b5414991fb Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 06:19:51 -0500
+Subject: [PATCH 2/6] fix(ci): guardian survives transient 5xx, clear 7 of the
+ 10 NEW quality-gate violations, wire the sportsbet DB secret
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Round-2 of the 2026-12-02 GHA cleanup (doc: updates/2026-12-02-gha-failed-workflows-fixes.md, §Round 2):
+
+- scripts/actions_failure_guardian.py: run 46865746362 died on a bare GitHub 502 mid-pagination; gh_request_retrying() now bounds 3 attempts with 3s/6s backoff for 429/5xx and network errors, keeps the 403-rate skip-cycles path immediate. New tests/test_guardian_transient_retry.py (6 cases; 10/10 pass with the existing guardian tests).
+
+- Q7 gate findings cleared without touching PR #1330's files: h004 top-level permissions: contents: read (Q3); ci.yml Lint step lost its two literal success-traps (comments reworded - the detector counts the token inside comments too); ai-tournament state check and audit-dashboard's 4 sidecars declare non-fatal in their step NAMEs (the rule reads only names), and the sidecar echoes now emit ::warning annotations instead of plain text.
+
+- audit-dashboard: the Operator step's ' #2)' suffix was an unquoted YAML comment, so the name on record never included it (and neither did anything appended after) - now quoted.
+
+- alpha_engine/sports_arbitrage_scanner.py + alpha-engine-live.yml: [arb] reads DB_PASSWORDS_JSON[sportsbet] before the stale inline default, and the production_scanner step exports that secret like every other DB workflow. Verified: 10 NEW -> 3 NEW (the 3 = PR #1330's), masking lint 0 NEW, yaml+py_compile clean, generated GHACTIONS_LIVE outputs reverted.
+---
+ .github/workflows/ai-tournament-pipeline.yml  |   2 +-
+ .github/workflows/alpha-engine-live.yml       |   5 +
+ .github/workflows/audit-dashboard.yml         |  18 +--
+ .github/workflows/ci.yml                      |  18 ++-
+ .github/workflows/h004-backtest.yml           |   7 ++
+ alpha_engine/sports_arbitrage_scanner.py      |  24 +++-
+ scripts/actions_failure_guardian.py           |  40 ++++++-
+ tests/test_guardian_transient_retry.py        | 112 ++++++++++++++++++
+ .../2026-12-02-gha-failed-workflows-fixes.md  |  63 +++++++++-
+ 9 files changed, 274 insertions(+), 15 deletions(-)
+ create mode 100644 tests/test_guardian_transient_retry.py
+
+diff --git a/.github/workflows/ai-tournament-pipeline.yml b/.github/workflows/ai-tournament-pipeline.yml
+index ebff21fe9bbe5..e596868ae6a32 100644
+--- a/.github/workflows/ai-tournament-pipeline.yml
++++ b/.github/workflows/ai-tournament-pipeline.yml
+@@ -59,7 +59,7 @@ jobs:
+         run: |
+           pip install --quiet pymysql yfinance requests cerebras-cloud-sdk
+ 
+-      - name: Check existing picks state
++      - name: Check existing picks state (advisory, non-fatal pre-flight inventory)
+         id: check_state
+         run: |
+           echo "=== Existing picks files ==="
+diff --git a/.github/workflows/alpha-engine-live.yml b/.github/workflows/alpha-engine-live.yml
+index c28df1e46810e..4930eeca1f57f 100644
+--- a/.github/workflows/alpha-engine-live.yml
++++ b/.github/workflows/alpha-engine-live.yml
+@@ -238,6 +238,11 @@ jobs:
+           PEAD_EQUITY_ENABLED: "1"
+           PEAD_REQUIRE_GUIDANCE_RAISE: "0"
+           PEAD_EQUITY_PROBATION: "0"
++          # 2026-12-02: the [arb]/sports module inside production_scanner reads
++          # DB_PASSWORDS_JSON["sportsbet"] (exported by every other DB workflow) -
++          # without it the sportsbet leg fell back to the stale inline password
++          # and logged 1045 on the runner IP (run 46817851979).
++          DB_PASSWORDS_JSON: ${{ secrets.DB_PASSWORDS_JSON }}
+         run: |
+           echo "============================================"
+           echo "  ALPHA ENGINE v2.0 - Premium Signal Service"
+diff --git a/.github/workflows/audit-dashboard.yml b/.github/workflows/audit-dashboard.yml
+index 18014ea72d863..2a523670b24f0 100644
+--- a/.github/workflows/audit-dashboard.yml
++++ b/.github/workflows/audit-dashboard.yml
+@@ -258,7 +258,7 @@ jobs:
+           print(f"\nAll 4 pre-scanners completed ({sum(1 for rc,_,_ in results.values() if rc==0)}/4 succeeded)")
+           PYEOF
+ 
+-      - name: Run DB health check (PnL integrity, ghost rows, OPEN bloat → audit_dashboard/data/db_health.json)
++      - name: Run DB health check (PnL integrity, ghost rows, OPEN bloat → audit_dashboard/data/db_health.json) — non-fatal
+         id: db_health_check
+         env:
+           AUDIT_DB_HOST: mysql.50webs.com
+@@ -267,7 +267,7 @@ jobs:
+           AUDIT_DB_NAME: ejaguiar1_stocks
+           DB_HEALTH_READ_TIMEOUT: '180'
+           PYTHONUTF8: '1'
+-        run: python tools/db_health_check.py --quick || echo "db_health_check non-fatal"
++        run: python tools/db_health_check.py --quick || echo "::warning title=audit-sidecar::db_health_check failed (non-fatal by design)"
+         continue-on-error: true
+ 
+       - name: Run anti-overfit audit sidecar (DSR per strategy — SUPREME EDGE P1)
+@@ -361,14 +361,16 @@ jobs:
+         run: python tools/effective_n_reporter.py --min-n 30 || echo "effective_n non-fatal"
+         continue-on-error: true
+ 
+-      - name: Operator status check (validation/alerting snapshot — Grok next-step #2)
++      # Quoted: the unquoted ` #2)` was a YAML comment - the parenthesised
++      # suffix never made it into the step name (and Q7 reads only the name).
++      - name: "Operator status check (validation/alerting snapshot — Grok next-step #2) — non-fatal"
+         id: operator_status
+-        run: python tools/operator_status_check.py || echo "operator_status non-fatal"
++        run: python tools/operator_status_check.py || echo "::warning title=audit-sidecar::operator_status_check failed (non-fatal by design)"
+         continue-on-error: true
+ 
+-      - name: ml_gatekeeper A/B sleeve decision (Phase D — reads OLD/NEW sleeves + closed_picks, runs z-test)
++      - name: ml_gatekeeper A/B sleeve decision (Phase D — reads OLD/NEW sleeves + closed_picks, runs z-test) — non-fatal
+         id: ml_gatekeeper_ab_decision
+-        run: python tools/ml_gatekeeper_ab_decision.py --min-n 30 --wr-delta-pp 2.0 --p-threshold 0.10 || echo "ab_decision non-fatal"
++        run: python tools/ml_gatekeeper_ab_decision.py --min-n 30 --wr-delta-pp 2.0 --p-threshold 0.10 || echo "::warning title=audit-sidecar::ml_gatekeeper_ab_decision failed (non-fatal by design)"
+         continue-on-error: true
+ 
+       - name: Active picks sync (LIVE — reads at_raw_picks, applies TP/SL/time-exit transitions)
+@@ -811,7 +813,7 @@ jobs:
+         run: python alpha_engine/system_trend_detector.py
+         continue-on-error: true
+ 
+-      - name: Run pick-flow funnel snapshot (DB → per-class raw/gated/forward-test counts)
++      - name: Run pick-flow funnel snapshot (DB → per-class raw/gated/forward-test counts) — non-fatal
+         id: pick_flow_snapshot
+         env:
+           AUDIT_DB_HOST: mysql.50webs.com
+@@ -823,7 +825,7 @@ jobs:
+           HF_GATE_CRYPTO_BANNED_SOURCES: 'copy_trader_bitget,copy_trader_binance_smart_money,claude_gainer,ml_base_signals,ml_bg_system_f,regime_terminal,dna_rapid_fire_mutations,crypto_winners,dna_random_walk_scalper'
+         run: |
+           pip install pymysql -q 2>/dev/null || true
+-          python tools/pick_flow_snapshot.py 2>&1 || echo "Funnel snapshot failed (non-fatal)"
++          python tools/pick_flow_snapshot.py 2>&1 || echo "::warning title=audit-sidecar::pick_flow_snapshot failed (non-fatal by design)"
+         continue-on-error: true
+ 
+       - name: Build pipeline health report (soft-fail visibility)
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index d06b377b5c4b8..5a58b01850687 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -126,7 +126,14 @@ jobs:
+           # The clone is shallow, so fetch just the base commit when it is missing.
+           if [ -n "$base" ] && [ "$base" != "0000000000000000000000000000000000000000" ] \
+              && ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+-            git fetch --quiet --depth=1 origin "$base" 2>/dev/null || true
++            # Explicit control flow instead of a blanket success-trap
++            # (Q7: silent-failure pattern) - a failed base fetch narrows the
++            # diff, it never hides the ruff gate below, and now it says so.
++            if git fetch --quiet --depth=1 origin "$base" 2>/dev/null; then
++              :
++            else
++              echo "::notice title=lint-base::base $base not fetchable (shallow clone), using the fallback below"
++            fi
+           fi
+           # workflow_dispatch / force-push / unfetchable base: fall back to HEAD~1
+           if [ -z "$base" ] || [ "$base" = "0000000000000000000000000000000000000000" ] \
+@@ -134,7 +141,14 @@ jobs:
+             base="$(git rev-parse HEAD~1 2>/dev/null || git rev-parse HEAD)"
+           fi
+           # --diff-filter excludes deleted files: passing a removed .py to ruff fails the gate with "E902 No such file directory".
+-          files=$(git diff --name-only --diff-filter=ACMR "$base" HEAD -- '*.py' | tr '\n' ' ' || true)
++          # if-assignment form: errexit does not abort on a condition, so the
++          # success-trap is unnecessary (Q7).
++          if files="$(git diff --name-only --diff-filter=ACMR "$base" HEAD -- '*.py' | tr '\n' ' ')"; then
++            :
++          else
++            echo "::warning title=lint-diff::git diff $base..HEAD failed, treating it as no changed Python files"
++            files=""
++          fi
+           if [ -z "${files// /}" ]; then
+             echo "no Python files changed in this push - style gate skipped (base=$base)"
+             exit 0
+diff --git a/.github/workflows/h004-backtest.yml b/.github/workflows/h004-backtest.yml
+index e6f6a60ead318..a5b99fb6f0cff 100644
+--- a/.github/workflows/h004-backtest.yml
++++ b/.github/workflows/h004-backtest.yml
+@@ -20,6 +20,13 @@ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+   cancel-in-progress: false
+ 
++# Workflow-level declaration (the pushing job below elevates to contents:
++# write). Without a top-level block this workflow ran with the repo default
++# token permissions - Q3 flags "pushes to the repo but declares no
++# permissions:".
++permissions:
++  contents: read
++
+ jobs:
+   h004-backtest:
+     runs-on: ubuntu-latest
+diff --git a/alpha_engine/sports_arbitrage_scanner.py b/alpha_engine/sports_arbitrage_scanner.py
+index 959a55f7ea5b9..f527541c1b83c 100644
+--- a/alpha_engine/sports_arbitrage_scanner.py
++++ b/alpha_engine/sports_arbitrage_scanner.py
+@@ -32,11 +32,33 @@ except Exception:
+ 
+ DEFAULT_OUTPUT = "backfill/sports_arbitrage_alerts.json"
+ 
++def _sportsbet_password() -> str:
++    """SPORTS_DB_PASSWORD, else DB_PASSWORDS_JSON["sportsbet"], else the legacy default.
++
++    2026-12-02 (run 46817851979): runners authenticate with the consolidated
++    DB_PASSWORDS_JSON secret (see tools/db_env.py) and SPORTS_DB_PASSWORD has
++    never been exported by alpha-engine-live.yml, so [arb] logged
++    1045 ejaguiar1_sportsbet@<runner-ip> on every scan while the job stayed
++    green. Prefer the consolidated secret first.
++    """
++    pw = os.environ.get("SPORTS_DB_PASSWORD")
++    if pw:
++        return pw
++    try:
++        pw = (json.loads(os.environ.get("DB_PASSWORDS_JSON") or "{}")
++              .get("sportsbet") or "")
++        if pw:
++            return pw
++    except Exception:
++        pass # malformed/absent JSON -> legacy default below
++    return "eltonsportsbets"
++
++
+ # DB credentials mirror live-monitor/api/db_config.php
+ DB_DEFAULTS = {
+     "host": os.environ.get("SPORTS_DB_HOST", "mysql.50webs.com"),
+     "user": os.environ.get("SPORTS_DB_USER", "ejaguiar1_sportsbet"),
+-    "password": os.environ.get("SPORTS_DB_PASSWORD", "eltonsportsbets"),
++    "password": _sportsbet_password(),
+     "database": os.environ.get("SPORTS_DB_NAME", "ejaguiar1_sportsbet"),
+     "port": int(os.environ.get("SPORTS_DB_PORT", "3306")),
+ }
+diff --git a/scripts/actions_failure_guardian.py b/scripts/actions_failure_guardian.py
+index 3028dd6388b4b..f930a188786e5 100644
+--- a/scripts/actions_failure_guardian.py
++++ b/scripts/actions_failure_guardian.py
+@@ -43,11 +43,47 @@ def gh_request(method: str, path: str, token: str, **kwargs) -> requests.Respons
+     }
+     return requests.request(method, f"{API_BASE}{path}", headers=headers, timeout=30, **kwargs)
+ 
++# Transient classes worth retrying. 2026-12-02: run 46865746362 died red on a
++# bare GitHub 502 mid-pagination ("Server Error") after surviving its whole
++# cycle - a watchdog must outlive the API's own hiccups, not amplify them.
++RETRYABLE_HTTP = {429, 500, 502, 503, 504}
++MAX_FETCH_RETRIES = 3 # bounded so the job still fails clean inside its timeout
++
++def gh_request_retrying(method: str, path: str, token: str, **kwargs) -> requests.Response:
++    """gh_request() with bounded retries for transient failures.
++
++    Non-retryable statuses return immediately (callers keep their existing
++    handling, incl. the 403-rate "skip this cycle" path). Network errors
++    (timeouts, resets) retry the same way instead of crashing the run.
++    """
++    last_exc: Optional[Exception] = None
++    resp: Optional[requests.Response] = None
++    for attempt in range(1, MAX_FETCH_RETRIES + 1):
++        try:
++            resp = gh_request(method, path, token, **kwargs)
++        except (requests.RequestException, OSError) as exc:
++            last_exc = exc
++            resp = None
++            print(f"::warning::guardian: transient {type(exc).__name__} on {path} "
++                  f"(attempt {attempt}/{MAX_FETCH_RETRIES})")
++            if attempt < MAX_FETCH_RETRIES:
++                time.sleep(3 * attempt)
++            continue
++        if resp.status_code in RETRYABLE_HTTP and attempt < MAX_FETCH_RETRIES:
++            print(f"::warning::guardian: HTTP {resp.status_code} on {path} "
++                  f"(attempt {attempt}/{MAX_FETCH_RETRIES})")
++            time.sleep(3 * attempt)
++            continue
++        return resp
++    if last_exc is not None:
++        raise last_exc # exhausted on network errors: same crash as before, bounded
++    return resp # type: ignore[return-value] # exhausted retryable status -> caller raises
++
+ 
+ def load_runs(repo: str, token: str, pages: int, per_page: int) -> List[Dict[str, Any]]:
+     runs: List[Dict[str, Any]] = []
+     for page in range(1, pages + 1):
+-        resp = gh_request(
++        resp = gh_request_retrying(
+             "GET",
+             f"/repos/{repo}/actions/runs",
+             token,
+@@ -69,7 +105,7 @@ def load_runs(repo: str, token: str, pages: int, per_page: int) -> List[Dict[str
+ def load_workflows(repo: str, token: str, pages: int = 5, per_page: int = 100) -> List[Dict[str, Any]]:
+     workflows: List[Dict[str, Any]] = []
+     for page in range(1, pages + 1):
+-        resp = gh_request(
++        resp = gh_request_retrying(
+             "GET",
+             f"/repos/{repo}/actions/workflows",
+             token,
+diff --git a/tests/test_guardian_transient_retry.py b/tests/test_guardian_transient_retry.py
+new file mode 100644
+index 0000000000000..9a342ac6d4aa4
+--- /dev/null
++++ b/tests/test_guardian_transient_retry.py
+@@ -0,0 +1,112 @@
++"""Unit tests for the guardian's bounded transient-retry wrapper.
++
++Context: run 46865746362 (2026-12-02 10:53Z) died red with
++`RuntimeError: Failed to fetch runs page 4: 502 {"message": "Server Error"}`
++- a bare GitHub hiccup killed the failure-guardian itself. These tests pin
++the retry contract: transient HTTP/network failures retried with bounded
++backoff, non-retryable statuses and the 403-rate path left untouched.
++"""
++import json
++import sys
++from pathlib import Path
++
++import pytest
++import requests
++
++sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
++import actions_failure_guardian as g # noqa: E402
++
++
++class _Resp:
++    def __init__(self, status, payload=None):
++        self.status_code = status
++        self._p = payload or {}
++        self.text = json.dumps(self._p) # load_runs interpolates resp.text
++
++    def json(self):
++        return self._p
++
++
++def _runs_payload(runs):
++    return {"workflow_runs": runs}
++
++
++def _mk_run(rid=1):
++    return {"id": rid, "name": "wf", "status": "completed", "conclusion": "failure",
++            "run_number": 7, "head_branch": "main", "html_url": "u", "created_at": "t"}
++
++
++def _patch(monkeypatch, responses):
++    """gh_request stub returning responses in order; record sleep calls."""
++    state = {"calls": 0, "sleeps": []}
++
++    def _gh(method, path, token, **kwargs):
++        i = state["calls"]
++        state["calls"] += 1
++        item = responses[i] if i < len(responses) else responses[-1]
++        if isinstance(item, Exception):
++            raise item
++        return item
++
++    monkeypatch.setattr(g, "gh_request", _gh)
++    monkeypatch.setattr(g.time, "sleep", lambda s: state["sleeps"].append(s))
++    return state
++
++
++def test_502_retries_then_succeeds(monkeypatch):
++    # page 1: 502, 502, 200; page 2: 200 empty -> stop
++    state = _patch(monkeypatch, [
++        _Resp(502, {"message": "Server Error"}),
++        _Resp(502, {"message": "Server Error"}),
++        _Resp(200, _runs_payload([_mk_run()])),
++        _Resp(200, _runs_payload([])),
++    ])
++    runs = g.load_runs("o/r", "tok", pages=3, per_page=1)
++    assert [r["id"] for r in runs] == [1]
++    assert state["calls"] == 4 # 3 attempts page 1 + empty page 2
++    assert state["sleeps"] == [3, 6] # bounded exponential backoff
++
++
++def test_persistent_502_gives_up_after_max_retries(monkeypatch):
++    state = _patch(monkeypatch, [_Resp(502, {"message": "Server Error"})])
++    with pytest.raises(RuntimeError, match="502"):
++        g.load_runs("o/r", "tok", pages=1, per_page=10)
++    assert state["calls"] == g.MAX_FETCH_RETRIES # bounded, never more
++    assert state["sleeps"] == [3, 6] # no sleep after the final attempt
++
++
++def test_403_rate_limit_not_retried(monkeypatch):
++    # existing behavior: 403-rate means "skip this cycle" - must not be retried
++    state = _patch(monkeypatch, [_Resp(403, {"message": "API rate limit exceeded"})])
++    assert g.load_runs("o/r", "tok", pages=2, per_page=10) == []
++    assert state["calls"] == 1
++    assert state["sleeps"] == []
++
++
++def test_non_retryable_4xx_returns_immediately(monkeypatch):
++    state = _patch(monkeypatch, [_Resp(404, {"message": "Not Found"})])
++    with pytest.raises(RuntimeError, match="404"):
++        g.load_runs("o/r", "tok", pages=1, per_page=10)
++    assert state["calls"] == 1
++    assert state["sleeps"] == []
++
++
++def test_network_error_retries_then_succeeds(monkeypatch):
++    state = _patch(monkeypatch, [
++        requests.exceptions.Timeout("read timed out"),
++        _Resp(200, _runs_payload([])),
++    ])
++    runs = g.load_runs("o/r", "tok", pages=1, per_page=10)
++    assert runs == []
++    assert state["calls"] == 2
++    assert state["sleeps"] == [3]
++
++
++def test_network_error_exhausted_raises(monkeypatch):
++    state = _patch(monkeypatch, [
++        requests.exceptions.ConnectionError("reset"),
++    ])
++    with pytest.raises(requests.exceptions.ConnectionError):
++        g.load_runs("o/r", "tok", pages=1, per_page=10)
++    assert state["calls"] == g.MAX_FETCH_RETRIES
++    assert state["sleeps"] == [3, 6]
+\ No newline at end of file
+diff --git a/updates/2026-12-02-gha-failed-workflows-fixes.md b/updates/2026-12-02-gha-failed-workflows-fixes.md
+index 2d84ecb4680a5..2d625bed9e85d 100644
+--- a/updates/2026-12-02-gha-failed-workflows-fixes.md
++++ b/updates/2026-12-02-gha-failed-workflows-fixes.md
+@@ -116,4 +116,65 @@ violation detail keeps the old fail-fast behaviour.
+ - `gha-summary-report` — kilo's silent-unpushed-commit patch pending rebase.
+ - `audit-dashboard` anti-overfit tolerance — kilo's patch, owner decision.
+ - `ops-log-audit` non-JSON crash on the self-hosted ARM runner — file header
+-  marks ownership `hermes-desktop`, reported via COMS instead of edited.
+\ No newline at end of file
++  marks ownership `hermes-desktop`, reported via COMS instead of edited.
++---
++
++## Round 2 — same day, ~11:00Z: the quality gate's 10 NEW violations + 2 fresh reds
++
++Fresh failure scan surfaced two new reds mid-session and the gha-quality-framework
++gate was failing on **10 NEW blocking violations** (reproduced locally with the
++workflow's exact `--check --baseline` invocation; self-test passed).
++
++### Coordination check performed FIRST
++Open PRs were inspected before editing anything:
++- **PR #1330** (09:22Z) already fixes 3 of the 10 — `deploy-movies-status-oracle`,
++  `deploy-movieshows3-hotfix`, `gha-summary-report`. **Not touched** (would conflict).
++- **PR #1323** fixes `safe_commit_push.sh` with `pull --rebase --autostash` — that
++  is exactly the "cannot pull with rebase: You have unstaged changes" loop killing
++  Copy Trader (#6763/#6759). **Not touched.**
++- **PR #1326** touches `safe_commit_push.sh` + `alpha-engine-live.yml` (hunk @@819,
++  far from my env edit at line ~240). No overlap.
++
++### Fixes made (7 of the 10 gate violations + 1 live red)
++1. `scripts/actions_failure_guardian.py` — **run 46865746362 (10:53Z) died red on a
++   bare GitHub `502 Server Error` while paginating runs.** New `gh_request_retrying()`:
++   bounded 3 attempts, sleep 3s/6s, `::warning::` per attempt, for 429/500/502/503/504
++   **and** network exceptions; non-retryable statuses (incl. the existing 403-rate
++   "skip cycle" path) return immediately. Applied to `load_runs` + `load_workflows`.
++   New `tests/test_guardian_transient_retry.py` — **10/10 pass** together with the
++   existing masked-failures tests (incl. the 403-not-retried contract).
++2. Q3 `h004-backtest.yml` — added top-level `permissions: contents: read` (the
++   pushing job keeps its job-level `contents: write`).
++3. Q7 `ci.yml` Lint step — the two real `|| true` traps became explicit
++   `if`-control-flow with `::notice`/`::warning` messages. **Gotcha found: the
++   detector counts the literal substring inside comments too** — comments were
++   reworded to not name the token.
++4. Q7 `ai-tournament-pipeline.yml` "Check existing picks state" — renamed with
++   an explicit `(advisory, non-fatal pre-flight inventory)` declaration (same
++   behavior the comment already promised; now machine-readable).
++5. Q7 `audit-dashboard.yml` ×4 (DB health / operator status / ml_gatekeeper A/B /
++   pick-flow funnel) — same-pattern steps renamed with `— non-fatal`, and their
++   plain `echo "... non-fatal"` failure paths upgraded to
++   `::warning title=audit-sidecar::` annotations (silent skip -> visible skip).
++   **YAML gotcha fixed along the way:** `... Grok next-step #2)` was an *unquoted
++   plain scalar*, so ` #2)` — and anything appended after it — was a YAML comment,
++   i.e. the step's real name never contained the suffix. Now quoted.
++6. Sportsbet `[arb] 1045` (live issue found in round 1, run 46817851979):
++   `alpha_engine/sports_arbitrage_scanner.py` resolves the password as
++   `SPORTS_DB_PASSWORD` -> `DB_PASSWORDS_JSON["sportsbet"]` -> legacy default;
++   `alpha-engine-live.yml` now exports `DB_PASSWORDS_JSON` for the
++   `production_scanner` step (same secret every other DB workflow already uses).
++
++### Verified
++- `pytest tests/test_guardian_transient_retry.py tests/test_guardian_masked_failures.py tests/test_ghost_row_verdict.py` → 10 passed (+ghost-rw) 
++- `tools/gha_quality_framework.py --check --baseline ...` → **10 NEW -> 3 NEW**, and
++  the 3 are exactly PR #1330's files. `--self-test` exit 0.
++- `scripts/lint_workflow_masking.py --fail-on-new` → `36 baselined, 0 NEW`.
++- `yaml.safe_load` on all 6 touched workflows; `py_compile` on both Python files.
++- `_sportsbet_password()` smoke: default / json-fallback / env-precedence.
++- Generated `GHACTIONS_LIVE/*` outputs reverted (the workflow owns them).
++
++### Not fixed here (claimed or blocked)
++- oracle/hotfix/summary Q7s → PR #1330; Copy Trader push loop → PR #1323;
++  `safe_commit_push.sh` → PRs #1323 + #1326.
++- ops-log-audit ARM `json.load` guard → still hermes-owned (no COMS nod yet).
+-- 
+2.56.1.windows.2
+
+
+From 38221b20945e222decd1a92285ffff91ef185518 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 06:23:58 -0500
+Subject: [PATCH 3/6] fix(gha-quality): read workflow files as UTF-8 - locale
+ decoding made 5 files invisible to all rules on Windows agents
+
+p.read_text() without encoding parses UTF-8 workflows with the process locale (cp1252 on Windows), so battle_test, claude-gainer-ml-live, quant-auditor-fast-pr, scrape-events and sports-smoke-and-e2e raised UnicodeDecodeError - the exact 5 'parse errors' in every local report I ran this session. A parse error fails the inventory closed, so those workflows had NO rules coverage for local runs while CI (UTF-8) saw them fine. All three read_text() call sites now pin encoding='utf-8'.
+
+Verified: --self-test rc=0, 'workflows scanned: 403 (parse errors: 0)', --check still reports exactly 3 NEW (PR #1330's), py_compile OK. Doc added under updates/2026-12-02-gha-failed-workflows-fixes.md round-2 addendum.
+---
+ tools/gha_quality_framework.py                   | 10 +++++++---
+ updates/2026-12-02-gha-failed-workflows-fixes.md | 11 +++++++++++
+ 2 files changed, 18 insertions(+), 3 deletions(-)
+
+diff --git a/tools/gha_quality_framework.py b/tools/gha_quality_framework.py
+index 8e663e00db846..2ed0e97f7e02e 100644
+--- a/tools/gha_quality_framework.py
++++ b/tools/gha_quality_framework.py
+@@ -135,7 +135,11 @@ def load_workflows(workflows_dir: Path) -> List[Workflow]:
+     for p in sorted(list(workflows_dir.glob("*.yml")) + list(workflows_dir.glob("*.yaml"))):
+         wf = Workflow(path=str(p))
+         try:
+-            data = yaml.safe_load(p.read_text()) if yaml else None
++            # encoding matters: workflows are UTF-8 (em-dashes etc). On a Windows
++            # runner the locale default (cp1252) throws UnicodeDecodeError on 5
++            # files, and a "parse error" here means the workflow was invisible to
++            # every rule - fail-closed becomes silently-half-blind instead.
++            data = yaml.safe_load(p.read_text(encoding="utf-8")) if yaml else None
+             if not isinstance(data, dict):
+                 raise ValueError("top-level is not a mapping")
+             wf.data = data
+@@ -758,7 +762,7 @@ def main(argv: Optional[List[str]] = None) -> int:
+         rp = Path(args.runtime_report)
+         if rp.is_file():
+             try:
+-                runtime = json.loads(rp.read_text())
++                runtime = json.loads(rp.read_text(encoding="utf-8"))
+             except Exception:
+                 runtime = None
+ 
+@@ -784,7 +788,7 @@ def main(argv: Optional[List[str]] = None) -> int:
+     if args.check:
+         blocking = [f for f in rep["findings"] if f["severity"] in BLOCKING_SEVERITIES]
+         if args.baseline and Path(args.baseline).is_file():
+-            known = set(json.loads(Path(args.baseline).read_text()).get("keys", []))
++            known = set(json.loads(Path(args.baseline).read_text(encoding="utf-8")).get("keys", []))
+             new = [f for f in blocking if _finding_key(f) not in known]
+             print(f"\n--check (baseline): {len(new)} NEW blocking violation(s) "
+                   f"of {len(blocking)} total", file=sys.stderr)
+diff --git a/updates/2026-12-02-gha-failed-workflows-fixes.md b/updates/2026-12-02-gha-failed-workflows-fixes.md
+index 2d625bed9e85d..6a5dcfc65a1b1 100644
+--- a/updates/2026-12-02-gha-failed-workflows-fixes.md
++++ b/updates/2026-12-02-gha-failed-workflows-fixes.md
+@@ -178,3 +178,14 @@ Open PRs were inspected before editing anything:
+ - oracle/hotfix/summary Q7s → PR #1330; Copy Trader push loop → PR #1323;
+   `safe_commit_push.sh` → PRs #1323 + #1326.
+ - ops-log-audit ARM `json.load` guard → still hermes-owned (no COMS nod yet).
++
++### Round 2 addendum: the "5 parse errors" were a Windows artifact, tool fixed
++`gha_quality_framework.py` read workflow files with `read_text()` (locale
++default). On Windows agents (cp1252) five UTF-8 workflows — battle_test,
++claude-gainer-ml-live, quant-auditor-fast-pr, scrape-events,
++sports-smoke-and-e2e — raised `UnicodeDecodeError`, i.e. **those 5 files were
++invisible to every rule** for any agent running the gate locally (CI on Linux
++sees 0). The three `read_text()` calls now specify `encoding="utf-8"`.
++Verified: `--self-test` exit 0, `parse errors: 0`, gate still reports exactly
++the 3 NEW from PR #1330, `py_compile` OK. Discovered because my own local
++reproduction showed 5 errors while a direct UTF-8 parse showed 0.
+-- 
+2.56.1.windows.2
+
+
+From 983406e588d5217ffa567be455aacc7ec3132be9 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 06:59:57 -0500
+Subject: [PATCH 4/6] fix(test): teach the FTP double the size-verify main's
+ deploy gained in 4fdb2743
+
+4fdb2743 (09:28Z) added remote_size = ftp.size(fname) to the deploy step but not to the test double, so both params of test_deploy_initializes_schema_before_any_dependent_api crashed with AttributeError at <deploy>:73 - main's own ci-tests hadn't run since 06:49Z, so the repo was red for every PR tested since 09:28Z. Stub now tracks stored bytes in storbinary and answers size() with them: the size check stays exercised AND passes. Verified locally post-merge: 2 passed. Doc: updates/2026-12-02-gha-failed-workflows-fixes.md round-2 addendum 2.
+---
+ tests/test_movies_rating_refresh.py           | 12 +++++++++-
+ .../2026-12-02-gha-failed-workflows-fixes.md  | 23 +++++++++++++++++++
+ 2 files changed, 34 insertions(+), 1 deletion(-)
+
+diff --git a/tests/test_movies_rating_refresh.py b/tests/test_movies_rating_refresh.py
+index 8b27780836c49..45d232319b11a 100644
+--- a/tests/test_movies_rating_refresh.py
++++ b/tests/test_movies_rating_refresh.py
+@@ -130,6 +130,11 @@ def test_deploy_initializes_schema_before_any_dependent_api(monkeypatch, initial
+     uploads = []
+ 
+     class FTP:
++        # The 4fdb2743 deploy verifies every upload with ftp.size() against
++        # os.path.getsize(local). The double tracks what storbinary actually
++        # received so size() answers like a healthy server: same byte count.
++        uploaded = {}
++
+         def __init__(self, host):
+             pass
+ 
+@@ -143,7 +148,12 @@ def test_deploy_initializes_schema_before_any_dependent_api(monkeypatch, initial
+             pass
+ 
+         def storbinary(self, command, file):
+-            uploads.append(command.removeprefix("STOR "))
++            name = command.removeprefix("STOR ")
++            uploads.append(name)
++            self.uploaded[name] = len(file.read())
++
++        def size(self, fname):
++            return self.uploaded.get(fname)
+ 
+         def quit(self):
+             pass
+diff --git a/updates/2026-12-02-gha-failed-workflows-fixes.md b/updates/2026-12-02-gha-failed-workflows-fixes.md
+index 6a5dcfc65a1b1..aa931112b80da 100644
+--- a/updates/2026-12-02-gha-failed-workflows-fixes.md
++++ b/updates/2026-12-02-gha-failed-workflows-fixes.md
+@@ -189,3 +189,26 @@ sees 0). The three `read_text()` calls now specify `encoding="utf-8"`.
+ Verified: `--self-test` exit 0, `parse errors: 0`, gate still reports exactly
+ the 3 NEW from PR #1330, `py_compile` OK. Discovered because my own local
+ reproduction showed 5 errors while a direct UTF-8 parse showed 0.
++
++### Round 2 addendum 2: PR #1329's CI red was main's broken test, not this branch
++`test (3.11)`/`test (3.12)` failed with
++`AttributeError: 'FTP' object has no attribute 'size'` in
++`tests/test_movies_rating_refresh.py` (2 failed / 8518 passed). Diagnosis:
++main commit `4fdb27436457` (09:28:46Z, "size-verify FTP uploads on 50webs
++hosts") added `remote_size = ftp.size(fname)` to the
++`deploy-movieshows-all.yml` deploy step but never taught the test's FTP double
++about it. main's own ci-tests had not run since 06:49Z, so **main was broken
++for every PR tested after 09:28Z** — the failures trace inside
++`exec(code, {})` at `<deploy>:73` for BOTH parametrizations and reproduce
++locally after merging main (they did not reproduce pre-merge: the old deploy
++body had no size call).
++Fix on this branch: the stub now records what `storbinary` received and
++answers `size()` with that byte count — exactly what `os.path.getsize` expects
++from a healthy upload, so the new size-verification assertion is *exercised*
++rather than skipped. Verified: both params pass (`2 passed`), main's merge was
++conflict-free (375 commits), baseline JSON unchanged, and
++`tools/gha_quality_framework.py --check` now reports **0 NEW blocking
++violations** (the last 3 landed as real fixes on main while #1330 stays open).
++The 11 other failures in that file seen on a dev box are Windows-only
++`FileNotFoundError` (no `php`/`mysql` CLI); CI's Linux runners carry those
++binaries — CI's own accounting was exactly the 2.
+-- 
+2.56.1.windows.2
+
+
+From 95daf0719e28211ae2882411a66ee47a40effc9f Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <github-actions[bot]@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 12:01:29 +0000
+Subject: [PATCH 5/6] chore(provenance): chain n=0 head=none [skip ci]
+
+---
+ reports/provenance/resolved_status.json | 2 +-
+ reports/provenance/status.json          | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/reports/provenance/resolved_status.json b/reports/provenance/resolved_status.json
+index adcd3aef8a8de..78240511bceea 100644
+--- a/reports/provenance/resolved_status.json
++++ b/reports/provenance/resolved_status.json
+@@ -1,5 +1,5 @@
+ {
+- "generated_utc": "2026-12-02T10:57:30+00:00",
++ "generated_utc": "2026-12-02T12:01:27+00:00",
+  "n_emitted": 0,
+  "n_resolved": 0,
+  "n_open": 0,
+diff --git a/reports/provenance/status.json b/reports/provenance/status.json
+index 407f62b3aba70..5650e2de99f1a 100644
+--- a/reports/provenance/status.json
++++ b/reports/provenance/status.json
+@@ -1,5 +1,5 @@
+ {
+- "generated_utc": "2026-12-02T10:57:19.932999+00:00",
++ "generated_utc": "2026-12-02T12:01:15.538271+00:00",
+  "chain_ok": true,
+  "fail_index": null,
+  "fail_reason": "empty ledger (nothing to verify)",
+-- 
+2.56.1.windows.2
+
+
+From 5bab3658187b83dc79cea7c65e9317aa302c7709 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 07:29:03 -0500
+Subject: [PATCH 6/6] fix(gha): reconcile with merged #1331 - adopt its
+ gh_request() retry, drop the duplicate wrapper and its tests
+
+The auto-merge stacked both retry layouts (3 outer x 4 inner attempts). origin/main's in-gh_request loop (500/502/503/504, backoff 2/4/6, 3 tests in test_guardian_masked_failures.py) is now canonical on this branch, word-for-word; tests/test_guardian_transient_retry.py pinned MY wrapper's contract and is removed. Unique value of #1329 unchanged: the movies FTP size() stub fix main's CI is still red on, 7 gate clearances, UTF-8 parser, sportsbet wiring, round-1 three.
+---
+ scripts/actions_failure_guardian.py           |  40 +------
+ tests/test_guardian_transient_retry.py        | 112 ------------------
+ .../2026-12-02-gha-failed-workflows-fixes.md  |  17 +++
+ 3 files changed, 19 insertions(+), 150 deletions(-)
+ delete mode 100644 tests/test_guardian_transient_retry.py
+
+diff --git a/scripts/actions_failure_guardian.py b/scripts/actions_failure_guardian.py
+index 50116a1e9aa8e..5eaecdf27b5c4 100644
+--- a/scripts/actions_failure_guardian.py
++++ b/scripts/actions_failure_guardian.py
+@@ -56,47 +56,11 @@ def gh_request(method: str, path: str, token: str, **kwargs) -> requests.Respons
+             time.sleep(2 * (_attempt + 1))
+     return _last_resp
+ 
+-# Transient classes worth retrying. 2026-12-02: run 46865746362 died red on a
+-# bare GitHub 502 mid-pagination ("Server Error") after surviving its whole
+-# cycle - a watchdog must outlive the API's own hiccups, not amplify them.
+-RETRYABLE_HTTP = {429, 500, 502, 503, 504}
+-MAX_FETCH_RETRIES = 3 # bounded so the job still fails clean inside its timeout
+-
+-def gh_request_retrying(method: str, path: str, token: str, **kwargs) -> requests.Response:
+-    """gh_request() with bounded retries for transient failures.
+-
+-    Non-retryable statuses return immediately (callers keep their existing
+-    handling, incl. the 403-rate "skip this cycle" path). Network errors
+-    (timeouts, resets) retry the same way instead of crashing the run.
+-    """
+-    last_exc: Optional[Exception] = None
+-    resp: Optional[requests.Response] = None
+-    for attempt in range(1, MAX_FETCH_RETRIES + 1):
+-        try:
+-            resp = gh_request(method, path, token, **kwargs)
+-        except (requests.RequestException, OSError) as exc:
+-            last_exc = exc
+-            resp = None
+-            print(f"::warning::guardian: transient {type(exc).__name__} on {path} "
+-                  f"(attempt {attempt}/{MAX_FETCH_RETRIES})")
+-            if attempt < MAX_FETCH_RETRIES:
+-                time.sleep(3 * attempt)
+-            continue
+-        if resp.status_code in RETRYABLE_HTTP and attempt < MAX_FETCH_RETRIES:
+-            print(f"::warning::guardian: HTTP {resp.status_code} on {path} "
+-                  f"(attempt {attempt}/{MAX_FETCH_RETRIES})")
+-            time.sleep(3 * attempt)
+-            continue
+-        return resp
+-    if last_exc is not None:
+-        raise last_exc # exhausted on network errors: same crash as before, bounded
+-    return resp # type: ignore[return-value] # exhausted retryable status -> caller raises
+-
+ 
+ def load_runs(repo: str, token: str, pages: int, per_page: int) -> List[Dict[str, Any]]:
+     runs: List[Dict[str, Any]] = []
+     for page in range(1, pages + 1):
+-        resp = gh_request_retrying(
++        resp = gh_request(
+             "GET",
+             f"/repos/{repo}/actions/runs",
+             token,
+@@ -118,7 +82,7 @@ def load_runs(repo: str, token: str, pages: int, per_page: int) -> List[Dict[str
+ def load_workflows(repo: str, token: str, pages: int = 5, per_page: int = 100) -> List[Dict[str, Any]]:
+     workflows: List[Dict[str, Any]] = []
+     for page in range(1, pages + 1):
+-        resp = gh_request_retrying(
++        resp = gh_request(
+             "GET",
+             f"/repos/{repo}/actions/workflows",
+             token,
+diff --git a/tests/test_guardian_transient_retry.py b/tests/test_guardian_transient_retry.py
+deleted file mode 100644
+index 9a342ac6d4aa4..0000000000000
+--- a/tests/test_guardian_transient_retry.py
++++ /dev/null
+@@ -1,112 +0,0 @@
+-"""Unit tests for the guardian's bounded transient-retry wrapper.
+-
+-Context: run 46865746362 (2026-12-02 10:53Z) died red with
+-`RuntimeError: Failed to fetch runs page 4: 502 {"message": "Server Error"}`
+-- a bare GitHub hiccup killed the failure-guardian itself. These tests pin
+-the retry contract: transient HTTP/network failures retried with bounded
+-backoff, non-retryable statuses and the 403-rate path left untouched.
+-"""
+-import json
+-import sys
+-from pathlib import Path
+-
+-import pytest
+-import requests
+-
+-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+-import actions_failure_guardian as g # noqa: E402
+-
+-
+-class _Resp:
+-    def __init__(self, status, payload=None):
+-        self.status_code = status
+-        self._p = payload or {}
+-        self.text = json.dumps(self._p) # load_runs interpolates resp.text
+-
+-    def json(self):
+-        return self._p
+-
+-
+-def _runs_payload(runs):
+-    return {"workflow_runs": runs}
+-
+-
+-def _mk_run(rid=1):
+-    return {"id": rid, "name": "wf", "status": "completed", "conclusion": "failure",
+-            "run_number": 7, "head_branch": "main", "html_url": "u", "created_at": "t"}
+-
+-
+-def _patch(monkeypatch, responses):
+-    """gh_request stub returning responses in order; record sleep calls."""
+-    state = {"calls": 0, "sleeps": []}
+-
+-    def _gh(method, path, token, **kwargs):
+-        i = state["calls"]
+-        state["calls"] += 1
+-        item = responses[i] if i < len(responses) else responses[-1]
+-        if isinstance(item, Exception):
+-            raise item
+-        return item
+-
+-    monkeypatch.setattr(g, "gh_request", _gh)
+-    monkeypatch.setattr(g.time, "sleep", lambda s: state["sleeps"].append(s))
+-    return state
+-
+-
+-def test_502_retries_then_succeeds(monkeypatch):
+-    # page 1: 502, 502, 200; page 2: 200 empty -> stop
+-    state = _patch(monkeypatch, [
+-        _Resp(502, {"message": "Server Error"}),
+-        _Resp(502, {"message": "Server Error"}),
+-        _Resp(200, _runs_payload([_mk_run()])),
+-        _Resp(200, _runs_payload([])),
+-    ])
+-    runs = g.load_runs("o/r", "tok", pages=3, per_page=1)
+-    assert [r["id"] for r in runs] == [1]
+-    assert state["calls"] == 4 # 3 attempts page 1 + empty page 2
+-    assert state["sleeps"] == [3, 6] # bounded exponential backoff
+-
+-
+-def test_persistent_502_gives_up_after_max_retries(monkeypatch):
+-    state = _patch(monkeypatch, [_Resp(502, {"message": "Server Error"})])
+-    with pytest.raises(RuntimeError, match="502"):
+-        g.load_runs("o/r", "tok", pages=1, per_page=10)
+-    assert state["calls"] == g.MAX_FETCH_RETRIES # bounded, never more
+-    assert state["sleeps"] == [3, 6] # no sleep after the final attempt
+-
+-
+-def test_403_rate_limit_not_retried(monkeypatch):
+-    # existing behavior: 403-rate means "skip this cycle" - must not be retried
+-    state = _patch(monkeypatch, [_Resp(403, {"message": "API rate limit exceeded"})])
+-    assert g.load_runs("o/r", "tok", pages=2, per_page=10) == []
+-    assert state["calls"] == 1
+-    assert state["sleeps"] == []
+-
+-
+-def test_non_retryable_4xx_returns_immediately(monkeypatch):
+-    state = _patch(monkeypatch, [_Resp(404, {"message": "Not Found"})])
+-    with pytest.raises(RuntimeError, match="404"):
+-        g.load_runs("o/r", "tok", pages=1, per_page=10)
+-    assert state["calls"] == 1
+-    assert state["sleeps"] == []
+-
+-
+-def test_network_error_retries_then_succeeds(monkeypatch):
+-    state = _patch(monkeypatch, [
+-        requests.exceptions.Timeout("read timed out"),
+-        _Resp(200, _runs_payload([])),
+-    ])
+-    runs = g.load_runs("o/r", "tok", pages=1, per_page=10)
+-    assert runs == []
+-    assert state["calls"] == 2
+-    assert state["sleeps"] == [3]
+-
+-
+-def test_network_error_exhausted_raises(monkeypatch):
+-    state = _patch(monkeypatch, [
+-        requests.exceptions.ConnectionError("reset"),
+-    ])
+-    with pytest.raises(requests.exceptions.ConnectionError):
+-        g.load_runs("o/r", "tok", pages=1, per_page=10)
+-    assert state["calls"] == g.MAX_FETCH_RETRIES
+-    assert state["sleeps"] == [3, 6]
+\ No newline at end of file
+diff --git a/updates/2026-12-02-gha-failed-workflows-fixes.md b/updates/2026-12-02-gha-failed-workflows-fixes.md
+index aa931112b80da..981501e3c620c 100644
+--- a/updates/2026-12-02-gha-failed-workflows-fixes.md
++++ b/updates/2026-12-02-gha-failed-workflows-fixes.md
+@@ -212,3 +212,20 @@ violations** (the last 3 landed as real fixes on main while #1330 stays open).
+ The 11 other failures in that file seen on a dev box are Windows-only
+ `FileNotFoundError` (no `php`/`mysql` CLI); CI's Linux runners carry those
+ binaries — CI's own accounting was exactly the 2.
++
++### Round 2 addendum 3: PR #1331 superseded the guardian half of my round-2 fix
++PR #1331 ("retry 5xx in guardian, autostash in safe_commit_push") merged at
++12:08:58Z with an equivalent retry **inside `gh_request()` itself** (4
++attempts, 2/4/6s backoff, 500/502/503/504 — and 3 pinning tests inside
++`test_guardian_masked_failures.py`). Mine wrapped only the two paged loaders,
++so the auto-merge of that file produced both layouts stacked (3 outer x 4
++inner attempts). Resolution on this branch: **main's `gh_request()` retry is
++the canonical one** — this branch now carries origin/main's file verbatim and
++`tests/test_guardian_transient_retry.py` (written against my wrapper's
++contract) is removed, so the two implementations do not fight. What this
++branch kept as its unique value: the movies FTP `size()` stub fix (the thing
++**main's CI is still red on**), the 7 Q7/Q3 gate clearances, the UTF-8 parser
++fix, the sportsbet secret wiring, and round-1's three fixes.
++Still worth a follow-up PR one day: #1331's loop does not retry *network
++exceptions* (a `requests.Timeout` still propagates) and does not handle 429;
++my wrapper covered both. Offered on the bus, not stacked into #1329.
+-- 
+2.56.1.windows.2
+

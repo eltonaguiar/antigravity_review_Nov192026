@@ -1,0 +1,121 @@
+From b6a47cbbd105a18a13f40d8671675c568d3901d8 Mon Sep 17 00:00:00 2001
+From: Kilo <kilo@local>
+Date: Thu, 19 Nov 2026 19:02:54 +0000
+Subject: [PATCH] feat(forward): record which strategies never match a
+ condition
+
+Preserved from vh-mainport. build_rows gains an optional unmatched_out Counter and
+collect() returns meta.unmatched_top, so a registered pod that never accrues is
+visible instead of hiding in one opaque not_in_any_condition count.
+---
+ alpha_engine/forward_observations_ingest.py   | 14 ++++++++--
+ tests/test_forward_observations_ingest.py     | 13 +++++++++
+ ...-19-unmatched-forward-cohort-visibility.md | 28 +++++++++++++++++++
+ 3 files changed, 53 insertions(+), 2 deletions(-)
+ create mode 100644 updates/2026-11-19-unmatched-forward-cohort-visibility.md
+
+diff --git a/alpha_engine/forward_observations_ingest.py b/alpha_engine/forward_observations_ingest.py
+index f855639932bb6..a051863b72492 100644
+--- a/alpha_engine/forward_observations_ingest.py
++++ b/alpha_engine/forward_observations_ingest.py
+@@ -44,6 +44,7 @@ from __future__ import annotations
+ import argparse
+ import bisect
+ import hashlib
++from collections import Counter
+ import json
+ import sys
+ from datetime import datetime, timezone
+@@ -283,7 +284,8 @@ def row_from_cohort(p: dict, feats: dict | None, bars_for_symbol: Any,
+     return row, None
+ 
+ 
+-def build_rows(entries: Iterable[tuple[dict, dict | None, Any]], now: datetime | None = None
++def build_rows(entries: Iterable[tuple[dict, dict | None, Any]], now: datetime | None = None,
++               unmatched_out: Counter | None = None
+                ) -> tuple[list[dict], list[dict], dict[str, int]]:
+     """Turn (cohort_row, features, bars) triples into ledger rows + rejection counts."""
+     rows: list[dict] = []
+@@ -296,6 +298,11 @@ def build_rows(entries: Iterable[tuple[dict, dict | None, Any]], now: datetime |
+                        timeframe=p.get("trade_timeframe") or p.get("timeframe"))
+         if hid is None:
+             counts["not_in_any_condition"] = counts.get("not_in_any_condition", 0) + 1
++            if unmatched_out is not None:
++                # A pod can be registered and still never accrue: if its strategies
++                # are absent from the honest cohort, 3,000+ rows vanish into one
++                # opaque "not_in_any_condition" number. Record which strategies.
++                unmatched_out[(asset_class, str(p.get("strategy") or "(none)"))] += 1
+             continue
+         row, reason = row_from_cohort(p, feats, bars, hid, now=now)
+         if row is None:
+@@ -397,8 +404,11 @@ def collect(limit: int = DEFAULT_LIMIT) -> tuple[list[dict], list[dict], dict[st
+             entries.append((p, feats, series))
+         chunk_marks.append(marks)
+ 
+-    rows, rejects, counts = build_rows(entries)
++    unmatched: Counter = Counter()
++    rows, rejects, counts = build_rows(entries, unmatched_out=unmatched)
+     meta = {"cohort_n": len(cohort), "chunk_size": CHUNK,
++            "unmatched_top": [{"asset_class": k[0], "strategy": k[1], "n": v}
++                              for k, v in unmatched.most_common(20)],
+             "stamped_rows_by_chunk": chunk_marks, "stamper_skips": skips}
+     return rows, rejects, counts, meta
+ 
+diff --git a/tests/test_forward_observations_ingest.py b/tests/test_forward_observations_ingest.py
+index c5d56dc1a7ec9..9c6000a5ed74c 100644
+--- a/tests/test_forward_observations_ingest.py
++++ b/tests/test_forward_observations_ingest.py
+@@ -206,3 +206,16 @@ def test_feature_keyed_pod_still_needs_its_stamp():
+     # ...and a strategy-keyed pod no longer needs features to classify.
+     assert ING.classify(None, "EQUITY", strategy="rs-breakout-scout",
+                         direction="LONG") == "H-BABY-EQUITY-VT-PATTERN-SWEEP-001"
++
++
++def test_unmatched_strategies_are_recorded_so_dead_pods_are_visible():
++    # A registered pod whose strategy never appears in the honest cohort would
++    # otherwise vanish into one opaque "not_in_any_condition" counter.
++    from collections import Counter
++    unmatched: Counter = Counter()
++    rows, rejects, counts = ING.build_rows(
++        [(_cohort(), _feats(F5="ASIA"), _bars())], now=NOW, unmatched_out=unmatched)
++    assert counts["not_in_any_condition"] == 1
++    cls = str(_cohort().get("asset_class") or "?")
++    strat = str(_cohort().get("strategy") or "(none)")
++    assert unmatched[(cls, strat)] == 1
+diff --git a/updates/2026-11-19-unmatched-forward-cohort-visibility.md b/updates/2026-11-19-unmatched-forward-cohort-visibility.md
+new file mode 100644
+index 0000000000000..4a02a4ed7a92e
+--- /dev/null
++++ b/updates/2026-11-19-unmatched-forward-cohort-visibility.md
+@@ -0,0 +1,28 @@
++# Name the strategies that never reach a forward condition (2026-11-19)
++
++**Scope:** `alpha_engine/forward_observations_ingest.py`,
++`tests/test_forward_observations_ingest.py`. Preserved from peer worktree
++`vh-mainport` before deletion.
++
++## Why
++
++`build_rows` counted every cohort row that matched no condition into one opaque
++`not_in_any_condition` number. When a pod is registered but its strategy never
++appears in the honest cohort, the forward clock silently never accrues and the
++only symptom is a large anonymous count.
++
++## Change
++
++- `build_rows(..., unmatched_out: Counter | None = None)` records
++  `{(asset_class, strategy): n}` for unmatched rows.
++- `collect()` returns `meta["unmatched_top"]`: the 20 most frequent
++  `{asset_class, strategy, n}` entries.
++
++Additive and optional: callers that do not pass `unmatched_out` behave exactly
++as before.
++
++## Verification
++
++`pytest tests/test_forward_observations_ingest.py tests/test_forward_observations.py tests/test_audit3_forward_gate.py -q`
++→ **53 passed**, plus a new test asserting the counter is populated for an
++unmatched row.
+-- 
+2.56.1.windows.2
+

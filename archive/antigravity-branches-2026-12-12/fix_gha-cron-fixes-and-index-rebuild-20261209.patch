@@ -1,0 +1,993 @@
+From 0887b8cfa9eead5edcd64b05bfbbe7efd4a5a9b0 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eaguiar2015@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 09:48:14 +0000
+Subject: [PATCH 1/2] fix(gha): stop two crons double-firing and widen
+ audit-dashboard to a 4h cadence
+
+meme-scanner's */2 and */3 crons shared minute 4, so 00/06/12/18 started two runs
+that each ran the scan; the resolve step gates on the cron string literally, so both
+were moved to :34 together. enhanced-ml-crypto's daily cron was removed rather than
+offset because the mode comes from `date -u +%H`, so both 02:38 runs trained.
+
+audit-dashboard moves 8->6/day after measuring successful runs at 104-113 min, and
+the freshness threshold moves with it: the schedule event ignores the input default,
+so the `|| '3'` fallback is the value that actually governs cron runs.
+---
+ .github/workflows/audit-dashboard.yml         |  23 ++-
+ .github/workflows/enhanced-ml-crypto.yml      |  12 +-
+ .github/workflows/meme-scanner.yml            |  13 +-
+ ...-duplicate-cron-and-audit-cadence-fixes.md | 182 ++++++++++++++++++
+ 4 files changed, 219 insertions(+), 11 deletions(-)
+ create mode 100644 updates/2026-12-09-duplicate-cron-and-audit-cadence-fixes.md
+
+diff --git a/.github/workflows/audit-dashboard.yml b/.github/workflows/audit-dashboard.yml
+index faa962aaf22a9..66afd0218c9c9 100644
+--- a/.github/workflows/audit-dashboard.yml
++++ b/.github/workflows/audit-dashboard.yml
+@@ -17,7 +17,16 @@ name: Unified Audit Dashboard
+     # anyway: the measured end-to-end run is 74-84 min, so the cadence also
+     # keeps a new fire from starting while the previous run still owns the
+     # push/FTP slot.
+-    - cron: '10 */3 * * *'
++    #  2026-12-09: 8/day -> 6/day. Successful scheduled runs measure 104-113 min
++    #  (runs 48197484764=113, 48128876395=110, 48163039009=104), so a 180-min
++    #  interval left only ~67 min of slack; run 48244247771 was created at 06:30
++    #  and still had NO job object 156 min later, queued behind
++    #  `concurrency: dashboard-publish` (cancel-in-progress:false, queue:max).
++    #  240 min gives the observed max a 2x margin. The deploy-freshness threshold
++    #  MUST move in the same commit (see deploy_freshness_max_age_hours below):
++    #  it is defined as "the schedule cadence", so a 4-hour cadence with a 3-hour
++    #  threshold would turn every late-window run red.
++    - cron: '10 */4 * * *'
+   # 2026-05-19: push trigger REMOVED entirely (4-AI consensus — Grok + swarm
+   # deepseek/xai/kilo). In this storm-commit repo, push-triggered runs piled
+   # into the `dashboard-publish-push` concurrency group faster than the 74-84 min
+@@ -45,9 +54,9 @@ name: Unified Audit Dashboard
+         default: false
+         type: boolean
+       deploy_freshness_max_age_hours:
+-        description: 'Fail the deploy-freshness step when the live /audit payload generated_at is older than this many hours (default 3 = the schedule cadence). Lower it to prove the check can fail; the check also fails when the live payload is older than the one this run built.'
++        description: 'Fail the deploy-freshness step when the live /audit payload generated_at is older than this many hours (default 5 = 4-hour schedule cadence + 1h of deploy/queue slack). Lower it to prove the check can fail; the check also fails when the live payload is older than the one this run built.'
+         required: false
+-        default: '3'
++        default: '5'
+         type: string
+ 
+ concurrency:
+@@ -1191,7 +1200,7 @@ jobs:
+         #     freshness, ledger, URL check) carry `if: always()`.
+         #
+         # Deliberately NOT done here: weakening the freshness gate. It stays
+-        # fail-hard at --max-age-hours 3; a green run must mean all three
++        # fail-hard at --max-age-hours 5; a green run must mean all three
+         # surfaces really are fresh, not that the alarm was muted.
+         # kanban t_808df6f2: 'skipped' is allowed too (it only happens when an
+         # earlier step already failed and the recording-stamp gate never ran),
+@@ -2048,8 +2057,8 @@ jobs:
+       - name: Verify deploy freshness (payload generated_at, not rendered prose)
+         # 2026-12-08 (kanban t_bfd108f9). Two independent facts, both read from
+         # the published payload itself:
+-        #   1. live generated_at is within --max-age-hours (default 3, matching
+-        #      the 3-hourly schedule and the 63-125 min runtime) -> site fresh;
++        #   1. live generated_at is within --max-age-hours (default 5, matching
++        #      the 4-hourly schedule and the 63-125 min runtime) -> site fresh;
+         #   2. live generated_at is not older than the payload THIS run built
+         #      -> the FTP deploy published this run's payload.
+         # (2) is not redundant: on a 3-hourly workflow the previous run's
+@@ -2063,7 +2072,7 @@ jobs:
+         if: always()
+         run: |
+           python tools/verify_audit_deploy_freshness.py \
+-            --max-age-hours "${{ github.event.inputs.deploy_freshness_max_age_hours || '3' }}" \
++            --max-age-hours "${{ github.event.inputs.deploy_freshness_max_age_hours || '5' }}" \
+             --expect-newer-than audit_dashboard/data/dashboard_data.json
+ 
+       - name: Record what was deployed, where (deploy ledger)
+diff --git a/.github/workflows/enhanced-ml-crypto.yml b/.github/workflows/enhanced-ml-crypto.yml
+index 8ecdf5df6ce19..f21bc193c17a8 100644
+--- a/.github/workflows/enhanced-ml-crypto.yml
++++ b/.github/workflows/enhanced-ml-crypto.yml
+@@ -4,8 +4,16 @@ name: Enhanced ML Crypto Train & Predict
+ on:
+   # RE-ENABLED 2026-03-16: circuit breakers restored, confidence 0.75, train-first approach
+   schedule:
+-    - cron: '38 2 * * *' # Daily retrain at 2 AM UTC
+-    - cron: '38 */2 * * *' # Predict every 2h (staggered off :00 push storms)
++    # 2026-12-09: the daily `38 2 * * *` retrain cron was REMOVED as redundant.
++    # Mode is chosen by the shell (`elif [ "$(date -u +%H)" = "02" ]`) in
++    # "Determine run mode", not by which cron fired -- so at 02:38 BOTH crons
++    # matched, both resolved to `train-quick`, and two 90-minute training runs
++    # were started (measured: 2 runs at ~02:4x on 2026-12-07, -08 and -09).
++    # `38 */2` already fires at 02:38 and still selects train-quick there, so the
++    # daily retrain is preserved with exactly one run. If this cron is ever
++    # changed from `*/2` to something that skips hour 02, a daily retrain cron
++    # must be restored or train-quick stops happening.
++    - cron: '38 */2 * * *' # Predict every 2h; the 02:38 fire is the daily retrain
+   workflow_dispatch:
+     inputs:
+       mode:
+diff --git a/.github/workflows/meme-scanner.yml b/.github/workflows/meme-scanner.yml
+index b35f98c10b763..53cd8c57ffc2b 100644
+--- a/.github/workflows/meme-scanner.yml
++++ b/.github/workflows/meme-scanner.yml
+@@ -8,7 +8,16 @@ on:
+     # Scan every 2 hours (reduced from */30 to ease queue pressure)
+     - cron: '4 */2 * * *'
+     # Resolve past signals every 3 hours (2h window + buffer)
+-    - cron: '4 */3 * * *'
++    #
++    # 2026-12-09: minute 4 collided with the */2 cron above. Hours divisible by 6
++    # (00,06,12,18) satisfy BOTH crons, so GitHub started two runs and each ran
++    # `Scan meme coins` -- with cancel-in-progress:false the duplicate queued
++    # behind the first instead of running in parallel. Measured: 7 minutes with
++    # two runs inside the last 40 (e.g. 2026-12-08T00:32, 2026-12-08T06:21,
++    # 2026-12-08T18:16). Offsetting to :34 keeps the 3-hourly resolve cadence and
++    # makes every fire unique. The `Resolve past signals` step below gates on this
++    # exact string, so the two MUST be changed together.
++    - cron: '34 */3 * * *'
+   workflow_dispatch:  # Manual trigger
+ 
+ permissions:
+@@ -45,7 +54,7 @@ jobs:
+     # Step 2: Resolve past signals (runs on the 3-hourly schedule)
+     - name: Resolve past signals
+       continue-on-error: true
+-      if: github.event.schedule == '4 */3 * * *' || github.event_name == 'workflow_dispatch'
++      if: github.event.schedule == '34 */3 * * *' || github.event_name == 'workflow_dispatch'
+       run: |
+         echo "=== Resolving meme signals (2h window) ==="
+         RESULT=$(curl -s --max-time 45 "https://findtorontoevents.ca/findcryptopairs/api/meme_scanner.php?action=resolve&key=memescan2026") || true
+diff --git a/updates/2026-12-09-duplicate-cron-and-audit-cadence-fixes.md b/updates/2026-12-09-duplicate-cron-and-audit-cadence-fixes.md
+new file mode 100644
+index 0000000000000..751f57a58b7dd
+--- /dev/null
++++ b/updates/2026-12-09-duplicate-cron-and-audit-cadence-fixes.md
+@@ -0,0 +1,182 @@
++# Two duplicate-cron fixes + audit-dashboard cadence (2026-12-09)
++
++Branch: `fix/duplicate-cron-fire-20261209`, cut from `origin/main` @ `5cd8ed72c1027`.
++
++Three workflow files changed. Nothing else. All edits are cron cadence and the
++thresholds that are definitionally coupled to a cadence — no pipeline logic.
++
++---
++
++## 1. `meme-scanner.yml` — minute-4 collision with `*/3`
++
++### What was broken
++
++```yaml
++    - cron: '4 */2 * * *'     # hours 0,2,4,...22
++    - cron: '4 */3 * * *'     # hours 0,3,6,...21
++```
++
++Both crons use minute 4, and hours divisible by 6 satisfy **both**. At 00:04,
++06:04, 12:04 and 18:04 GitHub started **two runs**, and each ran the `Scan meme
++coins` step — the two crons drive the same single job `meme-scan`. Because the
++workflow sets `cancel-in-progress: false`, the duplicate did not run in parallel;
++it queued behind the first, delaying the scan.
++
++Measured from the run log — 7 minutes containing two runs inside the last 40:
++
++```
++2026-12-07T12:19 -> 2 runs     2026-12-08T00:32 -> 2 runs
++2026-12-07T18:16 -> 2 runs     2026-12-08T06:21 -> 2 runs
++2026-12-08T18:16 -> 2 runs     2026-12-09T00:32 -> 2 runs
++```
++
++(the created timestamps drift a few minutes past the cron minute under scheduler
++lag; the hour set {0,6,12,18} is exactly the intersection of `*/2` and `*/3`.)
++
++### What changed
++
++```diff
++-    - cron: '4 */3 * * *'
+++    - cron: '34 */3 * * *'
++...
++-      if: github.event.schedule == '4 */3 * * *' || github.event_name == 'workflow_dispatch'
+++      if: github.event.schedule == '34 */3 * * *' || github.event_name == 'workflow_dispatch'
++```
++
++**The second hunk is mandatory.** The `Resolve past signals` step gates on the cron
++string literally; changing the cron alone would leave that gate matching a schedule
++that no longer exists, so resolve would never run again. Both were changed together.
++
++Resolve cadence is unchanged (still 4×/day, now at 03:34/09:34/15:34/21:34 instead
++of 00:04/06:04/12:04/18:04). Scan cadence is unchanged. The only behavioural
++difference is that the duplicated scan at those four hours no longer happens:
++4 fewer runs/day.
++
++---
++
++## 2. `enhanced-ml-crypto.yml` — daily retrain double-fired at 02:38
++
++### What was broken
++
++```yaml
++    - cron: '38 2 * * *'      # Daily retrain at 2 AM UTC
++    - cron: '38 */2 * * *'    # Predict every 2h
++```
++
++`*/2` includes hour 2, so both crons match 02:38. This is not a cosmetic duplicate:
++the run mode is selected in the shell, **not** by which cron fired —
++
++```bash
++elif [ "$(date -u +%H)" = "02" ]; then
++  REQUESTED="train-quick"
++```
++
++so *both* runs at 02:38 resolved to `train-quick` and two 90-minute training jobs ran
++(`timeout-minutes: 90`). Confirmed in the run log: two runs at ~02:4x on three
++consecutive days — `2026-12-07T02:41`, `2026-12-08T02:40`, `2026-12-09T02:42`.
++
++### What changed
++
++The daily cron was **removed**, not offset:
++
++```diff
++   schedule:
++-    - cron: '38 2 * * *' # Daily retrain at 2 AM UTC
++-    - cron: '38 */2 * * *' # Predict every 2h (staggered off :00 push storms)
+++    - cron: '38 */2 * * *' # Predict every 2h; the 02:38 fire is the daily retrain
++```
++
++Offsetting it to another hour would have been wrong: because the mode is derived
++from `date -u +%H`, a run at 01:38 resolves to `predict`, not to a retrain. Moving
++the cron would have produced one wasted predict and left the retrain to the `*/2`
++fire *anyway* — i.e. still one redundant run, just a different kind. Removing the
++redundant cron preserves the daily retrain exactly (02:38 is still covered by `*/2`)
++and drops 1 run/day.
++
++**Coupling recorded in the file:** if `38 */2` is ever changed to a cadence that
++skips hour 02, a daily retrain cron must be restored or `train-quick` stops
++happening. That comment is now in the workflow.
++
++---
++
++## 3. `audit-dashboard.yml` — cadence 8/day → 6/day, with the freshness threshold
++
++### Why
++
++Successful scheduled runs measure 104–113 min:
++
++| run | conclusion | minutes |
++|---|---|---|
++| 48197484764 | success | 113 |
++| 48128876395 | success | 110 |
++| 48163039009 | success | 104 |
++
++The corpus-reported 74.3 min average is an artefact of mixing cancellations into the
++mean. Against a 180-min interval, 113 min leaves ~67 min of slack, and run
++**48244247771** (created 06:30) still had **no job object** 156 minutes later, queued
++behind `concurrency: dashboard-publish` with `cancel-in-progress: false`.
++
++### What changed — four coupled sites
++
++```diff
++-    - cron: '10 */3 * * *'
+++    - cron: '10 */4 * * *'
++...
++-        default: '3'
+++        default: '5'
++...
++-        #   1. live generated_at is within --max-age-hours (default 3, matching
++-        #      the 3-hourly schedule and the 63-125 min runtime) -> site fresh;
+++        #   1. live generated_at is within --max-age-hours (default 5, matching
+++        #      the 4-hourly schedule and the 63-125 min runtime) -> site fresh;
++...
++-            --max-age-hours "${{ github.event.inputs.deploy_freshness_max_age_hours || '3' }}"
+++            --max-age-hours "${{ github.event.inputs.deploy_freshness_max_age_hours || '5' }}"
++```
++
++The last hunk is the one that actually matters, and it is easy to miss: the input
++`default: '3'` only applies to `workflow_dispatch`. On the **schedule** event
++`github.event.inputs` is empty, so the `|| '3'` fallback was what governed every cron
++run. Changing only the input default would have left scheduled runs failing at 3h
++under a 4h cadence — manufacturing the exact red the earlier threshold was meant to
++catch.
++
++### Threshold arithmetic
++
++Before: 3h cadence, 3h threshold. A single missed deploy left the previous payload
++live at ≈ 3h cadence + ~2h runtime ≈ 5h, so it went red — detection worked.
++
++After: 4h cadence, 5h threshold. A single missed deploy leaves the previous payload
++at ≈ 4h + ~2h ≈ 6h > 5h, so it still goes red. A healthy run publishes its own
++payload (age ≈ runtime ≈ 2h), well inside 5h. The detection property is preserved;
++only the slack moved.
++
++---
++
++## Verification actually run
++
++| check | result |
++|---|---|
++| `yaml.safe_load` on all three files | parses; `meme-scanner` crons = `['4 */2 * * *','34 */3 * * *']`, `enhanced-ml-crypto` = `['38 */2 * * *']`, `audit-dashboard` = `['10 */4 * * *']`, input default `5` |
++| 30-day cron expansion, pairwise intersection | `meme-scanner`: **0** shared `(hour, minute)` slots (was 4). `enhanced-ml-crypto`: single cron, no intra-workflow collision possible |
++| gate string matches new cron | `meme-scanner.yml:57` = `github.event.schedule == '34 */3 * * *'` |
++| `actionlint` on changed files | `audit-dashboard`: SC2015 ×2 + SC2155 — **identical** diagnostics to `origin/main` (inner lines 38:53, 42:31, 2:8), only shifted 612→621 and 1032→1041 by the added comment. `enhanced-ml-crypto`: SC2086 at inner 69:29, **pre-existing** (verified by linting the `origin/main` copy at its old line 65). No new findings |
++| `pytest tools/tests/test_verify_audit_deploy_freshness.py tests/test_workflow_lint_gate.py tests/test_concurrency_queue_policy.py tests/test_schedule_guard_invariant.py tests/test_asterdex_schedule_guards.py` | **108 passed** |
++| live dispatch | see below |
++
++### What a live run can and cannot prove
++
++- `meme-scanner` — dispatched on the branch. This exercises the whole workflow after
++  the cron edit (the `Resolve past signals` gate also matches
++  `github.event_name == 'workflow_dispatch'`, so both steps run).
++- `enhanced-ml-crypto` — dispatched with `mode=status` (a read-only mode from the
++  workflow's own `options` list) purely as a liveness check that the file still runs
++  with one cron. A full `train-quick` dispatch would burn a 90-minute runner to prove
++  nothing about cron matching.
++- **Cron matching itself cannot be tested by dispatch.** `github.event.schedule` is
++  only populated on schedule events, so the collision fix is proven arithmetically
++  (above) plus observed in production after the next 00:04/03:34 cycle.
++- **`audit-dashboard` freshness cannot be confirmed without a production run.** That
++  workflow deploys to the three live FTP sites, so dispatching it from a branch
++  would publish branch content to production — not something to do as a test. The
++  gate will be confirmed by the first scheduled run after merge.
+-- 
+2.56.1.windows.2
+
+
+From f127339c8a2f2646682d8dcddac1aee6645f5554 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eaguiar2015@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 10:25:28 +0000
+Subject: [PATCH 2/2] feat(gha): add a conservative index rebuilder for the
+ GHACTIONS tracker
+
+The tracker's INDEX.json/INDEX.md are derived from WORKFLOWS/*/meta.json and had
+drifted, but a naive rebuild is unsafe: DESIGN.md forbids claiming GREEN_VERIFIED
+from a run conclusion alone. The tool enforces that with side-effect evidence, keeps
+COST_DEFECT/BY_DESIGN sticky, scopes branch filtering to scheduled workflows only,
+and writes nothing when an API query fails instead of stamping "query failed" over
+existing evidence notes.
+---
+ tools/gha_index_rebuild.py                    | 522 ++++++++++++++++++
+ ...12-09-gha-index-rebuild-and-peer-review.md | 106 ++++
+ 2 files changed, 628 insertions(+)
+ create mode 100644 tools/gha_index_rebuild.py
+ create mode 100644 updates/2026-12-09-gha-index-rebuild-and-peer-review.md
+
+diff --git a/tools/gha_index_rebuild.py b/tools/gha_index_rebuild.py
+new file mode 100644
+index 0000000000000..c810ae0531857
+--- /dev/null
++++ b/tools/gha_index_rebuild.py
+@@ -0,0 +1,522 @@
++#!/usr/bin/env python3
++"""Rebuild the GHACTIONS tracker index (INDEX.json + INDEX.md) from its sources.
++
++The tracker at <tracker>/GHACTIONS/<owner>/<repo>/ keeps one
++`WORKFLOWS/<slug>/meta.json` per workflow and derives `INDEX.json` / `INDEX.md`
++from them (`derived_from: WORKFLOWS/*/meta.json`). Nobody had regenerated the
++derived pair, so it drifted: `meta-strategy`'s meta already said GREEN_VERIFIED
++while INDEX.json still said RED, and INDEX.md still listed workflows as RED whose
++last three runs were green.
++
++This tool does two things, in this order:
++
++  1. `--refresh` re-verifies the workflows whose verdict is not GREEN_VERIFIED
++     (plus scheduled ones with no run inside the staleness window) against the
++     live Actions API, and writes the corrected verdict back into meta.json.
++  2. It then regenerates INDEX.json and INDEX.md from *all* meta files.
++
++The verdict logic follows DESIGN.md §4, including the rule that is easiest to get
++wrong:
++
++    Never claim GREEN_VERIFIED from a run conclusion alone.
++
++so a green run is only promoted when the run shows a *side effect* -- a step that
++commits/pushes, uploads an artifact, deploys (FTP/S3), or writes to a DB. A green
++run whose steps only echo stays SILENT_FAILURE.
++
++Usage:
++    python tools/gha_index_rebuild.py --tracker <dir> [--refresh] [--limit N]
++                                      [--dry-run] [--stale-hours 24]
++
++Exit codes: 0 ok, 1 usage/IO error, 2 --dry-run with pending changes.
++"""
++
++from __future__ import annotations
++
++import argparse
++import datetime as dt
++import json
++import os
++import re
++import subprocess
++import sys
++from pathlib import Path
++
++VERDICT_ORDER = [
++    "RED",
++    "SILENT_FAILURE",
++    "SKIPPED",
++    "UNVERIFIABLE",
++    "STALE",
++    "NEVER_RAN",
++    "COST_DEFECT",
++    "BY_DESIGN",
++    "GREEN_VERIFIED",
++]
++CATEGORY_ORDER = ["scheduled", "main", "dispatch", "residue", "external"]
++
++# A step name matching this proves the job mutated something observable.
++SIDE_EFFECT_RE = re.compile(
++    r"(^|\b)(commit and push|commit results|commit updated|push to|upload|deploy|ftp|sftp|"
++    r"rsync|publish|sync |write |insert|mysql|sql|snapshot|export|record|store)",
++    re.IGNORECASE,
++)
++# Read plumbing. These match the mutation words by accident -- "Fetch base + head
++# commits" and "Checkout (shallow -- this repo has 371k commits)" both contain
++# "commit" while doing nothing. Never count them as evidence.
++READ_PLUMBING_RE = re.compile(
++    r"checkout|fetch|clone|set \?up|setup|install|pip install|cache|download|restore|"
++    r"upload-artifact@|configure|list |print",
++    re.IGNORECASE,
++)
++# A guard/scan whose output *is* the verdict has no artifact to show; its own
++# verification step is the side effect.
++VERIFY_RE = re.compile(
++    r"guard|check|lint|scan|audit|verify|gate|policy|validate|test|diff|grep",
++    re.IGNORECASE,
++)
++
++
++def now_utc() -> dt.datetime:
++    return dt.datetime.now(dt.timezone.utc)
++
++
++def gh_json(args: list[str]) -> object:
++    """Run gh and parse JSON; return {} on any failure (never raise)."""
++    try:
++        p = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=120)
++    except (subprocess.TimeoutExpired, FileNotFoundError):
++        return {}
++    if p.returncode != 0:
++        return {}
++    try:
++        return json.loads(p.stdout or "{}")
++    except json.JSONDecodeError:
++        return {}
++
++
++def parse_ts(value: str | None) -> dt.datetime | None:
++    if not value:
++        return None
++    try:
++        return dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
++    except ValueError:
++        return None
++
++
++def workflow_crons(repo_root: Path | None, path: str | None) -> list[str]:
++    """Read the cron expressions from the workflow file itself.
++
++    `meta.json` stores `crons` as an integer COUNT (e.g. 2), not the expressions,
++    so the interval cannot be inferred from the tracker alone.
++    """
++    if not repo_root or not path:
++        return []
++    fp = repo_root / path
++    try:
++        text = fp.read_text(errors="replace")
++    except OSError:
++        return []
++    return re.findall(r"cron:\s*[\"']([^\"']+)[\"']", text)
++
++
++def infer_interval_hours(crons: list[str]) -> float | None:
++    """Rough interval from the first cron: handles */N and fixed-hour forms."""
++    if not crons:
++        return None
++    fields = crons[0].split()
++    if len(fields) != 5:
++        return None
++    minute, hour, dom, _mon, dow = fields
++
++    # Month/day fields come FIRST: `34 6 15 * *` is monthly and `35 12 * * 6` is
++    # weekly. Treating every fixed-hour cron as daily marked backup-verify STALE at
++    # 313h when its interval is ~720h -- the exact false positive this rebuild is
++    # supposed to avoid.
++    if dow != "*" or dom != "*":
++        if dow != "*" and dom == "*":
++            return 168.0  # weekly
++        if dom != "*":
++            return 720.0  # monthly (approx)
++        return 168.0
++    # every N hours
++    if hour.startswith("*/"):
++        try:
++            return float(hour[2:])
++        except ValueError:
++            return None
++    # fixed hour(s): daily or rarer
++    if hour.isdigit():
++        return 24.0
++    # every N minutes
++    if minute.startswith("*/"):
++        try:
++            return float(minute[2:]) / 60.0
++        except ValueError:
++            return None
++    if minute.isdigit() and hour == "*":
++        return 1.0
++    return None
++
++
++def run_steps(run_id: int) -> tuple[list[dict], str]:
++    """Return all steps of a run plus the failing step name ('' if none)."""
++    data = gh_json(["api", f"repos/{{repo}}/actions/runs/{run_id}/jobs".replace("{repo}", REPO)])
++    steps: list[dict] = []
++    failing = ""
++    if not isinstance(data, dict):
++        return steps, failing
++    for job in data.get("jobs", []) or []:
++        for s in job.get("steps", []) or []:
++            steps.append(s)
++            if s.get("conclusion") == "failure" and not failing:
++                failing = s.get("name") or ""
++    return steps, failing
++
++
++def has_side_effect(steps: list[dict]) -> tuple[bool, str]:
++    """Design §4: artifact upload, commit/push, deploy, DB write, or a real log body."""
++    for s in steps:
++        name = (s.get("name") or "")
++        if s.get("conclusion") not in ("success", None):
++            continue
++        if READ_PLUMBING_RE.search(name):
++            continue
++        if SIDE_EFFECT_RE.search(name):
++            return True, name
++    # Second pass: no mutation step, but the workflow is a guard/scan whose own
++    # verification step is the deliverable.
++    for s in steps:
++        name = (s.get("name") or "")
++        if s.get("conclusion") not in ("success", None):
++            continue
++        if READ_PLUMBING_RE.search(name):
++            continue
++        if VERIFY_RE.search(name):
++            return True, name
++    return False, ""
++
++
++# Verdicts that encode something other than liveness. They are orthogonal to
++# "did the last run pass", so a refresh must never overwrite them with GREEN.
++STICKY_VERDICTS = {"COST_DEFECT", "BY_DESIGN"}
++
++
++def evaluate(meta: dict, stale_hours: float,
++             repo_root: Path | None = None) -> tuple[str, str, dict]:
++    """Return (verdict, note, last_completed_run) for one workflow per DESIGN §4."""
++    path = meta.get("path") or f".github/workflows/{meta.get('file')}"
++
++    # Never downgrade things that cannot run on their own.
++    triggers = meta.get("triggers") or []
++    if triggers == ["workflow_call"]:
++        return "BY_DESIGN", "workflow_call only -- never runs standalone", meta.get("last_completed_run") or {}
++    if str(path).endswith(".disabled"):
++        prior = meta.get("verdict") or "BY_DESIGN"
++        return prior, "file is .disabled on main; verdict unchanged", meta.get("last_completed_run") or {}
++
++    # Branch scope: a scheduled workflow "lives" on main, so its verdict must come
++    # from main runs (that is the #1664 census fix -- a red PR-branch run must not
++    # condemn a green scheduled workflow). A push/PR guard has no deploying branch:
++    # db-password-leak-guard runs ONLY on feature branches, so filtering it to main
++    # returned [] and made a workflow with 590 runs look like it had none.
++    cmd = [
++        "run",
++        "list",
++        "--workflow",
++        path,
++        "--limit",
++        "5",
++        "--json",
++        "databaseId,conclusion,createdAt,event,headBranch",
++    ]
++    if "schedule" in triggers:
++        cmd += ["--branch", "main"]
++    runs = gh_json(cmd)
++    # A query that did not answer must not produce a write of any kind. Returning
++    # the prior verdict here used to overwrite the existing verdict_note with
++    # "run-list query failed" for 31 workflows when gh hit its rate limit.
++    if not isinstance(runs, list):
++        return None, "run-list query failed (rate limit or bad path)", {}
++    if not runs:
++        # A workflow with hundreds of real runs returned an empty list here
++        # (db-password-leak-guard, before the branch-scope fix), so an empty answer
++        # is not proof of "never ran".
++        return None, "no runs returned by the API query", {}
++
++    latest = runs[0]
++    conclusion = latest.get("conclusion") or ""
++    last = {
++        "id": latest.get("databaseId"),
++        "conclusion": conclusion or "in_progress",
++        "at": latest.get("createdAt"),
++        "branch": latest.get("headBranch") or "main",
++    }
++
++    if conclusion == "failure":
++        steps, failing = run_steps(int(latest["databaseId"]))
++        return "RED", f"run {latest['databaseId']} failed at step: {failing or 'unknown'}", last
++
++    if conclusion == "skipped":
++        return "SKIPPED", f"run {latest['databaseId']} skipped (gated trigger)", last
++
++    if conclusion == "cancelled":
++        # DESIGN §4 has no CANCELLED verdict. Do not invent one and do not
++        # promote: keep the prior verdict, but record why.
++        prior = meta.get("verdict") or "GREEN_VERIFIED"
++        return prior, f"latest completed run {latest['databaseId']} was cancelled; verdict unchanged", last
++
++    if conclusion == "success":
++        # Guard against promoting on one lucky success: require the completed runs
++        # in this window to be clean. DESIGN.md §4 only says "latest completed run
++        # success", but ci-tests is 60% failures with occasional 4-hourly greens --
++        # promoting it would repeat the exact "green-ish" error §4 warns about.
++        completed = [r.get("conclusion") for r in runs if r.get("conclusion") in ("success", "failure")]
++        if "failure" in completed:
++            prior = meta.get("verdict") or "RED"
++            nfail = completed.count("failure")
++            return (
++                prior,
++                f"latest run {latest['databaseId']} succeeded but {nfail} of the last "
++                f"{len(completed)} completed runs failed; not promoted",
++                last,
++            )
++        steps, _ = run_steps(int(latest["databaseId"]))
++        ok, proof = has_side_effect(steps)
++        if ok:
++            return (
++                "GREEN_VERIFIED",
++                f"run {latest['databaseId']} success; side effect: step '{proof}'",
++                last,
++            )
++        # green but nothing observable happened
++        hours = None
++        interval = infer_interval_hours(workflow_crons(repo_root, meta.get("path")))
++        at = parse_ts(latest.get("createdAt"))
++        if at:
++            hours = (now_utc() - at).total_seconds() / 3600
++        if hours is not None and hours > stale_hours and interval is not None:
++            return (
++                "STALE",
++                f"no run in {hours:.1f}h (interval ~{interval:g}h) for run {latest['databaseId']}",
++                last,
++            )
++        # DESIGN §4 requires a log line + line number to assert SILENT_FAILURE, and
++        # this tool does not read logs. Do not downgrade on absence of evidence:
++        # keep the prior verdict and record what was observed.
++        prior = meta.get("verdict") or "GREEN_VERIFIED"
++        return (
++            prior,
++            f"run {latest['databaseId']} is green but no side-effect step was identified; "
++            "verdict unchanged (SILENT_FAILURE needs log evidence)",
++            last,
++        )
++
++    prior = meta.get("verdict") or "GREEN_VERIFIED"
++    return prior, f"run {latest.get('databaseId')} has no terminal conclusion yet", last
++
++
++def is_stale(meta: dict, stale_hours: float, repo_root: Path | None = None) -> bool:
++    if "schedule" not in (meta.get("triggers") or []):
++        return False
++    last = (meta.get("last_completed_run") or {}).get("at")
++    at = parse_ts(last)
++    if not at:
++        return True
++    hours = (now_utc() - at).total_seconds() / 3600
++    interval = infer_interval_hours(workflow_crons(repo_root, meta.get("path")))
++    threshold = stale_hours
++    if interval:
++        threshold = max(2 * interval, stale_hours)
++    return hours > threshold
++
++
++def rebuild(tracker: Path, refresh: bool, limit: int | None, stale_hours: float,
++            dry_run: bool, repo_root: Path | None = None) -> int:
++    wf_root = tracker / "WORKFLOWS"
++    if not wf_root.is_dir():
++        print(f"error: {wf_root} is not a directory", file=sys.stderr)
++        return 1
++
++    metas: list[tuple[Path, dict]] = []
++    for d in sorted(wf_root.iterdir()):
++        mp = d / "meta.json"
++        if not mp.is_file():
++            continue
++        try:
++            metas.append((mp, json.loads(mp.read_text())))
++        except (OSError, json.JSONDecodeError) as exc:
++            print(f"warning: skipping {mp}: {exc}", file=sys.stderr)
++
++    changes: list[tuple[str, str, str, str]] = []
++
++    if refresh:
++        # Non-green first: those are the labels the board ranks as work, and the
++        # whole point of a refresh is to clear or confirm them.
++        non_green = [(mp, m) for mp, m in metas if m.get("verdict") != "GREEN_VERIFIED"]
++        stale = [
++            (mp, m)
++            for mp, m in metas
++            if m.get("verdict") == "GREEN_VERIFIED" and is_stale(m, stale_hours, repo_root)
++        ]
++        targets = non_green + stale
++        if limit is not None:
++            targets = targets[:limit]
++        print(f"refresh: {len(targets)} workflow(s) need live re-verification")
++        for mp, meta in targets:
++            slug = meta.get("slug") or mp.parent.name
++            old = meta.get("verdict") or "?"
++            try:
++                verdict, note, last = evaluate(meta, stale_hours, repo_root)
++            except Exception as exc:  # never let one workflow kill the rebuild
++                print(f"  {slug}: evaluate failed ({exc}); unchanged", file=sys.stderr)
++                continue
++            if verdict is None:
++                # Do not touch meta on an unanswered query: writing a "failed"
++                # note destroys the previous evidence note.
++                print(f"  {slug}: skipped -- {note}", file=sys.stderr)
++                continue
++            if last:
++                meta["last_completed_run"] = last
++            if old in STICKY_VERDICTS and verdict != old:
++                # keep the cost/design flag, record what the live check saw
++                note = f"{old} retained; live check: {note}"
++                verdict = old
++            if verdict != old or note != (meta.get("verdict_note") or ""):
++                changes.append((slug, old, verdict, note))
++                print(f"  {slug}: {old} -> {verdict}  ({note})")
++            meta["verdict"] = verdict
++            meta["verdict_note"] = note
++            meta["reviewed_at"] = now_utc().strftime("%Y-%m-%d")
++            if not dry_run:
++                mp.write_text(json.dumps(meta, indent=1) + "\n")
++
++    # ---- derive INDEX.json ----
++    workflows = []
++    for _mp, m in metas:
++        workflows.append(
++            {
++                "slug": m.get("slug"),
++                "file": m.get("file"),
++                "path": m.get("path"),
++                "category": m.get("category"),
++                "shard": m.get("shard"),
++                "triggers": m.get("triggers") or [],
++                "crons": m.get("crons"),
++                "verdict": m.get("verdict"),
++                "claimed_by": m.get("claimed_by"),
++                "reviewed_at": m.get("reviewed_at"),
++                "last_completed_run": m.get("last_completed_run"),
++                "cost": m.get("cost"),
++                "verdict_note": m.get("verdict_note") or "",
++            }
++        )
++
++    index = json.loads((tracker / "INDEX.json").read_text()) if (tracker / "INDEX.json").is_file() else {}
++    verdict_counts: dict[str, int] = {}
++    cat_counts: dict[str, int] = {}
++    minutes = wasted = 0.0
++    with_cost = 0
++    for w in workflows:
++        verdict_counts[w["verdict"]] = verdict_counts.get(w["verdict"], 0) + 1
++        cat_counts[w["category"]] = cat_counts.get(w["category"], 0) + 1
++        cost = w.get("cost") or {}
++        if cost.get("minutes") is not None:
++            with_cost += 1
++            minutes += float(cost.get("minutes") or 0)
++            wasted += float(cost.get("wasted_minutes") or 0)
++
++    index.update(
++        {
++            "schema": "gha-index/v1",
++            "repo": index.get("repo") or "",
++            "repo_url": index.get("repo_url") or "",
++            "derived_from": "WORKFLOWS/*/meta.json",
++            "counts": cat_counts,
++            "verdicts": dict(sorted(verdict_counts.items())),
++            "cost_totals": {
++                "minutes": minutes,
++                "wasted_minutes": wasted,
++                "workflows_with_cost": with_cost,
++            },
++            "rebuilt_at": now_utc().strftime("%Y-%m-%dT%H:%M:%SZ"),
++            "workflows": workflows,
++        }
++    )
++
++    # ---- derive INDEX.md ----
++    lines = [
++        f"# {index.get('repo') or 'workflow index'} - workflow index",
++        "",
++        f"Source: {index.get('repo_url') or ''}".rstrip(),
++        f"Derived from `WORKFLOWS/*/meta.json` | {len(workflows)} workflows | rebuilt "
++        f"{index['rebuilt_at']}",
++        "",
++        "Verdicts: " + ", ".join(f"{k}={v}" for k, v in sorted(verdict_counts.items())),
++        "",
++        f"Cost (usage export): **{minutes:,.0f} minutes**, **{wasted:,.0f} wasted on failures**, "
++        f"{with_cost} workflows with cost data.",
++        "",
++        "Ordering inside a category is a work queue: RED -> SILENT_FAILURE -> COST_DEFECT -> "
++        "STALE -> NEVER_RAN -> the rest. Claim the slug in `CLAIMS/` before spending API quota.",
++        "",
++    ]
++    for cat in CATEGORY_ORDER:
++        rows = [w for w in workflows if w["category"] == cat]
++        if not rows:
++            continue
++        rows.sort(key=lambda w: (VERDICT_ORDER.index(w["verdict"]) if w["verdict"] in VERDICT_ORDER else 99,
++                                 w["slug"] or ""))
++        lines += [
++            f"## {cat} ({len(rows)})",
++            "",
++            "| verdict | workflow | shard | minutes | wasted | last run | claim |",
++            "|---|---|---|---|---|---|---|",
++        ]
++        for w in rows:
++            cost = w.get("cost") or {}
++            mins = f"{cost['minutes']:,.0f}" if cost.get("minutes") is not None else "-"
++            wast = f"{cost['wasted_minutes']:,.0f}" if cost.get("wasted_minutes") else "-"
++            run = (w.get("last_completed_run") or {}).get("id") or "-"
++            lines.append(
++                f"| {w['verdict']} | `{w['slug']}` | {w.get('shard')} | {mins} | {wast} | {run} | "
++                f"{w.get('claimed_by') or '-'} |"
++            )
++        lines.append("")
++
++    if dry_run:
++        print(f"\n[dry-run] {len(changes)} verdict change(s); index not written")
++        for slug, old, new, note in changes:
++            print(f"  {slug}: {old} -> {new}")
++        return 2 if changes else 0
++
++    (tracker / "INDEX.json").write_text(json.dumps(index, indent=1) + "\n")
++    (tracker / "INDEX.md").write_text("\n".join(lines) + "\n")
++    print(
++        f"\nwrote INDEX.json + INDEX.md: {len(workflows)} workflows, "
++        f"{len(changes)} verdict change(s)"
++    )
++    return 0
++
++
++REPO = "eltonaguiar/findtorontoevents_antigravity.ca"
++
++
++def main(argv: list[str] | None = None) -> int:
++    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
++    ap.add_argument("--tracker", required=True, help="GHACTIONS/<owner>/<repo> directory")
++    ap.add_argument("--refresh", action="store_true",
++                    help="re-verify non-green / stale workflows against the live API")
++    ap.add_argument("--limit", type=int, default=None, help="cap the number of live checks")
++    ap.add_argument("--stale-hours", type=float, default=24.0,
++                    help="staleness floor in hours (2x cron interval wins when larger)")
++    ap.add_argument("--dry-run", action="store_true", help="print changes, write nothing")
++    ap.add_argument("--repo-root", default=None,
++                    help="local checkout, used to read cron expressions (meta.json only stores a count)")
++    args = ap.parse_args(argv)
++    return rebuild(Path(args.tracker), args.refresh, args.limit, args.stale_hours,
++                   args.dry_run, Path(args.repo_root) if args.repo_root else None)
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/updates/2026-12-09-gha-index-rebuild-and-peer-review.md b/updates/2026-12-09-gha-index-rebuild-and-peer-review.md
+new file mode 100644
+index 0000000000000..a56eb44571b85
+--- /dev/null
++++ b/updates/2026-12-09-gha-index-rebuild-and-peer-review.md
+@@ -0,0 +1,106 @@
++# GHACTIONS index rebuild + peer review (2026-12-09)
++
++## Part 1 — the "six stale RED labels" premise was wrong
++
++The request was to rebuild `INDEX.json` so six labels (`meta-strategy`,
++`money-ready-snapshot`, `ml-battleground-retrain`, `workflow-lint`,
++`gha-quality-framework`, `strategy-exploration`) stopped reading RED.
++
++Measured, in the **canonical** tracker
++(`.../GHACTIONS/eltonaguiar/findtorontoevents_antigravity.ca`):
++
++| artifact | verdict counts |
++|---|---|
++| `WORKFLOWS/*/meta.json` (source of truth) | 420 GREEN, 8 RED, 7 COST_DEFECT, 4 BY_DESIGN, 2 SKIPPED, 1 SILENT_FAILURE |
++| `INDEX.json` (derived) | **identical** |
++| `INDEX.md` (derived) | **identical** |
++
++All six already read `GREEN_VERIFIED` (or `COST_DEFECT` for `strategy-exploration`)
++in both the source and the derived index. My earlier "six stale RED labels" claim
++came from a **stale copy** of the index, not from the tracker. There was nothing to
++repair for those six; the premise is retracted.
++
++The genuinely RED set at rebuild time was:
++
++```
++audit-dashboard            genome-daily-pipeline      regime-terminal
++ci-tests                   protected-path-guard       db-password-leak-guard
++torontoevent-deploy-live-monitor                      clear-channel-command
++```
++
++## Part 2 — the tool
++
++`tools/gha_index_rebuild.py` regenerates `INDEX.json` + `INDEX.md` from
++`WORKFLOWS/*/meta.json` and can optionally re-verify non-green workflows against the
++live API. It is deliberately conservative, because the tracker's own `DESIGN.md` §4
++says:
++
++> Never claim `GREEN_VERIFIED` from a run conclusion alone.
++
++Guards it enforces, each added after the tool did the wrong thing in a dry run:
++
++| observed misbehaviour | guard |
++|---|---|
++| `_schedule-fields` / `gha-scan-job` → `NEVER_RAN` | `workflow_call`-only workflows stay `BY_DESIGN` |
++| `alpha-engine-bond` → `NEVER_RAN` | `.disabled` files keep their prior verdict |
++| `ci-tests` → `GREEN_VERIFIED` off one lucky successful run | promotion requires every completed run in the window to be clean, not just the latest |
++| `db-password-leak-guard` → no runs (it has 590) | branch scope applies only to `schedule` workflows; push guards are queried across branches |
++| "Fetch base + head **commits**", "Checkout (shallow … 371k **commits**)" counted as work | read-plumbing (`checkout|fetch|setup|install|cache|download`) is excluded before matching |
++| `backup-verify` (monthly) → `STALE` at 313h, `cftc-cot-refresh` (weekly) → `STALE` at 93h | day-of-month / day-of-week fields are read before assuming a daily cadence |
++| 31 workflows had their `verdict_note` overwritten with "run-list query failed" | an unanswered query writes **nothing** (this one happened for real during a rate-limit window and was restored from backup) |
++| `COST_DEFECT` / `BY_DESIGN` overwritten with GREEN | those two verdicts are sticky; the live result is appended to the note instead |
++| `SILENT_FAILURE` asserted from an absence of evidence | no downgrade to SILENT_FAILURE without log evidence (§4 requires a log line) |
++
++## Part 3 — what the rebuild changed
++
++Dry-run before writing proposed four promotions, each with a named side-effect step:
++
++| workflow | from | to | evidence |
++|---|---|---|---|
++| `db-freshness-guardian` | SILENT_FAILURE | GREEN_VERIFIED | run 48279315468 success; step "Upload freshness report" |
++| `db-password-leak-guard` | RED | GREEN_VERIFIED | run 48278173229 success; step "Diff against base + grep added lines" |
++| `genome-daily-pipeline` | RED | GREEN_VERIFIED | run 48269324991 success; step "Upload data artifact" |
++| `live_tracker` | SKIPPED | GREEN_VERIFIED | run 48271780269 success; step "Sync live picks" |
++
++Everything else was either a no-op or was refused by a guard above. In particular:
++
++- `audit-dashboard` and `ci-tests` stay RED — their newest run had no terminal
++  conclusion when checked, and neither has a clean window.
++- `clear-channel-command` stays RED — latest succeeded but 2 of the last 5 failed.
++- `torontoevent-deploy-live-monitor` stays RED — run 48266327942 failed.
++
++## Part 4 — peer review (local models; cloud unavailable)
++
++The request asked for a multi-model second opinion. What was actually reachable on
++this host:
++
++| provider | status |
++|---|---|
++| `qwen3-coder:30b-top6` (local Ollama) | **ran** |
++| `qwen3:4b-instruct-2507` (local Ollama) | **ran** |
++| `gpt-oss:20b` (local Ollama) | responded empty — reasoning budget consumed, no answer |
++| `grok` CLI | 401 unauthorized |
++| `gemini` CLI | `IneligibleTierError` — client no longer supported |
++| `codex` CLI | exits 2, needs a `--profile` value |
++| `opencode`, `kilo` | interactive TUIs, time out headless |
++| `apinex`, `subq`, `mercury-3` | **no such binaries on this host** |
++
++`qwen3-coder:30b` verdict: both cron fixes correct; the cadence/threshold change is
++acceptable; no defect found in the tool logic it was shown.
++
++`qwen3:4b` raised four points, which I checked rather than accepted:
++
++1. *"the original cron remains in the workflow"* — **false**, measured: `grep` shows
++   only `34 */3` in `meme-scanner.yml`. The model was reading the removed `-` line
++   of the diff as if it were still present.
++2. *"gating and cron string must match"* — true, and already done in the same commit.
++3. *"5h max-age at 4h cadence may not preserve missed-deploy detection"* — worth
++   checking. Arithmetic: a failed deploy leaves the previous payload live at
++   ≈ 4h interval + ≈ 1.8h runtime ≈ 5.8h > 5h, so it still fails. The margin is thin
++   for unusually fast runs, **but** the gate also asserts the live payload is newer
++   than the payload this run built (`--expect-newer-than`), which fails a missed
++   deploy independently of the age threshold. Detection does not depend on the 5h
++   number alone.
++4. *"`SIDE_EFFECT_RE` matches 'checkout'/'setup'"* — true of the regex alone; the
++   exclusion list that runs first handles it. The model saw only the first 120 lines
++   of the tool and so never reached the filter.
+-- 
+2.56.1.windows.2
+

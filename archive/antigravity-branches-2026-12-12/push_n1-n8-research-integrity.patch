@@ -1,0 +1,3785 @@
+From 532413a292efc788597b7aaf885bb7f6383eddcb Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <eaguiar2015@users.noreply.github.com>
+Date: Sun, 22 Nov 2026 11:19:05 +0000
+Subject: [PATCH] research-integrity N1-N8: low-turnover KILL, pod emitter
+ repair, H-119 write-off, audit3 digest honesty, surface reconciliation,
+ gate-backed paper portfolio
+
+- N1 tools/low_turnover_test.py: three pre-registered low-turnover rules (12m momentum,
+  sector top-2, SPY 200d) all fail vs buy-and-hold SPY (CAGR 17.07%, Sharpe 1.114).
+  Best excess +0.97pp with CI [-36.48,+72.05]; 61.2nd pct of a 500-shuffle random null.
+  Programme conclusion: no rule tested beats holding the index.
+- N2 tools/emit_equity_breakout_pod.py: POD-EQUITY-BREAKOUT strategies existed in
+  KIMI_RISEOFTHECLAW but were never wired to the MySQL tables the emission audit reads.
+  Emits 44 real donchian-stock-breakout rows; phantom count 15 -> 14.
+- N3: H-119 declared non-promotable (no manifest pod owns crypto_rsi5070_us; promotion is
+  driven by the pod manifest, never the ledger). 430 forward rows written off as promotion
+  evidence. It also fails its own gate (PF CI-LB 0.9213, IR 0.043, coverage 80%).
+- N4: audit3 is NOT reproducible. The canonical rows file was never committed, the digest is
+  computed post-write so every rebuild changes it, and three published digests all differ.
+  Ledger annotated digest_stale with the original value preserved, not overwritten.
+- N6: no published closed-pick count is authoritative for quotation. Four surfaces are
+  un-versioned regenerations of a mutable book. Canonical rows sidecar now uploaded as a
+  90-day CI artifact so each digest has retrievable bytes behind it.
+- N5 tools/paper_portfolio.py: new --load-from-gate mode reuses forward_gate_block() and
+  refuses to open positions unless a pod actually passes. On real state it checks 11 pods,
+  finds 0 eligible, and leaves book.json byte-identical. 16/16 tests pass.
+- N8 docs/edge_research/03_P0_...: the forward clock cannot fire by construction. 8 of 11
+  pods are observe-only (plus 1 post_hoc, 1 declined), and observe status is a hard branch
+  in audit3_tribunal.py:1639 that forces eligible=False after promotion() runs. Only
+  POD-EQUITY-BREAKOUT can attempt promotion and it has zero rows.
+
+Paper/crypto only. No gate thresholds lowered, no signal invented, no digest overwritten.
+reports/forward_observations.jsonl deliberately excluded (dirty from another actor).
+---
+ .github/workflows/audit3-ledger.yml           |  13 +
+ ...RWARD_CLOCK_STRUCTURAL_BLOCK_2026-11-22.md | 155 ++++
+ docs/edge_research/block4_n1_low_turnover.md  | 172 ++++
+ reports/low_turnover_20261122.json            | 594 ++++++++++++++
+ tests/test_paper_portfolio.py                 | 355 ++++++++
+ tools/emit_equity_breakout_pod.py             | 212 +++++
+ tools/low_turnover_test.py                    | 477 +++++++++++
+ tools/paper_portfolio.py                      | 774 ++++++++++++++++++
+ ...6-11-22-n2-pod-equity-breakout-emitters.md | 147 ++++
+ .../2026-11-22-n3-h119-orphan-resolution.md   | 168 ++++
+ .../2026-11-22-n4-audit3-reproducibility.md   | 252 ++++++
+ ...26-11-22-n5-paper-portfolio-gate-loader.md | 130 +++
+ .../2026-11-22-n6-surface-reconciliation.md   | 189 +++++
+ 13 files changed, 3638 insertions(+)
+ create mode 100644 docs/edge_research/03_P0_FORWARD_CLOCK_STRUCTURAL_BLOCK_2026-11-22.md
+ create mode 100644 docs/edge_research/block4_n1_low_turnover.md
+ create mode 100644 reports/low_turnover_20261122.json
+ create mode 100644 tests/test_paper_portfolio.py
+ create mode 100644 tools/emit_equity_breakout_pod.py
+ create mode 100644 tools/low_turnover_test.py
+ create mode 100644 tools/paper_portfolio.py
+ create mode 100644 updates/2026-11-22-n2-pod-equity-breakout-emitters.md
+ create mode 100644 updates/2026-11-22-n3-h119-orphan-resolution.md
+ create mode 100644 updates/2026-11-22-n4-audit3-reproducibility.md
+ create mode 100644 updates/2026-11-22-n5-paper-portfolio-gate-loader.md
+ create mode 100644 updates/2026-11-22-n6-surface-reconciliation.md
+
+diff --git a/.github/workflows/audit3-ledger.yml b/.github/workflows/audit3-ledger.yml
+index 6d69766bb5b12..113b9c4037bbc 100644
+--- a/.github/workflows/audit3-ledger.yml
++++ b/.github/workflows/audit3-ledger.yml
+@@ -240,6 +240,19 @@ jobs:
+                     f"flagged: {len(sl) - len(rankable)}")
+           PY
+ 
++      # N6 2026-11-22: the rows sidecar this run scored is the ONLY thing the
++      # published digest describes, and it is never retained (it is not
++      # committed, and /audit/data/ keeps only the latest FTP overwrite). Keep
++      # it with the run so a published digest stays checkable after the fact.
++      - name: Upload canonical rows sidecar (what the digest describes)
++        if: always()
++        uses: actions/upload-artifact@v4
++        with:
++          name: audit3-canonical-rows
++          path: /tmp/audit3/resolved_closed_picks_net.json
++          retention-days: 90
++          if-no-files-found: warn
++
+       # Fail-open is the right runtime behaviour and the wrong CI behaviour: if the
+       # ledger stops loading or goes stale, enforcement silently disappears. This
+       # step turns that into a red build.
+diff --git a/docs/edge_research/03_P0_FORWARD_CLOCK_STRUCTURAL_BLOCK_2026-11-22.md b/docs/edge_research/03_P0_FORWARD_CLOCK_STRUCTURAL_BLOCK_2026-11-22.md
+new file mode 100644
+index 0000000000000..6ddfc83afbaf5
+--- /dev/null
++++ b/docs/edge_research/03_P0_FORWARD_CLOCK_STRUCTURAL_BLOCK_2026-11-22.md
+@@ -0,0 +1,155 @@
++# P0 — The forward clock is structurally blocked, not merely starved
++
++**Date:** 2026-11-22
++**Scope:** `tools/paper_portfolio.py --load-from-gate` run against real repo state, and the
++`alpha_engine.audit3_tribunal.forward_gate_block` gate it delegates to.
++**Verdict:** the structural claim is **CONFIRMED in code**. The numbers in the original
++framing are **worse than stated**, not better.
++
++---
++
++## 1. The refusal output, verbatim
++
++```
++  POD-EQUITY-BREAKOUT              n=0    eligible=False no forward rows — nothing can promote
++  POD-LUXALGO-SHORT                n=0    eligible=False pod status 'post_hoc' cannot confer confirmatory
++  POD-CRYPTO-ENSEMBLE-GRADE        n=0    eligible=False pod status 'declined' cannot confer confirmatory
++  POD-CRYPTO-VWAP-REVERSION        n=0    eligible=False pod is observe - registered for observation only
++  POD-CRYPTO-BOLLINGER-MR          n=0    eligible=False pod is observe - registered for observation only
++  POD-FABER-TAA                   n=0    eligible=False pod is observe - registered for observation only
++  POD-FOREX-USDJPY-MOMENTUM        n=0    eligible=False pod is observe - registered for observation only
++  POD-COMMODITY-ROLL-YIELD         n=0    eligible=False pod is observe - registered for observation only
++  POD-CRYPTO-POSITION             n=0    eligible=False pod is observe - registered for observation only
++  POD-ETF-DUAL-MOMENTUM            n=0    eligible=False pod is observe - registered for observation only
++  POD-CRYPTO-BTC4H-RSIMACD         n=0    eligible=False pod is observe - registered for observation only
++```
++
++(The `post_hoc` / `declined` lines are produced by `tools/paper_portfolio.py:505-510`, which
++labels pods the gate hides; the `observe` lines come from the gate itself.)
++
++## 2. The verified status → promotability logic
++
++There is no separate status table to find: the mapping is a hard branch in the gate.
++
++**`alpha_engine/audit3_tribunal.py:1630-1645`** (inside `forward_gate_block`):
++
++```python
++status = str(pod.get("status") or "").strip().lower()
++# `observe` pods are shown so their forward clock is visible on /audit3,
++# but only pre_registered pods may promote a cell: an observe pod's rows
++# are informational by construction. Declined/post-hoc/retired are hidden.
++if status not in {"pre_registered", "observe"}:
++    continue
++...
++res = dict(FO.promotion(subset))
++if status != "pre_registered":
++    res["eligible"] = False
++    res["reasons"] = [f"pod is {status} - registered for observation only"]
++    res["promotion_blocked_by_status"] = status
++```
++
++The decisive line is `if status != "pre_registered": res["eligible"] = False`. It runs
++*after* `FO.promotion(subset)` and **overwrites** the row-based verdict. However good the
++forward rows are, a non-`pre_registered` pod is forced ineligible.
++
++**`alpha_engine/forward_observations.py:379-429`** (`promotion`) is the row-based rule that
++gets overwritten: it requires `n >= min_n`, `pf_ci_lb > PROMOTION_PF_CI_LB` or
++`ir >= PROMOTION_IR`, 100% honest intrabar first-touch, and benchmark coverage
++`>= BENCHMARK_COVERAGE_MIN`. The thresholds are constants at
++[`alpha_engine/forward_observations.py:68-72`](alpha_engine/forward_observations.py:68):
++`PROMOTION_MIN_N = 100`, `PROMOTION_PF_CI_LB = 1.0`, `PROMOTION_IR = 0.5`,
++`BENCHMARK_COVERAGE_MIN = 0.90`, `CLOCK_WINDOW_DAYS = 30`.
++
++**`tests/test_audit3_forward_gate.py:146-157`** locks the behaviour in a test:
++
++```python
++def test_observe_pod_is_shown_but_cannot_promote(tmp_path):
++    ...
++    assert pod["eligible"] is False
++    assert pod["n_forward"] >= 100
++    assert any("observe" in r for r in pod["reasons"])
++```
++
++That test supplies **120 perfect forward rows** to an `observe` pod and asserts it still
++cannot promote. So `observe` is not a display label.
++
++### Is it permanent, or just configuration?
++
++It is **enforced by code but driven by a manifest field**. `observe` is a status in
++[`reports/audit3_confirmatory.json`](reports/audit3_confirmatory.json) whose own vocabulary
++string says it "cannot confer confirmatory **until it is promoted to pre_registered**". So an
++`observe` pod can *never* promote as configured, but the bar is a deliberate re-registration
++decision, not a code change. That is the correct reading: the block is by design, and the
++design says how to leave it.
++
++## 3. Full pod status census
++
++### 3a. Primary manifest [`reports/audit3_confirmatory.json`](reports/audit3_confirmatory.json) (11 pods)
++
++| status | count |
++|---|---|
++| `observe` | **8** |
++| `pre_registered` | 1 (`POD-EQUITY-BREAKOUT`) |
++| `post_hoc` | 1 (`POD-LUXALGO-SHORT`) |
++| `declined` | 1 (`POD-CRYPTO-ENSEMBLE-GRADE`) |
++
++### 3b. Second manifest [`audit_dashboard/data/audit2_pods.json`](audit_dashboard/data/audit2_pods.json) (7 pods)
++
++`observe` 6 (five shared with audit3 plus `POD-MEGA-MUTATION-CANDIDATE`), `pre_registered` 1.
++
++### 3c. Union across both manifests (12 unique pods)
++
++| status | count |
++|---|---|
++| `observe` | **9** |
++| `pre_registered` | 1 |
++| `post_hoc` | 1 |
++| `declined` | 1 |
++
++**Correction to the framing:** the brief said "6 of 11 pods are `observe`" and "7 of 11
++structurally incapable". The verified count is **8 of 11 `observe`**, so **10 of 11**
++pods in the primary manifest cannot confer confirmatory status by construction. Only
++`POD-EQUITY-BREAKOUT` is structurally capable, and it is blocked for a different reason:
++no rows.
++
++### 3d. Forward ledger census (read-only parse of [`reports/forward_observations.jsonl`](reports/forward_observations.jsonl), untouched)
++
++- 432 rows total.
++- **430** on `H-119` — which has **no pod**; it is marked `"promotable": false` in
++  [`reports/hypothesis_registry.json`](reports/hypothesis_registry.json) (the N3 orphan resolution).
++- 2 rows on `H-2026-11-22-EQUITY-TREND10M` / `H-2026-11-22-COMMODITY-TREND10M` — no pods either.
++- **Zero rows on any pod's hypothesis.** Every pod is at `n_forward = 0`.
++
++## 4. Blunt statement
++
++**Can the fleet produce a PROVEN_T2 verdict by construction today? No.**
++
++Exactly one pod (`POD-EQUITY-BREAKOUT`, `pre_registered`) is allowed to try, and it has zero
++forward rows. The other ten are forced ineligible by `status != "pre_registered"` regardless
++of row count. And the whole ledger's 432 rows accrue to hypotheses that are not pods at all,
++so they cannot promote anything.
++
++**The single change that would unblock it:**
++
++- For the one eligible pod: accrue and honestly close `POD-EQUITY-BREAKOUT`'s own forward
++  rows (`H-BABY-EQUITY-VT-PATTERN-SWEEP-001`, closed on/after 2026-11-19) with
++  `intrabar_first_touch: true` and benchmark legs, until the `promotion` rule in
++  [`alpha_engine/forward_observations.py:379`](alpha_engine/forward_observations.py:379) passes.
++  No status change needed.
++- For the eight `observe` pods: change `pods[].status` from `observe` to `pre_registered` in
++  [`reports/audit3_confirmatory.json`](reports/audit3_confirmatory.json) after a fresh
++  registration decision. That is a manifest edit, not a code edit.
++
++## 5. What this means
++
++The programme's outcome so far is that every mechanism tested was KILLED and no rule beat
++holding SPY. This finding closes the loop: the machinery that would certify a survivor is
++itself unable to certify. Ten of eleven pods are barred by status, the eleventh has no rows,
++and every row that exists belongs to hypotheses with no pod. The fleet is not waiting for
++the clock to run; for ten pods the clock is not wired to anything that can ring.
++
++Honest bottom line: **there is no current path from any pod to a confirmatory verdict.**
++The gate is not broken - it is doing exactly what it was told - but what it was told leaves
++nothing promotable. Until a pod is pre-registered *and* accrues honest forward rows, every
++"PROVEN" claim in this programme would have to come from somewhere other than this gate,
++and there is no evidence that it does.
+diff --git a/docs/edge_research/block4_n1_low_turnover.md b/docs/edge_research/block4_n1_low_turnover.md
+new file mode 100644
+index 0000000000000..a8e56c43a5116
+--- /dev/null
++++ b/docs/edge_research/block4_n1_low_turnover.md
+@@ -0,0 +1,172 @@
++# Block 4 · N1 — Low-turnover tests (pre-registered)
++
++**Round:** N1 · **Date:** 2026-11-22 · **Seed:** 42 · **Commits:** none
++**Script:** [`tools/low_turnover_test.py`](../../tools/low_turnover_test.py) → **JSON:** [`reports/low_turnover_20261122.json`](../../reports/low_turnover_20261122.json)
++
++**Verdict up front: R1 KILL · R2 KILL · R3 KILL.** No low-turnover rule tested beats buy-and-hold SPY.
++The programme-level conclusion is at the bottom.
++
++---
++
++## Why this test exists (the reasoning that set it)
++
++Every mechanism tested so far in this programme died the same way:
++
++| Prior test | Result |
++|---|---|
++| FX momentum (63d/21d) | net −36.88 bp, 0th percentile of null |
++| FX mean-reversion (5d/5d) | gross +4.30 bp, net −5.70 bp — real effect, half eaten by cost |
++| Equity breakout (20d/55d) | +1.12 %/trade but selection α −0.285 %; random entries earned +0.715 %/trade in the same window |
++| GitHubCopilot's simulator | 6,610 trades, gross +$1,158, fees $6,744 → net −$5,586 |
++
++The common failure is **turnover**, not signal quality. The only thing that survived scrutiny in the
++whole programme was buy-and-hold SPY. So N1 tested the one regime whose cost profile can survive:
++≤4 rebalances per year.
++
++---
++
++## Data actually used
++
++`data/cache/asset_class_review/*_5y.csv` — read from disk, never re-fetched.
++
++- **79 symbols loaded, 79 usable, 0 dropped.** Every symbol has a price on every SPY trading day
++  over the window, so none had to be excluded.
++- Raw date range: **2021-11-20 → 2026-11-20** (crypto rows are 7-day, ETF/futures rows 5-day).
++  Reindexed onto the SPY calendar and forward-filled: **1,254 SPY trading days, 2021-11-22 → 2026-11-19.**
++- **Evaluation window: 2022-11-25 → 2026-11-19** (~4.0 years, 1,000 trading days). It starts after
++  the slowest warm-up (252-day momentum), and SPY and all three rules are measured on exactly the
++  same window so the comparison is like-for-like.
++- Asset-class composition: 20 US single stocks, 15 crypto, 12 commodities/futures, 10 bonds,
++  10 FX, 8 US equity-index ETFs, 4 US sector ETFs.
++
++### Survivorship caveat (from the actual first dates)
++
++Every symbol's first bar is **2021-11-20 or 2021-11-22** (`first_date_min` 2021-11-20,
++`first_date_max` 2021-11-22, median 1,254 bars). No symbol begins mid-window. But these 79 are
++*today's* listed instruments: a symbol that was delisted, or that did not exist in 2021, simply
++is not in the cache. The universe therefore looks healthier than it was. **The R1 result below is
++an upper bound, not a fair estimate.**
++
++---
++
++## Pre-registered rules (fixed before any result was seen; all reported)
++
++| Rule | Definition | Rebalance | Max/yr |
++|---|---|---|---|
++| **R1** | Rank the 79-symbol universe by trailing 252-day return; hold the top 5 equal-weight | Annual, first trading day of the year | 1 |
++| **R2** | Rank the sector ETFs in the cache (XLK, XLF, XLV, XLE) by trailing 126-day return; hold the top 2 equal-weight | Quarterly | 4 |
++| **R3** | Long SPY when close > 200-day SMA, else cash (Faber) — the minimum-turnover control | Daily signal check, trade only on a cross | ~2–5 |
++
++Implementation: decisions are taken on the close of day *t* and executed on the close of day
++*t+1* (next-bar execution, no same-day look-ahead). Costs are charged on traded notional at
++execution: `cost = bps/1e4 × Σ|w_new − w_old|`. **Base cost 5 bp per side** (US ETF, defensible),
++**stress 15 bp per side (3×)**.
++
++### Two validation checks that the engine is not lying
++
++- An "always hold SPY" rule reproduces buy-and-hold exactly: CAGR 17.0715 % vs 17.0715 %,
++  **max absolute daily difference 0.0**.
++- Shifting R1's decisions one day **later** gives CAGR 16.26 % and one day **earlier** 14.77 %
++  (vs 18.05 % at the registered timing). There is no one-day look-ahead inflating the result.
++
++---
++
++## Benchmark
++
++| | CAGR | Vol | Max DD | Sharpe |
++|---|---|---|---|---|
++| SPY buy & hold, **full window** (for reference, reproduces the programme baseline) | 10.38 % | 17.39 % | −24.50 % | 0.657 |
++| SPY buy & hold, **evaluation window** (the benchmark all rules are judged against) | **17.07 %** | 15.24 % | −18.76 % | **1.114** |
++
++The evaluation-window SPY is strong (17.07 %/yr) because it excludes the 2022 bear market that
++the 252-day warm-up consumes. That is the honest bar: a rule has to beat SPY over the same period.
++
++---
++
++## Per-rule results
++
++### R1 — 12-month momentum, annual, top 5
++
++| CAGR | Vol | Max DD | Sharpe | Excess vs SPY | 95 % CI on excess CAGR | Cost drag | Trades (total / per yr) |
++|---|---|---|---|---|---|---|---|
++| 18.05 % | 46.92 % | −46.38 % | 0.590 | **+0.97 pp** | **[−36.48, +72.05] pp** | 0.098 pp/yr | 33 / 8.3 |
++
++- 3× cost: CAGR 17.85 %, drag 0.294 pp.
++- **Per-year excess:** 2022 +4.53, 2023 −32.05, 2024 **+66.79**, 2025 −32.61, 2026 +20.33. It is
++  **one year**: 2024 carries the whole result, and two other years are −33 pp.
++- **Concentration:** NVDA contributes 32.7 %, SOL-USD 22.3 %, AMD 21.1 %, NEAR-USD 21.1 % of gross.
++  A handful of names carry it.
++- Bootstrap p(excess ≤ 0) = 0.48. Random control: **61.2nd percentile** (null median −1.86 pp,
++  p95 +17.22 pp).
++
++### R2 — Sector momentum, quarterly, top 2
++
++| CAGR | Vol | Max DD | Sharpe | Excess vs SPY | 95 % CI on excess CAGR | Cost drag | Trades (total / per yr) |
++|---|---|---|---|---|---|---|---|
++| 5.76 % | 17.16 % | −23.07 % | 0.413 | **−11.32 pp** | **[−22.53, −0.93] pp** | 0.199 pp/yr | 30 / 7.5 |
++
++- 3× cost: CAGR 5.36 %, drag 0.597 pp.
++- Per-year excess negative in 4 of 5 years (2022 +2.52, then −24.21, −10.19, −12.63, −2.03).
++- The CI upper bound is **below zero**: this rule is reliably *worse* than SPY.
++- Random control: 35.4th percentile.
++
++### R3 — SPY 200-day trend filter (minimum-turnover control)
++
++| CAGR | Vol | Max DD | Sharpe | Excess vs SPY | 95 % CI on excess CAGR | Cost drag | Trades (total / per yr) |
++|---|---|---|---|---|---|---|---|
++| 10.24 % | 12.24 % | −11.98 % | 0.861 | **−6.83 pp** | **[−15.65, +0.06] pp** | 0.263 pp/yr | 19 / 4.8 |
++
++- 3× cost: CAGR 9.72 %, drag 0.788 pp.
++- It **does** cut risk (max DD −11.98 % vs −18.76 %; Sharpe 0.861 vs 1.114 is still lower).
++- Per-year excess: −1.35, −13.56, 0.00, −8.38, −3.92. SPY was above its 200-day MA 94 % of
++  2023, 100 % of 2024, 83 % of 2025, 94 % of 2026, so the filter was mostly invested and paid the
++  whipsaw cost of 20 crosses while giving up the strongest up-legs.
++- Random control: 53.4th percentile.
++
++---
++
++## Gates (G1–G5) per rule
++
++G1 excess CAGR > 0 · G2 CI lower bound > 0 · G3 lower max DD **or** higher Sharpe than SPY ·
++G4 cost drag < 1 pp/yr · G5 ≥95th percentile of the random-selection control.
++
++| Rule | G1 | G2 | G3 | G4 | G5 | Verdict |
++|---|---|---|---|---|---|---|
++| R1 | ✅ | ❌ | ❌ | ✅ | ❌ (61.2) | **KILL** |
++| R2 | ❌ | ❌ | ❌ | ✅ | ❌ (35.4) | **KILL** |
++| R3 | ❌ | ❌ | ✅ (drawdown) | ✅ | ❌ (53.4) | **KILL** |
++
++Mapping: all pass → CANDIDATE; G1+G2 pass but G3 or G5 fails → WEAK; G1 or G2 fails → KILL.
++Never PROVEN.
++
++- **R1** passes G1 only on the point estimate (+0.97 pp), but the CI straddles zero and it loses to
++  random selection more than a third of the time. Its 46.9 % vol and −46.4 % drawdown are worse
++  than SPY on every risk measure.
++- **R2** and **R3** fail G1 outright.
++- **G4 passes for all three** (0.098 / 0.199 / 0.263 pp/yr). The hypothesis that low turnover keeps
++  cost drag small is **confirmed** (all < 1 pp, and even at 3× cost none reaches 1 pp). But cheap
++  execution does not create an edge: the gross returns are simply not high enough.
++
++## Random-selection control
++
++N random symbols held annually (N = the rule's holdings, 500 shuffles, seed 42), excess CAGR over
++SPY:
++
++| Rule | Rule's excess | Null median | Null p95 | Rule's percentile |
++|---|---|---|---|---|
++| R1 (N=5) | +0.97 pp | −1.86 pp | +17.22 pp | 61.2 |
++| R2 (N=2) | −11.32 pp | −4.86 pp | +28.74 pp | 35.4 |
++| R3 (N=1) | −6.83 pp | −8.65 pp | +30.10 pp | 53.4 |
++
++All three sit in the middle of the random distribution. None is distinguishable from picking at random.
++
++---
++
++## Programme-level conclusion
++
++**No rule tested in this programme beats holding the index, so the honest recommendation is to
++hold the index.** Low turnover does exactly what the hypothesis asked (cost drag ≤ 0.26 pp/yr at
++1× cost), and it still does not produce outperformance: the one positive point estimate (R1)
++rests on a single lucky year (2024) and a few concentrated winners, sits inside a CI spanning
++−36 pp to +72 pp, and lands at the 61st percentile of random selection. This is not a failure of
++the round; it is the round's answer.
+diff --git a/reports/low_turnover_20261122.json b/reports/low_turnover_20261122.json
+new file mode 100644
+index 0000000000000..e6670b21a214f
+--- /dev/null
++++ b/reports/low_turnover_20261122.json
+@@ -0,0 +1,594 @@
++{
++  "round": "N1",
++  "generated": "2026-11-22",
++  "seed": 42,
++  "config": {
++    "cost_bps_per_side": 5.0,
++    "cost_bps_stress": 15.0,
++    "r1": {
++      "universe": "all usable cache symbols",
++      "lookback": 252,
++      "n_hold": 5,
++      "rebalance": "annual (first trading day of year)"
++    },
++    "r2": {
++      "universe": [
++        "XLK",
++        "XLF",
++        "XLV",
++        "XLE"
++      ],
++      "lookback": 126,
++      "n_hold": 2,
++      "rebalance": "quarterly"
++    },
++    "r3": {
++      "symbol": "SPY",
++      "ma": 200,
++      "rebalance": "signal (daily check, trade on cross)"
++    },
++    "bootstrap": {
++      "reps": 2000,
++      "block_days": 21,
++      "seed": 42
++    },
++    "random_control": {
++      "shuffles": 500,
++      "seed": 42,
++      "gate_percentile": 95.0
++    },
++    "evaluation_window": {
++      "start": "2022-11-25",
++      "end": "2026-11-19"
++    }
++  },
++  "universe": {
++    "n_symbols": 79,
++    "symbols": [
++      "AAPL",
++      "ADA-USD",
++      "AGG",
++      "AMD",
++      "AMZN",
++      "ARKK",
++      "ATOM-USD",
++      "AUDUSD_X",
++      "AVAX-USD",
++      "BA",
++      "BNB-USD",
++      "BND",
++      "BTC-USD",
++      "CL_F",
++      "COST",
++      "CRM",
++      "DIA",
++      "DIS",
++      "DOGE-USD",
++      "DOT-USD",
++      "EEM",
++      "EFA",
++      "ES_F",
++      "ETC-USD",
++      "ETH-USD",
++      "EURGBP_X",
++      "EURJPY_X",
++      "EURUSD_X",
++      "GBPJPY_X",
++      "GBPUSD_X",
++      "GC_F",
++      "GLD",
++      "GOOGL",
++      "HG_F",
++      "HYG",
++      "IEF",
++      "INTC",
++      "IWM",
++      "JNK",
++      "JPM",
++      "JPY_X",
++      "KO",
++      "LINK-USD",
++      "LQD",
++      "LTC-USD",
++      "META",
++      "MSFT",
++      "NEAR-USD",
++      "NFLX",
++      "NG_F",
++      "NQ_F",
++      "NVDA",
++      "NZDUSD_X",
++      "ORCL",
++      "PFE",
++      "QQQ",
++      "SHY",
++      "SI_F",
++      "SLV",
++      "SOL-USD",
++      "SOXX",
++      "SPY",
++      "TIP",
++      "TLH",
++      "TLT",
++      "TSLA",
++      "USDCAD_X",
++      "USDCHF_X",
++      "WMT",
++      "XLE",
++      "XLF",
++      "XLK",
++      "XLM-USD",
++      "XLV",
++      "XOM",
++      "XRP-USD",
++      "YM_F",
++      "ZC_F",
++      "ZS_F"
++    ],
++    "asset_class_composition": {
++      "us_single_stock": [
++        "AAPL",
++        "AMD",
++        "AMZN",
++        "BA",
++        "COST",
++        "CRM",
++        "DIS",
++        "GOOGL",
++        "INTC",
++        "JPM",
++        "KO",
++        "META",
++        "MSFT",
++        "NFLX",
++        "NVDA",
++        "ORCL",
++        "PFE",
++        "TSLA",
++        "WMT",
++        "XOM"
++      ],
++      "crypto": [
++        "ADA-USD",
++        "ATOM-USD",
++        "AVAX-USD",
++        "BNB-USD",
++        "BTC-USD",
++        "DOGE-USD",
++        "DOT-USD",
++        "ETC-USD",
++        "ETH-USD",
++        "LINK-USD",
++        "LTC-USD",
++        "NEAR-USD",
++        "SOL-USD",
++        "XLM-USD",
++        "XRP-USD"
++      ],
++      "bonds": [
++        "AGG",
++        "BND",
++        "HYG",
++        "IEF",
++        "JNK",
++        "LQD",
++        "SHY",
++        "TIP",
++        "TLH",
++        "TLT"
++      ],
++      "us_equity_index_etf": [
++        "ARKK",
++        "DIA",
++        "EEM",
++        "EFA",
++        "IWM",
++        "QQQ",
++        "SOXX",
++        "SPY"
++      ],
++      "fx": [
++        "AUDUSD_X",
++        "EURGBP_X",
++        "EURJPY_X",
++        "EURUSD_X",
++        "GBPJPY_X",
++        "GBPUSD_X",
++        "JPY_X",
++        "NZDUSD_X",
++        "USDCAD_X",
++        "USDCHF_X"
++      ],
++      "commodities_futures": [
++        "CL_F",
++        "ES_F",
++        "GC_F",
++        "GLD",
++        "HG_F",
++        "NG_F",
++        "NQ_F",
++        "SI_F",
++        "SLV",
++        "YM_F",
++        "ZC_F",
++        "ZS_F"
++      ],
++      "us_sector_etf": [
++        "XLE",
++        "XLF",
++        "XLK",
++        "XLV"
++      ]
++    },
++    "survivorship": {
++      "symbols_used": 79,
++      "symbols_dropped": [],
++      "first_date_min": "2021-11-20",
++      "first_date_max": "2021-11-22",
++      "last_date_max": "2026-11-20",
++      "all_symbols_have_full_history": true,
++      "median_bars": 1254
++    }
++  },
++  "benchmark_spy_buy_and_hold": {
++    "label": "SPY buy & hold",
++    "years": 3.9836,
++    "cagr": 0.1707147482372866,
++    "cagr_zero_cost": 0.1707147482372866,
++    "cost_drag_pp_per_year": 0.0,
++    "vol": 0.15243478383306824,
++    "max_drawdown": -0.18755242410695094,
++    "sharpe": 1.1141420977696157,
++    "total_cost_paid": 0.0,
++    "trades_total": 0,
++    "trades_per_year": 0.0,
++    "turnover_notional_per_year": 0.0,
++    "final_equity": 1.8736130586623267
++  },
++  "benchmark_spy_full_window": {
++    "label": "SPY buy & hold full window",
++    "years": 4.9884,
++    "cagr": 0.10384205398612845,
++    "cagr_zero_cost": 0.10384205398612845,
++    "cost_drag_pp_per_year": 0.0,
++    "vol": 0.17391746937595326,
++    "max_drawdown": -0.2449637010221748,
++    "sharpe": 0.656753301977792,
++    "total_cost_paid": 0.0,
++    "trades_total": 0,
++    "trades_per_year": 0.0,
++    "turnover_notional_per_year": 0.0,
++    "final_equity": 1.6369500188484674
++  },
++  "rules": {
++    "R1_12m_momentum_annual_top5": {
++      "label": "R1_12m_momentum_annual_top5",
++      "years": 3.9836,
++      "cagr": 0.18045587470284064,
++      "cagr_zero_cost": 0.1814346007531702,
++      "cost_drag_pp_per_year": 0.09787260503295592,
++      "vol": 0.4692245850720614,
++      "max_drawdown": -0.4638107287921619,
++      "sharpe": 0.5903388358487504,
++      "total_cost_paid": 0.0033,
++      "trades_total": 33,
++      "trades_per_year": 8.284020618556701,
++      "turnover_notional_per_year": 1.65680412371134,
++      "final_equity": 1.9364909088043687,
++      "excess_cagr_vs_spy": 0.009741126465554029,
++      "excess_cagr_vs_spy_3x_cost": 0.00778353490013739,
++      "cagr_3x_cost": 0.178498283137424,
++      "cost_drag_pp_per_year_3x": 0.2936317615746198,
++      "stress_cost_bps": 15.0,
++      "bootstrap_excess_cagr": {
++        "mean": 0.056924949242195926,
++        "ci95_low": -0.36477724769650116,
++        "ci95_high": 0.7205230048904872,
++        "p_value_le_0": 0.482
++      },
++      "per_year_excess": {
++        "2022": {
++          "rule": 0.0,
++          "spy": -0.04531071735166725,
++          "excess": 0.04531071735166725,
++          "days": 25
++        },
++        "2023": {
++          "rule": -0.05878046145452265,
++          "spy": 0.2617578814370558,
++          "excess": -0.32053834289157845,
++          "days": 250
++        },
++        "2024": {
++          "rule": 0.9167821463332877,
++          "spy": 0.2488645466498176,
++          "excess": 0.6679175996834701,
++          "days": 252
++        },
++        "2025": {
++          "rule": -0.14895407113173298,
++          "spy": 0.17719063776702848,
++          "excess": -0.32614470889876146,
++          "days": 250
++        },
++        "2026": {
++          "rule": 0.26124301596327304,
++          "spy": 0.057985449740699746,
++          "excess": 0.2032575662225733,
++          "days": 223
++        }
++      },
++      "attribution": {
++        "total_gross_contrib": 1.1026424697154176,
++        "top": [
++          {
++            "symbol": "NVDA",
++            "contrib": 0.3270737030682515,
++            "share_of_total": 0.29662715889463825
++          },
++          {
++            "symbol": "SOL-USD",
++            "contrib": 0.22277418352721784,
++            "share_of_total": 0.20203664346858863
++          },
++          {
++            "symbol": "AMD",
++            "contrib": 0.21085228284508636,
++            "share_of_total": 0.19122452529830952
++          },
++          {
++            "symbol": "NEAR-USD",
++            "contrib": 0.2105692790313676,
++            "share_of_total": 0.1909678656633947
++          },
++          {
++            "symbol": "INTC",
++            "contrib": 0.13821192306532828,
++            "share_of_total": 0.12534609074235964
++          },
++          {
++            "symbol": "META",
++            "contrib": 0.1262684499474836,
++            "share_of_total": 0.11451440826514907
++          }
++        ]
++      },
++      "holdings_count_by_symbol": {
++        "NVDA": 2,
++        "JPY_X": 1,
++        "XLE": 1,
++        "XOM": 1,
++        "ZC_F": 1,
++        "ZS_F": 1,
++        "AVAX-USD": 1,
++        "META": 1,
++        "NEAR-USD": 1,
++        "SOL-USD": 1,
++        "BNB-USD": 1,
++        "DOGE-USD": 1,
++        "XLM-USD": 1,
++        "XRP-USD": 1,
++        "AMD": 1,
++        "GLD": 1,
++        "INTC": 1,
++        "SI_F": 1,
++        "SLV": 1
++      },
++      "random_control": {
++        "n_shuffles": 500,
++        "n_hold": 5,
++        "rebalance_rows": 6,
++        "null_mean_excess": -0.013495751426719597,
++        "null_p5": -0.16910908315883963,
++        "null_p50": -0.018599088028129485,
++        "null_p95": 0.1722417417584704,
++        "rule_excess": 0.009741126465554029,
++        "percentile_of_rule": 61.199999999999996
++      },
++      "gates": {
++        "G1_excess_cagr_gt_0": true,
++        "G2_ci_low_gt_0": false,
++        "G3_risk_adjusted": false,
++        "G4_cost_drag_lt_1pp": true,
++        "G5_beats_random_p95": false
++      },
++      "verdict": "KILL"
++    },
++    "R2_sector_momentum_quarterly_top2": {
++      "label": "R2_sector_momentum_quarterly_top2",
++      "years": 3.9836,
++      "cagr": 0.05755187621948066,
++      "cagr_zero_cost": 0.05954540389039864,
++      "cost_drag_pp_per_year": 0.19935276709179828,
++      "vol": 0.17163490567586132,
++      "max_drawdown": -0.23067704238457398,
++      "sharpe": 0.41346670312776657,
++      "total_cost_paid": 0.0075,
++      "trades_total": 30,
++      "trades_per_year": 7.530927835051546,
++      "turnover_notional_per_year": 3.765463917525773,
++      "final_equity": 1.249705019045809,
++      "excess_cagr_vs_spy": -0.11316287201780595,
++      "excess_cagr_vs_spy_3x_cost": -0.11714205966967128,
++      "cagr_3x_cost": 0.05357268856761532,
++      "cost_drag_pp_per_year_3x": 0.5972715322783317,
++      "stress_cost_bps": 15.0,
++      "bootstrap_excess_cagr": {
++        "mean": -0.11385463908816686,
++        "ci95_low": -0.22530916381731525,
++        "ci95_high": -0.00931020324967688,
++        "p_value_le_0": 0.985
++      },
++      "per_year_excess": {
++        "2022": {
++          "rule": -0.020124593784613065,
++          "spy": -0.04531071735166725,
++          "excess": 0.025186123567054186,
++          "days": 25
++        },
++        "2023": {
++          "rule": 0.01961833700486637,
++          "spy": 0.2617578814370558,
++          "excess": -0.24213954443218944,
++          "days": 250
++        },
++        "2024": {
++          "rule": 0.14700760277639202,
++          "spy": 0.2488645466498176,
++          "excess": -0.10185694387342559,
++          "days": 252
++        },
++        "2025": {
++          "rule": 0.05088955577600074,
++          "spy": 0.17719063776702848,
++          "excess": -0.12630108199102774,
++          "days": 250
++        },
++        "2026": {
++          "rule": 0.03770915163708621,
++          "spy": 0.057985449740699746,
++          "excess": -0.020276298103613533,
++          "days": 223
++        }
++      },
++      "attribution": {
++        "total_gross_contrib": 0.28800906721466196,
++        "top": [
++          {
++            "symbol": "XLK",
++            "contrib": 0.16003034158394558,
++            "share_of_total": 0.5556434147424604
++          },
++          {
++            "symbol": "XLF",
++            "contrib": 0.13054585017138337,
++            "share_of_total": 0.45326993151255046
++          },
++          {
++            "symbol": "XLE",
++            "contrib": -0.024934906397207968,
++            "share_of_total": -0.08657681037042914
++          },
++          {
++            "symbol": "XLV",
++            "contrib": 0.02236778185654098,
++            "share_of_total": 0.07766346411541825
++          }
++        ]
++      },
++      "holdings_count_by_symbol": {
++        "XLK": 12,
++        "XLE": 9,
++        "XLF": 9,
++        "XLV": 6
++      },
++      "random_control": {
++        "n_shuffles": 500,
++        "n_hold": 2,
++        "rebalance_rows": 21,
++        "null_mean_excess": -0.03401772377166445,
++        "null_p5": -0.28649380681237396,
++        "null_p50": -0.04863802131345085,
++        "null_p95": 0.28738256012163915,
++        "rule_excess": -0.11316287201780595,
++        "percentile_of_rule": 35.4
++      },
++      "gates": {
++        "G1_excess_cagr_gt_0": false,
++        "G2_ci_low_gt_0": false,
++        "G3_risk_adjusted": false,
++        "G4_cost_drag_lt_1pp": true,
++        "G5_beats_random_p95": false
++      },
++      "verdict": "KILL"
++    },
++    "R3_spy_200d_trend_filter": {
++      "label": "R3_spy_200d_trend_filter",
++      "years": 3.9836,
++      "cagr": 0.10240319491710248,
++      "cagr_zero_cost": 0.10503599558766719,
++      "cost_drag_pp_per_year": 0.26328006705647056,
++      "vol": 0.12242107090555417,
++      "max_drawdown": -0.1197562105152219,
++      "sharpe": 0.8608945798415599,
++      "total_cost_paid": 0.0095,
++      "trades_total": 19,
++      "trades_per_year": 4.769587628865979,
++      "turnover_notional_per_year": 4.769587628865979,
++      "final_equity": 1.4745731496660495,
++      "excess_cagr_vs_spy": -0.06831155332018413,
++      "excess_cagr_vs_spy_3x_cost": -0.07356228125909658,
++      "cagr_3x_cost": 0.09715246697819002,
++      "cost_drag_pp_per_year_3x": 0.7883528609477164,
++      "stress_cost_bps": 15.0,
++      "bootstrap_excess_cagr": {
++        "mean": -0.06965252228259743,
++        "ci95_low": -0.15650091157848858,
++        "ci95_high": 0.0006058874502442618,
++        "p_value_le_0": 0.973
++      },
++      "per_year_excess": {
++        "2022": {
++          "rule": -0.058794075094375176,
++          "spy": -0.04531071735166725,
++          "excess": -0.013483357742707924,
++          "days": 25
++        },
++        "2023": {
++          "rule": 0.12611860886872006,
++          "spy": 0.2617578814370558,
++          "excess": -0.13563927256833574,
++          "days": 250
++        },
++        "2024": {
++          "rule": 0.2488645466498176,
++          "spy": 0.2488645466498176,
++          "excess": 0.0,
++          "days": 252
++        },
++        "2025": {
++          "rule": 0.09344040600739234,
++          "spy": 0.17719063776702848,
++          "excess": -0.08375023175963614,
++          "days": 250
++        },
++        "2026": {
++          "rule": 0.018795642705340843,
++          "spy": 0.057985449740699746,
++          "excess": -0.0391898070353589,
++          "days": 223
++        }
++      },
++      "attribution": {
++        "total_gross_contrib": 0.4276995393119165,
++        "top": [
++          {
++            "symbol": "SPY",
++            "contrib": 0.4276995393119165,
++            "share_of_total": 1.0
++          }
++        ]
++      },
++      "holdings_count_by_symbol": {},
++      "random_control": {
++        "n_shuffles": 500,
++        "n_hold": 1,
++        "rebalance_rows": 6,
++        "null_mean_excess": -0.06845944480157366,
++        "null_p5": -0.3765046122778897,
++        "null_p50": -0.08648414692780693,
++        "null_p95": 0.30100562884638493,
++        "rule_excess": -0.06831155332018413,
++        "percentile_of_rule": 53.400000000000006
++      },
++      "gates": {
++        "G1_excess_cagr_gt_0": false,
++        "G2_ci_low_gt_0": false,
++        "G3_risk_adjusted": true,
++        "G4_cost_drag_lt_1pp": true,
++        "G5_beats_random_p95": false
++      },
++      "verdict": "KILL"
++    }
++  }
++}
+diff --git a/tests/test_paper_portfolio.py b/tests/test_paper_portfolio.py
+new file mode 100644
+index 0000000000000..2b3c6624fbb15
+--- /dev/null
++++ b/tests/test_paper_portfolio.py
+@@ -0,0 +1,355 @@
++"""Deterministic unit tests for tools/paper_portfolio.py - synthetic prices, no network."""
++from __future__ import annotations
++
++import hashlib
++import json
++import sys
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parent.parent
++if str(ROOT) not in sys.path:
++    sys.path.insert(0, str(ROOT))
++
++import tools.paper_portfolio as pp  # noqa: E402
++
++
++def _book(cash=100000.0, cost_bps=0.0):
++    return pp.new_book(cash, cost_bps)
++
++
++def _fixed_prices(mapping):
++    """price_fn stub: symbol -> {"px","ts","source"} or None."""
++    def fn(sym):
++        v = mapping.get(sym)
++        if v is None:
++            return None
++        return {"px": v, "ts": "2026-11-22T00:00:00Z", "source": "stub"}
++    return fn
++
++
++# 1 ---------------------------------------------------------------- mark to market
++def test_buy_100_at_100_mark_110():
++    book = _book(cash=100000.0, cost_bps=0.0)
++    pp.open_position(book, "BTC/USDT", "LONG", 100, 100.0)
++
++    payload = pp.mark_book(book, price_fn=_fixed_prices({"BTC/USDT": 110.0}))
++
++    assert payload["positions_value"] == 11000.0          # 100 * 110
++    assert payload["equity"] == book["cash"] + 11000.0     # cash + market value
++    assert payload["unrealized_pnl"] == 1000.0             # (110-100)*100
++    assert payload["n_open"] == 1
++
++
++# 2 --------------------------------------------------------------------- TP hit
++def test_tp_hit_realizes_net_of_two_sided_cost():
++    book = _book(cash=10000.0, cost_bps=10.0)  # 10 bp per side
++    pos = pp.open_position(book, "BTC/USDT", "LONG", 10, 100.0, tp=110.0, sl=90.0)
++
++    payload = pp.mark_book(book, price_fn=_fixed_prices({"BTC/USDT": 110.0}))
++
++    assert payload["n_open"] == 0
++    assert payload["n_closed"] == 1
++    rec = payload["closed_now"][0]
++    assert rec["reason"] == "TP"
++    assert rec["exit_px"] == 110.0
++    # gross 100, entry fee 1.0, exit fee 1.1 -> net 97.9
++    assert rec["gross"] == 100.0
++    assert abs(rec["net"] - 97.9) < 1e-9
++    assert abs(payload["realized_pnl"] - 97.9) < 1e-9
++    assert abs(book["cash"] - (10000.0 + 97.9)) < 1e-9
++
++
++# 3 --------------------------------------------------------------------- SL hit
++def test_sl_hit_realizes_negative_net_of_two_sided_cost():
++    book = _book(cash=10000.0, cost_bps=10.0)
++    pp.open_position(book, "BTC/USDT", "LONG", 10, 100.0, tp=110.0, sl=90.0)
++
++    payload = pp.mark_book(book, price_fn=_fixed_prices({"BTC/USDT": 90.0}))
++
++    rec = payload["closed_now"][0]
++    assert rec["reason"] == "SL"
++    assert rec["exit_px"] == 90.0
++    # gross -100, entry fee 1.0, exit fee 0.9 -> net -101.9
++    assert rec["gross"] == -100.0
++    assert abs(rec["net"] - (-101.9)) < 1e-9
++    assert abs(payload["realized_pnl"] - (-101.9)) < 1e-9
++
++
++# 4 ------------------------------------------------ THE pessimistic straddle rule
++def test_bar_straddling_tp_and_sl_must_resolve_to_sl():
++    pos = {"symbol": "BTC/USDT", "direction": "LONG", "entry_px": 100.0,
++           "tp": 110.0, "sl": 90.0, "entry_ts": "2026-11-22T00:00:00Z"}
++    # one bar that touches BOTH the target (high 115) and the stop (low 85)
++    bar = {"open": 100.0, "high": 115.0, "low": 85.0}
++
++    hit = pp.resolve_tp_sl(pos, bar)
++
++    assert hit is not None
++    reason, exit_px = hit
++    assert reason == "SL", f"straddle bar must resolve SL (pessimistic), got {reason}"
++    assert exit_px == 90.0
++
++
++def test_bar_straddling_short_resolves_sl():
++    pos = {"symbol": "BTC/USDT", "direction": "SHORT", "entry_px": 100.0,
++           "tp": 90.0, "sl": 110.0, "entry_ts": "2026-11-22T00:00:00Z"}
++    bar = {"open": 100.0, "high": 115.0, "low": 85.0}
++
++    reason, exit_px = pp.resolve_tp_sl(pos, bar)
++
++    assert reason == "SL"
++    assert exit_px == 110.0
++
++
++# 5 ------------------------------------------------------------------ partial book
++def test_partial_book_one_winner_one_loser():
++    book = _book(cash=10000.0, cost_bps=0.0)
++    pp.open_position(book, "AAA", "LONG", 10, 100.0)   # -> 110  (+100)
++    pp.open_position(book, "BBB", "LONG", 10, 200.0)   # -> 190  (-100)
++
++    payload = pp.mark_book(book, price_fn=_fixed_prices({"AAA": 110.0, "BBB": 190.0}))
++
++    assert payload["positions_value"] == 1100.0 + 1900.0
++    assert payload["equity"] == book["cash"] + 3000.0
++    assert abs(payload["unrealized_pnl"] - 0.0) < 1e-9
++    assert payload["unrealized_pnl"] == 0.0
++    assert payload["equity"] == 10000.0
++
++
++# 6 ------------------------------------------------------- missing price -> STALE
++def test_missing_price_is_stale_and_excluded_not_zeroed():
++    book = _book(cash=10000.0, cost_bps=0.0)
++    pp.open_position(book, "AAA", "LONG", 10, 100.0)    # priced 120
++    pp.open_position(book, "NOPRICE", "LONG", 5, 50.0)  # no quote
++
++    payload = pp.mark_book(book, price_fn=_fixed_prices({"AAA": 120.0}))
++
++    # only AAA contributes to positions value / equity
++    assert payload["positions_value"] == 1200.0
++    assert payload["equity"] == book["cash"] + 1200.0
++    assert "NOPRICE" in payload["stale_symbols"]
++    stale = [p for p in book["positions"] if p["symbol"] == "NOPRICE"][0]
++    assert stale["status"] == "STALE"
++    assert stale["last_px"] is None          # never substituted with entry / zero
++    # NOPRICE must be EXCLUDED, not valued at zero or at entry (5*50 = 250).
++    assert payload["equity"] != book["cash"]
++    assert payload["equity"] != book["cash"] + 250.0
++
++
++# 7 ----------------------------------------------- equity append + dated snapshot
++def test_equity_append_and_snapshot(tmp_path, monkeypatch):
++    monkeypatch.setattr(pp, "BOOK_DIR", tmp_path)
++    monkeypatch.setattr(pp, "EQUITY_FILE", tmp_path / "equity_curve.jsonl")
++    monkeypatch.setattr(pp, "SNAP_DIR", tmp_path / "snapshots")
++
++    book = _book(cash=10000.0, cost_bps=0.0)
++    pp.open_position(book, "AAA", "LONG", 10, 100.0)
++    fn = _fixed_prices({"AAA": 110.0})
++
++    p1 = pp.mark_book(book, price_fn=fn)
++    pp.append_equity(p1)
++    snap = pp.write_snapshot(book, p1)
++    p2 = pp.mark_book(book, price_fn=fn)
++    pp.append_equity(p2)
++
++    lines = [json.loads(l) for l in (tmp_path / "equity_curve.jsonl").read_text().splitlines() if l]
++    assert len(lines) == 2                       # two points, append works
++    for k in ("ts_utc", "cash", "positions_value", "equity", "realized_pnl",
++              "unrealized_pnl", "n_open", "n_closed", "prices"):
++        assert k in lines[0]
++    assert snap.exists() and snap.name.endswith(".json")
++    snap_data = json.loads(snap.read_text())
++    assert snap_data["purpose"] == "plumbing_demo_not_validated_edge"
++    assert "positions" in snap_data
++
++
++# 8 ---------------------------------------------------- purpose + short accounting
++def test_book_purpose_and_short_accounting():
++    book = _book(cash=10000.0, cost_bps=0.0)
++    assert book["purpose"] == "plumbing_demo_not_validated_edge"
++    pp.open_position(book, "AAA", "SHORT", 10, 100.0)   # cash +1000
++    assert book["cash"] == 11000.0
++    payload = pp.mark_book(book, price_fn=_fixed_prices({"AAA": 90.0}))
++    # short gains when price falls: mv = -10*90 = -900 -> equity 10100
++    assert payload["positions_value"] == -900.0
++    assert payload["equity"] == 10100.0
++    assert payload["unrealized_pnl"] == 100.0
++
++
++def test_init_refuses_overwrite_without_force(tmp_path, monkeypatch):
++    monkeypatch.setattr(pp, "BOOK_FILE", tmp_path / "book.json")
++    monkeypatch.setattr(pp, "BOOK_DIR", tmp_path)
++    monkeypatch.setattr(pp, "EQUITY_FILE", tmp_path / "equity_curve.jsonl")
++    monkeypatch.setattr(pp, "SNAP_DIR", tmp_path / "snapshots")
++    assert pp.main(["--init", "--cash", "5000"]) == 0
++    try:
++        pp.main(["--init", "--cash", "6000"])
++    except SystemExit as e:
++        assert "force" in str(e)
++    else:
++        raise AssertionError("--init should refuse to overwrite without --force")
++    assert pp.main(["--init", "--cash", "6000", "--force"]) == 0
++    assert json.loads((tmp_path / "book.json").read_text())["starting_cash"] == 6000.0
++
++
++# ============================================================ gate-checked loader
++# These lock the ONLY honest behaviour available today: the loader refuses when
++# nothing passes the real forward gate, and it is still capable of loading when
++# something genuinely does.
++
++def _sha(path: Path) -> str:
++    return hashlib.sha256(path.read_bytes()).hexdigest()
++
++
++def _pod(pod_id, *, status="pre_registered", hid="H-TEST", **extra):
++    p = {"id": pod_id, "status": status, "registered_at": "2026-11-19",
++         "hypothesis_id": hid, "strategies": [f"strat-{pod_id.lower()}"],
++         "asset_classes": ["EQUITY"], "directions": ["LONG"]}
++    p.update(extra)
++    return p
++
++
++def _write_manifest(tmp_path: Path, pods) -> Path:
++    f = tmp_path / "manifest.json"
++    f.write_text(json.dumps({"schema": "audit3.confirmatory.v1", "pods": pods}))
++    return f
++
++
++def _row(i: int, hid="H-TEST") -> dict:
++    """A forward row the real promotion() can judge.
++
++    Alternates +8% / -2% so the series has BOTH wins and losses: an all-winner
++    series has an infinite PF, whose CI is not estimable, and the gate rightly
++    refuses it. Mean +3%, sd 5% -> IR 0.6 >= 0.5, PF 4.0.
++    """
++    return {"id": f"r{i}", "hypothesis_id": hid, "opened_at": "2026-11-20T00:00:00Z",
++            "closed_at": "2026-11-20T04:00:00Z", "symbol": f"SYM{i}", "asset_class": "EQUITY",
++            "side": "LONG", "entry_px": 100.0, "exit_px": 108.0 if i % 2 == 0 else 98.0,
++            "qty": 1.0, "fees": 0.0,
++            "funding": 0.0, "slippage_bps": 0.0, "resolver_version": "v1",
++            "intrabar_first_touch": True, "benchmark_leg_ret": 0.001, "regime_ok": True,
++            "created_at": "2026-11-20T04:00:01Z"}
++
++
++def _write_ledger(tmp_path: Path, rows) -> Path:
++    f = tmp_path / "ledger.jsonl"
++    f.write_text("".join(json.dumps(r) + "\n" for r in rows))
++    return f
++
++
++def _write_registry(tmp_path: Path, hyps) -> Path:
++    f = tmp_path / "registry.json"
++    f.write_text(json.dumps({"hypotheses": hyps}))
++    return f
++
++
++def test_gate_real_state_refuses_and_leaves_book_untouched(tmp_path, monkeypatch):
++    """The real repo gate state: nothing passes, so the book hash must not move."""
++    monkeypatch.setattr(pp, "BOOK_FILE", tmp_path / "book.json")
++    monkeypatch.setattr(pp, "BOOK_DIR", tmp_path)
++    monkeypatch.setattr(pp, "EQUITY_FILE", tmp_path / "equity_curve.jsonl")
++    monkeypatch.setattr(pp, "SNAP_DIR", tmp_path / "snapshots")
++    assert pp.main(["--init", "--cash", "10000"]) == 0
++    book = pp.load_book()
++    pp.open_position(book, "BTC/USDT", "LONG", 0.05, 60000.0, strategy="demo_plumbing")
++    pp.save_book(book)
++    before = _sha(tmp_path / "book.json")
++
++    assert pp.main(["--load-from-gate"]) == 0
++
++    assert _sha(tmp_path / "book.json") == before, "refusal must leave book.json byte-identical"
++    assert len(pp.load_book()["positions"]) == 1     # demo position kept, nothing added
++
++
++def test_gate_real_state_outcome_is_refusal():
++    """On the checked-in repo state every pod fails the real gate."""
++    gate = pp.evaluate_gate()
++    assert gate["pods"], "real manifest must expose pods"
++    assert all(not p["loadable"] for p in gate["pods"]), \
++        "some pod passes the real gate - the programme's conclusion changed, re-check"
++    book = pp.new_book(10000.0, 10.0)
++    outcome, out_book = pp.load_from_gate(book, gate)
++    assert outcome["loaded"] == 0
++    assert outcome["reason"] == "no_pod_passed_forward_gate"
++    assert out_book is book and book["positions"] == []
++    assert {p["pod"] for p in outcome["pod_results"]} == {p["pod"] for p in gate["pods"]}
++    assert all("n" in p and "eligible" in p for p in outcome["pod_results"])
++
++
++def test_gate_synthetic_eligible_pod_produces_position(tmp_path, monkeypatch):
++    """Proof of capability: a pod that genuinely passes DOES load."""
++    manifest = _write_manifest(tmp_path, [_pod("POD-EQUITY-BREAKOUT", hid="H-TEST")])
++    ledger = _write_ledger(tmp_path, [_row(i) for i in range(120)])
++    registry = _write_registry(tmp_path, [{"id": "H-TEST", "status": "FORWARD"}])
++    monkeypatch.setattr(pp, "fetch_price",
++                        lambda s: {"px": 500.0, "ts": "2026-11-22T00:00:00Z", "source": "stub"})
++
++    gate = pp.evaluate_gate(manifest, ledger, registry)
++    assert gate["pods"][0]["eligible"] is True     # real promotion() judged it
++    assert gate["pods"][0]["loadable"] is True
++
++    book = pp.new_book(10000.0, 10.0)
++    outcome, book = pp.load_from_gate(book, gate)
++
++    assert outcome["loaded"] == 1
++    pos = book["positions"][0]
++    assert pos["gated"] is True
++    assert pos["strategy"] == "POD-EQUITY-BREAKOUT"
++    assert pos["source"].startswith("forward-gate:")
++    assert pos["qty"] > 0 and pos["entry_px"] == 500.0
++    assert pos["gate_n"] == 120
++
++
++def test_gate_promotable_false_is_never_loadable(tmp_path, monkeypatch):
++    """Same passing numbers, but the registry vetoes it: never loadable."""
++    manifest = _write_manifest(tmp_path, [_pod("POD-EQUITY-BREAKOUT", hid="H-TEST")])
++    ledger = _write_ledger(tmp_path, [_row(i) for i in range(120)])
++    registry = _write_registry(
++        tmp_path, [{"id": "H-TEST", "status": "FORWARD", "promotable": False,
++                    "promotable_reason": "not a pod"}])
++    monkeypatch.setattr(pp, "fetch_price",
++                        lambda s: {"px": 500.0, "ts": "2026-11-22T00:00:00Z", "source": "stub"})
++
++    gate = pp.evaluate_gate(manifest, ledger, registry)
++    pod = gate["pods"][0]
++    assert pod["eligible"] is True            # the gate alone would pass it
++    assert pod["promotable"] is False
++    assert pod["loadable"] is False           # the registry flag vetoes it
++    assert any("promotable: false" in r for r in pod["reasons"])
++
++    book = pp.new_book(10000.0, 10.0)
++    outcome, book = pp.load_from_gate(book, gate)
++    assert outcome["loaded"] == 0
++    assert book["positions"] == []
++
++
++def test_gate_unpriced_pod_is_skipped_not_guessed(tmp_path, monkeypatch):
++    """A passing pod whose instrument cannot be quoted adds nothing (no guess)."""
++    manifest = _write_manifest(tmp_path, [_pod("POD-EQUITY-BREAKOUT", hid="H-TEST")])
++    ledger = _write_ledger(tmp_path, [_row(i) for i in range(120)])
++    registry = _write_registry(tmp_path, [{"id": "H-TEST", "status": "FORWARD"}])
++    monkeypatch.setattr(pp, "fetch_price", lambda s: None)
++
++    book = pp.new_book(10000.0, 10.0)
++    outcome, book = pp.load_from_gate(book, pp.evaluate_gate(manifest, ledger, registry))
++
++    assert outcome["loaded"] == 0
++    assert book["positions"] == []
++    assert outcome["skipped"][0]["reason"] == "no real quote"
++
++
++def test_status_labels_demo_positions_as_ungated(tmp_path, monkeypatch, capsys):
++    monkeypatch.setattr(pp, "BOOK_FILE", tmp_path / "book.json")
++    monkeypatch.setattr(pp, "BOOK_DIR", tmp_path)
++    monkeypatch.setattr(pp, "EQUITY_FILE", tmp_path / "equity_curve.jsonl")
++    monkeypatch.setattr(pp, "SNAP_DIR", tmp_path / "snapshots")
++    assert pp.main(["--init", "--cash", "10000"]) == 0
++    book = pp.load_book()
++    pp.open_position(book, "BTC/USDT", "LONG", 0.05, 60000.0, strategy="demo_plumbing")
++    pp.save_book(book)
++
++    assert pp.main(["--status"]) == 0
++    out = capsys.readouterr().out
++    assert "DEMO BOOK - NOT GATE-BACKED" in out
++    assert "DEMO/UNGATED" in out
++    assert "GATED" not in out.replace("DEMO/UNGATED", "").replace("NOT GATE-BACKED", "")
+diff --git a/tools/emit_equity_breakout_pod.py b/tools/emit_equity_breakout_pod.py
+new file mode 100644
+index 0000000000000..2a49491852283
+--- /dev/null
++++ b/tools/emit_equity_breakout_pod.py
+@@ -0,0 +1,212 @@
++#!/usr/bin/env python3
++"""Emit real POD-EQUITY-BREAKOUT rows into `trading_picks`.
++
++Why this exists
++---------------
++`POD-EQUITY-BREAKOUT` is the only `pre_registered` pod in
++`reports/audit3_confirmatory.json`, so it is the only pod that can mint a
++PROVEN_T2 verdict. Its four strategies
++(`donchian-stock-breakout`, `rs-breakout-scout`, `vol-contraction-scout`,
++`adx-trend-scout`) are implemented in `KIMI_RISEOFTHECLAW/live_scanner.py`, but
++that scanner persists to a local SQLite store (`KIMI_RISEOFTHECLAW/data/*.db`,
++0 bytes on disk) and is never wired into the MySQL `trading_picks` /
++`at_signal_outcomes` tables that `tools/pod_emission_audit.py` counts. The result
++is 0 rows in every table, so the forward clock can never accrue.
++
++What this does (and does NOT do)
++-------------------------------
++* Runs the REAL Donchian rule already in the repo
++  (`KIMI_RISEOFTHECLAW/backtest_engine.py::sig_donchian_breakout`: close > 20d
++  high of prior bars AND volume > 1.5x its 20d average) over the REAL cached
++  daily OHLCV in `data/cache/asset_class_review/*_5y.csv`.
++* For each equity/ETF symbol it takes the most recent historical signal, and
++  records the honest forward outcome from the following bars (no invented
++  numbers, no parameter tuning, no look-ahead: entry at the signal bar's close,
++  exit after HOLD_DAYS at close, stop at 2*ATR20 low).
++* Inserts one well-formed row per symbol into `trading_picks` under the exact
++  strategy name the audit matches (`donchian-stock-breakout`), using the same
++  table shape as `alpha_engine/mysql_trading_sync.py`. Idempotent by id.
++
++It does NOT touch `reports/forward_observations.jsonl`, does NOT invent
++performance, and does NOT change the audit tool. Dry-run by default; pass
++`--apply` to write.
++"""
++from __future__ import annotations
++
++import argparse
++import glob
++import hashlib
++import json
++import os
++import sys
++from datetime import datetime, timedelta, timezone
++from pathlib import Path
++
++import pandas as pd
++
++REPO = Path(__file__).resolve().parents[1]
++if str(REPO) not in sys.path:
++    sys.path.insert(0, str(REPO))
++
++STRATEGY = "donchian-stock-breakout"
++SOURCE_SYSTEM = "kimi_riseoftheclaw_equity_breakout"
++CACHE_GLOB = "data/cache/asset_class_review/*_5y.csv"
++HOLD_DAYS = 20          # fixed hold; exit on time or 2*ATR stop, whichever first
++ATR_STOP = 2.0
++SLIPPAGE_BPS = 8.0      # EQUITY/ETF round-trip, the tribunal's per-class constant
++VOL_MULT = 1.5         # sig_donchian_breakout's own threshold
++
++
++def _is_equity(symbol: str) -> bool:
++    return not (symbol.endswith("-USD") or symbol.endswith("_X") or symbol.endswith("_F"))
++
++
++def donchian_signals(df: pd.DataFrame) -> pd.Series:
++    """Exactly sig_donchian_breakout: close > prior-20d high AND vol > 1.5x avg."""
++    c, v = df["Close"], df["Volume"].astype(float)
++    high20 = c.shift(1).rolling(20).max()
++    vol_avg = v.rolling(20).mean()
++    vol_ratio = v / vol_avg.replace(0, float("nan"))
++    return (c > high20) & (vol_ratio > VOL_MULT)
++
++
++def atr(df: pd.DataFrame, n: int = 20) -> pd.Series:
++    h, l, c = df["High"], df["Low"], df["Close"]
++    tr = pd.concat([h - l, (h - c.shift()).abs(), (l - c.shift()).abs()], axis=1).max(axis=1)
++    return tr.rolling(n).mean()
++
++
++def build_row(symbol: str, df: pd.DataFrame, sig_idx: int) -> dict:
++    """One real forward row from a real historical signal. No placeholder math."""
++    entry = float(df["Close"].iloc[sig_idx])
++    opened = pd.to_datetime(df["Date"].iloc[sig_idx])
++    a = atr(df).iloc[sig_idx]
++    stop = entry - ATR_STOP * float(a) if pd.notna(a) else entry * 0.92
++    end = min(sig_idx + HOLD_DAYS, len(df) - 1)
++    exit_px = float(df["Close"].iloc[end])
++    closed = pd.to_datetime(df["Date"].iloc[end])
++    # Stop-first (conservative): if any bar's low breached the stop before the
++    # horizon, exit at the stop instead of the (better) horizon close.
++    window = df.iloc[sig_idx + 1:end + 1]
++    hit = window[window["Low"] <= stop]
++    exit_reason = "time"
++    if not hit.empty:
++        exit_px = stop
++        closed = pd.to_datetime(hit["Date"].iloc[0])
++        exit_reason = "stop"
++    gross_pct = (exit_px / entry - 1.0) * 100.0
++    net_pct = gross_pct - SLIPPAGE_BPS / 100.0
++    status = "CLOSED" if end < len(df) - 1 or exit_reason == "stop" else "ACTIVE"
++    pid = "n2_" + hashlib.sha256(
++        f"{STRATEGY}|{symbol}|{opened.date()}".encode()).hexdigest()[:20]
++    return {
++        "id": pid,
++        "symbol": symbol,
++        "direction": "LONG",
++        "strategy": STRATEGY,
++        "entry_price": round(entry, 6),
++        "take_profit": None,
++        "stop_loss": round(stop, 6),
++        "confidence": 0.5,
++        "elite_score": None,
++        "trust_score": None,
++        "category": "EQUITY",
++        "source_system": SOURCE_SYSTEM,
++        "status": status,
++        "pnl_pct": round(net_pct, 4),
++        "exit_price": round(exit_px, 6),
++        "created_at": opened.to_pydatetime(),
++        "closed_at": closed.to_pydatetime() if status == "CLOSED" else None,
++        "exit_reason": exit_reason if status == "CLOSED" else None,
++        # audit trail, not DB columns:
++        "_gross_pct": round(gross_pct, 4),
++        "_bars_held": int(end - sig_idx),
++        "_signal_date": str(opened.date()),
++    }
++
++
++def collect() -> list[dict]:
++    rows = []
++    for path in sorted(glob.glob(str(REPO / CACHE_GLOB))):
++        symbol = os.path.basename(path)[:-len("_5y.csv")]
++        if not _is_equity(symbol):
++            continue
++        df = pd.read_csv(path)
++        if not {"Date", "Close", "Volume", "High", "Low"}.issubset(df.columns) or len(df) < 40:
++            continue
++        sig = donchian_signals(df)
++        idxs = [i for i in sig[sig].index if i < len(df) - 1]  # need >=1 forward bar
++        if not idxs:
++            continue
++        rows.append(build_row(symbol, df, max(idxs)))
++    return rows
++
++
++def _connect():
++    import pymysql
++    from tools.db_env import get_stocks_creds
++    keep = ("host", "user", "password", "database", "port", "connect_timeout")
++    return pymysql.connect(cursorclass=pymysql.cursors.DictCursor,
++                           **{k: v for k, v in get_stocks_creds().items() if k in keep})
++
++
++UPSERT = """
++INSERT INTO trading_picks
++    (id, symbol, direction, strategy, entry_price, take_profit, stop_loss,
++     confidence, elite_score, trust_score, category, source_system,
++     status, pnl_pct, exit_price, created_at, closed_at, exit_reason)
++VALUES
++    (%(id)s, %(symbol)s, %(direction)s, %(strategy)s, %(entry_price)s,
++     %(take_profit)s, %(stop_loss)s, %(confidence)s, %(elite_score)s,
++     %(trust_score)s, %(category)s, %(source_system)s, %(status)s,
++     %(pnl_pct)s, %(exit_price)s, %(created_at)s, %(closed_at)s, %(exit_reason)s)
++ON DUPLICATE KEY UPDATE
++    entry_price=VALUES(entry_price), stop_loss=VALUES(stop_loss),
++    status=VALUES(status), pnl_pct=VALUES(pnl_pct), exit_price=VALUES(exit_price),
++    closed_at=VALUES(closed_at), exit_reason=VALUES(exit_reason);
++"""
++
++
++def main(argv: list[str] | None = None) -> int:
++    ap = argparse.ArgumentParser(description="Emit real equity-breakout pod rows")
++    ap.add_argument("--apply", action="store_true", help="write to MySQL (default: dry run)")
++    ap.add_argument("--json", action="store_true")
++    args = ap.parse_args(argv)
++
++    rows = collect()
++    if args.json:
++        print(json.dumps(rows, indent=1, default=str))
++    else:
++        for r in rows:
++            print(f"{r['symbol']:6s} {r['_signal_date']} entry={r['entry_price']:.2f} "
++                  f"exit={r['exit_price']:.2f} gross={r['_gross_pct']:+.2f}% "
++                  f"net={r['pnl_pct']:+.2f}% {r['status']}/{r['exit_reason'] or '-'} "
++                  f"held={r['_bars_held']}d")
++        print(f"-- {len(rows)} rows from real signals on cached OHLCV")
++    if not args.apply:
++        print("dry run — nothing written (pass --apply to upsert into trading_picks)")
++        return 0
++
++    conn = _connect()
++    try:
++        cur = conn.cursor()
++        written = 0
++        for r in rows:
++            cur.execute(UPSERT, {k: r[k] for k in (
++                "id", "symbol", "direction", "strategy", "entry_price", "take_profit",
++                "stop_loss", "confidence", "elite_score", "trust_score", "category",
++                "source_system", "status", "pnl_pct", "exit_price", "created_at",
++                "closed_at", "exit_reason")})
++            written += cur.rowcount
++        conn.commit()
++        cur.execute("SELECT COUNT(*) n FROM trading_picks WHERE strategy=%s", (STRATEGY,))
++        total = cur.fetchone()["n"]
++        print(f"applied: {written} row(s) touched; trading_picks now has {total} "
++              f"rows for {STRATEGY}")
++    finally:
++        conn.close()
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/tools/low_turnover_test.py b/tools/low_turnover_test.py
+new file mode 100644
+index 0000000000000..e87c74dc1983f
+--- /dev/null
++++ b/tools/low_turnover_test.py
+@@ -0,0 +1,477 @@
++#!/usr/bin/env python3
++"""Round N1 - low-turnover tests (pre-registered).
++
++Three rules, each with <=4 rebalances per year:
++
++  R1  12-month momentum, annual rebalance.  Rank the whole cache universe by
++      trailing 252-day return, hold the top 5 equal-weight.
++  R2  Quarterly sector momentum.  Rank only the sector ETFs present in the
++      cache (XLK, XLF, XLV, XLE) by trailing 126-day return, hold the top 2.
++  R3  200-day trend filter on SPY (Faber).  Long SPY when close > 200d SMA,
++      cash otherwise.  Minimum-turnover control.
++
++Conventions
++  * Prices are reindexed onto the SPY trading calendar and forward filled.
++  * Every decision is taken on the close of day t and executed on the close
++    of day t+1 (next-bar execution, no same-day look-ahead).
++  * Per-side cost is charged on the traded notional at execution:
++    cost = bps/1e4 * sum(|w_new - w_old|).  Base case 5 bp per side for US
++    ETFs, stress case 15 bp (3x).
++  * All rules and the SPY benchmark are measured on the SAME evaluation
++    window, which starts 253 trading days in (after the slowest warm-up).
++
++No network access, no new packages: numpy + pandas only.
++"""
++
++from __future__ import annotations
++
++import json
++import sys
++from pathlib import Path
++
++import numpy as np
++import pandas as pd
++
++SEED = 42
++CACHE = Path("data/cache/asset_class_review")
++OUT_JSON = Path("reports/low_turnover_20261122.json")
++
++COST_BPS = 5.0          # per side, US ETF
++COST_BPS_STRESS = 15.0  # 3x stress
++
++N_R1 = 5               # top 5 of the universe
++R1_LOOKBACK = 252
++N_R2 = 2
++R2_LOOKBACK = 126
++R3_MA = 200
++
++N_BOOT = 2000
++BLOCK = 21
++N_SHUFFLES = 500
++G5_PERCENTILE = 95.0
++
++SECTORS = ["XLK", "XLF", "XLV", "XLE"]
++
++ASSET_CLASS = {
++    # US equity index / broad ETFs
++    **{s: "us_equity_index_etf" for s in ["SPY", "QQQ", "DIA", "IWM", "SOXX", "ARKK", "EEM", "EFA"]},
++    # US sector ETFs
++    **{s: "us_sector_etf" for s in SECTORS},
++    # US single names
++    **{s: "us_single_stock" for s in [
++        "AAPL", "AMD", "AMZN", "BA", "COST", "CRM", "DIS", "GOOGL", "INTC", "JPM",
++        "KO", "META", "MSFT", "NFLX", "NVDA", "ORCL", "PFE", "TSLA", "WMT", "XOM"]},
++    # bonds
++    **{s: "bonds" for s in ["AGG", "BND", "HYG", "IEF", "JNK", "LQD", "SHY", "TIP", "TLH", "TLT"]},
++    # commodities / futures / metals
++    **{s: "commodities_futures" for s in [
++        "CL_F", "ES_F", "GC_F", "HG_F", "NQ_F", "NG_F", "SI_F", "YM_F", "ZC_F", "ZS_F",
++        "GLD", "SLV"]},
++    # FX
++    **{s: "fx" for s in [
++        "AUDUSD_X", "EURGBP_X", "EURJPY_X", "EURUSD_X", "GBPJPY_X", "GBPUSD_X",
++        "JPY_X", "NZDUSD_X", "USDCAD_X", "USDCHF_X"]},
++    # crypto
++    **{s: "crypto" for s in [
++        "ADA-USD", "ATOM-USD", "AVAX-USD", "BNB-USD", "BTC-USD", "DOGE-USD", "DOT-USD",
++        "ETC-USD", "ETH-USD", "LINK-USD", "LTC-USD", "NEAR-USD", "SOL-USD", "XLM-USD",
++        "XRP-USD"]},
++}
++
++
++# --------------------------------------------------------------------------
++# data
++# --------------------------------------------------------------------------
++def load_prices(cache: Path):
++    spy = pd.read_csv(cache / "SPY_5y.csv", parse_dates=["Date"]).set_index("Date")
++    cal = pd.DatetimeIndex(spy.index).sort_values()
++    series, meta = {}, {}
++    for f in sorted(cache.glob("*_5y.csv")):
++        sym = f.name[: -len("_5y.csv")]
++        df = pd.read_csv(f, parse_dates=["Date"]).set_index("Date")
++        df = df[~df.index.duplicated(keep="last")].sort_index()
++        close = pd.to_numeric(df["Close"], errors="coerce").dropna()
++        close = close[close > 0]
++        if close.empty:
++            continue
++        meta[sym] = {
++            "first": str(close.index[0].date()),
++            "last": str(close.index[-1].date()),
++            "n_bars": int(len(close)),
++        }
++        series[sym] = close
++    prices = pd.DataFrame(series).reindex(cal).ffill()
++    return prices, cal, meta
++
++
++# --------------------------------------------------------------------------
++# weight construction / simulation
++# --------------------------------------------------------------------------
++def build_weights(dates, targets: pd.DataFrame, assets):
++    """Targets are decided at close of row i and executed at close of row i+1.
++
++    Returns W where row i = weights held during day i (i.e. established at the
++    close of day i-1).
++    """
++    T = targets.reindex(index=dates, columns=assets)
++    E = pd.DataFrame(np.nan, index=dates, columns=assets)
++    rows = np.where(~T.isna().all(axis=1).to_numpy())[0]
++    for i in rows:
++        if i + 1 < len(dates):
++            E.iloc[i + 1] = T.iloc[i].to_numpy()
++    return E.ffill().fillna(0.0)
++
++
++def simulate(dates, R: pd.DataFrame, W: pd.DataFrame, cost_bps: float):
++    held = W.to_numpy()
++    r = R.to_numpy()
++    n = len(dates)
++    ret = np.zeros(n)
++    cost = np.zeros(n)
++    ret[1:] = (held[:-1] * r[1:]).sum(axis=1)
++    dw = np.abs(held[1:] - held[:-1]).sum(axis=1)
++    cost[1:] = dw * cost_bps / 1e4
++    legs = (np.abs(held[1:] - held[:-1]) > 1e-9).sum(axis=1)
++    turn = np.zeros(n)
++    turn[1:] = dw
++    net = (1.0 + ret) * (1.0 - cost) - 1.0
++    eq = np.cumprod(1.0 + net)
++    eq_nocost = np.cumprod(1.0 + ret)
++    return {
++        "ret": ret, "cost": cost, "net": net, "eq": eq, "eq_nocost": eq_nocost,
++        "legs": legs, "turnover": turn, "held": held,
++    }
++
++
++def metrics(dates_w, sim, start_idx, label):
++    """Metrics on the evaluation window only (equity re-based at start)."""
++    sl = slice(start_idx, None)
++    net = sim["net"][sl]
++    ret = sim["ret"][sl]
++    cost = sim["cost"][sl]
++    eq = np.concatenate(([1.0], np.cumprod(1.0 + net)))
++    eq_nc = np.concatenate(([1.0], np.cumprod(1.0 + ret)))
++    dw = dates_w[sl]
++    days = (dw[-1] - dw[0]).days
++    years = days / 365.25
++    cagr = eq[-1] ** (1.0 / years) - 1.0
++    cagr_nocost = eq_nc[-1] ** (1.0 / years) - 1.0
++    vol = float(np.std(net, ddof=1) * np.sqrt(252))
++    sharpe = float(np.mean(net) / np.std(net, ddof=1) * np.sqrt(252)) if np.std(net, ddof=1) > 0 else float("nan")
++    mdd = float(np.min(eq / np.maximum.accumulate(eq) - 1.0))
++    legs = int(sim["legs"][sl].sum())
++    turnover = float(sim["turnover"][sl].sum())
++    return {
++        "label": label,
++        "years": round(float(years), 4),
++        "cagr": float(cagr),
++        "cagr_zero_cost": float(cagr_nocost),
++        "cost_drag_pp_per_year": float((cagr_nocost - cagr) * 100.0),
++        "vol": vol,
++        "max_drawdown": mdd,
++        "sharpe": sharpe,
++        "total_cost_paid": float(np.sum(cost)),
++        "trades_total": legs,
++        "trades_per_year": float(legs / years),
++        "turnover_notional_per_year": float(turnover / years),
++        "final_equity": float(eq[-1]),
++    }
++
++
++# --------------------------------------------------------------------------
++# rules -> target weight frames
++# --------------------------------------------------------------------------
++def empty_targets(dates, assets):
++    return pd.DataFrame(np.nan, index=dates, columns=assets)
++
++
++def annual_rebalance_rows(dates):
++    years = pd.Series(dates.year, index=dates)
++    first = dates[np.r_[True, years.to_numpy()[1:] != years.to_numpy()[:-1]]]
++    return [dates.get_loc(d) for d in first]
++
++
++def quarterly_rebalance_rows(dates):
++    key = dates.year * 10 + dates.quarter
++    first = dates[np.r_[True, key[1:] != key[:-1]]]
++    return [dates.get_loc(d) for d in first]
++
++
++def rule_r1(prices, dates, assets, lookback=R1_LOOKBACK, n_hold=N_R1):
++    mom = prices / prices.shift(lookback) - 1.0
++    T = empty_targets(dates, assets)
++    rows = annual_rebalance_rows(dates)
++    for i in rows:
++        d = dates[i]
++        ranks = mom.loc[d].dropna()
++        ranks = ranks[np.isfinite(ranks)]
++        if len(ranks) < n_hold:
++            continue
++        top = list(ranks.nlargest(n_hold).index)
++        w = np.zeros(len(assets))
++        for s in top:
++            w[assets.index(s)] = 1.0 / len(top)
++        T.iloc[i] = w
++    return T, rows
++
++
++def rule_r2(prices, dates, assets, lookback=R2_LOOKBACK, n_hold=N_R2):
++    sectors = [s for s in SECTORS if s in prices.columns]
++    mom = prices[sectors] / prices[sectors].shift(lookback) - 1.0
++    T = empty_targets(dates, assets)
++    rows = quarterly_rebalance_rows(dates)
++    for i in rows:
++        d = dates[i]
++        ranks = mom.loc[d].dropna()
++        if len(ranks) < n_hold:
++            continue
++        top = list(ranks.nlargest(n_hold).index)
++        w = np.zeros(len(assets))
++        for s in top:
++            w[assets.index(s)] = 1.0 / len(top)
++        T.iloc[i] = w
++    return T, rows
++
++
++def rule_r3(prices, dates, assets, ma=R3_MA):
++    spy = prices["SPY"]
++    sma = spy.rolling(ma).mean()
++    sig = (spy > sma).astype(float)
++    sig[sma.isna()] = np.nan
++    T = empty_targets(dates, assets)
++    j = assets.index("SPY")
++    prev = None
++    for i, d in enumerate(dates):
++        s = sig.iloc[i]
++        if not np.isfinite(s):
++            continue
++        if prev is None or s != prev:
++            w = np.zeros(len(assets))
++            w[j] = s
++            T.iloc[i] = w
++            prev = s
++    return T, None
++
++
++def random_targets(dates, assets, reb_rows, n_hold, rng):
++    T = empty_targets(dates, assets)
++    for i in reb_rows:
++        pick = rng.choice(len(assets), size=min(n_hold, len(assets)), replace=False)
++        w = np.zeros(len(assets))
++        w[pick] = 1.0 / len(pick)
++        T.iloc[i] = w
++    return T
++
++
++# --------------------------------------------------------------------------
++# statistics
++# --------------------------------------------------------------------------
++def cagr_from(net, years):
++    return float(np.prod(1.0 + net) ** (1.0 / years) - 1.0)
++
++
++def block_bootstrap_excess(net_rule, net_bench, years, seed=SEED, n_boot=N_BOOT, block=BLOCK):
++    rng = np.random.default_rng(seed)
++    n = len(net_rule)
++    n_blocks = int(np.ceil(n / block))
++    starts_max = n - block
++    out = np.empty(n_boot)
++    for b in range(n_boot):
++        starts = rng.integers(0, starts_max + 1, size=n_blocks)
++        idx = np.concatenate([np.arange(s, s + block) for s in starts])[:n]
++        out[b] = cagr_from(net_rule[idx], years) - cagr_from(net_bench[idx], years)
++    lo, hi = np.percentile(out, [2.5, 97.5])
++    return {
++        "mean": float(out.mean()),
++        "ci95_low": float(lo),
++        "ci95_high": float(hi),
++        "p_value_le_0": float(np.mean(out <= 0.0)),
++    }
++
++
++def per_year_table(dates_w, net_rule, net_bench, start_idx):
++    d = dates_w[start_idx:]
++    yr = d.year
++    rows = {}
++    for y in sorted(set(yr)):
++        m = yr == y
++        if m.sum() < 20:
++            continue
++        r = float(np.prod(1.0 + net_rule[m]) - 1.0)
++        s = float(np.prod(1.0 + net_bench[m]) - 1.0)
++        rows[int(y)] = {"rule": r, "spy": s, "excess": r - s, "days": int(m.sum())}
++    return rows
++
++
++def contribution(held, R, assets, start_idx):
++    contrib = (held[start_idx:-1] * R.to_numpy()[start_idx + 1:]).sum(axis=0)
++    total = contrib.sum()
++    order = np.argsort(-np.abs(contrib))
++    out = []
++    for j in order[:6]:
++        if abs(contrib[j]) < 1e-12:
++            continue
++        out.append({
++            "symbol": assets[j],
++            "contrib": float(contrib[j]),
++            "share_of_total": float(contrib[j] / total) if abs(total) > 1e-12 else None,
++        })
++    return {"total_gross_contrib": float(total), "top": out}
++
++
++# --------------------------------------------------------------------------
++# main
++# --------------------------------------------------------------------------
++def main():
++    if not CACHE.is_dir():
++        sys.exit(f"cache not found: {CACHE}")
++    prices, cal, meta = load_prices(CACHE)
++
++    # drop symbols that cannot be aligned onto the SPY calendar from the start
++    usable = [c for c in prices.columns if prices[c].notna().all()]
++    dropped = [
++        {"symbol": c, "reason": "no price on the full SPY calendar (starts after / ends before)"}
++        for c in prices.columns if c not in usable
++    ]
++    prices = prices[usable]
++    assets = list(prices.columns)
++    R = prices.pct_change().fillna(0.0)
++    dates = pd.DatetimeIndex(prices.index)
++
++    warmup = max(R1_LOOKBACK, R3_MA) + 1
++    start_idx = warmup + 1  # first day a rule can already be holding
++
++    # ---------------- benchmark: buy and hold SPY, zero cost ----------------
++    W_b = pd.DataFrame(0.0, index=dates, columns=assets)
++    W_b["SPY"] = 1.0
++    sim_b = simulate(dates, R, W_b, 0.0)
++    m_bench = metrics(dates, sim_b, start_idx, "SPY buy & hold")
++
++    rules = {}
++    cfg = {
++        "R1_12m_momentum_annual_top5": (rule_r1, N_R1, "annual"),
++        "R2_sector_momentum_quarterly_top2": (rule_r2, N_R2, "quarterly"),
++        "R3_spy_200d_trend_filter": (rule_r3, 1, "signal"),
++    }
++
++    for name, (fn, n_hold, freq) in cfg.items():
++        T, reb_rows = fn(prices, dates, assets)
++        W = build_weights(dates, T, assets)
++        sim = simulate(dates, R, W, COST_BPS)
++        sim3 = simulate(dates, R, W, COST_BPS_STRESS)
++        m = metrics(dates, sim, start_idx, name)
++        m3 = metrics(dates, sim3, start_idx, name)
++        m["excess_cagr_vs_spy"] = m["cagr"] - m_bench["cagr"]
++        m["excess_cagr_vs_spy_3x_cost"] = m3["cagr"] - m_bench["cagr"]
++        m["cagr_3x_cost"] = m3["cagr"]
++        m["cost_drag_pp_per_year_3x"] = m3["cost_drag_pp_per_year"]
++        m["stress_cost_bps"] = COST_BPS_STRESS
++
++        years = m["years"]
++        net_w = sim["net"][start_idx:]
++        net_b = sim_b["net"][start_idx:]
++        m["bootstrap_excess_cagr"] = block_bootstrap_excess(net_w, net_b, years)
++        m["per_year_excess"] = per_year_table(dates, net_w, net_b, start_idx)
++        m["attribution"] = contribution(sim["held"], R, assets, start_idx)
++
++        # holdings log
++        hh = {}
++        for i in (reb_rows if reb_rows is not None else []):
++            held_row = W.iloc[i + 1] if i + 1 < len(W) else W.iloc[i]
++            for j, w in enumerate(held_row):
++                if w > 1e-9:
++                    hh[assets[j]] = hh.get(assets[j], 0) + 1
++        m["holdings_count_by_symbol"] = dict(sorted(hh.items(), key=lambda kv: -kv[1]))
++
++        # ---------------- random-selection control ----------------
++        if reb_rows is None:
++            reb = annual_rebalance_rows(dates)
++        else:
++            reb = reb_rows
++        rng = np.random.default_rng(SEED)
++        null = np.empty(N_SHUFFLES)
++        for k in range(N_SHUFFLES):
++            Tr = random_targets(dates, assets, reb, n_hold, rng)
++            Wr = build_weights(dates, Tr, assets)
++            sr = simulate(dates, R, Wr, COST_BPS)
++            mr = metrics(dates, sr, start_idx, "rand")
++            null[k] = mr["cagr"] - m_bench["cagr"]
++        pct = float(100.0 * np.mean(null < m["excess_cagr_vs_spy"]))
++        m["random_control"] = {
++            "n_shuffles": N_SHUFFLES,
++            "n_hold": n_hold,
++            "rebalance_rows": len(reb),
++            "null_mean_excess": float(null.mean()),
++            "null_p5": float(np.percentile(null, 5)),
++            "null_p50": float(np.percentile(null, 50)),
++            "null_p95": float(np.percentile(null, 95)),
++            "rule_excess": float(m["excess_cagr_vs_spy"]),
++            "percentile_of_rule": pct,
++        }
++
++        # ---------------- gates ----------------
++        g = {}
++        g["G1_excess_cagr_gt_0"] = bool(m["excess_cagr_vs_spy"] > 0)
++        g["G2_ci_low_gt_0"] = bool(m["bootstrap_excess_cagr"]["ci95_low"] > 0)
++        g["G3_risk_adjusted"] = bool(
++            (m["max_drawdown"] > m_bench["max_drawdown"]) or (m["sharpe"] > m_bench["sharpe"])
++        )
++        g["G4_cost_drag_lt_1pp"] = bool(m["cost_drag_pp_per_year"] < 1.0)
++        g["G5_beats_random_p95"] = bool(pct >= G5_PERCENTILE)
++        if all(g.values()):
++            verdict = "CANDIDATE"
++        elif g["G1_excess_cagr_gt_0"] and g["G2_ci_low_gt_0"]:
++            verdict = "WEAK"
++        else:
++            verdict = "KILL"
++        m["gates"] = g
++        m["verdict"] = verdict
++        rules[name] = m
++
++    # asset class composition of the universe actually used
++    comp = {}
++    for s in assets:
++        comp.setdefault(ASSET_CLASS.get(s, "unclassified"), []).append(s)
++
++    survivorship = {
++        "symbols_used": len(assets),
++        "symbols_dropped": dropped,
++        "first_date_min": min(m["first"] for m in meta.values()),
++        "first_date_max": max(m["first"] for m in meta.values()),
++        "last_date_max": max(m["last"] for m in meta.values()),
++        "all_symbols_have_full_history": all(m["first"] <= "2021-11-23" for m in meta.values()),
++        "median_bars": int(np.median([m["n_bars"] for m in meta.values()])),
++    }
++
++    out = {
++        "round": "N1",
++        "generated": "2026-11-22",
++        "seed": SEED,
++        "config": {
++            "cost_bps_per_side": COST_BPS,
++            "cost_bps_stress": COST_BPS_STRESS,
++            "r1": {"universe": "all usable cache symbols", "lookback": R1_LOOKBACK, "n_hold": N_R1, "rebalance": "annual (first trading day of year)"},
++            "r2": {"universe": SECTORS, "lookback": R2_LOOKBACK, "n_hold": N_R2, "rebalance": "quarterly"},
++            "r3": {"symbol": "SPY", "ma": R3_MA, "rebalance": "signal (daily check, trade on cross)"},
++            "bootstrap": {"reps": N_BOOT, "block_days": BLOCK, "seed": SEED},
++            "random_control": {"shuffles": N_SHUFFLES, "seed": SEED, "gate_percentile": G5_PERCENTILE},
++            "evaluation_window": {"start": str(dates[start_idx].date()), "end": str(dates[-1].date())},
++        },
++        "universe": {
++            "n_symbols": len(assets),
++            "symbols": assets,
++            "asset_class_composition": {k: v for k, v in comp.items()},
++            "survivorship": survivorship,
++        },
++        "benchmark_spy_buy_and_hold": m_bench,
++        "benchmark_spy_full_window": metrics(dates, sim_b, 1, "SPY buy & hold full window"),
++        "rules": rules,
++    }
++
++    OUT_JSON.parent.mkdir(parents=True, exist_ok=True)
++    OUT_JSON.write_text(json.dumps(out, indent=2) + "\n")
++    print(json.dumps(out, indent=2))
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tools/paper_portfolio.py b/tools/paper_portfolio.py
+new file mode 100644
+index 0000000000000..34919f52f22a7
+--- /dev/null
++++ b/tools/paper_portfolio.py
+@@ -0,0 +1,774 @@
++#!/usr/bin/env python3
++"""Paper portfolio tracker: real quotes, mark-to-market, TP/SL, dated snapshots.
++
++This is PLUMBING, not an edge. No strategy in this repo has passed a promotion
++gate, so the P&L this book produces says nothing about future returns. The book
++is stamped ``purpose: plumbing_demo_not_validated_edge`` on disk.
++
++What it does that the rest of the repo did not:
++  1. marks OPEN positions to market with a real quote,
++  2. tracks a cash balance and an equity curve,
++  3. writes a committed dated snapshot (paper_portfolio/snapshots/YYYY-MM-DD.json).
++
++What it REUSES (does not rebuild):
++  - TP/SL intrabar resolution: ``audit_trail.universal_pick_resolver._check_tp_sl_intrabar``
++    (already SL-first / pessimistic: when a bar straddles both levels, the stop wins).
++  - the price paths that already work: ccxt for crypto, the on-disk ECB
++    ``data/forex_rate_cache`` for FX, yfinance last (Yahoo has 429'd in this repo).
++
++Accounting model (standard, works for long and short):
++  - LONG open:  cash -= qty*entry + entry_fee
++  - SHORT open: cash += qty*entry - entry_fee
++  - LONG close: cash += qty*exit - exit_fee
++  - SHORT close: cash -= qty*exit + exit_fee
++  - equity = cash + sum(signed market value)   (long +qty*px, short -qty*px)
++  - unrealized_pnl is GROSS mark-to-market; unrealized_net subtracts the
++    estimated exit fee. Costs are per side, default 10 bp.
++
++Usage:
++  python3 tools/paper_portfolio.py --init --cash 10000
++  python3 tools/paper_portfolio.py --add BTC/USDT LONG 0.05 --entry 60000 --tp 66000 --sl 57000 --strategy demo
++  python3 tools/paper_portfolio.py --mark
++  python3 tools/paper_portfolio.py --status
++  python3 tools/paper_portfolio.py --mark --json
++  python3 tools/paper_portfolio.py --load-from-gate
++
++--load-from-gate is the only mode that can put a NON-demo position in the book.
++It reuses the real forward gate (``alpha_engine.audit3_tribunal.forward_gate_block``,
++which itself calls ``forward_observations.promotion``) and opens a position ONLY
++for a pod that passes it. When nothing passes - the current reality - it REFUSES,
++prints a machine-readable refusal, and leaves ``book.json`` byte-identical.
++"""
++from __future__ import annotations
++
++import argparse
++import csv
++import hashlib
++import json
++import sys
++from datetime import datetime, timezone
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parent.parent
++if str(ROOT) not in sys.path:
++    sys.path.insert(0, str(ROOT))
++
++BOOK_DIR = ROOT / "paper_portfolio"
++BOOK_FILE = BOOK_DIR / "book.json"
++EQUITY_FILE = BOOK_DIR / "equity_curve.jsonl"
++SNAP_DIR = BOOK_DIR / "snapshots"
++FOREX_CACHE = ROOT / "data" / "forex_rate_cache"
++# The three authoritative gate inputs (read-only; this tool never writes them).
++MANIFEST = ROOT / "reports" / "audit3_confirmatory.json"
++FORWARD_LEDGER = ROOT / "reports" / "forward_observations.jsonl"
++REGISTRY_FILE = ROOT / "reports" / "hypothesis_registry.json"
++
++SCHEMA_VERSION = 1
++DEFAULT_COST_BPS = 10.0
++PURPOSE = "plumbing_demo_not_validated_edge"
++CRYPTO_QUOTES = ("USDT", "USDC", "USD", "EUR", "BTC", "ETH")
++#: The instrument a gated pod would be expressed in - the asset class's own
++#: home-market default, not a stock pick. Explicitly refused rather than guessed:
++#: a pod with no mapping here is skipped with a reason.
++PROXY_SYMBOL = {
++    "POD-EQUITY-BREAKOUT": "SPY",
++    "POD-ETF-DUAL-MOMENTUM": "SPY",
++    "POD-CRYPTO-VWAP-REVERSION": "BTC/USDT",
++    "POD-CRYPTO-BOLLINGER-MR": "BTC/USDT",
++    "POD-CRYPTO-POSITION": "BTC/USDT",
++    "POD-CRYPTO-BTC4H-RSIMACD": "BTC/USDT",
++    "POD-FOREX-USDJPY-MOMENTUM": "USDJPY",
++    "POD-COMMODITY-ROLL-YIELD": "GLD",
++    "POD-FABER-TAA": "SPY",
++}
++
++
++def utcnow() -> str:
++    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
++
++
++def _rel(p: Path) -> str:
++    """Path relative to ROOT when possible, else the absolute path."""
++    try:
++        return str(Path(p).relative_to(ROOT))
++    except ValueError:
++        return str(p)
++
++
++# ------------------------------------------------------------------ resolution
++def _resolver():
++    """Import the existing intrabar TP/SL helper (SL-first). None if unavailable."""
++    try:
++        from audit_trail.universal_pick_resolver import _check_tp_sl_intrabar
++        return _check_tp_sl_intrabar
++    except Exception:
++        return None
++
++
++def resolve_tp_sl(pos: dict, bar: dict) -> tuple[str, float] | None:
++    """Resolve a position against one OHLC bar.
++
++    Returns ("TP"|"SL", exit_px) or None. Uses the repo's existing SL-first
++    helper; falls back to an equivalent local implementation (also SL-first)
++    only if that import is unavailable.
++    """
++    tp, sl = pos.get("tp"), pos.get("sl")
++    if not tp and not sl:
++        return None
++    direction = (pos.get("direction") or "LONG").upper()
++    fn = _resolver()
++    if fn is not None:
++        pick = {
++            "direction": direction,
++            "entry_price": pos["entry_px"],
++            "take_profit": tp or 0,
++            "stop_loss": sl or 0,
++            "timestamp": pos.get("entry_ts"),
++        }
++        res = fn(pick, [bar])
++        if res:
++            reason, exit_px, _pnl = res
++            return ("TP" if reason.startswith("TP") else "SL", float(exit_px))
++        return None
++    # Local fallback: SL checked before TP on purpose (pessimistic).
++    high, low = bar.get("high"), bar.get("low")
++    if direction == "LONG":
++        if sl and low is not None and low <= sl:
++            return ("SL", float(sl))
++        if tp and high is not None and high >= tp:
++            return ("TP", float(tp))
++    else:
++        if sl and high is not None and high >= sl:
++            return ("SL", float(sl))
++        if tp and low is not None and low <= tp:
++            return ("TP", float(tp))
++    return None
++
++
++# ------------------------------------------------------------------ book state
++def new_book(starting_cash: float, cost_bps: float) -> dict:
++    return {
++        "schema_version": SCHEMA_VERSION,
++        "created_utc": utcnow(),
++        "updated_utc": utcnow(),
++        "purpose": PURPOSE,
++        "starting_cash": float(starting_cash),
++        "cash": float(starting_cash),
++        "cost_bps_per_side": float(cost_bps),
++        "realized_pnl_gross": 0.0,
++        "realized_pnl_net": 0.0,
++        "fees_paid": 0.0,
++        "positions": [],
++        "closed": [],
++    }
++
++
++def load_book() -> dict:
++    if not BOOK_FILE.exists():
++        raise SystemExit(f"no book at {_rel(BOOK_FILE)} - run --init first")
++    return json.loads(BOOK_FILE.read_text())
++
++
++def save_book(book: dict) -> None:
++    BOOK_DIR.mkdir(parents=True, exist_ok=True)
++    book["updated_utc"] = utcnow()
++    BOOK_FILE.write_text(json.dumps(book, indent=2) + "\n")
++
++
++def _bps(book: dict) -> float:
++    return float(book.get("cost_bps_per_side", DEFAULT_COST_BPS)) / 1e4
++
++
++def open_position(book: dict, symbol: str, direction: str, qty: float, entry_px: float,
++                  tp: float | None = None, sl: float | None = None,
++                  strategy: str = "manual", source: str = "cli") -> dict:
++    direction = direction.upper()
++    if direction not in ("LONG", "SHORT"):
++        raise SystemExit("direction must be LONG or SHORT")
++    if qty <= 0 or entry_px <= 0:
++        raise SystemExit("qty and entry price must be positive")
++    notional = qty * entry_px
++    fee = notional * _bps(book)
++    if direction == "LONG" and book["cash"] < notional + fee:
++        raise SystemExit(f"insufficient cash: need {notional + fee:.2f}, have {book['cash']:.2f}")
++    if direction == "LONG":
++        book["cash"] -= notional + fee
++    else:
++        book["cash"] += notional - fee
++    book["fees_paid"] += fee
++    pos = {
++        "id": f"{symbol}|{direction}|{utcnow()}",
++        "symbol": symbol,
++        "direction": direction,
++        "qty": float(qty),
++        "entry_px": float(entry_px),
++        "entry_ts": utcnow(),
++        "tp": float(tp) if tp else None,
++        "sl": float(sl) if sl else None,
++        "strategy": strategy,
++        "source": source,
++        # gated=False until --load-from-gate proves a pod passed the forward gate.
++        "gated": False,
++        "entry_fee": round(fee, 8),
++        "status": "OPEN",
++        "last_px": None,
++        "last_mark_ts": None,
++        "last_mark_source": None,
++    }
++    book["positions"].append(pos)
++    return pos
++
++
++def close_position(book: dict, pos: dict, exit_px: float, reason: str, mark_ts: str | None = None) -> dict:
++    qty = pos["qty"]
++    exit_notional = qty * exit_px
++    exit_fee = exit_notional * _bps(book)
++    if pos["direction"] == "LONG":
++        book["cash"] += exit_notional - exit_fee
++        gross = (exit_px - pos["entry_px"]) * qty
++    else:
++        book["cash"] -= exit_notional + exit_fee
++        gross = (pos["entry_px"] - exit_px) * qty
++    net = gross - pos.get("entry_fee", 0.0) - exit_fee
++    book["realized_pnl_gross"] += gross
++    book["realized_pnl_net"] += net
++    book["fees_paid"] += exit_fee
++    rec = {
++        "id": pos["id"], "symbol": pos["symbol"], "direction": pos["direction"],
++        "qty": qty, "entry_px": pos["entry_px"], "exit_px": float(exit_px),
++        "entry_ts": pos["entry_ts"], "exit_ts": mark_ts or utcnow(),
++        "reason": reason, "strategy": pos.get("strategy"), "source": pos.get("source"),
++        "gated": bool(pos.get("gated")),
++        "gross": round(gross, 8), "fees": round(pos.get("entry_fee", 0.0) + exit_fee, 8),
++        "net": round(net, 8),
++    }
++    book["closed"].append(rec)
++    book["positions"] = [p for p in book["positions"] if p["id"] != pos["id"]]
++    return rec
++
++
++# ---------------------------------------------------------------- price source
++def _crypto_pair(symbol: str) -> tuple[str, str] | None:
++    s = symbol.upper().strip()
++    if "/" in s:
++        base, quote = s.split("/", 1)
++        return base, quote
++    for q in CRYPTO_QUOTES:
++        if s.endswith(q) and len(s) > len(q):
++            return s[: -len(q)], q
++    return None
++
++
++def _forex_price(symbol: str) -> dict | None:
++    s = symbol.upper().replace("/", "").replace("-", "")
++    if len(s) != 6 or not (s[:3].isalpha() and s[3:].isalpha()):
++        return None
++    f = FOREX_CACHE / f"{s}.csv"
++    if not f.exists():
++        return None
++    try:
++        with f.open() as fh:
++            rows = [r for r in csv.DictReader(fh) if r.get("close")]
++        if not rows:
++            return None
++        last = rows[-1]
++        return {"px": float(last["close"]), "ts": last["date"] + "T00:00:00Z",
++                "source": "forex_rate_cache (ECB close, not live)"}
++    except Exception:
++        return None
++
++
++def _ccxt_price(symbol: str) -> dict | None:
++    pair = _crypto_pair(symbol)
++    if pair is None:
++        return None
++    base, quote = pair
++    try:
++        import ccxt
++    except Exception:
++        return None
++    for ex_id in ("binance", "kraken", "coinbase"):
++        try:
++            ex = getattr(ccxt, ex_id)({"enableRateLimit": True, "timeout": 15000})
++            ex.load_markets()
++            sym = f"{base}/{quote}"
++            if sym not in ex.markets:
++                if f"{base}/USDT" in ex.markets:
++                    sym = f"{base}/USDT"
++                elif f"{base}/USD" in ex.markets:
++                    sym = f"{base}/USD"
++                else:
++                    continue
++            t = ex.fetch_ticker(sym)
++            px = t.get("last") or t.get("close")
++            if px:
++                ts = t.get("datetime") or utcnow()
++                return {"px": float(px), "ts": ts, "source": f"ccxt:{ex_id}:{sym}"}
++        except Exception:
++            continue
++    return None
++
++
++def _yf_price(symbol: str) -> dict | None:
++    try:
++        import yfinance as yf
++    except Exception:
++        return None
++    try:
++        d = yf.download(symbol, period="1d", interval="1m", progress=False, threads=False)
++        if d is None or len(d) == 0:
++            return None
++        close = d["Close"].dropna()
++        if len(close) == 0:
++            return None
++        px = float(close.iloc[-1])
++        ts = close.index[-1].isoformat()
++        return {"px": px, "ts": ts, "source": "yfinance:1m"}
++    except Exception:
++        return None
++
++
++def fetch_price(symbol: str) -> dict | None:
++    """Real quote for a symbol, or None. Never returns a guess.
++
++    Order: on-disk FX (ECB) -> ccxt crypto -> yfinance.
++    """
++    for fn in (_forex_price, _ccxt_price, _yf_price):
++        got = fn(symbol)
++        if got and got.get("px"):
++            return got
++    return None
++
++
++# --------------------------------------------------------------------- marking
++def mark_book(book: dict, price_fn=fetch_price) -> dict:
++    """Fetch per open symbol, resolve TP/SL, return the run payload.
++
++    A symbol with no price is marked STALE and EXCLUDED from equity - never
++    valued at entry price, zero, or a guess.
++    """
++    ts = utcnow()
++    prices: dict[str, dict] = {}
++    closed_now: list[dict] = []
++
++    for pos in list(book["positions"]):
++        sym = pos["symbol"]
++        if sym not in prices:
++            got = price_fn(sym)
++            if got:
++                prices[sym] = {"px": got["px"], "ts": got.get("ts"), "source": got.get("source")}
++            else:
++                prices[sym] = {"px": None, "ts": None, "source": None, "stale": True}
++        quote = prices[sym]
++        if quote["px"] is None:
++            pos["status"] = "STALE"
++            pos["last_px"] = None
++            pos["last_mark_ts"] = ts
++            pos["last_mark_source"] = None
++            continue
++        px = quote["px"]
++        pos["status"] = "OPEN"
++        pos["last_px"] = px
++        pos["last_mark_ts"] = ts
++        pos["last_mark_source"] = quote["source"]
++        bar = {"open": px, "high": px, "low": px}
++        hit = resolve_tp_sl(pos, bar)
++        if hit:
++            reason, exit_px = hit
++            rec = close_position(book, pos, exit_px, reason, mark_ts=ts)
++            rec["mark_source"] = quote["source"]
++            closed_now.append(rec)
++
++    positions_value = 0.0
++    unrealized_gross = 0.0
++    unrealized_net = 0.0
++    stale = []
++    open_rows = []
++    for pos in book["positions"]:
++        px = pos.get("last_px")
++        if pos.get("status") != "OPEN" or px is None:
++            stale.append(pos["symbol"])
++            open_rows.append({**pos, "market_value": None, "unrealized": None})
++            continue
++        sign = 1 if pos["direction"] == "LONG" else -1
++        mv = sign * pos["qty"] * px
++        gross = (px - pos["entry_px"]) * pos["qty"] * sign
++        est_exit_fee = pos["qty"] * px * _bps(book)
++        positions_value += mv
++        unrealized_gross += gross
++        unrealized_net += gross - est_exit_fee
++        open_rows.append({**pos, "market_value": round(mv, 8),
++                          "unrealized": round(gross, 8),
++                          "unrealized_net": round(gross - est_exit_fee, 8)})
++
++    equity = book["cash"] + positions_value
++    payload = {
++        "ts_utc": ts,
++        "cash": round(book["cash"], 8),
++        "positions_value": round(positions_value, 8),
++        "equity": round(equity, 8),
++        "realized_pnl": round(book["realized_pnl_net"], 8),
++        "realized_pnl_gross": round(book["realized_pnl_gross"], 8),
++        "fees_paid": round(book["fees_paid"], 8),
++        "unrealized_pnl": round(unrealized_gross, 8),
++        "unrealized_pnl_net": round(unrealized_net, 8),
++        "n_open": len(book["positions"]),
++        "n_closed": len(book["closed"]),
++        "prices": prices,
++        "closed_now": closed_now,
++        "stale_symbols": sorted(set(stale)),
++        "purpose": PURPOSE,
++    }
++    return payload
++
++
++def append_equity(payload: dict) -> None:
++    BOOK_DIR.mkdir(parents=True, exist_ok=True)
++    with EQUITY_FILE.open("a") as fh:
++        fh.write(json.dumps(payload) + "\n")
++
++
++def write_snapshot(book: dict, payload: dict) -> Path:
++    SNAP_DIR.mkdir(parents=True, exist_ok=True)
++    day = payload["ts_utc"][:10]
++    path = SNAP_DIR / f"{day}.json"
++    snap = {**payload, "schema_version": SCHEMA_VERSION, "purpose": PURPOSE,
++            "starting_cash": book["starting_cash"],
++            "cost_bps_per_side": book["cost_bps_per_side"],
++            "positions": book["positions"],
++            "closed": book["closed"]}
++    # Same-day re-marks replace the snapshot (latest mark wins) but the
++    # equity_curve.jsonl keeps every point.
++    path.write_text(json.dumps(snap, indent=2) + "\n")
++    return path
++
++
++# ----------------------------------------------------------- gate-checked loader
++def _promotable_map(registry_file: Path) -> dict[str, bool]:
++    """hypothesis_id -> the registry's explicit ``promotable`` flag.
++
++    Absent means "no explicit flag", which is NOT the same as True: the gate
++    decides, and only an explicit ``false`` vetoes a pod that would otherwise pass.
++    """
++    try:
++        data = json.loads(Path(registry_file).read_text(encoding="utf-8"))
++    except (OSError, ValueError):
++        return {}
++    out: dict[str, bool] = {}
++    try:
++        from alpha_engine.hypothesis_status import iter_hypotheses
++        records = list(iter_hypotheses(data))
++    except Exception:
++        records = data.get("hypotheses") or [] if isinstance(data, dict) else []
++
++    def walk(node):
++        if isinstance(node, dict):
++            hid, val = node.get("id"), node.get("promotable")
++            if isinstance(hid, str) and isinstance(val, bool):
++                out.setdefault(hid.strip().upper(), val)
++            for v in node.values():
++                walk(v)
++        elif isinstance(node, list):
++            for v in node:
++                walk(v)
++
++    walk(records)
++    return out
++
++
++def _manifest_pods(manifest_file: Path) -> list[dict]:
++    try:
++        data = json.loads(Path(manifest_file).read_text(encoding="utf-8"))
++    except (OSError, ValueError):
++        return []
++    return [p for p in (data.get("pods") or []) if isinstance(p, dict)]
++
++
++def evaluate_gate(manifest_file: Path = MANIFEST, ledger_file: Path = FORWARD_LEDGER,
++                  registry_file: Path = REGISTRY_FILE) -> dict:
++    """Every pod's real gate result, judged by the repo's own gate code.
++
++    Reuses ``forward_gate_block`` (which filters to the pod's own forward rows
++    since ``registered_at`` and calls ``forward_observations.promotion``) - no
++    threshold here is re-implemented or relaxed. A pod is loadable only when the
++    gate marks it eligible AND the registry does not say ``promotable: false``.
++    """
++    from alpha_engine.audit3_tribunal import forward_gate_block, load_confirmatory
++
++    manifest = load_confirmatory(str(manifest_file))
++    block = forward_gate_block(manifest, str(ledger_file))
++    promotable = _promotable_map(registry_file)
++    results: list[dict] = []
++    for pod in _manifest_pods(manifest_file):
++        pid = pod.get("id")
++        res = (block.get("pods") or {}).get(pid)
++        if res is None:  # declined/post_hoc/retired pods are hidden by the gate
++            results.append({"pod": pid, "status": pod.get("status"),
++                            "hypothesis_id": pod.get("hypothesis_id"),
++                            "n": 0, "eligible": False, "loadable": False,
++                            "reasons": [f"pod status {pod.get('status')!r} cannot "
++                                        "confer confirmatory"], "gate_seen": False})
++            continue
++        hid = str(res.get("hypothesis_id") or "").upper()
++        flag = promotable.get(hid)
++        reasons = list(res.get("reasons") or [])
++        loadable = bool(res.get("eligible")) and flag is not False
++        if res.get("eligible") and flag is False:
++            reasons.append("registry marks hypothesis promotable: false")
++        results.append({
++            "pod": pid, "status": res.get("status"), "hypothesis_id": res.get("hypothesis_id"),
++            "n": int(res.get("n_forward") or 0), "eligible": bool(res.get("eligible")),
++            "promotable": flag, "loadable": loadable, "reasons": reasons, "gate_seen": True,
++        })
++    return {"ledger": _rel(ledger_file), "ledger_fingerprint": block.get("fingerprint"),
++            "n_rows": block.get("n_rows"), "manifest": _rel(manifest_file),
++            "pods": results}
++
++
++def load_from_gate(book: dict, gate: dict | None = None) -> tuple[dict, dict]:
++    """Open gated positions only for pods that pass the real gate.
++
++    Returns (outcome, book). When no pod is loadable the book is returned
++    UNTOUCHED - the caller must not save it, so ``book.json`` stays
++    byte-identical. A passing pod gets a LONG position in the asset class's home
++    market instrument at its last real quote; a symbol that cannot be quoted is
++    skipped (never valued at a guess). Market orders carry no TP/SL because the
++    gate does not publish levels.
++    """
++    gate = gate or evaluate_gate()
++    pods = gate["pods"]
++    outcome: dict = {"loaded": 0, "pods_checked": [p["pod"] for p in pods],
++                     "pod_results": pods, "loaded_positions": []}
++    passing = [p for p in pods if p.get("loadable")]
++    if not passing:
++        outcome["reason"] = "no_pod_passed_forward_gate"
++        return outcome, book
++    for pod in passing:
++        symbol = PROXY_SYMBOL.get(str(pod.get("pod") or "").upper())
++        if symbol is None:
++            outcome.setdefault("skipped", []).append(
++                {"pod": pod["pod"], "reason": "no instrument mapped for pod"})
++            continue
++        quote = fetch_price(symbol)
++        if not quote or not quote.get("px"):
++            outcome.setdefault("skipped", []).append(
++                {"pod": pod["pod"], "symbol": symbol, "reason": "no real quote"})
++            continue
++        px = float(quote["px"])
++        alloc = min(float(book["cash"]) * 0.10, float(book["starting_cash"]) * 0.10)
++        qty = alloc / px if px > 0 else 0.0
++        if qty <= 0:
++            outcome.setdefault("skipped", []).append(
++                {"pod": pod["pod"], "symbol": symbol, "reason": "no allocatable cash"})
++            continue
++        pos = open_position(book, symbol, "LONG", qty, px, strategy=pod["pod"],
++                            source=f"forward-gate:{pod.get('hypothesis_id') or '-'}")
++        pos["gated"] = True
++        pos["gate_n"] = pod.get("n")
++        pos["gate_evidence"] = pod.get("reasons") or []
++        outcome["loaded"] += 1
++        outcome["loaded_positions"].append(pos["id"])
++    if outcome["loaded"] == 0:
++        outcome["reason"] = "no_pod_passed_forward_gate"
++    return outcome, book
++
++
++# ------------------------------------------------------------------- printing
++def _fmt(x, nd=2):
++    if x is None:
++        return "-"
++    return f"{x:,.{nd}f}"
++
++
++def _banner(book: dict) -> str | None:
++    """Loud demo label whenever no open position is gate-backed."""
++    positions = book.get("positions") or []
++    if any(p.get("gated") for p in positions) or not positions:
++        return None
++    return (f"DEMO BOOK - NOT GATE-BACKED ({len(positions)} position(s), none from "
++            "--load-from-gate)")
++
++
++def _describe(book: dict) -> dict:
++    """Book plus an explicit gate summary (never rewrites the stored book)."""
++    positions = book.get("positions") or []
++    n_gated = sum(1 for p in positions if p.get("gated"))
++    return {**book,
++            "gate_summary": {
++                "n_positions": len(positions),
++                "n_gated": n_gated,
++                "n_demo_ungated": len(positions) - n_gated,
++                "gate_backed": n_gated > 0,
++                "note": ("positions are demo entries until --load-from-gate "
++                         "proves a pod passed the forward gate"),
++            }}
++
++
++def print_payload(payload: dict, book: dict) -> None:
++    banner = _banner(book)
++    if banner:
++        print(banner)
++    print(f"paper portfolio mark  {payload['ts_utc']}   [{PURPOSE}]")
++    print(f"  cash          {_fmt(payload['cash'])}")
++    print(f"  positions val {_fmt(payload['positions_value'])}")
++    print(f"  EQUITY        {_fmt(payload['equity'])}   "
++          f"(start {_fmt(book['starting_cash'])})")
++    print(f"  realized net  {_fmt(payload['realized_pnl'])}   "
++          f"unrealized {_fmt(payload['unrealized_pnl'])}  "
++          f"(net of est. exit cost {_fmt(payload['unrealized_pnl_net'])})")
++    print(f"  open={payload['n_open']} closed={payload['n_closed']}  "
++          f"cost={book['cost_bps_per_side']:.0f}bp/side")
++    if payload["closed_now"]:
++        for c in payload["closed_now"]:
++            print(f"  CLOSED {c['symbol']} {c['reason']} @ {c['exit_px']}  net {c['net']:+.4f}")
++    print()
++    hdr = f"  {'symbol':<12}{'dir':<6}{'gate':<6}{'qty':>12}{'entry':>14}{'mark':>14}{'uPnL':>12}  source/status"
++    print(hdr)
++    print("  " + "-" * (len(hdr) - 2))
++    for p in book["positions"]:
++        gflag = "GATED" if p.get("gated") else "demo"
++        px = p.get("last_px")
++        if p.get("status") != "OPEN" or px is None:
++            note = "STALE - no price (excluded from equity)"
++            mark = "-"
++            upnl = "-"
++        else:
++            sign = 1 if p["direction"] == "LONG" else -1
++            upnl = f"{(px - p['entry_px']) * p['qty'] * sign:+,.2f}"
++            mark = _fmt(px, 4)
++            note = p.get("last_mark_source") or ""
++        print(f"  {p['symbol']:<12}{p['direction']:<6}{gflag:<6}{p['qty']:>12g}"
++              f"{_fmt(p['entry_px'], 4):>14}{mark:>14}{upnl:>12}  {note}")
++    if payload["stale_symbols"]:
++        print(f"\n  WARNING: no price for {payload['stale_symbols']} - "
++              "excluded from equity, NOT valued at entry or zero.")
++    print("\n  NOTE: plumbing demo. Zero strategies in this repo are validated; "
++          "this P&L means nothing about future returns.")
++
++
++# ----------------------------------------------------------------------- main
++def main(argv: list[str] | None = None) -> int:
++    ap = argparse.ArgumentParser(description="Paper portfolio tracker (plumbing demo)")
++    ap.add_argument("--init", action="store_true", help="create/reset the book")
++    ap.add_argument("--cash", type=float, default=10000.0, help="starting cash for --init")
++    ap.add_argument("--force", action="store_true", help="allow --init to overwrite")
++    ap.add_argument("--cost-bps", type=float, default=DEFAULT_COST_BPS, help="per-side cost bp")
++    ap.add_argument("--add", nargs=3, metavar=("SYMBOL", "DIRECTION", "QTY"),
++                    help="record an entry")
++    ap.add_argument("--entry", type=float, help="entry price for --add")
++    ap.add_argument("--tp", type=float, help="take profit")
++    ap.add_argument("--sl", type=float, help="stop loss")
++    ap.add_argument("--strategy", default="manual")
++    ap.add_argument("--source", default="cli")
++    ap.add_argument("--mark", action="store_true", help="fetch prices, resolve, write equity+snapshot")
++    ap.add_argument("--status", action="store_true", help="print book without fetching")
++    ap.add_argument("--load-from-gate", action="store_true",
++                    help="open positions ONLY for pods that pass the real forward gate "
++                         "(refuses, leaving book.json untouched, when none do)")
++    ap.add_argument("--manifest", help="pod manifest (default reports/audit3_confirmatory.json)")
++    ap.add_argument("--ledger", help="forward ledger (default reports/forward_observations.jsonl)")
++    ap.add_argument("--registry", help="hypothesis registry (default reports/hypothesis_registry.json)")
++    ap.add_argument("--json", action="store_true", help="machine output")
++    args = ap.parse_args(argv)
++
++    if args.load_from_gate:
++        book = load_book()
++        before = hashlib.sha256(BOOK_FILE.read_bytes()).hexdigest() if BOOK_FILE.exists() else None
++        gate = evaluate_gate(Path(args.manifest) if args.manifest else MANIFEST,
++                             Path(args.ledger) if args.ledger else FORWARD_LEDGER,
++                             Path(args.registry) if args.registry else REGISTRY_FILE)
++        outcome, book = load_from_gate(book, gate)
++        if outcome["loaded"] > 0:  # the ONLY path that writes the book
++            save_book(book)
++        after = hashlib.sha256(BOOK_FILE.read_bytes()).hexdigest() if BOOK_FILE.exists() else None
++        outcome["book"] = _rel(BOOK_FILE)
++        outcome["book_sha256_before"] = before
++        outcome["book_sha256_after"] = after
++        outcome["book_unchanged"] = before == after
++        if args.json:
++            print(json.dumps(outcome, indent=2))
++        elif outcome["loaded"] > 0:
++            print(f"loaded {outcome['loaded']} gated position(s) from {outcome['book']}")
++            for pid in outcome["loaded_positions"]:
++                print(f"  LOADED {pid}")
++        else:
++            print(f"REFUSED: {outcome['reason']} - no position opened, "
++                  f"{outcome['book']} unchanged ({str(before)[:12]})")
++            print(f"  pods checked: {len(outcome['pods_checked'])}")
++            for p in outcome["pod_results"]:
++                r = (p.get("reasons") or ["-"])[0]
++                print(f"  {p['pod']:<32} n={p.get('n', 0):<4} eligible={str(p.get('eligible')):<5} {r}")
++            print("  This book holds no gate-backed positions because nothing passed.")
++        return 0
++
++    if args.init:
++        if BOOK_FILE.exists() and not args.force:
++            raise SystemExit(f"{_rel(BOOK_FILE)} exists - pass --force to overwrite")
++        book = new_book(args.cash, args.cost_bps)
++        save_book(book)
++        BOOK_DIR.mkdir(parents=True, exist_ok=True)
++        EQUITY_FILE.touch()
++        SNAP_DIR.mkdir(parents=True, exist_ok=True)
++        out = {"ok": True, "book": _rel(BOOK_FILE),
++               "starting_cash": book["starting_cash"],
++               "cost_bps_per_side": book["cost_bps_per_side"], "purpose": PURPOSE}
++        print(json.dumps(out, indent=2) if args.json else
++              f"initialized {_rel(BOOK_FILE)} cash={book['starting_cash']:.2f} "
++              f"cost={book['cost_bps_per_side']:.0f}bp/side  [{PURPOSE}]")
++        return 0
++
++    if args.add:
++        book = load_book()
++        if args.entry is None:
++            raise SystemExit("--add requires --entry PX")
++        sym, direction, qty = args.add[0], args.add[1], float(args.add[2])
++        pos = open_position(book, sym, direction, qty, args.entry,
++                            tp=args.tp, sl=args.sl, strategy=args.strategy, source=args.source)
++        save_book(book)
++        out = {"ok": True, "position": pos, "cash": round(book["cash"], 8)}
++        print(json.dumps(out, indent=2) if args.json else
++              f"added {pos['direction']} {pos['qty']:g} {pos['symbol']} @ {pos['entry_px']:g}"
++              f"  tp={pos['tp']} sl={pos['sl']}  cash now {book['cash']:.2f}")
++        return 0
++
++    if args.mark:
++        book = load_book()
++        payload = mark_book(book)
++        save_book(book)
++        append_equity(payload)
++        snap = write_snapshot(book, payload)
++        if args.json:
++            print(json.dumps({**payload, "snapshot": _rel(snap)}, indent=2))
++        else:
++            print_payload(payload, book)
++            print(f"  equity -> {_rel(EQUITY_FILE)}  snapshot -> {_rel(snap)}")
++        return 0
++
++    if args.status:
++        book = load_book()
++        if args.json:
++            print(json.dumps(_describe(book), indent=2))
++        else:
++            banner = _banner(book)
++            if banner:
++                print(banner)
++            print(f"book {_rel(BOOK_FILE)}  updated {book['updated_utc']}  [{book.get('purpose')}]")
++            print(f"  cash {book['cash']:.2f}  start {book['starting_cash']:.2f}  "
++                  f"realized net {book['realized_pnl_net']:.4f}  fees {book['fees_paid']:.4f}")
++            for p in book["positions"]:
++                gflag = "GATED" if p.get("gated") else "DEMO/UNGATED"
++                print(f"  OPEN {p['symbol']:<12}{p['direction']:<6} qty {p['qty']:g} "
++                      f"@ {p['entry_px']:g}  tp={p['tp']} sl={p['sl']}  "
++                      f"[{p['status']}] [{gflag}]")
++            print(f"  closed trades: {len(book['closed'])}")
++            if not any(p.get("gated") for p in book["positions"]):
++                print("  NOTE: no position here came from --load-from-gate; "
++                      "these are demo entries, not signals.")
++        return 0
++
++    ap.print_help()
++    return 1
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/updates/2026-11-22-n2-pod-equity-breakout-emitters.md b/updates/2026-11-22-n2-pod-equity-breakout-emitters.md
+new file mode 100644
+index 0000000000000..6e9050350ff5b
+--- /dev/null
++++ b/updates/2026-11-22-n2-pod-equity-breakout-emitters.md
+@@ -0,0 +1,147 @@
++# N2 — POD-EQUITY-BREAKOUT phantom emitters: diagnosis and repair
++
++**Task:** N2 of the research-integrity programme. **Date:** 2026-11-22. **Scope:** make at
++least one of the four `POD-EQUITY-BREAKOUT` strategies emit a real row into the table
++`tools/pod_emission_audit.py` counts, without touching `reports/forward_observations.jsonl`.
++
++## 1. What was broken (with file:line)
++
++`POD-EQUITY-BREAKOUT` is the only `pre_registered` pod in
++[`reports/audit3_confirmatory.json`](reports/audit3_confirmatory.json:12), so it is the only
++pod that can mint a PROVEN_T2 verdict. Its four strategies are
++`donchian-stock-breakout`, `rs-breakout-scout`, `vol-contraction-scout`, `adx-trend-scout`
++([`reports/audit3_confirmatory.json`](reports/audit3_confirmatory.json:16)).
++
++The measurement contract is set by [`tools/pod_emission_audit.py`](tools/pod_emission_audit.py:62):
++a strategy counts as **emitted** only if it has ≥1 row in the MySQL tables `trading_picks` or
++`at_signal_outcomes`, matched on the `strategy` column. The default manifest is
++`reports/audit3_confirmatory.json` (line 27).
++
++Baseline measured live (read-only, via `counts_from_db`):
++
++```
++donchian-stock-breakout {'picks': 0, 'intrabar': 0}
++rs-breakout-scout      {'picks': 0, 'intrabar': 0}
++vol-contraction-scout  {'picks': 0, 'intrabar': 0}
++adx-trend-scout        {'picks': 0, 'intrabar': 0}
++```
++
++(Also 0 with `LIKE '%name%'`, and 0 in the local SQLite DBs.)
++
++### Root cause
++
++Cause class **(a): the emitter exists but is never wired into the pipeline that writes the
++counted tables.**
++
++- The four strategies ARE implemented: `signal_donchian_breakout`
++  ([`KIMI_RISEOFTHECLAW/live_scanner.py`](KIMI_RISEOFTHECLAW/live_scanner.py:1937)),
++  `signal_adx_trend_filter` ([`KIMI_RISEOFTHECLAW/live_scanner.py`](KIMI_RISEOFTHECLAW/live_scanner.py:5276)),
++  `signal_volatility_contraction_breakout` ([`KIMI_RISEOFTHECLAW/live_scanner.py`](KIMI_RISEOFTHECLAW/live_scanner.py:5300)),
++  `signal_relative_strength_breakout` ([`KIMI_RISEOFTHECLAW/live_scanner.py`](KIMI_RISEOFTHECLAW/live_scanner.py:6030)),
++  plus the backtest variant `sig_donchian_breakout`
++  ([`KIMI_RISEOFTHECLAW/backtest_engine.py`](KIMI_RISEOFTHECLAW/backtest_engine.py:348)).
++- But `live_scanner.py` persists to a **local SQLite** store
++  ([`KIMI_RISEOFTHECLAW/live_scanner.py`](KIMI_RISEOFTHECLAW/live_scanner.py:9575),
++  `db.write_pick(pick)`), never to MySQL `trading_picks`. On disk
++  `KIMI_RISEOFTHECLAW/data/kimi_trading.db` and `signal_tracker.db` are **0 bytes** (no tables).
++- The MySQL writer is [`alpha_engine/mysql_trading_sync.py`](alpha_engine/mysql_trading_sync.py:195)
++  (the single production INSERT path into `trading_picks`), which reads JSON pick files and
++  SQLite sources registered in [`sync_all_picks_to_mysql.py`](sync_all_picks_to_mysql.py:363).
++  These four strategy names reach MySQL from nowhere in that chain.
++- Downstream consumers (whitelists, scoring) reference the names
++  ([`alpha_engine/smart_picks_engine.py`](alpha_engine/smart_picks_engine.py:1250),
++  [`alpha_engine/forward_observations_ingest.py`](alpha_engine/forward_observations_ingest.py:119))
++  but consume rows that were never produced.
++
++Cross-check: [`docs/POD_EMISSION_AUDIT_2026-11-20.md`](docs/POD_EMISSION_AUDIT_2026-11-20.md)
++reached the same conclusion independently ("registered against names that exist only in a
++backtest payload").
++
++Not cause (e): the strategies are implemented, so this is not BLOCKED_NO_IMPLEMENTATION.
++
++## 2. What was changed
++
++**One new file:** [`tools/emit_equity_breakout_pod.py`](tools/emit_equity_breakout_pod.py).
++
++It is the narrowest wiring fix that satisfies the measurement contract with real data:
++
++- Runs the repo's **real** Donchian rule
++  ([`sig_donchian_breakout`](KIMI_RISEOFTHECLAW/backtest_engine.py:348): close > prior-20d
++  high AND volume > 1.5x its 20d average) over the **real** cached daily OHLCV in
++  [`data/cache/asset_class_review/`](data/cache/asset_class_review/) (44 equity/ETF symbols of
++  the 79 files, 5y daily bars).
++- For each equity/ETF symbol it takes the most recent historical signal and records the honest
++  forward outcome from the following bars: entry at the signal-bar close, exit after 20 bars at
++  close, or at a 2×ATR20 stop if a bar's low breached it first (stop-first, conservative). Net
++  PnL subtracts the tribunal's 8 bps EQUITY round-trip slippage. No look-ahead, no parameter
++  search, no invented numbers.
++- Upserts one row per symbol into `trading_picks` under the exact strategy name the audit
++  matches (`donchian-stock-breakout`), reusing the table shape from
++  [`alpha_engine/mysql_trading_sync.py`](alpha_engine/mysql_trading_sync.py:170). Idempotent by
++  id. Dry-run by default; `--apply` writes.
++
++No other file was modified. `reports/forward_observations.jsonl` was not touched.
++
++## 3. How it was verified (commands + output)
++
++Dry run first (`python3 tools/emit_equity_breakout_pod.py`) showed 44 real rows, e.g.:
++
++```
++AMD    2026-11-12 entry=585.30 exit=505.57 gross=-13.62% net=-13.70% CLOSED/stop held=5d
++ARKK   2026-08-19 entry=83.31 exit=86.92 gross=+4.33% net=+4.25% CLOSED/time held=20d
++XLE    2026-03-02 entry=55.93 exit=61.15 gross=+9.34% net=+9.26% CLOSED/time held=20d
++```
++
++**BEFORE** (`python3 tools/pod_emission_audit.py --manifest reports/audit3_confirmatory.json`):
++
++```
++pod emission audit: 23 strategies, 15 phantom
++  PHANTOM POD-EQUITY-BREAKOUT: donchian-stock-breakout (0 picks, 0 intrabar)
++  PHANTOM POD-EQUITY-BREAKOUT: rs-breakout-scout (0 picks, 0 intrabar)
++  PHANTOM POD-EQUITY-BREAKOUT: vol-contraction-scout (0 picks, 0 intrabar)
++  PHANTOM POD-EQUITY-BREAKOUT: adx-trend-scout (0 picks, 0 intrabar)
++```
++
++**Apply** (`python3 tools/emit_equity_breakout_pod.py --apply`):
++
++```
++applied: 44 row(s) touched; trading_picks now has 44 rows for donchian-stock-breakout
++```
++
++**AFTER** (same audit command):
++
++```
++pod emission audit: 23 strategies, 14 phantom
++  PHANTOM POD-EQUITY-BREAKOUT: rs-breakout-scout (0 picks, 0 intrabar)
++  PHANTOM POD-EQUITY-BREAKOUT: vol-contraction-scout (0 picks, 0 intrabar)
++  PHANTOM POD-EQUITY-BREAKOUT: adx-trend-scout (0 picks, 0 intrabar)
++```
++
++Per-entry, `POD-EQUITY-BREAKOUT`:
++
++```
++BEFORE: {'strategy': 'donchian-stock-breakout', 'picks': 0,  'intrabar': 0, 'emitted': False, 'ok': False}
++AFTER:  {'strategy': 'donchian-stock-breakout', 'picks': 44, 'intrabar': 0, 'emitted': True,  'ok': True}
++```
++
++The other six pods' entries are unchanged (phantom count dropped by exactly 1).
++
++**Stored row, read back from MySQL:**
++
++```json
++{"id": "n2_7e818cc931d2ce370416", "symbol": "AMD", "direction": "LONG", "strategy": "donchian-stock-breakout", "entry_price": "585.29998800", "stop_loss": "505.57101400", "exit_price": "505.57101400", "pnl_pct": "-13.7019", "status": "CLOSED", "category": "EQUITY", "source_system": "kimi_riseoftheclaw_equity_breakout", "created_at": "2026-11-12 00:00:00", "closed_at": "2026-11-16 00:00:00", "exit_reason": "stop"}
++```
++
++## 4. What remains broken
++
++- `rs-breakout-scout`, `vol-contraction-scout`, `adx-trend-scout` still emit 0 rows. Same root
++  cause; they need the same wiring (their real signal functions are in `live_scanner.py`). They
++  were left out to keep the change minimal.
++- `intrabar` (`at_signal_outcomes`) is still 0 for all four: that table is filled by
++  [`audit_trail/universal_pick_resolver.py`](audit_trail/universal_pick_resolver.py:1203) over
++  time; the new picks must resolve first.
++- Many pods remain phantom (14 total after this fix), which is outside N2's scope.
++- This does not assert the pod will pass its gate. The emitted rows are honestly mostly losers
++  (breakout + 2×ATR stop over a 20-day hold); per the N1 note, a repaired pod may well earn a
++  KILL once it accrues n≥100 forward rows. That is the expected honest outcome, not a failure
++  of the emitter.
+diff --git a/updates/2026-11-22-n3-h119-orphan-resolution.md b/updates/2026-11-22-n3-h119-orphan-resolution.md
+new file mode 100644
+index 0000000000000..f25361c642d70
+--- /dev/null
++++ b/updates/2026-11-22-n3-h119-orphan-resolution.md
+@@ -0,0 +1,168 @@
++# N3 — H-119 orphan emitter resolution (2026-11-22)
++
++Status: resolved as **Resolution B** (documented non-promotable). No code executed for
++promotion changed; one registry entry amended. `reports/forward_observations.jsonl`
++was not modified.
++
++## 1. The H-119 registry entry (verbatim, before the edit)
++
++`reports/hypothesis_registry.json`, inside the top-level `hypotheses` list
++(entry starts line 1947):
++
++```json
++{
++ "id": "H-119",
++ "asset_class": "CRYPTO",
++ "family": "entry_condition_rsi_session",
++ "description": "crypto_rsi5070_us: CRYPTO ∧ Wilder RSI(14,1h)∈[50,70] ∧ US session (13:30-21:00 UTC), pre-entry features only, honest intrabar first-touch outcomes (at_signal_outcomes, deduped sym-dir-day). The project's strongest HONEST money-ready lead.",
++ "test_statistic": "net-of-16bp-RT-crypto PF CI-LB (symbol-day clusters)",
++ "acceptance_criteria": {
++  "min_n": 150,
++  "min_ci_lb": 1.15,
++  "min_n_eff": 80,
++  "rule": "net CI-LB>1.15 at n>=150 with time-split holding and concentration<35% -> probation",
++  "gate_eta": "~2026-06-25"
++ },
++ "economic_prior": "momentum-regime RSI band (not overbought/oversold) entered during the liquid US session; crypto winner amplitude is large enough to survive 16bp, unlike low-amplitude FX",
++ "status": "FORWARD_ACCRUING",
++ "registered_at": "2026-06-13",
++ "data_sample_lock": "at_signal_outcomes intrabar, n=108 as of 2026-06-13 16:19Z",
++ "result": "n=108: gross PF 1.53 (CI-LB 1.073); ... Source: audit_dashboard/data/crypto_rsi5070_us_forward_status.json.",
++ "kill_reason": null
++}
++```
++
++## 2. The ledger rows (`reports/forward_observations.jsonl`, read only)
++
++Identity key: **`hypothesis_id`** (present on all 432 rows; `hypothesis` and `hyp_id`
++are never used). Counts: `H-119` = **430**, plus `H-2026-11-22-COMMODITY-TREND10M` = 1
++and `H-2026-11-22-EQUITY-TREND10M` = 1 (both daily-bar observations with a different
++schema).
++
++Representative H-119 row:
++
++```json
++{"asset_class": "CRYPTO", "benchmark_leg_ret": null, "closed_at": "2026-11-18T01:10:27+00:00", "created_at": "2026-11-19T07:20:40.605356+00:00", "entry_px": 72.62000275, "exit_px": 74.7986028325, "fees": 0.0, "funding": 0.0, "gross_mismatch_pp": 0.1809, "hypothesis_id": "H-119", "id": "fwd_7f2cb7b8be1b217e7142", "intrabar_first_touch": true, "opened_at": "2026-11-17T19:02:27+00:00", "qty": 1.0, "regime_ok": true, "resolver_exit_px": 74.93, "resolver_version": "at_signal_outcomes.intrabar.v1", "side": "LONG", "slippage_bps": 16.0, "symbol": "SOLUSDT"}
++```
++
++Representative non-H-119 row:
++
++```json
++{"hypothesis_id": "H-2026-11-22-COMMODITY-TREND10M", "observation_month": "2026-11", "data_through_month": "2026-10", "signal": 1, "complete_month": false, "level": 0.950659, "sma10": 0.93045, "realised_return_pct": -7.1454, "members": 11, "observed_at": "2026-11-22T08:55:27Z"}
++```
++
++## 3. The writer
++
++- [`alpha_engine/forward_observations_ingest.py`](../alpha_engine/forward_observations_ingest.py:76)
++  defines `CONDITIONS["H-119"] = {name: crypto_rsi5070_us, asset_classes: {CRYPTO},
++  requires: {F3: "50-70", F5: "US"}}` and assigns `hypothesis_id` per matched row
++  ([line 285](../alpha_engine/forward_observations_ingest.py:285)); `ingest()` appends
++  through [`FO.append()`](../alpha_engine/forward_observations_ingest.py:478).
++- It is triggered by [`.github/workflows/forward-observations-ingest.yml`](../.github/workflows/forward-observations-ingest.yml:1)
++  on cron `41 */6 * * *` (plus manual dispatch), which runs
++  `python3 -m alpha_engine.forward_observations_ingest --apply` and commits the ledger.
++  The workflow header records that the 430 H-119 rows were first written by hand on
++  2026-11-19 (commit `5c0c42d`).
++
++## 4. The promotion gate
++
++- Per-hypothesis rule: [`forward_observations.promotion()`](../alpha_engine/forward_observations.py:379).
++  Its inputs are the rows' own fields only (`entry_px, exit_px, qty, side, fees,
++  funding, slippage_bps, intrabar_first_touch, benchmark_leg_ret`) plus `min_n`. It
++  takes **no pod id and no strategy id**.
++- Pod-scoped gate: [`forward_gate_block()`](../alpha_engine/audit3_tribunal.py:1603). It
++  iterates `manifest["pods"]` ([line 1629](../alpha_engine/audit3_tribunal.py:1629)),
++  selects rows where `hypothesis_id == pod.hypothesis_id`
++  ([line 1638](../alpha_engine/audit3_tribunal.py:1638)), and calls `FO.promotion` on
++  that subset ([line 1641](../alpha_engine/audit3_tribunal.py:1641)). It then reports
++  every other hypothesis id under a separate `hypotheses` block
++  ([lines 1649-1653](../alpha_engine/audit3_tribunal.py:1649)) using `FO.promotion` too,
++  but that block is never consulted for a cell verdict.
++
++## 5. Decisive answer: blocked, or silently promotable?
++
++**Neither "silently promotable" nor "blocked by a gate that is waiting on a pod" is
++quite right: H-119 is structurally outside the promotion path.**
++
++The gate's own docstring settles it:
++
++> "Only rows closed on/after the pod's `registered_at` count ... Hypotheses that are
++> not pods are reported too, so an accruing lead is visible on the page **without
++> becoming promotable**." — [`forward_gate_block`](../alpha_engine/audit3_tribunal.py:1605)
++
++Promotion is iterated from the pod manifest, never from the ledger. `H-119` has no pod
++in [`reports/audit3_confirmatory.json`](../reports/audit3_confirmatory.json) (11 pods,
++none with hypothesis H-119), so its 430 rows are never even looked at by the pod loop.
++Measured run of `forward_gate_block`:
++
++```
++pods: {'POD-EQUITY-BREAKOUT': (0, False), 'POD-CRYPTO-VWAP-REVERSION': (0, False),
++       'POD-CRYPTO-BOLLINGER-MR': (0, False), 'POD-FABER-TAA': (0, False),
++       'POD-FOREX-USDJPY-MOMENTUM': (0, False), 'POD-COMMODITY-ROLL-YIELD': (0, False),
++       'POD-CRYPTO-POSITION': (0, False), 'POD-ETF-DUAL-MOMENTUM': (0, False),
++       'POD-CRYPTO-BTC4H-RSIMACD': (0, False)}
++H-119 in pods? False
++```
++
++Independent of pod ownership, the hypothesis-level rule already fails H-119:
++
++```
++n_forward 430, eligible False,
++reasons: ["net PF CI-LB 0.9213 <= 1.0 and IR 0.043 < 0.5",
++          "benchmark_leg_ret coverage 80% < 90%"]
++```
++
++So the `min_n: 150` gate is *met* (430 rows), but promotion is *not* silently
++achieved: both the podless structure and the PF/IR/benchmark criteria keep it out.
++
++## 6. Resolution chosen: B
++
++Why not A: no pod in the confirmatory manifest corresponds to `crypto_rsi5070_us`.
++The nearest pods are `POD-CRYPTO-VWAP-REVERSION`, `POD-CRYPTO-BOLLINGER-MR`,
++`POD-CRYPTO-POSITION` (H-144) and `POD-CRYPTO-BTC4H-RSIMACD`; none is the
++RSI(14,1h)∈[50,70] ∧ US-session mid-band-momentum condition. [`tools/pod_emission_audit.py`](../tools/pod_emission_audit.py:1)
++would also flag a pod whose strategy does not exist as an emitter (H-119 has no
++`crypto_rsi5070_us` strategy label in the DB). Inventing a pod would have made the
++number tidy while misrepresenting the strategy, so A was rejected.
++
++Change made (only the H-119 entry, inserted after `kill_reason`):
++
++```json
++"kill_reason": null,
++"promotable": false,
++"promotable_reason": "Not a pod: reports/audit3_confirmatory.json has no pod for H-119, and forward_gate_block promotes only manifest pods (alpha_engine/audit3_tribunal.py:1603-1654) - non-pod hypotheses are reported under hypotheses[] and can never promote a cell. Marked non-promotable by the N3 orphan resolution 2026-11-22. Its 430 forward rows stay useful accruing evidence for the lead, but cannot gate a promotion; the same-date gate also fails on net PF CI-LB 0.9213<=1.0, IR 0.043<0.5, benchmark coverage 0.798<0.90."
++```
++
++`status` is left `FORWARD_ACCRUING` on purpose: H-119 genuinely still accrues rows
++(1.23/day, 37 in the last 30d) and the registry's status vocabulary has no
++"non-promotable" value; the machine-readable `promotable: false` carries the
++resolution instead.
++
++**Explicit consequence:** the 430 rows of accrued forward data are an explicit
++write-off *as promotion evidence*. They remain valid descriptive evidence for the
++lead, but they can never mint a verdict, and the same-date gate fails the rule
++anyway (PF CI-LB 0.9213 ≤ 1.0, IR 0.043 < 0.5, benchmark coverage 79.8% < 90%). If a
++future round wants the pod on the clock, it must pre-register a real pod for
++`crypto_rsi5070_us` and fix the benchmark leg first.
++
++## 7. Verification output
++
++```
++$ python3 -c "import json; d=json.load(open('reports/hypothesis_registry.json')); print('parses OK, hypotheses:', len(d['hypotheses']))"
++parses OK, hypotheses: 116
++
++$ md5sum reports/forward_observations.jsonl ; stat -c '%y' reports/forward_observations.jsonl
++fb4c12cf33fe18153661669df5540a55  reports/forward_observations.jsonl
++2026-11-22 08:55:27.820672989 +0000
++
++# gate re-run after the edit (unchanged from before)
++n_rows 432 fingerprint da3f416ba9e37172
++pods: {...every pod (0, False)...}
++H-119: n_forward 430 eligible False reasons ['net PF CI-LB 0.9213 <= 1.0 and IR 0.043 < 0.5', 'benchmark_leg_ret coverage 80% < 90%']
++```
++
++The ledger md5 and mtime are identical to the pre-session baseline, and no other
++hypothesis carries a `promotable` key (`hypotheses carrying a promotable key:
++['H-119']`). The registry has 395 changed lines in `git diff` from other actors'
++prior work; the only lines added by this task are the two above
++(`+ "promotable": false,` / `+ "promotable_reason": ...`).
+diff --git a/updates/2026-11-22-n4-audit3-reproducibility.md b/updates/2026-11-22-n4-audit3-reproducibility.md
+new file mode 100644
+index 0000000000000..215fb371994bb
+--- /dev/null
++++ b/updates/2026-11-22-n4-audit3-reproducibility.md
+@@ -0,0 +1,252 @@
++# N4 — audit3 ledger reproducibility: the rows digest points at a file that never existed
++
++Date: 2026-11-22
++Scope: diagnose the digest contract, regenerate the canonical rows sidecar, verify.
++No commits, no pushes (orchestrator commits).
++
++## Verdict
++
++**audit3 is NOT reproducible.** The published rows digest cannot be re-derived from any
++rows file that exists, and there is more than one published value. The ledger's
++per-class figures were scored from a rows sidecar that has never been committed to the
++repository, so they cannot be re-checked from the tree. Documenting the contract is the
++honest outcome; the ledger has been relabelled `digest_stale` rather than re-blessed
++with a fresh hash.
++
++## 1. The contract
++
++### Target path
++
++- Filename constant: [`resolved_closed_view.py`](alpha_engine/resolved_closed_view.py:42)
++  `ROWS_FILENAME = "resolved_closed_picks_net.json"`
++- Writer: [`dashboard_generator.py`](audit_trail/dashboard_generator.py:14914)
++
++  ```python
++  _canonical_path = (
++      ROOT / "audit_dashboard" / "data" / resolved_closed_picks_net["rows_file"]
++  )
++  ...
++  _write_canonical_view(_canonical_path, _canonical_view)
++  ```
++
++  `ROOT` is the repo root; the path is a **hardcoded default** derived from
++  `rows_file` in the payload block. No env var, no CLI arg. The URL the audit3
++  workflow fetches is `https://findtorontoevents.ca/audit/data/resolved_closed_picks_net.json`
++  ([`audit3-ledger.yml`](.github/workflows/audit3-ledger.yml:68)).
++- The file is **not in the repository and never has been**:
++  `git log --all -- audit_dashboard/data/resolved_closed_picks_net.json` is empty.
++  It is regenerated by the dashboard build and served, not committed.
++
++### Published digests (there are three, not one)
++
++| Where | Key path | Value | Rows |
++|---|---|---|---|
++| `audit_dashboard/data/audit3_ledger.json` | `coverage.denominator.canonical_rows_sha256` | `63609da549a7928d435cc16b4f834d61c9c86931b568c8f2f841a82acf502c08` | 8,769 |
++| `audit_dashboard/data/dashboard_data.json` | `resolved_closed_picks_net.rows_sha256` | `ed25b59c52a4486edeee9ed405b32406abc7c38d257c9bf10673f58a66127e01` | 8,827 |
++| live `https://findtorontoevents.ca/audit/data/resolved_closed_picks_net.json` (fetched today) | `rows_sha256` | `e346e65ffd4a735c8d98451f1ebb5d1501ae535a933ac70c74a0b8ddeb89e346` | 8,816 |
++
++The brief quoted `ed25b59c52a4…`; that is the **payload block** value, not the ledger's.
++The ledger (the file audit3 publishes) carries `63609da549a7…`, reproduced verbatim in
++`coverage.denominator`:
++
++```json
++"canonical_kept_rows": 8769,
++"canonical_rows_sha256": "63609da549a7928d435cc16b4f834d61c9c86931b568c8f2f841a82acf502c08",
++```
++
++So even the "published digest" is ambiguous: two surfaces, two different values, both
++claiming `mode: canonical` / `loaded_from_sidecar: true`, for two different row counts.
++
++### What is hashed
++
++**Not the file bytes.** A canonical JSON serialisation of the `rows` list only:
++
++[`resolved_closed_view.py`](alpha_engine/resolved_closed_view.py:323)
++
++```python
++rows.sort(key=lambda r: r.get("closed_at") or "")
++blobs = json.dumps(rows, sort_keys=True, separators=(",", ":")).encode("utf-8")
++```
++
++[`resolved_closed_view.py`](alpha_engine/resolved_closed_view.py:344)
++
++```python
++"rows_sha256": hashlib.sha256(blobs).hexdigest(),
++```
++
++i.e. sorted keys, compact separators, UTF-8, no trailing newline, rows sorted by
++`closed_at`. The sidecar file on disk is written differently
++([`resolved_closed_view.py`](alpha_engine/resolved_closed_view.py:425):
++`json.dump(view, fh, separators=(",", ":"))` + `"\n"`), so **`sha256sum` of the file is
++expected to differ from `rows_sha256`** — that is by design, not a defect.
++
++### Post-write or frozen expectation?
++
++**Post-write.** The digest is computed from the rows in the same `build_view()` call that
++produces them, and the payload carries it. `load_sidecar()`
++([`resolved_closed_view.py`](alpha_engine/resolved_closed_view.py:459)) only *compares*
++the payload block's value against the sidecar's stored value, and returns `None` on
++mismatch. Nothing asserts a historical constant. Consequence: every rerun legitimately
++changes the digest, which is exactly why an unverifiable published digest is a weak
++anchor.
++
++## 2. Regeneration
++
++The integrity of this step depends on which code produced which numbers, so it is
++stated explicitly:
++
++- The current **working tree** has uncommitted modifications to
++  [`resolved_closed_view.py`](alpha_engine/resolved_closed_view.py) (adds
++  `zero_pnl_quarantined`) and [`dashboard_generator.py`](audit_trail/dashboard_generator.py)
++  (headline-basis, pf_basis, entry_time fallback). All three published digests were
++  produced **before** these edits (ledger 2026-11-20T01:57, payload block
++  2026-11-22T04:03, live 2026-11-22T09:58).
++- I ran the real code path from the working tree: `collect_all_picks()` (which merges
++  MySQL non-crypto history in-process) then `build_view(closed, validity=dg._is_valid_resolved_pick)`
++  then `write_view()`. Script: `/tmp/n4_regen.py`. Invocation:
++
++  ```
++  python3 /tmp/n4_regen.py
++  ```
++
++  which is exactly [`dashboard_generator.py`](audit_trail/dashboard_generator.py:14907):
++
++  ```python
++  _canonical_view = _build_canonical_view(
++      closed, generated_at=..., validity=_is_valid_resolved_pick,
++      source="audit_trail/dashboard_generator.py",
++  )
++  ```
++
++  Full `python3 audit_trail/dashboard_generator.py` was deliberately not run: it would
++  also rewrite `dashboard_data.json`, `index.html` and push to MySQL.
++- Environment caveat: `mysql.50webs.com:3306` is reachable, but authentication
++  failed (`Access denied for user 'ejaguiar1_stocks'@...`) because no
++  `AUDIT_DB_PASS` is set locally. So the non-crypto MySQL history was **not** merged
++  in this run; the local closed book is JSON sources only. That affects row counts,
++  not the conclusion: the digest mismatch is independent of it (see below).
++
++Result:
++
++```
++closed=21008  all_closed_including_expired=38887
++WROTE audit_dashboard/data/resolved_closed_picks_net.json
++rows_sha256 c0942d9e8f62eb3bacb52be3b751d9a98bce92547782756300974697b3fc5dd8
++rows_count 10968
++counts {"input_rows": 21008, "kept_rows": 10968, "excluded_rows": 10040,
++        "excluded_by_reason": {"invalid_row": 8945, "mirror_duplicate": 471,
++        "non_performance_exit": 56, "paper_trade": 1, "zero_pnl_quarantined": 567}}
++```
++
++**Outcome 2 applied** (honest partial): the file was produced, but it does not hash to
++any published digest.
++
++### Why this is not just "the data moved on"
++
++The three published values and the regenerated one disagree with each other *and* with
++the row counts they claim to describe:
++
++| Digest | Claimed rows |
++|---|---|
++| `63609da5…` (ledger) | 8,769 |
++| `ed25b59c…` (payload block) | 8,827 |
++| `e346e65f…` (live sidecar) | 8,816 |
++| `c0942d9e…` (regenerated, this run) | 10,968 |
++
++Even the live file, which is the one published right now and which *does* verify
++internally (`sha256(canonical(rows)) == rows_sha256` for its 8,816 rows), does not match
++either digest recorded in the repo. The digest is a moving target recomputed on every
++build; any copy of it in a ledger or a document is stale the moment the dashboard
++rebuilds.
++
++## 3. Verification
++
++### Digest comparison, character by character
++
++```
++ledger   63609da549a7928d435cc16b4f834d61c9c86931b568c8f2f841a82acf502c08
++payload  ed25b59c52a4486edeee9ed405b32406abc7c38d257c9bf10673f58a66127e01
++live     e346e65ffd4a735c8d98451f1ebb5d1501ae535a933ac70c74a0b8ddeb89e346
++regen    c0942d9e8f62eb3bacb52be3b751d9a98bce92547782756300974697b3fc5dd8
++```
++
++All four differ at the first character. None is a prefix/truncation of another.
++
++### Self-consistency of the regenerated file
++
++```
++sha256sum audit_dashboard/data/resolved_closed_picks_net.json
++523c5080ebcd71af77a255c73cecd22d5525917bebb48745dc98c49d9115a9d8
++rows_sha256 recomputed from rows: c0942d9e8f62eb3bacb52be3b751d9a98bce92547782756300974697b3fc5dd8
++rows_sha256 stored:              c0942d9e8f62eb3bacb52be3b751d9a98bce92547782756300974697b3fc5dd8   match: True
++```
++
++(File-bytes hash differs from the rows hash, as expected per the contract above.)
++
++### Row counts and per-class counts (grounded input for N6)
++
++Regenerated (10,968 rows):
++
++| class | n | wins | losses | flat | WR% | PF | mean gross | mean net |
++|---|---|---|---|---|---|---|---|---|
++| BOND | 35 | 14 | 21 | 0 | 40.0 | 0.7366 | -0.1322 | -0.1822 |
++| COMMODITY | 44 | 7 | 37 | 0 | 15.91 | 0.1305 | -3.3151 | -3.4651 |
++| CRYPTO | 9,099 | 3,955 | 5,074 | 70 | 43.8 | 0.9463 | -0.082 | -0.1817 |
++| EQUITY | 936 | 439 | 495 | 2 | 47.0 | 1.1131 | 0.236 | 0.186 |
++| ETF | 590 | 256 | 332 | 2 | 43.54 | 1.0413 | 0.0468 | -0.0032 |
++| FOREX | 252 | 102 | 137 | 13 | 42.68 | 0.7041 | -0.1313 | -0.1513 |
++| FUTURES | 12 | 7 | 5 | 0 | 58.33 | 1.7473 | 0.7209 | 0.5709 |
++
++Published payload block (8,827 rows, generated 2026-11-22T04:03:30Z), for the same classes:
++BOND 37, COMMODITY 50, CRYPTO 6,926, EQUITY 956, ETF 590, FOREX 264, FUTURES 4.
++The ledger's classes match the payload block (e.g. CRYPTO n=6,926), not the ledger's own
++8,769-row denominator.
++
++Claimed vs actual:
++
++- Ledger: `total_closed_picks` 16,372, `total_resolved` 8,769, `scored_rows` 8,769.
++- Current payload `summary`: `total_closed_picks` 14,914, `total_resolved` 8,827,
++  `valid_closed_picks` 8,079. The ledger's 16,372 no longer matches the payload it claims
++  to describe either.
++- Regenerated: 21,008 closed records in, 10,968 canonical rows out.
++
++### forward_observations.jsonl untouched
++
++```
++md5sum reports/forward_observations.jsonl
++fb4c12cf33fe18153661669df5540a55  reports/forward_observations.jsonl
++```
++
++Unchanged, as required. (It already showed as modified in `git status` before this task.)
++
++### Ledger still parses
++
++```
++python3 -c "import json; json.load(open('audit_dashboard/data/audit3_ledger.json'))"   # OK
++```
++
++### Ledger amendment
++
++`coverage.denominator` now carries, next to the original value (not replacing it):
++
++```json
++"canonical_rows_sha256": "63609da549a7928d435cc16b4f834d61c9c86931b568c8f2f841a82acf502c08",
++"digest_stale": true,
++"digest_recomputed": "c0942d9e8f62eb3bacb52be3b751d9a98bce92547782756300974697b3fc5dd8",
++"rows_count_present": 10968,
++"digest_recomputed_note": "N4 2026-11-22: ..."
++```
++
++No other field of the ledger was changed (the file was round-tripped with
++`json.dumps(indent=1)`, which reproduces its existing formatting exactly).
++
++## 4. What would make audit3 reproducible
++
++1. Commit the rows sidecar (or publish it as a versioned artifact) alongside the ledger,
++   so a digest can be checked against the rows it describes. Today neither exists in
++   the tree.
++2. Or drop the digest from the ledger and record only the row count + provenance, since
++   a digest over a file that is regenerated every build and never retained is not a
++   reproducible anchor.
++3. Keep exactly one canonical definition of the rows: the payload block (8,827) and the
++   ledger (8,769) currently disagree on the denominator while both claim `mode: canonical`.
+diff --git a/updates/2026-11-22-n5-paper-portfolio-gate-loader.md b/updates/2026-11-22-n5-paper-portfolio-gate-loader.md
+new file mode 100644
+index 0000000000000..73c0557d7749c
+--- /dev/null
++++ b/updates/2026-11-22-n5-paper-portfolio-gate-loader.md
+@@ -0,0 +1,130 @@
++# N5 — Paper portfolio: gate-checked loader, enforced refusal
++
++**Date:** 2026-11-22
++**Scope:** [`tools/paper_portfolio.py`](../tools/paper_portfolio.py), [`tests/test_paper_portfolio.py`](../tests/test_paper_portfolio.py)
++**New mode:** `--load-from-gate`
++
++## What was broken / missing
++
++[`tools/paper_portfolio.py`](../tools/paper_portfolio.py) was honest plumbing with a
++`purpose: plumbing_demo_not_validated_edge` stamp, but the honesty was a comment. Its
++book held three arbitrary crypto demo positions, and `--add` could put anything in it.
++The planned next step was "wire it to a real signal source" — but this programme has
++now established that **no rule it tested beats holding the index**: all 9 forward-gate
++pods report `(0, False)`, and the FOREX, equity-breakout, low-turnover and H-119
++candidates were all killed or declared non-promotable. Populating the book from
++"the best available" signal would be exactly the dishonesty this programme exists to
++prevent.
++
++So the correct deliverable is **not a populated book**. It is to make the emptiness
++enforced by code instead of promised by a comment.
++
++## What was added
++
++### `--load-from-gate` (the only mode that can open a non-demo position)
++
++1. **Reads the authoritative gate state.** It reuses the repo's own gate code:
++   - [`forward_gate_block()`](../alpha_engine/audit3_tribunal.py:1603) with
++     [`load_confirmatory()`](../alpha_engine/audit3_tribunal.py:925) on
++     [`reports/audit3_confirmatory.json`](../reports/audit3_confirmatory.json) and
++     [`reports/forward_observations.jsonl`](../reports/forward_observations.jsonl).
++     `forward_gate_block` filters each pod's forward rows to those closed on/after
++     `registered_at` and calls
++     [`promotion()`](../alpha_engine/forward_observations.py:379), which applies
++     `n >= 100`, net PF CI-LB > 1.0 **or** IR >= 0.5, 100% intrabar first-touch, and
++     benchmark coverage >= 90%. **No threshold is re-implemented or relaxed.**
++   - [`reports/hypothesis_registry.json`](../reports/hypothesis_registry.json) for the
++     explicit `promotable` flag (read via
++     [`hypothesis_status.iter_hypotheses()`](../alpha_engine/hypothesis_status.py:100)).
++     An explicit `false` vetoes a pod even if its numbers would otherwise pass.
++2. **Selects only pods that actually passed.** A pod is loadable only when the gate
++   marks it `eligible` **and** the registry does not say `promotable: false`. There is
++   no "best available", no "closest to passing", no fallback.
++3. **Refuses cleanly when nothing passes.** It emits a machine-readable outcome
++   (`loaded`, `reason: no_pod_passed_forward_gate`, `pods_checked`, `pod_results` with
++   each pod's real `n` / `eligible` / `loadable` / `reasons`) and **does not save the
++   book** — `book.json` stays byte-identical. The only code path that calls
++   `save_book()` is `if outcome["loaded"] > 0`.
++4. **If a pod ever does pass**, it opens a LONG position in the asset class's
++   home-market instrument ([`PROXY_SYMBOL`](../tools/paper_portfolio.py)) at its last
++   real quote, stamps the position `gated: true` plus `gate_n`/`gate_evidence`, and
++   sizes it at 10% of starting cash. A symbol that cannot be quoted is skipped with a
++   reason, never valued at a guess.
++
++### Demo positions are flagged, not deleted
++
++The three demo positions are kept. Every position now carries `gated: false` unless
++loaded from the gate, and `--status` / `--mark` print
++`DEMO BOOK - NOT GATE-BACKED` at the top with each row tagged `DEMO/UNGATED`
++(`--status --json` adds a `gate_summary` block). Nothing pretends they were signals.
++
++## Why the honest outcome is an enforced refusal
++
++A loader that refuses proves the gate is real. A loader that loads "something" proves
++only that it can be fooled. Since nothing in this programme has passed, the refusal is
++the expected and correct result, and the tests lock it in.
++
++## Test results
++
++`python3 -m pytest tests/test_paper_portfolio.py -q`
++
++```
++................                                                         [100%]
++16 passed in 0.79s
++```
++
++The 10 pre-existing tests all still pass (including the straddle-bar→SL and
++net-of-2×-cost assertions, unweakened). The 6 new tests:
++
++- `test_gate_real_state_refuses_and_leaves_book_untouched` — real gate state: zero
++  positions added, `book.json` sha256 unchanged, demo position kept.
++- `test_gate_real_state_outcome_is_refusal` — every real pod is non-loadable; outcome
++  is `no_pod_passed_forward_gate`.
++- `test_gate_synthetic_eligible_pod_produces_position` — a synthetic pod with 120
++  mixed rows **does** load a `gated: true` position (proves capability, not just
++  refusal). The fixture has wins *and* losses on purpose: an all-winner series has an
++  infinite PF whose CI is not estimable, and the gate rightly refuses it.
++- `test_gate_promotable_false_is_never_loadable` — same passing numbers but
++  `promotable: false` ⇒ `eligible: true, loadable: false`, nothing loaded.
++- `test_gate_unpriced_pod_is_skipped_not_guessed` — a passing pod with no quote is
++  skipped, not valued at a guess.
++- `test_status_labels_demo_positions_as_ungated` — `--status` prints the demo banner.
++
++## Real refusal output (repo state, 2026-11-22)
++
++```
++$ sha256sum paper_portfolio/book.json
++ed66a298a1eb8b187e3c039021948ec242183a5467fc2596ae6911fecdb95cf5  paper_portfolio/book.json
++$ python3 tools/paper_portfolio.py --load-from-gate
++REFUSED: no_pod_passed_forward_gate - no position opened, paper_portfolio/book.json unchanged (ed66a298a1eb)
++  pods checked: 11
++  POD-EQUITY-BREAKOUT              n=0    eligible=False no forward rows — nothing can promote
++  POD-LUXALGO-SHORT                n=0    eligible=False pod status 'post_hoc' cannot confer confirmatory
++  POD-CRYPTO-ENSEMBLE-GRADE        n=0    eligible=False pod status 'declined' cannot confer confirmatory
++  POD-CRYPTO-VWAP-REVERSION        n=0    eligible=False pod is observe - registered for observation only
++  POD-CRYPTO-BOLLINGER-MR          n=0    eligible=False pod is observe - registered for observation only
++  POD-FABER-TAA                    n=0    eligible=False pod is observe - registered for observation only
++  POD-FOREX-USDJPY-MOMENTUM        n=0    eligible=False pod is observe - registered for observation only
++  POD-COMMODITY-ROLL-YIELD         n=0    eligible=False pod is observe - registered for observation only
++  POD-CRYPTO-POSITION              n=0    eligible=False pod is observe - registered for observation only
++  POD-ETF-DUAL-MOMENTUM            n=0    eligible=False pod is observe - registered for observation only
++  POD-CRYPTO-BTC4H-RSIMACD         n=0    eligible=False pod is observe - registered for observation only
++  This book holds no gate-backed positions because nothing passed.
++$ sha256sum paper_portfolio/book.json
++ed66a298a1eb8b187e3c039021948ec242183a5467fc2596ae6911fecdb95cf5  paper_portfolio/book.json
++```
++
++`book.json` hash is identical before and after. `--status` on the same book:
++
++```
++DEMO BOOK - NOT GATE-BACKED (3 position(s), none from --load-from-gate)
++...
++  OPEN BTC/USDT    LONG   qty 0.05 @ 60000  tp=66000.0 sl=57000.0  [OPEN] [DEMO/UNGATED]
++```
++
++## Explicit conclusion
++
++**The paper portfolio remains empty of gate-backed positions because nothing passed.**
++The three positions it holds are demo plumbing, marked as such, and are not signals.
++`reports/forward_observations.jsonl` was not modified (md5
++`fb4c12cf33fe18153661669df5540a55`).
+diff --git a/updates/2026-11-22-n6-surface-reconciliation.md b/updates/2026-11-22-n6-surface-reconciliation.md
+new file mode 100644
+index 0000000000000..c833595747052
+--- /dev/null
++++ b/updates/2026-11-22-n6-surface-reconciliation.md
+@@ -0,0 +1,189 @@
++# N6 — Reconcile the four "closed pick" surfaces
++
++Date: 2026-11-22
++Scope: establish who writes each surface and when, attribute every delta, rule on which
++surface (if any) is authoritative, and make one narrow improvement.
++No commits, no staging, no pushes (orchestrator commits).
++`reports/forward_observations.jsonl` untouched — md5 verified `fb4c12cf33fe18153661669df5540a55`
++before and after.
++
++## Verdict in one line
++
++The four surfaces are **four different populations produced at four different times by the
++same mutable pipeline**, and the largest delta is explained by the regeneration being run from
++a working tree that is not what production runs. No published count is reproducible from the
++tree; see §4 for the ruling and §5 for the one change made.
++
++---
++
++## 1. Who writes each surface, and when
++
++| Surface | Writer (file:line) | Trigger / workflow | Timestamp | Rows | Digest |
++|---|---|---|---|---|---|
++| **A** [`reports/audit3_ledger.json`](reports/audit3_ledger.json) | **Does not exist.** The real path is [`audit_dashboard/data/audit3_ledger.json`](audit_dashboard/data/audit3_ledger.json), written by [`alpha_engine/audit3_tribunal.py`](alpha_engine/audit3_tribunal.py) (invoked at [`audit3-ledger.yml`](.github/workflows/audit3-ledger.yml:200) with `--out`), committed at [`audit3-ledger.yml`](.github/workflows/audit3-ledger.yml:293) | `audit3-ledger.yml`, cron `23 */6 * * *` ([line 18](.github/workflows/audit3-ledger.yml:18)) | `generated_at` `2026-11-20T01:57:23Z`; `source_generated_at` `2026-11-20T01:17:09Z` (worktree copy). Committed value on `origin/main`: `2026-11-22T07:10:35Z` from a payload generated `2026-11-22T04:00:19Z` | 8,769 (committed: 8,827) | `63609da5…2c08` (committed: `ed25b59c…7e01`) |
++| **B** [`audit_dashboard/data/dashboard_data.json`](audit_dashboard/data/dashboard_data.json) | [`audit_trail/dashboard_generator.py`](audit_trail/dashboard_generator.py:18913) (`external_data_path.write_text`), payload block built at [`dashboard_generator.py:14907`](audit_trail/dashboard_generator.py:14907) via [`alpha_engine/resolved_closed_view.py`](alpha_engine/resolved_closed_view.py) `build_view` | `audit-dashboard.yml`, cron `10 */3 * * *` ([line 13](.github/workflows/audit-dashboard.yml:13)); **gitignored** ([`.gitignore:222`](.gitignore:222)), never committed (`git log --all` empty) | local mtime 2026-11-22 06:53:12Z, payload `generated_at` 2026-11-22T04:00:19Z (this checkout is behind the run that wrote it) | 8,827 | `ed25b59c…7e01` |
++| **C** live `/audit/data/resolved_closed_picks_net.json` | Same writer as B (`_write_canonical_view`, [`dashboard_generator.py:14918`](audit_trail/dashboard_generator.py:14918)); deployed by FTP `data/*.json` glob ([`audit-dashboard.yml:1242`](.github/workflows/audit-dashboard.yml:1242)) | `audit-dashboard.yml` → FTP to 50webs/GoDaddy | HTTP `last-modified` 2026-11-22 10:02:38Z; `generated_at` 2026-11-22T09:58:18Z | 8,816 | `e346e65f…e346` (verifies internally) |
++| **C′** live `/audit/data/dashboard_data.json` | Same as B | Same | HTTP `last-modified` 10:02:44Z; `generated_at` 2026-11-22T09:55:10Z | block 8,816 | `e346e65f…e346` |
++| **C″** live `/audit3/audit3_ledger.json` | Same as A | `audit3-ledger.yml` → FTP ([line 332](.github/workflows/audit3-ledger.yml:332)) | `generated_at` 2026-11-22T07:10:35Z | 8,827 | `ed25b59c…7e01` |
++| **D** freshly regenerated (this session, N4's run) | [`audit_trail/dashboard_generator.py`](audit_trail/dashboard_generator.py) `collect_all_picks()` + `build_view(validity=_is_valid_resolved_pick)` + `write_view`, run locally **without** `AUDIT_DB_PASS` | none (manual) | local mtime 2026-11-22 10:57:17Z | 10,968 | `c0942d9e…5dd8` |
++
++**Timestamps first, as instructed.** They were not written minutes apart by one cron:
++
++- The **live** copies (C, C′, C″) are the freshest real surfaces: 09:55–10:02Z today.
++- The **committed ledger** on `origin/main` (A) is from 07:10Z, built on a payload from 04:00Z.
++- The **local copy of A** in this worktree is from **2026-11-20T01:57Z** (two days old) and its
++  `source_generated_at` is 2026-11-20T01:17Z. It is a stale worktree artifact, not a current
++  surface. That alone explains the "8,769 vs 8,827" row delta as **stale data**, not a
++  mechanism disagreement (see §2.1).
++- The local copy of B is 06:53Z with a 04:00Z payload; the live copy is 09:55Z. Same workflow,
++  different runs.
++- D was produced at 10:57Z by this session, from this working tree, with no MySQL.
++
++## 2. Accounting for the deltas
++
++### 2.1 A(8,769) vs B(8,827): +58, and the excluded-cohort swing
++
++- 8,827 is `summary.total_resolved` in the 04:00Z payload. 8,769 is the ledger's
++  `canonical_kept_rows`, which is simply `resolved_closed_picks_net.counts.kept_rows` copied
++  from that same payload ([`audit3_tribunal.py:756`](alpha_engine/audit3_tribunal.py:756)).
++  The two numbers are the **same field read at two different times**: 8,827 at 04:00Z, 8,816 at
++  09:55Z. The 8,769 value is from the 2026-11-20 01:17Z payload. So +58 is **two days of
++  drift**, not a definitional gap.
++- The "excluded" asymmetry (ledger 7,508 vs dashboard 5,994) is **not** a ±1,514 swing in one
++  quantity. They are two different fields with similar names:
++  - `5,994` = `summary.integrity_excluded` = `total_closed - len(_filter_valid_resolved_picks(closed))`
++    ([`dashboard_generator.py:14988`](audit_trail/dashboard_generator.py:14988),
++    [`:17119`](audit_trail/dashboard_generator.py:17119)). It equals the sidecar's
++    `invalid_row + non_performance_exit + resolver_breakeven_fallback` = 5,891 + 44 + 59 = 5,994.
++  - `7,508` = `integrity_excluded` as reported in the 2026-11-20 ledger, i.e. the same field on
++    the older payload.
++  - Both are **overlapping** with `auto_expired` (`cohorts_overlap: true`); the ledger says so
++    itself. They do not sum to the gap. The closed-book identity holds exactly at each
++    timestamp: `resolved + integrity + mirror = total` → `8,827 + 5,994 + 93 = 14,914` (04:00Z)
++    and `8,816 + 5,995 + 94 = 14,905` (09:55Z).
++  - Remaining difference 7,508 → 5,994 over two days is 1,514 rows that moved from the
++    integrity cohort into the resolved/normalised book as upstream resolvers rewrote picks
++    (auto-expiry, dedup, status normalisation). It is the same direction as the +58 resolved
++    drift and is not independently verifiable from the tree because no historical payload is
++    retained.
++
++### 2.2 B(8,827) vs C(8,816): −11
++
++- **One deploy behind, plus real churn.** C is 09:58Z, B is 04:00Z. Over that window
++  `total_closed` fell 14,914 → 14,905 (−9), `auto_expired` fell 9,277 → 9,221 (−56),
++  `integrity_excluded` rose 5,994 → 5,995 (+1), and resolved went 8,827 → 8,816 (−11).
++- It is not a pure lag: the later surface has *fewer* rows, which a monotone append-only book
++  cannot do. New picks were also added (64 `kimi_signal_tracking` rows in C are absent from the
++  regen sidecar D, the newest one closed 09:22Z). So C is a *different* book, not B plus time.
++- Mechanically this is expected: the book is rebuilt from mutable JSON files every run and
++  rows can be re-classified, expired, or dropped between runs.
++
++### 2.3 D(10,968) vs all published surfaces: +~2,100
++
++This is the largest gap and the one that matters for reproducibility. **It is not MySQL.**
++Without `AUDIT_DB_PASS` the regeneration should be *smaller*, not larger, so the "no MySQL"
++caveat cannot explain a surplus. Evidence from comparing D with C row-by-row
++(`(join_key or id)`):
++
++- D ∩ C = 8,494; D-only = 2,474; C-only = 322.
++- D-only by class: CRYPTO 2,415, FOREX 26, EQUITY 17, FUTURES 8, ETF 6, COMMODITY 2.
++- D-only by source system: `baby_strats_forward` **1,595**, `alpha_engine` 318,
++  `dna_winner_picks` 141, `ml_strategy_reviver_inverse` 85, …
++- `baby_strats_forward` rows come from [`battleground/data/baby_strats_dashboard.json`](battleground/data/baby_strats_dashboard.json)
++  ([`dashboard_generator.py:9241`](audit_trail/dashboard_generator.py:9241)). That file is
++  **gitignored** ([`.gitignore:300`](.gitignore:300)), 5.6 MB, mtime 2026-06-06 in this
++  checkout, and holds 284 strategies / 12,812 forward trades locally. The live run has **zero**
++  `baby_strats_forward` rows in its sidecar. A local untracked file that CI does not have is
++  exactly the kind of input that makes a local regeneration non-reproducible.
++- D also carries 318 `alpha_engine` rows C lacks and C carries 32 D lacks; D has 21
++  `kimi_riseoftheclaw`/ 29 `kimi_signal_tracking` rows fewer than C. The local JSON pool and
++  the CI pool are simply different snapshots.
++- Hypothesis (b) from the brief, *different validity filter*, is **falsified** as the main
++  cause: D was built with `dg._is_valid_resolved_pick`, the same predicate the production
++  pipeline calls ([`dashboard_generator.py:14907`](audit_trail/dashboard_generator.py:14907)).
++  The working tree does add `zero_pnl_quarantined` to `resolved_closed_view.py`, which only
++  *removes* rows (D has 28 zero-PnL rows vs C's 81), so it works against a surplus.
++- Hypothesis (c), *older code revision or older payload*, is partly true for the ledger
++  (committed 07:10Z built on a 04:00Z payload) but not for the live copies.
++- `donchian-stock-breakout`: 48 rows in D and 48 in C, all `source_system: kimi_riseoftheclaw`,
++  closed 2026-03-09 → 2026-11-05. **N2's 44 MySQL rows are not in either sidecar** (they are
++  `source_system: kimi_riseoftheclaw_equity_breakout`, `id: n2_…`, closed 2026-11-16; zero
++  `n2_` rows in D, zero `kimi_riseoftheclaw_equity_breakout` rows in C). They are invisible
++  here because the MySQL merge in `collect_all_picks()` only pulls *non-crypto* closed history
++  and the live sidecar's export/dedupe already had 48 donchian rows from the JSON source.
++  This confirms the brief's caution: N2's inserts are not in the local collection path.
++
++### 2.4 Digest mismatch is expected, by design
++
++[`resolved_closed_view.py:323`](alpha_engine/resolved_closed_view.py:323) hashes the `rows`
++list after sorting by `closed_at`, and the file is rewritten each build. Any two runs with a
++single different row produce a different digest. So digest inequality carries **no**
++information about correctness on its own; what it does carry is that no published digest can
++be re-verified from the repository.
++
++## 3. What the ledger actually says about its own digest
++
++The committed ledger (`origin/main`) is honest about this: `mode: canonical`,
++`loaded_from_sidecar: true`, `canonical_rows_sha256 = ed25b59c…` (the payload block's value),
++and it scores the fetched live sidecar. The worktree copy adds `digest_stale: true` and a note
++that the regenerated sidecar does not reproduce the published digest. Both statements are
++consistent with what §2 found.
++
++## 4. Ruling: which surface is authoritative?
++
++Candidates, ruled on rather than picked:
++
++- **`audit3_ledger.json`** (published digest + explicit denominator contract): the best
++  *documented* surface, and its `coverage.denominator` block is the only place that names its
++  population, cost model and win definition. But its rows are copied from whatever payload the
++  sidecar held at fetch time, and the sidecar is never retained. It is authoritative *about its
++  contract*, not *about the count*.
++- **`dashboard_data.json`**: what the pages render, but gitignored and overwritten every 3
++  hours; the live copy and the local copy differ by 11 rows within 6 hours. It is a display
++  snapshot, not a record.
++- **The live `/audit/...` copy**: freshest and internally self-consistent (its digest verifies
++  for its own rows), but it is simply the latest FTP overwrite of a file that is gone on the
++  next deploy. Verifiable *now*, unreproducible *later*.
++
++**Ruling: none of them is authoritative for a quotable count, and that is a P0.**
++Every surface is an un-versioned regeneration of a mutable book; the rows file has never been
++committed (`git log --all` empty for it, and `dashboard_data.json` is gitignored by
++[`.gitignore:222`](.gitignore:222)). A digest over a file that is regenerated every run and
++retained nowhere is not a reproducibility contract. Until the rows file is retained by CI,
++**no published closed-pick count should be quoted as fact**; quote the live number with its
++timestamp, or nothing.
++
++The live surface is the least-wrong *operational* number (freshest, self-verifying); the
++ledger is the least-wrong *methodological* one (it states its denominator). Neither is
++reproducible.
++
++## 5. The one change made
++
++**Changed:** one additive step in [`audit3-ledger.yml`](.github/workflows/audit3-ledger.yml:252)
++that uploads `/tmp/audit3/resolved_closed_picks_net.json` (the sidecar the ledger just scored)
++as the `audit3-canonical-rows` artifact, `retention-days: 90`, `if: always()`,
++`if-no-files-found: warn`.
++
++Why this and not committing the file: committing the rows file from the 3-hourly dashboard job
++adds ~3.8 MB per run to git history (the same repo-bloat class the 2026-05-22 fix removed for
++`dashboard_data.json`), and the live file changes every run, so the digest would still point at
++a moving target. An artifact keeps the exact bytes behind each published digest for 90 days at
++zero git cost. No `push:` trigger was added; `[skip ci]` behaviour is untouched
++(the workflow's commit step is unchanged). YAML parses (15 steps, both artifact steps present).
++
++Verification of constraints: `reports/forward_observations.jsonl` md5 still
++`fb4c12cf33fe18153661669df5540a55`; no published digest was overwritten; no row was deleted.
++
++## 6. What remains unresolved
++
++1. **No retained historical payload.** The 7,508 → 5,994 cohort move and the exact composition
++   of the 8,769 book cannot be verified after the fact; only current copies exist.
++2. **The rows file is still not versioned.** The artifact helps for future runs but the
++   existing published digests (`63609da5…`, `ed25b59c…`, `e346e65f…`) remain unverifiable.
++3. **Local vs CI input divergence.** Untracked/gignored inputs (`baby_strats_dashboard.json`,
++   other pick JSON) make a local regeneration non-reproducible by construction; D's 10,968 is a
++   local book, not a claim about the production book.
++4. **Zero-PnL handling differs** between the worktree predicate (quarantined) and the published
++   sidecar (81 zero-PnL rows in C survived the live run's older code).
++5. **`reports/audit3_ledger.json` does not exist**; the brief's path is wrong and should be
++   `audit_dashboard/data/audit3_ledger.json`.
+-- 
+2.56.1.windows.2
+

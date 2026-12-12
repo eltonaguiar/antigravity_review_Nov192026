@@ -1,0 +1,400 @@
+From 1689655538eef99131939e7ba34b7460851240e8 Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <github-actions[bot]@users.noreply.github.com>
+Date: Fri, 4 Dec 2026 04:47:53 +0000
+Subject: [PATCH] fix(gha): fetch digest logs via gh run view --log
+
+Replace gh api .../jobs/<id>/logs + --allow-escape-sequences probing with
+gh run view --log --job, which works on both gh 2.45 and >=2.60 and stops
+the failure digest from self-blinding on escape-sequence refusals.
+
+Co-authored-by: Cursor <cursoragent@cursor.com>
+---
+ tests/test_gha_raw_logs_escape.py             | 112 +++++++-----------
+ tools/gha_raw_logs.py                         |  75 +++++-------
+ .../2026-12-04-gha-digest-log-fetch-fix.md    |  77 ++++--------
+ 3 files changed, 96 insertions(+), 168 deletions(-)
+
+diff --git a/tests/test_gha_raw_logs_escape.py b/tests/test_gha_raw_logs_escape.py
+index 5ca3b5782971b..b5c3c8cfb96b6 100644
+--- a/tests/test_gha_raw_logs_escape.py
++++ b/tests/test_gha_raw_logs_escape.py
+@@ -5,18 +5,16 @@ diagnosis:
+ 
+ 1. `gh api .../actions/jobs/<id>/logs` on newer gh aborts with
+    "the response contains terminal escape sequences; pass
+-   --allow-escape-sequences to output it anyway". `api_raw()` called it with no
+-   flag, so every failing job recorded `fetch error` instead of a log.
+-   The flag does NOT exist on gh 2.45.0, so it must be probed, never assumed.
++   --allow-escape-sequences to output it anyway". That flag does NOT exist on
++   gh 2.45.0. The fix is to stop calling that endpoint and use
++   `gh run view --log --job <id>` instead (works on both fleets).
+ 
+ 2. `extract_cause()` filtered the generic "Process completed with exit code N"
+    annotation out of *both* the cause and the outcome. For exit-code-only
+    failures — the most common class — the digest then reported
+    "no error line found in log" for a log that says `exit code 56`.
+ 
+-These tests stub subprocess entirely; no gh binary and no network needed. The
+-refusing-gh path cannot be exercised against the local gh 2.45.0 (it prints the
+-log happily), which is precisely why it is pinned here.
++These tests stub subprocess entirely; no gh binary and no network needed.
+ """
+ from __future__ import annotations
+ 
+@@ -27,14 +25,6 @@ import pytest
+ 
+ REPO = Path(__file__).resolve().parents[1]
+ 
+-ESCAPE_REFUSAL = (
+-    b"the response contains terminal escape sequences; "
+-    b"pass --allow-escape-sequences to output it anyway"
+-)
+-HELP_WITH_FLAG = b"      --allow-escape-sequences   Trust the response content\n"
+-HELP_WITHOUT_FLAG = b"      --cache duration   Cache the response\n"
+-JOB_PATH = "/repos/o/r/actions/jobs/123/logs"
+-
+ 
+ @pytest.fixture(scope="module")
+ def gha_raw_logs():
+@@ -53,14 +43,6 @@ class _FakeProc:
+         self.stderr = stderr
+ 
+ 
+-@pytest.fixture(autouse=True)
+-def _reset_probe(gha_raw_logs):
+-    """The probe is cached on the module; every test needs a cold cache."""
+-    gha_raw_logs._ESCAPE_FLAG = None
+-    yield
+-    gha_raw_logs._ESCAPE_FLAG = None
+-
+-
+ def _stub(monkeypatch, mod, outputs, record):
+     calls = {"n": 0}
+ 
+@@ -75,60 +57,52 @@ def _stub(monkeypatch, mod, outputs, record):
+     return calls
+ 
+ 
+-def test_flag_is_appended_when_gh_help_lists_it(gha_raw_logs, monkeypatch):
+-    record = []
+-    _stub(monkeypatch, gha_raw_logs,
+-          [_FakeProc(0, stdout=HELP_WITH_FLAG), _FakeProc(0, stdout=b"log body")], record)
+-    raw = gha_raw_logs.api_raw(JOB_PATH)
+-    assert raw == b"log body"
+-    assert record[0][:3] == ["gh", "api", "--help"]
+-    assert "--allow-escape-sequences" in record[1], record[1]
+-
+-
+-def test_flag_is_not_appended_on_older_gh(gha_raw_logs, monkeypatch):
+-    """gh 2.45.0: no such flag in --help, and the plain call works."""
++def test_fetch_job_log_uses_gh_run_view(gha_raw_logs, monkeypatch):
+     record = []
+-    _stub(monkeypatch, gha_raw_logs,
+-          [_FakeProc(0, stdout=HELP_WITHOUT_FLAG), _FakeProc(0, stdout=b"log body")], record)
+-    raw = gha_raw_logs.api_raw(JOB_PATH)
+-    assert raw == b"log body"
+-    assert "--allow-escape-sequences" not in record[1], record[1]
+-
+-
+-def test_flag_is_not_added_to_non_log_endpoints(gha_raw_logs, monkeypatch):
+-    """The flag is a log-endpoint workaround; it must not leak onto every call.
+-
+-    A non-log endpoint short-circuits before the --help probe, so exactly one
+-    subprocess call happens and the flag is never mentioned.
+-    """
++    _stub(monkeypatch, gha_raw_logs, [_FakeProc(0, stdout=b"job\tstep\tlog body\n")], record)
++    raw = gha_raw_logs.fetch_job_log("o/r", 111, 222)
++    assert raw == b"job\tstep\tlog body\n"
++    assert record == [[
++        "gh", "run", "view", "111",
++        "--repo", "o/r",
++        "--log",
++        "--job", "222",
++    ]], record
++
++
++def test_fetch_job_routes_through_run_view(gha_raw_logs, monkeypatch):
+     record = []
+-    _stub(monkeypatch, gha_raw_logs,
+-          [_FakeProc(0, stdout=b'{"jobs": []}'), _FakeProc(0, stdout=b'{"jobs": []}')], record)
+-    gha_raw_logs.api_raw("/repos/o/r/actions/runs/1/jobs")
+-    assert record == [["gh", "api", "/repos/o/r/actions/runs/1/jobs"]], record
++    body = (
++        b"index\tIndex All Creator Content\t"
++        b"##[error]Process completed with exit code 56.\n"
++    )
++    _stub(monkeypatch, gha_raw_logs, [_FakeProc(0, stdout=body)], record)
++    info = gha_raw_logs.fetch_job("o/r", 222, "index-content", 111, save=False)
++    assert record[0][:4] == ["gh", "run", "view", "111"]
++    assert "--log" in record[0]
++    assert "--job" in record[0] and "222" in record[0]
++    assert "allow-escape-sequences" not in " ".join(record[0])
++    assert info["cause"] == "##[error]Process completed with exit code 56."
+ 
+ 
+-def test_refusal_message_triggers_one_retry_with_the_flag(gha_raw_logs, monkeypatch):
+-    """A gh that refuses but does NOT advertise the flag in --help must still be retried."""
++def test_fetch_job_log_raises_on_failure(gha_raw_logs, monkeypatch):
+     record = []
+-    _stub(monkeypatch, gha_raw_logs,
+-          [_FakeProc(0, stdout=HELP_WITHOUT_FLAG),
+-           _FakeProc(1, stderr=ESCAPE_REFUSAL),
+-           _FakeProc(0, stdout=b"log body")], record)
+-    raw = gha_raw_logs.api_raw(JOB_PATH)
+-    assert raw == b"log body"
+-    assert record[1] == ["gh", "api", JOB_PATH]
+-    assert record[2] == ["gh", "api", JOB_PATH, "--allow-escape-sequences"]
++    _stub(monkeypatch, gha_raw_logs, [_FakeProc(1, stderr=b"HTTP 404: Not Found")], record)
++    with pytest.raises(RuntimeError, match="failed rc=1"):
++        gha_raw_logs.fetch_job_log("o/r", 1, 2)
++    assert len(record) == 1
+ 
+ 
+-def test_unrelated_error_is_raised_not_retried(gha_raw_logs, monkeypatch):
+-    record = []
+-    _stub(monkeypatch, gha_raw_logs,
+-          [_FakeProc(0, stdout=HELP_WITHOUT_FLAG), _FakeProc(2, stderr=b"HTTP 404: Not Found")],
+-          record)
+-    with pytest.raises(RuntimeError, match="failed rc=2"):
+-        gha_raw_logs.api_raw(JOB_PATH)
+-    assert len(record) == 2  # help probe + the single attempt
++def test_run_view_prefix_and_ansi_are_stripped(gha_raw_logs):
++    raw = (
++        b"job\tstep\t\x1b[31m##[error]Process completed with exit code 56.\x1b[0m\n"
++        b"job\tstep\t\x1b[1;33mwarning\x1b[0m plain text\n"
++    )
++    lines = gha_raw_logs.clean_lines(raw)
++    assert lines[0] == "##[error]Process completed with exit code 56."
++    assert lines[1] == "warning plain text"
++    assert all("\x1b" not in ln for ln in lines)
++    assert all("\t" not in ln for ln in lines)
+ 
+ 
+ def test_ansi_escapes_are_stripped_from_log_lines(gha_raw_logs):
+diff --git a/tools/gha_raw_logs.py b/tools/gha_raw_logs.py
+index f5b07b6162e8b..ae8a0e22cc6f2 100644
+--- a/tools/gha_raw_logs.py
++++ b/tools/gha_raw_logs.py
+@@ -1,11 +1,14 @@
+ #!/usr/bin/env python3
+ """Fetch GitHub Actions *raw* job logs and extract the actual failure cause.
+ 
+-The UI's "View raw logs" link is just a redirect to a signed Azure blob URL that
+-expires in ~10 minutes. That redirect can be followed directly with the
+-authenticated session, so raw logs are available programmatically:
++Job logs are fetched with:
+ 
+-    gh api /repos/{repo}/actions/jobs/{job_id}/logs   -> plain-text job log
++    gh run view <run_id> --repo <repo> --log --job <job_id>
++
++That path avoids `gh api .../actions/jobs/<id>/logs`, which on gh >= 2.60 aborts
++with "pass --allow-escape-sequences" — a flag that does not exist on older gh
++(2.45.0). Using `gh run view --log` works across both fleets and is what the
++GHA Failure Digest relies on (issue #1389 / PR #1397 follow-up).
+ 
+ Three modes:
+ 
+@@ -42,30 +45,12 @@ LOG_DIR = Path("reports/gha_logs")
+ # Timestamps prefixed to every line by the runner: "2026-11-25T23:23:22.6916319Z ".
+ TS_RE = re.compile(r"^\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z ?")
+ 
+-# ANSI/terminal escapes. Job logs are full of colour codes, and newer `gh` refuses
+-# to print them at all (see _supports_escape_flag). Stripping them here means an
+-# extracted cause never carries `\x1b[31m` noise into the digest issue.
+-ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07|\x1b[@-Z\\-_]")
+-
+-# `gh api .../logs` on gh >= 2.60 aborts with "the response contains terminal
+-# escape sequences; pass --allow-escape-sequences" instead of printing the log.
+-# That flag does not exist on older gh (2.45.0 on this box), so it is probed once
+-# and only appended when the local binary actually knows it. Without this the
+-# GHA Failure Digest printed `fetch error` for EVERY failing job and shipped no
+-# diagnosis at all (issue #1389, 2026-12-04).
+-_ESCAPE_FLAG: bool | None = None
+-
++# `gh run view --log` prefixes every line with "job_name<TAB>step_name<TAB>".
++RUN_VIEW_PREFIX_RE = re.compile(r"^[^\t\n]+\t[^\t\n]+\t")
+ 
+-def _supports_escape_flag() -> bool:
+-    global _ESCAPE_FLAG
+-    if _ESCAPE_FLAG is None:
+-        try:
+-            p = subprocess.run(["gh", "api", "--help"], capture_output=True, timeout=30)
+-            help_text = (p.stdout + p.stderr).decode("utf-8", "replace")
+-            _ESCAPE_FLAG = "allow-escape-sequences" in help_text
+-        except Exception:
+-            _ESCAPE_FLAG = False
+-    return bool(_ESCAPE_FLAG)
++# ANSI/terminal escapes. Job logs are full of colour codes; stripping them here
++# means an extracted cause never carries `\x1b[31m` noise into the digest issue.
++ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07|\x1b[@-Z\\-_]")
+ 
+ # Ordered by diagnostic value: a specific annotation beats a bare exit code.
+ # `##[error]` is the runner's own annotation format and is authoritative. The bare
+@@ -153,25 +138,19 @@ def api_json(path: str) -> dict:
+     return json.loads(sh(["gh", "api", path]))
+ 
+ 
+-def api_raw(path: str) -> bytes:
+-    """GET a raw endpoint, tolerating gh's escape-sequence refusal on job logs.
++def fetch_job_log(repo: str, run_id: int, job_id: int) -> bytes:
++    """Fetch one job's plain-text log via `gh run view --log`.
+ 
+-    Two failure modes have to be covered, because the fleet runs several gh
+-    versions: the flag exists and must be passed (gh >= 2.60), or the flag does
+-    not exist and the call works anyway (gh 2.45). A third case is a gh that
+-    refuses without listing the flag in --help, so the message itself triggers
+-    one retry with the flag appended.
++    Prefer this over `gh api .../jobs/<id>/logs`: newer gh refuses that endpoint
++    unless `--allow-escape-sequences` is passed, and that flag does not exist on
++    older gh. `gh run view --log` works on both.
+     """
+-    cmd = ["gh", "api", path]
+-    wants_logs = path.split("?")[0].rstrip("/").endswith("/logs")
+-    if wants_logs and _supports_escape_flag():
+-        cmd.append("--allow-escape-sequences")
+-    try:
+-        return sh(cmd, binary=True)
+-    except RuntimeError as exc:
+-        if wants_logs and "--allow-escape-sequences" not in cmd and "escape sequence" in str(exc):
+-            return sh(cmd + ["--allow-escape-sequences"], binary=True)
+-        raise
++    return sh([
++        "gh", "run", "view", str(run_id),
++        "--repo", repo,
++        "--log",
++        "--job", str(job_id),
++    ], binary=True)
+ 
+ 
+ def parse_id(value: str, kind: str = "run") -> int:
+@@ -189,7 +168,11 @@ def parse_id(value: str, kind: str = "run") -> int:
+ 
+ def clean_lines(raw: bytes) -> list[str]:
+     text = ANSI_RE.sub("", raw.decode("utf-8", "replace"))
+-    return [TS_RE.sub("", ln) for ln in text.splitlines()]
++    out: list[str] = []
++    for ln in text.splitlines():
++        ln = RUN_VIEW_PREFIX_RE.sub("", ln)
++        out.append(TS_RE.sub("", ln))
++    return out
+ 
+ 
+ def extract_cause(lines: list[str]) -> tuple[str, list[str], str | None]:
+@@ -240,7 +223,7 @@ def extract_cause(lines: list[str]) -> tuple[str, list[str], str | None]:
+ 
+ 
+ def fetch_job(repo: str, job_id: int, job_name: str, run_id: int, save: bool) -> dict:
+-    raw = api_raw(f"/repos/{repo}/actions/jobs/{job_id}/logs")
++    raw = fetch_job_log(repo, run_id, job_id)
+     lines = clean_lines(raw)
+     cause, support, outcome = extract_cause(lines)
+     log_path = None
+diff --git a/updates/2026-12-04-gha-digest-log-fetch-fix.md b/updates/2026-12-04-gha-digest-log-fetch-fix.md
+index 63122eaaf1a5b..9f5898c8cb310 100644
+--- a/updates/2026-12-04-gha-digest-log-fetch-fix.md
++++ b/updates/2026-12-04-gha-digest-log-fetch-fix.md
+@@ -1,8 +1,9 @@
+-# GHA Failure Digest shipped no diagnosis — log fetch and exit-code fallback fixed
++# GHA Failure Digest log fetch — use `gh run view --log` (not `gh api .../logs`)
+ 
+ **Date:** 2026-12-04
+ **Files:** `tools/gha_raw_logs.py`, `tests/test_gha_raw_logs_escape.py`
+ **Consumer:** `.github/workflows/gha-failure-digest.yml` → issue #1389
++**Related:** PR #1397 (first pass: probe `--allow-escape-sequences`); this follow-up replaces that path.
+ 
+ ## What was broken
+ 
+@@ -14,68 +15,38 @@ Every entry in the digest issue carried a **fetch error instead of a diagnosis**
+   to output it anyway
+ ```
+ 
+-Two independent defects.
++PR #1397 patched `api_raw()` to probe for `--allow-escape-sequences` and append it
++only on `/logs` endpoints. That still depends on a flag that **does not exist on
++gh 2.45.0** and is easy to get wrong across the fleet.
+ 
+-**1. The log fetch could never succeed.**
+-
+-- `api_raw()` called `gh api /repos/{repo}/actions/jobs/{id}/logs` with no flag.
+-- On gh ≥ 2.60 that endpoint refuses a body containing ANSI escapes unless
+-  `--allow-escape-sequences` is passed. So every failing job recorded `fetch error`
+-  and the digest published no cause at all.
+-- The flag **does not exist on gh 2.45.0** (`gh api --help` has no mention of it), so
+-  it cannot simply be hard-coded — this fleet runs several gh versions.
+-
+-**2. Exit-code-only failures reported nothing, even with the log in hand.**
+-
+-`extract_cause()` filtered `Process completed with exit code N` out of *both* the
+-cause and the outcome (it is in the `GENERIC` tuple). For the most common failure
+-class — a step that just exported a non-zero status — the digest therefore printed
+-`cause: no error line found in log` for a log that plainly said `exit code 56`.
+-
+-## What changed
++## What changed (this follow-up)
+ 
+ `tools/gha_raw_logs.py`:
+ 
+-- New `_supports_escape_flag()` probes `gh api --help` once and caches the answer.
+-- `api_raw()` appends `--allow-escape-sequences` **only** for `/logs` endpoints and
+-  only when the local gh advertises it. If a gh refuses with the escape-sequence
+-  message but does not list the flag in `--help`, one retry is made with the flag
+-  appended. Non-log endpoints never probe and never see the flag.
+-- New `ANSI_RE`; `clean_lines()` now strips ANSI/OSC escapes as well as the runner's
+-  timestamp prefix, so an extracted cause never carries colour codes.
+-- `extract_cause()` now builds `outcome` from **all** `##[error]` annotations
+-  (generic ones included — an exit code is legitimate as "how it ended"), and when
+-  no specific cause survives the generic filter it returns the terminal annotation
+-  as the cause instead of "no error line found in log".
++- **`fetch_job_log()`** calls `gh run view <run_id> --repo <repo> --log --job <job_id>`.
++- **`fetch_job()`** uses that helper; the `gh api .../jobs/<id>/logs` path and the
++  `_supports_escape_flag` / `--allow-escape-sequences` probe are **gone**.
++- `clean_lines()` strips the `job<TAB>step<TAB>` prefix that `gh run view --log`
++  adds, plus ANSI escapes and runner timestamps (kept from #1397).
++- `extract_cause()` exit-code-only fallback from #1397 is unchanged: a bare
++  `##[error]Process completed with exit code N` becomes the cause when nothing
++  more specific survives the generic filter.
+ 
+-The last point is deliberately not "guess a root cause from the exit code": for the
+-`curl 56` case the digest now reports exactly what the log says, and a human reads
+-`56 = receive failure`. Fabricating `network_error` from an exit code is the pattern
+-`docs/AGENT_DIFF_FABRICATION_PATTERN_2026-05-31.md` exists to prevent.
++`.github/workflows/gha-failure-digest.yml` is unchanged — it already shells into
++`tools/gha_raw_logs.py`; the fetch path lives in the tool.
+ 
+ ## Verification
+ 
+ - `python3 -m py_compile tools/gha_raw_logs.py` → clean.
+ - `python3 -m pytest tests/test_gha_raw_logs_escape.py tests/test_gha_raw_logs_rate_limit.py -q`
+-  → **14 passed** (9 new, 5 pre-existing unchanged).
+-- The refusing-gh path cannot occur on this box (gh 2.45.0 prints logs happily), so it
+-  is pinned by stubbed tests: flag appended when advertised, not appended when absent,
+-  not added to non-log endpoints, one retry on the refusal message, unrelated errors
+-  raised without retry.
+-- Live end-to-end against the real red run `47262209721`, before → after:
++  → pass (stubbed: proves `gh run view --log --job`, prefix strip, exit-code cause).
++- Live smoke (gh 2.45.0): `gh run view <rid> --log --job <jid>` returns log text;
++  `gh api --help` has **no** `--allow-escape-sequences`.
+ 
+-```
+-- job `index-content` — failing step: **Index All Creator Content (Batch 4 - remaining creators)** (1896 log lines)
+-  - cause: `no error line found in log`          # before
+-  - cause: `##[error]Process completed with exit code 56.`   # after
+-```
++## Proof the fetch path is fixed
+ 
+-The `fetch error` line is gone in both runs, because this box's gh never refused; the
+-stubbed tests are the proof for the runner's newer gh.
+-
+-## Not fixed here
++```text
++fetch_job → fetch_job_log → ["gh", "run", "view", run_id, "--repo", repo, "--log", "--job", job_id]
++```
+ 
+-The digest still lists a workflow whose *latest* run failed even when that run was a
+-one-off `push` on an abandoned branch or belongs to a `disabled_manually` workflow
+-(9 reds in the census, only 1 of them a live `main` schedule — see issue #1389). That
+-is a filtering decision for the workflow, not a log-fetch bug.
++No `gh api .../logs`. No `--allow-escape-sequences`.
+-- 
+2.56.1.windows.2
+

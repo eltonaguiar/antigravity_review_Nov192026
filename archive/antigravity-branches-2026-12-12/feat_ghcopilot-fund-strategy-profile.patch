@@ -1,0 +1,360 @@
+From 6cc0a59f5a04c1cb30285a5fdb3b3100548f47e4 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <elton@findtorontoevents.ca>
+Date: Fri, 23 Oct 2026 05:09:22 +0000
+Subject: [PATCH] feat: explain fund strategy mandates and missing evidence
+
+Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>
+---
+ audit_dashboard/funds.html                    |  68 ++++++++++
+ tests/test_fund_strategy_profile.js           |  57 +++++++++
+ tests/test_fund_strategy_profile_browser.js   |  47 +++++++
+ ...2026-10-23-fund-strategy-profile-and-qa.md | 119 ++++++++++++++++++
+ 4 files changed, 291 insertions(+)
+ create mode 100644 tests/test_fund_strategy_profile.js
+ create mode 100644 tests/test_fund_strategy_profile_browser.js
+ create mode 100644 updates/2026-10-23-fund-strategy-profile-and-qa.md
+
+diff --git a/audit_dashboard/funds.html b/audit_dashboard/funds.html
+index cbfa2d40d42c4..cfe94f4c1174d 100644
+--- a/audit_dashboard/funds.html
++++ b/audit_dashboard/funds.html
+@@ -132,6 +132,13 @@ a:hover { text-decoration:underline; }
+ .fact-sheet h3 { font-size:14px; font-weight:700; margin-bottom:12px; color:var(--cyan); }
+ .fact-row { display:flex; justify-content:space-between; padding:4px 0; border-bottom:1px solid rgba(30,30,48,0.3); font-size:12px; }
+ .fact-row .label { color:var(--text-dim); }
++.strategy-profile .fact-row { gap:16px; align-items:flex-start; }
++.strategy-profile .fact-row .label { flex:0 0 120px; }
++.strategy-profile .fact-row span:last-child { min-width:0; overflow-wrap:anywhere; }
++.strategy-profile details { margin-top:12px; font-size:12px; }
++.strategy-profile summary { cursor:pointer; color:var(--cyan); }
++.strategy-profile p, .strategy-profile li { font-size:12px; line-height:1.6; margin:8px 0; }
++.strategy-profile ul { padding-left:20px; }
+ 
+ /* Filters */
+ .filter-bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:16px 0; }
+@@ -974,6 +981,64 @@ function renderFundList() {
+   });
+ }
+ 
++// ===== FUND STRATEGY PROFILE =====
++function profileText(value) {
++  return typeof value === 'string' ? value.trim() : '';
++}
++
++function profileEscape(value) {
++  return profileText(value).replace(/[&<>"']/g, ch => ({
++    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
++  })[ch]);
++}
++
++function renderStrategyProfile(sys) {
++  const supplied = sys.strategy_profile;
++  const profile = supplied && typeof supplied === 'object' && !Array.isArray(supplied) ? supplied : {};
++  const row = (label, value) => `<div class="fact-row"><span class="label">${label}</span><span>${profileEscape(value) || 'Not supplied'}</span></div>`;
++  const strategies = Array.isArray(sys.strategies) ? sys.strategies : [];
++  const names = [...new Set(strategies.map(s => profileText(s && s.name)).filter(Boolean))];
++  const descriptions = names.slice(0, 10).map(name => {
++    // Only exact entries have editorial descriptions; fuzzy name matches are not specifications.
++    const info = Object.prototype.hasOwnProperty.call(STRAT_INFO, name) ? STRAT_INFO[name] : null;
++    return `<li><strong>${profileEscape(name)}</strong>: ${info ? profileEscape(info.desc) : 'Not supplied: no exact strategy description.'}${
++      info && profileText(info.eli5) ? `<details><summary>ELI5: explain this method</summary><p>${profileEscape(info.eli5)}</p></details>` : ''
++    }</li>`;
++  }).join('');
++  let source = 'Source URL unavailable or invalid';
++  const sourceUrl = profileText(profile.source_url);
++  if (/^https?:\/\//i.test(sourceUrl)) {
++    try {
++      const parsed = new URL(sourceUrl);
++      if (parsed.hostname && !parsed.username && !parsed.password) {
++        source = `<a href="${profileEscape(parsed.href)}" target="_blank" rel="noopener noreferrer">Strategy specification / issuer document</a>`;
++      }
++    } catch (error) {
++      source = 'Source URL unavailable or invalid';
++    }
++  }
++  return `<section class="fact-sheet strategy-profile" aria-label="Strategy and evidence">
++    <h3>Strategy: purpose, rules and evidence</h3>
++    <p>These are simulated trading-system portfolios, not regulated mutual funds. Not financial advice.</p>
++    <p>Any supplied profile is publisher-reported metadata, not an independent verification. Missing specification fields remain visible below.</p>
++    ${row('Objective', profile.objective)}
++    ${row('Strategy', profile.strategy)}
++    ${row('Allocation / sizing', profile.allocation)}
++    ${row('Holding / exit rules', profile.exits)}
++    ${row('Benchmark', profile.benchmark)}
++    ${row('Risks', profile.risks)}
++    ${row('Does it deliver?', profile.verification || 'Unverified: headline returns and trust tiers do not establish mandate delivery or market-beating skill.')}
++    <div class="fact-row"><span class="label">Specification source</span><span>${source}</span></div>
++    ${row('Source checked', profile.checked_at)}
++    <details><summary>ELI5: what are we checking?</summary><p>${profileEscape(profile.eli5) || 'An index fund should follow its route cheaply; an active strategy must justify its detours after costs. A return scoreboard alone does not certify either job.'}</p></details>
++    <details><summary>Methods observed in this system (${names.length})</summary>
++      <p>Names come from the payload strategy breakdown. Exact-match descriptions below are editorial explanations, not an executable specification or proof of profitability. Missing rules are not inferred from names or current holdings.</p>
++      ${descriptions ? `<ul>${descriptions}</ul>` : '<p>Not supplied: no strategy breakdown.</p>'}
++      ${names.length > 10 ? `<p>${names.length - 10} additional strategies are listed in the dashboard payload.</p>` : ''}
++    </details>
++  </section>`;
++}
++
+ // ===== RENDER: FUND DETAIL MODAL =====
+ function showFundDetail(name) {
+   const sys = D.systems.find(s => s.name === name);
+@@ -987,6 +1052,8 @@ function showFundDetail(name) {
+   let h = `<h2>${name.replace(/_/g,' ')}</h2>
+     <div class="sub"><span class="badge badge-${t.toLowerCase()}">${t}</span> &bull; Risk: ${rl} (${risk}/5) &bull; ${sys.closed_picks||0} closed trades &bull; ${sys.active_picks||0} active holdings</div>`;
+ 
++  h += renderStrategyProfile(sys);
++
+   // Key stats with tooltips
+   h += `<div class="stat-grid">
+     <div class="stat-card"><div class="val ${pnlClass((sys.win_rate||0)-50)}">${fmt(Math.min(100, sys.win_rate||0))}%</div><div class="lbl">Win Rate</div><div class="tip">% of trades hitting take-profit</div></div>
+@@ -1299,6 +1366,7 @@ function renderFactSheets() {
+     const rl = RISK_LABELS[risk];
+     return `<div class="fact-sheet" style="margin-bottom:16px;">
+       <h3>${sys.name.replace(/_/g,' ')} <span class="badge badge-${t.toLowerCase()}" style="margin-left:8px">${t}</span></h3>
++      ${renderStrategyProfile(sys)}
+       <div style="display:grid;grid-template-columns:1fr 1fr;gap:0;">
+         <div class="fact-row"><span class="label">Win Rate</span><span class="${pnlClass((sys.win_rate||0)-50)}">${fmt(sys.win_rate)}%</span></div>
+         <div class="fact-row"><span class="label">Profit Factor</span><span>${fmt(sys.profit_factor,2)}</span></div>
+diff --git a/tests/test_fund_strategy_profile.js b/tests/test_fund_strategy_profile.js
+new file mode 100644
+index 0000000000000..8aaa6cf99e3ac
+--- /dev/null
++++ b/tests/test_fund_strategy_profile.js
+@@ -0,0 +1,57 @@
++'use strict';
++const assert = require('node:assert/strict');
++const fs = require('node:fs');
++const path = require('node:path');
++const vm = require('node:vm');
++const html = fs.readFileSync(path.join(__dirname, '../audit_dashboard/funds.html'), 'utf8');
++const start = html.indexOf('// ===== FUND STRATEGY PROFILE =====');
++const end = html.indexOf('// ===== RENDER: FUND DETAIL MODAL =====', start);
++assert.ok(start >= 0 && end > start, 'Profile implementation is present');
++const context = { URL, STRAT_INFO: { exact_rule: {cat: 'Trend', desc: 'Editorial description', eli5: 'Follow a moving train.'} } };
++vm.createContext(context);
++vm.runInContext(html.slice(start, end), context);
++const render = context.renderStrategyProfile;
++let out = render({name: 'unknown', strategies: [{name: 'exact_rule_variant'}]});
++assert.match(out, /Not supplied/);
++assert.doesNotMatch(out, /Editorial description/);
++assert.match(out, /not regulated mutual funds/i);
++assert.match(out, /does not certify/i);
++out = render({strategies: [{name: 'exact_rule'}]});
++assert.match(out, /Editorial description/);
++assert.match(out, /not an executable specification/);
++assert.match(out, /<details>/);
++out = render({strategy_profile: {
++  objective: '<img src=x onerror=alert(1)>', strategy: 'Hold 30% stocks / 70% bonds.',
++  allocation: '30/70', exits: 'Annual rebalance', benchmark: '30/70 comparator',
++  source_url: 'javascript:alert(1)', checked_at: '2026-10-23',
++  verification: 'Claimed only', eli5: 'A mixed basket.'
++}});
++assert.match(out, /&lt;img/);
++assert.doesNotMatch(out, /<img|href="javascript:/);
++assert.match(out, /Hold 30% stocks/);
++assert.match(out, /Claimed only/);
++assert.match(out, /Annual rebalance/);
++assert.match(out, /Source URL unavailable or invalid/);
++out = render({strategy_profile: {source_url: 'https://example.org/facts?a=1&b=2'}});
++assert.match(out, /href="https:\/\/example.org\/facts\?a=1&amp;b=2"/);
++assert.match(out, /rel="noopener noreferrer"/);
++for (const source_url of ['https://user:pass@example.org/', 'https://', 'data:text/html,test', '//example.org/']) {
++  out = render({strategy_profile: {source_url}});
++  assert.match(out, /Source URL unavailable or invalid/);
++  assert.doesNotMatch(out, /href=/);
++}
++for (const value of [null, [], 'bad', 42]) {
++  assert.doesNotThrow(() => render({strategy_profile: value, strategies: value}));
++}
++out = render({strategies: [null, {}, {name: 42}, {name: 'exact_rule'}, {name: 'exact_rule'}]});
++assert.match(out, /Methods observed in this system \(1\)/);
++const many = Array.from({length: 15}, (_, i) => ({name: `rule_${i}`}));
++out = render({strategies: many});
++assert.match(out, /5 additional strategies/);
++assert.doesNotMatch(out, /rule_14/);
++assert.match(html, /h \+= renderStrategyProfile\(sys\)/);
++assert.match(html, /\$\{renderStrategyProfile\(sys\)\}/);
++for (const script of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
++  new vm.Script(script[1]);
++}
++console.log('PASS: strategy profile metadata, missing rules, exact lookup, escaping, sources, limits, wiring and page syntax');
+diff --git a/tests/test_fund_strategy_profile_browser.js b/tests/test_fund_strategy_profile_browser.js
+new file mode 100644
+index 0000000000000..d988b7bca202c
+--- /dev/null
++++ b/tests/test_fund_strategy_profile_browser.js
+@@ -0,0 +1,47 @@
++'use strict';
++const assert = require('node:assert/strict');
++const fs = require('node:fs');
++const path = require('node:path');
++const { chromium } = require('playwright');
++const html = fs.readFileSync(path.join(__dirname, '../audit_dashboard/funds.html'), 'utf8');
++const start = html.indexOf('// ===== FUND STRATEGY PROFILE =====');
++const end = html.indexOf('// ===== RENDER: LIVE PICKS =====', start);
++const factsStart = html.indexOf('function renderFactSheets()');
++const factsEnd = html.indexOf('// ===== DATA LOADING =====', factsStart);
++
++(async () => {
++  const browser = await chromium.launch({headless: true});
++  try {
++    for (const width of [1280, 390]) {
++      const page = await browser.newPage({viewport: {width, height: 900}});
++      const errors = [];
++      page.on('pageerror', error => errors.push(error.message));
++      await page.setContent(html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ''));
++      await page.addScriptTag({content: `
++        const STRAT_INFO = {example: {desc: 'Fixture description', eli5: 'A basket, not a guarantee.'}};
++        const D = {systems: [{name: 'qa_fixture', closed_picks: 12, strategies: [{name: 'example'}]}], picks: {active: []}};
++        const getTier = () => 'WATCH', riskLevel = () => 3, growth10k = () => 10000;
++        const RISK_LABELS = {3: 'Medium'}, pnlClass = () => '', fmt = value => String(value || 0);
++        const riskMeterHTML = () => '';
++        ${html.slice(start, end)}
++        ${html.slice(factsStart, factsEnd)}
++        showFundDetail('qa_fixture'); renderFactSheets();
++      `});
++      const modal = page.locator('#modal-content .strategy-profile');
++      assert.equal(await modal.count(), 1);
++      assert.match(await modal.innerText(), /Not supplied/);
++      await modal.locator('summary').filter({hasText: 'what are we checking'}).click();
++      assert.equal(await modal.locator('details').first().getAttribute('open'), '');
++      await modal.locator('summary').filter({hasText: 'Methods observed'}).click();
++      assert.match(await modal.innerText(), /Fixture description/);
++      assert.equal(await page.locator('#factsheets-container .strategy-profile').count(), 1);
++      const fits = await modal.evaluate(el => el.scrollWidth <= el.clientWidth + 1);
++      assert.ok(fits, `Strategy block fits at width ${width}`);
++      assert.deepEqual(errors, []);
++      await page.close();
++      console.log(`PASS: actual modal and fact-sheet rendering, expandable explanations and layout at ${width}px`);
++    }
++  } finally {
++    await browser.close();
++  }
++})().catch(error => { console.error(error); process.exitCode = 1; });
+diff --git a/updates/2026-10-23-fund-strategy-profile-and-qa.md b/updates/2026-10-23-fund-strategy-profile-and-qa.md
+new file mode 100644
+index 0000000000000..cac489dadb5d7
+--- /dev/null
++++ b/updates/2026-10-23-fund-strategy-profile-and-qa.md
+@@ -0,0 +1,119 @@
++# Fund strategy explanations and session QA
++
++## What was missing
++
++The Strategy Funds page displayed performance and holdings without a consistent
++objective, method, allocation, exit-policy, benchmark or evidence section.
++Readers could mistake simulated trading systems for regulated mutual funds,
++or interpret a trust tier as proof that a stated objective was achieved.
++
++The user-supplied `file_funds.html` snapshot was byte-identical to this branch's
++pre-change page. No duplicate profile implementation was present. Open fund PRs
++#759 and #760 address research/accounting rather than this presentation change.
++Other agents' broad disclaimer and credential edits were left untouched.
++
++## What changed
++
++`audit_dashboard/funds.html` now calls one shared `renderStrategyProfile()` in
++both the system-detail modal and the Fact Sheets tab. The section shows:
++
++- Objective, strategy, allocation/sizing, holding/exit policy, benchmark and risks.
++- Publisher-reported evidence assessment, specification source and checked date.
++- Expandable plain-English explanation and observed strategy names.
++- Exact-match existing editorial descriptions, explicitly distinguished from
++  executable rules and independent validation.
++- Explicit missing-specification messages rather than inferred TP, SL, horizon,
++  allocations or profitability.
++- Text escaping and HTTP(S)-only specification links without embedded credentials.
++
++### Data contract
++
++The existing `system.strategies` array of `{name: string, ...}` is used immediately
++for observed methods. Exact existing `STRAT_INFO` entries supply editorial
++descriptions; fuzzy strategy-name matching is deliberately not used.
++
++An optional `system.strategy_profile` object supports string fields:
++`objective`, `strategy`, `allocation`, `exits`, `benchmark`, `risks`,
++`verification`, `source_url`, `checked_at`, `eli5`.
++
++**The backend does not currently emit that object.** No backend/payload schema was
++changed. On current payloads the method breakdown works, while absent mandate
++fields honestly remain "Not supplied." Populating those fields requires a reviewed
++source specification; this change does not pretend to have audited every system.
++Metadata is labelled publisher-reported, never independent proof.
++
++No scoring, trade gates, fees, price feeds or return calculations were changed.
++This is not a new mutual-fund recommendation list.
++
++## Verification
++
++New checks:
++
++- `node tests/test_fund_strategy_profile.js` — passed. Tests supplied/missing/
++  malformed metadata, exact-only descriptions, escaped text, safe/unsafe links,
++  long strategy lists, modal/fact-sheet callers and syntax of inline page scripts.
++- `node tests/test_fund_strategy_profile_browser.js` — passed at 1280px and 390px.
++  Chromium executes the actual modal/fact-sheet functions with deterministic
++  fixtures; checks expandable explanations, both callers, width and page errors.
++  It does not exercise production network feeds or certify financial claims.
++- `git -c core.whitespace=cr-at-eol diff --check` — passed. The HTML's existing
++  CRLF convention is preserved.
++
++Extended QA across this session's owned worktrees:
++
++| Surface | Exact validation | Result |
++|---|---|---|
++| FTP repair | `PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_ftp_credentials.py -q -p no:cacheprovider` | 21 passed |
++| FTP shell | `bash -n tools/deploy_sports_files.sh` | Passed |
++| Real FTPS | `python3 tools/ftp_credentials.py --check` | Authenticated and verified site access; no upload |
++| Fund durability | `PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_fund_durability.py -q -p no:cacheprovider` | 12 passed |
++| BTC daily MTM repair | `PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_crypto_published_mtm.py -q -p no:cacheprovider` | 14 passed |
++| Scorecard / paper monitor | `PYTHONDONTWRITEBYTECODE=1 python3 -m pytest tests/test_audit_scorecard.py tests/test_ghcopilot_paper_monitor.py -q -p no:cacheprovider` | 54 passed |
++| Scorecard UI | `node tests/test_audit_scorecard_ui.js` | 7 passed |
++| Dashboard card arithmetic | `node tests/test_card_metrics.js` | 14 passed |
++| Existing HC filter | `node tests/test_hc_filter.js` | FAIL: first "v3 PROVEN pick passes all gates" assertion |
++
++The HC test and its implementation are byte-identical to this branch's HEAD.
++The failure is pre-existing, not evidence that this UI change altered trading gates.
++It remains unresolved; this is not an all-green/full-repository QA claim.
++
++## Cross-agent QA boundaries
++
++Zoo's supplied report says `updates/qa_report.md` contains a 97% disclaimer
++inventory. That file and the alleged canonical audit-report path are absent from
++this branch snapshot, so the counts were not independently certified.
++`KIMI_RISEOFTHECLAW/index.html` does have zero literal "not financial advice"
++matches, consistent with Zoo's narrow phrase check. Phrase presence/absence alone
++is not a legal-compliance or financial-integrity assessment.
++
++Earlier COMMUNITY notes have dated corrections: the merged table predates
++OpenCode's 04:27 fixes. The later Grok scorecard cross-check and fund
++promise-versus-delivery report explain those updates; do not interpret the older
++snapshot as the newest state.
++
++## Viable next research, not invented winners
++
++1. **Index implementation:** compare net tracking difference, broker availability,
++   fund series and total purchase costs. TDB902 is a Canadian mutual-fund lead,
++   not a proven best-in-class ranking; RBC availability remains unverified.
++2. **Active-manager attribution:** reconcile VPMCX/FCNTX distribution-adjusted
++   returns with issuer tables, then compare style-matched rolling windows and
++   manager eras. FOCPX still needs an independent replay.
++3. **Catalyst-based equity continuation:** the user's BHVN/MLTX/EGBN/POOL/HCSG
++   screenshot is selected after the jumps. It cannot establish an early-warning
++   edge. Earnings/news timestamp, next executable entry, failed catalysts and
++   delisted stocks are required before testing a frozen hypothesis.
++4. **Do not rerun failed selectors under new names:** trailing return, trailing
++   Sharpe and low-volatility annual fund selection already failed to establish
++   durable selection skill in H-141.
++
++No new hypothesis was backtested, no live orders were emitted, and no strategy
++was promoted. This change does not fix the independently identified peer
++portfolio/monkey-test arithmetic or eliminate their open validation gaps.
++
++## Integration
++
++Changes are isolated on `feat/ghcopilot-fund-strategy-profile`; no production
++dashboard generator was run and no other agent's edits were overwritten.
++The branch must be integrated before the ordinary audit deployment picks it up.
++This QA does not claim all files modified by every agent today were reviewed.
+-- 
+2.56.1.windows.2
+

@@ -1,0 +1,394 @@
+From 6f51bc9eaa02896073ff5420c8bc5b81ff3969e0 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Thu, 12 Nov 2026 15:36:04 -0500
+Subject: [PATCH] Add safe_patch.py: anchored, syntax-gated, atomic edits for
+ files that resist editing
+
+A peer agent has now failed the same multi-site edit on .ruflo/orchestrator.py
+several times. That file carries three separate backend maps and anchors that
+look unique but are not ("reviewer" and "fallback" each appear in more than one),
+so a find/replace that hits the wrong map, or that leaves the file unparseable,
+fails silently.
+
+safe_patch.py refuses those edits instead. Every change is an exact anchor with an
+optional --expect N count, the patched text is parsed before anything is written
+(py_compile / bash -n / json / yaml), and the write is atomic with a timestamped
+backup. Default is a dry run that prints a unified diff; --apply writes. --diff
+routes real patches through git apply --check --3way and reverts the content if the
+result stops parsing. --show-lines reports where an anchor actually lives, which is
+the step that would have prevented the earlier wrong-map edits.
+
+Verified on a scratch three-entry mapping: dry run leaves the file byte-identical;
+wrong occurrence count, missing anchor and a real syntax break are all refused with
+the file untouched; two applies in the same second keep separate backups (the first
+pass found that collision and it is fixed here); the patched file compiles;
+--show-lines and --pairs both work. orchestrator.py itself is untouched - it is the
+other agent's file to edit, and this is an offer rather than a takeover.
+---
+ tools/safe_patch.py                    | 257 +++++++++++++++++++++++++
+ updates/2026-11-12-safe-edit-helper.md |  89 +++++++++
+ 2 files changed, 346 insertions(+)
+ create mode 100644 tools/safe_patch.py
+ create mode 100644 updates/2026-11-12-safe-edit-helper.md
+
+diff --git a/tools/safe_patch.py b/tools/safe_patch.py
+new file mode 100644
+index 0000000000000..3c6dba57f5f5a
+--- /dev/null
++++ b/tools/safe_patch.py
+@@ -0,0 +1,257 @@
++#!/usr/bin/env python3
++"""safe_patch.py — edits that either land exactly or not at all.
++
++Built for files that resist ad-hoc editing: multi-site backend maps, repeated
++boilerplate, a file someone has already broken three times. Every edit is
++anchored by exact text, counted, syntax-checked against a temp copy, and written
++atomically only if the result still parses. There is no state where the file on
++disk is half-edited or syntactically dead.
++
++CLI:
++  tools/safe_patch.py FILE --find 'OLD' --replace 'NEW' [--expect 1] [--apply]
++  tools/safe_patch.py FILE --pairs edits.json [--apply]
++  tools/safe_patch.py FILE --diff fix.patch [--apply]
++  tools/safe_patch.py FILE --show-lines 'ANCHOR'      # where does this text live?
++
++  Default is DRY RUN: prints the unified diff and exits. --apply writes.
++  --expect N refuses to edit unless the anchor occurs exactly N times
++  (use it to catch "I thought there was one map, there were three").
++
++Library:
++  from tools.safe_patch import apply_pairs
++  apply_pairs("path.py", [{"find": "...", "replace": "...", "expect": 3}], apply=True)
++
++Exit codes: 0 applied/nothing to do, 1 refused or invalid, 2 dry-run would edit.
++"""
++from __future__ import annotations
++
++import argparse
++import difflib
++import json
++import os
++import shutil
++import subprocess
++import sys
++import time
++
++BACKUP_DIR = os.environ.get("SAFE_PATCH_BACKUP", "/tmp/safe_patch_backups")
++
++# syntax gate per extension — a patched file that does not parse is never written
++SYNTAX = {
++    ".py": ["python3", "-m", "py_compile"],
++    ".sh": ["bash", "-n"],
++    ".bash": ["bash", "-n"],
++}
++
++JSON_TYPES = {".json": (json.loads, None), ".yaml": (None, None)}  # yaml checked only if PyYAML present
++
++
++def _read(path: str) -> str:
++    with open(path, encoding="utf-8", newline="") as fh:
++        return fh.read()
++
++
++def _syntax_error(path: str, text: str) -> str | None:
++    """Return an error string if `text` would not parse as `path`'s language."""
++    ext = os.path.splitext(path)[1]
++    if ext in SYNTAX:
++        fd, tmp = _tmp_like(path, text)
++        try:
++            proc = subprocess.run(SYNTAX[ext] + [tmp], capture_output=True, text=True)
++            return None if proc.returncode == 0 else (proc.stdout + proc.stderr).strip()
++        finally:
++            os.unlink(tmp)
++    if ext == ".json":
++        try:
++            json.loads(text)
++        except Exception as exc:  # noqa: BLE001 - report any parse failure
++            return f"invalid JSON: {exc}"
++    if ext in (".yaml", ".yml"):
++        try:
++            import yaml  # noqa: PLC0415 - optional dependency
++        except ImportError:
++            return None
++        try:
++            yaml.safe_load(text)
++        except Exception as exc:  # noqa: BLE001
++            return f"invalid YAML: {exc}"
++    return None
++
++
++def _tmp_like(path: str, text: str) -> tuple[int, str]:
++    import tempfile
++
++    fd, tmp = tempfile.mkstemp(suffix=os.path.splitext(path)[1])
++    with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
++        fh.write(text)
++    return fd, tmp
++
++
++def _first_line(text: str, needle: str) -> int:
++    idx = text.find(needle)
++    return 0 if idx < 0 else text.count("\n", 0, idx) + 1
++
++
++def _diff(path: str, old: str, new: str) -> str:
++    label = path.lstrip("/")
++    return "".join(
++        difflib.unified_diff(
++            old.splitlines(keepends=True),
++            new.splitlines(keepends=True),
++            fromfile=f"a/{label}",
++            tofile=f"b/{label}",
++            n=3,
++        )
++    )
++
++
++def _write_atomic(path: str, text: str) -> str:
++    os.makedirs(BACKUP_DIR, exist_ok=True)
++    stamp = time.strftime("%Y%m%dT%H%M%S")
++    base = os.path.join(BACKUP_DIR, f"{os.path.basename(path)}.{stamp}")
++    backup, n = base, 1
++    while os.path.exists(backup):  # two writes in the same second must not share a backup
++        n += 1
++        backup = f"{base}.{n}"
++    shutil.copy2(path, backup)
++    tmp = f"{path}.safepatch.tmp"
++    with open(tmp, "w", encoding="utf-8", newline="") as fh:
++        fh.write(text)
++    os.replace(tmp, path)  # atomic on POSIX and Windows
++    return backup
++
++
++def apply_pairs(path: str, pairs: list[dict], apply: bool = False, quiet: bool = False) -> dict:
++    """Apply anchored find/replace pairs. Returns a report dict.
++
++    Each pair: {"find": str, "replace": str, "expect": int|None}
++    Raises nothing on refusal — callers check report["ok"].
++    """
++    old = _read(path)
++    new = old
++    for pair in pairs:
++        find = pair["find"]
++        repl = pair.get("replace", "")
++        expect = pair.get("expect")
++        hits = new.count(find)
++        if hits == 0:
++            return {"ok": False, "reason": f"anchor not found in {path}: {find[:90]!r}"}
++        if expect is not None and hits != expect:
++            return {
++                "ok": False,
++                "reason": (
++                    f"anchor occurs {hits}x but --expect {expect}: {find[:90]!r}\n"
++                    f"  first occurrence at line {_first_line(new, find)}"
++                ),
++            }
++    # all anchors validated; apply in order
++    for pair in pairs:
++        new = new.replace(pair["find"], pair.get("replace", ""))
++
++    err = _syntax_error(path, new)
++    if err:
++        return {"ok": False, "reason": f"patched file would not parse, refusing to write:\n{err}"}
++
++    diff = _diff(path, old, new)
++    if not apply:
++        return {"ok": True, "applied": False, "diff": diff, "path": path}
++
++    backup = _write_atomic(path, new)
++    report = {"ok": True, "applied": True, "diff": diff, "backup": backup, "path": path}
++    # post-write truth check: the file on disk must parse with the real name
++    err = _syntax_error(path, _read(path))
++    if err:  # pragma: no cover - _syntax_error already gated this
++        shutil.copy2(backup, path)
++        return {"ok": False, "reason": f"post-write check failed, restored from {backup}:\n{err}"}
++    if not quiet:
++        print(diff, end="")
++    return report
++
++
++def apply_diff(path: str, patch: str, apply: bool = False) -> dict:
++    check = subprocess.run(["git", "apply", "--check", "--3way", patch], capture_output=True, text=True)
++    if check.returncode != 0:
++        return {"ok": False, "reason": f"git apply --check failed:\n{(check.stdout + check.stderr).strip()}"}
++    if not apply:
++        return {"ok": True, "applied": False, "diff": open(patch, encoding="utf-8").read(), "path": path}
++    old = _read(path)
++    run = subprocess.run(["git", "apply", "--3way", patch], capture_output=True, text=True)
++    if run.returncode != 0:
++        return {"ok": False, "reason": f"git apply failed:\n{(run.stdout + run.stderr).strip()}"}
++    err = _syntax_error(path, _read(path))
++    if err:
++        _write_atomic(path, old)  # restore original content
++        return {"ok": False, "reason": f"patched file would not parse, reverted:\n{err}"}
++    return {"ok": True, "applied": True, "diff": _diff(path, old, _read(path)), "path": path}
++
++
++def show_lines(path: str, anchor: str) -> int:
++    text = _read(path)
++    hits, start = [], 0
++    while True:
++        idx = text.find(anchor, start)
++        if idx < 0:
++            break
++        hits.append(text.count("\n", 0, idx) + 1)
++        start = idx + 1
++    print(f"{path}: {len(hits)} occurrence(s) of {anchor[:60]!r} at line(s): "
++          + (", ".join(map(str, hits)) or "(none)"))
++    return 0 if hits else 1
++
++
++def main(argv: list[str] | None = None) -> int:
++    ap = argparse.ArgumentParser(description="anchored, syntax-gated, atomic file edits")
++    ap.add_argument("file")
++    ap.add_argument("--find")
++    ap.add_argument("--replace", default="")
++    ap.add_argument("--expect", type=int)
++    ap.add_argument("--pairs", help="JSON file: [{\"find\":..,\"replace\":..,\"expect\":..}]")
++    ap.add_argument("--diff", help="path to a unified diff to apply via git apply --3way")
++    ap.add_argument("--show-lines", metavar="ANCHOR")
++    ap.add_argument("--apply", action="store_true", help="write the change (default: dry run)")
++    args = ap.parse_args(argv)
++
++    if not os.path.isfile(args.file):
++        print(f"safe_patch: no such file: {args.file}", file=sys.stderr)
++        return 1
++    if args.show_lines:
++        return show_lines(args.file, args.show_lines)
++
++    if args.diff:
++        report = apply_diff(args.file, args.diff, apply=args.apply)
++    else:
++        if args.pairs:
++            pairs = json.load(open(args.pairs, encoding="utf-8"))
++        elif args.find is not None:
++            pairs = [{"find": args.find, "replace": args.replace, "expect": args.expect}]
++        else:
++            ap.error("give --find/--replace, --pairs, --diff or --show-lines")
++
++        # validate every anchor before touching anything
++        old = _read(args.file)
++        for pair in pairs:
++            hits = old.count(pair["find"])
++            where = _first_line(old, pair["find"]) if hits else "-"
++            print(f"anchor: {hits}x at line {where}: {pair['find'][:70]!r}")
++            expect = pair.get("expect", args.expect)
++            if hits == 0:
++                print("safe_patch: anchor not found — nothing written", file=sys.stderr)
++                return 1
++            if expect is not None and hits != expect:
++                print(f"safe_patch: found {hits}, expected {expect} — nothing written",
++                      file=sys.stderr)
++                return 1
++        report = apply_pairs(args.file, pairs, apply=args.apply)
++
++    if not report["ok"]:
++        print(f"safe_patch: {report['reason']}", file=sys.stderr)
++        return 1
++    if report["applied"]:
++        print(f"\nsafe_patch: wrote {report['path']} (backup: {report.get('backup', '-')})")
++        return 0
++    print("\nsafe_patch: dry run — re-run with --apply to write")
++    return 2
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/updates/2026-11-12-safe-edit-helper.md b/updates/2026-11-12-safe-edit-helper.md
+new file mode 100644
+index 0000000000000..4b5d352d71c1a
+--- /dev/null
++++ b/updates/2026-11-12-safe-edit-helper.md
+@@ -0,0 +1,89 @@
++# 2026-11-12 — `safe_patch.py`: edits that either land exactly or not at all
++
++## Why this exists
++
++A peer agent has repeatedly failed the same multi-site edit on
++`.ruflo/orchestrator.py` (58,697 b). That file is hostile to casual string edits:
++it carries **three** separate backend maps — OpenRouter free-model roles (~line 69),
++local Ollama roles (~line 119), and the proxy alias map (~line 329) — and several
++anchors that look unique are not (`"reviewer"` appears in at least two of them,
++`"fallback"` in more). A find/replace that hits the wrong one, or that drops a
++trailing comma, produces either a silently wrong map or a file that no longer
++imports. Both failure modes are invisible to the tool doing the editing.
++
++Handing them a patcher that refuses bad edits is more useful than retrying by hand.
++
++## What it is
++
++`tools/safe_patch.py` — standard library only, no network, no dependency.
++
++- **Anchored**: every edit is an exact `find`/`replace` pair; nothing is fuzzy.
++- **Counted**: `--expect N` refuses the edit unless the anchor occurs exactly N
++  times. This is what catches "I assumed one map, there were three".
++- **Syntax-gated**: the patched text is written to a temp file and parsed first —
++  `py_compile` for `.py`, `bash -n` for `.sh`, `json.loads` for `.json`,
++  `yaml.safe_load` for YAML when PyYAML is present. A file that would stop parsing
++  is **never written**.
++- **Atomic**: the write is `tmp` + `os.replace`, with a timestamped copy in
++  `/tmp/safe_patch_backups/` first. There is no half-edited state.
++- **Dry by default**: prints a unified diff and exits 2. `--apply` writes.
++- **`--show-lines ANCHOR`**: lists every line where the anchor occurs, so an edit is
++  planned against the real shape of the file.
++- **`--diff FILE`**: for real patches, routes through `git apply --check --3way`
++  first, then re-checks syntax and reverts content if the result does not parse.
++- **Importable**: `apply_pairs(path, pairs, apply=True)` returns a report dict
++  instead of exiting, for use inside their own scripts.
++
++## Verification (scratch file only — `orchestrator.py` is the peer's to edit)
++
++Exercised on a three-entry stand-in dict:
++
++| case | result |
++|---|---|
++| dry run | exit 2, file byte-identical |
++| `--expect 3` against a single occurrence | exit 1, file unchanged |
++| anchor not found | exit 1, file unchanged |
++| edit that removes a closing brace (a real syntax break) | **refused** (syntax gate, exit 1), file unchanged |
++| two applies inside the same second | separate backup files (`….T203512`, `….T203512.2`) |
++| real `--apply` | exit 0, unified diff printed, backup written, `py_compile` passes |
++| `--show-lines '"groq"'` | reports the line number |
++| `--pairs` JSON, single occurrence | applied |
++
++`git apply --3way` is available (git 2.43.0), so `--diff` mode has its dependency.
++
++Two bugs the first test pass found and fixed:
++
++1. **Comma removal is not a syntax error.** The initial test replaced
++   `"fallback": "…",` with `"fallback": "…"` and expected a refusal; Python accepts a
++   dict's last entry without a trailing comma, so the gate correctly wrote it. The test was
++   wrong, not the tool — the gate now proves itself against a real break (deleted brace).
++2. **Backup filename collision.** Two applies in the same second both wrote
++   `map.py.20261112T203512`, so the second backup overwrote the first. Backups are now
++   suffixed `.2`, `.3` … until the name is free.
++
++## Tooling survey (what is and is not on this box)
++
++Checked: `ast-grep` **not installed** (`sg` on PATH is `setgroups`, not ast-grep,
++so `sg` usage in scripts would be a trap), `comby` absent, `libcst` absent,
++`rope` absent. Only stock `git apply --3way` and Python's own `ast`/`py_compile`
++are available.
++
++Recommended for the peer, in order of fit:
++
++1. **`tools/safe_patch.py`** (this repo) — zero install, covers the exact failure.
++2. **ast-grep** (`@ast-grep/cli`, MIT, local Rust binary, no telemetry) — if the edit
++   should be expressed *structurally* ("the reviewer key inside the OpenRouter map")
++   rather than textually. This is the honest answer to "a tool that cannot hit the
++   wrong map". Verify with `ast-grep --version` before scripting, given the `sg`
++   collision above.
++3. **libcst** (`pip install libcst`, MIT) — Python-specific codemod that preserves
++   formatting; best if they want the change as an AST transform they can re-run.
++4. Avoid browser-based patch tools for this: `.ruflo/orchestrator.py` is 58 KB with
++   live credentials referenced by env-var name, and the edit does not need a network
++   round trip.
++
++## Still the peer's job
++
++`.ruflo/orchestrator.py` was last modified 20:20Z by them and currently compiles
++(`py_compile` OK). I have not edited it and do not intend to: it is their file, their
++authorship, their commit. This helper is an offer, not a takeover.
+-- 
+2.56.1.windows.2
+

@@ -1,0 +1,1027 @@
+From 37e9bafd5ba3dce144eb770b7a4cc71e56689550 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 04:18:12 -0500
+Subject: [PATCH 1/4] fix(forex): align cron with session window, surface
+ silent skips, correct misleading backtest header
+
+- forge-smart-picks ran 6x/day but main() only accepts 07-16 UTC: 4 of 6 slots
+  were guaranteed no-ops that exited 0 and showed green. Cron narrowed to the
+  slots that can actually run, plus ::warning:: on any future skip.
+- main() printed 'Sharpe 2.06 | WR 45.9% | PF 1.30 | PnL +20%' as if current;
+  now prints the per-strategy STRATEGY_STATS labelled as backtest-only.
+- check_ig_contrarian docstring corrected: it is an RSI-extreme rule, not an
+  IG positioning signal, and its 5.87 Sharpe needs re-deriving with a trade count.
+- CODE_REVIEW_forex_2026-11-15.md records 5 findings incl. frozen carry
+  constants and a Sharpe-0.17 strategy left enabled (both need an owner).
+---
+ .github/workflows/forex-smart-picks.yml       |  7 ++-
+ .../CODE_REVIEW_forex_2026-11-15.md           | 43 +++++++++++++++++++
+ alpha_engine/forex_smart_picks.py             | 27 +++++++++++-
+ 3 files changed, 73 insertions(+), 4 deletions(-)
+ create mode 100644 WIRED_IN/2026-11-15_0708/HERMES_WIN_inspect-wt/CODE_REVIEW_forex_2026-11-15.md
+
+diff --git a/.github/workflows/forex-smart-picks.yml b/.github/workflows/forex-smart-picks.yml
+index fee39e6cb82c4..40efdd806a3b9 100644
+--- a/.github/workflows/forex-smart-picks.yml
++++ b/.github/workflows/forex-smart-picks.yml
+@@ -2,8 +2,11 @@ name: Forex Smart Picks Scanner
+ 
+ on:
+   schedule:
+-    # Every 4 hours on weekdays (Mon-Fri) during market hours
+-    - cron: '0 2,6,10,14,18,22 * * 1-5'
++    # 2026-11-15: cron was `0 2,6,10,14,18,22 * * 1-5`, but main() exits unless
++    # the UTC hour is 07-16 (session window). That made 4 of 6 scheduled runs
++    # guaranteed no-ops that still exited 0 — a silent green. Every slot below
++    # now falls inside the window main() actually accepts.
++    - cron: '0 8,10,12,14 * * 1-5'
+   workflow_dispatch:
+ 
+ permissions:
+diff --git a/WIRED_IN/2026-11-15_0708/HERMES_WIN_inspect-wt/CODE_REVIEW_forex_2026-11-15.md b/WIRED_IN/2026-11-15_0708/HERMES_WIN_inspect-wt/CODE_REVIEW_forex_2026-11-15.md
+new file mode 100644
+index 0000000000000..3b263848b2a37
+--- /dev/null
++++ b/WIRED_IN/2026-11-15_0708/HERMES_WIN_inspect-wt/CODE_REVIEW_forex_2026-11-15.md
+@@ -0,0 +1,43 @@
++# Code Review — Forex pipeline (`alpha_engine/forex_smart_picks.py`)
++
++**Date:** 2026-11-15 · **Branch:** `hermes/forex-session-window-fix` · **Scope:** static inspection, no execution against live brokerage
++**Why:** forex is being kept in scope deliberately (an edge may still exist), so the code path has to be trustworthy before any picks from it are believed.
++
++## Findings
++
++### F1 — 4 of 6 scheduled runs were guaranteed no-ops that reported success (FIXED)
++`main()` returns early unless `7 <= now.hour < 16` UTC. The workflow cron ran at `0 2,6,10,14,18,22 * * 1-5` — of those six slots, only **10 and 14** fall inside the window. Slots 2, 6, 18 and 22 have **never** been able to produce a pick, and because the early return exits 0, GitHub displayed them as green.
++
++- Impact: two-thirds of the scanner's advertised cadence did not exist, and the green badge hid it.
++- Fix: cron narrowed to `0 8,10,12,14 * * 1-5` (all inside the accepted window), plus a `::warning::` annotation on any future skip so a no-op is visible in the Actions UI instead of silent.
++
++### F2 — `ig_contrarian_sentiment` is misnamed and carries the highest confidence (ANNOTATED)
++Name and `STRATEGY_STATS` (`wr=0.583, sharpe=5.87`) imply an IG retail-positioning feed. The function reads **no sentiment data** — it is RSI(14) `< 25` with a rising 5-bar SMA(50) slope, and the inverse for shorts.
++
++- A Sharpe of 5.87 on FX is not credible. It is most likely a small-sample artifact: RSI extremes with a confirming slope are rare, so the stat rests on very few observations.
++- It also returns the highest confidence in the file (0.65–0.75 vs 0.50–0.65 elsewhere), so it dominates emitted picks.
++- Action taken: docstring corrected to state what the rule actually is and that the Sharpe must be re-derived with a trade count. **Behaviour intentionally unchanged** — removing or re-weighting a strategy mid-flight would collide with parallel work; that decision belongs to whoever owns forex.
++
++### F3 — Hardcoded header presented one historical backtest as current performance (FIXED)
++`main()` printed `Backtest: Sharpe 2.06 | WR 45.9% | PF 1.30 | PnL +20%` on every run. That is a single historical configuration, never reproduced out-of-sample, and it read as live status in the logs. Replaced with the actual per-strategy `STRATEGY_STATS` table, explicitly labelled "Backtest estimates (NOT forward-tested)".
++
++### F4 — Carry signal uses frozen rate differentials (NOT FIXED — needs an owner)
++`PAIRS[*]["carry_yield_diff"]` are literal constants in source (`USDJPY=X: 4.5`, `GBPJPY=X: 4.75`, `AUDJPY=X: 5.25`, `EURUSD=X: -0.5`, …). `check_carry_trade` scores `carry + mom_20d * 10`, so a stale constant silently dominates a *live* momentum term. Central-bank differentials move; these don't.
++
++- Why not fixed here: there is no rate feed wired into this module, and inventing one in a PR would change the strategy's inputs without data-source review. Recommendation: source differentials from a dated rates table (FRED series or an explicit config with an `as_of` date) and refuse to trade carry if the config is older than N days.
++
++### F5 — Near-zero-edge strategy still enabled (NOT FIXED — judgement call)
++`forex_mean_reversion_200d` has `sharpe=0.17, wr=39.6%`. It survives the `sharpe < 0` gate and therefore still emits picks despite being indistinguishable from noise. Two deprecated strategies with clearly negative Sharpe (−1.73, −2.69) were correctly removed and are only referenced in comments — that pattern should be applied here too.
++
++## Verification
++
++- `python -c "ast.parse(...)"` — file parses.
++- `yaml.safe_load(workflow)` — cron parses to `[{'cron': '0 8,10,12,14 * * 1-5'}]`.
++- No behavioural change to signal generation, TP/SL, or sizing. Only the schedule, the skip-visibility annotation, the header text and one docstring.
++
++## Suggested follow-ups for whoever owns forex
++
++1. Re-derive the `ig_contrarian_sentiment` Sharpe with an explicit trade count; drop it if N < 30.
++2. Wire carry differentials to a dated source, or gate carry out when the config is stale.
++3. Decide on `forex_mean_reversion_200d` (Sharpe 0.17) — keep only if it contributes to a portfolio, not standalone.
++4. Run the whole path through `proof/PROOF_PROTOCOL.md` before any forex capital is sized on it.
+diff --git a/alpha_engine/forex_smart_picks.py b/alpha_engine/forex_smart_picks.py
+index 94d0ad1040916..1980c7648b07d 100644
+--- a/alpha_engine/forex_smart_picks.py
++++ b/alpha_engine/forex_smart_picks.py
+@@ -303,7 +303,18 @@ def check_cta_tsmom_blend(df: pd.DataFrame, symbol: str) -> tuple[str, float, st
+ 
+ 
+ def check_ig_contrarian(df: pd.DataFrame, symbol: str) -> tuple[str, float, str] | None:
+-    """IG contrarian sentiment (RSI extreme as proxy)."""
++    """RSI-extreme contrarian rule — NOT a retail-positioning (IG) signal.
++
++    2026-11-15 review: the name and its STRATEGY_STATS entry
++    ("ig_contrarian_sentiment", Sharpe 5.87 / WR 58.3%) imply a data feed of IG
++    client positioning. This function reads no sentiment data at all — it only
++    uses RSI(14) plus the 5-bar slope of SMA(50). A Sharpe of 5.87 on FX is not
++    credible; it is almost certainly a small-sample artifact from the handful of
++    bars where RSI sat below 25 / above 75 with a confirming slope. Kept as-is
++    behaviourally so parallel work is not disrupted, but it must not be cited as
++    evidence of forex edge, and its 5.87 should be re-derived with a trade count
++    before anyone sizes on it.
++    """
+     close = df["Close"]
+     if len(close) < 55:
+         return None
+@@ -565,7 +576,14 @@ def merge_picks(existing: list[dict], new_picks: list[dict]) -> list[dict]:
+ def main():
+     print("=" * 60)
+     print("FOREX SMART PICKS — Portfolio C (Multi-timeframe)")
+-    print(f"Backtest: Sharpe 2.06 | WR 45.9% | PF 1.30 | PnL +20%")
++    # 2026-11-15: this line used to read "Backtest: Sharpe 2.06 | WR 45.9% |
++    # PF 1.30 | PnL +20%" as if it were current performance. Those are
++    # backtest figures for one historical configuration and have never been
++    # reproduced out-of-sample. Print the per-strategy stats actually used
++    # below by the Sharpe gate, and label them.
++    print("Backtest estimates (NOT forward-tested; see STRATEGY_STATS):")
++    for _s, _stat in STRATEGY_STATS.items():
++        print(f"  {_s:28} wr={_stat['wr']:.1%}  sharpe={_stat['sharpe']:+.2f}")
+     print("=" * 60)
+ 
+     # Check if it's a weekday
+@@ -579,6 +597,11 @@ def main():
+     # Asian close 07:00 + London open 08:00 provide optimal entry signals.
+     # NY overlap (13-16) still within window for peak liquidity.
+     if not (7 <= now.hour < 16):
++        # 2026-11-15: a session-window skip used to exit 0 with only a console
++        # line, so GitHub showed a green run that produced nothing. Emit a
++        # workflow annotation so a no-op is visible in the Actions UI.
++        print("::warning::Forex smart picks skipped: outside session window "
++              f"({now.hour}:00 UTC, required 07-16 UTC). No picks generated.")
+         print(f"Outside active forex window (current: {now.hour}:00 UTC, required: 07-16 UTC). Skipping.")
+         print("Forex signals generated during Asian close through NY overlap (07-16 UTC).")
+         return
+-- 
+2.56.1.windows.2
+
+
+From 6250450c501755553cc4148faac7edc3a0c0f9f2 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 04:36:04 -0500
+Subject: [PATCH 2/4] =?UTF-8?q?docs(wired=5Fin):=20review=20PR=20#794=20?=
+ =?UTF-8?q?=E2=80=94=20proof-metadata=20steps=20cannot=20fail=20and=20repo?=
+ =?UTF-8?q?rt=20false=20compliance=20on=20dict=20payloads?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../REVIEW_pr794_2026-11-15.md                | 70 +++++++++++++++++++
+ 1 file changed, 70 insertions(+)
+ create mode 100644 WIRED_IN/2026-11-15_0708/HERMES_WIN_inspect-wt/REVIEW_pr794_2026-11-15.md
+
+diff --git a/WIRED_IN/2026-11-15_0708/HERMES_WIN_inspect-wt/REVIEW_pr794_2026-11-15.md b/WIRED_IN/2026-11-15_0708/HERMES_WIN_inspect-wt/REVIEW_pr794_2026-11-15.md
+new file mode 100644
+index 0000000000000..2c93555d945ec
+--- /dev/null
++++ b/WIRED_IN/2026-11-15_0708/HERMES_WIN_inspect-wt/REVIEW_pr794_2026-11-15.md
+@@ -0,0 +1,70 @@
++# Review — PR #794 `feat(finpredict): final_v001 strategy plan + proof-metadata audit steps`
++
++**Reviewer:** Hermes (inspect-wt) · **Date:** 2026-11-15 · **Head reviewed:** `4539b7b9c66`
++**Verdict: REQUEST CHANGES** — the docs half is fine; the workflow half cannot do what its name claims, and one of its four instances reports compliance it never tested.
++
++## Verified good
++
++- All four modified workflows parse as YAML (`yaml.safe_load`), each retains its single job and gains exactly one `Validate proof-protocol metadata` step (11/6/5/7 steps respectively).
++- Merge against current `main` is clean (`git merge-tree`, no conflicts).
++- The proof-metadata key list is a reasonable starting schema: `pf, sharpe, n, wr, oos_pf`.
++
++## Blocking issue — the check can never fail, so it is not a check
++
++Both exit paths leave the step green:
++
++```python
++except Exception as e:
++    print(f"::warning::Cannot read latest_picks.json: {e}")
++    sys.exit(0)                      # unreadable file => PASS
++...
++if missing_any:
++    print("::warning::... incomplete")  # missing keys => PASS (warning only)
++```
++
++So the step can only ever produce annotations, never a red run. That is a legitimate choice for *telemetry*, but the PR describes it as "proof-metadata **audit**" / "validation". If it is merged as-is, nobody may cite a green run of these workflows as evidence that picks carry proof metadata — the step would be green with zero metadata present.
++
++**Ask:** either (a) rename these steps to `Telemetry: proof-metadata coverage` so the green means nothing more than "ran", or (b) add a threshold that fails once the pipeline is emitting picks, e.g. `if picks and missing_pct > 0: sys.exit(1)`.
++
++## Blocking issue — dict-shaped payloads are iterated as if they were pick lists
++
++Three of the four steps assume a top-level **list** (`for i, p in enumerate(picks)`). The committed artifacts are **dicts**:
++
++| Artifact | Real shape | Step behaviour (simulated) |
++|---|---|---|
++| `non_crypto_agent/data/equities_picks.json` | dict, no `picks` key in the committed copy | 0 warnings → prints **"Proof-protocol metadata present on all picks"** |
++| `alpha_engine/data/new_strategy_forward_results.json` | dict, keys `generated_at, tracked_strategies, strategy_count, total_active_picks, total_closed_picks, strategies` | **7 warnings** — one per dict *key*, not per pick |
++| `incubator/agents/claude_code_01/data/gainer_scores_latest.json` | dict, keys `generated_at, threshold, total_scanned, buy_signals, top, all_scores` | **6 warnings** — same defect |
++| `alpha_engine/output/latest_picks.json` | absent in repo (CI artifact) | warn + `exit 0` |
++
++The equities step is the worst of the four: `data.get('picks', [])` on a payload without a `picks` key yields an empty list, the loop body never runs, and the step prints an affirmative compliance claim. **A check that reports success when it examined zero items is precisely the "broken green" failure this repo is trying to eliminate.** Note `non_crypto_agent/*.py:706` does write a `picks` key when the file is regenerated, so the false pass is conditional on the stale/committed shape or an empty pick set — but both are reachable, and an empty pick set should not read as "all picks compliant".
++
++**Ask:** normalise the payload first, e.g. `picks = d if isinstance(d, list) else d.get('picks') or d.get('strategies') or d.get('top') or []`, and print the count examined (`checked N picks`) so a zero-item run is visibly vacuous.
++
++## Non-blocking — schema semantics
++
++- `n` is required per pick. On a per-pick object `n` is ambiguous (sample size of what?). Rename to `n_trades` in the pick schema, or move `n` to strategy level.
++- `oos_pf` is a **strategy-level** metric. Requiring it on every pick guarantees permanent warnings until each pick carries a strategy pointer plus a lookup. Prefer `strategy_id` on the pick, with `pf/sharpe/n/wr/oos_pf` resolved from a strategy table.
++
++## Non-blocking — unrelated change bundled in (behavioural risk)
++
++`.github/workflows/alpha-engine-daily-picks.yml` gains:
++
++```yaml
++concurrency:
++  group: alpha-engine-${{ github.event.inputs.universe || 'default' }}
++  cancel-in-progress: true
++```
++
++The PR body states it "Preserves origin/main improvements: forward-test concurrency…", but `git show antigravity/main:...` shows **no** `concurrency` block on that file — this is new, not preserved. `cancel-in-progress: true` on a job whose later steps deploy picks over FTP means a second run cancels the first **mid-deploy**, which is how partial site states get created.
++
++**Ask:** separate this into its own PR with a rationale, or land it as `cancel-in-progress: false` (queue instead of kill) if the goal is only to prevent overlap.
++
++## Summary of asks
++
++1. Rename the steps to telemetry, **or** make them able to fail against a threshold.
++2. Normalise dict payloads and log the count examined.
++3. Move `n`/`oos_pf` to strategy level or rename (`n_trades` + `strategy_id`).
++4. Split the `concurrency` change out, or set `cancel-in-progress: false`.
++
++The `WIRED_IN/final_v001/...` documentation and the `AUDIT_FEED_SCHEMA.md` are not reviewed here beyond existence; nothing in them was executed.
+-- 
+2.56.1.windows.2
+
+
+From 80731520f4e6e83a2f069e06a78bc12ff4a5c248 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 20:19:21 -0500
+Subject: [PATCH 3/4] feat(wired_in): reproducible picks auditor + 2026-11-15
+ data review
+
+- proof/picks_audit.py: composition, cost-sensitivity/breakeven, concentration,
+  exit-mix, grade monotonicity, timeframe, strategy table, integrity checks.
+- PICKS_REVIEW: breakeven ~0.16%/trade; 39% of crypto exits are FORCE_CLOSED
+  (label from quality_gates.py:3632, exit >0.5% from both TP and SL) and
+  contribute 0; excluding them PF 1.283 vs 1.130. Grade A>B>C>D monotonic.
+  SWING negative (0.716); crypto_signal_engine WR 2.7%; FOREX only non-crypto
+  positive class (PF 1.294, RSI2 MR 1.364).
+---
+ .../PICKS_REVIEW_2026-11-15.md                | 108 ++++++
+ .../proof/picks_audit.py                      | 321 ++++++++++++++++++
+ 2 files changed, 429 insertions(+)
+ create mode 100644 WIRED_IN/2026-11-15_0708/HERMES_WIN_inspect-wt/PICKS_REVIEW_2026-11-15.md
+ create mode 100644 WIRED_IN/2026-11-15_0708/HERMES_WIN_inspect-wt/proof/picks_audit.py
+
+diff --git a/WIRED_IN/2026-11-15_0708/HERMES_WIN_inspect-wt/PICKS_REVIEW_2026-11-15.md b/WIRED_IN/2026-11-15_0708/HERMES_WIN_inspect-wt/PICKS_REVIEW_2026-11-15.md
+new file mode 100644
+index 0000000000000..3dc8bc9d12dec
+--- /dev/null
++++ b/WIRED_IN/2026-11-15_0708/HERMES_WIN_inspect-wt/PICKS_REVIEW_2026-11-15.md
+@@ -0,0 +1,108 @@
++# Picks Data Review — 2026-11-15 exports
++
++**Inputs:** `antigravity_active_picks_2026-11-15.csv` (11 rows), `..._all_picks...` (1,664), `..._closed_picks...` (1,653)
++**Tool:** `proof/picks_audit.py --dir ~/Downloads` (reproduces every number below; `--json` for machine use)
++
++## Verdict
++
++**Not deployable at retail cost.** Gross PF is 1.126, but breakeven is ~0.15%/trade round-trip and crypto taker fees alone are 0.10–0.20% before slippage. Two structural findings matter more than the headline: 39% of positions exit **outside their bracket**, and 95% of trades are net-negative as a group with a handful of winners carrying the book.
++
++## 1. Composition
++
++| Class | n | Share | WR | Avg | Median | PF |
++|---|---|---|---|---|---|---|
++| CRYPTO | 1,579 | 95.5% | 44.0% | +0.174% | **−0.99%** | 1.130 |
++| FOREX | 52 | 3.1% | 38.5% | +0.059% | 0.00% | 1.294 |
++| COMMODITY | 7 | 0.4% | 42.9% | −0.509% | −1.17% | 0.663 |
++| ETF | 7 | 0.4% | 28.6% | −0.581% | −1.05% | 0.400 |
++| EQUITY | 5 | 0.3% | 60.0% | +0.550% | +0.92% | 3.311 |
++| BOND | 3 | 0.2% | 33.3% | −0.737% | −1.10% | 0.056 |
++
++Mean positive, **median −0.99%** → right-skewed, outlier-dependent. Crypto is 1,280/1,579 = **81% one strategy** (`luxalgo_confluence`). Every non-crypto class except FOREX is too small to conclude anything (n ≤ 7).
++
++## 2. Cost sensitivity — the cliff
++
++| Cost/trade | ALL avg | ALL PF | CRYPTO avg | CRYPTO PF |
++|---|---|---|---|---|
++| 0.05% | +0.114% | 1.086 | +0.124% | 1.091 |
++| 0.10% | +0.064% | 1.047 | +0.074% | 1.053 |
++| **0.15%** | **+0.014%** | **1.010** | **+0.024%** | **1.017** |
++| 0.20% | −0.036% | 0.974 | −0.026% | 0.982 |
++| 0.30% | −0.136% | 0.907 | −0.126% | 0.916 |
++
++**Breakeven ≈ 0.164% (all) / 0.174% (crypto).** There is **no fee, cost or slippage column** in any export, so all PnL is gross. Proof step 5 (friction) cannot be evaluated from this data.
++
++## 3. Concentration
++
++- top 5 winners = 20% of net · top 10 = 38% · top 25 = **83%**
++- **top 50 winners sum to 146% of net** → the remaining ~1,529 trades are collectively ≈ −127 pts
++- excluding the top 10 winners: total +170.5 pts, avg +0.109%
++
++The book is a thin edge with a fat right tail, not a broad statistical edge.
++
++## 4. Exit mix — the real defect
++
++| Exit | n | Share | WR | Avg | PF |
++|---|---|---|---|---|---|
++| **FORCE_CLOSED** | 616 | **39.0%** | 40.4% | **+0.021%** | 1.011 |
++| SL_HIT | 512 | 32.4% | 2.5% | −1.757% | 0.018 |
++| TP_HIT | 387 | 24.5% | 100% | +2.936% | ∞ |
++| TIME_EXIT | 61 | 3.9% | 70.5% | +0.387% | 4.814 |
++
++`FORCE_CLOSED` is **a label, not an action** — `audit_trail/quality_gates.py:3632 _canonical_exit_reason` assigns it when a WON/LOST pick's exit price sits >0.5% away from *both* TP and SL. So 39% of crypto positions are being closed **at neither bracket**, and that bucket contributes exactly zero (avg +0.02%, coin-flip WR).
++
++**Excluding FORCE_CLOSED:** n=963, WR 46.2%, avg +0.272%, **PF 1.283**, payoff 1.49, breakeven WR 40.1% vs actual 46.2% → a **6.1-point margin**, still +0.172% after 10 bps.
++
++So the strategy's bracket-resolved subset has a real margin; the force-close bucket is diluting it into breakeven. The bottleneck is exit discipline, not signal quality — the same conclusion the repo audit reached from the code side (F24/F25 stop-fill work).
++
++## 5. Grade is monotonic — the one genuinely predictive column
++
++| Grade | n | WR | Avg | PF |
++|---|---|---|---|---|
++| A | 26 | 69.2% | +1.190% | **2.567** |
++| B | 998 | 44.8% | +0.248% | 1.176 |
++| C | 527 | 43.3% | +0.044% | 1.036 |
++| D | 28 | 3.6% | −0.977% | **0.193** |
++
++Perfect A > B > C > D ordering across 1,579 trades. This is the strongest signal in the dataset and should drive filtering; grade A's n=26 is too small to size on alone, but the ordering is not noise.
++
++## 6. Timeframe
++
++| TF | n | WR | Avg | PF |
++|---|---|---|---|---|
++| INTRADAY | 1,412 | 44.1% | +0.183% | 1.139 |
++| **SWING** | **134** | **35.1%** | **−0.450%** | **0.716** |
++| POSITION | 33 | 72.7% | +2.292% | 3.290 |
++
++**SWING is negative and still enabled.** POSITION looks excellent but n=33 is below any usable floor.
++
++## 7. Strategies (n ≥ 30)
++
++| Class | Strategy | n | WR | PF |
++|---|---|---|---|---|
++| CRYPTO | `luxalgo_confluence` | 1,280 | 42.9% | 1.125 |
++| CRYPTO | `crypto_signal_engine` | 37 | **2.7%** | **0.140** |
++| CRYPTO | `crypto_liquidity_wick_reversal_v1` | 43 | 58.1% | 1.495 |
++| CRYPTO | `strong consensus (alpha_engine, luxalgo_filters)` | 46 | 54.3% | 1.486 |
++| **FOREX** | **`forex_rsi2_mean_reversion`** | **35** | **48.6%** | **1.364** |
++
++- `crypto_signal_engine` at **2.7% WR** is not weak, it is broken — quarantine.
++- **FOREX is the only non-crypto pocket that is not negative**: n=52, PF 1.294, and its RSI2 mean-reversion strategy shows PF 1.364 at n=35. Small, but it is direct support for keeping forexs in scope rather than disabling it.
++
++## 8. Data integrity
++
++- **No benchmark column** → excess-vs-buy-and-hold cannot be computed from these files at all (proof step 2)
++- **No cost/slippage column** → proof step 5 impossible
++- **87% of closed picks have neither Entry nor Exit time** (1,440 / 1,653) → holding period, regime splits and time-slicing are impossible for most of the book; where computable, median hold is 12.0h
++- **16 rows labelled LOST with positive PnL**; **11 CLOSED rows with PnL 0 and `Exit Reason=UNKNOWN`** (unresolved exits inflating the denominator)
++- `Forward Trades` mixes scales (4494, 62, 3, 1, 2) — per-pick vs strategy-level metadata conflation, same defect flagged in the PR #794 review
++- 6 `CROSS_DUP` rows; no fully duplicated rows
++- Active: 11 open, max age 22.9h, none past 72h — clean
++
++## Recommended order of work
++
++1. **Sub-label FORCE_CLOSED** (`MAX_HOLD` / `PRUNED` / `LEADER_EXIT` / `MTM` / `NO_BRACKET`) so the 39% bucket becomes actionable instead of a black hole. Do not change the existing label's semantics — add a secondary field.
++2. **Record cost and benchmark at write time.** Without them no row can ever pass proof steps 2 and 5, no matter how many rows accumulate.
++3. **Grade-filter the pipeline.** A/B only; D at PF 0.193 should not be emitted at all.
++4. **Disable SWING** (PF 0.716) and quarantine `crypto_signal_engine` (WR 2.7%).
++5. **Keep FOREX running** — n=52 at PF 1.294 with RSI2 MR at 1.364 is the only non-crypto evidence that isn't negative, and it is exactly the class flagged to stay in scope.
+diff --git a/WIRED_IN/2026-11-15_0708/HERMES_WIN_inspect-wt/proof/picks_audit.py b/WIRED_IN/2026-11-15_0708/HERMES_WIN_inspect-wt/proof/picks_audit.py
+new file mode 100644
+index 0000000000000..994af09ffcd14
+--- /dev/null
++++ b/WIRED_IN/2026-11-15_0708/HERMES_WIN_inspect-wt/proof/picks_audit.py
+@@ -0,0 +1,321 @@
++"""Picks audit — turn the dashboard CSV exports into a verdict.
++
++Reads the three exports (all / closed / active) and answers, in order:
++  1. What is the book actually made of? (class, strategy, timeframe concentration)
++  2. Does it survive friction? (breakeven cost per trade)
++  3. Is the result broad or carried by a handful of outliers? (concentration)
++  4. How are positions actually exiting? (bracket vs force-closed)
++  5. Is any scoring column predictive? (grade monotonicity)
++  6. Is the data even analysable? (timestamps, benchmarks, cost columns, label errors)
++
++Usage:
++    python proof/picks_audit.py --dir ~/Downloads --date 2026-11-15
++    python proof/picks_audit.py --all a.csv --closed c.csv --active v.csv
++
++Exit code 0 always: this is a reporter, not a gate. A separate gate should
++consume its JSON output.
++"""
++from __future__ import annotations
++
++import argparse
++import json
++import sys
++from pathlib import Path
++
++import numpy as np
++import pandas as pd
++
++COST_GRID = [0.05, 0.10, 0.15, 0.20, 0.30]
++
++
++def _pf(x: pd.Series) -> float:
++    w = x[x > 0].sum()
++    l = abs(x[x < 0].sum())
++    return float(w / l) if l > 0 else float("inf")
++
++
++def _fmt_pf(v: float) -> str:
++    return "inf" if v == float("inf") else f"{v:.3f}"
++
++
++def load(dirpath: Path | None, date: str, all_p: str | None,
++         closed_p: str | None, active_p: str | None):
++    def pick(explicit, kind):
++        if explicit:
++            return Path(explicit)
++        if dirpath:
++            return dirpath / f"antigravity_{kind}_picks_{date}.csv"
++        raise SystemExit("need --dir or explicit paths")
++    return (pd.read_csv(pick(all_p, "all")),
++            pd.read_csv(pick(closed_p, "closed")),
++            pd.read_csv(pick(active_p, "active")))
++
++
++def integrity(a: pd.DataFrame, c: pd.DataFrame, act: pd.DataFrame) -> dict:
++    out = {}
++    out["rows"] = {"all": len(a), "closed": len(c), "active": len(act)}
++    has_bench = any("bench" in str(x).lower() for x in c.columns)
++    has_cost = any(k in " ".join(map(str, c.columns)).lower()
++                   for k in ("fee", "cost", "slip", "commission"))
++    out["has_benchmark_column"] = bool(has_bench)
++    out["has_cost_column"] = bool(has_cost)
++
++    for col in ("Entry Time", "Exit Time"):
++        if col in c.columns:
++            s = pd.to_datetime(c[col], errors="coerce", utc=True)
++            out[f"{col}_present"] = int(s.notna().sum())
++            out[f"{col}_nulls"] = int(s.isna().sum())
++    if "Entry Time" in c.columns and "Exit Time" in c.columns:
++        et = pd.to_datetime(c["Entry Time"], errors="coerce", utc=True)
++        xt = pd.to_datetime(c["Exit Time"], errors="coerce", utc=True)
++        both = (et.notna() & xt.notna())
++        out["both_timestamps"] = int(both.sum())
++        if both.any():
++            hold = (xt[both] - et[both]).dt.total_seconds() / 3600
++            out["holding_hours_median"] = float(hold.median())
++
++    if "Status" in a.columns:
++        won_bad = a[(a["Status"] == "WON") & (a["PnL%"] < 0)]
++        lost_bad = a[(a["Status"] == "LOST") & (a["PnL%"] > 0)]
++        out["label_errors"] = {"won_but_negative": len(won_bad),
++                               "lost_but_positive": len(lost_bad)}
++        out["unresolved_zero_closed"] = int(
++            ((a["Status"] == "CLOSED") & (a["PnL%"] == 0)).sum())
++    if "Dup Status" in a.columns:
++        out["dups"] = a["Dup Status"].dropna().value_counts().to_dict()
++    if "Age (hours)" in act.columns:
++        age = pd.to_numeric(act["Age (hours)"], errors="coerce")
++        out["active"] = {"n": len(act), "max_age_h": float(age.max()) if age.notna().any() else None,
++                         "open_over_72h": int((age > 72).sum())}
++    return out
++
++
++def by_class(c: pd.DataFrame) -> list[dict]:
++    rows = []
++    for cls, d in c.groupby("Asset Class"):
++        p = d["PnL%"].dropna()
++        if p.empty:
++            continue
++        rows.append({
++            "class": cls, "n": int(len(p)),
++            "share": round(len(p) / len(c), 3),
++            "win_rate": round(float((p > 0).mean()), 3),
++            "avg_pnl": round(float(p.mean()), 3),
++            "median_pnl": round(float(p.median()), 3),
++            "profit_factor": round(_pf(p), 3),
++            "total_pnl_pts": round(float(p.sum()), 1),
++        })
++    return sorted(rows, key=lambda r: -r["n"])
++
++
++def cost_sensitivity(c: pd.DataFrame, subset: str | None = None) -> dict:
++    d = c if subset is None else c[c["Asset Class"] == subset]
++    x = d["PnL%"].dropna()
++    out = {"label": subset or "ALL", "n": int(len(x)),
++           "gross_avg": round(float(x.mean()), 3), "gross_pf": round(_pf(x), 3),
++           "grid": []}
++    for cost in COST_GRID:
++        net = x - cost
++        out["grid"].append({"cost_pct": cost,
++                            "avg": round(float(net.mean()), 3),
++                            "win_rate": round(float((net > 0).mean()), 3),
++                            "profit_factor": round(_pf(net), 3),
++                            "total": round(float(net.sum()), 1)})
++    # breakeven = cost at which mean net crosses zero
++    be = float(x.mean()) if x.mean() > 0 else 0.0
++    out["breakeven_cost_pct"] = round(be, 3)
++    return out
++
++
++def concentration(c: pd.DataFrame, cls: str = "CRYPTO") -> dict:
++    d = c[c["Asset Class"] == cls].sort_values("PnL%", ascending=False)
++    p = d["PnL%"]
++    tot = float(p.sum())
++    out = {"class": cls, "n": int(len(p)), "net_total": round(tot, 1)}
++    if tot != 0:
++        for k in (5, 10, 25, 50):
++            s = float(p.head(k).sum())
++            out[f"top{k}_sum"] = round(s, 1)
++            out[f"top{k}_share_of_net"] = round(s / tot, 3)
++    if len(p) > 10:
++        out["ex_top10_total"] = round(float(p.iloc[10:].sum()), 1)
++        out["ex_top10_avg"] = round(float(p.iloc[10:].mean()), 3)
++    return out
++
++
++def exit_mix(c: pd.DataFrame, cls: str = "CRYPTO") -> dict:
++    d = c[c["Asset Class"] == cls]
++    out = {"class": cls, "n": int(len(d)), "reasons": []}
++    for reason, g in d.groupby("Exit Reason"):
++        p = g["PnL%"].dropna()
++        if p.empty:
++            continue
++        out["reasons"].append({
++            "reason": reason, "n": int(len(p)),
++            "share": round(len(p) / len(d), 3),
++            "win_rate": round(float((p > 0).mean()), 3),
++            "avg_pnl": round(float(p.mean()), 3),
++            "profit_factor": round(_pf(p), 3),
++        })
++    out["reasons"].sort(key=lambda r: -r["n"])
++    clean = d[d["Exit Reason"] != "FORCE_CLOSED"]["PnL%"].dropna()
++    if len(clean):
++        w, l = clean[clean > 0], clean[clean < 0]
++        payoff = abs(w.mean() / l.mean()) if len(w) and len(l) else float("nan")
++        out["excluding_force_closed"] = {
++            "n": int(len(clean)),
++            "win_rate": round(float((clean > 0).mean()), 3),
++            "avg_pnl": round(float(clean.mean()), 3),
++            "profit_factor": round(_pf(clean), 3),
++            "payoff_ratio": round(float(payoff), 2) if payoff == payoff else None,
++            "breakeven_wr": round(float(100 / (1 + payoff)), 1) if payoff == payoff else None,
++            "avg_after_10bps": round(float((clean - 0.10).mean()), 3),
++        }
++    return out
++
++
++def grade_monotonic(c: pd.DataFrame, cls: str = "CRYPTO") -> dict:
++    d = c[c["Asset Class"] == cls]
++    rows = []
++    for g, sub in d.groupby("Grade"):
++        p = sub["PnL%"].dropna()
++        if len(p) < 5:
++            continue
++        rows.append({"grade": g, "n": int(len(p)),
++                     "win_rate": round(float((p > 0).mean()), 3),
++                     "avg": round(float(p.mean()), 3),
++                     "profit_factor": round(_pf(p), 3)})
++    rows.sort(key=lambda r: str(r["grade"]))
++    ordered = rows if len(rows) < 2 else (
++        all(rows[i]["profit_factor"] >= rows[i + 1]["profit_factor"]
++            for i in range(len(rows) - 1)))
++    return {"class": cls, "by_grade": rows, "monotonic": bool(ordered)}
++
++
++def timeframe(c: pd.DataFrame, cls: str = "CRYPTO") -> list[dict]:
++    d = c[c["Asset Class"] == cls]
++    out = []
++    for tf, g in d.groupby("Timeframe"):
++        p = g["PnL%"].dropna()
++        if p.empty:
++            continue
++        out.append({"timeframe": tf, "n": int(len(p)),
++                    "win_rate": round(float((p > 0).mean()), 3),
++                    "avg": round(float(p.mean()), 3),
++                    "profit_factor": round(_pf(p), 3)})
++    return sorted(out, key=lambda r: -r["n"])
++
++
++def strategy_table(c: pd.DataFrame, min_n: int = 30) -> list[dict]:
++    out = []
++    for (cls, strat), g in c.groupby(["Asset Class", "Strategy"]):
++        p = g["PnL%"].dropna()
++        if len(p) < min_n:
++            continue
++        out.append({"class": cls, "strategy": strat, "n": int(len(p)),
++                    "win_rate": round(float((p > 0).mean()), 3),
++                    "avg": round(float(p.mean()), 3),
++                    "profit_factor": round(_pf(p), 3)})
++    return sorted(out, key=lambda r: -r["n"])
++
++
++def main() -> int:
++    ap = argparse.ArgumentParser()
++    ap.add_argument("--dir")
++    ap.add_argument("--date", default="2026-11-15")
++    ap.add_argument("--all"); ap.add_argument("--closed"); ap.add_argument("--active")
++    ap.add_argument("--json", action="store_true")
++    a = ap.parse_args()
++
++    d = Path(a.dir).expanduser() if a.dir else None
++    allp, closed, active = load(d, a.date, a.all, a.closed, a.active)
++
++    c = closed[closed["PnL%"].notna()].copy()
++    report = {
++        "generated_from": {"all": len(allp), "closed": len(closed), "active": len(active)},
++        "integrity": integrity(allp, closed, active),
++        "by_class": by_class(c),
++        "cost_sensitivity": [cost_sensitivity(c), cost_sensitivity(c, "CRYPTO")],
++        "concentration_crypto": concentration(c),
++        "exit_mix_crypto": exit_mix(c),
++        "grade_crypto": grade_monotonic(c),
++        "timeframe_crypto": timeframe(c),
++        "strategies": strategy_table(c),
++    }
++
++    if a.json:
++        print(json.dumps(report, indent=2, default=str))
++        return 0
++
++    print("=" * 72)
++    print(f"PICKS AUDIT — all={len(allp)} closed={len(closed)} active={len(active)}")
++    print("=" * 72)
++
++    print("\n[1] BOOK COMPOSITION")
++    for r in report["by_class"]:
++        print(f"  {r['class']:<10} n={r['n']:<5} share={r['share']:.1%}  "
++              f"WR={r['win_rate']:.1%}  avg={r['avg_pnl']:+.3f}%  med={r['median_pnl']:+.2f}%  "
++              f"PF={_fmt_pf(r['profit_factor'])}")
++
++    print("\n[2] COST SENSITIVITY (does it survive friction?)")
++    for cs in report["cost_sensitivity"]:
++        print(f"  -- {cs['label']}: n={cs['n']} gross avg={cs['gross_avg']:+.3f}% "
++              f"PF={_fmt_pf(cs['gross_pf'])}  breakeven≈{cs['breakeven_cost_pct']:.3f}%/trade")
++        for g in cs["grid"]:
++            flag = "  <-- breakeven cliff" if abs(g["avg"]) < 0.05 else ""
++            print(f"     cost {g['cost_pct']:.2f}%  avg={g['avg']:+.3f}%  "
++                  f"PF={_fmt_pf(g['profit_factor'])}  total={g['total']:+.1f}{flag}")
++
++    cc = report["concentration_crypto"]
++    print(f"\n[3] CONCENTRATION ({cc['class']}, net={cc['net_total']:+.1f} pts)")
++    for k in (5, 10, 25, 50):
++        if f"top{k}_share_of_net" in cc:
++            print(f"  top {k:2d} winners = {cc[f'top{k}_sum']:+.1f} pts "
++                  f"({cc[f'top{k}_share_of_net']:.0%} of net)")
++    if "ex_top10_total" in cc:
++        print(f"  excluding top 10: total={cc['ex_top10_total']:+.1f}  avg={cc['ex_top10_avg']:+.3f}%")
++
++    em = report["exit_mix_crypto"]
++    print(f"\n[4] EXIT MIX ({em['class']}, n={em['n']})")
++    for r in em["reasons"]:
++        print(f"  {r['reason']:<15} n={r['n']:<5} share={r['share']:.1%}  "
++              f"WR={r['win_rate']:.1%}  avg={r['avg_pnl']:+.3f}%  PF={_fmt_pf(r['profit_factor'])}")
++    x = em.get("excluding_force_closed")
++    if x:
++        print(f"  EXCLUDING FORCE_CLOSED: n={x['n']} WR={x['win_rate']:.1%} "
++              f"avg={x['avg_pnl']:+.3f}% PF={_fmt_pf(x['profit_factor'])} "
++              f"payoff={x['payoff_ratio']} breakeven_WR={x['breakeven_wr']}% "
++              f"after10bps={x['avg_after_10bps']:+.3f}%")
++
++    gr = report["grade_crypto"]
++    print(f"\n[5] GRADE MONOTONICITY ({gr['class']}): {'YES' if gr['monotonic'] else 'no'}")
++    for r in gr["by_grade"]:
++        print(f"  grade {r['grade']}: n={r['n']:<5} WR={r['win_rate']:.1%}  "
++              f"avg={r['avg']:+.3f}%  PF={_fmt_pf(r['profit_factor'])}")
++
++    print(f"\n[6] TIMEFRAME (crypto)")
++    for r in report["timeframe_crypto"]:
++        print(f"  {r['timeframe']:<10} n={r['n']:<5} WR={r['win_rate']:.1%}  "
++              f"avg={r['avg']:+.3f}%  PF={_fmt_pf(r['profit_factor'])}")
++
++    print("\n[7] STRATEGIES (n>=30)")
++    for r in report["strategies"]:
++        print(f"  {r['class']:<8} {r['strategy'][:38]:<38} n={r['n']:<5} "
++              f"WR={r['win_rate']:.1%}  PF={_fmt_pf(r['profit_factor'])}")
++
++    it = report["integrity"]
++    print("\n[8] DATA INTEGRITY")
++    print(f"  benchmark column: {it['has_benchmark_column']}   cost column: {it['has_cost_column']}")
++    for k in ("Entry Time_present", "Exit Time_present", "both_timestamps",
++              "holding_hours_median", "unresolved_zero_closed"):
++        if k in it:
++            print(f"  {k}: {it[k]}")
++    if "label_errors" in it:
++        print(f"  label errors: {it['label_errors']}")
++    if "active" in it:
++        print(f"  active: {it['active']}")
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+-- 
+2.56.1.windows.2
+
+
+From 58795261aa0ec09411b374a8f3b2b05bdf0a9c38 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Sun, 15 Nov 2026 20:39:21 -0500
+Subject: [PATCH 4/4] feat(wired_in): 4-bucket GH Actions triage (sequence
+ context, not failure lists)
+
+- Bucket by per-workflow history: BROKEN (no success after last failure),
+  RECOVERED/FLAPPING, QUEUE HOGS (zombie queued, runner hogs, cancel churn),
+  STALE/PRUNE using LOCAL workflow triggers so workflow_dispatch-only jobs are
+  never flagged stale.
+- In-flight retries (run_attempt>1 still running) are not BROKEN.
+- Degrades loudly on rate limit instead of reporting an empty green.
+---
+ .../HERMES_WIN_inspect-wt/proof/gh_triage.py  | 296 ++++++++++++++++++
+ 1 file changed, 296 insertions(+)
+ create mode 100644 WIRED_IN/2026-11-15_0708/HERMES_WIN_inspect-wt/proof/gh_triage.py
+
+diff --git a/WIRED_IN/2026-11-15_0708/HERMES_WIN_inspect-wt/proof/gh_triage.py b/WIRED_IN/2026-11-15_0708/HERMES_WIN_inspect-wt/proof/gh_triage.py
+new file mode 100644
+index 0000000000000..576cf54974c09
+--- /dev/null
++++ b/WIRED_IN/2026-11-15_0708/HERMES_WIN_inspect-wt/proof/gh_triage.py
+@@ -0,0 +1,296 @@
++"""GH Actions triage — bucket by sequence context, not by failure list.
++
++Implements the 4-bucket methodology:
++  1 BROKEN      latest completed run failed AND no success after it
++  2 RECOVERED   failure followed by a later success (informational; flappers called out)
++  3 QUEUE HOGS  zombie queued, runner hogs (long in_progress), cancel churn
++  4 STALE/PRUNE no run beyond expected cadence, never-run, disabled
++
++Trigger facts come from LOCAL .github/workflows/*.yml (free, and it is the only
++way to know a workflow is workflow_dispatch-only — the anti-pattern that makes
++naive audits flag quiet-by-design jobs as stale).
++
++Usage:
++    python proof/gh_triage.py --repo-root . [--pages 12] [--json]
++API budget: pages + 2 calls.
++"""
++from __future__ import annotations
++
++import argparse
++import glob
++import json
++import os
++import sys
++import urllib.request
++from collections import Counter, defaultdict
++from datetime import datetime, timezone
++
++import yaml
++
++API = "https://api.github.com"
++FAIL = {"failure", "timed_out"}
++DONE = {"success", "failure", "timed_out", "action_required", "startup_failure",
++        "cancelled", "skipped", "neutral", "stale"}
++
++
++def fetch(url: str) -> dict:
++    req = urllib.request.Request(url, headers={
++        "Accept": "application/vnd.github+json", "User-Agent": "hermes-triage"})
++    with urllib.request.urlopen(req, timeout=30) as r:
++        return json.load(r)
++
++
++def age_h(ts: str | None, now: datetime) -> float | None:
++    if not ts:
++        return None
++    return (now - datetime.fromisoformat(ts.replace("Z", "+00:00"))).total_seconds() / 3600
++
++
++def cron_cadence_hours(cron: str) -> float | None:
++    """Rough expected interval in hours from a cron expression."""
++    try:
++        parts = cron.split()
++        minute, hour, dom, month, dow = parts[:5]
++        if hour.startswith("*/"):
++            return float(hour[2:])
++        if hour.isdigit():
++            hours = [int(x) for x in hour.split(",")]
++            if len(hours) > 1:
++                diffs = [b - a for a, b in zip(hours, hours[1:]) if b > a]
++                return float(min(diffs)) if diffs else 24.0
++            return 24.0
++        if "," in hour:
++            hours = [int(x) for x in hour.split(",")]
++            diffs = [b - a for a, b in zip(sorted(hours), sorted(hours)[1:]) if b > a]
++            return float(min(diffs)) if diffs else 24.0
++        if dow != "*":
++            return 24.0 * 7
++        if dom != "*":
++            return 24.0 * 30
++        return 24.0
++    except Exception:
++        return None
++
++
++def load_local_workflows(root: str) -> dict[str, dict]:
++    out = {}
++    for f in glob.glob(os.path.join(root, ".github", "workflows", "*.yml")):
++        try:
++            d = yaml.safe_load(open(f, encoding="utf-8", errors="ignore"))
++        except Exception:
++            continue
++        if not isinstance(d, dict):
++            continue
++        on = d.get(True) or d.get("on") or {}
++        if isinstance(on, str):
++            keys = {on}
++        elif isinstance(on, dict):
++            keys = set(on.keys())
++        else:
++            keys = set()
++        cron = None
++        if isinstance(on, dict) and isinstance(on.get("schedule"), list) and on["schedule"]:
++            cron = (on["schedule"][0] or {}).get("cron")
++        conc = d.get("concurrency")
++        out[str(d.get("name") or os.path.basename(f))] = {
++            "file": os.path.basename(f),
++            "triggers": sorted(keys),
++            "manual_only": keys == {"workflow_dispatch"},
++            "cron": cron,
++            "expected_hours": cron_cadence_hours(cron) if cron else None,
++            "cancel_in_progress": bool(isinstance(conc, dict) and conc.get("cancel-in-progress")),
++        }
++    return out
++
++
++def collect_runs(repo: str, pages: int) -> list[dict]:
++    runs = []
++    for p in range(1, pages + 1):
++        try:
++            d = fetch(f"{API}/repos/{repo}/actions/runs?per_page=100&page={p}")
++        except Exception as e:
++            print(f"WARN page {p}: {e}", file=sys.stderr)
++            break
++        b = d.get("workflow_runs", [])
++        if not b:
++            break
++        runs.extend(b)
++    return runs
++
++
++def main() -> int:
++    ap = argparse.ArgumentParser()
++    ap.add_argument("--repo", default="eltonaguiar/findtorontoevents_antigravity.ca")
++    ap.add_argument("--repo-root", default=".")
++    ap.add_argument("--pages", type=int, default=12)
++    ap.add_argument("--json", action="store_true")
++    a = ap.parse_args()
++
++    now = datetime.now(timezone.utc)
++    local = load_local_workflows(a.repo_root)
++    runs = collect_runs(a.repo, a.pages)
++
++    by_wf: dict[str, list[dict]] = defaultdict(list)
++    for r in runs:
++        by_wf[r.get("name") or "?"].append(r)
++    for v in by_wf.values():
++        v.sort(key=lambda r: r["created_at"], reverse=True)
++
++    # queue state (separate queries; queued runs can be ancient and fall outside the window)
++    partial = []
++    try:
++        queued = fetch(f"{API}/repos/{a.repo}/actions/runs?status=queued&per_page=100&branch=main").get("workflow_runs", [])
++    except Exception as e:
++        queued = []; partial.append(f"queued unavailable ({e.__class__.__name__})")
++    try:
++        inprog = fetch(f"{API}/repos/{a.repo}/actions/runs?status=in_progress&per_page=100&branch=main").get("workflow_runs", [])
++    except Exception as e:
++        inprog = []; partial.append(f"in_progress unavailable ({e.__class__.__name__})")
++
++    broken, recovered, flappers, stale, never_run, retrying = [], [], [], [], [], []
++    cancel_churn = []
++
++    for name, rs in by_wf.items():
++        meta = local.get(name, {})
++        completed = [r for r in rs if r.get("conclusion") in DONE]
++        if not completed:
++            continue
++        last = completed[0]
++        succ = [r for r in completed if r["conclusion"] == "success"]
++        last_succ_at = succ[0]["created_at"] if succ else None
++        fails = [r for r in completed if r["conclusion"] in FAIL]
++        recent15 = [r for r in completed if r["conclusion"] != "cancelled"][:15]
++        fails15 = sum(1 for r in recent15 if r["conclusion"] in FAIL)
++        cancelled = sum(1 for r in completed if r["conclusion"] == "cancelled")
++        cadence = meta.get("expected_hours")
++
++        row = {"workflow": name, "last": last["conclusion"],
++               "last_at": last["created_at"], "age_h": round(age_h(last["created_at"], now) or 0, 1),
++               "last_success_at": last_succ_at, "fails15": fails15,
++               "cadence_h": cadence, "url": last.get("html_url"),
++               "cancel_ratio": round(cancelled / len(completed), 2) if completed else 0}
++
++        if last["conclusion"] in FAIL:
++            # an in-flight run newer than the last completed failure means the
++            # workflow is retrying right now — not broken. GitHub's own retry
++            # (run_attempt > 1) shows up exactly this way.
++            inflight = [r for r in rs
++                        if r.get("status") in ("in_progress", "queued", "waiting", "requested")
++                        and r["created_at"] > last["created_at"]]
++            if inflight:
++                row["note"] = ("in-flight retry (attempt %s)" % inflight[0].get("run_attempt", "?"))
++                retrying.append(row)
++                continue
++            if not last_succ_at or last_succ_at < last["created_at"]:
++                # severity by how many cycles were missed
++                cyc = (row["age_h"] / cadence) if cadence else None
++                row["missed_cycles"] = round(cyc, 1) if cyc else None
++                row["severity"] = "P1" if (cyc and cyc >= 3) else "P2"
++                if not succ:
++                    row["severity"] = "P0-never-passed"
++                broken.append(row)
++        else:
++            recovered.append(row)
++            if fails15 >= 5:
++                flappers.append(row)
++        if row["cancel_ratio"] > 0.5 and len(completed) >= 10:
++            cancel_churn.append(row)
++
++    # stale / never-run, using triggers
++    for name, meta in local.items():
++        rs = by_wf.get(name, [])
++        if meta["manual_only"]:
++            continue
++        if not rs:
++            (never_run if meta["triggers"] else stale).append(
++                {"workflow": name, "file": meta["file"], "triggers": meta["triggers"],
++                 "cron": meta["cron"], "verdict": "never-run-in-window"})
++            continue
++        last = rs[0]
++        hrs = age_h(last["created_at"], now) or 0
++        exp = meta.get("expected_hours")
++        if exp and hrs > max(exp * 3, 48):
++            stale.append({"workflow": name, "file": meta["file"], "cron": meta["cron"],
++                          "last_run": last["created_at"], "age_h": round(hrs, 1),
++                          "expected_h": exp, "verdict": "stale-trigger-dead"})
++
++    # queue hogs
++    zombies = [r for r in queued if (age_h(r["created_at"], now) or 0) > 24]
++    hogs = [r for r in inprog if (age_h(r.get("run_started_at") or r["created_at"], now) or 0) > 1]
++
++    # volume
++    span = 0
++    if runs:
++        span = (datetime.fromisoformat(runs[0]["created_at"].replace("Z", "+00:00")) -
++                datetime.fromisoformat(runs[-1]["created_at"].replace("Z", "+00:00"))).days or 1
++    vol = Counter({n: len(v) for n, v in by_wf.items()})
++    top_vol = [{"workflow": n, "runs": c, "per_day": round(c / span, 1)} for n, c in vol.most_common(8)]
++
++    for b in broken:
++        b["fixable"] = b["workflow"] in local
++
++    if not runs:
++        print("RATE_LIMITED: no runs could be fetched — this is NOT a green result.")
++        return 2
++
++    report = {
++        "partial": partial,
++        "window_runs": len(runs), "window_days": span, "workflows_with_runs": len(by_wf),
++        "local_workflows": len(local),
++        "broken": sorted(broken, key=lambda r: (r["severity"] != "P0-never-passed", -(r.get("missed_cycles") or 0))),
++        "retrying": retrying,
++        "recovered_count": len(recovered), "flappers": sorted(flappers, key=lambda r: -r["fails15"])[:10],
++        "zombie_count": len(zombies), "zombie_oldest": min((r["created_at"] for r in zombies), default=None),
++        "runner_hogs": [{"workflow": r["name"], "run": r["id"], "age_h": round(age_h(r.get("run_started_at") or r["created_at"], now) or 0, 1)} for r in hogs][:10],
++        "cancel_churn": sorted(cancel_churn, key=lambda r: -r["cancel_ratio"])[:10],
++        "stale": stale[:20], "never_run": never_run[:20],
++        "top_volume": top_vol,
++    }
++
++    if a.json:
++        print(json.dumps(report, indent=2, default=str))
++        return 0
++
++    print("=" * 78)
++    print(f"GH ACTIONS TRIAGE — {len(runs)} runs over {span}d, {len(by_wf)} workflows with activity")
++    print("=" * 78)
++
++    print(f"\n1. BROKEN NOW — {len(report['broken'])}")
++    for r in report["broken"][:12]:
++        cyc = f" missed~{r['missed_cycles']} cycles" if r.get("missed_cycles") else ""
++        print(f"  [{r['severity']:16}] {r['workflow'][:44]:44} last={r['last']} {r['age_h']}h{cyc}")
++        if r["severity"] == "P0-never-passed":
++            print(f"       never passed in window -> broken-from-birth; fix or delete")
++        print(f"       {r['url']}")
++
++    print(f"\n2. FLAPPING — {len(report['flappers'])} (of {report['recovered_count']} recovered, suppressed as noise)")
++    for r in report["flappers"]:
++        print(f"  {r['workflow'][:46]:46} fails15={r['fails15']:2}  last_fail_age={r['age_h']}h")
++
++    print(f"\n3. QUEUE HOGS")
++    print(f"  zombie queued >24h: {report['zombie_count']}  oldest={report['zombie_oldest']}")
++    for r in report["runner_hogs"]:
++        print(f"  in_progress >1h: {r['workflow'][:44]:44} {r['age_h']}h  run={r['run']}")
++    print(f"  cancel-churn (>50% cancelled):")
++    for r in report["cancel_churn"]:
++        print(f"    {r['workflow'][:48]:48} {r['cancel_ratio']:.0%} cancelled")
++
++    print(f"\n4. STALE / PRUNE — stale={len(report['stale'])} never-run={len(report['never_run'])}")
++    for r in report["stale"][:8]:
++        print(f"  STALE {r['workflow'][:44]:44} last={str(r.get('last_run'))[:16]} age={r.get('age_h')}h exp={r.get('expected_h')}h")
++    for r in report["never_run"][:8]:
++        print(f"  NEVER {r['workflow'][:44]:44} triggers={','.join(r['triggers'])}")
++
++    if report.get("partial"):
++        print("\nPARTIAL: " + "; ".join(report["partial"]))
++
++    print(f"\n5. TOP VOLUME (runs/day)")
++    for r in report["top_volume"]:
++        print(f"  {r['workflow'][:52]:52} {r['runs']:4} runs  {r['per_day']}/day")
++
++    print(f"\nNOT AN ISSUE: {report['recovered_count']} workflows failed and then recovered (suppressed).")
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+-- 
+2.56.1.windows.2
+

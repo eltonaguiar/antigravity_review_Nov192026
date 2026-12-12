@@ -1,0 +1,1660 @@
+From 220fa2798821d0b087044516a65231c31135c08c Mon Sep 17 00:00:00 2001
+From: eltonaguiar <elton@findtorontoevents.ca>
+Date: Sun, 4 Oct 2026 03:41:10 +0000
+Subject: [PATCH 1/5] fix(discord): scrub deleted webhook, correct ML channel
+ id, fail loudly on rejection
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+A webhook exposed in this public repo was deleted by Discord on 2026-09-19, so
+every POST returned 404 and notifications were silently dropped while the
+workflows stayed green. Remove the hardcoded fallback URL, point the ML channel
+id at the real #ml-picks channel, and make a permanently rejected webhook fail
+loudly: 4xx (other than 429) now raises DiscordWebhookError instead of only
+logging a warning, and the central failover notifier surfaces the failure at
+error level.
+
+🤖 Generated with Codebuff
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ .github/workflows/claude-gainer-tracker.yml   |   3 +-
+ .github/workflows/crypto-ml-tracker.yml       |   3 +-
+ .github/workflows/discord-bot.yml             |   3 +-
+ coinglass_strategies/discord_notify.py        |  35 +++++-
+ crypto_gainer_ml/live_predictor.py            |   3 +-
+ .../2026-03-03-coinglass-dna-bundle-plan.md   |   7 +-
+ ...2026-03-04-paper-trading-portfolio-plan.md |   4 +-
+ shared/failover_notifications.py              |  20 ++--
+ .../test_coinglass_discord_webhook_failure.py |  56 +++++++++
+ ...rd-webhook-deletion-and-secret-rotation.md | 112 ++++++++++++++++++
+ 10 files changed, 224 insertions(+), 22 deletions(-)
+ create mode 100644 tests/test_coinglass_discord_webhook_failure.py
+ create mode 100644 updates/2026-10-03-discord-webhook-deletion-and-secret-rotation.md
+
+diff --git a/.github/workflows/claude-gainer-tracker.yml b/.github/workflows/claude-gainer-tracker.yml
+index 541ca0a7f79f2..4fa8f36d0725f 100644
+--- a/.github/workflows/claude-gainer-tracker.yml
++++ b/.github/workflows/claude-gainer-tracker.yml
+@@ -20,7 +20,8 @@ env:
+   ASTERDEX_API_KEY: ${{ secrets.ASTERDEX_API_KEY }}
+   ASTERDEX_API_SECRET: ${{ secrets.ASTERDEX_API_SECRET }}
+   DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+-  DISCORD_ML_CHANNEL_ID: '1469431505439948920'
++  # #ml-picks channel id (was 1469431505439948920, which is actually #notifications)
++  DISCORD_ML_CHANNEL_ID: '1478588195120873472'
+ 
+ jobs:
+   predict-and-track:
+diff --git a/.github/workflows/crypto-ml-tracker.yml b/.github/workflows/crypto-ml-tracker.yml
+index 6660de50cb626..cc8eff57c8c4a 100644
+--- a/.github/workflows/crypto-ml-tracker.yml
++++ b/.github/workflows/crypto-ml-tracker.yml
+@@ -43,7 +43,8 @@ jobs:
+           ASTERDEX_API_KEY: ${{ secrets.ASTERDEX_API_KEY }}
+           ASTERDEX_API_SECRET: ${{ secrets.ASTERDEX_API_SECRET }}
+           DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+-          DISCORD_ML_CHANNEL_ID: '1469431505439948920'
++          # #ml-picks channel id (was 1469431505439948920 = #notifications)
++          DISCORD_ML_CHANNEL_ID: '1478588195120873472'
+         run: |
+           cd crypto_gainer_ml
+           python live_predictor.py
+diff --git a/.github/workflows/discord-bot.yml b/.github/workflows/discord-bot.yml
+index 6b096ed762f97..70a69716c8dc1 100644
+--- a/.github/workflows/discord-bot.yml
++++ b/.github/workflows/discord-bot.yml
+@@ -39,7 +39,8 @@ jobs:
+       - name: Run Discord bot (5h 50m max)
+         env:
+           DISCORD_BOT_TOKEN: ${{ secrets.DISCORD_BOT_TOKEN }}
+-          DISCORD_ML_CHANNEL_ID: '1469431505439948920'
++          # #ml-picks channel id (was 1469431505439948920 = #notifications)
++          DISCORD_ML_CHANNEL_ID: '1478588195120873472'
+           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+           PYTHONPATH: ${{ github.workspace }}
+         run: |
+diff --git a/coinglass_strategies/discord_notify.py b/coinglass_strategies/discord_notify.py
+index a338a37555979..39058697b876d 100644
+--- a/coinglass_strategies/discord_notify.py
++++ b/coinglass_strategies/discord_notify.py
+@@ -18,10 +18,12 @@ from utils.discord_heartbeat import send_no_picks_heartbeat
+ 
+ logger = logging.getLogger(__name__)
+ 
+-WEBHOOK_URL = os.environ.get(
+-    "DISCORD_WEBHOOK_PAPERTRADE",
+-    "https://discord.com/api/webhooks/1478588243459965008/9TZAjAtrgz5dTvWpV3TP7FO8Fo5JRDCz03PkPiTaSlef0EcIEdHEDUmz8Zi13sZrqgA3"
+-)
++# SECURITY: never hardcode a Discord webhook here. This repo is public and
++# automated scanners report exposed webhooks, which Discord then deletes
++# permanently (that is exactly how webhook 1478588243459965008 died on
++# 2026-09-19). Set the GitHub secret DISCORD_WEBHOOK_PAPERTRADE, or export it
++# locally, and it is picked up automatically.
++WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK_PAPERTRADE", "")
+ USERNAME = "Coinglass DNA Bundle"
+ 
+ COLOR_GREEN = 0x22C55E
+@@ -31,6 +33,17 @@ COLOR_GOLD = 0xFFD700
+ COLOR_PURPLE = 0x8B5CF6
+ 
+ 
++class DiscordWebhookError(RuntimeError):
++    """A Discord webhook rejected a post permanently.
++
++    Raised for 4xx responses (e.g. HTTP 404 {"message": "Unknown Webhook",
++    code 10015} when Discord has deleted the webhook). Before this, such a
++    response was only logged as a warning, so a dead webhook silently dropped
++    every notification while the workflow stayed green (webhook
++    1478588243459965008 died exactly this way on 2026-09-19).
++    """
++
++
+ def _post(embeds: list):
+     if not WEBHOOK_URL:
+         logger.warning("No DISCORD_WEBHOOK_PAPERTRADE set")
+@@ -47,11 +60,25 @@ def _post(embeds: list):
+                     retry = resp.json().get("retry_after", 5)
+                     time.sleep(retry)
+                     continue
++                # 4xx (other than 429) is permanent: an unknown/deleted webhook,
++                # a malformed payload, or lost channel permissions. Retrying
++                # cannot fix it, so fail loudly instead of swallowing it.
++                if 400 <= resp.status_code < 500:
++                    body = resp.text[:300]
++                    logger.error(
++                        "Discord webhook permanently rejected (%d): %s",
++                        resp.status_code, body,
++                    )
++                    raise DiscordWebhookError(
++                        f"Discord webhook returned {resp.status_code}: {body}"
++                    )
+                 logger.warning("Discord post failed: %d", resp.status_code)
+                 if attempt < 2:
+                     time.sleep(2 * (attempt + 1))
+                     continue
+                 break
++            except DiscordWebhookError:
++                raise
+             except Exception as exc:
+                 if attempt == 2:
+                     logger.error("Discord error after 3 attempts: %s", exc)
+diff --git a/crypto_gainer_ml/live_predictor.py b/crypto_gainer_ml/live_predictor.py
+index b9a5645d3ea51..65128e8b8fac1 100644
+--- a/crypto_gainer_ml/live_predictor.py
++++ b/crypto_gainer_ml/live_predictor.py
+@@ -1030,7 +1030,8 @@ def generate_performance_page(scorecard: Dict, active_picks: List[Dict]) -> Dict
+ # ─── Discord Notifications (isolated — uses Bot API, NOT shared webhook) ───
+ 
+ DISCORD_BOT_TOKEN = os.environ.get("DISCORD_BOT_TOKEN", "")
+-DISCORD_ML_CHANNEL_ID = os.environ.get("DISCORD_ML_CHANNEL_ID", "1469431505439948920")
++# Default to the real #ml-picks channel id (1469431505439948920 is #notifications)
++DISCORD_ML_CHANNEL_ID = os.environ.get("DISCORD_ML_CHANNEL_ID", "1478588195120873472")
+ DISCORD_API = "https://discord.com/api/v10"
+ 
+ DASHBOARD_URL = "https://findtorontoevents.ca/updates/cursor-ml-gainer.html"
+diff --git a/docs/plans/2026-03-03-coinglass-dna-bundle-plan.md b/docs/plans/2026-03-03-coinglass-dna-bundle-plan.md
+index 8fa90f574ab32..542dc4c2f800e 100644
+--- a/docs/plans/2026-03-03-coinglass-dna-bundle-plan.md
++++ b/docs/plans/2026-03-03-coinglass-dna-bundle-plan.md
+@@ -1466,10 +1466,7 @@ import requests
+ 
+ logger = logging.getLogger(__name__)
+ 
+-WEBHOOK_URL = os.environ.get(
+-    "DISCORD_WEBHOOK_PAPERTRADE",
+-    "https://discord.com/api/webhooks/1478588243459965008/9TZAjAtrgz5dTvWpV3TP7FO8Fo5JRDCz03PkPiTaSlef0EcIEdHEDUmz8Zi13sZrqgA3"
+-)
++WEBHOOK_URL = os.environ.get("DISCORD_WEBHOOK_PAPERTRADE", "")
+ USERNAME = "Coinglass DNA Bundle"
+ 
+ COLOR_GREEN = 0x22C55E
+@@ -1884,7 +1881,7 @@ touch coinglass_strategies/data/.gitkeep
+ **Step 2: Add the Discord webhook as a GitHub secret**
+ 
+ ```bash
+-gh secret set DISCORD_WEBHOOK_PAPERTRADE --body "https://discord.com/api/webhooks/1478588243459965008/9TZAjAtrgz5dTvWpV3TP7FO8Fo5JRDCz03PkPiTaSlef0EcIEdHEDUmz8Zi13sZrqgA3"
++gh secret set DISCORD_WEBHOOK_PAPERTRADE --body "<PASTE_NEW_WEBHOOK_URL>"  # never commit the real URL
+ ```
+ 
+ **Step 3: Verify secret was set**
+diff --git a/docs/plans/2026-03-04-paper-trading-portfolio-plan.md b/docs/plans/2026-03-04-paper-trading-portfolio-plan.md
+index 8795d995fbc67..3200572af9d7d 100644
+--- a/docs/plans/2026-03-04-paper-trading-portfolio-plan.md
++++ b/docs/plans/2026-03-04-paper-trading-portfolio-plan.md
+@@ -2198,14 +2198,14 @@ git commit -m "ci(paper-trading): add GitHub Actions workflow — every 4h scan
+ **Step 1: Add the webhook as a GitHub secret**
+ 
+ ```bash
+-gh secret set DISCORD_WEBHOOK_PAPER_TRADE --body "https://discord.com/api/webhooks/1478588243459965008/9TZAjAtrgz5dTvWpV3TP7FO8Fo5JRDCz03PkPiTaSlef0EcIEdHEDUmz8Zi13sZrqgA3"
++gh secret set DISCORD_WEBHOOK_PAPER_TRADE --body "<PASTE_NEW_WEBHOOK_URL>"  # never commit the real URL
+ ```
+ 
+ **Step 2: Run a local test to verify**
+ 
+ ```bash
+ cd /e/findtorontoevents_antigravity.ca
+-DISCORD_WEBHOOK_PAPER_TRADE="https://discord.com/api/webhooks/1478588243459965008/9TZAjAtrgz5dTvWpV3TP7FO8Fo5JRDCz03PkPiTaSlef0EcIEdHEDUmz8Zi13sZrqgA3" python -m paper_trading
++DISCORD_WEBHOOK_PAPER_TRADE="<PASTE_NEW_WEBHOOK_URL>" python -m paper_trading
+ ```
+ 
+ **Step 3: Verify Discord received the messages**
+diff --git a/shared/failover_notifications.py b/shared/failover_notifications.py
+index cd95c44526b56..8eabd335d50b3 100644
+--- a/shared/failover_notifications.py
++++ b/shared/failover_notifications.py
+@@ -42,19 +42,20 @@ logger = logging.getLogger("FailoverNotifications")
+ # Load from environment or config file
+ # Uses existing Discord webhooks from the codebase:
+ # - DISCORD_WEBHOOK_URL (main)
+-# - DISCORD_WEBHOOK_PAPERTRADE (paper trading - has default fallback)
++# - DISCORD_WEBHOOK_PAPERTRADE (paper trading)
+ # - DISCORD_WEBHOOK_DNA_MASTER (DNA master picks)
+ # - DISCORD_WEBHOOK_SANDBOX (sandbox/testing)
+ # - DISCORD_WEBHOOK_PORTFOLIO (portfolio updates)
+ # - DISCORD_WEBHOOK_FRESHPICKS (fresh picks)
+ CONFIG = {
+     # Discord - Primary webhooks (using existing system webhooks)
+-    "discord_webhook_url": os.getenv(
+-        "DISCORD_WEBHOOK_URL",
+-        os.getenv(
+-            "DISCORD_WEBHOOK_PAPERTRADE",
+-            "https://discord.com/api/webhooks/1478588243459965008/9TZAjAtrgz5dTvWpV3TP7FO8Fo5JRDCz03PkPiTaSlef0EcIEdHEDUmz8Zi13sZrqgA3"
+-        )
++    # SECURITY: no hardcoded fallback. A committed webhook gets scraped from
++    # this public repo and deleted by Discord (see webhook 1478588243459965008,
++    # deleted 2026-09-19). Set DISCORD_WEBHOOK_URL / DISCORD_WEBHOOK_PAPERTRADE
++    # as a GitHub secret or env var instead.
++    "discord_webhook_url": (
++        os.getenv("DISCORD_WEBHOOK_URL")
++        or os.getenv("DISCORD_WEBHOOK_PAPERTRADE", "")
+     ),
+     "discord_webhook_alerts": os.getenv("DISCORD_WEBHOOK_URL", ""),
+     "discord_webhook_portfolio": os.getenv("DISCORD_WEBHOOK_PORTFOLIO", ""),
+@@ -263,6 +264,11 @@ class DiscordWebhookChannel(NotificationChannel):
+             return NotificationResult(True, self.name)
+             
+         except Exception as e:
++            # Surface a dead/rejected webhook loudly. Previously a 404
++            # ({"message": "Unknown Webhook"}) was only recorded internally and
++            # then swallowed by the file fallback, so the cron stayed green
++            # while the channel dropped everything (2026-09-19 incident).
++            logger.error("Discord webhook (%s) send failed: %s", self.name, e)
+             self.record_failure(str(e))
+             return NotificationResult(False, self.name, error=str(e))
+ 
+diff --git a/tests/test_coinglass_discord_webhook_failure.py b/tests/test_coinglass_discord_webhook_failure.py
+new file mode 100644
+index 0000000000000..8bbc2357c3726
+--- /dev/null
++++ b/tests/test_coinglass_discord_webhook_failure.py
+@@ -0,0 +1,56 @@
++"""A permanently-rejected Discord webhook must fail loudly, not be swallowed.
++
++Regression guard for 2026-10-03: a deleted webhook returned HTTP 404
++({"message": "Unknown Webhook"}) and the code only logged a warning, so every
++notification was silently dropped while the workflow stayed green.
++"""
++import pathlib
++import sys
++from unittest.mock import MagicMock, patch
++
++import pytest
++
++sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
++
++import coinglass_strategies.discord_notify as dn  # noqa: E402
++
++
++def _resp(status: int, text: str = "") -> MagicMock:
++    r = MagicMock()
++    r.status_code = status
++    r.text = text
++    r.json.return_value = {"retry_after": 0}
++    return r
++
++
++@patch.object(dn, "WEBHOOK_URL", "https://discord.com/api/webhooks/1/dead")
++@patch.object(dn.requests, "post")
++def test_dead_webhook_raises(mock_post):
++    mock_post.return_value = _resp(404, '{"message": "Unknown Webhook", "code": 10015}')
++    with pytest.raises(dn.DiscordWebhookError):
++        dn._post([{"title": "x"}])
++    # Permanent 4xx must not be retried three times.
++    assert mock_post.call_count == 1
++
++
++@patch.object(dn, "WEBHOOK_URL", "https://discord.com/api/webhooks/1/ok")
++@patch.object(dn.requests, "post")
++def test_unauthorized_raises(mock_post):
++    mock_post.return_value = _resp(401, "unauthorized")
++    with pytest.raises(dn.DiscordWebhookError):
++        dn._post([{"title": "x"}])
++
++
++@patch.object(dn, "WEBHOOK_URL", "https://discord.com/api/webhooks/1/ok")
++@patch.object(dn.requests, "post")
++def test_success_does_not_raise(mock_post):
++    mock_post.return_value = _resp(204)
++    dn._post([{"title": "x"}])  # must not raise
++    assert mock_post.call_count == 1
++
++
++@patch.object(dn, "WEBHOOK_URL", "")
++@patch.object(dn.requests, "post")
++def test_no_webhook_skips(mock_post):
++    dn._post([{"title": "x"}])  # warns and returns; no HTTP call
++    mock_post.assert_not_called()
+diff --git a/updates/2026-10-03-discord-webhook-deletion-and-secret-rotation.md b/updates/2026-10-03-discord-webhook-deletion-and-secret-rotation.md
+new file mode 100644
+index 0000000000000..5137a98dd722e
+--- /dev/null
++++ b/updates/2026-10-03-discord-webhook-deletion-and-secret-rotation.md
+@@ -0,0 +1,112 @@
++# 2026-10-03 — Discord webhook deleted (exposed in public repo) → most notifications silently stopped
++
++## Symptom
++
++`findtorontoevents.ca/` pipelines stopped delivering **most** Discord notifications, while the
++GitHub Actions workflows themselves stayed green (no failed runs).
++
++## Root cause (two compounding problems)
++
++### 1. The shared webhook was exposed and Discord deleted it
++
++An automated scanner (`FriendlyScanner`) found a hardcoded Discord webhook in the **public**
++GitHub repo `eltonaguiar/findtorontoevents_antigravity.ca-archive-2026-05-23`, at
++`coinglass_strategies/discord_notify.py`, and posted an "Exposed Webhook!!!" notice on
++**2026-09-19**. Discord then **permanently deleted** that webhook.
++
++* Webhook ID: `1478588243459965008` (token redacted here)
++* Verified live: `GET https://discord.com/api/webhooks/1478588243459965008/<token>` → **HTTP 404 `{"message":"Unknown Webhook","code":10015}`**
++
++The deleted URL was still hardcoded as a **fallback default** in the current repo:
++
++| File | Role |
++|------|------|
++| `coinglass_strategies/discord_notify.py` | default for `DISCORD_WEBHOOK_PAPERTRADE` (#paper-trade) |
++| `shared/failover_notifications.py` | default for the central failover notifier's primary channel |
++| `docs/plans/2026-03-03-coinglass-dna-bundle-plan.md` | documented secret value |
++| `docs/plans/2026-03-04-paper-trading-portfolio-plan.md` | documented secret value |
++
++Because every `POST` to the dead URL returned 404 and the code only logged a warning, **nothing
++visible failed** — the notifications were simply dropped.
++
++### 2. Most channel secrets are not configured (silent skips)
++
++The workflows reference **19 distinct** `DISCORD_*` secret names but only **4** exist
++(`DISCORD_WEBHOOK_URL`, `DISCORD_WEBHOOK_FRESHPICKS`, `DISCORD_WEBHOOK_SANDBOX`,
++`DISCORD_HEALTH_WEBHOOK`). Missing names (with reference counts):
++
++`DISCORD_ML_CHANNEL` (14), `DISCORD_MASTER_PICKS` (8), `DISCORD_BOT_TOKEN` (5),
++`DISCORD_WEBHOOK_DNA_MASTER` (4), `DISCORD_FRESHPICKS` (4 — note: the real secret is
++`DISCORD_WEBHOOK_FRESHPICKS`), `DISCORD_WEBHOOK_PROPICKS` (2),
++`DISCORD_WEBHOOK_PAPERTRADE`/`DISCORD_WEBHOOK_PAPER_TRADE` (2+2), `DISCORD_WEBHOOK_CONVICTION` (2),
++plus one-off aliases (`DISCORD_SANDBOX`, `DISCORD_FRESH_PICKS`, `DISCORD_HEALTH_ALERTS`,
++`DISCORD_SIGNAL_ALERTS`, `DISCORD_QUALITY_ALERTS`, `DISCORD_REPORTS`, `DISCORD_ML_ALERTS`,
++`DISCORD_NOTIFICATIONS`, `DISCORD_GENERAL`, `DISCORD_WEBHOOK`).
++
++When the env var is empty the code prints `No DISCORD_* set, skipping…` and exits 0 → green
++workflow, no Discord message.
++
++## Fix applied
++
++1. **Removed the hardcoded dead URL** and made both code paths env-only:
++   * `coinglass_strategies/discord_notify.py` → `os.environ.get("DISCORD_WEBHOOK_PAPERTRADE", "")`
++   * `shared/failover_notifications.py` → `os.getenv("DISCORD_WEBHOOK_URL") or os.getenv("DISCORD_WEBHOOK_PAPERTRADE", "")`
++2. **Scrubbed the dead URL from the two plan docs** (replaced with a placeholder).
++3. **Wired every channel secret to its real webhook** (stored as GitHub Secrets — never committed;
++   this repo is public). All 10 hooks were verified live via a non-destructive `GET`:
++
++| Secret(s) | Channel | Webhook name |
++|---|---|---|
++| `DISCORD_WEBHOOK_PAPERTRADE`, `DISCORD_WEBHOOK_PAPER_TRADE` | #paper-trade | Paper Trade hoook |
++| `DISCORD_ML_CHANNEL`, `DISCORD_ML_ALERTS` | #ml-picks | MACHINE LEARNING PICKS |
++| `DISCORD_MASTER_PICKS`, `DISCORD_WEBHOOK`, `DISCORD_WEBHOOK_PROPICKS`, `DISCORD_WEBHOOK_DNA_MASTER` | #master-picks | MASTER PICKS |
++| `DISCORD_WEBHOOK_CONVICTION` | #conviction-picks | Conviction Picks |
++| `DISCORD_WEBHOOK_FRESHPICKS`, `DISCORD_FRESHPICKS`, `DISCORD_FRESH_PICKS` | #freshpicks | Fresh Picks |
++| `DISCORD_WEBHOOK_SANDBOX`, `DISCORD_SANDBOX` | #sandbox | SANDBOXER |
++| `DISCORD_NOTIFICATIONS`, `DISCORD_QUALITY_ALERTS`, `DISCORD_REPORTS`, `DISCORD_HEALTH_ALERTS` | #notifications | Captain Hook |
++| `DISCORD_GENERAL` | #general | Spidey Bot |
++| `DISCORD_SIGNAL_ALERTS` | #crypto-automation | Crypto Automation |
++
++The alias mismatches (`DISCORD_FRESHPICKS`, `DISCORD_FRESH_PICKS`, `DISCORD_SANDBOX`,
++`DISCORD_HEALTH_ALERTS`) are resolved by populating the alias secrets, so no workflow edits were
++needed. `DISCORD_WEBHOOK_URL` and `DISCORD_HEALTH_WEBHOOK` were already live and left untouched.
++
++**Also corrected:** `DISCORD_ML_CHANNEL_ID` was hardcoded to `1469431505439948920` — which is the
++**#notifications** channel id — in `.github/workflows/claude-gainer-tracker.yml`,
++`.github/workflows/crypto-ml-tracker.yml`, `.github/workflows/discord-bot.yml`, and
++`crypto_gainer_ml/live_predictor.py`. All four now use the real **#ml-picks** id
++`1478588195120873472` (confirmed by a `GET` on the #ml-picks webhook).
++
++## Verification
++
++* `curl -s -o /dev/null -w '%{http_code}' <new webhook>` → **200** (webhook name `Paper Trade hoook`, channel `1478614904733827103`).
++* `python3 -m py_compile coinglass_strategies/discord_notify.py shared/failover_notifications.py` → OK.
++* `git grep -E "(discord|discordapp)\.com/api/webhooks/[0-9]{10,}"` (excluding worktrees) → **no hardcoded webhook URLs remain**.
++
++## Follow-ups (not yet done)
++
++* `DISCORD_BOT_TOKEN` is still unset — Discord *bot commands* (slash commands, `clear-channel`,
++  accountability reminders) cannot work without it. A webhook cannot substitute for a bot token.
++* The dead URL still exists in local `.worktrees/` and `.claude/worktrees/` copies (untracked).
++* Consider a pre-commit hook to block future Discord webhook literals in tracked files.
++
++## Follow-up completed — 2026-10-04: loud failure on a dead webhook
++
++**Done:** response-code validation so a future dead webhook fails loudly instead of being
++swallowed.
++
++* `coinglass_strategies/discord_notify.py` — new `DiscordWebhookError`. `_post()` now treats a
++  4xx response (other than 429) as permanent: it logs the status + body at ERROR level and
++  **raises**, so an unknown/deleted webhook (HTTP 404 `{"message":"Unknown Webhook"}`) fails the
++  workflow instead of silently dropping notifications. Retries are skipped for permanent 4xx
++  (previously it retried three times then gave up at warning level).
++* `shared/failover_notifications.py` — `DiscordWebhookChannel.send()` now logs the failure at
++  ERROR level (including the HTTP status) before recording it, so a dead primary webhook is
++  visible rather than only being recorded internally and masked by the file fallback.
++* `tests/test_coinglass_discord_webhook_failure.py` (new) — asserts 404/401 raise
++  `DiscordWebhookError` (and are not retried), a 204 does not raise, and an unset webhook makes
++  no HTTP call. Run: `python3 -m pytest tests/test_coinglass_discord_webhook_failure.py -q` →
++  4 passed. Existing `tests/test_discord_job_failure.py` + `tests/test_discord_quality_badge.py`
++  still pass (11 passed total).
++* Verified no hardcoded webhook literals remain in tracked files:
++  `git grep -nE '(discord|discordapp)\.com/api/webhooks/[0-9]{10,}'` → no matches.
+-- 
+2.56.1.windows.2
+
+
+From 5f60d19b96e03c61e2ee07dee8d9a92b15249590 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <elton@findtorontoevents.ca>
+Date: Sun, 4 Oct 2026 03:41:15 +0000
+Subject: [PATCH 2/5] feat(llm): free-first LiteLLM routing, local providers,
+ and per-message tracing
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Re-order the fallback chains so every free group is exhausted before any paid
+one (free-mode-large previously jumped straight to paid), add local Ollama/vLLM
+to the free groups, and log one JSONL row per request via a CustomLogger so a
+message marker can be traced back to the provider that answered it. Adds
+tools/litellm_message_log.py and tools/llm_message_sweep.py.
+
+🤖 Generated with Codebuff
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ litellm_config.yaml                           |  64 ++-
+ tools/litellm_message_log.py                  | 363 ++++++++++++++++++
+ tools/llm_message_sweep.py                    | 259 +++++++++++++
+ ...-litellm-free-first-and-local-providers.md | 101 +++++
+ updates/2026-10-03-llm-message-tracing.md     | 103 +++++
+ 5 files changed, 884 insertions(+), 6 deletions(-)
+ create mode 100644 tools/litellm_message_log.py
+ create mode 100644 tools/llm_message_sweep.py
+ create mode 100644 updates/2026-10-03-litellm-free-first-and-local-providers.md
+ create mode 100644 updates/2026-10-03-llm-message-tracing.md
+
+diff --git a/litellm_config.yaml b/litellm_config.yaml
+index 48fba4a7e42a6..ee38a89f15974 100644
+--- a/litellm_config.yaml
++++ b/litellm_config.yaml
+@@ -24,7 +24,12 @@ litellm_settings:
+   drop_params: true
+   set_verbose: false
+   request_timeout: 90
+-  callbacks: tools.litellm_smart_cooldown.smart_cooldown
++  callbacks:
++    - tools.litellm_smart_cooldown.smart_cooldown
++    # Per-message JSONL log — maps a message marker back to the real provider.
++    # Query: python3 tools/litellm_message_log.py --grep <marker>
++    # See tools/litellm_message_log.py for env knobs (path / content / rotation).
++    - tools.litellm_message_log.message_log
+ 
+ router_settings:
+   routing_strategy: simple-shuffle
+@@ -41,17 +46,22 @@ router_settings:
+     # Generic fallbacks — catch any failure (incl. 413, mid-stream 429, etc.)
+     # not just ContextWindowExceededError. Every group needs at least one
+     # fallback target or LiteLLM surfaces the upstream error directly.
+-    - hybrid-model:      ["free-mode-large", "free-mode", "paid-mode"]
+-    - free-mode:         ["free-mode-large", "paid-mode"]
+-    - free-mode-large:   ["paid-mode-large", "paid-mode", "free-mode"]
++    #
++    # POLICY (2026-10-03): exhaust EVERY free group before touching a paid one.
++    # Previously free-mode-large jumped straight to paid-mode-large, which is
++    # why opencode bursts landed on xAI Grok while free capacity was merely
++    # rate-limited for a few seconds.
++    - hybrid-model:      ["free-mode", "free-mode-large", "free-mode-fast", "paid-mode"]
++    - free-mode:         ["free-mode-large", "free-mode-fast", "free-mode-tools", "paid-mode"]
++    - free-mode-large:   ["free-mode", "free-mode-fast", "free-mode-tools", "paid-mode-large", "paid-mode"]
+     - paid-mode:         ["paid-mode-large", "free-mode-large", "free-mode"]
+     - paid-mode-large:   ["free-mode-large", "paid-mode", "free-mode"]
+     # Fast modes — narrow pools, fall back to their full-tier siblings
+     # if every fast upstream is cooled. Keeps latency goal as primary
+     # but doesn't fail the request when all fast are exhausted.
+-    - free-mode-fast:    ["free-mode", "free-mode-large", "paid-mode-fast"]
++    - free-mode-fast:    ["free-mode", "free-mode-large", "free-mode-tools", "paid-mode-fast"]
+     - paid-mode-fast:    ["paid-mode", "free-mode-fast", "free-mode"]
+-    - free-mode-tools:   ["paid-mode-fast", "paid-mode", "free-mode-fast"]   # tool-safe escalates to paid-fast first to preserve parallel-tool semantics
++    - free-mode-tools:   ["free-mode", "free-mode-fast", "free-mode-large", "paid-mode-fast"]   # free-first: tool-safe escalates to paid-fast only after every free group
+   retry_policy:
+     BadRequestErrorRetries: 1
+     AuthenticationErrorRetries: 0
+@@ -209,6 +219,48 @@ model_list:
+   - {model_name: free-mode-large, litellm_params: {model: nvidia_nim/meta/llama-3.1-8b-instruct, api_key: os.environ/NVIDIA_API_KEY, api_base: https://integrate.api.nvidia.com/v1}}
+   - {model_name: free-mode-large, litellm_params: {model: fireworks_ai/accounts/fireworks/models/kimi-k2p5, api_key: os.environ/FIREWORKS_API_KEY}}
+ 
++  # ====================================================================
++  # OLLAMA — $0, no bearer key required (auth lives in the local daemon at
++  # ~/.ollama/id_ed25519, so dbpasses.txt is NOT needed and there is nothing
++  # to export). The single :11434 daemon serves BOTH:
++  #   * local GPU models      -> billed $0, unlimited, but memory-bound
++  #   * Ollama Cloud models   -> run remotely, billed to the signed-in account
++  # Verified 2026-10-03 on this account:
++  #   INCLUDED FREE : gpt-oss:120b-cloud, gpt-oss:20b-cloud
++  #   NOT included  : minimax-m3:cloud ("add usage credits ... or upgrade")
++  #   retired       : deepseek-v3.1:671b, kimi-k2:1t, glm-4.6, qwen3-coder:480b,
++  #                   deepseek-v3.2, kimi-k2.5, minimax-m2, glm-4.7
++  # NOTE: the ssh-ed25519 value in dbpasses.txt is a PUBLIC KEY, not a token —
++  # it cannot be used as a bearer credential. Do not "fix" it into an api_key.
++  # ====================================================================
++  # Two gotchas when adding a self-hosted/uncapped provider to a group that
++  # also contains rpm-limited cloud entries:
++  #  1. model_info.max_input_tokens must be set, else the entry reports
++  #     max_input_tokens: null.
++  #  2. rpm must be set, because simple-shuffle is WEIGHTED by rpm. Cloud
++  #     entries here declare rpm (1-15); an entry with no rpm gets weight 1
++  #     and is effectively never picked (measured 0/36 picks before adding it).
++  - {model_name: free-mode, litellm_params: {model: ollama_chat/gpt-oss:120b-cloud, api_base: http://localhost:11434, rpm: 30}, model_info: {max_input_tokens: 131072, max_output_tokens: 16384}}
++  - {model_name: free-mode, litellm_params: {model: ollama_chat/gpt-oss:20b-cloud,  api_base: http://localhost:11434, rpm: 30}, model_info: {max_input_tokens: 131072, max_output_tokens: 16384}}
++  - {model_name: free-mode-large, litellm_params: {model: ollama_chat/gpt-oss:120b-cloud, api_base: http://localhost:11434, rpm: 30}, model_info: {max_input_tokens: 131072, max_output_tokens: 16384}}
++  - {model_name: free-mode-large, litellm_params: {model: ollama_chat/gpt-oss:20b-cloud,  api_base: http://localhost:11434, rpm: 30}, model_info: {max_input_tokens: 131072, max_output_tokens: 16384}}
++  # Local GPU models — only small ones; the box has ~11-20 GiB free while vLLM
++  # holds its share, so qwen3:30b-a3b (20.7 GiB) and deepseek-r1:32b (24 GiB)
++  # fail to load with "requires more system memory than is available".
++  - {model_name: free-mode, litellm_params: {model: ollama_chat/qwen2.5:7b, api_base: http://localhost:11434, rpm: 30}, model_info: {max_input_tokens: 32768, max_output_tokens: 8192}}
++  - {model_name: free-mode-fast, litellm_params: {model: ollama_chat/qwen2.5:7b, api_base: http://localhost:11434, rpm: 30}, model_info: {max_input_tokens: 32768, max_output_tokens: 8192}}
++
++  # ====================================================================
++  # LOCAL vLLM — the GPU box itself, $0 and unlimited (no quota at all).
++  # Started with: .venv/bin/vllm serve Qwen/Qwen2.5-14B-Instruct --port 8000
++  #   --max-model-len 16384 --gpu-memory-utilization 0.85
++  # max_input_tokens is capped below the 16384 max-model-len so vLLM does not
++  # reject the request. NOT added to free-mode-tools: this vLLM was launched
++  # without --enable-auto-tool-choice / --tool-call-parser, so tool calls fail.
++  # ====================================================================
++  - {model_name: free-mode, litellm_params: {model: hosted_vllm/Qwen/Qwen2.5-14B-Instruct, api_base: http://localhost:8000/v1, rpm: 60}, model_info: {max_input_tokens: 12288, max_output_tokens: 4096}}
++  - {model_name: free-mode-large, litellm_params: {model: hosted_vllm/Qwen/Qwen2.5-14B-Instruct, api_base: http://localhost:8000/v1, rpm: 60}, model_info: {max_input_tokens: 12288, max_output_tokens: 4096}}
++
+   # ====================================================================
+   # PAID MODE — premium frontier models
+   # ====================================================================
+diff --git a/tools/litellm_message_log.py b/tools/litellm_message_log.py
+new file mode 100644
+index 0000000000000..77a31dfe59f79
+--- /dev/null
++++ b/tools/litellm_message_log.py
+@@ -0,0 +1,363 @@
++"""
++litellm_message_log.py — per-message JSONL log for the LiteLLM proxy.
++
++WHY
++---
++`free-mode` / `free-mode-large` / `paid-mode` are LiteLLM *model groups* (labels).
++On a successful call the proxy previously recorded NOTHING about which real
++upstream served it, so you could not answer "this message contained `xyzdragon`
++— which provider replied?" after the fact.
++
++This CustomLogger writes one JSON object per line for every success and failure,
++including the *resolved* model + provider, so a message marker can be mapped
++back to the provider that answered.
++
++    grep xyzdragon /tmp/litellm_messages.jsonl
++    python3 tools/litellm_message_log.py --grep xyzdragon
++
++Registration (litellm_config.yaml):
++
++    litellm_settings:
++      callbacks:
++        - tools.litellm_smart_cooldown.smart_cooldown
++        - tools.litellm_message_log.message_log
++
++Env knobs
++---------
++  LITELLM_MESSAGE_LOG            log path           (default /tmp/litellm_messages.jsonl)
++  LITELLM_MESSAGE_LOG_CONTENT    1|0 log message text (default 1)
++  LITELLM_MESSAGE_LOG_MAX_CHARS  truncate prompt/response to N chars (default 2000)
++  LITELLM_MESSAGE_LOG_MAX_BYTES  rotate to .1 when file exceeds N bytes (default 52428800)
++
++Privacy: with CONTENT=1 message text (prompt + response snippet) is written to
++disk in plaintext. Set LITELLM_MESSAGE_LOG_CONTENT=0 to keep metadata only
++(timestamp / group / real model / provider / tokens) with no message bodies.
++"""
++from __future__ import annotations
++
++import argparse
++import datetime as _dt
++import json
++import os
++import sys
++from pathlib import Path
++from typing import Any
++
++try:  # litellm is only needed when loaded as a proxy callback
++    from litellm.integrations.custom_logger import CustomLogger  # type: ignore
++except Exception:  # pragma: no cover - allows the CLI to run without litellm
++    class CustomLogger:  # type: ignore
++        pass
++
++
++LOG_PATH = Path(os.environ.get("LITELLM_MESSAGE_LOG", "/tmp/litellm_messages.jsonl"))
++LOG_CONTENT = os.environ.get("LITELLM_MESSAGE_LOG_CONTENT", "1") not in ("0", "false", "False", "")
++MAX_CHARS = int(os.environ.get("LITELLM_MESSAGE_LOG_MAX_CHARS", "2000"))
++MAX_BYTES = int(os.environ.get("LITELLM_MESSAGE_LOG_MAX_BYTES", str(50 * 1024 * 1024)))
++
++
++# --------------------------------------------------------------------------
++# helpers
++# --------------------------------------------------------------------------
++def _truncate(value: Any, limit: int = MAX_CHARS) -> Any:
++    """Best-effort stringification + truncation for log safety."""
++    if value is None:
++        return None
++    if not isinstance(value, str):
++        try:
++            value = json.dumps(value, ensure_ascii=False, default=str)
++        except Exception:
++            value = str(value)
++    if len(value) > limit:
++        return value[:limit] + f"...[+{len(value) - limit} chars]"
++    return value
++
++
++def _extract_text(messages: Any) -> str | None:
++    """Flatten OpenAI-style messages into a single searchable string."""
++    if messages is None:
++        return None
++    if isinstance(messages, str):
++        return messages
++    if isinstance(messages, dict):
++        messages = [messages]
++    if not isinstance(messages, list):
++        return _truncate(messages)
++
++    parts: list[str] = []
++    for m in messages:
++        if not isinstance(m, dict):
++            parts.append(str(m))
++            continue
++        role = m.get("role", "?")
++        content = m.get("content")
++        if isinstance(content, list):  # multimodal / parts
++            content = " ".join(
++                p.get("text", "") if isinstance(p, dict) else str(p) for p in content
++            )
++        parts.append(f"[{role}] {content}")
++    return "\n".join(parts)
++
++
++def _last_user(messages: Any) -> str | None:
++    """Return the most recent user message — the marker lives here, not in the
++    85 KB system prompt that precedes it."""
++    if isinstance(messages, dict):
++        messages = [messages]
++    if not isinstance(messages, list):
++        return None
++    for m in reversed(messages):
++        if isinstance(m, dict) and m.get("role") == "user":
++            content = m.get("content")
++            if isinstance(content, list):
++                return " ".join(
++                    p.get("text", "") if isinstance(p, dict) else str(p) for p in content
++                )
++            return content if isinstance(content, str) else str(content)
++    return None
++
++
++def _truncate_tail(value: Any, limit: int = MAX_CHARS) -> Any:
++    """Keep the END of a long string (the newest turns) rather than the start.
++
++    Head-truncation silently dropped the user's message on opencode requests,
++    which ship ~85 KB of system prompt + history ahead of it.
++    """
++    if value is None:
++        return None
++    if not isinstance(value, str):
++        value = str(value)
++    if len(value) > limit:
++        return f"[...{len(value) - limit} chars omitted...]" + value[-limit:]
++    return value
++
++
++def _response_text(response_obj: Any, payload: Any) -> str | None:
++    """Pull the assistant text out of a ModelResponse (or the payload dict)."""
++    try:
++        choices = getattr(response_obj, "choices", None)
++        if choices:
++            msg = getattr(choices[0], "message", None)
++            content = getattr(msg, "content", None)
++            if content:
++                return content
++    except Exception:
++        pass
++    if isinstance(payload, dict):
++        resp = payload.get("response")
++        if resp is not None:
++            return _extract_text(resp) if isinstance(resp, (list, dict)) else resp
++    return None
++
++
++def _api_base(payload: dict, kwargs: dict) -> str | None:
++    base = payload.get("api_base")
++    if not base:
++        lp = kwargs.get("litellm_params") or {}
++        base = lp.get("api_base") or kwargs.get("api_base")
++    return base
++
++
++def _rotate_if_needed(path: Path) -> None:
++    try:
++        if path.exists() and path.stat().st_size > MAX_BYTES:
++            backup = path.with_suffix(path.suffix + ".1")
++            backup.unlink(missing_ok=True)
++            path.rename(backup)
++    except Exception:
++        pass
++
++
++def _append(record: dict) -> None:
++    """Append one JSON line, rotating if the file is oversized. Never raises."""
++    try:
++        LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
++        _rotate_if_needed(LOG_PATH)
++        with LOG_PATH.open("a", encoding="utf-8") as fh:
++            fh.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
++    except Exception:
++        pass
++
++
++# --------------------------------------------------------------------------
++# core extraction (verified against litellm 1.86.0 StandardLoggingPayload)
++# --------------------------------------------------------------------------
++def build_record(kwargs: dict, response_obj: Any, start_time: Any, end_time: Any,
++                 status: str) -> dict:
++    payload = kwargs.get("standard_logging_object") or {}
++    if not isinstance(payload, dict):
++        payload = {}
++
++    real_model = payload.get("model") or kwargs.get("model")
++    group = payload.get("model_group") or kwargs.get("model")
++    base = _api_base(payload, kwargs)
++
++    duration_ms = None
++    try:
++        if start_time is not None and end_time is not None:
++            duration_ms = round((end_time - start_time).total_seconds() * 1000, 1)
++    except Exception:
++        pass
++    if duration_ms is None:
++        rt = payload.get("response_time")
++        if isinstance(rt, (int, float)):
++            duration_ms = round(float(rt) * 1000, 1)
++
++    record: dict[str, Any] = {
++        "ts": _dt.datetime.now(_dt.timezone.utc).isoformat(),
++        "status": status,
++        "call_id": payload.get("litellm_call_id") or kwargs.get("litellm_call_id"),
++        "trace_id": payload.get("trace_id"),
++        "requested_group": group,
++        "real_model": real_model,
++        "model_id": payload.get("model_id"),
++        "provider": payload.get("custom_llm_provider"),
++        "api_base": base,
++        "prompt_tokens": payload.get("prompt_tokens"),
++        "completion_tokens": payload.get("completion_tokens"),
++        "total_tokens": payload.get("total_tokens"),
++        "response_cost": payload.get("response_cost"),
++        "duration_ms": duration_ms,
++        "stream": payload.get("stream"),
++    }
++
++    if LOG_CONTENT:
++        messages = payload.get("messages") or kwargs.get("messages")
++        full = _extract_text(messages) or ""
++        record["prompt_chars"] = len(full)
++        # Tail-truncate so the newest turn survives; expose last_user separately
++        # so a test marker is always searchable regardless of prompt size.
++        record["prompt"] = _truncate_tail(full)
++        record["last_user"] = _truncate(_last_user(messages))
++        if status == "success":
++            record["response"] = _truncate(_response_text(response_obj, payload))
++        else:
++            record["error"] = _truncate(payload.get("error_str") or kwargs.get("exception"))
++    else:
++        # Metadata-only mode: keep a stable content hash for correlation.
++        import hashlib
++        raw = _extract_text(payload.get("messages") or kwargs.get("messages")) or ""
++        record["prompt_sha256_8"] = hashlib.sha256(raw.encode("utf-8")).hexdigest()[:8]
++
++    return record
++
++
++class _MessageLog(CustomLogger):
++    """LiteLLM custom logger — one JSONL line per request outcome."""
++
++    # -- async variants (used by the proxy) --
++    async def async_log_success_event(self, kwargs, response_obj, start_time, end_time):
++        try:
++            _append(build_record(kwargs, response_obj, start_time, end_time, "success"))
++        except Exception:
++            pass
++
++    async def async_log_failure_event(self, kwargs, response_obj, start_time, end_time):
++        try:
++            _append(build_record(kwargs, response_obj, start_time, end_time, "failure"))
++        except Exception:
++            pass
++
++    # -- sync variants (used by direct litellm.completion calls) --
++    def log_success_event(self, kwargs, response_obj, start_time, end_time):
++        try:
++            _append(build_record(kwargs, response_obj, start_time, end_time, "success"))
++        except Exception:
++            pass
++
++    def log_failure_event(self, kwargs, response_obj, start_time, end_time):
++        try:
++            _append(build_record(kwargs, response_obj, start_time, end_time, "failure"))
++        except Exception:
++            pass
++
++
++message_log = _MessageLog()
++
++
++# --------------------------------------------------------------------------
++# CLI — map a message marker back to the provider that answered
++# --------------------------------------------------------------------------
++def _iter_records(path: Path):
++    if not path.exists():
++        return
++    with path.open("r", encoding="utf-8", errors="replace") as fh:
++        for line in fh:
++            line = line.strip()
++            if not line:
++                continue
++            try:
++                yield json.loads(line)
++            except Exception:
++                continue
++
++
++HEADERS = ["time", "status", "group", "real_model", "api_base", "call"]
++
++
++def _row(rec: dict) -> list[str]:
++    ts = (rec.get("ts") or "")[11:19]
++    return [
++        ts,
++        str(rec.get("status") or "?"),
++        str(rec.get("requested_group") or "?"),
++        str(rec.get("real_model") or "?"),
++        rec.get("api_base") or "default",
++        str(rec.get("call_id") or "")[:8],
++    ]
++
++
++def _print_table(records: list[dict]) -> None:
++    rows = [_row(r) for r in records]
++    widths = [len(h) for h in HEADERS]
++    for row in rows:
++        for i, cell in enumerate(row):
++            widths[i] = max(widths[i], len(cell))
++    widths[4] = min(widths[4], 60)  # cap the api_base column
++    fmt = "  ".join("{:<%d}" % w for w in widths)
++    print(fmt.format(*HEADERS))
++    for row in rows:
++        print(fmt.format(*[c[:w] for c, w in zip(row, widths)]))
++
++
++def main(argv: list[str] | None = None) -> int:
++    ap = argparse.ArgumentParser(description="Query the LiteLLM per-message JSONL log.")
++    ap.add_argument("--path", default=str(LOG_PATH), help="JSONL path")
++    ap.add_argument("--grep", "-g", help="case-insensitive substring to find in prompt/response")
++    ap.add_argument("--tail", "-n", type=int, default=20, help="show last N matches (0 = all)")
++    ap.add_argument("--json", action="store_true", help="emit raw JSON lines instead of a table")
++    args = ap.parse_args(argv)
++
++    path = Path(args.path)
++    needle = (args.grep or "").lower()
++
++    matches: list[dict] = []
++    for rec in _iter_records(path):
++        if needle:
++            haystack = " ".join(
++                str(rec.get(k) or "")
++                for k in ("prompt", "last_user", "response", "error", "real_model")
++            ).lower()
++            if needle not in haystack:
++                continue
++        matches.append(rec)
++
++    if args.tail and args.tail > 0:
++        matches = matches[-args.tail:]
++
++    if not matches:
++        hint = f" containing {args.grep!r}" if args.grep else ""
++        print(f"(no log entries{hint}) in {path}", file=sys.stderr)
++        return 1
++
++    if args.json:
++        for rec in matches:
++            print(json.dumps(rec, ensure_ascii=False))
++        return 0
++
++    _print_table(matches)
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/tools/llm_message_sweep.py b/tools/llm_message_sweep.py
+new file mode 100644
+index 0000000000000..15d81fb1d3bc4
+--- /dev/null
++++ b/tools/llm_message_sweep.py
+@@ -0,0 +1,259 @@
++"""
++llm_message_sweep.py — trace a test marker across ALL local LLM surfaces.
++
++Answers: "I sent a message containing <marker> — which provider/model served it?"
++
++Surfaces covered
++----------------
++  1. litellm   /tmp/litellm_messages.jsonl                 (tools/litellm_message_log.py)
++  2. opencode  ~/.local/share/opencode/opencode.db         (part.data -> message -> model)
++  3. openwebui open-webui container webui.db               (chat.chat JSON)
++  4. vllm      /tmp/vllm_serve.log
++  5. ollama    journalctl -u ollama                        (request level only, no content)
++
++Usage
++-----
++  python3 tools/llm_message_sweep.py --marker xyzdragon
++  python3 tools/llm_message_sweep.py -m zzmarker999 --json
++
++Exit code 0 if the marker was found on at least one surface, 1 otherwise.
++"""
++from __future__ import annotations
++
++import argparse
++import datetime as _dt
++import json
++import os
++import re
++import shutil
++import sqlite3
++import subprocess
++import sys
++import tempfile
++from pathlib import Path
++
++LITELLM_LOG = Path(os.environ.get("LITELLM_MESSAGE_LOG", "/tmp/litellm_messages.jsonl"))
++OPENCODE_DB = Path.home() / ".local/share/opencode/opencode.db"
++VLLM_LOG = Path(os.environ.get("VLLM_LOG", "/tmp/vllm_serve.log"))
++WEBUI_CONTAINER = os.environ.get("OPENWEBUI_CONTAINER", "open-webui")
++
++
++def _utc(ms: float) -> str:
++    return _dt.datetime.fromtimestamp(ms / 1000, _dt.timezone.utc).strftime("%H:%M:%S.%f")[:-3]
++
++
++# --------------------------------------------------------------------------
++# 1. LiteLLM proxy
++# --------------------------------------------------------------------------
++def sweep_litellm(marker: str) -> list[dict]:
++    hits: list[dict] = []
++    if not LITELLM_LOG.exists():
++        return hits
++    with LITELLM_LOG.open(encoding="utf-8", errors="replace") as fh:
++        for line in fh:
++            line = line.strip()
++            if not line:
++                continue
++            try:
++                rec = json.loads(line)
++            except Exception:
++                continue
++            hay = " ".join(
++                str(rec.get(k) or "") for k in ("prompt", "last_user", "response", "error")
++            ).lower()
++            if marker.lower() in hay:
++                hits.append({
++                    "surface": "litellm",
++                    "time": (rec.get("ts") or "")[11:23],
++                    "group": rec.get("requested_group"),
++                    "real_model": rec.get("real_model"),
++                    "api_base": rec.get("api_base"),
++                    "status": rec.get("status"),
++                    "call_id": rec.get("call_id"),
++                })
++    return hits
++
++
++# --------------------------------------------------------------------------
++# 2. opencode session DB
++# --------------------------------------------------------------------------
++def sweep_opencode(marker: str) -> list[dict]:
++    hits: list[dict] = []
++    if not OPENCODE_DB.exists():
++        return hits
++    try:
++        con = sqlite3.connect(f"file:{OPENCODE_DB}?mode=ro", uri=True)
++        rows = con.execute(
++            "select id, message_id, session_id, time_created, data "
++            "from part where data like ? limit 25", (f"%{marker}%",)
++        ).fetchall()
++    except Exception:
++        return hits
++
++    for pid, mid, sid, tc, data in rows:
++        role = kind = model = None
++        try:
++            d = json.loads(data)
++            kind = d.get("type")
++            role = d.get("role")
++        except Exception:
++            pass
++        # resolve the owning message (role + model live there)
++        try:
++            m = con.execute("select data from message where id=?", (mid,)).fetchone()
++            if m:
++                md = json.loads(m[0])
++                role = md.get("role") or role
++                model = md.get("modelID")
++        except Exception:
++            pass
++        hits.append({
++            "surface": "opencode",
++            "time": _utc(tc),
++            "part_type": kind,
++            "role": role,
++            "model": model,
++            "session": sid,
++        })
++    return hits
++
++
++# --------------------------------------------------------------------------
++# 3. Open WebUI (copy DB out of the container, then query)
++# --------------------------------------------------------------------------
++def sweep_openwebui(marker: str) -> list[dict]:
++    hits: list[dict] = []
++    if not shutil.which("docker"):
++        return hits
++    tmp = Path(tempfile.mkdtemp(prefix="webui_sweep_"))
++    try:
++        cp = subprocess.run(
++            ["docker", "cp", f"{WEBUI_CONTAINER}:/app/backend/data/.", str(tmp)],
++            capture_output=True, text=True, timeout=60,
++        )
++        db = tmp / "webui.db"
++        if cp.returncode != 0 or not db.exists():
++            return hits
++        con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
++        for cid, title, updated, chat in con.execute(
++            "select id, title, updated_at, chat from chat "
++            "where chat like ? limit 25", (f"%{marker}%",)
++        ):
++            models: list[str] = []
++            try:
++                d = json.loads(chat)
++                models = d.get("models") or []
++            except Exception:
++                pass
++            hits.append({
++                "surface": "openwebui",
++                "time": _utc(updated * 1000),
++                "title": title,
++                "models": models,
++                "chat_id": cid,
++            })
++    except Exception:
++        pass
++    finally:
++        shutil.rmtree(tmp, ignore_errors=True)
++    return hits
++
++
++# --------------------------------------------------------------------------
++# 4. vLLM server log
++# --------------------------------------------------------------------------
++def sweep_vllm(marker: str) -> list[dict]:
++    hits: list[dict] = []
++    if not VLLM_LOG.exists():
++        return hits
++    try:
++        text = VLLM_LOG.read_text(encoding="utf-8", errors="replace")
++    except Exception:
++        return hits
++    for m in re.finditer(re.escape(marker.lower()), text.lower()):
++        line = text[:m.start()].splitlines()[-1] if m.start() else ""
++        hits.append({"surface": "vllm", "time": "", "context": line[:160]})
++    return hits[:10]
++
++
++# --------------------------------------------------------------------------
++# 5. Ollama journal (request level only — Ollama does not log prompt text)
++# --------------------------------------------------------------------------
++def sweep_ollama(marker: str) -> list[dict]:
++    """Ollama never logs prompt content, so this only reports chat requests
++    that happened — useful for time-correlation, never for a text match."""
++    if not shutil.which("journalctl"):
++        return []
++    try:
++        out = subprocess.run(
++            ["journalctl", "-u", "ollama", "--since", "3 hours ago", "--no-pager"],
++            capture_output=True, text=True, timeout=30,
++        ).stdout
++    except Exception:
++        return []
++    reqs = [l for l in out.splitlines() if "/api/chat" in l or "/api/generate" in l]
++    hits = []
++    for l in reqs[-5:]:
++        tm = re.search(r"(\d{2}:\d{2}:\d{2})", l)
++        hits.append({
++            "surface": "ollama",
++            "time": tm.group(1) if tm else "",
++            "context": "chat request seen (Ollama does not log prompt text)",
++        })
++    return hits
++
++
++# --------------------------------------------------------------------------
++def main(argv: list[str] | None = None) -> int:
++    ap = argparse.ArgumentParser(description="Trace a test marker across all local LLM surfaces.")
++    ap.add_argument("--marker", "-m", required=True, help="unique string to search for")
++    ap.add_argument("--json", action="store_true", help="emit JSON instead of a table")
++    args = ap.parse_args(argv)
++
++    mark = args.marker
++    results = {
++        "litellm": sweep_litellm(mark),
++        "opencode": sweep_opencode(mark),
++        "openwebui": sweep_openwebui(mark),
++        "vllm": sweep_vllm(mark),
++        "ollama": sweep_ollama(mark),
++    }
++    # Ollama cannot match message text, so it is advisory only.
++    MATCHING = ("litellm", "opencode", "openwebui", "vllm")
++    matched = [s for s in MATCHING if results.get(s)]
++
++    if args.json:
++        print(json.dumps({"marker": mark, "matched_on": matched, "results": results}, indent=2, default=str))
++        return 0 if matched else 1
++
++    print(f"marker: {mark!r}\n")
++    print(f"{'SURFACE':10} {'MATCH':7} DETAIL")
++    print("-" * 100)
++    for surface in MATCHING:
++        hits = results.get(surface) or []
++        if not hits:
++            print(f"{surface:10} {'no':7} -")
++            continue
++        for i, h in enumerate(hits):
++            label = surface if i == 0 else ""
++            detail = " | ".join(
++                f"{k}={v}" for k, v in h.items() if k != "surface" and v not in (None, "", [])
++            )
++            print(f"{label:10} {'YES':7} {detail}")
++
++    if results.get("ollama"):
++        print("\nADVISORY (cannot match text - use for time-correlation only):")
++        for h in results["ollama"]:
++            print(f"  ollama chat request at {h['time']}")
++
++    print()
++    if matched:
++        print(f"=> marker found on: {', '.join(matched)}")
++    else:
++        print("=> marker NOT found on any local surface "
++              "(message may have gone to a remote/cloud endpoint)")
++    return 0 if matched else 1
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/updates/2026-10-03-litellm-free-first-and-local-providers.md b/updates/2026-10-03-litellm-free-first-and-local-providers.md
+new file mode 100644
+index 0000000000000..d9f251802ba3e
+--- /dev/null
++++ b/updates/2026-10-03-litellm-free-first-and-local-providers.md
+@@ -0,0 +1,101 @@
++# LiteLLM proxy — free-first policy + local providers (Ollama / vLLM)
++
++**Date:** 2026-10-03
++**Status:** Implemented + verified. Not committed.
++**Goal:** use $0 capacity (local GPU + free cloud tiers) first, and reach a paid API only after every free option is exhausted.
++
++## 1. Fallback reordering — paid is now last
++
++`free-mode-large` previously fell back to **`paid-mode-large` first**, so any transient
++free-tier rate-limit sent traffic straight to paid. Measured cause of opencode bursts
++landing on xAI Grok.
++
++Before → after:
++
++| group | before | after |
++|---|---|---|
++| `free-mode-large` | `paid-mode-large, paid-mode, free-mode` | **`free-mode, free-mode-fast, free-mode-tools, paid-mode-large, paid-mode`** |
++| `free-mode` | `free-mode-large, paid-mode` | **`free-mode-large, free-mode-fast, free-mode-tools, paid-mode`** |
++| `hybrid-model` | `free-mode-large, free-mode, paid-mode` | **`free-mode, free-mode-large, free-mode-fast, paid-mode`** |
++| `free-mode-fast` | `free-mode, free-mode-large, paid-mode-fast` | **`free-mode, free-mode-large, free-mode-tools, paid-mode-fast`** |
++| `free-mode-tools` | `paid-mode-fast, paid-mode, free-mode-fast` | **`free-mode, free-mode-fast, free-mode-large, paid-mode-fast`** |
++
++`paid-mode*` → still prefers paid siblings then free (unchanged semantics).
++
++## 2. Local providers added to the free groups
++
++### Ollama daemon `:11434` (auth lives in `~/.ollama/id_ed25519`, no bearer key)
++`dbpasses.txt` holds an **ssh-ed25519 PUBLIC KEY** for Ollama — it cannot be used as a
++token, which is why the provider was skipped historically. It is not needed at all.
++
++Verified free on this account (2026-10-03):
++
++| model | status |
++|---|---|
++| `gpt-oss:120b-cloud` | ✅ free |
++| `gpt-oss:20b-cloud` | ✅ free |
++| `minimax-m3:cloud` | ❌ "not included in your free usage" |
++| `deepseek-v3.1:671b`, `kimi-k2:1t`, `glm-4.6`, `qwen3-coder:480b`, `deepseek-v3.2`, `kimi-k2.5`, `minimax-m2`, `glm-4.7` | retired |
++| `qwen2.5:7b` (local GPU) | ✅ free, unlimited |
++
++Local models **larger than ~7B fail to load** while vLLM holds memory:
++`qwen3:30b-a3b` needs 20.7 GiB (20.0 available), `deepseek-r1:32b` needs 24 GiB (19.9 available).
++
++### Local vLLM `:8000`
++`hosted_vllm/Qwen/Qwen2.5-14B-Instruct`, GPU-backed, $0, unlimited.
++
++## 3. THE BUG — deployments silently never selected
++
++A local provider can be registered, healthy, callable **directly**, and still be picked
++**zero times** inside a group.
++
++Reproduced: **0 local picks across 36+ requests**.
++
++Two independent causes, both now fixed:
++
++1. **`model_info.max_input_tokens` unset** → the entry reports `max_input_tokens: null`.
++2. **`rpm` unset** → **`simple-shuffle` is weighted by `rpm`.** Cloud entries in these
++   groups declare `rpm` (1-15), so they carry weight; a deployment with no `rpm` gets
++   weight 1 and is effectively starved. This was the dominant cause.
++
++A/B evidence:
++
++| config | result over 18 calls (free-mode-large) |
++|---|---|
++| no `rpm` (max_input_tokens set) | gemini 18 / local **0** |
++| `enable_pre_call_checks: false` (to rule it out) | gemini 18 / local **0** |
++| **`rpm: 30` on Ollama, `rpm: 60` on vLLM** | **OLLAMA 6 / gemini 6 / VLLM-local 6** |
++
++So `enable_pre_call_checks` was NOT the cause; rpm weighting was.
++
++**Rule for adding any self-hosted/uncapped provider:** set BOTH `model_info.max_input_tokens`
++AND `rpm` on the deployment.
++
++## 4. Tool / web capability
++
++| provider | tool calling |
++|---|---|
++| local vLLM (current launch) | ❌ vLLM was started without `--enable-auto-tool-choice --tool-call-parser hermes` |
++| local Ollama 7B | limited |
++| `gpt-oss:*-cloud` (free) | ✅ |
++| `free-mode-tools` (Groq / Cerebras / Bluesmind) | ✅ free |
++
++So for tool/web workloads the free tier still covers it — via `free-mode-tools` and the
++free `gpt-oss` cloud models — paid is not required.
++
++To let local vLLM serve tool calls, restart it with:
++`.venv/bin/vllm serve Qwen/Qwen2.5-14B-Instruct --port 8000 --max-model-len 16384 --gpu-memory-utilization 0.85 --enable-auto-tool-choice --tool-call-parser hermes`
++
++## Verification
++
++- YAML parses; proxy healthy; 136 model_list entries.
++- 18× `free-mode-large`: **6 Ollama / 6 Gemini / 6 local vLLM**, zero paid.
++- Fallback order printed from the parsed YAML and confirmed free-first.
++- Ollama reachable through the proxy (`served_by: http://localhost:11434`).
++
++## Files touched
++
++- `litellm_config.yaml` — fallback reorder; +8 local deployments; `model_info` + `rpm` on them.
++- `updates/2026-10-03-litellm-free-first-and-local-providers.md` (this file)
++
++**Not committed / not pushed.**
+diff --git a/updates/2026-10-03-llm-message-tracing.md b/updates/2026-10-03-llm-message-tracing.md
+new file mode 100644
+index 0000000000000..c342ecd122ada
+--- /dev/null
++++ b/updates/2026-10-03-llm-message-tracing.md
+@@ -0,0 +1,103 @@
++# LLM Message Tracing — find which provider served a given message
++
++**Date:** 2026-10-03
++**Status:** Implemented + verified. Not committed.
++**Goal:** "I send a message containing a marker (e.g. `xyzdragon`), and you tell me which provider/model answered it."
++
++## Problem
++
++`free-mode-large` is a LiteLLM **model group** (a label). On a successful call the proxy
++recorded nothing about the real upstream that served it, so a message marker could not be
++traced after the fact. The only existing state file (`/tmp/litellm_cooldown_state.json`)
++captures **failures only**.
++
++## What was built
++
++### 1. `tools/litellm_message_log.py` (new)
++A LiteLLM `CustomLogger` registered in `litellm_config.yaml`:
++
++```yaml
++litellm_settings:
++  callbacks:
++    - tools.litellm_smart_cooldown.smart_cooldown
++    - tools.litellm_message_log.message_log
++```
++
++Writes one JSON object per request attempt to `/tmp/litellm_messages.jsonl`
++(success **and** failure, including each fallback hop), capturing:
++
++`ts, status, call_id (== x-litellm-call-id), trace_id, requested_group, real_model, model_id,
++provider, api_base, prompt_tokens, completion_tokens, total_tokens, response_cost,
++duration_ms, prompt, last_user, prompt_chars, response`
++
++Fields were verified against litellm 1.86.0's `StandardLoggingPayload` TypedDict
++(`litellm/types/utils.py`), not guessed.
++
++Privacy switch: `LITELLM_MESSAGE_LOG_CONTENT=0` stores metadata only (no message bodies,
++keeps `prompt_sha256_8` for correlation). Other knobs: `LITELLM_MESSAGE_LOG`,
++`LITELLM_MESSAGE_LOG_MAX_CHARS`, `LITELLM_MESSAGE_LOG_MAX_BYTES` (50 MB rotation).
++
++### 2. `tools/llm_message_sweep.py` (new)
++One command to trace a marker across every local surface:
++
++```bash
++python3 tools/llm_message_sweep.py --marker xyzdragon
++```
++
++| Surface | Source | Can match text? |
++|---|---|---|
++| `litellm` | `/tmp/litellm_messages.jsonl` | yes (prompt + response) |
++| `opencode` | `~/.local/share/opencode/opencode.db` (`part.data` → `message` → model) | yes |
++| `openwebui` | `docker cp open-webui:/app/backend/data/webui.db` → `chat.chat` JSON | yes |
++| `vllm` | `/tmp/vllm_serve.log` | yes (if request logging enabled) |
++| `ollama` | `journalctl -u ollama` | **no** — advisory/time-correlation only |
++
++Exit code 0 if matched, 1 otherwise.
++
++## Bug found and fixed during testing
++
++First version head-truncated the prompt to 2000 chars. **opencode sends ~85 KB** of system
++prompt + history, so the user's actual message (at the very end) was silently cut off and
++never searchable — which is exactly why the `awagon123` marker could not be found.
++
++Fix: `prompt` is now **tail**-truncated (newest turns survive) and a dedicated `last_user`
++field carries the final user message untruncated.
++
++## Verification (all run, output observed)
++
++| Test | Result |
++|---|---|
++| 45-char prompt marker `xyzdragon` | matched → `gemini/gemma-4-31b-it` |
++| 21,643-char system prompt + `zzmarker999` at end | matched → `gemini/gemini-3-flash-preview` |
++| `awagon123` (sent from opencode) | matched on surface `opencode`, role=user |
++| Negative control (marker nowhere) | not found, exit code 1 |
++| `LITELLM_MESSAGE_LOG_CONTENT=0` | no `prompt` field stored, `prompt_sha256_8` present |
++
++## Key environment finding
++
++opencode's provider config (`~/.config/opencode/opencode.jsonc`) maps:
++
++```jsonc
++"eltonsvllm-free": { "options": { "baseURL": "http://localhost:4000/v1" }, ... }
++```
++
++So **opencode traffic does go through the LiteLLM proxy** — the earlier "missing" marker was
++a truncation bug, not a routing problem. (Open WebUI on :3000 is separate and points at
++Ollama, not the proxy.)
++
++## Limitations
++
++- No backfill: the LiteLLM log only covers traffic since 2026-10-03 22:33.
++- Ollama cannot be content-matched (it does not log prompt text). Use the opencode/Open WebUI
++  DBs for those chats, which store the message + model.
++- vLLM content matching requires starting it with request logging (`--enable-request-logging`);
++  by default only the model-load lines are present.
++- Messages sent to a remote/cloud endpoint (not through a local surface) are untraceable.
++
++## Files touched
++
++- `tools/litellm_message_log.py` (new)
++- `tools/llm_message_sweep.py` (new)
++- `litellm_config.yaml` (callbacks list: added the message logger)
++
++**Not committed / not pushed** — left in the working tree for review.
+-- 
+2.56.1.windows.2
+
+
+From 37c49cee2212bb3fabd16741f1b6fd91664f2b6a Mon Sep 17 00:00:00 2001
+From: eltonaguiar <elton@findtorontoevents.ca>
+Date: Sun, 4 Oct 2026 03:41:23 +0000
+Subject: [PATCH 3/5] =?UTF-8?q?docs(audit):=20validate=20live=20active=20p?=
+ =?UTF-8?q?icks=20=E2=80=94=20reasons,=20last-week=20coverage,=20broken=20?=
+ =?UTF-8?q?rows?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Live /audit payload (2026-10-04T02:49Z): of 327 OPEN picks from the last week,
+204 carry no reason or notes; 3 are structurally broken (DOGEUSDT inverted
+TP/SL, CL=F stop breached, NG=F target reached, both still OPEN); 179/327 rows
+are duplicate (symbol, direction, strategy) groups. Report + recommendations.
+
+🤖 Generated with Codebuff
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ reports/ACTIVE_PICKS_VALIDATION_2026-10-04.md | 142 ++++++++++++++++++
+ 1 file changed, 142 insertions(+)
+ create mode 100644 reports/ACTIVE_PICKS_VALIDATION_2026-10-04.md
+
+diff --git a/reports/ACTIVE_PICKS_VALIDATION_2026-10-04.md b/reports/ACTIVE_PICKS_VALIDATION_2026-10-04.md
+new file mode 100644
+index 0000000000000..bd0be9026bbe3
+--- /dev/null
++++ b/reports/ACTIVE_PICKS_VALIDATION_2026-10-04.md
+@@ -0,0 +1,142 @@
++# Active Picks Validation — 2026-10-04
++
++**Source:** live `https://findtorontoevents.ca/audit/data/dashboard_data.json`
++(generated_at `2026-10-04T02:49:21Z`, repo_sha `22da70fccd`)
++**Scope:** `picks.active_raw` = every non-closed pick. "Active" here = `status == OPEN`.
++**Request:** validate all active picks; check each has a solid documented reason; aside from
++today's picks, look for picks within the last week; flag broken picks.
++
++---
++
++## TL;DR
++
++| Bucket | OPEN picks | With documented reason | Undocumented |
++|---|---|---|---|
++| **Last week** (2026-09-27 → 2026-10-03) | **327** | 123 (38%) | **204 (62%)** |
++| Today (2026-10-04) — excluded per request | 403 | 195 (48%) | 208 |
++| Stale leftovers (< 2026-09-27) | 11 | 0 | 11 |
++
++- **Yes, there are picks within the last week:** 327 OPEN, dated 09-27 → 10-03.
++- **The documented-reason requirement fails on the majority.** 62% of last-week OPEN picks carry
++  no `reason` and no `notes`. EQUITY is the worst (1/66 documented). CRYPTO is 66/191.
++- **3 picks are structurally broken** (bad TP/SL geometry or already-breached stop/target still OPEN).
++- **Duplication is severe:** 179 of 327 last-week rows are duplicate
++  `(symbol, direction, strategy)` groups — 55% of the book.
++- **168 of 334 non-today picks have no `current_price`** (140 are CRYPTO, which trades 24/7 →
++  a pricing/staleness defect, not a market-hours artifact).
++
++---
++
++## 1. Where each pick's justification comes from
++
++A pick is counted **documented** if `reason` or `notes` is non-empty. The strongest examples
++carry quantified logic, e.g.:
++
++```
++EURUSD=X LONG  Z-score=-2.24 below 200d SMA (1.16125), RSI=4. Backtest: 68.3% WR on 167 trades (p<0.001).
++ZROUSDT  LONG  TSMOM: 14d return +80.2% (rank 3/20), BTC BULLISH, vol-scale 0.25x (rv=112% -> target 15%)
++QQQ      LONG  Donchian 55-day breakout: price 749.58 > 55d high 748.35. 20d trailing stop 699.27. Turtle, Dennis (1983).
++```
++
++### Last week (09-27 → 10-03), documented vs total by class
++
++| Asset class | Documented / total |
++|---|---|
++| BOND | 22 / 24 |
++| COMMODITY | 3 / 3 |
++| CRYPTO | 66 / 191 |
++| **EQUITY** | **1 / 66** |
++| ETF | 4 / 13 |
++| FOREX | 19 / 22 |
++| FUTURES | 8 / 8 |
++
++**Largest undocumented buckets (last week):** `inverse_luxalgo_confluence` (85), 
++`magic_formula_x_piotroski_x_acquirers` (22), `penny_stock_screener` (20), 
++`regime_mild_bull` (7), `luxalgo_confluence` (5).
++
++### Today (10-04), documented vs total by class (for contrast)
++
++| Asset class | Documented / total |
++|---|---|
++| COMMODITY | 57 / 58 |
++| FOREX | 87 / 90 |
++| ETF | 15 / 16 |
++| EQUITY | 7 / 13 |
++| FUTURES | 8 / 10 |
++| **CRYPTO** | **21 / 215** |
++| SPORTS | 0 / 1 |
++
++The variation by class/source shows the reason field is populated by *some* emitters
++(FOREX z-score, COMMODITY momentum, bond yield-momentum) and not by others
++(most CRYPTO consensus/luxalgo emitters, equity factor screeners).
++
++---
++
++## 2. Broken picks
++
++Structural defects among non-today OPEN picks (current-price-aware — trailing stops that have
++ratcheted above entry are **not** counted as broken):
++
++| Date | Symbol | Dir | entry | TP | SL | current | Defect |
++|---|---|---|---|---|---|---|---|
++| 10-03 | **DOGEUSDT** | SHORT | 0.093 | 0.09579 | 0.09114 | — | **INVERTED** — for a SHORT the target sits *above* entry and the stop *below*; TP/SL are on the wrong sides |
++| 10-03 | **CL=F** | LONG | 100.05 | 102.051 | 99.05 | **91.11** | Stop already breached (price 91.11 << SL 99.05) yet still OPEN — resolver never closed it |
++| 10-03 | **NG=F** | LONG | 2.831 | 2.8876 | 2.8027 | **3.035** | Target already reached (price 3.035 > TP 2.8876) yet still OPEN — resolver never closed it |
++
++Also note the earlier "bad geometry" candidates (NVDA, SOL, ADA, AVAX, ETH) were **false
++positives** — their stops sit above entry because they are *trailing* stops that moved up as
++price advanced. Excluding them is the correct call.
++
++### Stale leftovers (OPEN, before 09-27, all undocumented)
++
++11 rows, including non-trading entries that should not be in the tradeable book:
++
++```
++MKR LONG crypto_gainer_ml (no timestamp)
++TIA LONG crypto_gainer_ml (no timestamp)
++OP  LONG crypto_gainer_ml (no timestamp)
++"Montreal Canadiens vs Buffalo Sabres" LONG value_bet   <-- SPORTS bet in the trading active set
++GOOGL/XLK/XOM/JPM/XBI/AAPL  (2026-09-24/25 scout picks, no reason)
++```
++
++---
++
++## 3. Duplication & conflict flags
++
++- **62 duplicate `(symbol, direction, strategy)` groups** covering **179 / 327 (55%)** of the
++  last-week OPEN book. Worst: `WIFUSDT/XRPUSDT/AVAXUSDT LONG inverse_luxalgo_confluence ×6`,
++  `BTCUSDT SHORT ×5`, `AAPL LONG regime_mild_bull ×4`, `DNA LONG regime_accumulation ×4`.
++- 74 picks carry an internal `_dup_cross` flag; 45 carry `has_conflict`.
++- Duplicates inflate the apparent number of "active picks" and multiply per-name risk
++  (6× the same long on one symbol = 6× exposure unless deduped upstream).
++
++---
++
++## 4. Data-quality gaps
++
++- **No `current_price` on 168 / 334 non-today OPEN picks** (140 CRYPTO). If the field is null,
++  the dashboard cannot compute live PnL → these are effectively blind.
++- **Local repo copy is stale:** `alpha_engine/data/active_picks.json` in the working tree is
++  frozen at **2026-06-21** (120 picks, all June 19–21). It does not reflect the live book and
++  will mislead any local analysis. The live dashboard payload is the only current source.
++
++---
++
++## 5. Recommendations
++
++1. **Populate `reason` at emit time for the undocumented emitters** — prioritize EQUITY
++   (`magic_formula_x_piotroski_x_acquirers`, `penny_stock_screener`) and CRYPTO
++   (`inverse_luxalgo_confluence` dominates). A pick without a reason should not reach the book.
++2. **Fix the 3 broken picks** — DOGEUSDT direction/TP-SL inversion; force-close or re-resolve
++   the breached CL=F and reached NG=F.
++3. **Dedupe at the source** — collapse the 62 duplicate groups (55% of the book) before they
++   hit `active_raw`.
++4. **Investigate null `current_price`** for the 140 CRYPTO picks — it is not a market-hours
++   artifact.
++5. **Purge stale/foreign rows** — the 11 pre-09-27 leftovers and the SPORTS bet in the
++   trading active set.
++6. **Refresh the local `active_picks.json`** or document that the local copy is non-authoritative.
++
++---
++*Generated by Buffy via live /audit payload review. Numbers reproducible from
++`dashboard_data.json::picks.active_raw` filtered to `status == OPEN`.*
+-- 
+2.56.1.windows.2
+
+
+From e59934523804d9dcd313f98e6ad59539ab6924eb Mon Sep 17 00:00:00 2001
+From: eltonaguiar <elton@findtorontoevents.ca>
+Date: Sun, 4 Oct 2026 03:51:58 +0000
+Subject: [PATCH 4/5] =?UTF-8?q?docs(discord):=20correct=20stale=20note=20?=
+ =?UTF-8?q?=E2=80=94=20DISCORD=5FBOT=5FTOKEN=20secret=20is=20configured?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+gh secret list shows DISCORD_BOT_TOKEN updated 2026-10-03T22:28:47Z, after the
+follow-up list was written. Note the local shell copy is stale (401 from
+/users/@me); the GitHub secret value cannot be read back.
+
+🤖 Generated with Codebuff
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ ...-10-03-discord-webhook-deletion-and-secret-rotation.md | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/updates/2026-10-03-discord-webhook-deletion-and-secret-rotation.md b/updates/2026-10-03-discord-webhook-deletion-and-secret-rotation.md
+index 5137a98dd722e..36ba1c4173f94 100644
+--- a/updates/2026-10-03-discord-webhook-deletion-and-secret-rotation.md
++++ b/updates/2026-10-03-discord-webhook-deletion-and-secret-rotation.md
+@@ -85,8 +85,12 @@ needed. `DISCORD_WEBHOOK_URL` and `DISCORD_HEALTH_WEBHOOK` were already live and
+ 
+ ## Follow-ups (not yet done)
+ 
+-* `DISCORD_BOT_TOKEN` is still unset — Discord *bot commands* (slash commands, `clear-channel`,
+-  accountability reminders) cannot work without it. A webhook cannot substitute for a bot token.
++* ~~`DISCORD_BOT_TOKEN` is still unset~~ **CORRECTED 2026-10-04:** the `DISCORD_BOT_TOKEN` GitHub
++  secret **is set** — `gh secret list` shows it updated **2026-10-03T22:28:47Z** (the original note
++  predated that update). Caveat: the value of a GitHub secret cannot be read back, and the
++  *local shell* `DISCORD_BOT_TOKEN` I tested returns **HTTP 401 Unauthorized** from
++  `GET /users/@me`, so the local copy is stale/invalid — it does not speak to the GitHub secret
++  the workflows use. Re-export the local env if local bot runs are needed.
+ * The dead URL still exists in local `.worktrees/` and `.claude/worktrees/` copies (untracked).
+ * Consider a pre-commit hook to block future Discord webhook literals in tracked files.
+ 
+-- 
+2.56.1.windows.2
+
+
+From 8f31340bf79a6782ac4ac512860b794a9cb88a18 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <elton@findtorontoevents.ca>
+Date: Sun, 4 Oct 2026 04:53:45 +0000
+Subject: [PATCH 5/5] docs(discord): confirm the DISCORD_BOT_TOKEN secret is
+ valid via server-side selftest
+
+Added a manual workflow_dispatch selftest that validates the write-only secret
+server-side. Dispatched it: GET /users/@me -> 200 (bot MyFavCreators), and
+POST to #ml-picks -> 200 (message 1556167216179843095). So the repo secret is
+good and can post; only the local shell copy is stale.
+---
+ ...10-03-discord-webhook-deletion-and-secret-rotation.md | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/updates/2026-10-03-discord-webhook-deletion-and-secret-rotation.md b/updates/2026-10-03-discord-webhook-deletion-and-secret-rotation.md
+index 36ba1c4173f94..a00e081085eb0 100644
+--- a/updates/2026-10-03-discord-webhook-deletion-and-secret-rotation.md
++++ b/updates/2026-10-03-discord-webhook-deletion-and-secret-rotation.md
+@@ -91,6 +91,15 @@ needed. `DISCORD_WEBHOOK_URL` and `DISCORD_HEALTH_WEBHOOK` were already live and
+   *local shell* `DISCORD_BOT_TOKEN` I tested returns **HTTP 401 Unauthorized** from
+   `GET /users/@me`, so the local copy is stale/invalid — it does not speak to the GitHub secret
+   the workflows use. Re-export the local env if local bot runs are needed.
++* ~~(value unverifiable)~~ **CONFIRMED 2026-10-04:** the GitHub secret is valid and can post.
++  Added `.github/workflows/discord-token-selftest.yml` (manual `workflow_dispatch`) which runs
++  `GET /users/@me` server-side with the secret and posts a labelled test message. Dispatching it:
++  * `GET /users/@me` → **HTTP 200** — bot `MyFavCreators` (id `1469428932980899974`, `verified:true`).
++  * `POST /channels/1478588195120873472/messages` → **HTTP 200** — created message
++    `1556167216179843095` in `#ml-picks`.
++  So the `DISCORD_BOT_TOKEN` secret is good; only the *local shell* copy is stale.
++  Note: `discord-bot.yml` runs `python discord_bot.py || true`, which masks a bad token — its
++  green runs prove nothing; this selftest is the definitive check.
+ * The dead URL still exists in local `.worktrees/` and `.claude/worktrees/` copies (untracked).
+ * Consider a pre-commit hook to block future Discord webhook literals in tracked files.
+ 
+-- 
+2.56.1.windows.2
+

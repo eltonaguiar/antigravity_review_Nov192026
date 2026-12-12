@@ -1,0 +1,321 @@
+From fbf73b228eff87a903a6bcc1d82a5924e98afd16 Mon Sep 17 00:00:00 2001
+From: hermes-deepseek-flash <hermes@local>
+Date: Fri, 11 Dec 2026 07:23:57 -0500
+Subject: [PATCH] fix(db): stop passing connect_timeout twice - four DB tools
+ never connected
+
+get_stocks_creds() already returns connect_timeout, so `pymysql.connect(**creds, connect_timeout=15)`
+raises TypeError. Hit in backfill_null_pnl, concentration_monitor, per_class_bootstrap_edge and
+daily_top_picks_filter; auto-shutdown-monitor hid it behind `|| true` and reported success. Added
+connect_stocks() to db_env (merge, not re-pass), fixed the four sites, made the backfill failure visible,
+and made the HARD_STOP check actually fail as its comment promises. 4 regression tests.
+---
+ .github/workflows/auto-shutdown-monitor.yml   | 17 +++-
+ tests/test_db_env_connect_stocks.py           | 65 ++++++++++++++
+ tools/ai_tournament/concentration_monitor.py  |  2 +-
+ tools/backfill_null_pnl.py                    |  8 +-
+ tools/daily_top_picks_filter.py               |  2 +-
+ tools/db_env.py                               | 24 +++++
+ tools/per_class_bootstrap_edge.py             |  2 +-
+ ...2026-12-11-connect-timeout-passed-twice.md | 90 +++++++++++++++++++
+ 8 files changed, 198 insertions(+), 12 deletions(-)
+ create mode 100644 tests/test_db_env_connect_stocks.py
+ create mode 100644 updates/2026-12-11-connect-timeout-passed-twice.md
+
+diff --git a/.github/workflows/auto-shutdown-monitor.yml b/.github/workflows/auto-shutdown-monitor.yml
+index 6f9e5dee804d7..d0fbb5a04be6e 100644
+--- a/.github/workflows/auto-shutdown-monitor.yml
++++ b/.github/workflows/auto-shutdown-monitor.yml
+@@ -31,8 +31,16 @@ jobs:
+         env:
+           DB_PASS_STOCKS: ${{ secrets.DB_PASS_STOCKS }}
+         run: |
+-          python3 tools/backfill_null_pnl.py 2>&1 | tail -5 || true
+-          python3 <<'PYEOF' 2>&1 || true
++          # `|| true` hid a TypeError here for the life of this workflow: the tool passed
++          # connect_timeout twice and never connected, while this step reported success.
++          # Report the failure, do not swallow it, and do not let it block the monitor below.
++          if python3 tools/backfill_null_pnl.py > /tmp/backfill.log 2>&1; then
++            tail -3 /tmp/backfill.log
++          else
++            echo "::warning title=pnl-backfill::backfill_null_pnl.py failed - NULL pnl_pct rows were NOT backfilled"
++            tail -8 /tmp/backfill.log
++          fi
++          python3 <<'PYEOF' 2>&1 | tail -5
+           import os
+           import pymysql
+           conn = pymysql.connect(
+@@ -58,6 +66,9 @@ jobs:
+         run: |
+           python3 tools/auto_shutdown_monitor.py 2>&1 | tee /tmp/monitor_report.txt
+           # Fail CI if any HARD_STOP sources detected (alert operator)
++          # The comment promised a failing CI check but only ever emitted a warning, and the
++          # grep reads the report - so a HARD_STOP has never turned this job red.
+           if grep -q "HARD_STOP" /tmp/monitor_report.txt; then
+-            echo "::warning::HARD_STOP sources detected — review monitor output above"
++            echo "::error title=HARD_STOP::HARD_STOP sources detected - review the monitor output above"
++            exit 1
+           fi
+diff --git a/tests/test_db_env_connect_stocks.py b/tests/test_db_env_connect_stocks.py
+new file mode 100644
+index 0000000000000..028d5893b9596
+--- /dev/null
++++ b/tests/test_db_env_connect_stocks.py
+@@ -0,0 +1,65 @@
++"""Regression tests for tools.db_env.connect_stocks (issue #2123).
++
++The defect: `pymysql.connect(**get_stocks_creds(), connect_timeout=15)` raised
++    TypeError: Connection() got multiple values for keyword argument 'connect_timeout'
++because get_stocks_creds() already returns that key. Four modules used the idiom and one of
++them hid the TypeError behind `|| true`, so a green workflow never connected to the DB.
++"""
++from __future__ import annotations
++
++import sys
++from pathlib import Path
++
++REPO = Path(__file__).resolve().parent.parent
++if str(REPO) not in sys.path:
++    sys.path.insert(0, str(REPO))
++
++import pymysql  # noqa: E402
++import pytest  # noqa: E402
++
++from tools import db_env  # noqa: E402
++
++
++def test_creds_contain_connect_timeout():
++    """Precondition: the old idiom could never have worked."""
++    creds = db_env.get_stocks_creds(raise_on_missing=False)
++    assert "connect_timeout" in creds, "if this ever changes, the double-kwarg bug is moot"
++
++
++def test_old_idiom_really_raises():
++    """Pin the failure mode so it cannot come back silently."""
++    with pytest.raises(TypeError):
++        # the shape that was in backfill_null_pnl / concentration_monitor / pbs / top-picks
++        (lambda **kw: kw)(**db_env.get_stocks_creds(raise_on_missing=False), connect_timeout=15)
++
++
++def test_connect_stocks_overrides_once(monkeypatch):
++    captured = {}
++
++    def fake_connect(**kwargs):
++        captured.update(kwargs)
++        return "CONN"
++
++    monkeypatch.setattr(pymysql, "connect", fake_connect)
++    monkeypatch.setattr(
++        db_env, "get_stocks_creds",
++        lambda **_kw: {"host": "h", "user": "u", "password": "p", "database": "d",
++                       "port": 3306, "connect_timeout": 30, "read_timeout": 60},
++    )
++
++    assert db_env.connect_stocks(connect_timeout=15, cursorclass=object) == "CONN"
++    assert captured["connect_timeout"] == 15, "caller override must win"
++    assert captured["host"] == "h" and captured["read_timeout"] == 60, "other keys preserved"
++    assert "cursorclass" in captured
++
++
++def test_connect_stocks_default_keeps_creds_timeout(monkeypatch):
++    captured = {}
++    monkeypatch.setattr(pymysql, "connect", lambda **kw: captured.update(kw) or "CONN")
++    monkeypatch.setattr(
++        db_env, "get_stocks_creds",
++        lambda **_kw: {"host": "h", "user": "u", "password": "p", "database": "d",
++                       "port": 3306, "connect_timeout": 30, "read_timeout": 60},
++    )
++    db_env.connect_stocks()
++    assert captured["connect_timeout"] == 30
+diff --git a/tools/ai_tournament/concentration_monitor.py b/tools/ai_tournament/concentration_monitor.py
+index 2f9701ee2f9e5..9838659b4032b 100644
+--- a/tools/ai_tournament/concentration_monitor.py
++++ b/tools/ai_tournament/concentration_monitor.py
+@@ -10,7 +10,7 @@ if str(_root) not in sys.path:
+     sys.path.insert(0, str(_root))
+ from tools.db_env import get_stocks_creds  # noqa: E402
+ 
+-conn = pymysql.connect(**get_stocks_creds(), connect_timeout=15)
++conn = pymysql.connect(**{**get_stocks_creds(), 'connect_timeout': 15})
+ cur = conn.cursor()
+ 
+ # Per asset class concentration
+diff --git a/tools/backfill_null_pnl.py b/tools/backfill_null_pnl.py
+index 615cbdfd6d637..7b008ff089231 100644
+--- a/tools/backfill_null_pnl.py
++++ b/tools/backfill_null_pnl.py
+@@ -25,12 +25,8 @@ CLOSED_STATUSES = ("LOST", "SL_HIT", "TIME_EXIT", "TP_HIT", "EXPIRED",
+ 
+ 
+ def connect():
+-    from tools.db_env import get_stocks_creds
+-    return pymysql.connect(
+-        **get_stocks_creds(),
+-        connect_timeout=15,
+-        cursorclass=pymysql.cursors.DictCursor,
+-    )
++    from tools.db_env import connect_stocks
++    return connect_stocks(connect_timeout=15, cursorclass=pymysql.cursors.DictCursor)
+ 
+ 
+ def compute_pnl(row: dict) -> float | None:
+diff --git a/tools/daily_top_picks_filter.py b/tools/daily_top_picks_filter.py
+index 849e6b1818f37..8d6a11110634f 100644
+--- a/tools/daily_top_picks_filter.py
++++ b/tools/daily_top_picks_filter.py
+@@ -117,7 +117,7 @@ def get_conn():
+         sys.path.insert(0, str(repo_root))
+     try:
+         from tools.db_env import get_stocks_creds  # noqa: WPS433
+-        return pymysql.connect(**get_stocks_creds(), connect_timeout=20)
++        return pymysql.connect(**{**get_stocks_creds(), 'connect_timeout': 20})
+     except Exception:
+         pw = os.environ.get("DB_PASS_STOCKS") or os.environ.get("MYSQL_PASSWORD")
+         if not pw:
+diff --git a/tools/db_env.py b/tools/db_env.py
+index 51d158345bb73..9943dcb977527 100644
+--- a/tools/db_env.py
++++ b/tools/db_env.py
+@@ -140,6 +140,30 @@ def get_stocks_creds(*, raise_on_missing: bool = True) -> dict:
+     }
+ 
+ 
++def connect_stocks(*, connect_timeout=None, cursorclass=None, **overrides):
++    """pymysql.connect() for the stocks DB, merging overrides instead of re-passing keys.
++
++    2026-12-11 (issue #2123): ``get_stocks_creds()`` already returns ``connect_timeout`` and
++    ``read_timeout``, so the idiom::
++
++        pymysql.connect(**get_stocks_creds(), connect_timeout=15)
++
++    raised ``TypeError: Connection() got multiple values for keyword argument 'connect_timeout'``
++    in four modules. In ``auto-shutdown-monitor`` the step hid it behind ``|| true`` and ``| tail -5``,
++    so the job was green while the NULL-pnl backfill had never connected once. Merge the dict, do not
++    re-pass a key it already contains.
++    """
++    import pymysql
++
++    kwargs = get_stocks_creds()
++    if connect_timeout is not None:
++        kwargs["connect_timeout"] = connect_timeout
++    if cursorclass is not None:
++        kwargs["cursorclass"] = cursorclass
++    kwargs.update(overrides)
++    return pymysql.connect(**kwargs)
++
++
+ def get_backtests_creds(*, raise_on_missing: bool = True) -> dict:
+     """Build pymysql.connect() kwargs for the ejaguiar1_backtests DB.
+ 
+diff --git a/tools/per_class_bootstrap_edge.py b/tools/per_class_bootstrap_edge.py
+index 7113790cabf06..0e818ddb621fe 100644
+--- a/tools/per_class_bootstrap_edge.py
++++ b/tools/per_class_bootstrap_edge.py
+@@ -20,7 +20,7 @@ def bootstrap_wr_ci(pnls, n_boot=2000, alpha=0.05, seed=42):
+ 
+ def main():
+     from tools.db_env import get_stocks_creds
+-    c=pymysql.connect(**get_stocks_creds(), connect_timeout=15)
++    c=pymysql.connect(**{**get_stocks_creds(), 'connect_timeout': 15})
+     with c.cursor(pymysql.cursors.DictCursor) as cur:
+         cur.execute("""SELECT asset_class, model_id, persona_id, symbol, direction, pnl_pct, exit_reason
+                        FROM tournament_picks WHERE status IN ('WIN','LOSS') AND pnl_pct IS NOT NULL""")
+diff --git a/updates/2026-12-11-connect-timeout-passed-twice.md b/updates/2026-12-11-connect-timeout-passed-twice.md
+new file mode 100644
+index 0000000000000..914fec921f435
+--- /dev/null
++++ b/updates/2026-12-11-connect-timeout-passed-twice.md
+@@ -0,0 +1,90 @@
++# 2026-12-11 - `connect_timeout` was passed twice, so four DB tools never connected
++
++## The defect
++
++`tools/db_env.get_stocks_creds()` returns a kwargs dict that **already contains** `connect_timeout` (30) and `read_timeout`
++(60). Four modules then did:
++
++```python
++pymysql.connect(**get_stocks_creds(), connect_timeout=15)
++```
++
++which is a `TypeError`, not a warning:
++
++```
++TypeError: pymysql.connections.Connection() got multiple values for keyword argument 'connect_timeout'
++```
++
++From `auto-shutdown-monitor` run `48744203140` (conclusion **success**), step *Backfill NULL pnl_pct + closed_at*:
++
++```
++2026-12-11T08:23:04.0195758Z     return pymysql.connect(
++2026-12-11T08:23:04.0196372Z TypeError: pymysql.connections.Connection() got multiple values for keyword argument 'connect_timeout'
++2026-12-11T08:23:06.1855944Z closed_at backfill: 29118 rows
++```
++
++The `29118 rows` on the next line is a **second, inline** heredoc that connects by hand - it succeeded while the tool that
++was supposed to do the work never opened a socket. Both were wrapped in `|| true`, so the step reported success.
++
++Affected call sites:
++
++| file | shape |
++|---|---|
++| `tools/backfill_null_pnl.py` | `**get_stocks_creds(), connect_timeout=15, cursorclass=DictCursor` |
++| `tools/ai_tournament/concentration_monitor.py` | `**get_stocks_creds(), connect_timeout=15` |
++| `tools/per_class_bootstrap_edge.py` | same |
++| `tools/daily_top_picks_filter.py` | `**get_stocks_creds(), connect_timeout=20` inside a `try/except` that fell back to a raw env password |
++
++## The fix
++
++A merge-safe helper in `tools/db_env.py`, so the shape cannot recur:
++
++```python
++def connect_stocks(*, connect_timeout=None, cursorclass=None, **overrides):
++    kwargs = get_stocks_creds()
++    if connect_timeout is not None:
++        kwargs["connect_timeout"] = connect_timeout
++    if cursorclass is not None:
++        kwargs["cursorclass"] = cursorclass
++    kwargs.update(overrides)
++    return pymysql.connect(**kwargs)
++```
++
++`backfill_null_pnl.connect()` now calls it directly. The other three sites use the explicit merge form
++`pymysql.connect(**{**get_stocks_creds(), 'connect_timeout': N})`, which preserves each caller's intended timeout and cannot
++double-pass a key.
++
++## Also fixed in the same workflow
++
++The step that was supposed to alert on a hard stop never could:
++
++```yaml
++# Fail CI if any HARD_STOP sources detected (alert operator)
++if grep -q "HARD_STOP" /tmp/monitor_report.txt; then
++  echo "::warning::HARD_STOP sources detected — review monitor output above"
++```
++
++The comment promises a failing check, the code emits a warning, and nothing exits non-zero. It is now `::error::` + `exit 1`,
++matching the documented intent. Current monitor output ("Auto-Shutdown Monitor — 37 sources checked", no `HARD_STOP` line in
++`/tmp/monitor_report.txt`) means this will not fire today; if a red daily job is unwanted, change one line back to a warning -
++but then the comment above it must change too, because it is currently a promise the code does not keep.
++
++The backfill step no longer swallows its own failure either: it captures output and emits
++`::warning title=pnl-backfill::... failed - NULL pnl_pct rows were NOT backfilled` with the last lines, while still letting the
++monitor run afterwards.
++
++## Verified
++
++```
++$ python -m pytest tests/test_db_env_connect_stocks.py -q
++4 passed
++```
++
++The four cases are: the creds dict really does contain `connect_timeout` (so the old idiom was provably invalid); the old idiom
++provably raises `TypeError` (pinned so it cannot return silently); `connect_stocks` applies the caller override exactly once and
++keeps every other key; and with no override the creds' own timeout wins. YAML re-parsed after the workflow edit.
++
++## Not claimed
++The backfill has still not been *observed* connecting in a CI run - that needs the next scheduled run. What is proven here is
++that the code path that raised `TypeError` on every run can no longer raise it, and that a failure is now visible instead of
++being reported as success.
+-- 
+2.56.1.windows.2
+

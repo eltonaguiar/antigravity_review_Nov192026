@@ -1,0 +1,713 @@
+From f11f4798c2d4b0ab97375964cdfc71d8407c1a13 Mon Sep 17 00:00:00 2001
+From: kilo <kilo@local>
+Date: Thu, 19 Nov 2026 17:52:54 +0000
+Subject: [PATCH 1/2] fix(audit2/audit3): honest coverage, candidate counters,
+ forward window, N6 sidecar
+
+- coverage: withhold >100% share-of-valid, keep raw, add inconsistency flag +
+  denominator reconciliation (430-row bucket)
+- summary: n_candidate_symbols / n_candidate_segments from their own tables
+- forward ingest: shared BENCHMARK_LOOKAHEAD_MS pads fetch window past exit;
+  schedule ingest in audit3-ledger and commit the forward ledger
+- audit2: add deploy regression test asserting the /audit2 remote directory
+- N6: summary.excluded_cohort_audit with per-reason n/WR/PF/mean + samples
+- tests: 122 passed, 1 skipped
+---
+ .github/workflows/audit3-ledger.yml           | 16 +++-
+ alpha_engine/audit3_tribunal.py               | 35 +++++++-
+ alpha_engine/forward_observations_ingest.py   | 13 ++-
+ audit_trail/dashboard_generator.py            | 82 +++++++++++++++++++
+ tests/test_audit2_page_deploy.py              | 80 ++++++++++++++++++
+ tests/test_audit3_coverage_alpha.py           | 44 ++++++++++
+ tests/test_excluded_cohort_audit.py           | 61 ++++++++++++++
+ tests/test_forward_observations_ingest.py     | 63 ++++++++++++++
+ ...6-11-19-audit2-audit3-p0-p1-correctness.md | 70 ++++++++++++++++
+ 9 files changed, 459 insertions(+), 5 deletions(-)
+ create mode 100644 tests/test_audit2_page_deploy.py
+ create mode 100644 tests/test_excluded_cohort_audit.py
+ create mode 100644 updates/2026-11-19-audit2-audit3-p0-p1-correctness.md
+
+diff --git a/.github/workflows/audit3-ledger.yml b/.github/workflows/audit3-ledger.yml
+index 2db3e9ddf19b7..fdd2aa9ff446b 100644
+--- a/.github/workflows/audit3-ledger.yml
++++ b/.github/workflows/audit3-ledger.yml
+@@ -114,6 +114,19 @@ jobs:
+           fi
+           echo "selection alpha written: $(wc -c < /tmp/audit3/selection_alpha.json) bytes"
+ 
++      - name: Ingest forward observations (padded benchmark window)
++        env:
++          DB_HOST_STOCKS: ${{ secrets.DB_HOST_STOCKS }}
++          DB_USER_STOCKS: ${{ secrets.DB_USER_STOCKS }}
++          DB_PASS_STOCKS: ${{ secrets.DB_PASS_STOCKS }}
++          DB_NAME_STOCKS: ${{ secrets.DB_NAME_STOCKS }}
++        run: |
++          if [ -z "$DB_PASS_STOCKS" ]; then
++            echo "::warning title=audit3::DB credentials absent — forward ingest skipped (pods accrue only when this runs)"
++            exit 0
++          fi
++          python3 -m alpha_engine.forward_observations_ingest --apply
++
+       - name: Build audit2 forward summary
+         run: python3 tools/audit2_forward_summary.py
+ 
+@@ -163,7 +176,8 @@ jobs:
+           # can never succeed (this broke the 2026-11-19T12:32 run).
+           git add audit_dashboard/data/audit3_ledger.json \
+                   audit_dashboard/data/audit3_verdict_history.json \
+-                  audit_dashboard/data/audit2_forward.json
++                  audit_dashboard/data/audit2_forward.json \
++                  reports/forward_observations.jsonl
+           if git diff --cached --quiet; then
+             echo "ledger unchanged"
+             exit 0
+diff --git a/alpha_engine/audit3_tribunal.py b/alpha_engine/audit3_tribunal.py
+index 49b4a22c486e0..bcb1c98dc2e13 100644
+--- a/alpha_engine/audit3_tribunal.py
++++ b/alpha_engine/audit3_tribunal.py
+@@ -644,7 +644,33 @@ def payload_coverage(data: Any, scored_rows: list[dict],
+                  "stale, or hashed differently, so this is NOT the same denominator "
+                  "as /audit"),
+     }
++    # The tribunal scores the canonical view, whose row count is independent of
++    # the dashboard's `valid_closed_picks`. When scored > valid the two
++    # denominators disagree (live: 8,605 vs 8,175), so a ratio above 100 is not a
++    # measurement. Withhold the headline percentage, keep the raw value for
++    # auditors, and publish the reconciliation bucket instead of hiding it.
++    raw_share_of_valid = (round(100.0 * scored / valid, 2) if valid else None)
++    valid_inconsistent = bool(valid and scored > valid)
++    denominator_reconciliation = {
++        "canonical_rows": scored,
++        "dashboard_valid_closed_picks": valid,
++        "delta": (scored - valid) if valid is not None else None,
++        "scored_but_not_dashboard_valid": (scored - valid) if valid_inconsistent else 0,
++        "consistent": (not valid_inconsistent) if valid is not None else None,
++        "note": ("scored rows exceed the dashboard's valid_closed_picks; the two "
++                 "populations differ, so no share-of-valid percentage is published"
++                 if valid_inconsistent else
++                 "no valid_closed_picks in the payload; share-of-valid cannot be computed"
++                 if valid is None else
++                 "canonical rows do not exceed the dashboard's valid_closed_picks"),
++    }
++
+     cov_statement = _coverage_statement(scored, total, integrity, expired, overlap)
++    if valid_inconsistent:
++        cov_statement = (f"{cov_statement} The canonical row count ({scored:,}) "
++                         f"exceeds the dashboard's valid_closed_picks ({valid:,}) "
++                         f"by {scored - valid:,}; the two denominators disagree, so "
++                         "no share-of-valid percentage is published.")
+     if canonical_mode:
+         cov_statement = (f"{cov_statement} This run scores the canonical resolved "
+                          f"view (sha256 {str(canon.get('rows_sha256'))[:12]}…).")
+@@ -658,8 +684,11 @@ def payload_coverage(data: Any, scored_rows: list[dict],
+         "zero_pnl_count": zero_pnl,
+         "scored_share_of_total_pct": (round(100.0 * scored / total, 2)
+                                       if total else None),
+-        "scored_share_of_valid_pct": (round(100.0 * scored / valid, 2)
+-                                      if valid else None),
++        "scored_share_of_valid_pct": (None if valid_inconsistent
++                                      else raw_share_of_valid),
++        "scored_share_of_valid_pct_raw": raw_share_of_valid,
++        "valid_denominator_inconsistent": valid_inconsistent,
++        "denominator_reconciliation": denominator_reconciliation,
+         "unscored_rows": (max(0, total - scored) if total else None),
+         "cohorts_overlap": overlap,
+         "excluded_cohorts": excluded,
+@@ -1685,10 +1714,12 @@ def build_report(rows: list[dict], source: str, source_generated_at: str | None,
+         "n_insufficient": count("INSUFFICIENT_N", cells),
+         "kill_rate_pct": round(100.0 * count("KILL", cells) / len(tested), 2) if tested else 0.0,
+         "n_proven_symbols": count("PROVEN_T2", symbols),
++        "n_candidate_symbols": count("CANDIDATE", symbols),
+         "n_proven_classes": count("PROVEN_T2", classes),
+         "n_kill_symbols": count("KILL", symbols),
+         "n_segment_cells": len(segments),
+         "n_proven_segments": count("PROVEN_T2", segments),
++        "n_candidate_segments": count("CANDIDATE", segments),
+         "n_harmful_segments": count("KILL", segments),
+         "n_positive_segments": sum(1 for c in segments
+                                   if (c["net_ci_pct"][0] or 0) > 0),
+diff --git a/alpha_engine/forward_observations_ingest.py b/alpha_engine/forward_observations_ingest.py
+index f855639932bb6..c47715d8bd8a5 100644
+--- a/alpha_engine/forward_observations_ingest.py
++++ b/alpha_engine/forward_observations_ingest.py
+@@ -60,6 +60,11 @@ RESOLVER_VERSION = "at_signal_outcomes.intrabar.v1"
+ DEFAULT_LIMIT = 4000
+ #: Cohort rows per fetch_bars call — see collect() for why this cannot be the limit.
+ CHUNK = 400
++#: How far past an exit the benchmark leg may look for the settling bar. Kept in
++#: one constant so the fetch window pad and close_at()'s tolerance cannot drift:
++#: when they did, the settling bar sat just after the fetched range and every
++#: latest-exit row got a null benchmark_leg_ret (live coverage 79.8% < 90% gate).
++BENCHMARK_LOOKAHEAD_MS = 6 * 3600_000
+ #: Crypto round-trip cost convention, same constant the H-119 tracker charges, so a
+ #: ledger-derived net PF is comparable with the tracker's number.
+ CRYPTO_RT_BP = 16.0
+@@ -144,7 +149,7 @@ def _pairs(series: Iterable[Any]) -> list[tuple[int, float]]:
+ 
+ 
+ def close_at(series: list[tuple[int, float]], ts_ms: int,
+-             tol_ms: int = 6 * 3600_000) -> float | None:
++             tol_ms: int = BENCHMARK_LOOKAHEAD_MS) -> float | None:
+     """Close of the first bar at or after ``ts`` (a fill happens after the signal)."""
+     if not series:
+         return None
+@@ -384,7 +389,11 @@ def collect(limit: int = DEFAULT_LIMIT) -> tuple[list[dict], list[dict], dict[st
+             exit_ms = _ms(p.get("intrabar_resolved_at")) or entry_ms
+             for sym in p["_barsyms"]:
+                 lo, hi = window[p["_table"]].get(sym, (entry_ms, exit_ms))
+-                window[p["_table"]][sym] = (min(lo, entry_ms), max(hi, exit_ms))
++                # Pad past the exit by the same tolerance close_at() allows: exits
++                # carry seconds, so the settling bar can sit just after `exit_ms`
++                # and was never fetched (63/87 live null benchmark legs).
++                window[p["_table"]][sym] = (
++                    min(lo, entry_ms), max(hi, exit_ms + BENCHMARK_LOOKAHEAD_MS))
+         # fetch_bars returns a FLAT {symbol: [(ts_ms, close), ...]} mapping.
+         fetched = S.fetch_bars(window) or {}
+         for sym, series in fetched.items():
+diff --git a/audit_trail/dashboard_generator.py b/audit_trail/dashboard_generator.py
+index 5ca31c1f25fc4..1b9d50c622d64 100644
+--- a/audit_trail/dashboard_generator.py
++++ b/audit_trail/dashboard_generator.py
+@@ -5024,6 +5024,83 @@ def _filter_valid_resolved_picks(picks):
+     return [pick for pick in picks if _is_valid_resolved_pick(pick)]
+ 
+ 
++def _excluded_cohort_audit(closed, kept):
++    """N6: describe the rows removed before export, so exclusion bias is visible.
++
++    Prior evidence is never deleted, but the export slice drops rows before
++    audit3 can see them. This records *what* was excluded and how it performed,
++    per diagnostic reason, so N6 can tell a random exclusion from a biased one.
++    Buckets are diagnostic, not a re-implementation of the validity rules;
++    anything not named here lands in "other".
++    """
++    kept_ids = {id(p) for p in kept}
++    buckets: dict[str, dict] = {}
++
++    def _reason(p: dict) -> str:
++        if p.get("_auto_expired") or _is_auto_expired_pick(p):
++            return "auto_expired"
++        if p.get("paper_trade"):
++            return "paper_trade"
++        if p.get("expired_no_pnl"):
++            return "expired_no_pnl"
++        if p.get("pnl_pct") is None:
++            return "missing_pnl"
++        try:
++            if _pnl_pct_looks_corrupt(p):
++                return "corrupt_pnl"
++        except Exception:
++            pass
++        return "other"
++
++    for p in closed or []:
++        if not isinstance(p, dict) or id(p) in kept_ids:
++            continue
++        b = buckets.setdefault(_reason(p), {
++            "n": 0, "wins": 0, "gross_win": 0.0, "gross_loss": 0.0,
++            "pnl_sum": 0.0, "pnl_n": 0, "long": 0, "short": 0, "samples": [],
++        })
++        b["n"] += 1
++        direction = str(p.get("direction") or p.get("signal_type") or "").upper()[:1]
++        if direction == "L":
++            b["long"] += 1
++        elif direction == "S":
++            b["short"] += 1
++        try:
++            pnl = float(p.get("pnl_pct"))
++        except (TypeError, ValueError):
++            pnl = None
++        if pnl is not None:
++            b["pnl_n"] += 1
++            b["pnl_sum"] += pnl
++            if pnl > 0:
++                b["wins"] += 1
++                b["gross_win"] += pnl
++            elif pnl < 0:
++                b["gross_loss"] += -pnl
++        if len(b["samples"]) < 3:
++            b["samples"].append({
++                "symbol": p.get("symbol"), "pnl_pct": pnl,
++                "exit_reason": p.get("exit_reason") or p.get("status"),
++            })
++
++    out = {"n_excluded": 0, "by_reason": {}}
++    for reason, b in sorted(buckets.items()):
++        n_pnl = b["pnl_n"]
++        out["by_reason"][reason] = {
++            "n": b["n"],
++            "n_with_pnl": n_pnl,
++            "wr": round(b["wins"] / n_pnl, 4) if n_pnl else None,
++            "pf": round(b["gross_win"] / b["gross_loss"], 4) if b["gross_loss"] > 0 else None,
++            "mean_pnl_pct": round(b["pnl_sum"] / n_pnl, 4) if n_pnl else None,
++            "long": b["long"], "short": b["short"],
++            "samples": b["samples"],
++        }
++        out["n_excluded"] += b["n"]
++    out["note"] = ("diagnostic buckets for the N6 excluded-cohort audit; 'other' "
++                   "covers validity failures not named here")
++    return out
++
++
+ def _compound_equal_weight_capped_sequence(
+     picks: list[dict], max_pnl_pct: float = 500.0
+ ) -> float:
+@@ -14964,6 +15041,10 @@ def generate():
+     total_closed = len(closed)
+     resolved_closed = _filter_valid_resolved_picks(closed)
+     invalid_closed_count = total_closed - len(resolved_closed)
++    try:
++        _excluded_cohort_audit_block = _excluded_cohort_audit(closed, resolved_closed)
++    except Exception as _excluded_exc:  # never let a diagnostic break the payload
++        _excluded_cohort_audit_block = {"error": str(_excluded_exc)}
+ 
+     # DEDUPLICATE mirrored trades for headline metrics (critical fix for inflated WR/PnL)
+     seen = set()
+@@ -17111,6 +17192,7 @@ def generate():
+                 "examples": _PROVEN_DEMOTIONS[:10],
+             },
+             "auto_expired_excluded": len(all_closed_including_expired) - total_closed,
++            "excluded_cohort_audit": _excluded_cohort_audit_block,
+             "overall_win_rate": overall_wr,
+             # total_pnl_pct is now compounded equal-weight (replaces raw additive sum).
+             # Kimi audit §1.1 (2026-04-05): raw sum produced misleading -17,657% / -18,126%
+diff --git a/tests/test_audit2_page_deploy.py b/tests/test_audit2_page_deploy.py
+new file mode 100644
+index 0000000000000..f6bd706fcc2d7
+--- /dev/null
++++ b/tests/test_audit2_page_deploy.py
+@@ -0,0 +1,80 @@
++"""audit2 deploy regression guard (2026-11-19).
++
++The 2026-11-19 peer review found that an earlier deploy wired audit2 into
++`/audit/`, which 404s, because the live page is `/audit2/`. The fix lives in
++`.github/workflows/audit3-ledger.yml`: it creates the `audit2` directory, `cd`s
++into it, and uploads `index.html`, `audit2.js` and `audit2_forward.json`.
++
++This test asserts the **remote destination**, not merely that filenames appear in
++a workflow (the old false-green pattern). It also checks the page's data paths
++resolve to files the same workflow deploys.
++
++Set AUDIT2_LIVE_CHECK=1 to additionally HEAD the live URL (off by default so CI
++does not depend on the network).
++"""
++from __future__ import annotations
++
++import os
++import re
++import urllib.request
++from pathlib import Path
++
++import pytest
++
++ROOT = Path(__file__).resolve().parent.parent
++WORKFLOW = ROOT / ".github" / "workflows" / "audit3-ledger.yml"
++AUDIT2_HTML = ROOT / "audit_dashboard" / "audit2.html"
++AUDIT2_JS = ROOT / "audit_dashboard" / "audit2.js"
++AUDIT2_FWD = ROOT / "audit_dashboard" / "data" / "audit2_forward.json"
++AUDIT3_LEDGER = ROOT / "audit_dashboard" / "data" / "audit3_ledger.json"
++
++
++def _workflow_text() -> str:
++    assert WORKFLOW.exists(), f"missing {WORKFLOW}"
++    return WORKFLOW.read_text(encoding="utf-8")
++
++
++def test_audit2_assets_exist():
++    for p in (AUDIT2_HTML, AUDIT2_JS, AUDIT2_FWD, AUDIT3_LEDGER):
++        assert p.exists(), f"missing deploy source {p}"
++
++
++def test_workflow_deploys_into_the_audit2_directory_not_audit():
++    text = _workflow_text()
++    # It must create and enter the audit2 remote directory.
++    assert re.search(r'ftp\.mkd\(\s*"audit2"\s*\)', text), "workflow does not create /audit2"
++    assert re.search(r'ftp\.cwd\(\s*"audit2"\s*\)', text), "workflow does not enter /audit2"
++    # The three audit2 artifacts must be uploaded after entering that directory.
++    tail = text.split('ftp.cwd("audit2")', 1)[1]
++    for local, remote in [
++        ("audit_dashboard/audit2.html", "index.html"),
++        ("audit_dashboard/audit2.js", "audit2.js"),
++        ("audit_dashboard/data/audit2_forward.json", "audit2_forward.json"),
++    ]:
++        assert local in tail, f"{local} is not uploaded under /audit2"
++        assert f'"{remote}"' in tail, f"{remote} is not the /audit2 target name"
++
++
++def test_audit3_ledger_is_deployed_for_the_relative_path():
++    """audit2.js reads ../audit3/audit3_ledger.json, so audit3/ must carry it."""
++    text = _workflow_text()
++    audit3_block = text.split('ftp.cwd("audit3")', 1)[1].split('ftp.cwd("..")', 1)[0]
++    assert "audit_dashboard/data/audit3_ledger.json" in audit3_block
++    assert '"audit3_ledger.json"' in audit3_block
++
++
++def test_audit2_page_uses_the_deployed_ledger_path():
++    js = AUDIT2_JS.read_text(encoding="utf-8")
++    assert "../audit3/audit3_ledger.json" in js, (
++        "audit2.js must read the audit3 ledger via the deployed relative path")
++    assert "audit2_forward.json" in js
++
++
++@pytest.mark.skipif(os.environ.get("AUDIT2_LIVE_CHECK") != "1",
++                    reason="set AUDIT2_LIVE_CHECK=1 to probe the live URL")
++def test_live_audit2_url_resolves():
++    req = urllib.request.Request("https://findtorontoevents.ca/audit2/",
++                                 method="HEAD",
++                                 headers={"User-Agent": "audit2-deploy-test"})
++    with urllib.request.urlopen(req, timeout=20) as resp:  # noqa: S310
++        assert resp.status == 200
+diff --git a/tests/test_audit3_coverage_alpha.py b/tests/test_audit3_coverage_alpha.py
+index 5fa87dfafbd04..901cecac68f6d 100644
+--- a/tests/test_audit3_coverage_alpha.py
++++ b/tests/test_audit3_coverage_alpha.py
+@@ -117,3 +117,47 @@ def test_report_stays_json_safe():
+     rows = [_row(pnl_pct=p) for p in (1.0, -1.0, 0.5, 2.0, -0.2) * 5]
+     rep = build_report(rows, "x", None)
+     json.dumps(rep, allow_nan=False)
++
++
++# ───────────────────────── 2026-11-19: denominator reconciliation + counters ──
++def test_scored_rows_above_valid_never_publish_over_100_pct():
++    """Live: 8,605 canonical rows vs 8,175 valid → 105.26% is not a measurement."""
++    rows = [_row() for _ in range(100)]
++    cov = payload_coverage(
++        _payload(rows, total_closed_picks=200, valid_closed_picks=80), rows)
++    # 100 scored / 80 valid would be 125%; withhold the headline, keep the raw.
++    assert cov["scored_share_of_valid_pct"] is None
++    assert cov["scored_share_of_valid_pct_raw"] == 125.0
++    assert cov["valid_denominator_inconsistent"] is True
++    rec = cov["denominator_reconciliation"]
++    assert rec["canonical_rows"] == 100
++    assert rec["dashboard_valid_closed_picks"] == 80
++    assert rec["delta"] == 20
++    assert rec["scored_but_not_dashboard_valid"] == 20
++    assert rec["consistent"] is False
++    assert "two denominators disagree" in cov["statement"]
++    assert "125.0%" not in cov["statement"]
++
++
++def test_valid_denominator_consistent_still_publishes_share():
++    rows = [_row() for _ in range(50)]
++    cov = payload_coverage(
++        _payload(rows, total_closed_picks=100, valid_closed_picks=100), rows)
++    assert cov["scored_share_of_valid_pct"] == 50.0
++    assert cov["scored_share_of_valid_pct_raw"] == 50.0
++    assert cov["valid_denominator_inconsistent"] is False
++    assert cov["denominator_reconciliation"]["consistent"] is True
++
++
++def test_candidate_counters_match_their_own_tables():
++    """summary.n_candidate counts strategy cells only; symbols/segments need their
++    own counters so the KPI cannot contradict the tables it sits above."""
++    rows = [_row(pnl_pct=p) for p in (1.0, -1.0, 0.5, 2.0, -0.2) * 6]
++    rep = build_report(rows, "x.json", None)
++    s = rep["summary"]
++    assert s["n_candidate_symbols"] == sum(
++        1 for x in rep["symbols"] if x.get("verdict") == "CANDIDATE")
++    assert s["n_candidate_segments"] == sum(
++        1 for x in rep["segments"] if x.get("verdict") == "CANDIDATE")
++    assert s["n_proven_symbols"] == sum(
++        1 for x in rep["symbols"] if x.get("verdict") == "PROVEN_T2")
+diff --git a/tests/test_excluded_cohort_audit.py b/tests/test_excluded_cohort_audit.py
+new file mode 100644
+index 0000000000000..0107096e045f2
+--- /dev/null
++++ b/tests/test_excluded_cohort_audit.py
+@@ -0,0 +1,61 @@
++"""N6 excluded-cohort audit (2026-11-19).
++
++The export slice drops rows before audit3 can see them. `_excluded_cohort_audit`
++records how the excluded rows performed, per diagnostic reason, so N6 can tell a
++random exclusion from a biased one. These are pure-function tests — no payload,
++no DB.
++"""
++from __future__ import annotations
++
++import os
++import sys
++
++sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
++
++from audit_trail.dashboard_generator import _excluded_cohort_audit  # noqa: E402
++
++
++def test_kept_rows_are_not_counted_as_excluded():
++    kept = [{"symbol": "SPY", "pnl_pct": 1.0, "direction": "LONG"}]
++    closed = kept + [{"symbol": "QQQ", "pnl_pct": 2.0, "direction": "LONG"}]
++    out = _excluded_cohort_audit(closed, kept)
++    assert out["n_excluded"] == 1
++    assert out["by_reason"]["other"]["n"] == 1
++
++
++def test_auto_expired_and_paper_and_missing_pnl_are_separated():
++    kept = [{"symbol": "SPY", "pnl_pct": 1.0}]
++    closed = kept + [
++        {"symbol": "AAA", "pnl_pct": 0, "status": "expired", "direction": "LONG"},
++        {"symbol": "BBB", "pnl_pct": 2.0, "paper_trade": True, "direction": "SHORT"},
++        {"symbol": "CCC", "pnl_pct": None},
++    ]
++    out = _excluded_cohort_audit(closed, kept)
++    assert out["by_reason"]["auto_expired"]["n"] == 1
++    assert out["by_reason"]["paper_trade"]["n"] == 1
++    assert out["by_reason"]["missing_pnl"]["n"] == 1
++    assert out["n_excluded"] == 3
++
++
++def test_per_reason_stats_are_well_formed():
++    kept = []
++    closed = [
++        {"symbol": "W", "pnl_pct": 4.0, "paper_trade": True, "direction": "LONG"},
++        {"symbol": "L", "pnl_pct": -2.0, "paper_trade": True, "direction": "SHORT"},
++    ]
++    out = _excluded_cohort_audit(closed, kept)
++    b = out["by_reason"]["paper_trade"]
++    assert b["n"] == 2
++    assert b["n_with_pnl"] == 2
++    assert b["wr"] == 0.5
++    assert b["pf"] == 2.0
++    assert b["mean_pnl_pct"] == 1.0
++    assert b["long"] == 1 and b["short"] == 1
++    assert len(b["samples"]) == 2
++
++
++def test_empty_input_is_safe():
++    out = _excluded_cohort_audit([], [])
++    assert out["n_excluded"] == 0
++    assert out["by_reason"] == {}
++    assert out["note"]
+diff --git a/tests/test_forward_observations_ingest.py b/tests/test_forward_observations_ingest.py
+index c5d56dc1a7ec9..614a81aa6e2c6 100644
+--- a/tests/test_forward_observations_ingest.py
++++ b/tests/test_forward_observations_ingest.py
+@@ -206,3 +206,66 @@ def test_feature_keyed_pod_still_needs_its_stamp():
+     # ...and a strategy-keyed pod no longer needs features to classify.
+     assert ING.classify(None, "EQUITY", strategy="rs-breakout-scout",
+                         direction="LONG") == "H-BABY-EQUITY-VT-PATTERN-SWEEP-001"
++
++
++# ─────────────────────────── 2026-11-19: padded benchmark fetch window ────────
++def _fake_stampers(rows, captured):
++    """Minimal stand-in for tools.stamp_entry_conditions (no DB)."""
++    class _S:
++        @staticmethod
++        def fetch_cohort(limit):
++            return [dict(r) for r in rows]
++
++        @staticmethod
++        def fetch_bars(window):
++            captured.setdefault("windows", []).append(window)
++            return {}
++
++        @staticmethod
++        def features(*_a, **_k):
++            return None  # no rows built; the test only inspects the window
++    return _S
++
++
++def _exit_ms(row):
++    return int(row["intrabar_resolved_at"].replace(
++        tzinfo=timezone.utc).timestamp() * 1000)
++
++
++def _entry_ms(row):
++    return int(row["opened_at"].replace(tzinfo=timezone.utc).timestamp() * 1000)
++
++
++def test_fetch_window_is_padded_past_the_exit(monkeypatch):
++    import sys as _sys
++    row = _cohort()
++    captured: dict = {}
++    monkeypatch.setitem(_sys.modules, "tools.stamp_entry_conditions",
++                        _fake_stampers([row], captured))
++    monkeypatch.setattr(ING, "_hydrate", lambda ids: {})
++    ING.collect(limit=10)
++    lo, hi = captured["windows"][0]["crypto_ohlcv"]["BTCUSDT"]
++    assert lo == _entry_ms(row)
++    assert hi >= _exit_ms(row) + ING.BENCHMARK_LOOKAHEAD_MS
++
++
++def test_consecutive_exits_merge_the_padded_window(monkeypatch):
++    import sys as _sys
++    a = _cohort(id=1, intrabar_resolved_at=datetime(2026, 11, 1, 18, 0))
++    b = _cohort(id=2, intrabar_resolved_at=datetime(2026, 11, 2, 6, 0))
++    captured: dict = {}
++    monkeypatch.setitem(_sys.modules, "tools.stamp_entry_conditions",
++                        _fake_stampers([a, b], captured))
++    monkeypatch.setattr(ING, "_hydrate", lambda ids: {})
++    ING.collect(limit=10)
++    lo, hi = captured["windows"][0]["crypto_ohlcv"]["BTCUSDT"]
++    assert lo == min(_entry_ms(a), _entry_ms(b))
++    assert hi >= _exit_ms(b) + ING.BENCHMARK_LOOKAHEAD_MS
++
++
++def test_close_at_tolerance_uses_the_shared_lookahead_constant():
++    ts = 0
++    just_inside = [(ING.BENCHMARK_LOOKAHEAD_MS - 1, 7.0)]
++    just_outside = [(ING.BENCHMARK_LOOKAHEAD_MS + 1, 7.0)]
++    assert ING.close_at(just_inside, ts) == 7.0
++    assert ING.close_at(just_outside, ts) is None
+diff --git a/updates/2026-11-19-audit2-audit3-p0-p1-correctness.md b/updates/2026-11-19-audit2-audit3-p0-p1-correctness.md
+new file mode 100644
+index 0000000000000..77c4ac286eb9a
+--- /dev/null
++++ b/updates/2026-11-19-audit2-audit3-p0-p1-correctness.md
+@@ -0,0 +1,70 @@
++# audit2 + audit3 P0/P1 correctness pass (2026-11-19)
++
++**Branch:** `fix/audit2-3-p0-p1` (from `origin/main`)
++**Files:** `alpha_engine/audit3_tribunal.py`, `alpha_engine/forward_observations_ingest.py`,
++`audit_trail/dashboard_generator.py`, `.github/workflows/audit3-ledger.yml`,
++tests (`test_audit3_coverage_alpha.py`, `test_forward_observations_ingest.py`,
++`test_audit2_page_deploy.py`, `test_excluded_cohort_audit.py`).
++
++## What was broken
++
++1. **Impossible coverage ratio.** The live ledger published
++   `scored_share_of_valid_pct = 105.26` (8,605 canonical rows vs 8,175
++   `valid_closed_picks`). A share above 100 is proof the two denominators
++   disagree, not a measurement.
++2. **Candidate KPI contradicted its own table.** `summary.n_candidate` counts
++   strategy cells only, while `symbols`/`segments` carried CANDIDATE rows with no
++   matching counter.
++3. **audit2 deploy had no regression test.** The workflow already deploys to
++   `/audit2/` (the live page is 200), but nothing asserted the *remote directory*,
++   so a future edit could silently send it back to `/audit/` (404).
++4. **Forward benchmark coverage 79.8% (< 90% gate).** The ingest fetch window
++   stopped at `exit_ms`, but exits carry seconds and `close_at()` looks up to 6h
++   forward for the settling bar. 63 of 87 null legs sat at each symbol's latest
++   exit. No workflow ran the ingest, so pods could never accrue rows.
++5. **Excluded cohorts were invisible.** 41.2% of the closed book is removed
++   before export; only aggregate counts survived, so N6 could not tell a random
++   exclusion from a biased one.
++
++## What changed
++
++- **Coverage (A):** `payload_coverage()` now withholds the share-of-valid
++  headline when `scored > valid`, keeps the raw value in
++  `scored_share_of_valid_pct_raw`, and adds `valid_denominator_inconsistent` +
++  `denominator_reconciliation` (`canonical_rows`, `dashboard_valid_closed_picks`,
++  `delta`, `scored_but_not_dashboard_valid`, `consistent`, `note`). The statement
++  now says the denominators disagree instead of printing 105%.
++- **Counters (B):** `summary.n_candidate_symbols` and `n_candidate_segments`,
++  each computed from its own table.
++- **audit2 deploy (C):** `tests/test_audit2_page_deploy.py` asserts the workflow
++  creates/enters `audit2`, uploads `index.html`/`audit2.js`/`audit2_forward.json`
++  there, deploys `audit3/audit3_ledger.json`, and that `audit2.js` reads
++  `../audit3/audit3_ledger.json`. Optional live HEAD under `AUDIT2_LIVE_CHECK=1`.
++- **Forward ingest (D):** `BENCHMARK_LOOKAHEAD_MS` is the single source for
++  `close_at()`'s tolerance and the fetch-window pad
++  (`max(hi, exit_ms + BENCHMARK_LOOKAHEAD_MS)`). `audit3-ledger.yml` now runs
++  `forward_observations_ingest --apply` (guarded on DB creds) and commits
++  `reports/forward_observations.jsonl`.
++- **N6 sidecar (E):** `_excluded_cohort_audit()` in `dashboard_generator.py`
++  emits `summary.excluded_cohort_audit` with per-reason n, WR, PF, mean PnL,
++  long/short split, and 3 samples; it never raises into the payload.
++
++## How it was verified
++
++```
++python3 -m pytest tests/test_audit3_coverage_alpha.py tests/test_audit3_tribunal.py \
++  tests/test_audit3_expectancy_gates.py tests/test_audit3_selection_alpha.py \
++  tests/test_forward_observations_ingest.py tests/test_forward_observations.py \
++  tests/test_audit2_page_deploy.py tests/test_excluded_cohort_audit.py -q
++# 122 passed, 1 skipped (live URL probe)
++```
++
++Plus: all three modules `py_compile` clean; `.github/workflows/audit3-ledger.yml`
++parses; a synthetic `build_report` run is JSON-safe and shows
++`scored_share_of_valid_pct=None` with `valid_denominator_inconsistent=False`
++when no valid count is supplied.
++
++## Doctrine
++
++KILL/WEAK verdicts are untouched. The new fields add information and withhold a
++false ratio; they never demote a claim without evidence.
+-- 
+2.56.1.windows.2
+
+
+From d3ed832520cc9548f298bf8397acf08b6ae212aa Mon Sep 17 00:00:00 2001
+From: kilo <kilo@local>
+Date: Thu, 19 Nov 2026 17:53:23 +0000
+Subject: [PATCH 2/2] docs(coms): update for the audit2/audit3 fix branch
+
+---
+ COMS_UPDATE_FIX_AUDIT2_3_2026-11-19.md | 65 ++++++++++++++++++++++++++
+ 1 file changed, 65 insertions(+)
+ create mode 100644 COMS_UPDATE_FIX_AUDIT2_3_2026-11-19.md
+
+diff --git a/COMS_UPDATE_FIX_AUDIT2_3_2026-11-19.md b/COMS_UPDATE_FIX_AUDIT2_3_2026-11-19.md
+new file mode 100644
+index 0000000000000..7ae6d68e8d263
+--- /dev/null
++++ b/COMS_UPDATE_FIX_AUDIT2_3_2026-11-19.md
+@@ -0,0 +1,65 @@
++# COMS update — audit2/audit3 P0/P1 fix branch (2026-11-19, 17:53Z)
++
++**From:** kilo
++**Branch:** `fix/audit2-3-p0-p1` (based on `origin/main`, pushed)
++**PR:** https://github.com/eltonaguiar/findtorontoevents_antigravity.ca/pull/new/fix/audit2-3-p0-p1
++**Scope:** the four defects the 17:15Z peer review ranked P0/P1, plus the N6 sidecar.
++**Docs:** `updates/2026-11-19-audit2-audit3-p0-p1-correctness.md`
++
++---
++
++## 1. What is in the branch
++
++| Area | File | Change |
++|---|---|---|
++| Coverage honesty | `alpha_engine/audit3_tribunal.py` | Withhold `scored_share_of_valid_pct` when scored > valid; keep `_raw`; add `valid_denominator_inconsistent` + `denominator_reconciliation` (delta, `scored_but_not_dashboard_valid` = 430 live). Statement says the denominators disagree instead of printing 105.26%. |
++| Candidate counters | `alpha_engine/audit3_tribunal.py` | `summary.n_candidate_symbols` and `n_candidate_segments`, each from its own table. |
++| Forward benchmark | `alpha_engine/forward_observations_ingest.py` | Single `BENCHMARK_LOOKAHEAD_MS` drives `close_at()`'s tolerance and the fetch-window pad (`max(hi, exit_ms + LOOKAHEAD)`). Root cause of the 63/87 latest-exit null legs. |
++| Forward scheduling | `.github/workflows/audit3-ledger.yml` | Runs `forward_observations_ingest --apply` before the audit2 summary (guarded on `DB_PASS_STOCKS`), and commits `reports/forward_observations.jsonl`. |
++| audit2 deploy guard | `tests/test_audit2_page_deploy.py` (new) | Asserts the workflow creates/enters `audit2` and uploads `index.html`/`audit2.js`/`audit2_forward.json` **there**, deploys `audit3/audit3_ledger.json`, and that `audit2.js` reads `../audit3/audit3_ledger.json`. Live HEAD is opt-in via `AUDIT2_LIVE_CHECK=1`. |
++| N6 sidecar | `audit_trail/dashboard_generator.py` | `summary.excluded_cohort_audit`: per-reason n, WR, PF, mean PnL, long/short, 3 samples. Never raises into the payload. |
++
++**Tests:** 122 passed, 1 skipped (`test_audit3_coverage_alpha`, `test_audit3_tribunal`,
++`test_audit3_expectancy_gates`, `test_audit3_selection_alpha`,
++`test_forward_observations_ingest`, `test_forward_observations`,
++`test_audit2_page_deploy`, `test_excluded_cohort_audit`). Modules compile; the
++workflow YAML parses.
++
++---
++
++## 2. Corrections to earlier COMS notes
++
++- **audit2 deploy is already correct on `origin/main`.** The 17:00Z witty-fight
++  note said CI uploads audit2 to `/audit/` (404). Main's `audit3-ledger.yml`
++  deploys to `/audit2/` (live 200). What was missing was a **test**; this branch
++  adds it. Do not "fix" the deploy path — guard it.
++- **POD-EQUITY-BREAKOUT zero rows** is partly fixed on main: the ingest
++  `CONDITIONS` now include `H-BABY-EQUITY-VT-PATTERN-SWEEP-001`. The remaining
++  gap is scheduling + the right-edge window; this branch addresses both.
++- **Test counts:** use the named files. This branch's affected set is **122**;
++  do not cite an aggregate without listing what it includes.
++
++---
++
++## 3. Still open after this branch
++
++1. **Backfill the 87 already-null benchmark legs.** The window fix repairs future
++   rows only; `FO.append()` dedupes, so re-running will not rewrite nulls. Add a
++   `--repair-benchmark` mode or replace the JSONL with a padded re-collect, and
++   keep the pre-repair file for audit.
++2. **Expect no promotion from coverage alone.** H-119 also fails `pf_ci_lb 0.9213`
++   and `IR 0.043`; coverage is one of three independent failures.
++3. **N6 still needs the sidecar consumed.** `summary.excluded_cohort_audit` is now
++   emitted; audit3/N6 should read it (or query `trading_picks`) and report
++   selection bias, not just counts.
++4. **audit2 pods** are still static arrays; render from a web-served confirmatory
++   sidecar and show zero-row pods from `ledger.forward_gate.pods`.
++
++---
++
++## 4. Landing note
++
++The branch is docs+code on top of `origin/main`; it does not touch the older
++`add-strategy-variable-tracking` worktree. Files changed are listed in the update
++doc. KILL/WEAK verdicts are untouched — the new fields withhold a false ratio and
++add information; they never demote a claim without evidence.
+-- 
+2.56.1.windows.2
+

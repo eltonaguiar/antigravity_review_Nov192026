@@ -1,0 +1,75 @@
+From 4e7f15f010e970dc605c4ca412af79930db7e1ad Mon Sep 17 00:00:00 2001
+From: "swarm-sync[bot]" <swarm-sync@antigravity.ca>
+Date: Wed, 9 Dec 2026 16:41:39 +0000
+Subject: [PATCH 1/2] fix(ci): repair the two red tests on main (panel
+ conventions, shallow index-only fetch)
+
+---
+ tests/test_panel_derived_prices.py | 22 ++++++++++++++--------
+ tests/test_safe_commit_push.py     |  2 ++
+ 2 files changed, 16 insertions(+), 8 deletions(-)
+
+diff --git a/tests/test_panel_derived_prices.py b/tests/test_panel_derived_prices.py
+index 0ef9b2366177f..18338afd45dce 100644
+--- a/tests/test_panel_derived_prices.py
++++ b/tests/test_panel_derived_prices.py
+@@ -136,20 +136,26 @@ def test_short_side_sign_is_respected(monkeypatch):
+     assert summary and summary["n_derived"] == 30
+ 
+ 
+-def test_ambiguous_conventions_are_refused(monkeypatch):
+-    """Two conventions that reproduce the return but disagree on PRICES -> refuse.
+-
+-    A raw series and its adjusted twin carry the same percentage move at different
+-    price levels, so both reproduce every fill while implying different prices. The
+-    row is ambiguous: no stamp.
++def test_constant_multiple_conventions_are_a_basis_tie(monkeypatch):
++    """A raw series and its adjusted twin at a CONSTANT multiple are one trade, two bases.
++
++    Both conventions reproduce every fill, but the adjusted twin is the raw prices
++    times one constant factor - the same measurement on a dividend-adjusted basis,
++    not a competing price. The raw price-only convention is published and the tie is
++    disclosed; a NON-constant multiple is still refused
++    (tests/test_panel_price_basis_tie.py).
+     """
+     fills, series = open_to_close_fills(30)
+     for d, row in series.items():
+         row["adj_open"] = row["open"] * 2.0
+         row["adj_close"] = row["close"] * 2.0
+     monkeypatch.setattr(H, "_panel_ohlc", lambda sym: series)
+-    assert H._derive_panel_prices(fills) is None
+-    assert all(f.get("entry_px") is None for f in fills)
++    summary = H._derive_panel_prices(fills)
++    assert summary and summary["convention"] == "open_to_close"
++    assert summary["n_derived"] == 30
++    assert summary["basis_tied"] == [{"convention": "adj_open_to_adj_close",
++                                     "price_multiple": 2.0}]
++    assert all(f.get("entry_px") is not None for f in fills)
+ 
+ 
+ def test_identical_prices_from_two_conventions_is_not_ambiguous(monkeypatch):
+diff --git a/tests/test_safe_commit_push.py b/tests/test_safe_commit_push.py
+index 5f86a5d907d9b..cb9ff0a9c4dca 100644
+--- a/tests/test_safe_commit_push.py
++++ b/tests/test_safe_commit_push.py
+@@ -321,6 +321,8 @@ def test_index_only_fetch_is_shallow(repositories, runner, monkeypatch):
+     assert git(remote, "show", "main:generated.json") == '{"value": "generated"}'
+ 
+     # The knob must actually reach git: two values, two different calls.
++    # The wrapper appends to one log, so clear it to read the second run alone.
++    calls.write_text("")
+     result2, _, calls2 = runner(worker, SAFE_COMMIT_FETCH_DEPTH="2")
+     assert result2.returncode == 0, result2.stdout + result2.stderr
+     fetch2 = [line for line in calls2.read_text().splitlines() if line.startswith("fetch")]
+-- 
+2.56.1.windows.2
+
+
+From 3f00a601775f85dc5808a6021b886a2ba98497e5 Mon Sep 17 00:00:00 2001
+From: "swarm-sync[bot]" <swarm-sync@antigravity.ca>
+Date: Wed, 9 Dec 2026 17:03:48 +0000
+Subject: [PATCH 2/2] ci: retrigger checks
+
+-- 
+2.56.1.windows.2
+

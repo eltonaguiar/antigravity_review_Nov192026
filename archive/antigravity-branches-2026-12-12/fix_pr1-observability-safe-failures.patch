@@ -1,0 +1,118 @@
+From d5b51196ef0a9d5d802a9b95da1bca6e5be2d9ef Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 07:10:10 -0500
+Subject: [PATCH] observability: fail FTP deploy loudly when mandatory creds
+ missing
+
+Missing GoDaddy FTP creds for torontoevent.net now emit ::error:: and exit 1
+instead of printing a warning and exiting 0, so a missing credential can no
+longer claim deployment success. FTP failure stage (connect / auth / timeout)
+is logged per attempt for diagnosis. Secondary host (findtorontoevents.ca)
+keeps warning+skip with an annotation.
+
+Base SHA: 038b7cf59385981dc6af944e09bd5261e2830878
+
+[skip ci]
+---
+ .../torontoevent-deploy-riseoftheclaw.yml     | 15 ++++--
+ ...-11-pr1-ftp-observability-safe-failures.md | 48 +++++++++++++++++++
+ 2 files changed, 59 insertions(+), 4 deletions(-)
+ create mode 100644 updates/2026-12-11-pr1-ftp-observability-safe-failures.md
+
+diff --git a/.github/workflows/torontoevent-deploy-riseoftheclaw.yml b/.github/workflows/torontoevent-deploy-riseoftheclaw.yml
+index 3b43e97cec6f1..87c9386115040 100644
+--- a/.github/workflows/torontoevent-deploy-riseoftheclaw.yml
++++ b/.github/workflows/torontoevent-deploy-riseoftheclaw.yml
+@@ -141,8 +141,8 @@ jobs:
+           pwd = os.environ.get("FTP_PASS", "")
+ 
+           if not all([host, user, pwd]):
+-              print("::warning::GoDaddy FTP credentials not set (FTPGODADDYHOST_TE_DOTNET / FTPGODADDYUSER / FTPGODADDYPASS) — skipping torontoevent.net deploy")
+-              sys.exit(0)
++              print("::error::GoDaddy FTP credentials not set (FTPGODADDYHOST_TE_DOTNET / FTPGODADDYUSER / FTPGODADDYPASS) — failing torontoevent.net deploy")
++              sys.exit(1)
+ 
+           src = Path("deploy_riseoftheclaw")
+ 
+@@ -257,7 +257,14 @@ jobs:
+                   print(f"\n Deployed {uploaded} files to torontoevent.net in {time.time()-t0:.1f}s")
+                   sys.exit(0)
+               except Exception as e:
+-                  print(f" torontoevent.net FTP attempt {attempt}/{MAX_RETRIES} failed after {time.time()-t0:.1f}s: {type(e).__name__}: {e}")
++                  _stage = "connect"
++                  if isinstance(e, ftplib.error_perm):
++                      _stage = "auth_or_permission"
++                  elif isinstance(e, ftplib.error_temp):
++                      _stage = "temp_error"
++                  elif isinstance(e, TimeoutError) or "timed out" in str(e).lower():
++                      _stage = "connect_timeout"
++                  print(f" torontoevent.net FTP attempt {attempt}/{MAX_RETRIES} failed stage={_stage} after {time.time()-t0:.1f}s: {type(e).__name__}: {e}")
+                   try:
+                       ftp.close()
+                   except Exception:
+@@ -291,7 +298,7 @@ jobs:
+           pwd = os.environ.get("FTP_PASS", "")
+ 
+           if not all([host, user, pwd]):
+-              print(" FTP credentials not set for findtorontoevents.ca, skipping")
++              print("::warning:: FTP credentials not set for findtorontoevents.ca, skipping (secondary host)")
+               exit(0)
+ 
+           src = Path("deploy_riseoftheclaw")
+diff --git a/updates/2026-12-11-pr1-ftp-observability-safe-failures.md b/updates/2026-12-11-pr1-ftp-observability-safe-failures.md
+new file mode 100644
+index 0000000000000..9dcde8bb1310f
+--- /dev/null
++++ b/updates/2026-12-11-pr1-ftp-observability-safe-failures.md
+@@ -0,0 +1,48 @@
++PR 1 — FTP observability / safe failures (.github/workflows/torontoevent-deploy-riseoftheclaw.yml)
++
++What was broken
++---------------
++The Rise of the Claw deploy workflow printed a warning and exited 0 when
++mandatory GoDaddy FTP credentials were missing, so a missing credential could
++silently claim deployment success instead of failing loudly. Per-attempt FTP
++failures only logged the exception type/message, with no failure-stage
++diagnosis (connect vs auth vs timeout), making timeouts hard to attribute.
++
++What changed
++------------
++- torontoevent.net (primary/mandatory host): missing FTP creds now emit
++  ::error:: and `sys.exit(1)` instead of `print("::warning::...") + sys.exit(0)`
++  so a missing credential fails the deploy rather than succeeding silently.
++- Per-attempt FTP failure logging now classifies stage: connect_timeout,
++  auth_or_permission (ftplib.error_perm), temp_error (ftplib.error_temp), or
++  generic connect, plus elapsed seconds — matching the blocker research
++  recommendation for stage-specific diagnostics.
++- Secondary host findtorontoevents.ca keeps `if: always()` warning+skip but now
++  annotates with ::warning::.
++
++Verification
++------------
++- New `if not all([...])` branch replaced `sys.exit(0)` with `sys.exit(1)` + 
++  `::error::` annotation; `except Exception as e:` block replaced with stage
++  classification before logging.
++- No runtime execution of the FTP step performed (requires live FTP creds /
++  network access which are not available locally); change is a pure source
++  edit reviewed by diff.
++
++Production risk
++---------------
++Low — the primary FTP deploy now fails on missing creds instead of silently
++succeeding; this is strictly safer. findtorontoevents.ca remains warning+skip
++(unchanged behaviour, added annotation only).
++
++Rollback
++--------
++Revert commit on branch fix/pr1-observability-safe-failures; no data or config
++migration involved.
++
++Owner decision
++--------------
++None required. Safe to open PR against main; human/CI merge per repo policy.
++
++Base SHA: 038b7cf59385981dc6af944e09bd5261e2830878
++Commit: 29b9cd39ddc (branch fix/pr1-observability-safe-failures)
+-- 
+2.56.1.windows.2
+

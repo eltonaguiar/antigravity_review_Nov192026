@@ -1,0 +1,407 @@
+From a7fe1955fb6ba41a9f61d3af48a79ce1746ecaed Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 16:00:15 -0500
+Subject: [PATCH] fix(ci): audit DSR baselines against max-ever cells; stamp
+ writer gates in fixtures
+
+- tools/dsr_trial_baseline_report.py: compare NB_TRIALS_BY_CLASS against
+  reports/dsr_trial_cells_snapshot.json (max cells ever observed, monotonic)
+  instead of today's rolling window of pf_registry.json. BOND lost 3 of its 4
+  cells when older trades aged out of the 19:03Z refresh, which made the
+  over-count check red on both CI legs.
+- tests/test_dsr_trial_baselines.py: use the snapshot; prove it only grows.
+- tests/test_trade_unit_conformance.py: stamp the runner gate (trials,
+  t_min) on the fixture row, as hub_prereg_forward.py does; build() refuses
+  an unverifiable bar since 672e45cbc.
+- tests/test_cost_readers_fail_loud.py: file a derived horizon block per
+  fixture test; build() runs horizon_check since d561600b6.
+- updates/: what broke, why, how verified.
+---
+ reports/dsr_trial_cells_snapshot.json         | 18 ++++
+ tests/test_cost_readers_fail_loud.py          | 20 +++-
+ tests/test_dsr_trial_baselines.py             | 28 +++++-
+ tests/test_trade_unit_conformance.py          | 15 +++
+ tools/dsr_trial_baseline_report.py            | 84 +++++++++++++++-
+ ...rolling-window-and-writer-gate-fixtures.md | 96 +++++++++++++++++++
+ 6 files changed, 251 insertions(+), 10 deletions(-)
+ create mode 100644 reports/dsr_trial_cells_snapshot.json
+ create mode 100644 updates/2026-12-08-ci-tests-red-dsr-rolling-window-and-writer-gate-fixtures.md
+
+diff --git a/reports/dsr_trial_cells_snapshot.json b/reports/dsr_trial_cells_snapshot.json
+new file mode 100644
+index 0000000000000..3531b7f3f8e9c
+--- /dev/null
++++ b/reports/dsr_trial_cells_snapshot.json
+@@ -0,0 +1,18 @@
++{
++ "generated_utc": "2026-12-08T20:58:20Z",
++ "source": "max strategy cells ever observed per class in audit_dashboard/data/pf_registry.json:by_asset_class_strategy_policy_clean_net",
++ "monotonic": true,
++ "note": "Refresh with `python3 tools/dsr_trial_baseline_report.py --write-cells-snapshot`. A class's searched-cell count does not shrink when its older trades roll out of the rolling window.",
++ "cells": {
++  "BOND": 4,
++  "CHEAP_STOCKS": 1,
++  "COMMODITY": 17,
++  "CRYPTO": 697,
++  "EQUITY": 25,
++  "ETF": 17,
++  "FOREX": 18,
++  "FUTURES": 4,
++  "MEME": 1,
++  "PENNY_STOCK": 1
++ }
++}
+diff --git a/tests/test_cost_readers_fail_loud.py b/tests/test_cost_readers_fail_loud.py
+index f04b5ca614faa..7dfa5d88d4d5b 100644
+--- a/tests/test_cost_readers_fail_loud.py
++++ b/tests/test_cost_readers_fail_loud.py
+@@ -146,11 +146,21 @@ def test_forward_progress_page_never_says_zero_bps_for_a_null_cost(tmp_path, mon
+     # The registry must be gate-consistent: hub_forward_progress.build() now refuses a
+     # measured gate that disagrees with the declared family denominator.
+     gate = {"min_n": 30, "min_t": 2.0}
+-    defs.write_text(json.dumps({
+-        "tests": [{"id": "KYT-01", "family": "FUTURES", "rule": "r", "gate": gate},
+-                  {"id": "KYT-02", "family": "FUTURES", "rule": "r", "gate": gate}],
+-        "multiple_testing": {"family_trials": {"FUTURES": 2},
+-                             "retired_trials_counted": {}}}) + "\n")
++    import forward_horizon as fh
++    # build() also refuses a test with no FIXED horizon (the evidence kill needs a
++    # date), so the fixture files one per test exactly as tools/forward_horizon.py does.
++    fixture = {"tests": [{"id": "KYT-01", "family": "FUTURES", "rule": "r", "gate": gate,
++                          "forward_start": "2026-12-01",
++                          "in_sample": {"n": 60, "first": "2024-01-01",
++                                        "last": "2026-11-01"}},
++                         {"id": "KYT-02", "family": "FUTURES", "rule": "r", "gate": gate,
++                          "forward_start": "2026-12-01",
++                          "in_sample": {"n": 60, "first": "2024-01-01",
++                                        "last": "2026-11-01"}}],
++               "multiple_testing": {"family_trials": {"FUTURES": 2},
++                                    "retired_trials_counted": {}}}
++    fixture = fh.stamp(fixture, declared_at="2026-12-01T00:00:00Z")
++    defs.write_text(json.dumps(fixture) + "\n")
+     measured = dict(gate, trials=2, t_min=2.24)   # max(filed 2.0, bonferroni_t(2))
+     fwd.write_text(json.dumps({"registered_at": "2026-12-01T00:00:00Z", "tests": [
+         _prereg("KYT-01", None, measured), _prereg("KYT-02", 20.0, measured)]}) + "\n")
+diff --git a/tests/test_dsr_trial_baselines.py b/tests/test_dsr_trial_baselines.py
+index 8446ad922de0d..0394ffdaa0323 100644
+--- a/tests/test_dsr_trial_baselines.py
++++ b/tests/test_dsr_trial_baselines.py
+@@ -11,7 +11,9 @@ from pathlib import Path
+ import pytest
+ 
+ from alpha_engine.money_ready_verdict import NB_TRIALS_BY_CLASS, _dsr_gate
+-from tools.dsr_trial_baseline_report import audit, measure
++from tools.dsr_trial_baseline_report import (
++    audit, load_snapshot, measure, merge_snapshot, write_snapshot,
++)
+ 
+ REGISTRY = Path(__file__).resolve().parents[1] / "audit_dashboard" / "data" / "pf_registry.json"
+ # Alternating, non-degenerate-variance fixture (n=80).
+@@ -28,11 +30,33 @@ def test_baseline_never_exceeds_the_search_space_actually_tested():
+     if not REGISTRY.exists():
+         pytest.skip("pf_registry.json not present")
+     registry = json.loads(REGISTRY.read_text())
+-    bad = [r for r in audit(measure(registry))
++    # The registry view is a rolling window, so "how many cells were tested" must be
++    # read from the max-ever snapshot: BOND lost 3 of its 4 cells when its older
++    # trades aged out of the window, and that does not un-search them.
++    bad = [r for r in audit(measure(registry), load_snapshot())
+            if r["state"] in ("MISSING", "UNDER", "OVER")]
+     assert not bad, bad
+ 
+ 
++def test_cells_snapshot_never_shrinks_when_the_window_does(tmp_path):
++    snap = {"ETF": 17, "BOND": 4}
++    merged = merge_snapshot({"ETF": {"cells": 9}, "BOND": {"cells": 1}}, snap)
++    assert merged["ETF"] == 17 and merged["BOND"] == 4
++    # a class the snapshot has never seen picks up today's window
++    assert merge_snapshot({"MEME": {"cells": 1}}, snap)["MEME"] == 1
++    # ... and re-writing it can only raise counts
++    out = write_snapshot(merged, tmp_path / "snap.json")
++    assert json.loads(out.read_text())["cells"]["ETF"] == 17
++
++
++def test_over_count_uses_the_historical_max_not_the_window():
++    # 30 ETF cells were never observed, so a baseline of 30 would be invented.
++    rows = audit({"ETF": {"cells": 9, "cells_ge_20": 0}},
++                 {"ETF": 17, "EQUITY": 25})
++    etf = next(r for r in rows if r["class"] == "ETF")
++    assert etf["state"] == "ok" and etf["cells"] == 17
++
++
+ def test_equity_dsr_is_computed_with_its_baseline():
+     r = _dsr_gate(RETURNS, "EQUITY")
+     assert r.get("skipped") is not True
+diff --git a/tests/test_trade_unit_conformance.py b/tests/test_trade_unit_conformance.py
+index 072774c015b45..7f18daeb4bbbc 100644
+--- a/tests/test_trade_unit_conformance.py
++++ b/tests/test_trade_unit_conformance.py
+@@ -246,6 +246,21 @@ def test_forward_progress_carries_both_counts(tmp_path, monkeypatch):
+                 "first": "2026-12-04", "last": "2026-12-08", "max_dd_pct": -3.0,
+                 "open_positions": [], "verdict": "INSUFFICIENT_N (11/100)",
+                 "cost_status": None, "cost_undeclared_reason": None})
++    # The measured file is written by tools/hub_prereg_forward.py, which stamps the
++    # runner's gate onto each row: `trials` is the family denominator and `t_min` is
++    # max(filed bar, bonferroni_t(trials)). A fixture that carries only the registry's
++    # filed gate has no denominator, and hub_forward_progress.build() now refuses to
++    # publish a bar it cannot verify -- so stamp it here exactly as the runner does.
++    fam = row.get("family")
++    filed = (d.get("multiple_testing") or {}).get("family_trials") or {}
++    trials = int(filed[fam])
++    g = dict(row.get("gate") or {})
++    g.setdefault("min_n", g.get("min_closed_trades"))
++    g.setdefault("pf_min", g.get("min_pf"))
++    g.setdefault("t_min", g.get("min_t"))
++    from hub_variation_lab import bonferroni_t as _bonferroni_t
++    row["gate"] = dict(g, trials=trials,
++                       t_min=max(float(g["t_min"]), _bonferroni_t(trials)))
+     fwd = tmp_path / "prereg_forward.json"
+     fwd.write_text(json.dumps({"registered_at": d["registered_at"],
+                                "tests": [row], "caveats": []}), encoding="utf-8")
+diff --git a/tools/dsr_trial_baseline_report.py b/tools/dsr_trial_baseline_report.py
+index bc7ed7d98304f..e3f8eb7788a73 100644
+--- a/tools/dsr_trial_baseline_report.py
++++ b/tools/dsr_trial_baseline_report.py
+@@ -11,15 +11,26 @@ Method: count distinct strategy cells per class in the canonical registry view
+ ``cells_ge_20`` is the count of cells with n >= MIN_N_STRATEGY, the old
+ source-system-style floor.
+ 
++The view is a *rolling window*: when a slow class's older trades age out, its
++cells disappear from the view even though those cells were searched. The search
++space is a historical fact, so the over-count check compares the baseline against
++``reports/dsr_trial_cells_snapshot.json`` -- the largest count ever observed in a
++committed registry refresh -- and only falls back to today's window for a class
++the snapshot has never seen. ``--write-cells-snapshot`` refreshes it monotonically
++(counts can only grow), which is what keeps this gate from re-breaking on every
++audit-dashboard refresh.
++
+ Usage:
+     python3 tools/dsr_trial_baseline_report.py
+     python3 tools/dsr_trial_baseline_report.py --json --strict
++    python3 tools/dsr_trial_baseline_report.py --write-cells-snapshot
+ """
+ from __future__ import annotations
+ 
+ import argparse
+ import json
+ import sys
++from datetime import datetime, timezone
+ from pathlib import Path
+ 
+ REPO = Path(__file__).resolve().parent.parent
+@@ -32,6 +43,7 @@ from alpha_engine.money_ready_verdict import (  # noqa: E402
+ )
+ 
+ REGISTRY = REPO / "audit_dashboard" / "data" / "pf_registry.json"
++SNAPSHOT = REPO / "reports" / "dsr_trial_cells_snapshot.json"
+ KEY = "by_asset_class_strategy_policy_clean_net"
+ MIN_N = 20
+ 
+@@ -56,11 +68,68 @@ def measure(registry: dict) -> dict[str, dict]:
+     return out
+ 
+ 
+-def audit(measured: dict[str, dict]) -> list[dict]:
++def load_snapshot(path=None) -> dict[str, int]:
++    """class -> the largest cell count ever observed in a committed refresh."""
++    p = Path(path or SNAPSHOT)
++    try:
++        doc = json.loads(p.read_text(encoding="utf-8"))
++    except (OSError, ValueError):
++        return {}
++    cells = doc.get("cells") if isinstance(doc, dict) else None
++    out: dict[str, int] = {}
++    for cls, val in (cells or {}).items():
++        try:
++            out[str(cls).upper()] = int(val)
++        except (TypeError, ValueError):
++            continue
++    return out
++
++
++def merge_snapshot(measured: dict[str, dict],
++                   snapshot: dict[str, int] | None) -> dict[str, int]:
++    """Per-class max of the live window and every count recorded before it.
++
++    Monotonic by construction: a class's searched-cell count never shrinks just
++    because its older trades rolled out of the registry window.
++    """
++    out = {str(k).upper(): int(v) for k, v in (snapshot or {}).items()}
++    for cls, bucket in measured.items():
++        try:
++            cells = int((bucket or {}).get("cells") or 0)
++        except (TypeError, ValueError):
++            cells = 0
++        out[str(cls).upper()] = max(out.get(str(cls).upper(), 0), cells)
++    return out
++
++
++def write_snapshot(cells: dict[str, int], path=None) -> Path:
++    """Rewrite the snapshot. Counts are merged upward, never lowered."""
++    p = Path(path or SNAPSHOT)
++    p.parent.mkdir(parents=True, exist_ok=True)
++    doc = {
++        "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
++        "source": ("max strategy cells ever observed per class in "
++                   "audit_dashboard/data/pf_registry.json:"
++                   "by_asset_class_strategy_policy_clean_net"),
++        "monotonic": True,
++        "note": ("Refresh with `python3 tools/dsr_trial_baseline_report.py "
++                 "--write-cells-snapshot`. A class's searched-cell count does not "
++                 "shrink when its older trades roll out of the rolling window."),
++        "cells": dict(sorted(cells.items())),
++    }
++    p.write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8")
++    return p
++
++
++def audit(measured: dict[str, dict],
++          snapshot: dict[str, int] | None = None) -> list[dict]:
+     rows: list[dict] = []
++    snapshot = {str(k).upper(): int(v) for k, v in (snapshot or {}).items()}
+     for cls in sorted(set(CANONICAL_ASSET_CLASSES) | set(measured)
+                       | set(NB_TRIALS_BY_CLASS)):
+-        cells = int(measured.get(cls, {}).get("cells", 0))
++        live = int(measured.get(cls, {}).get("cells", 0))
++        # The search space is historical; today's window is only a lower bound.
++        cells = max(live, snapshot.get(cls, 0))
+         mapped = NB_TRIALS_BY_CLASS.get(cls)
+         problems: list[str] = []
+         if cells < 2 and mapped is None:
+@@ -78,6 +147,7 @@ def audit(measured: dict[str, dict]) -> list[dict]:
+         else:
+             state = "ok"
+         rows.append({"class": cls, "mapped": mapped, "cells": cells,
++                     "cells_live": live,
+                      "cells_ge_20": int(measured.get(cls, {}).get("cells_ge_20", 0)),
+                      "state": state, "problems": problems})
+     return rows
+@@ -89,6 +159,10 @@ def main(argv: list[str] | None = None) -> int:
+     ap.add_argument("--json", action="store_true")
+     ap.add_argument("--strict", action="store_true",
+                     help="exit 1 when any class is MISSING/UNDER/OVER")
++    ap.add_argument("--cells-snapshot", default=str(SNAPSHOT),
++                    help="max-ever cell counts per class (default: reports/)")
++    ap.add_argument("--write-cells-snapshot", action="store_true",
++                    help="merge today's window into the snapshot and rewrite it")
+     args = ap.parse_args(argv)
+     try:
+         with open(args.registry, encoding="utf-8") as f:
+@@ -96,7 +170,11 @@ def main(argv: list[str] | None = None) -> int:
+     except (OSError, ValueError) as exc:
+         print(f"ERROR: cannot read {args.registry}: {exc}", file=sys.stderr)
+         return 2
+-    rows = audit(measure(registry))
++    measured = measure(registry)
++    merged = merge_snapshot(measured, load_snapshot(args.cells_snapshot))
++    if args.write_cells_snapshot:
++        write_snapshot(merged, args.cells_snapshot)
++    rows = audit(measured, merged)
+     if args.json:
+         print(json.dumps(rows, indent=1))
+     else:
+diff --git a/updates/2026-12-08-ci-tests-red-dsr-rolling-window-and-writer-gate-fixtures.md b/updates/2026-12-08-ci-tests-red-dsr-rolling-window-and-writer-gate-fixtures.md
+new file mode 100644
+index 0000000000000..a03601a938ba0
+--- /dev/null
++++ b/updates/2026-12-08-ci-tests-red-dsr-rolling-window-and-writer-gate-fixtures.md
+@@ -0,0 +1,96 @@
++# ci-tests.yml red on both legs — rolling-window cell counts and two stale writer-gate fixtures
++
++Run **48146690991** (2026-12-08T19:49Z) failed. Both matrix legs failed the same step:
++
++```
++13. Run all tests (gating — known-drift quarantined)
++```
++
++Each leg: `2 failed, 10088 passed, 67 skipped, 87 deselected, 2 xfailed, 1 xpassed` —
++identical failures in `test (3.11)` and `test (3.12)`:
++
++```
++FAILED tests/test_dsr_trial_baselines.py::test_baseline_never_exceeds_the_search_space_actually_tested
++  - AssertionError: [{'cells': 1, 'cells_ge_20': 0, 'class': 'BOND', 'mapped': 2, ...},
++                     {'cells': 9, 'cells_ge_20': 0, 'class': 'ETF', 'mapped': 12, ...}]
++FAILED tests/test_trade_unit_conformance.py::test_forward_progress_carries_both_counts
++  - SystemExit: refusing to publish docs/strategy_hub/forward_progress.json: the measured
++    gate or its marks disagree with the registry (fix the measurement, not this page):
++      PR-2026-12-03-01: measured gate publishes no trials - the denominator is UNKNOWN, the bar cannot be verified
++      PR-2026-12-03-01: measured gate.t_min=None but the enforced bar is 2.5800 (max of filed 2.2400 and bonferroni_t(5)=2.5800) - re-run tools/hub_prereg_forward.py
++```
++
++A third failure of the same class was already on `main` when this branch was cut
++(it landed in `d561600b6` at 20:35Z, **after** run 48146690991 ended, so CI has not
++reported it yet):
++
++```
++FAILED tests/test_cost_readers_fail_loud.py::test_forward_progress_page_never_says_zero_bps_for_a_null_cost
++  - SystemExit: ... KYT-01: no horizon block - the evidence kill has no fixed date to fire at (run --stamp)
++                    KYT-02: no horizon block - the evidence kill has no fixed date to fire at (run --stamp)
++```
++
++## Root cause 1 — `NB_TRIALS_BY_CLASS` is compared against a rolling window
++
++`audit_dashboard/data/pf_registry.json` is refreshed by `audit-dashboard.yml` every
++3 hours. Its canonical view `by_asset_class_strategy_policy_clean_net` only covers
++recent closed picks, so a slow class loses strategy cells as its older trades age out.
++The committed refreshes on 2026-12-08 show it happening:
++
++| refresh (UTC) | BOND cells | ETF cells | total rows |
++|---|---|---|---|
++| 11:45 | 4 | 15 | 725 |
++| 12:39 | 4 | 15 | 726 |
++| 15:06 | 4 | 17 | 729 |
++| 19:03 | **1** | **9** | 755 |
++
++`NB_TRIALS_BY_CLASS` (BOND 2, ETF 12) was measured on 2026-11-21 against a wider
++window. The test asserted `mapped <= cells-in-today's-window`, which therefore goes
++red whenever a class's slower trades roll out — it did on the 19:03 refresh. The
++search space is a *historical* fact: aging trades out of a window does not un-search
++those cells. The check was measuring the wrong quantity.
++
++## Root cause 2 — two fixtures predate the writer's new refusal gates
++
++`tools/hub_forward_progress.py` gained two refusals today and the test fixtures were
++never updated to speak the same schema:
++
++* `672e45cbc` (14:16) — `audit_measured_gates()`: the measured file must carry the
++  runner-stamped `gate.trials` and `gate.t_min`. The `test_forward_progress_carries_both_counts`
++  fixture copied the *registry* row (filed gate: `min_t` only, no `trials`), so `build()`
++  correctly refused it. The production `docs/strategy_hub/prereg_forward.json` is fine
++  (`trials=5, t_min=2.58`).
++* `d561600b6` (15:35) — `build()` now calls `horizon_check()`, so every fixture test
++  needs a frozen `horizon` block. `test_cost_readers_fail_loud.py`'s minimal registry
++  had none.
++
++Both are the same defect class: the writer got stricter and the fixtures kept the old
++shape. Neither is a defect in the writer — the fixtures must file what the runner files.
++
++## Fix
++
++1. `tools/dsr_trial_baseline_report.py`
++   * new `reports/dsr_trial_cells_snapshot.json` — the largest cell count ever observed
++     per class in a committed registry refresh, written **monotonically**
++     (`--write-cells-snapshot` can only raise a count).
++   * `audit(measured, snapshot)` now compares a baseline against
++     `max(today's window, snapshot)`, i.e. "cells ever tested". Today's window is only a
++     lower bound; `cells_live` is still reported per row so drift stays visible.
++   * over-counting is still caught — a baseline above anything ever observed is still
++     `OVER` (new test pins this).
++2. `tests/test_dsr_trial_baselines.py` — audits with the snapshot; adds a test that the
++   snapshot never shrinks when the window does.
++3. `tests/test_trade_unit_conformance.py` — stamps the runner's gate
++   (`trials = family_trials[family]`, `t_min = max(filed, bonferroni_t(trials))`) onto
++   the fixture row, exactly as `tools/hub_prereg_forward.py` does.
++4. `tests/test_cost_readers_fail_loud.py` — files a derived `horizon` block per fixture
++   test via `forward_horizon.stamp()`.
++
++No change to `NB_TRIALS_BY_CLASS` values, no change to any live verdict, no push to main.
++
++## Verification
++
++* `python -m pytest tests/test_dsr_trial_baselines.py tests/test_trade_unit_conformance.py tests/test_cost_readers_fail_loud.py tests/test_forward_progress_source_gate.py tests/test_dsr_baseline_skip.py -q` →
++  **61 passed**; the same three tests were the 3 failures before the change (2 in CI run 48146690991 + 1 newly on main from d561600b6).
++* `python tools/dsr_trial_baseline_report.py --strict` → exit 0, every class `ok`.
++* Dispatched `ci-tests.yml` on this branch; run id recorded on the kanban card.
+-- 
+2.56.1.windows.2
+

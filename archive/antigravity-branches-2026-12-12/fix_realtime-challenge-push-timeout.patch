@@ -1,0 +1,70 @@
+From 399a27636a68112e79ad53865d3186987f4d24f5 Mon Sep 17 00:00:00 2001
+From: hermes-agent <hermes@users.noreply.github.com>
+Date: Wed, 25 Nov 2026 16:54:18 -0500
+Subject: [PATCH 1/2] ci(realtime-challenge): bound git ops so a contended push
+ cannot eat the job
+
+The commit step looped git push / git pull --rebase with no per-op timeout under
+timeout-minutes: 10, so a stalled push ran until the cap cancelled the run (39
+cancelled runs today, all at ~10m19s, with 'Commit the ledger' the cancelled
+step). Wrap each network op in timeout 60, use 3 attempts with linear backoff,
+abort a wedged rebase, and warn instead of dying silently.
+---
+ .github/workflows/realtime-challenge.yml | 14 +++++++++++++-
+ 1 file changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/.github/workflows/realtime-challenge.yml b/.github/workflows/realtime-challenge.yml
+index 2048808666423..184521b82145c 100644
+--- a/.github/workflows/realtime-challenge.yml
++++ b/.github/workflows/realtime-challenge.yml
+@@ -51,8 +51,20 @@ jobs:
+               echo "no change"
+             else
+               git commit -m "realtime-challenge: cycle [skip ci]"
++              # Every network op is bounded: main is contended by ~47 workflows
++              # that push, and an unbounded `git push` stalls until the job's
++              # 10-minute cap cancels the run (39 cancels today).
++              pushed=0
+               for i in 1 2 3; do
+-                git push && break || { git pull --rebase --autostash; sleep 5; }
++                if timeout 60 git push; then pushed=1; break; fi
++                echo "push attempt $i failed; rebasing"
++                timeout 60 git pull --rebase --autostash || {
++                  git rebase --abort 2>/dev/null || true
++                }
++                sleep $((i * 5))
+               done
++              if [ "$pushed" != "1" ]; then
++                echo "::warning::ledger push failed after 3 bounded attempts; next cycle retries"
++              fi
+             fi
+           fi
+-- 
+2.56.1.windows.2
+
+
+From d897a7e7a8546dc2a43ee272d45d615b4d044d4d Mon Sep 17 00:00:00 2001
+From: challenge-bot <challenge-bot@users.noreply.github.com>
+Date: Wed, 25 Nov 2026 22:43:14 +0000
+Subject: [PATCH 2/2] realtime-challenge: cycle [skip ci]
+
+---
+ data/realtime_challenge/buffy_summary.json | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/data/realtime_challenge/buffy_summary.json b/data/realtime_challenge/buffy_summary.json
+index e39ac25f27a6d..80f547edd47b0 100644
+--- a/data/realtime_challenge/buffy_summary.json
++++ b/data/realtime_challenge/buffy_summary.json
+@@ -17,7 +17,7 @@
+   "LINKUSDT",
+   "XRPUSDT"
+  ],
+- "generated_at": "2026-11-25T21:04:13.545094+00:00",
++ "generated_at": "2026-11-25T22:43:14.346871+00:00",
+  "rules": {
+   "timeframe": "5m",
+   "tp_pct": 0.006,
+-- 
+2.56.1.windows.2
+

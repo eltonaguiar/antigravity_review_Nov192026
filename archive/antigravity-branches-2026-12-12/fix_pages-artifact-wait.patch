@@ -1,0 +1,42 @@
+From 2ebd6e14363eed04d561f3f998b041b2fdeea1c5 Mon Sep 17 00:00:00 2001
+From: hermes-agent <hermes@users.noreply.github.com>
+Date: Wed, 25 Nov 2026 16:53:16 -0500
+Subject: [PATCH] ci(pages): wait for the Pages artifact before deploying
+
+deploy-pages@v4 reports "Found 0 artifact(s)" ~0.3s after upload-pages-artifact
+issues the github-pages artifact URL, so the deploy races artifact metadata
+propagation. The existing failure-retry fires immediately and hits the same
+empty state, which is why 20 runs failed while a manual run succeeded between
+them. Add a 20s wait before the first deploy and a 30s wait before the retry.
+---
+ .github/workflows/deploy-riseoftheclaw.yml | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/.github/workflows/deploy-riseoftheclaw.yml b/.github/workflows/deploy-riseoftheclaw.yml
+index 8d6286989effd..6657d58ac2e24 100644
+--- a/.github/workflows/deploy-riseoftheclaw.yml
++++ b/.github/workflows/deploy-riseoftheclaw.yml
+@@ -617,10 +617,20 @@ jobs:
+           path: '_site'
+           retention-days: 1
+ 
++      # The artifact is uploaded and its URL issued before GitHub's Pages API
++      # can see it; deploy-pages@v4 then reports "Found 0 artifact(s)". A delay
++      # here is the difference between a red deploy and a green one.
++      - name: Wait for Pages artifact to propagate
++        run: sleep 20
++
+       - name: Deploy to GitHub Pages
+         id: deployment
+         uses: actions/deploy-pages@v4
+ 
++      - name: Wait before Pages retry
++        if: failure()
++        run: sleep 30
++
+       - name: Retry Deploy to GitHub Pages
+         if: failure()
+         uses: actions/deploy-pages@v4
+-- 
+2.56.1.windows.2
+

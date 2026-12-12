@@ -1,0 +1,826 @@
+From 62d080a4ce361135a39d901f2d864e3ca397c161 Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]"
+ <41898282+github-actions[bot]@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 08:46:50 -0500
+Subject: [PATCH 1/2] test(ci): run workflow-contract tests where workflow
+ edits land
+
+The queue-exemption test (0113662c) was correct, failing on main, and
+ungated: workflow-lint.yml listed the test file under `paths:` but never
+ran pytest, and ci-tests.yml - the only workflow that executes it -
+filters out `.github/workflows/**` by design (unfiltered, the 8-minute
+suite self-cancels; 18 of 19 runs were cancelled).
+
+The same shape held for ~30 other tests that assert over workflow files.
+This change applies the 0113662c fix to the whole family and adds a gate
+so the enumeration cannot go stale:
+
+* workflow-lint.yml - runs WORKFLOW_CONTRACT_TESTS (35 tests that read
+  `.github/workflows/**`) and lists each one in `paths:`, so the edit
+  that breaks an invariant executes the test that catches it.
+* verification-tests.yml - runs the docs/hub contract tests (its paths
+  already include `docs/**`, which ci-tests deliberately does not).
+* masking-policy-lint.yml - runs the linter's own unit test, which the
+  workflow re-ran on every edit but never executed.
+* f821-gate.yml - runs tests/test_copy_trader_retired_extend.py, listed
+  in `paths:` since it landed but never executed (theatre).
+* tests/test_contract_test_scope.py - asserts every workflow-subject test
+  has an owner that both executes it and is triggered by the subject,
+  that no workflow lists a test it does not run, and that the
+  enumeration covers every test that reads the workflow directory.
+
+Also fixes the first drift the new gate catches: secret-rotation-check.yml
+pinned actions/setup-python@v5 and actions/upload-artifact@v4, below the
+fleet floor of v6 that tests/test_action_pin_baseline.py enforces.
+---
+ .github/workflows/f821-gate.yml             |  11 +
+ .github/workflows/masking-policy-lint.yml   |  13 +
+ .github/workflows/secret-rotation-check.yml |   4 +-
+ .github/workflows/verification-tests.yml    |  38 ++
+ .github/workflows/workflow-lint.yml         | 141 +++++++
+ tests/test_contract_test_scope.py           | 418 ++++++++++++++++++++
+ 6 files changed, 623 insertions(+), 2 deletions(-)
+ create mode 100644 tests/test_contract_test_scope.py
+
+diff --git a/.github/workflows/f821-gate.yml b/.github/workflows/f821-gate.yml
+index 12e587dab5ef3..33054fd19fcdd 100644
+--- a/.github/workflows/f821-gate.yml
++++ b/.github/workflows/f821-gate.yml
+@@ -66,6 +66,17 @@ jobs:
+       - name: Gate -- no undefined names
+         run: python3 tools/f821_gate.py --root .
+ 
++      - name: Self-test the gate
++        # `paths:` listed tests/test_copy_trader_retired_extend.py from the day
++        # this workflow landed, but no step ever ran it: editing that test
++        # re-triggered the job and changed no verdict. The test pins the AST
++        # pitfall the gate exists for (tuple unpacking binds a name a regex
++        # misses), so run it here rather than delete the path entry.
++        run: |
++          set -euo pipefail
++          python3 -m pip install --quiet pytest
++          python3 -m pytest tests/test_copy_trader_retired_extend.py -q
++
+       - name: Publish the boundary
+         if: always()
+         run: |
+diff --git a/.github/workflows/masking-policy-lint.yml b/.github/workflows/masking-policy-lint.yml
+index 10ac1b159b184..495b95df7c944 100644
+--- a/.github/workflows/masking-policy-lint.yml
++++ b/.github/workflows/masking-policy-lint.yml
+@@ -7,6 +7,10 @@ on:
+       - '.github/workflows/**'
+       - '.github/masking_manifest.yaml'
+       - 'scripts/lint_workflow_masking.py'
++      # The linter's own unit test. Listing it here without running it was
++      # exactly the gap: editing the linter re-ran this workflow, but nothing
++      # executed the test that pins its behaviour.
++      - 'tests/test_lint_workflow_masking.py'
+ 
+ permissions:
+   contents: read
+@@ -25,5 +29,14 @@ jobs:
+         with:
+           python-version: '3.12'
+       - run: pip install pyyaml
++      - name: Self-test the linter
++        # A linter is only as trustworthy as its own tests. They are cheap
++        # (stdlib only) and they run in the same job that runs the linter, so a
++        # change to either subject (the script, the workflows) re-tests both.
++        run: |
++          set -euo pipefail
++          python -m pip install --quiet pytest
++          python -m pytest tests/test_lint_workflow_masking.py -q
++
+       - name: Lint workflow masking (fail only on NEW silent maskers)
+         run: python scripts/lint_workflow_masking.py --fail-on-new
+diff --git a/.github/workflows/secret-rotation-check.yml b/.github/workflows/secret-rotation-check.yml
+index 1e001a9d0d543..2602e6fa6ab9e 100644
+--- a/.github/workflows/secret-rotation-check.yml
++++ b/.github/workflows/secret-rotation-check.yml
+@@ -53,7 +53,7 @@ jobs:
+         # the checkout.
+ 
+       - name: Set up Python
+-        uses: actions/setup-python@v5
++        uses: actions/setup-python@v6
+         with:
+           python-version: "3.12"
+ 
+@@ -117,7 +117,7 @@ jobs:
+ 
+       - name: Upload the rotation evidence
+         if: always()
+-        uses: actions/upload-artifact@v4
++        uses: actions/upload-artifact@v6
+         with:
+           name: secret-rotation-check
+           path: diag/secret_rotation_check.json
+diff --git a/.github/workflows/verification-tests.yml b/.github/workflows/verification-tests.yml
+index 4a5bc7fb2d926..ba6333c5664ba 100644
+--- a/.github/workflows/verification-tests.yml
++++ b/.github/workflows/verification-tests.yml
+@@ -87,6 +87,19 @@ name: Consistency Guards
+       # The tally test recursively globs every markdown file under docs/ (see
+       # tests/test_edge_research_tally_consistency.py SEARCH_DIR), so a docs edit
+       # can flip the tally invariant.
++      # The hub / prose canon contracts. Their subject is the generated
++      # artefact (docs/strategy_hub/*.json, the canon prose), so they belong to
++      # the workflow that runs on `docs/**` - ci-tests deliberately does not
++      # filter on docs/ (see its header: data commits land hourly and the heavy
++      # suite self-cancels), which left them policing an edit they never saw.
++      - 'tests/test_strategy_hub_strict_json.py'
++      - 'tests/test_strategy_hub_registry_coverage.py'
++      - 'tests/test_strategy_hub_all_trades.py'
++      - 'tests/test_hub_ledger_export.py'
++      - 'tests/test_hub_dsr_remint.py'
++      - 'tests/test_hub_pick_audit.py'
++      - 'tests/test_panel_freshness_gate.py'
++      - 'tests/test_anchor_canon_prose.py'
+       - 'docs/**'
+       # The scope measurement and its own test: editing either must re-run this.
+       - 'tools/collect_test_inventory.py'
+@@ -125,6 +138,19 @@ name: Consistency Guards
+       - 'tests/test_excluded_rows_wiring.py'
+       - 'tools/check_excluded_summary.py'
+       - 'tests/test_check_excluded_summary.py'
++      # The hub / prose canon contracts. Their subject is the generated
++      # artefact (docs/strategy_hub/*.json, the canon prose), so they belong to
++      # the workflow that runs on `docs/**` - ci-tests deliberately does not
++      # filter on docs/ (see its header: data commits land hourly and the heavy
++      # suite self-cancels), which left them policing an edit they never saw.
++      - 'tests/test_strategy_hub_strict_json.py'
++      - 'tests/test_strategy_hub_registry_coverage.py'
++      - 'tests/test_strategy_hub_all_trades.py'
++      - 'tests/test_hub_ledger_export.py'
++      - 'tests/test_hub_dsr_remint.py'
++      - 'tests/test_hub_pick_audit.py'
++      - 'tests/test_panel_freshness_gate.py'
++      - 'tests/test_anchor_canon_prose.py'
+       - 'docs/**'
+       - 'tools/collect_test_inventory.py'
+       - 'tests/test_collect_test_inventory.py'
+@@ -169,6 +195,18 @@ jobs:
+         tests/test_excluded_rows_wiring.py
+         tests/test_check_excluded_summary.py
+         tests/test_push_with_cadence_backoff.py
++        tests/test_strategy_hub_strict_json.py
++        tests/test_strategy_hub_registry_coverage.py
++        tests/test_strategy_hub_all_trades.py
++        tests/test_hub_ledger_export.py
++        tests/test_hub_dsr_remint.py
++        tests/test_hub_pick_audit.py
++        tests/test_panel_freshness_gate.py
++        tests/test_anchor_canon_prose.py
++        # Listed under `paths:` since the tool landed, but never executed here:
++        # editing the test re-ran this job and changed no verdict. It tests the
++        # inventory tool this workflow depends on two steps later.
++        tests/test_collect_test_inventory.py
+     steps:
+       - name: Checkout
+         # Depth-1 clone. A full-history fetch of this ~500MB repo does not
+diff --git a/.github/workflows/workflow-lint.yml b/.github/workflows/workflow-lint.yml
+index 8e1d03c21e5af..9c1e3fb4ab117 100644
+--- a/.github/workflows/workflow-lint.yml
++++ b/.github/workflows/workflow-lint.yml
+@@ -31,12 +31,88 @@ on:
+       - '.github/actionlint.yaml'
+       # The contract test below asserts the exemption set and the file floor.
+       - 'tests/test_workflow_lint_gate.py'
++      - 'tests/test_contract_test_scope.py'
++      # ...and this is every other test that reads a workflow file. It is the
++      # same rule as the block above, applied to the whole family: a test that
++      # polices `.github/workflows/**` must be *run* by a workflow that
++      # `.github/workflows/**` triggers, not merely listed so the gate re-runs.
++      # tests/test_contract_test_scope.py fails if this list, the
++      # WORKFLOW_CONTRACT_TESTS env below, and what actually executes disagree.
++      - 'tests/test_action_pin_baseline.py'
++      - 'tests/test_anti_overfit_gate_2026_11_20.py'
++      - 'tests/test_asterdex_schedule_guards.py'
++      - 'tests/test_audit2_page_deploy.py'
++      - 'tests/test_audit_hyrotrader_payload.py'
++      - 'tests/test_b11_etf_workflow_fix.py'
++      - 'tests/test_bond_agent_workflow.py'
++      - 'tests/test_check_secret_rotation.py'
++      - 'tests/test_concurrency_queue_policy.py'
++      - 'tests/test_consistency_guards_workflow.py'
++      - 'tests/test_db_sync_ftp_credential_pairing.py'
++      - 'tests/test_deploy_riseoftheclaw_push_mask.py'
++      - 'tests/test_full_suite_timing_workflow.py'
++      - 'tests/test_gen_gh_actions_doc_cron.py'
++      - 'tests/test_gha_queue_audit_reaper.py'
++      - 'tests/test_gha_web_census_ledger.py'
++      - 'tests/test_gha_workflow_audit_never_run.py'
++      - 'tests/test_gha_workflow_census.py'
++      - 'tests/test_index_creator_workflow_curl.py'
++      - 'tests/test_ml_autotraining_schedule.py'
++      - 'tests/test_movies_rating_refresh.py'
++      - 'tests/test_noncrypto_floor_override_workflows.py'
++      - 'tests/test_penny_picks_wireup.py'
++      - 'tests/test_pr_triage_2026_04_25_merge_success.py'
++      - 'tests/test_qa_workflow_does_not_revert_sources.py'
++      - 'tests/test_run_movies_refresh.py'
++      - 'tests/test_scrape_events_schedule.py'
++      - 'tests/test_skyrocket_detector_wireup.py'
++      - 'tests/test_sync_all_picks_db_env.py'
++      - 'tests/test_time_full_suite.py'
++      - 'tests/test_ueps_active_sync_workflow.py'
++      - 'tests/test_ueps_dashboard_wireup.py'
++      - 'tests/test_ueps_workflow_yaml.py'
++      - 'tests/test_won_pnl_argparse_fix.py'
+       - 'tools/gha_*.py'
+   pull_request:
+     paths:
+       - '.github/workflows/**'
+       - '.github/actionlint.yaml'
+       - 'tests/test_workflow_lint_gate.py'
++      - 'tests/test_contract_test_scope.py'
++      - 'tests/test_action_pin_baseline.py'
++      - 'tests/test_anti_overfit_gate_2026_11_20.py'
++      - 'tests/test_asterdex_schedule_guards.py'
++      - 'tests/test_audit2_page_deploy.py'
++      - 'tests/test_audit_hyrotrader_payload.py'
++      - 'tests/test_b11_etf_workflow_fix.py'
++      - 'tests/test_bond_agent_workflow.py'
++      - 'tests/test_check_secret_rotation.py'
++      - 'tests/test_concurrency_queue_policy.py'
++      - 'tests/test_consistency_guards_workflow.py'
++      - 'tests/test_db_sync_ftp_credential_pairing.py'
++      - 'tests/test_deploy_riseoftheclaw_push_mask.py'
++      - 'tests/test_full_suite_timing_workflow.py'
++      - 'tests/test_gen_gh_actions_doc_cron.py'
++      - 'tests/test_gha_queue_audit_reaper.py'
++      - 'tests/test_gha_web_census_ledger.py'
++      - 'tests/test_gha_workflow_audit_never_run.py'
++      - 'tests/test_gha_workflow_census.py'
++      - 'tests/test_index_creator_workflow_curl.py'
++      - 'tests/test_ml_autotraining_schedule.py'
++      - 'tests/test_movies_rating_refresh.py'
++      - 'tests/test_noncrypto_floor_override_workflows.py'
++      - 'tests/test_penny_picks_wireup.py'
++      - 'tests/test_pr_triage_2026_04_25_merge_success.py'
++      - 'tests/test_qa_workflow_does_not_revert_sources.py'
++      - 'tests/test_run_movies_refresh.py'
++      - 'tests/test_scrape_events_schedule.py'
++      - 'tests/test_skyrocket_detector_wireup.py'
++      - 'tests/test_sync_all_picks_db_env.py'
++      - 'tests/test_time_full_suite.py'
++      - 'tests/test_ueps_active_sync_workflow.py'
++      - 'tests/test_ueps_dashboard_wireup.py'
++      - 'tests/test_ueps_workflow_yaml.py'
++      - 'tests/test_won_pnl_argparse_fix.py'
+       - 'tools/gha_*.py'
+   workflow_dispatch: {}
+ 
+@@ -54,6 +130,46 @@ jobs:
+   actionlint:
+     runs-on: ${{ vars.ACTIONS_RUNNER_LABEL || 'ubuntu-latest' }}
+     timeout-minutes: 10
++    env:
++      # Every test whose subject is a workflow file. Defined ONCE so the
++      # `paths:` entries above, this list, and the step below cannot drift:
++      # tests/test_contract_test_scope.py asserts all three agree.
++      WORKFLOW_CONTRACT_TESTS: >-
++        tests/test_action_pin_baseline.py
++        tests/test_contract_test_scope.py
++        tests/test_anti_overfit_gate_2026_11_20.py
++        tests/test_asterdex_schedule_guards.py
++        tests/test_audit2_page_deploy.py
++        tests/test_audit_hyrotrader_payload.py
++        tests/test_b11_etf_workflow_fix.py
++        tests/test_bond_agent_workflow.py
++        tests/test_check_secret_rotation.py
++        tests/test_concurrency_queue_policy.py
++        tests/test_consistency_guards_workflow.py
++        tests/test_db_sync_ftp_credential_pairing.py
++        tests/test_deploy_riseoftheclaw_push_mask.py
++        tests/test_full_suite_timing_workflow.py
++        tests/test_gen_gh_actions_doc_cron.py
++        tests/test_gha_queue_audit_reaper.py
++        tests/test_gha_web_census_ledger.py
++        tests/test_gha_workflow_audit_never_run.py
++        tests/test_gha_workflow_census.py
++        tests/test_index_creator_workflow_curl.py
++        tests/test_ml_autotraining_schedule.py
++        tests/test_movies_rating_refresh.py
++        tests/test_noncrypto_floor_override_workflows.py
++        tests/test_penny_picks_wireup.py
++        tests/test_pr_triage_2026_04_25_merge_success.py
++        tests/test_qa_workflow_does_not_revert_sources.py
++        tests/test_run_movies_refresh.py
++        tests/test_scrape_events_schedule.py
++        tests/test_skyrocket_detector_wireup.py
++        tests/test_sync_all_picks_db_env.py
++        tests/test_time_full_suite.py
++        tests/test_ueps_active_sync_workflow.py
++        tests/test_ueps_dashboard_wireup.py
++        tests/test_ueps_workflow_yaml.py
++        tests/test_won_pnl_argparse_fix.py
+     steps:
+       - name: Checkout
+         uses: actions/checkout@v6
+@@ -123,6 +239,31 @@ jobs:
+           python3 -m pip install --quiet pytest pyyaml
+           python3 -m pytest tests/test_workflow_lint_gate.py -q
+ 
++      - name: Contract tests - every test that reads a workflow runs here
++        # WHY THIS STEP EXISTS (2026-12-08)
++        #
++        # A test that asserts an invariant over a workflow file can only block
++        # the edit that breaks it if the workflow running it is triggered by
++        # `.github/workflows/**`. ci-tests runs all of tests/, but its `paths:`
++        # deliberately excludes `.github/workflows/**` - it filters paths
++        # because this repo commits data every few minutes and the unfiltered
++        # 8-minute suite self-cancelled (18 of 19 runs cancelled). So ~30
++        # workflow-contract tests lived in the one workflow that never sees the
++        # edit they police, and reported the repo as covered.
++        #
++        # This is the same defect the queue-exemption test had (0113662c),
++        # generalised: the fix is not "make the test better", it is "run it
++        # where the violating edit lands".
++        #
++        # Deterministic, text-level contracts only: these read the YAML and
++        # assert on it. Tests that execute a workflow's own bash/php are listed
++        # in tests/test_contract_test_scope.py::BEHAVIOURAL_ONLY with the
++        # reason they are not gated here (they need a runner toolchain).
++        run: |
++          set -euo pipefail
++          python3 -m pip install --quiet pytest pyyaml
++          python3 -m pytest $WORKFLOW_CONTRACT_TESTS -q
++
+       - name: No step swallows its failure silently (ratchet)
+         # 242 of the 293 `continue-on-error: true` steps in this repo emit no
+         # annotation, so a permanent breakage looks exactly like a healthy run. A
+diff --git a/tests/test_contract_test_scope.py b/tests/test_contract_test_scope.py
+new file mode 100644
+index 0000000000000..46a3f4a9917b3
+--- /dev/null
++++ b/tests/test_contract_test_scope.py
+@@ -0,0 +1,418 @@
++"""Invariant: the test that polices a file must run on the edit that breaks it.
++
++WHY THIS FILE EXISTS
++====================
++`tests/test_workflow_lint_gate.py::test_the_exemption_set_equals_the_set_of_queue_users`
++was correct and failing on main: it named all eight unexempted workflows. It
++blocked nothing. `workflow-lint.yml` listed the *test file* under `paths:` (so
++editing the test re-ran the lint) but never ran pytest; `ci-tests.yml` was the
++only workflow that executed it, and its `paths:` filter deliberately excludes
++`.github/workflows/**` (it must filter: this repo commits data every few
++minutes and the unfiltered suite self-cancelled - 18 of 19 runs). The edit that
++violates the invariant - adding `concurrency.queue` to a workflow - therefore
++triggered the one workflow that could not see it. Fixed for that instance in
++0113662c; this file generalises the rule so the next instance fails a test
++instead of shipping silently.
++
++THE THREE RULES
++---------------
++R1  Every test in REGISTRY names a subject glob, and at least one workflow that
++    EXECUTES it is also TRIGGERED by an edit to that subject.
++R2  Its owner workflow (the one this repo designates) both executes it and is
++    triggered by `.github/workflows/**`.
++R3  Mirror image: a `tests/*.py` listed in a workflow's `paths:` but never
++    executed by that workflow is theatre - it re-runs the job and changes no
++    verdict. Every such entry must be executed.
++R4  Completeness: a test in tests/*.py that resolves the repo's workflow
++    directory is in REGISTRY or in NOT_A_WORKFLOW_CONTRACT with a reason, so
++    the enumeration cannot go stale without a failure.
++
++NOT COVERED BY THIS FILE
++------------------------
++* Tests whose subject is a *generated* artefact (`docs/strategy_hub/*.json`,
++  `audit_dashboard/data/*.json`, `alpha_engine/data/*.json`). They are routed
++  to their own gates where one exists (the docs block in
++  `verification-tests.yml`) and documented in
++  `updates/2026-12-08-contract-test-scope.md` where none does. Adding those
++  directories to `ci-tests.yml` would re-create the hourly-cancellation storm
++  described in its own header.
++* Whether the *test itself* is correct. A test can be gated and still assert
++  the wrong thing; that is a different defect.
++"""
++
++from __future__ import annotations
++
++import re
++from pathlib import Path
++
++import pytest
++import yaml
++
++REPO_ROOT = Path(__file__).resolve().parent.parent
++WORKFLOW_DIR = REPO_ROOT / ".github" / "workflows"
++TESTS_DIR = REPO_ROOT / "tests"
++
++# The workflow that owns the "runs whenever a workflow file changes" contract.
++DEFAULT_OWNER = "workflow-lint.yml"
++WORKFLOW_SUBJECT = ".github/workflows/**"
++
++# test file -> (owner workflow, subject glob)
++# Keep in sync with the WORKFLOW_CONTRACT_TESTS env in workflow-lint.yml; R2
++# fails if a test is listed here but the owner does not execute it, and the
++# `paths:` check fails if the owner is not triggered by the subject.
++REGISTRY: dict[str, tuple[str, str]] = {
++    "test_action_pin_baseline.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_anti_overfit_gate_2026_11_20.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_asterdex_schedule_guards.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_audit2_page_deploy.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_audit_hyrotrader_payload.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_b11_etf_workflow_fix.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_bond_agent_workflow.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_check_secret_rotation.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_concurrency_queue_policy.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_consistency_guards_workflow.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_db_sync_ftp_credential_pairing.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_deploy_riseoftheclaw_push_mask.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_full_suite_timing_workflow.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_gen_gh_actions_doc_cron.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_gha_queue_audit_reaper.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_gha_web_census_ledger.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_gha_workflow_audit_never_run.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_gha_workflow_census.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_index_creator_workflow_curl.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_ml_autotraining_schedule.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_movies_rating_refresh.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_noncrypto_floor_override_workflows.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_penny_picks_wireup.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_pr_triage_2026_04_25_merge_success.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_qa_workflow_does_not_revert_sources.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_run_movies_refresh.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_scrape_events_schedule.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_skyrocket_detector_wireup.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_sync_all_picks_db_env.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_time_full_suite.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_ueps_active_sync_workflow.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_ueps_dashboard_wireup.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_ueps_workflow_yaml.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    "test_won_pnl_argparse_fix.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++    # Subject is the generated artefact, not the workflow: its owner is the
++    # docs gate, which triggers on `docs/**`.
++    "test_panel_freshness_gate.py": (
++        "verification-tests.yml",
++        "docs/strategy_hub/panel_freshness.json",
++    ),
++    # Owned by the schedule gate, which triggers on `.github/workflows/**` and
++    # runs the lint plus this test in the same job.
++    "test_schedule_guard_invariant.py": ("schedule-guard-gate.yml", WORKFLOW_SUBJECT),
++    # The queue-exemption contract: fixed in 0113662c, with its own step.
++    "test_workflow_lint_gate.py": (DEFAULT_OWNER, WORKFLOW_SUBJECT),
++}
++
++# Tests the R4 detector flags that are NOT contracts over the repo's workflows.
++NOT_A_WORKFLOW_CONTRACT: dict[str, str] = {
++    "test_gha_dead_endpoint_guard.py": (
++        "unit test of tools/gha_dead_endpoint_guard.py; builds its own workflow "
++        "tree in tmp_path, never reads .github/workflows. Subject is the tool, "
++        "which ci-tests.yml already covers via tools/**/*.py."
++    ),
++    "test_gha_health_audit.py": (
++        "unit test of tools/gha_health_audit.py with synthetic fixtures; subject "
++        "is the tool (covered by ci-tests.yml tools/**/*.py)."
++    ),
++    "test_gha_skipped_latest_gate.py": (
++        "unit test of tools/gha_skipped_latest_gate.py; writes a.yml/b.yml into "
++        "tmp_path. Its gate workflow runs the tool, not the repo's YAML, as the "
++        "subject."
++    ),
++    "test_gha_workflow_audit_jobs_tri_state.py": (
++        "unit test of tools/gha_workflow_audit.py with a stub workflow fixture."
++    ),
++    "test_gha_workflow_audit_quota_abort.py": (
++        "unit test of tools/gha_workflow_audit.py with synthetic response fixtures."
++    ),
++}
++
++# --- GitHub Actions path-filter semantics -------------------------------
++
++_GLOB_CACHE: dict[str, re.Pattern[str]] = {}
++
++
++def _gh_glob(pattern: str) -> re.Pattern[str]:
++    """Translate a GitHub Actions paths pattern to a regex.
++
++    `*` matches within one path segment, `**` crosses `/`, `?` is one
++    character. GitHub matches the whole path (no implicit `**/` prefix), which
++    is why `*.py` in this repo means "repo root only" and `**.py` is used where
++    the whole tree is meant.
++    """
++    if pattern in _GLOB_CACHE:
++        return _GLOB_CACHE[pattern]
++    out: list[str] = []
++    i = 0
++    while i < len(pattern):
++        c = pattern[i]
++        if c == "*":
++            if pattern[i : i + 2] == "**":
++                if pattern[i : i + 3] == "**/":
++                    out.append("(?:.*/)?")
++                    i += 3
++                    continue
++                out.append(".*")
++                i += 2
++                continue
++            out.append("[^/]*")
++            i += 1
++            continue
++        if c == "?":
++            out.append("[^/]")
++            i += 1
++            continue
++        out.append(re.escape(c))
++        i += 1
++    compiled = re.compile("^" + "".join(out) + "$")
++    _GLOB_CACHE[pattern] = compiled
++    return compiled
++
++
++def _on_block(doc: dict) -> dict:
++    block = doc.get("on") if "on" in doc else doc.get(True)
++    return block if isinstance(block, dict) else {}
++
++
++def _event_paths(doc: dict, event: str):
++    block = _on_block(doc).get(event)
++    if not isinstance(block, dict):
++        return None
++    paths = block.get("paths")
++    if isinstance(paths, str):
++        return [paths]
++    if isinstance(paths, list):
++        return [str(p) for p in paths]
++    if "paths-ignore" in block:
++        return {"ignore": block["paths-ignore"]}
++    return None
++
++
++def _triggered_by(doc: dict, path: str) -> bool:
++    """True if editing `path` triggers this workflow on push or pull_request."""
++    on = _on_block(doc)
++    for event in ("push", "pull_request"):
++        if on.get(event) is None:
++            continue
++        paths = _event_paths(doc, event)
++        if isinstance(paths, dict):
++            ignored = any(_gh_glob(p).match(path) for p in paths["ignore"])
++            if not ignored:
++                return True
++            continue
++        if paths is None:
++            return True
++        hit = False
++        for pattern in paths:
++            negated = pattern.startswith("!")
++            glob = pattern[1:] if negated else pattern
++            if _gh_glob(glob).match(path):
++                hit = not negated
++        if hit:
++            return True
++    return False
++
++
++# --- what a workflow executes -------------------------------------------
++
++
++def _run_scripts(doc: dict) -> list[str]:
++    out: list[str] = []
++    for job in (doc.get("jobs") or {}).values():
++        for step in (job or {}).get("steps") or []:
++            run = (step or {}).get("run")
++            if isinstance(run, str):
++                out.append(run)
++    return out
++
++
++def _executed_tests(doc: dict) -> set[str]:
++    """Test files this workflow runs, by basename. `*` = whole tests/ tree.
++
++    Handles three shapes used in this repo:
++      * a literal path in a pytest/unittest command (`pytest tests/x.py`)
++      * a pytest target over the directory (`pytest tests/`)
++      * a list held in a job-level env var (`GUARD_FILES`, WORKFLOW_CONTRACT_TESTS)
++    """
++    scripts = "\n".join(_run_scripts(doc))
++    executed: set[str] = set()
++    if re.search(r"pytest[^\n]*\btests/(?=\s|$)", scripts):
++        executed.add("*")
++    executed.update(
++        Path(m).name for m in re.findall(r"tests/[A-Za-z0-9_\-]+\.py", scripts)
++    )
++    for job in (doc.get("jobs") or {}).values():
++        env = (job or {}).get("env") or {}
++        if not isinstance(env, dict):
++            continue
++        for value in env.values():
++            if isinstance(value, str):
++                executed.update(
++                    Path(m).name
++                    for m in re.findall(r"tests/[A-Za-z0-9_\-]+\.py", value)
++                )
++    return executed
++
++
++def _runs(doc: dict, test_file: str) -> bool:
++    executed = _executed_tests(doc)
++    return "*" in executed or test_file in executed
++
++
++# --- fixtures ------------------------------------------------------------
++
++
++@pytest.fixture(scope="module")
++def workflows() -> dict[str, dict]:
++    out: dict[str, dict] = {}
++    for path in sorted(WORKFLOW_DIR.glob("*.yml")):
++        try:
++            doc = yaml.safe_load(path.read_text(encoding="utf-8", errors="replace"))
++        except Exception as exc:  # a broken YAML is a different gate's problem
++            out[path.name] = {"__unparseable__": str(exc)}
++            continue
++        if isinstance(doc, dict):
++            out[path.name] = doc
++    return out
++
++
++# --- the rules -----------------------------------------------------------
++
++
++def test_the_parser_sees_the_repo(workflows: dict[str, dict]) -> None:
++    """A gate over an empty directory is byte-identical to a green gate.
++
++    workflow-lint.yml learned this the hard way (MIN_FILES=300); the same
++    sentinel is needed here, or a moved directory would make every rule below
++    vacuously pass.
++    """
++    assert len(workflows) >= 300, f"only {len(workflows)} workflows parsed"
++    assert _runs(workflows["ci-tests.yml"], "test_action_pin_baseline.py"), (
++        "ci-tests.yml must be detected as running the whole tests/ tree; if this "
++        "fails the executor parser is broken and every rule below is vacuous"
++    )
++
++
++@pytest.mark.parametrize("test_file", sorted(REGISTRY))
++def test_owner_runs_the_test_and_fires_on_its_subject(
++    test_file: str, workflows: dict[str, dict]
++) -> None:
++    """R1 + R2: the designated owner executes the test AND sees the edit."""
++    owner_name, subject = REGISTRY[test_file]
++    assert owner_name in workflows, f"{test_file}: owner workflow {owner_name} missing"
++    owner = workflows[owner_name]
++    assert _runs(owner, test_file), (
++        f"{owner_name} is the designated owner of {test_file} but does not execute it. "
++        "Add it to the WORKFLOW_CONTRACT_TESTS env (and the paths block) or change "
++        "the owner in REGISTRY."
++    )
++    assert _triggered_by(owner, subject), (
++        f"{owner_name} executes {test_file} but is not triggered by an edit to "
++        f"{subject}. The test cannot fire on the edit it polices."
++    )
++
++
++@pytest.mark.parametrize("test_file", sorted(REGISTRY))
++def test_some_executor_is_triggered_by_the_subject(
++    test_file: str, workflows: dict[str, dict]
++) -> None:
++    """R1: not just the owner - at least one executor must be triggered."""
++    subject = REGISTRY[test_file][1]
++    executors = [n for n, d in workflows.items() if _runs(d, test_file)]
++    assert executors, f"no workflow executes {test_file}"
++    triggered = [n for n in executors if _triggered_by(workflows[n], subject)]
++    assert triggered, (
++        f"{test_file} is executed by {sorted(executors)} - none of which is "
++        f"triggered by an edit to {subject}."
++    )
++
++
++def test_every_test_listed_in_a_paths_filter_is_actually_executed(
++    workflows: dict[str, dict],
++) -> None:
++    """R3: a test in paths that the workflow never runs is theatre."""
++    offenders: list[str] = []
++    for name, doc in workflows.items():
++        if "__unparseable__" in doc:
++            continue
++        listed: set[str] = set()
++        for event in ("push", "pull_request"):
++            paths = _event_paths(doc, event)
++            if not isinstance(paths, list):
++                continue
++            listed.update(
++                Path(p).name
++                for p in paths
++                if re.fullmatch(r"tests/[A-Za-z0-9_\-]+\.py", p)
++            )
++        if not listed:
++            continue
++        executed = _executed_tests(doc)
++        if "*" in executed:
++            continue
++        for test_file in sorted(listed - executed):
++            offenders.append(
++                f"{name}: lists tests/{test_file} in paths but never runs it"
++            )
++    assert not offenders, (
++        "Workflows re-trigger on a test they do not execute (theatre):\n  "
++        + "\n  ".join(offenders)
++        + "\nEither run the test or drop the path entry - a path entry that "
++        "changes no verdict reports the repo as covered when it is not."
++    )
++
++
++def test_every_workflow_subject_test_is_classified() -> None:
++    """R4: the enumeration cannot go stale without failing.
++
++    Detector: the test resolves the repo's workflow directory (`.github` +
++    `workflows`, or a WORKFLOW_DIR-style constant) and asserts. Any such test
++    must be in REGISTRY or NOT_A_WORKFLOW_CONTRACT with a reason.
++    """
++    detector = re.compile(
++        r"""\.github["']?\s*[/\\]?\s*["']?\s*(?:,|/|\)|\s)*\s*["']?workflows"""
++        r"""|WORKFLOW_DIR|WORKFLOWS_DIR|workflows_dir"""
++    )
++    unclassified: list[str] = []
++    for path in sorted(TESTS_DIR.glob("test_*.py")):
++        if path.name == Path(__file__).name:
++            continue
++        source = path.read_text(encoding="utf-8", errors="replace")
++        if not detector.search(source):
++            continue
++        if not re.search(r"^\s*assert\b", source, re.M):
++            continue
++        if path.name in REGISTRY or path.name in NOT_A_WORKFLOW_CONTRACT:
++            continue
++        unclassified.append(path.name)
++    assert not unclassified, (
++        "These tests read the repo's workflow directory but are neither gated on "
++        ".github/workflows/** nor documented as non-contracts:\n  "
++        + "\n  ".join(unclassified)
++        + "\nAdd each one to REGISTRY (with an owner that fires on "
++        ".github/workflows/**) or to NOT_A_WORKFLOW_CONTRACT with the reason its "
++        "subject is something else."
++    )
++
++
++def test_documented_non_contracts_still_exist() -> None:
++    """An exemption for a deleted file silently stops protecting anything."""
++    missing = [
++        name for name in NOT_A_WORKFLOW_CONTRACT if not (TESTS_DIR / name).exists()
++    ]
++    assert not missing, f"NOT_A_WORKFLOW_CONTRACT names missing files: {missing}"
++
++
++def test_registry_and_documented_sets_are_disjoint() -> None:
++    both = sorted(set(REGISTRY) & set(NOT_A_WORKFLOW_CONTRACT))
++    assert not both, f"a test cannot be both gated and exempt: {both}"
++
++
++def test_every_exemption_has_a_reason() -> None:
++    empty = [k for k, v in NOT_A_WORKFLOW_CONTRACT.items() if not v.strip()]
++    assert not empty, f"exemption without a reason: {empty}"
+-- 
+2.56.1.windows.2
+
+
+From a91f1f378c755946683a2a2a4555218243a5221d Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]"
+ <41898282+github-actions[bot]@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 08:50:08 -0500
+Subject: [PATCH 2/2] test(ci): publish workflow-contract failures to the job
+ summary
+
+Job logs need auth on this repo, so a red gate was unreadable from outside.
+The gate's whole point is a verdict a reader can trust.
+---
+ .github/workflows/workflow-lint.yml | 18 +++++++++++++++++-
+ 1 file changed, 17 insertions(+), 1 deletion(-)
+
+diff --git a/.github/workflows/workflow-lint.yml b/.github/workflows/workflow-lint.yml
+index 9c1e3fb4ab117..de45aed24027f 100644
+--- a/.github/workflows/workflow-lint.yml
++++ b/.github/workflows/workflow-lint.yml
+@@ -262,7 +262,23 @@ jobs:
+         run: |
+           set -euo pipefail
+           python3 -m pip install --quiet pytest pyyaml
+-          python3 -m pytest $WORKFLOW_CONTRACT_TESTS -q
++          # Publish the failing tail to the job summary. Job logs on this repo
++          # need an authenticated session; a red check whose reason is invisible
++          # to an outside reader is not evidence, and this gate exists because
++          # an unreadable verdict was mistaken for coverage.
++          set +e
++          python3 -m pytest $WORKFLOW_CONTRACT_TESTS -q --tb=line 2>&1 | tee /tmp/contract.log
++          rc=${PIPESTATUS[0]}
++          set -e
++          if [ "$rc" -ne 0 ]; then
++            {
++              echo "### Workflow-contract test failures"
++              echo '```'
++              grep -E '^(FAILED|ERROR|E  )' /tmp/contract.log | head -n 60 || true
++              echo '```'
++            } >> "$GITHUB_STEP_SUMMARY"
++          fi
++          exit "$rc"
+ 
+       - name: No step swallows its failure silently (ratchet)
+         # 242 of the 293 `continue-on-error: true` steps in this repo emit no
+-- 
+2.56.1.windows.2
+

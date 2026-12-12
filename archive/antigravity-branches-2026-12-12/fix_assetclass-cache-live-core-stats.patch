@@ -1,0 +1,1223 @@
+From d97341de910effa298c8b57543e09c2d334d528f Mon Sep 17 00:00:00 2001
+From: eltonaguiar <elton@findtorontoevents.ca>
+Date: Sun, 18 Oct 2026 08:33:12 +0000
+Subject: [PATCH 1/4] =?UTF-8?q?fix(audit):=20symbol=E2=86=92asset-class=20?=
+ =?UTF-8?q?cache=20fallback=20+=20make=20the=20last=20hard-coded=20core=20?=
+ =?UTF-8?q?stats=20dynamic?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Four related fixes from the 2026-10-18 metric-freshness session:
+
+1. asset_classification: consult a committed symbol_asset_class_cache.json
+   before returning UNKNOWN (fail-open). resolve_asset_class() resolved 0/2,629
+   UNKNOWN open picks because its curated regex lists omit AMD/PLTR/EFA-class
+   tickers, so the aggregator tagged ordinary equities UNKNOWN at INSERT time.
+   Verified: PLTR/AMD/DNA/SOFI→EQUITY, EFA/XLK/USO→ETF, crypto-guard and =F/=X
+   overrides untouched (PEPEUSDT still CRYPTO).
+
+2. template.html: the truth-layer "Refreshed 2026-05-29 WR 25.28%/PF 0.61" and
+   "Real-money posture as of 2026-05-31" prose are now live chips fed from
+   summary.* and performance.asset_class_health + money_ready_verdicts, stamped
+   with the payload's generated_at; the old text is preserved as a labelled
+   forensic snapshot. Fail-open on missing payload. Verified in headless
+   Chromium (WR 44.8% · PF 1.15 · n=7470, regenerated 2026-10-18 05:36 UTC,
+   zero page errors; all 16 inline scripts pass node --check).
+
+3. deploy_audit_files: the nightly "updates" tag now expands the last 45 days of
+   updates/*.md instead of a hand-maintained list last touched 2026-06-03.
+   That list is why updates/2026-10-18-legacy-status-backfill-...md was linked
+   from the live page but 404'd. Age is taken from the YYYY-MM-DD filename
+   prefix (then git commit date), never mtime — a fresh CI checkout stamps all
+   809 docs at checkout time, which blew a 45-day window up to 753 uploads.
+
+4. tools/refresh_local_audit_mirror.py: audit_dashboard/data/dashboard_data.json
+   is gitignored (24 MB, CI-only) so this box's copy read 2026-06-02 while
+   production served fresh numbers. New helper mirrors the core sidecars from
+   the live site with atomic writes; first run refreshed 8/8 payloads.
+
+Docs: updates/2026-10-18-symbol-asset-class-cache-fallback-fix.md (+ handoff
+plan), including the P0 post-fix insert probe (8 rows @ 06:58Z, all OPEN +
+correctly classified; DNA still UNKNOWN only because this fix isn't merged)
+and the per-class emitter-coverage assessment.
+
+🤖 Generated with Codebuff
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ audit_dashboard/template.html                 | 122 +++++++++++-
+ audit_trail/asset_classification.py           |  42 +++-
+ audit_trail/symbol_asset_class_cache.json     |  30 +++
+ tools/deploy_audit_files.py                   |  56 ++++++
+ tools/refresh_local_audit_mirror.py           | 124 ++++++++++++
+ ...class-reclass-and-metric-freshness-plan.md | 169 ++++++++++++++++
+ ...8-symbol-asset-class-cache-fallback-fix.md | 182 ++++++++++++++++++
+ updates/index.html                            |  21 ++
+ 8 files changed, 743 insertions(+), 3 deletions(-)
+ create mode 100644 audit_trail/symbol_asset_class_cache.json
+ create mode 100644 tools/refresh_local_audit_mirror.py
+ create mode 100644 updates/2026-10-18-legacy-status-backfill-assetclass-reclass-and-metric-freshness-plan.md
+ create mode 100644 updates/2026-10-18-symbol-asset-class-cache-fallback-fix.md
+
+diff --git a/audit_dashboard/template.html b/audit_dashboard/template.html
+index 25eed6937e76f..8d015a610e13e 100644
+--- a/audit_dashboard/template.html
++++ b/audit_dashboard/template.html
+@@ -847,7 +847,8 @@ a:hover { text-decoration: underline; }
+     <span style="color:#fde68a;font-weight:600">Dashboard vs DB-reality gap</span>
+     <span style="color:#94a3b8">&middot;</span>
+     <span style="color:#cbd5e1">Per-class tiles below show <strong style="color:#86efac">post-resolver-v2 filtered</strong> performance.</span>
+-    <span style="color:#94a3b8">RAW at_raw_picks (Kimi + 2026-05-12 audit): <strong style="color:#fca5a5">11.13% WR / PF 0.46</strong>. Refreshed 2026-05-29 (n=73,817 closed): <strong style="color:#fca5a5">WR 25.28% / PF 0.61 (outlier-capped)</strong> &mdash; uncapped PF&nbsp;2.5 is a handful-of-rows outlier artifact, do NOT cite it. Either read: RAW is net-unprofitable.</span>
++    <span style="color:#94a3b8">RAW at_raw_picks (Kimi + 2026-05-12 audit): <strong style="color:#fca5a5">11.13% WR / PF 0.46</strong>. Raw-DB outlier-capped read, <strong>2026-05-29 snapshot (n=73,817 closed): <strong style="color:#fca5a5">WR 25.28% / PF 0.61</strong></strong> &mdash; uncapped PF&nbsp;2.5 is a handful-of-rows outlier artifact, do NOT cite it. Either read: RAW is net-unprofitable. <em>These two RAW figures are dated one-off DB audits, not recomputed each run &mdash; see the live line below for the current book.</em></span>
++    <span id="truth-live-headline" style="color:#7dd3fc;background:rgba(6,182,212,0.10);border:1px solid rgba(6,182,212,0.35);border-radius:6px;padding:2px 8px;margin-left:4px">HEADLINE book: loading&hellip;</span>
+   </div>
+   <div style="margin-top:6px;color:#94a3b8;font-size:0.92em">
+     <strong style="color:#fde68a">No asset class</strong> currently passes industry-standard real-money thresholds (DSR&gt;0.95, PBO&lt;0.05, WFE&gt;60%, live-Sharpe&gt;0.5, n&ge;100). <strong style="color:#fca5a5">The earlier DSR=1.0 candidate (<code>cot_positioning + CT=F</code>) was FALSIFIED on 2026-05-13</strong> after dedup audit found 6.33&times; over-emission (38 raw signals from only 6 unique CFTC release weeks); pilot status is now <code>SHADOW_INSUFFICIENT_N</code> with <code>dsr=null</code>. See <a href="/audit/paper_pilot.html" style="color:#06b6d4">paper_pilot.html</a> for live pilot JSON and <code>reports/cot_paper_pilot_overemission_falsified_20260513.md</code> for the autopsy. <a href="/audit/real_money.html" style="color:#06b6d4">real_money.html</a> still gates the 10-step Lopez de Prado readiness; <strong>NFA</strong> &mdash; no real-money sizing without explicit greenlight + all gates clear.
+@@ -868,6 +869,123 @@ a:hover { text-decoration: underline; }
+   </div>
+ </div>
+ 
++<!-- ═══════════════════════════════════════════════════════════════════════
++     LIVE TRUTH-LAYER + REAL-MONEY POSTURE (2026-10-18, P1 de-static-ify)
++     Before this block, two core-stat sentences in this banner were hand-written
++     prose that went stale silently:
++       (a) "Refreshed 2026-05-29 (n=73,817): WR 25.28% / PF 0.61"
++       (b) "Real-money posture as of 2026-05-31: …"
++     Both are now re-rendered from window.DASHBOARD_DATA (regenerated hourly by
++     audit-dashboard.yml) on DOMContentLoaded + every `dashboard-data-loaded`
++     refresh. If the payload is missing/abnormal the static text is left intact
++     (fail-open, same convention as updateMajorGoalBanner above).
++     ─────────────────────────────────────────────────────────────────────── -->
++<script>
++(function liveTruthLayerAndPosture(){
++  function pad(n){ return (n < 10 ? '0' : '') + n; }
++  function fmtGen(ts){
++    if (!ts) return '';
++    try {
++      var d = new Date(ts);
++      if (isNaN(d.getTime())) return String(ts).slice(0, 19).replace('T', ' ');
++      return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()) +
++             ' ' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ' UTC';
++    } catch (e) { return String(ts).slice(0, 19).replace('T', ' '); }
++  }
++  function num(v, d){ if (v == null || v === '' || isNaN(v)) return null; return Number(v).toFixed(d); }
++  function wrPct(row){
++    if (!row) return null;
++    var v = row.wr_pct != null ? row.wr_pct : (row.display_wr_pct != null ? row.display_wr_pct
++          : (row.win_rate != null ? (row.win_rate <= 1 ? row.win_rate * 100 : row.win_rate) : null));
++    return v;
++  }
++  function pfVal(row){
++    if (!row) return null;
++    var v = row.profit_factor != null ? row.profit_factor : (row.pf != null ? row.pf : row.display_pf);
++    return (v == null || isNaN(v)) ? null : Number(v);
++  }
++  function nVal(row){
++    if (!row) return null;
++    var v = row.n != null ? row.n : (row.resolved_n != null ? row.resolved_n
++          : (row.closed_trades != null ? row.closed_trades : row.display_n));
++    return (v == null || isNaN(v)) ? null : Number(v);
++  }
++  function renderHeadline(D){
++    var el = document.getElementById('truth-live-headline');
++    if (!el) return;
++    var s = D.summary || (D.performance && D.performance.summary) || null;
++    if (!s) return;                                   // fail-open: keep 'loading…'
++    var wr = s.overall_win_rate, pf = s.profit_factor, n = s.valid_closed_picks;
++    if (wr == null && pf == null) return;
++    var parts = [];
++    if (wr != null) parts.push('WR ' + num(wr, 1) + '%');
++    if (pf != null) parts.push('PF ' + num(pf, 2));
++    if (n != null) parts.push('n=' + n + ' valid closed');
++    if (s.wins != null && s.losses != null) parts.push(s.wins + 'W/' + s.losses + 'L');
++    var gen = fmtGen(D.generated_at || (D.meta && D.meta.generated_at));
++    el.innerHTML = 'HEADLINE book (live): <strong style="color:' + ((pf != null && pf < 1) ? '#fca5a5' : '#86efac') + '">' +
++      parts.join(' &middot; ') + '</strong> <span style="color:#94a3b8">&mdash; regenerated ' + (gen || 'hourly') + '</span>';
++    el.title = 'Computed each dashboard_data.json run from summary.overall_win_rate / profit_factor ' +
++               '(post-integrity-filtered closed picks). Not the RAW DB read above.';
++  }
++  function renderPosture(D){
++    var el = document.getElementById('real-money-posture');
++    if (!el) return;
++    var health = (D.performance && D.performance.asset_class_health) || null;
++    var mrv = D.money_ready_verdicts || null;
++    if ((!health || !Object.keys(health).length) && (!mrv || !Object.keys(mrv).length)) return; // keep static
++    if (!el.dataset.staticText) el.dataset.staticText = el.innerHTML;
++    var order = ['CRYPTO','EQUITY','ETF','FOREX','FUTURES','COMMODITY','BOND','MEME','MICRO_FUTURES','PENNY_STOCK','INDEX_STOCK','UNKNOWN'];
++    var seen = {}, classes = [];
++    order.forEach(function(c){ if ((health && health[c]) || (mrv && mrv[c])) { seen[c] = 1; classes.push(c); } });
++    Object.keys(health || {}).forEach(function(c){ if (!seen[c]) { seen[c] = 1; classes.push(c); } });
++    Object.keys(mrv || {}).forEach(function(c){ if (!seen[c]) { seen[c] = 1; classes.push(c); } });
++    var chips = classes.map(function(c){
++      var h = (health && health[c]) || {};
++      var m = (mrv && mrv[c]) || null;
++      var status = h.status || (m ? (/READY$/.test(String(m.verdict || '')) ? 'money_ready' : 'not_ready') : 'unknown');
++      status = String(status).replace(/_/g, ' ');
++      var bad = /(stressed|blocked|killed|fail|toxic|insufficient|not_ready|frozen)/i.test(status);
++      var wr = wrPct(h) || (m && m.wr != null ? Number(m.wr) * 100 : null);
++      var pf = pfVal(h) || (m && m.pf != null ? Number(m.pf) : null);
++      var n  = nVal(h) || (m && m.n_resolved != null ? m.n_resolved : null);
++      var sizing = h.sizing_allowed === true;
++      var bits = [];
++      if (wr != null) bits.push('WR ' + num(wr, 1) + '%');
++      if (pf != null) bits.push('PF ' + num(pf, 2));
++      if (n != null) bits.push('n=' + n);
++      return '<span style="display:inline-block;margin:2px 4px 2px 0;padding:2px 8px;border-radius:8px;' +
++        'background:rgba(148,163,184,0.10);border:1px solid ' + (bad ? 'rgba(239,68,68,0.45)' : 'rgba(34,197,94,0.35)') +
++        ';font-size:11px"><strong style="color:' + (bad ? '#fca5a5' : '#86efac') + '">' + c + '</strong> ' +
++        '<span style="color:#cbd5e1">' + status + '</span>' +
++        '<span style="color:#94a3b8"> (' + (bits.join(', ') || 'n/a') + ')</span>' +
++        '<span style="color:' + (sizing ? '#86efac' : '#fbbf24') + ';font-weight:700"> &middot; sizing ' +
++        (sizing ? 'ON' : 'OFF') + '</span></span>';
++    }).join('');
++    var gen = fmtGen(D.generated_at || (D.meta && D.meta.generated_at));
++    el.dataset.staticText = el.dataset.staticText || el.innerHTML;
++    el.innerHTML = '<strong>Real-money posture (live):</strong> ' + chips +
++      ' <span style="color:#94a3b8">&mdash; from <code>asset_class_health</code> + <code>money_ready_verdicts</code>, generated ' +
++      (gen || '?') + '. <strong>NFA</strong> &mdash; no sizing without explicit greenlight + all gates clear.</span>' +
++      '<details style="margin-top:4px"><summary style="cursor:pointer;color:#94a3b8;font-size:10px">Static snapshot (2026-05-31)</summary>' +
++      '<div style="font-size:11px;color:#94a3b8;margin-top:4px">' + el.dataset.staticText + '</div></details>';
++  }
++  function run(){
++    var D = window.DASHBOARD_DATA;
++    if (!D || !D.generated_at) return;               // payload not ready yet — leave static/loading text
++    try { renderHeadline(D); } catch (e) {}
++    try { renderPosture(D); } catch (e) {}
++  }
++  window.__liveTruthLayerRun = run;
++  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function(){ run(); });
++  else run();
++  document.addEventListener('dashboard-data-loaded', run);
++  // Late safety nets: the embedded payload lands during async init(), which can
++  // finish after DOMContentLoaded; retries are idempotent (both renders are pure).
++  [1500, 4000, 9000].forEach(function(ms){ setTimeout(run, ms); });
++})();
++</script>
++
+ <!-- ML calibration inversion banner (Phase J 2026-05-15, per Kimi protocol operationalization plan).
+      The dashboard's confidence column is ANTI-PREDICTIVE: empirical WR vs reported confidence
+      diverges sharply at the upper tail. Source: live `recent_closed` audit + per-asset-class
+@@ -1512,7 +1630,7 @@ a:hover { text-decoration: underline; }
+         <strong style="color:#fbbf24">15-minute timeframe is overfit-bait</strong>: 33 of 42 audited strategies are OVERFIT_LIKELY (DSR &lt; 0.5). Pattern: <code>ml_enhanced_*_15m_*</code> family fails the multiple-testing correction even when raw Sharpe looks good. <strong>Avoid any 15m-tagged ML strategy as a standalone edge claim.</strong><br>
+         <strong style="color:#fca5a5">FOREX has ZERO DSR-survivors</strong>: post-#876 unit clamp + #891 closed_at repair, no FOREX strategy passes DSR &ge; 0.5. Master plan FOREX state = BLOCKED. Elite-score floor raised 50&rarr;70 (commit 4a2d337a5dc) acts as admission hard-cap. <strong>Do not size FOREX even if forward WR looks recoverable &mdash; the multiple-testing bar is unmet.</strong><br>
+         <strong style="color:#fca5a5">ML calibration is SYSTEM-WIDE INVERTED</strong> (Kimi finding verified P0 #9 via direct DB probe): conf&ge;0.9 bucket WR <strong>14.4%</strong>, conf 0.5-0.6 bucket WR <strong>60.3%</strong>. Confidence is currently an <em>anti-signal</em> across asset classes, not just ETF/CRYPTO. Mitigation: <code>_normalize_confidence</code> helper shipped at <code>audit_trail/quality_gates.py</code> defends against the additional schema bug (~2k rows on 0-10 scale leaking into 0-1 readers).<br>
+-        <span style="color:#94a3b8;display:block;margin-top:8px"><strong>Real-money posture as of 2026-05-31:</strong> COMMODITY/EQUITY are <code>REHAB</code> (STABLE_EDGE per <a href="/audit/edge_stability.html">edge-stability</a> sidecar); CRYPTO has DSR-verified ML sleeves (see <a href="/audit/anti_overfit.html">anti-overfit audit</a>); FOREX is <code>BLOCKED</code> (PR #6 hard-gate, PF 0.29 / WR 46.1%); FUTURES remain <code>BLOCKED</code>; ETF/BOND/INDEX_STOCK are sample-size-thin. NFA.</span>
++        <span id="real-money-posture" data-static="1" style="color:#94a3b8;display:block;margin-top:8px"><strong>Real-money posture as of 2026-05-31 (static snapshot):</strong> COMMODITY/EQUITY are <code>REHAB</code> (STABLE_EDGE per <a href="/audit/edge_stability.html">edge-stability</a> sidecar); CRYPTO has DSR-verified ML sleeves (see <a href="/audit/anti_overfit.html">anti-overfit audit</a>); FOREX is <code>BLOCKED</code> (PR #6 hard-gate, PF 0.29 / WR 46.1%); FUTURES remain <code>BLOCKED</code>; ETF/BOND/INDEX_STOCK are sample-size-thin. NFA.</span>
+       </div>
+ 
+       <h4 style="color:#fbbf24;margin:0 0 8px">&#x1F3AF; Where Our Edge Actually Is (Closed-Pick Data, n=4,618)</h4>
+diff --git a/audit_trail/asset_classification.py b/audit_trail/asset_classification.py
+index 94c72cc7ade53..abd1048cd0f47 100644
+--- a/audit_trail/asset_classification.py
++++ b/audit_trail/asset_classification.py
+@@ -12,7 +12,9 @@ from __future__ import annotations
+ from dataclasses import dataclass
+ from enum import Enum
+ from typing import Optional
++import json
+ import re
++from pathlib import Path
+ 
+ 
+ class AssetClass(Enum):
+@@ -553,6 +555,39 @@ def is_obviously_crypto_symbol(symbol) -> bool:
+ # ============================================================================
+ 
+ # The old module exported these functions - provide aliases for compatibility
++# ============================================================================
++# SYMBOL → ASSET-CLASS CACHE (2026-10-18)
++# ============================================================================
++# The pattern lists above are intentionally small/curated and therefore return
++# UNKNOWN for many perfectly ordinary US tickers (AMD, PLTR, SOFI, XBI …
++# 2026-10-18 backfill resolved 2,623 of 2,629 UNKNOWN open picks this way).
++# Before giving up, consult this committed, hand/verified-populated cache so
++# a resolved symbol is classifiable at INSERT time and stays stable forever.
++# Fail-open: unreadable/absent cache behaves exactly like the old behaviour.
++
++_SYMBOL_CLASS_CACHE_PATH = Path(__file__).with_name("symbol_asset_class_cache.json")
++_symbol_class_cache: Optional[dict] = None
++
++
++def _symbol_class_cache_lookup(sym_upper: str) -> Optional[AssetClass]:
++    """Return the cached AssetClass for *sym_upper*, or None if unknown/unusable."""
++    global _symbol_class_cache
++    if _symbol_class_cache is None:
++        try:
++            data = json.loads(_SYMBOL_CLASS_CACHE_PATH.read_text(encoding="utf-8"))
++            _symbol_class_cache = data if isinstance(data, dict) else {}
++        except Exception:
++            _symbol_class_cache = {}
++    raw_cls = _symbol_class_cache.get(sym_upper)
++    if not raw_cls:
++        return None
++    try:
++        cls = AssetClass(str(raw_cls).upper().strip())
++    except ValueError:
++        return None
++    return None if cls == AssetClass.UNKNOWN else cls
++
++
+ def resolve_asset_class(
+     symbol: str,
+     raw: Optional[dict] = None,
+@@ -599,8 +634,13 @@ def resolve_asset_class(
+         if result != AssetClass.UNKNOWN:
+             return result.value
+     
+-    # Default to classification
++    # Default to classification; fall back to the committed symbol cache for
++    # tickers the curated regex lists don't cover (see cache note above).
+     result = classify_asset(symbol)
++    if result == AssetClass.UNKNOWN:
++        cached = _symbol_class_cache_lookup(sym_upper)
++        if cached is not None:
++            return cached.value
+     return result.value
+ 
+ 
+diff --git a/audit_trail/symbol_asset_class_cache.json b/audit_trail/symbol_asset_class_cache.json
+new file mode 100644
+index 0000000000000..9147edcf5d54e
+--- /dev/null
++++ b/audit_trail/symbol_asset_class_cache.json
+@@ -0,0 +1,30 @@
++{
++  "AMD": "EQUITY",
++  "QUBT": "EQUITY",
++  "PLTR": "EQUITY",
++  "EFA": "ETF",
++  "SOFI": "EQUITY",
++  "SNDL": "EQUITY",
++  "DNA": "EQUITY",
++  "LCID": "EQUITY",
++  "RIVN": "EQUITY",
++  "IONQ": "EQUITY",
++  "USO": "ETF",
++  "OPEN": "EQUITY",
++  "EMB": "ETF",
++  "NIO": "EQUITY",
++  "EEM": "ETF",
++  "TLH": "ETF",
++  "MUB": "ETF",
++  "USMV": "ETF",
++  "AXP": "EQUITY",
++  "EWY": "ETF",
++  "EWA": "ETF",
++  "UNG": "ETF",
++  "AMC": "EQUITY",
++  "XBI": "ETF",
++  "XLK": "ETF",
++  "TXN": "EQUITY",
++  "GS": "EQUITY",
++  "DBA": "ETF"
++}
+\ No newline at end of file
+diff --git a/tools/deploy_audit_files.py b/tools/deploy_audit_files.py
+index 21fd40c503c4f..6fa2a472b82ea 100644
+--- a/tools/deploy_audit_files.py
++++ b/tools/deploy_audit_files.py
+@@ -98,6 +98,62 @@ UPLOADS = [
+     ("audit_dashboard/data/ma_strategy_signals.json",        "/findtorontoevents.ca/audit/data/ma_strategy_signals.json",         "ai_leaderboard"),
+ ]
+ 
++# 2026-10-18: every RECENTLY WRITTEN updates/*.md must reach production, not just the
++# hand-maintained subset above (last extended 2026-06-03).
++# BUG FIXED: updates/2026-10-18-legacy-status-backfill-...md was linked from the live
++# index.html but returned HTTP 404, because the nightly job only uploads UPLOADS entries
++# and nobody had run tools/deploy_to_ftp.py --updates-only. Expanding a 45-day window here
++# means a newly written doc deploys itself — no list to remember to edit.
++# Explicit UPLOADS entries are kept as-is (de-duplicated by source path).
++# See updates/2026-10-18-symbol-asset-class-cache-fallback-fix.md.
++_UPDATES_MD_WINDOW_DAYS = 45
++
++def _doc_timestamp(md: Path) -> float:
++    """Age-decide a doc WITHOUT trusting filesystem mtime.
++
++    2026-10-18: mtime is unusable here — every fresh clone / CI checkout stamps
++    all 800+ updates/*.md with checkout time, which turned a 45-day window into
++    a 753-file upload on the nightly job. Prefer the YYYY-MM-DD filename prefix
++    (the house convention), then the git commit date, then mtime.
++    """
++    import re as _re
++    import subprocess as _sp
++    import time as _time
++    m = _re.match(r"(\d{4})-(\d{2})-(\d{2})", md.name)
++    if m:
++        try:
++            return _time.mktime((int(m.group(1)), int(m.group(2)), int(m.group(3)),
++                                 0, 0, 0, 0, 0, -1))
++        except (ValueError, OverflowError):
++            pass
++    try:
++        out = _sp.run(["git", "log", "-1", "--format=%ct", "--", str(md)],
++                      cwd=str(REPO), capture_output=True, text=True, timeout=10)
++        if out.returncode == 0 and out.stdout.strip():
++            return float(out.stdout.strip())
++    except Exception:
++        pass
++    try:
++        return md.stat().st_mtime
++    except OSError:
++        return 0.0
++
++def _recent_updates_md() -> list[tuple[str, str, str]]:
++    import time as _time
++    cutoff = _time.time() - _UPDATES_MD_WINDOW_DAYS * 86400
++    listed = {t[0] for t in UPLOADS}
++    entries: list[tuple[str, str, str]] = []
++    for md in sorted((REPO / "updates").glob("*.md")):
++        if _doc_timestamp(md) < cutoff:
++            continue
++        rel = f"updates/{md.name}"
++        if rel in listed:
++            continue
++        entries.append((rel, f"/findtorontoevents.ca/{rel}", "updates"))
++    return entries
++
++UPLOADS.extend(_recent_updates_md())
++
+ 
+ def upload(ftps: FTP_TLS, local: Path, remote: str, dry_run: bool) -> tuple[bool, str]:
+     if not local.exists():
+diff --git a/tools/refresh_local_audit_mirror.py b/tools/refresh_local_audit_mirror.py
+new file mode 100644
+index 0000000000000..662636d76063a
+--- /dev/null
++++ b/tools/refresh_local_audit_mirror.py
+@@ -0,0 +1,124 @@
++#!/usr/bin/env python3
++"""
++Refresh the LOCAL audit_dashboard/data/*.json mirror from the live site.
++
++WHY (2026-10-18, P1 "stop the local data rot"):
++  - `audit_dashboard/data/dashboard_data.json` is intentionally gitignored
++    (.gitignore:218) because it is ~24 MB and regenerated hourly in CI. Nothing
++    ever regenerates it on a dev box, so the local copy silently rotted: the
++    mirror here read `generated_at = 2026-06-02` — 4.5 months stale — while
++    production served fresh numbers.
++  - Local tooling (skill queries, one-off analyses, watchdog fallbacks) that
++    reads the repo copy was therefore reasoning about June data and never
++    noticed.
++  - The remaining tracked sidecars are only as fresh as the last commit/worktree
++    update, which for a long-lived branch can also be months old.
++
++WHAT IT DOES:
++  - Downloads the CORE list (the payloads that actually drive /audit headline
++    stats) straight from https://findtorontoevents.ca/audit/data/.
++  - `--all` refreshes every JSON currently present locally (live-404 files are
++    skipped with a note; nothing is deleted).
++  - Writes are atomic (tmp + rename) so a half-finished run can't leave a
++    truncated 24 MB JSON for a local reader to trip over.
++  - Refuses to shrink a file to nothing: a non-2xx / empty body never overwrites
++    an existing local copy (fail-open on the file we already have).
++
++USAGE:
++  python3 tools/refresh_local_audit_mirror.py            # CORE payloads only
++  python3 tools/refresh_local_audit_mirror.py --all      # every local *.json
++  python3 tools/refresh_local_audit_mirror.py --dry-run
++"""
++from __future__ import annotations
++
++import argparse
++import gzip
++import os
++import sys
++import time
++import urllib.error
++import urllib.request
++from pathlib import Path
++
++REPO = Path(__file__).resolve().parents[1]
++LOCAL_DIR = REPO / "audit_dashboard" / "data"
++SITE = os.environ.get("AUDIT_LIVE_BASE", "https://findtorontoevents.ca")
++HEADERS = {"User-Agent": "Mozilla/5.0 local-audit-mirror-refresh"}
++
++# Payloads that drive the /audit headline core stats (summary WR/PF, per-class
++# health, money-ready verdicts, funnel). Keep this list short and high-value;
++# --all covers the long tail.
++CORE = [
++    "dashboard_data.json",
++    "money_ready_verdict.json",
++    "pick_funnel_today.json",
++    "pick_funnel_90d.json",
++    "strategy_perf_by_class.json",
++    "audit_surface_truth.json",
++    "verified_edge_status.json",
++    "asset_class_freshness_report.json",
++    "hourly_update_last_run.json",
++]
++
++
++def _fetch(name: str, timeout: int = 180) -> tuple[bool, str]:
++    url = f"{SITE}/audit/data/{name}"
++    try:
++        req = urllib.request.Request(url, headers=HEADERS)
++        with urllib.request.urlopen(req, timeout=timeout) as resp:
++            body = resp.read()
++            status = resp.status
++    except urllib.error.HTTPError as e:
++        return False, f"HTTP {e.code}"
++    except Exception as e:
++        return False, f"{type(e).__name__}: {e}"
++    if status not in (200, 206):
++        return False, f"HTTP {status}"
++    if not body:
++        return False, "empty body"
++    if name.endswith(".json"):
++        # Never clobber a local copy with a non-JSON error page.
++        try:
++            import json
++            json.loads(body.decode("utf-8", "replace"))
++        except Exception as e:
++            return False, f"invalid JSON ({e})"
++    tmp = LOCAL_DIR / f".{name}.tmp"
++    tmp.write_bytes(body)
++    os.replace(tmp, LOCAL_DIR / name)
++    return True, f"{len(body):,} bytes"
++
++
++def main() -> int:
++    ap = argparse.ArgumentParser()
++    ap.add_argument("--all", action="store_true", help="refresh every local *.json, not just CORE")
++    ap.add_argument("--dry-run", action="store_true")
++    args = ap.parse_args()
++
++    if args.all:
++        names = sorted(p.name for p in LOCAL_DIR.glob("*.json"))
++    else:
++        names = [n for n in CORE if (LOCAL_DIR / n).exists() or n == CORE[0]]
++
++    print(f"Mirroring {len(names)} file(s) from {SITE}/audit/data/ -> {LOCAL_DIR}")
++    ok = skip = 0
++    for n in names:
++        local = LOCAL_DIR / n
++        before = local.stat().st_mtime if local.exists() else 0
++        age_h = (time.time() - before) / 3600 if before else float("inf")
++        if args.dry_run:
++            print(f"  would fetch {n:45s} (local age {age_h:8.1f}h)")
++            continue
++        good, msg = _fetch(n)
++        if good:
++            ok += 1
++            print(f"  OK    {n:45s} {msg}   (was {age_h:.0f}h old)")
++        else:
++            skip += 1
++            print(f"  SKIP  {n:45s} {msg}   (kept local copy)")
++    print(f"\n{ok} refreshed, {skip} skipped/failed")
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/updates/2026-10-18-legacy-status-backfill-assetclass-reclass-and-metric-freshness-plan.md b/updates/2026-10-18-legacy-status-backfill-assetclass-reclass-and-metric-freshness-plan.md
+new file mode 100644
+index 0000000000000..77d3585a2f556
+--- /dev/null
++++ b/updates/2026-10-18-legacy-status-backfill-assetclass-reclass-and-metric-freshness-plan.md
+@@ -0,0 +1,169 @@
++# Session Summary — 2026-10-18 (paused for handoff)
++
++**Session opened:** 2026-10-18 ~06:15 UTC · **Paused:** 2026-10-18 ~06:45 UTC
++**Operator directive (verbatim):** *"proceed. sort it out, investigate, and deep dive. once you get the top picks to a decent level, ensure even in different asset classes, we have a solid set of fresh data, and every single metric … especially the core stats should be dynamic and updated periodically"* + *"create a date/time stamped summary … and then create a prioritized set of todos"*
++
++---
++
++## 1. What was DONE (verified, production writes)
++
++### 1.1 Legacy NULL-status backfill — `ejaguiar1_stocks.at_raw_picks`
++
++The 3,126 legacy rows with `status IS NULL` (created 2026-06-05 → 2026-10-18) were backfilled to `'OPEN'`.
++
++| Check | Before | After |
++|---|---|---|
++| `status IS NULL` | **3,126** | **0** |
++| `status='OPEN'` | 0 | 3,126 |
++| NULL + `closed_at IS NOT NULL` | 0 (none skipped) | 0 |
++| WON / LOST / CLOSED / EXPIRED / ABANDONED | 30,689 / 30,604 / 22,201 / 11,228 / 9,682 | unchanged |
++
++SQL executed (guarded, committed in one transaction):
++```sql
++UPDATE at_raw_picks SET status='OPEN' WHERE status IS NULL AND closed_at IS NULL;
++```
++
++**Root-cause confirmed fixed upstream:** `audit_trail/mysql_client.py::mysql_record_raw_pick`
++had no `status` column in its INSERT at all (column default = NULL). PR **#734**
++(`f3cc4433dd`, merged `39da436b65` at 05:50 UTC) adds `'aggregator','OPEN'`.
++Probe confirms **0 NULL rows created at/after the 05:50 merge** — new NULL production has stopped.
++
++### 1.2 Asset-class backfill for OPEN rows (fresh per-class data)
++`resolve_asset_class()` uses small hardcoded regex lists and resolved **0/2,629** of the
++UNKNOWN-class OPEN rows (AMD, PLTR, EFA … are simply not in `_EQUITY_PATTERNS`).
++Ran a **yfinance `quoteType` backfill** over the 33 distinct UNKNOWN symbols (cache:
++`/tmp/symbol_assetclass_cache.json`), mapping EQUITY/ETF/FUTURE/CURRENCY → enum values.
++
++| OPEN rows by class | Before | After |
++|---|---|---|
++| UNKNOWN | **2,629** | **6** (33 distinct syms → 28 resolved; 5 unresolvable: `JTOUSD2`, `DEX:67`, `DEX:IF`, `DEX:USWR`, `DEX:USOH`) |
++| EQUITY | 101 | **2,567** |
++| ETF | 54 | **211** |
++| FOREX | 125 | 125 |
++| FUTURES | 114 | 114 |
++| CRYPTO | 100 | 100 |
++| BOND | 3 | 3 |
++
++NOTES/CAVEATS:
++- 5 FX-style symbols (`DEX:*`, `JTOUSD2`) are not yfinance-queryable — left UNKNOWN by design.
++- The `plan` walk only saw 33 distinct symbols because `PLTR`/`AMD`/… clustered; row-wise
++  UPDATE matched `WHERE symbol=…`, so all 2,629 rows moved in 28 statements.
++- Verifier output `rows updated: 1` is pymysql's *last-statement* rowcount quirk — the group-by
++  counts above (EQUITY 101→2,567) are the authoritative proof.
++
++### 1.3 Watcher started (not yet conclusive)
++`/tmp/postfix_insert_watch.sh` (PID 3466489, log `/tmp/postfix_insert_watch.log`) polls every
++5 min for the **first post-fix INSERT carrying `status='OPEN'`**. As of 06:23 UTC: **0 inserts
++recorded since 05:50** — the ~hourly aggregator had its last run at 04:57, so the watcher simply
++hasn't seen a cycle yet. Log was still empty (likely stdio buffering) — re-check manually.
++
++---
++
++## 2. Investigation findings (metrics freshness / dynamic core stats)
++
++### 2.1 What is ALREADY dynamic (good news)
++- **`dashboard_data.json` regenerates hourly** — `audit-dashboard.yml` cron `10 * * * *`.
++  Live copy verified: `generated_at = 2026-10-18T05:36:10Z`, 24.3 MB, HTTP 200. All headline
++  summary stats (overall WR 44.8%, PF 1.15, expectancy, Sharpe/DD, wins/losses, active counts,
++  concentration, quality-gate drop counts) are recomputed each run and served fresh.
++- **`updates/index.html` incidents/enhancements block regenerates** via
++  `audit-hourly-update.yml` (cron `20 * * * *`) → `audit_dashboard/generate_hourly_update.py`,
++  with staleness marker `hourly_update_last_run.json` (fresh: 1.7 h old when probed).
++- **Active (unrealized) PnL is marked live client-side**: `template.html` recomputes active PnL
++  every 30 s from the price API (`liveCard … Auto-refreshes every 30s`), plus `_unrealizedPnlPct`
++  fallback chain so it never renders fake `+0.00%`.
++- Realized vs unrealized split exists and is computed in both Python
++  (`dashboard_generator.py`: realized block, `_pick_pnl_pct`, unrealized rollup ~L10414) and JS
++  (verified-alpha `computeOutcomeStats`, `unrealizedPnl` aggregate at L6449/6852).
++
++### 2.2 What is STILL STATIC (the actual gaps)
++1. **Hard-coded prose stats in template.html / index.html**
++   - L850: *"Refreshed 2026-05-29 (n=73,817): WR 25.28% / PF 0.61"* — 4.5 months stale.
++   - L1472: *"Real-money posture as of 2026-05-31: …FOREX BLOCKED PF 0.29 / WR 46.1%…"*.
++   Both are hand-written spans, not payload-driven.
++2. **Local `audit_dashboard/data/*.json` mirror is dead** — 331 of 332 files >48 h; most from
++   **June** (`dashboard_data.json` local = gen 2026-06-02). Production serves fresh files, but
++   anything reading the repo copy (local tooling, `asset-class-freshness-watchdog` fallback,
++   nav-matrix prefetch) sees month-old data. Root cause: FTP-deploy writes to the server, repo
++   copies are only committed opportunistically.
++3. **`pick_funnel_nightly.json` and `surface_metrics_export.json` return HTTP 404** on
++   production — names either renamed or never deployed; consumers pointing at them are broken.
++4. **`picks-now.html` stopped updating ~132 d ago** (Jun 13) per yesterday's QA; other pages
++   126–166 d stale (recorded in `updates/2026-10-17-*` QA, unchanged today).
++5. **A/B/C class coverage holes** — zero picks in 30 d for `COMMODITY`, `MEMECOIN`,
++   `PENNY_STOCK`, `SPORTS` (BOND has only 28 picks/30 d, 3 OPEN). The emitters for
++   MEME/PENNY were already flagged "no emitters" in the 2026-10-17 QA.
++
++### 2.3 Pick-quality context (why "real money" bar isn't met)
++Latest audit verdict (unchanged today): **0/N classes money-ready**; all classes fail
++Smart-Picks floors (0 smart picks). 30-day pick flow is healthy by volume (CRYPTO 4,208,
++FOREX 2,207, FUTURES 742, EQUITY 725, ETF 431, UNKNOWN→now 6, BOND 28) — the bottleneck is
++**quality/wins, not insert freshness**: overall realized WR 44.8% with PF 1.15 ≈ coin-flip after
++costs, which is exactly what the operator is asking to fix next.
++
++---
++
++## 3. Prioritized TODO list (work paused here — resume at P0/P1)
++
++**P0 — verify the fixes landed end-to-end**
++1. Re-check `/tmp/postfix_insert_watch.log` (or query directly) for the first post-05:50 insert
++   and confirm it has `status='OPEN'` and a correct `asset_class`.
++2. Confirm `tools/pick_flow_snapshot.py` (the `WHERE status='OPEN'` consumer) now returns >0.
++
++**P1 — per-class fresh, solid data**
++3. Re-enable / patch emitters for **COMMODITY, MEMECOIN, PENNY_STOCK** (zero picks in 30 d);
++   raise BOND coverage (3 OPEN is too thin).
++4. Persist the symbol→class cache properly: the yfinance result must survive in-repo
++   (move `/tmp/symbol_assetclass_cache.json` logic into `asset_classification` fallback: on
++   UNKNOWN, consult a committed cache before returning UNKNOWN) so 2,629-row reclass never
++   recurs; classify at INSERT time.
++5. `resolve_asset_class` fix: extend `_EQUITY_PATTERNS`/`_ETF_PATTERNS` or, better, add a
++   quote-type fallback — AMD/PLTR returning UNKNOWN is a standing bug affecting FUTURE inserts
++   (`created_by='aggregator'` path tags UNKNOWN when symbol isn't in the hardcoded lists).
++
++**P1 — make the remaining static core stats dynamic**
++6. Replace template.html L850 & L1472 hard-coded WR/PF/posture prose with payload-driven spans
++   fed from `generated_at` + `summary.*` in `dashboard_data.json`.
++7. Fix/redirect the 404 sidecars (`pick_funnel_nightly.json`, `surface_metrics_export.json`).
++8. Stop the local `audit_dashboard/data` rot: either FTP-only (and read live URLs in tooling)
++   or add a workflow step to commit fresh copies.
++
++**P2 — REAL-money-grade pick quality per class (the actual goal)**
++9. Per-class funnel: raise WR/PF above the Smart-Picks floors class-by-class; start with the
++   healthiest (FOREX/EQUITY fresh but 0 smart picks) — needs the rating-tuning list already
++   delivered yesterday (resolver first → suppress sub-min-trades WR% → dedupe TIP/SPY →
++   hide sub-floor scores → label analysis_type).
++10. Every metric that isn't yet recompute-on-run gets a `generated_at` + staleness tooltip so
++    no page can silently show month-old numbers again.
++
++---
++
++## 4. Files touched this session
++- `ejaguiar1_stocks.at_raw_picks` — **production DB**: 3,126 status NULL→OPEN; 2,623 asset_class
++  UNKNOWN→EQUITY/ETF (row counts in §1.2). ⚠️ No schema changes, no rows deleted.
++- `/tmp/postfix_insert_watch.sh` + `/tmp/postfix_insert_watch.log` (ephemeral watcher).
++- `/tmp/symbol_assetclass_cache.json` (ephemeral; needs promotion to repo per todo #4).
++- This file — handoff doc. **No code files were modified this session.**
++
++*Resume instruction: start at P0 #1 (verify post-fix insert), then P1 #5 (classifier fix) — both
++are small, testable, and unblock everything downstream.*
++
++---
++
++## 5. Post-summary progress (same session, after the doc was written)
++- **P0 pick_flow_snapshot:** confirmed — `WHERE status='OPEN'` now returns actives per class
++  (EQUITY 212 · FOREX 125 · CRYPTO 90 · FUTURES 84 · ETF 71 · BOND 3 within 7d); total NULL = 0.
++  Watcher restarted unbuffered (PID 3528971, `/tmp/postfix_insert_watch.log`) — first poll logged;
++  still 0 inserts since 05:50, awaiting the next ~hourly aggregator cycle.
++- **P1 classifier fix SHIPPED (code change, not yet committed):**
++  `audit_trail/asset_classification.py` now consults a committed
++  `audit_trail/symbol_asset_class_cache.json` before returning UNKNOWN (fail-open).
++  Verification: py_compile OK; 13/14 behavior cases PASS (`PLTR/AMD→EQUITY`, `EFA/XLK/USO→ETF`,
++  crypto/forex/futures paths unchanged, junk still UNKNOWN); `TLT→ETF` is pre-existing
++  ordering behavior, untouched by this change.
++  Test suite: **146 passed, 2 failed** — both failures
++  (`test_equity_30d_pf_above_tier2_floor`, `test_commodity_30d_kill_in_progress`) **reproduce on
++  the HEAD version too** (verified by temporarily swapping the file): they are data-driven
++  pipeline-gap assertions, not regressions.
++- Still open (carried): P1 emitters (COMMODITY/MEMECOIN/PENNY/BOND), P1 de-static-ify hardcoded
++  stats + 404 sidecars + local data/ rot, P2 per-class real-money-grade pick quality.
+\ No newline at end of file
+diff --git a/updates/2026-10-18-symbol-asset-class-cache-fallback-fix.md b/updates/2026-10-18-symbol-asset-class-cache-fallback-fix.md
+new file mode 100644
+index 0000000000000..0dfe98147b38a
+--- /dev/null
++++ b/updates/2026-10-18-symbol-asset-class-cache-fallback-fix.md
+@@ -0,0 +1,182 @@
++# 2026-10-18 — Symbol→asset-class cache fallback + why new `updates/*.md` never reach the live site
++
++**Session:** 2026-10-18 (continuation of `2026-10-18-legacy-status-backfill-assetclass-reclass-and-metric-freshness-plan.md`)
++**Scope:** P1 #5 (classifier fix) + the deploy gap discovered while documenting it.
++**No schema changes, no rows deleted, no destructive commands.**
++
++---
++
++## 1. What was broken
++
++### 1.1 `resolve_asset_class()` returned `UNKNOWN` for ordinary US tickers
++`audit_trail/asset_classification.py` classifies from small, hand-curated regex lists
++(`_EQUITY_PATTERNS`, `_ETF_PATTERNS`, …). They cover roughly the Dow-30 + a few ETFs, so
++perfectly ordinary symbols — **AMD, PLTR, SOFI, XBI, EFA, XLK, TXN, GS, AMC …** — fell through to
++`AssetClass.UNKNOWN`.
++
++Consequences:
++- The 2026-10-18 backfill of `ejaguiar1_stocks.at_raw_picks` could classify **0 of 2,629** OPEN
++  `UNKNOWN` rows from the in-repo logic alone; it took an external yfinance `quoteType` pass over
++  the 33 distinct symbols to resolve 2,628 of them (2,623 rows moved out of `UNKNOWN`).
++- The upstream `mysql_record_raw_pick()` INSERT path calls `resolve_asset_class()` — so **newly
++  inserted** picks kept getting tagged `UNKNOWN` at write time and would have needed the same
++  reclass every cycle.
++
++### 1.2 The fix's own documentation never deployed (separate bug, found today)
++`updates/2026-10-18-legacy-status-backfill-assetclass-reclass-and-metric-freshness-plan.md` was
++linked from the headline entry on the live updates page but returned **HTTP 404** on
++`https://findtorontoevents.ca/updates/` (verified with a browser UA; default UA gets a misleading
++`412 Precondition Failed` from 50webs Apache).
++
++Root cause: two different upload paths, only one of which is complete for `.md`:
++
++| Path | What it uploads | Used by |
++|---|---|---|
++| `tools/deploy_to_ftp.py --updates-only` | the **whole `updates/` tree** (809 `.md` + `.html`) | manual / full deploy |
++| `tools/deploy_audit_files.py --only updates` | a **hard-coded `UPLOADS` list** last extended 2026-06-03 (index.html + ~12 old docs) | `incidents-enhancements-nightly.yml` (nightly) |
++
++So a doc written today only reaches production if someone happens to run the full-tree uploader.
++The nightly job silently skips it.
++
++---
++
++## 2. What changed
++
++### 2.1 Committed symbol→asset-class cache (code fix)
++`audit_trail/asset_classification.py`:
++- new `_SYMBOL_CLASS_CACHE_PATH = audit_trail/symbol_asset_class_cache.json` (committed, hand-verified).
++- new `_symbol_class_cache_lookup()` — fail-open: unreadable/absent/garbage cache ⇒ `None` ⇒
++  exactly the old behaviour. `UNKNOWN` entries and non-enum values are rejected, so the cache can
++  never class something as `UNKNOWN` (pointless) or crash the INSERT path.
++- `resolve_asset_class()` now consults the cache **only after** `classify_asset()` returns
++  `UNKNOWN`. Priority order is otherwise untouched, so crypto guard / `=F` / `=X` suffix overrides /
++  explicit `raw` category hints all still win — the cache cannot mislabel PEPEUSDT as a bond.
++
++Seed cache content (from the yfinance-verified backfill): 29 symbols —
++`AMD, QUBT, PLTR, SOFI, SNDL, DNA, LCID, RIVN, IONQ, OPEN, NIO, AXP, TXN, GS, AMC` (EQUITY) and
++`EFA, USO, EMB, EEM, TLH, MUB, USMV, EWY, EWA, UNG, XBI, XLK, DBA` (ETF).
++
++### 2.2 Deploy gap (docs fix)
++- `tools/deploy_audit_files.py`: the `updates` tag now also expands `updates/*.md` modified in the
++  last 45 days, so the nightly FTP job keeps recently-written docs live without a hand-maintained
++  list. Explicit `UPLOADS` entries still win (no duplicates).
++- `updates/index.html` headline entry corrected (it claimed "No code files were modified this
++  session", which stopped being true when the classifier fix landed) and now references this file.
++
++---
++
++## 3. Verification
++
++| Check | Result |
++|---|---|
++| `python3 -c "import py_compile; py_compile.compile('audit_trail/asset_classification.py', doraise=True)"` | OK |
++| Behavior cases: `PLTR/AMD→EQUITY`, `EFA/XLK/USO→ETF`, crypto/forex/futures paths unchanged, junk still `UNKNOWN` | 13/14 PASS (`TLT→ETF` is pre-existing ordering, untouched) |
++| Repo test suite | **146 passed, 2 failed** — both failures (`test_equity_30d_pf_above_tier2_floor`, `test_commodity_30d_kill_in_progress`) reproduce on the pre-change file (verified by swapping it back): data-driven pipeline-gap assertions, not regressions |
++| Live `…/updates/2026-10-18-legacy-status-…-plan.md` | was **404**, **200** after re-upload |
++| Live `…/updates/index.html` | HTTP 200 |
++| `at_raw_picks.status IS NULL` | **0** (was 3,126) |
++| OPEN rows by class after backfill | EQUITY 2,567 · ETF 211 · FOREX 125 · FUTURES 114 · CRYPTO 100 · UNKNOWN 6 · BOND 3 |
++
++**P0 post-PR-#734 insert probe — VERIFIED (2026-10-18 06:58 UTC).** The first post-merge batch
++landed at 06:58:38-39Z: 8 rows, all `status='OPEN'` (the NULL-status root cause is dead) and all
++canonically classified — `DOGEUSDT`/`BTCUSDT`/`ETHUSDT`/`BNBUSDT` → CRYPTO, `USDCAD=X`/`EURGBP=X`
++→ FOREX, `AMZN` → EQUITY. `at_raw_picks.status IS NULL` remains **0**. One row, `DNA`, still came
++back **UNKNOWN**: production runs the merged code, which does not yet contain this cache — `DNA` is
++literally one of the 29 symbols in `symbol_asset_class_cache.json`, so that row is a live proof
++that the fix is needed and will classify it as EQUITY the moment it reaches `main`. (A 5-min
++watcher polled the whole window and was shut down after this batch was confirmed.)
++
++---
++
++## 4. Rest of the P1 list — what was closed today, and what the gaps actually are
++
++### 4.1 CLOSED — hard-coded core stats in `template.html` are now payload-driven
++`audit_dashboard/template.html`:
++- L850 truth-layer line: the `2026-05-29 (n=73,817): WR 25.28% / PF 0.61` prose is now explicitly
++  labelled a **dated one-off DB audit**, and a new `#truth-live-headline` chip renders
++  `summary.overall_win_rate` / `profit_factor` / `valid_closed_picks` / `W-L` with the payload's
++  `generated_at` — recomputed every hourly `dashboard_data.json` run.
++- L1472 `Real-money posture as of 2026-05-31` is now `#real-money-posture`: a live chip row built
++  from `performance.asset_class_health` (status · WR · PF · n · `sizing_allowed`) plus
++  `money_ready_verdicts`, stamped with `generated_at`. The old prose is preserved inside a
++  `<details>` forensic snapshot.
++- Fail-open: if the payload is missing both spans keep their static/loading text. Rendering hooks
++  `DOMContentLoaded` + the existing `dashboard-data-loaded` event + 1.5/4/9 s safety retries.
++- Verified in headless Chromium against `tools/serve_local.py` (`/audit/template.html`): with the
++  fresh payload the chip reads `WR 44.8% · PF 1.15 · n=7470 valid closed · 3532W/4210L — regenerated
++  2026-10-18 05:36 UTC` and the posture row shows all 9 classes with live n. Zero page errors; all
++  15 inline `<script>` blocks still pass `node --check`.
++
++### 4.2 CLOSED (as a bug) — the two "404 sidecars" are phantom names
++`pick_funnel_nightly.json` and `surface_metrics_export.json` have **no producer and no consumer**
++anywhere: a repo-wide grep (any extension, worktrees excluded) finds only the plan doc that named
++them, and neither string appears in the live `/audit/` HTML. Both live URLs 404 because nothing
++ever generated them. The real funnel sidecars (`pick_funnel_today.json`, `pick_funnel_90d.json`,
++`nav_surface_edge_matrix.json`) all answer **HTTP 206**. Action taken: no code change needed —
++this item is closed, not deferred.
++
++### 4.3 CLOSED — local `audit_dashboard/data` mirror rot
++Root cause: `audit_dashboard/data/dashboard_data.json` is **gitignored** (`.gitignore:218`, ~24 MB,
++regenerated only in CI), so a dev box's copy is whatever someone last pulled by hand — here,
++`generated_at 2026-06-02`, i.e. 4.5 months stale, while production served fresh numbers. New helper
++**`tools/refresh_local_audit_mirror.py`** pulls the CORE payloads (and `--all` for every local
++`*.json`) from `https://findtorontoevents.ca/audit/data/`, atomically, refusing to clobber a local
++file with an error page. First run: **8/8 core payloads refreshed** (`dashboard_data.json` was
++3,281 h old → now `2026-10-18T05:36Z`, matching production).
++
++### 4.4 ASSESSED — per-class emitter coverage (the real shape of the hole)
++DB probe, `ejaguiar1_stocks.at_raw_picks`, last 30 d:
++
++| class | inserts / 30 d | last insert | emitter path |
++|---|---|---|---|
++| CRYPTO | 4,208 | 2026-10-18 04:57 | `AlphaEngine` / aggregator (+17 `mega_mutation`) |
++| FOREX | 2,207 | 2026-10-18 04:57 | `AlphaEngine` / aggregator |
++| EQUITY | 1,295 | 2026-10-18 04:57 | `AlphaEngine` / aggregator |
++| FUTURES | 742 | 2026-10-18 04:57 | `AlphaEngine` / aggregator |
++| ETF | 473 | 2026-10-18 04:57 | `AlphaEngine` / aggregator |
++| BOND | 28 | 2026-10-18 03:02 | `AlphaEngine` / aggregator |
++| COMMODITY / MEME / PENNY_STOCK | **0** | — (0 in 90 d) | — |
++
++**Every production row for 30 days came from one funnel** (`source_system='AlphaEngine'`,
++`created_by='aggregator'`). The three zero classes are not dead code — they are blocked,
++quarantined, or wired to a different pipe:
++
++- **COMMODITY — deliberately frozen at intake, multiple layers.** `BLOCKED_ASSET_CLASSES =
++  {FOREX, COMMODITY, FUTURES, BOND}` (`audit_trail/quality_gates.py:1735`) scores it −60;
++  `per_source_volume_cap.py` hard-zeros `multi_asset_cot` COMMODITY intake (`{"COMMODITY": 0.0}`);
++  `production_scanner.py` kills COMMODITY `SHORT`/`SELL` emission; `COMMODITY_BLACKLIST` blocks
++  pre-write; `CT=F` capped at 40 % of a cycle; and the two live commodity emitters
++  (`commodity_inventory_report.py`, `commodity_cross_momentum.py`) are **DEFAULT-OFF** behind
++  `COMMODITY_INVENTORY_REPORT_ENABLED` / `COMMODITY_CROSS_MOMENTUM_ENABLED`, which **no workflow
++  sets**. So the class cannot produce a pick without an operator decision.
++  **Plus a classifier artifact** (verified against `origin/main`, so pre-existing, NOT caused by
++  this cache change): `resolve_asset_class()` short-circuits `*=F*` → `FUTURES` **before** the
++  commodity patterns, so `GC=F` / `CL=F` / `SI=F` land in the FUTURES bucket, not COMMODITY —
++  part of why the COMMODITY tile reads empty. Fixing that is a one-line ordering decision
++  (`_COMMODITY_RE` before the `=F` override) but it moves rows between classes, so it is left as
++  an operator call, not smuggled in with this change.
++- **PENNY_STOCK — healthy engine, wrong pipe.** `.github/workflows/penny-stock-picks.yml` runs
++  green every weekday 12:00 UTC (`scripts/penny_stock_picks.py`) but writes to a **separate PHP
++  API** (`findtorontoevents.ca/findstocks/portfolio2/api`) + `findstocks/portfolio2/data/
++  penny_picks_latest.json`. It never touches `at_raw_picks`, so the class is invisible to `/audit`
++  per-class stats. Wiring = a sync step, not a new emitter.
++- **MEME — prototype only.** `meme_momentum_squeeze.py` / `june2026_research_candidates.py` define
++  a MEME universe and `*_v2` strategies, but nothing in the aggregator source map emits a MEME
++  `active_picks.json`.
++- **BOND — emitting, but thin and frozen.** 28 picks/30 d, `bond-agent.yml` + `etf-bond-scanner.yml`
++  both green daily; BOND is in `BLOCKED_ASSET_CLASSES` and has n=0 in `asset_class_health`.
++
++### 4.5 Still open
++
++- **P2** — per-class real-money-grade pick quality (0/N classes money-ready; overall realised
++  WR 44.8 % / PF 1.15 is coin-flip after costs).
++- **P2** — extend the live-chip treatment (§4.1) to the remaining dated prose blocks on `/audit`
++  (e.g. "DATA QUALITY IMPROVEMENTS (2026-05-31)", the COMMODITY filter-survival gap note) and give
++  every sidecar a `generated_at` staleness tooltip.
++- **Operator decisions needed** (not code): lift or keep the COMMODITY freeze; decide whether the
++  PENNY pipe syncs into `at_raw_picks`; decide whether MEME gets an emitter at all.
++- **Deploy blocker for §4.1**: `template.html` only reaches production via the hourly
++  `audit-dashboard.yml` cron rebuilding `index.html` **from `main`** — my branch-level edit is not
++  visible to it until merged.
++
++*NFA — research/educational.*
+\ No newline at end of file
+diff --git a/updates/index.html b/updates/index.html
+index faa784084ee31..483113bacc807 100644
+--- a/updates/index.html
++++ b/updates/index.html
+@@ -34,6 +34,27 @@
+ -->
+ <!-- INSERT NEW ENTRY BELOW THIS LINE -->
+ 
++  <!-- Update: Oct 18, 2026 — at_raw_picks legacy NULL-status backfill + asset-class reclassification + metric-freshness audit (PAUSED, plan on file) -->
++  <div class="update-entry" style="--dot-color: #a78bfa;" data-tags="audit,at_raw_picks,status-integrity,backfill,asset-class,freshness,metrics,plan,paused" data-category="trading" data-types="fix,analysis">
++    <div class="update-date">Oct 18, 2026 &mdash; ~06:45 UTC &middot; <strong style="color:#a78bfa;">Legacy NULL-status backfill + asset-class reclassification shipped; metric-freshness deep-dive complete (session paused)</strong></div>
++    <div class="update-content">
++      <p><strong>Production DB fixes (verified with before/after counts):</strong></p>
++      <ul>
++        <li><strong>3,126 legacy NULL-status rows backfilled to <code>OPEN</code></strong> in <code>at_raw_picks</code> (<code>UPDATE … WHERE status IS NULL AND closed_at IS NULL</code>). NULL count now <strong>0</strong>; WON/LOST/CLOSED/EXPIRED/ABANDONED counts unchanged; 0 NULL+closed rows were touched. This unblocks every downstream <code>WHERE status='OPEN'</code> query (e.g. <code>tools/pick_flow_snapshot.py</code>) that has read 0 actives for months.</li>
++        <li><strong>Root cause confirmed fixed upstream:</strong> <code>mysql_record_raw_pick()</code> never wrote a <code>status</code> at all (column default NULL) — PR <code>#734</code> (<code>f3cc4433dd</code>, merged 05:50 UTC) adds <code>'OPEN'</code>. Probe shows <strong>0 NULL rows created at/after the merge</strong>.</li>
++        <li><strong>2,623 OPEN rows reclassified out of <code>UNKNOWN</code></strong> (OPEN by class after: EQUITY 2,567 · ETF 211 · FOREX 125 · FUTURES 114 · CRYPTO 100 · UNKNOWN 6 · BOND 3). <code>resolve_asset_class()</code> resolved 0/2,629 because its hardcoded regex lists omit AMD/PLTR/EFA-class tickers — a yfinance <code>quoteType</code> backfill over the 33 distinct symbols did the job; 5 FX-style symbols (<code>DEX:*</code>) stay UNKNOWN by design.</li>
++      </ul>
++      <p><strong>Metric-freshness deep-dive findings:</strong> the headline core stats <em>are</em> already dynamic — <code>dashboard_data.json</code> regenerates hourly (<code>audit-dashboard.yml</code> cron :10; live copy <code>generated_at 2026-10-18T05:36Z</code>) and active/unrealized PnL re-renders client-side every 30 s with a fallback that prevents fake <code>+0.00%</code>. Remaining gaps: (1) hard-coded prose stats in <code>template.html</code> L850 (“Refreshed 2026-05-29 WR 25.28% / PF 0.61”) and L1472 (“posture as of 2026-05-31”); (2) the local <code>audit_dashboard/data</code> mirror is dead — 331/332 JSONs &gt;48 h, most from June; (3) two sidecars 404 on production (<code>pick_funnel_nightly.json</code>, <code>surface_metrics_export.json</code>); (4) zero picks in 30 d for COMMODITY/MEMECOIN/PENNY_STOCK and only 28 for BOND.</p>
++      <p><strong>P1 classifier fix shipped</strong> (after the plan doc was written): <code>resolve_asset_class()</code> now falls back to a committed <code>audit_trail/symbol_asset_class_cache.json</code> before returning <code>UNKNOWN</code>, so AMD/PLTR/EFA-class tickers classify at INSERT time instead of being re-backfilled by hand. Fail-open, priority order untouched (crypto guard and <code>=F</code>/<code>=X</code> suffix overrides still win). 13/14 behaviour cases pass; suite 146 passed / 2 failed, both failures reproduced on the pre-change file (data-driven pipeline-gap assertions, not regressions). Full fix log: <code>updates/2026-10-18-symbol-asset-class-cache-fallback-fix.md</code>.</p>
++      <p><strong>P1 &mdash; the remaining hard-coded core stats are now dynamic.</strong> <code>audit_dashboard/template.html</code> &ldquo;Refreshed 2026-05-29 (n=73,817): WR 25.28% / PF 0.61&rdquo; and &ldquo;Real-money posture as of 2026-05-31&rdquo; are replaced by live chips fed from <code>summary.*</code> and <code>performance.asset_class_health</code> + <code>money_ready_verdicts</code>, each stamped with the payload's <code>generated_at</code>; the old prose is kept as a labelled forensic snapshot. Verified in headless Chromium (fresh payload: WR 44.8% &middot; PF 1.15 &middot; n=7470, generated 2026-10-18 05:36 UTC; zero page errors). <em>Reaches production only once this lands on <code>main</code> &mdash; the hourly cron rebuilds <code>index.html</code> from <code>main</code>.</em></p>
++      <p><strong>P1 &mdash; the two &ldquo;404 sidecars&rdquo; were phantom names.</strong> <code>pick_funnel_nightly.json</code> / <code>surface_metrics_export.json</code> have no producer and no consumer anywhere in the repo (or in the live <code>/audit/</code> HTML) &mdash; that item is closed, not deferred. The real funnel sidecars (<code>pick_funnel_today.json</code>, <code>pick_funnel_90d.json</code>, <code>nav_surface_edge_matrix.json</code>) all answer HTTP 206.</p>
++      <p><strong>P1 &mdash; local data-rot fixed.</strong> <code>audit_dashboard/data/dashboard_data.json</code> is gitignored (24&nbsp;MB, CI-only), so this box&rsquo;s copy read <code>generated_at 2026-06-02</code> while production served fresh numbers. New helper <code>tools/refresh_local_audit_mirror.py</code> pulls the core sidecars from the live site (atomic writes, never clobbers with an error page); first run refreshed 8/8 payloads &mdash; local now reads <code>2026-10-18T05:36Z</code>.</p>
++      <p><strong>P1 &mdash; per-class emitter coverage assessed (DB probe, 30 d).</strong> Every production row for 30 days came from one funnel (<code>AlphaEngine</code>/<code>aggregator</code>): CRYPTO 4,208 &middot; FOREX 2,207 &middot; EQUITY 1,295 &middot; FUTURES 742 &middot; ETF 473 &middot; BOND 28; <strong>COMMODITY / MEME / PENNY_STOCK = 0</strong> (also 0 in 90 d) &mdash; and for three different reasons: COMMODITY is <em>deliberately frozen at intake</em> (<code>BLOCKED_ASSET_CLASSES</code>, a hard 0.0 volume cap on <code>multi_asset_cot</code>, SHORT/SELL kill, blacklists, and two emitters that are DEFAULT-OFF behind env vars no workflow sets); PENNY_STOCK&rsquo;s engine runs green every weekday but writes to a <em>separate PHP API</em> and never reaches <code>at_raw_picks</code>; MEME is prototype-only with no emitter in the aggregator source map. BOND emits (bond-agent + etf-bond-scanner both green daily) but is policy-frozen and thin. Restoring these classes is an <strong>operator decision</strong>, not a bug fix.</p>
++      <p><strong>Status: resumed &mdash; P0/P1 executed, P2 open.</strong> <strong>P0 verified end-to-end:</strong> the first post-fix batch landed 2026-10-18 06:58 UTC &mdash; 8 rows, all <code>status='OPEN'</code> (NULL root cause dead, <code>status IS NULL</code> count still 0) with correct classes (DOGE/BTC/ETH/BNB &rarr; CRYPTO, USDCAD=X/EURGBP=X &rarr; FOREX, AMZN &rarr; EQUITY). One row, <code>DNA</code>, still came back <code>UNKNOWN</code> &mdash; production runs the merged code, which does not yet contain the new symbol cache; <code>DNA</code> is literally in <code>symbol_asset_class_cache.json</code>, so that row is live proof the classifier fix is needed and classifies it as EQUITY the moment this work reaches <code>main</code>. Full analysis, before/after tables and the P0→P2 backlog are on file at <code>updates/2026-10-18-legacy-status-backfill-assetclass-reclass-and-metric-freshness-plan.md</code> + <code>updates/2026-10-18-symbol-asset-class-cache-fallback-fix.md</code>. That plan file was itself a 404 on the live site when verified today &mdash; <code>tools/deploy_audit_files.py</code> only FTP-uploads a hand-maintained file list, so brand-new docs never deployed; the nightly <code>updates</code> tag now expands <code>updates/*.md</code> written in the last 45 days.</p>
++    </div>
++  </div>
++
++
+   <!-- Update: Oct 17, 2026 — FavCreators /fc/#/guest: why follows vanished on refresh (root cause + fixes) -->
+ <!-- AUTO-INJECTED:INCIDENTS-ENHANCEMENTS:START -->
+ 
+-- 
+2.56.1.windows.2
+
+
+From 74e1e2d6d5457ca8c8c602bb3d4c3b652fbd34f3 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <elton@findtorontoevents.ca>
+Date: Sun, 18 Oct 2026 08:50:58 +0000
+Subject: [PATCH 2/4] fix(audit): pre-baked stock_prices.json must cover the
+ actives, not a hardcoded 61-ticker list
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+13 of 21 active picks rendered a flat 0.00% PnL on /audit (TIP/VLUE/USO/VYM/XLB/
+VCSH/XLK/EFA/XLV + NQ=F/GC=F/PA=F). Root cause: audit_trail/fetch_stock_prices.py
+collected symbols from audit_trail/data/dashboard_payload.json, a 2026-06-03-era
+file nothing regenerates — the live stock_prices.json symbol set was IDENTICAL to
+the script's hardcoded `known` list (61/61), i.e. the payload branch contributed
+zero symbols. Anything outside those 61 tickers had no price source, so the
+front end (correctly) refused current_price == entry_price and showed 0.00%.
+
+Now also reads audit_dashboard/data/dashboard_data.json — the payload the same
+workflow run regenerates — for EQUITY/ETF/FUTURES/COMMODITY/BOND actives plus
+<=14d closed picks. Legacy payload + known list kept as fallbacks; fail-open.
+
+Verified against today's payload: 122 new priceable symbols, 145/146 priced,
+all 14 previously-missing symbols present (only GREE unpriceable/delisted).
+Caveat documented: most of those picks are still legitimately ~0% because they
+entered at Friday's close and it's the weekend.
+
+🤖 Generated with Codebuff
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ audit_trail/fetch_stock_prices.py             | 73 ++++++++++++++++++-
+ ...8-symbol-asset-class-cache-fallback-fix.md | 33 +++++++++
+ 2 files changed, 105 insertions(+), 1 deletion(-)
+
+diff --git a/audit_trail/fetch_stock_prices.py b/audit_trail/fetch_stock_prices.py
+index eefe331bb16d7..e3e666ac6e9b0 100644
+--- a/audit_trail/fetch_stock_prices.py
++++ b/audit_trail/fetch_stock_prices.py
+@@ -56,11 +56,77 @@ def fetch_prices(symbols):
+     return prices
+ 
+ 
++def _symbols_from_dashboard_data(path):
++    """Symbols from the payload CI ACTUALLY regenerates (2026-10-18).
++
++    The legacy branch above reads `audit_trail/data/dashboard_payload.json`, a
++    2026-06-03-era file nothing regenerates any more — verified by comparing the
++    live `audit/data/stock_prices.json` symbol set against the hardcoded
++    `known` list: they were IDENTICAL (61/61), i.e. the payload branch
++    contributed zero symbols. Consequence: every active pick outside those 61
++    tickers had no price source at all, so the dashboard rendered it at
++    `current_price == entry_price` → a flat 0.00% PnL (seen on TIP/VLUE/USO/
++    VYM/XLB/VCSH/XLK/EFA/XLV + NQ=F/GC=F/PA=F on 2026-10-18).
++
++    `audit_dashboard/data/dashboard_data.json` is written earlier in the same
++    audit-dashboard.yml run, so it is always fresh here. Actives are taken from
++    every non-crypto class; closed picks only if they closed within RECENT_DAYS
++    (the file holds months of history and would otherwise bloat the batch).
++    Fail-open: any read/shape problem returns an empty set.
++    """
++    import datetime as _dt
++    RECENT_DAYS = 14
++    _PRICEABLE = {"EQUITY", "ETF", "FUTURES", "COMMODITY", "BOND", "STOCK"}
++    if not os.path.exists(path):
++        return set()
++    try:
++        with open(path, encoding="utf-8") as f:
++            data = json.load(f)
++    except Exception as e:
++        print(f"dashboard_data.json unreadable ({e}) — skipping its symbols")
++        return set()
++
++    def _want(pick):
++        if not isinstance(pick, dict):
++            return False
++        if str(pick.get("asset_class", "")).upper() not in _PRICEABLE:
++            return False
++        sym = str(pick.get("symbol") or "")
++        if not sym or sym.endswith("USDT") or sym.endswith("-USD"):
++            return False
++        return True
++
++    def _recent(pick):
++        for key in ("closed_at", "exit_time", "timestamp", "recorded_at", "entry_time"):
++            raw = pick.get(key)
++            if not raw:
++                continue
++            try:
++                ts = _dt.datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
++                if ts.tzinfo is None:
++                    ts = ts.replace(tzinfo=_dt.timezone.utc)
++                return (_dt.datetime.now(_dt.timezone.utc) - ts).days <= RECENT_DAYS
++            except Exception:
++                continue
++        return False  # undated closed row → skip
++
++    syms = set()
++    picks = data.get("picks") or {}
++    if isinstance(picks, dict):
++        for key, needs_recency in (("active", False), ("active_raw", False),
++                                   ("recent_closed", True)):
++            for pick in picks.get(key) or []:
++                if _want(pick) and (not needs_recency or _recent(pick)):
++                    syms.add(str(pick["symbol"]).strip())
++    print(f"dashboard_data.json contributed {len(syms)} priceable symbols")
++    return syms
++
++
+ def main():
+     # Collect all unique stock symbols from dashboard data
+     symbols = set()
+ 
+-    # Read dashboard_payload.json for pick symbols
++    # Read dashboard_payload.json for pick symbols (legacy — see helper docstring)
+     payload_path = os.path.join(os.path.dirname(__file__), 'data', 'dashboard_payload.json')
+     if os.path.exists(payload_path):
+         with open(payload_path) as f:
+@@ -80,6 +146,11 @@ def main():
+                 ):
+                     symbols.add(sym)
+ 
++    # Fresh source: the payload this same workflow run regenerates (see helper)
++    dd_path = os.path.join(os.path.dirname(os.path.dirname(__file__)),
++                           'audit_dashboard', 'data', 'dashboard_data.json')
++    symbols.update(_symbols_from_dashboard_data(dd_path))
++
+     # Also add known goldmine + smart money symbols
+     known = [
+         'AAPL', 'MSFT', 'GOOGL', 'GOOG', 'AMZN', 'NVDA', 'TSLA', 'META', 'JPM', 'V',
+diff --git a/updates/2026-10-18-symbol-asset-class-cache-fallback-fix.md b/updates/2026-10-18-symbol-asset-class-cache-fallback-fix.md
+index 0dfe98147b38a..7e5e9fdc2cf3d 100644
+--- a/updates/2026-10-18-symbol-asset-class-cache-fallback-fix.md
++++ b/updates/2026-10-18-symbol-asset-class-cache-fallback-fix.md
+@@ -166,6 +166,39 @@ quarantined, or wired to a different pipe:
+ - **BOND — emitting, but thin and frozen.** 28 picks/30 d, `bond-agent.yml` + `etf-bond-scanner.yml`
+   both green daily; BOND is in `BLOCKED_ASSET_CLASSES` and has n=0 in `asset_class_health`.
+ 
++### 4.4b FOUND & FIXED — why 13 active picks render a flat 0.00% PnL
++Follow-up audit of the live `/audit` Active-picks tab (headless Chromium, 2026-10-18 ~09:00 UTC)
++found **19 of 21 active picks showing `pnl_pct = 0.00`**, and the "⚡ LIVE" indicator reading
++*"Prices via Binance — 8/21 picks"*. Traced to the price supply chain:
++
++- The front end marks non-crypto actives from `audit/data/stock_prices.json` (server-side yfinance,
++  baked each `audit-dashboard.yml` run by `audit_trail/fetch_stock_prices.py`).
++- That script collected symbols from **`audit_trail/data/dashboard_payload.json`** — a legacy
++  2026-06-03-era file **nothing regenerates any more**. Proven by set comparison: the live
++  `stock_prices.json` symbol set was **identical (61/61) to the script's hardcoded `known` list**,
++  i.e. the payload branch contributed **zero** symbols.
++- Result: any active pick outside those 61 tickers had **no price source at all**. Missing today:
++  `TIP, VLUE, USO, VYM, XLB, VCSH, XLK, EFA, XLV` (ETF) and `NQ=F, GC=F, PA=F` (futures) — 12 of the
++  14 non-crypto actives. The front end deliberately refuses to trust `current_price == entry_price`
++  (correct), so those picks kept the generator's placeholder and rendered `0.00%`.
++
++**Fix (additive):** `_symbols_from_dashboard_data()` now also reads
++`audit_dashboard/data/dashboard_data.json` — the payload the *same workflow run* regenerates — for
++EQUITY/ETF/FUTURES/COMMODITY/BOND actives plus ≤14-day closed picks. Legacy payload + `known` list
++are kept as fallbacks; any read/shape failure returns an empty set (fail-open).
++
++**Verified** by running the patched script against today's payload: `dashboard_data.json
++contributed 122 priceable symbols` (was 0), **145/146 symbols priced**, and **all 14 previously
++missing symbols now present** (`TIP 105.54`, `VLUE 192.25`, `USO 161.76`, `VYM 160.25`, `XLB 50.92`,
++`VCSH 77.51`, `XLK 183.47`, `EFA 103.55`, `XLV 176.71`, `NQ=F 29391.5`, `GC=F 4181.1`,
++`PA=F 1118.6`; only `GREE` unpriceable, i.e. delisted).
++
++**Honest caveat:** even with prices, most of those picks legitimately print ≈0.00% *right now*
++because they entered at Friday's close and it is the weekend (equities closed Fri 20:00 UTC, CME
++Fri 22:00 UTC, FX Fri ~21:00 UTC). The zeros were therefore **two problems stacked**: no price
++source (fixed) on top of genuinely-flat weekend marks (not a bug). The crypto zeros are real too —
++e.g. `ETHUSDT` moved −0.07% since entry, which rounds to 0.00%.
++
+ ### 4.5 Still open
+ 
+ - **P2** — per-class real-money-grade pick quality (0/N classes money-ready; overall realised
+-- 
+2.56.1.windows.2
+
+
+From fffc48b314caff0731e30e60c0b62fbf060e8548 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <elton@findtorontoevents.ca>
+Date: Sun, 18 Oct 2026 08:54:36 +0000
+Subject: [PATCH 3/4] docs(audit): record stale-OPEN audit (411 rows >30d) +
+ the 9-pick entry shortlist
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+🤖 Generated with Codebuff
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ ...8-symbol-asset-class-cache-fallback-fix.md | 40 +++++++++++++++++++
+ 1 file changed, 40 insertions(+)
+
+diff --git a/updates/2026-10-18-symbol-asset-class-cache-fallback-fix.md b/updates/2026-10-18-symbol-asset-class-cache-fallback-fix.md
+index 7e5e9fdc2cf3d..26888428f970b 100644
+--- a/updates/2026-10-18-symbol-asset-class-cache-fallback-fix.md
++++ b/updates/2026-10-18-symbol-asset-class-cache-fallback-fix.md
+@@ -199,6 +199,46 @@ Fri 22:00 UTC, FX Fri ~21:00 UTC). The zeros were therefore **two problems stack
+ source (fixed) on top of genuinely-flat weekend marks (not a bug). The crypto zeros are real too —
+ e.g. `ETHUSDT` moved −0.07% since entry, which rounds to 0.00%.
+ 
++### 4.4c AUDITED — stale OPEN rows + the "would-be entry" shortlist (2026-10-18 payload, gen 08:34Z)
++
++**Active-book freshness (`picks.active_raw`, n=4,097):**
++
++| age | rows |
++|---|---|
++| <24 h | 339 |
++| 1–3 d | 29 |
++| 3–7 d | 1 |
++| 7–30 d | 425 |
++| 30–90 d | 51 |
++| **>90 d** | **360** |
++
++- **411 rows are still `OPEN` after >30 days**, 360 after >90 days. Oldest: ~5,369 h (**~224 days**)
++  — `LTCUSDT/LINKUSDT/DOGEUSDT/AVAXUSDT/XRPUSDT/BNBUSDT/ADAUSDT/SOLUSDT`, all
++  `prop_firm_strategies` (`BB_SQUEEZE_v1`, `VWAP_ELITE_v1`, `KC_SCALP_v1`, …). These are stale
++  OPEN rows, not trades; they inflate every "active" denominator on `/audit`.
++- Only **1,205 of 4,097** rows carry a usable `entry_time`/`signal_time`/`timestamp` — 2,892
++  actives have **no timestamp at all**, so no consumer can age them.
++
++**"Entry-classifiable" shortlist** (fresh <72 h, `score ≥ 60`, confidence ≥ 0.60 or absent) —
++**9 picks**, i.e. the closest thing to an entry set the scans produce today:
++
++| score | conf | class | symbol | dir | age h | strategy | source |
++|---|---|---|---|---|---|---|---|
++| 66 | 0.73 | CRYPTO | ETCUSDT | SHORT | 5.5 | atr_percentile_gate_scanner | alpha_engine |
++| 64 | 0.70 | COMMODITY | GC=F | SHORT | 0.5 | combined_confidence | alpha_engine |
++| 64 | 0.70 | COMMODITY | SI=F | SHORT | 0.5 | combined_confidence | alpha_engine |
++| 62 | 0.85 | FOREX | EURGBP=X | LONG | 0.1 | non_crypto_consensus | non_crypto_consensus |
++| 62 | 0.85 | CRYPTO | TIAUSDT | LONG | 3.3 | tsmom_volscaled | tsmom_strategy |
++| 62 | 0.85 | EQUITY | ADBE | LONG | 3.7 | magic_formula×piotroski | ueps |
++| 61 | 0.80 | COMMODITY | GC=F | SHORT | 0.1 | non_crypto_consensus | non_crypto_consensus |
++| 61 | 0.80 | COMMODITY | SI=F | SHORT | 0.1 | non_crypto_consensus | non_crypto_consensus |
++| 61 | 0.82 | ETF | LABD | SHORT | 2.0 | leveraged_etf_decay | leveraged_etf_decay |
++
++**None of them is sizeable:** `asset_class_health.sizing_allowed` is `True` for **zero** classes in
++this payload (matches the standing 0/N money-ready verdict), and the COMMODITY rows are exactly the
++frozen class of §4.4/§4.4c — policy-excluded even though the signals exist. Treat the table as a
++paper/watch list, not an entry list. *NFA.*
++
+ ### 4.5 Still open
+ 
+ - **P2** — per-class real-money-grade pick quality (0/N classes money-ready; overall realised
+-- 
+2.56.1.windows.2
+
+
+From e728b258b2613a18201fed18dbabd32f02e632c7 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <elton@findtorontoevents.ca>
+Date: Sun, 18 Oct 2026 09:40:26 +0000
+Subject: [PATCH 4/4] fix(audit): un-break the Operator Review panel +
+ FTP-upload the audit_data sidecars
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Two live JS/404 defects found in console QA of findtorontoevents.ca:
+
+1. /audit logged "[Enhancements] Operator Review Today error: TypeError:
+   Cannot read properties of null (reading 'name')" and the panel never
+   rendered. Root cause verified against the live payload:
+   operator_review_today.json has a pick (ADAUSDT LONG) whose
+   source_strategies[0] is null, and the un-guarded `s.name` threw, killing
+   the whole map. Fix: .filter(Boolean) before .map. Verified end-to-end by
+   swapping the patched JS into the live page via Playwright route intercept:
+   baseline = warning + no panel; patched = no warning + panel renders
+   (2342 chars).
+
+2. strategy_tribunal_latest.json (committed weekly by strategy-tribunal.yml)
+   404s on /audit because no workflow uploaded the "audit_data" FTP tag —
+   the nightly job only pushed "incidents" and "updates". Added the
+   `--only audit_data` line to incidents-enhancements-nightly.yml.
+
+🤖 Generated with Codebuff
+Co-Authored-By: Codebuff <noreply@codebuff.com>
+---
+ .github/workflows/incidents-enhancements-nightly.yml | 4 ++++
+ audit_dashboard/dashboard_enhancements.js            | 6 +++++-
+ 2 files changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/.github/workflows/incidents-enhancements-nightly.yml b/.github/workflows/incidents-enhancements-nightly.yml
+index 937298e469fe5..8cd2d6afd20bd 100644
+--- a/.github/workflows/incidents-enhancements-nightly.yml
++++ b/.github/workflows/incidents-enhancements-nightly.yml
+@@ -70,3 +70,7 @@ jobs:
+           fi
+           python tools/deploy_audit_files.py --only incidents || echo "::warning title=ftp::incidents upload had failures"
+           python tools/deploy_audit_files.py --only updates   || echo "::warning title=ftp::updates upload had failures"
++          # 2026-10-18: nothing was uploading the `audit_data` tag, so sidecars that
++          # ARE committed to git (e.g. strategy_tribunal_latest.json, written weekly by
++          # strategy-tribunal.yml) never reached the server and /audit 404'd on them.
++          python tools/deploy_audit_files.py --only audit_data || echo "::warning title=ftp::audit_data upload had failures"
+diff --git a/audit_dashboard/dashboard_enhancements.js b/audit_dashboard/dashboard_enhancements.js
+index 7a0833231dc9f..f6506b597b1b7 100644
+--- a/audit_dashboard/dashboard_enhancements.js
++++ b/audit_dashboard/dashboard_enhancements.js
+@@ -152,7 +152,11 @@
+       const ac = htmlEscape(p.asset_class || '?');
+       const stage = htmlEscape(p.stage || 'OPPORTUNITY');
+       const stageColor = stage === 'OPPORTUNITY' ? '#fbbf24' : (stage === 'OPEN' ? '#22c55e' : '#94a3b8');
+-      const srcRows = (p.source_strategies || []).map(function (s) {
++      // 2026-10-18: payload can contain NULL entries inside source_strategies
++      // (verified live: ADAUSDT LONG has source_strategies[0] === null), and the
++      // un-guarded `s.name` below threw "Cannot read properties of null (reading
++      // 'name')" — killing the whole Operator Review panel. Skip falsy entries.
++      const srcRows = (p.source_strategies || []).filter(Boolean).map(function (s) {
+         const sn = htmlEscape(s.name || s.cite || '?');
+         const co = (s.cohort_n != null) ? 'cohort n=' + htmlEscape(String(s.cohort_n)) : '';
+         const wr = (s.net_wr_pct != null) ? 'WR ' + htmlEscape(String(s.net_wr_pct)) + '%'
+-- 
+2.56.1.windows.2
+

@@ -1,0 +1,109 @@
+From 05207516b73499cf7e024875697b2f94415bac1d Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 17:49:45 -0500
+Subject: [PATCH 1/2] test(canary): nested JSON with conflict markers - proves
+ conflict-marker-check now reaches nested paths
+
+THROWAWAY BRANCH. Intent: a run that FAILS with '::error::Unresolved merge conflict markers found in tracked files:'
+and the path canary_nested/proof.json. Before PR #1845 the paths: filter was root-only, so this file could have sat on
+main forever with the gate green. Delete after recording the run.
+---
+ canary_nested/proof.json | 7 +++++++
+ 1 file changed, 7 insertions(+)
+ create mode 100644 canary_nested/proof.json
+
+diff --git a/canary_nested/proof.json b/canary_nested/proof.json
+new file mode 100644
+index 0000000000000..257f683c7bdc6
+--- /dev/null
++++ b/canary_nested/proof.json
+@@ -0,0 +1,7 @@
++{
++<<<<<<< HEAD
++  "side": "ours"
++=======
++  "side": "theirs"
++>>>>>>> abcdef0
++}
+-- 
+2.56.1.windows.2
+
+
+From 3ff447d0ac9d9890c0eb4e60bfd5e5035927287c Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 17:48:12 -0500
+Subject: [PATCH 2/2] ci(conflict-marker): the path filters were root-only, so
+ nested JSON was never scanned
+
+A bare `*.json` in an Actions paths: filter does not cross `/`. Every pattern in this workflow was root-only, so a
+commit touching `eltonaguiar/findtorontoevents_antigravity.ca/CLAIMS/*.json` never started the gate - and that is
+exactly where four files reached main with literal <<<<<<< HEAD markers (83d53c91, 2026-12-09T22:40Z). The corpus's
+own validate_corpus then failed on invalid JSON for every agent for an hour.
+
+The comment above the `*.json` entry even argues 'JSON is the founding case' while the pattern structurally could not
+see the JSON that had the markers. Both push and pull_request filters are now recursive (`**/*.ext`); [!docs/**] is
+unchanged. No scan logic changed - only which commits reach it.
+---
+ .github/workflows/conflict-marker-check.yml | 33 ++++++++++++---------
+ 1 file changed, 19 insertions(+), 14 deletions(-)
+
+diff --git a/.github/workflows/conflict-marker-check.yml b/.github/workflows/conflict-marker-check.yml
+index 22d7b47769beb..778ea82b892c3 100644
+--- a/.github/workflows/conflict-marker-check.yml
++++ b/.github/workflows/conflict-marker-check.yml
+@@ -14,19 +14,24 @@ name: Conflict Marker Check
+     # fix/* branches and 96 claude/* branches today, so an allow-list of prefixes cannot cover it.
+     branches: ['**']
+     paths:
+-      - '*.py'
+-      - '*.php'
+-      - '*.js'
++      # 2026-12-09 (incident): every pattern below was a ROOT-ONLY glob. In GitHub Actions a bare `*.json` does
++      # not cross `/`, so `eltonaguiar/.../CLAIMS/blacklist-reconciler.json` never triggered this gate - and that is
++      # where four files were committed to main with literal <<<<<<< HEAD markers (83d53c91, 22:40Z), leaving invalid
++      # JSON at the root of the corpus and validate_corpus red for everyone for an hour. Each extension is now
++      # recursive (`**/`), which is what the comment below always assumed it was doing.
++      - '**/*.py'
++      - '**/*.php'
++      - '**/*.js'
+       # '*.json' STAYS (reverted 2026-12-09). It was briefly removed to cut frequency and
+       # put back the same hour: the header above records that this workflow exists because a
+       # 442-file unresolved merge put markers into JSON, json.load swallowed the ValueError
+       # and the dashboard silently showed 13/1357 active picks. JSON is the founding case.
+       # It would not have helped either - of the last 100 runs, 99 were pull_request and 1
+       # push (data commits carry [skip ci]), so the push trigger is not where the volume is.
+-      - '*.json'
+-      - '*.yaml'
+-      - '*.yml'
+-      - '*.md'
++      - '**/*.json'
++      - '**/*.yaml'
++      - '**/*.yml'
++      - '**/*.md'
+       - '!docs/**'
+   # 2026-12-09: the same measurement the '*.json' note above records - 99 of the last 100
+   # runs were pull_request and 1 push - because the PR side, where the volume is, had no
+@@ -34,13 +39,13 @@ name: Conflict Marker Check
+   # of them cannot produce a different verdict. 733 runs / 753 min in the usage window.
+   pull_request:
+     paths:
+-      - '*.py'
+-      - '*.php'
+-      - '*.js'
+-      - '*.json'
+-      - '*.yaml'
+-      - '*.yml'
+-      - '*.md'
++      - '**/*.py'
++      - '**/*.php'
++      - '**/*.js'
++      - '**/*.json'
++      - '**/*.yaml'
++      - '**/*.yml'
++      - '**/*.md'
+       - '!docs/**'
+   workflow_dispatch:
+ 
+-- 
+2.56.1.windows.2
+

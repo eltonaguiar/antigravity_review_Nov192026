@@ -1,0 +1,1550 @@
+From 66af296c423f6d665a0acbc2cba86e7e761fae53 Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <eaguiar2015@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 02:21:51 +0000
+Subject: [PATCH 1/2] fix(gha): repair 5 real workflow defects + drop invalid
+ concurrency.queue
+
+Swept all 383 workflow YAMLs, dispatched 20 on main, read the logs. Five
+genuine repo defects fixed, each with the failing run id cited inline:
+
+- dna_strategy_pipeline: Generate Active Picks hit its 30m cap at 30m16s
+  (run 45730970357); 4 of the previous 6 runs died the same way. 30 -> 45,
+  matching the evolve-strategies budget.
+- won-pnl-contradiction-backfill: APPLY="false" was passed unquoted, giving
+  "error: unrecognized arguments: false" (run 45740864308). The companion
+  DRY_RUN/--dry-run-only branch was dead code - the script only defines
+  --apply and --report. APPLY="" and the dead branch deleted.
+- closed-picks-command: "No module named 'signal_aggregator'" (run
+  45740823581) because the script is run by path, putting ./signal_aggregator
+  on sys.path. PYTHONPATH=${{ github.workspace }} added.
+- pod-h201-forward-clock: "No module named 'scipy'" (run 45740844705) from
+  tools/per_class_edge_harness.py:28. scipy added to the install line.
+- weekly-scorecard: bare `git push` lost the race - "! [rejected] main ->
+  main (fetch first)" (run 45740861437). Switched to
+  .github/scripts/safe_push.sh, the repo standard.
+
+Also removed `concurrency.queue: max` from crypto-ohlcv-refresh,
+daily-prices-yf-refresh, db-freshness-guardian and stocks-daily. `queue:` is
+not a valid child of `concurrency:`; GitHub silently ignored it but actionlint
+flagged it. Repo now has 0 real actionlint errors (was 4).
+
+Recovered 4 markdown files from closed PR #1149 that were lost in the squash
+(commit 6542e7382e60): emitter-mute-kill-proposal, supply-bottleneck-analysis,
+wired-pm-classification, 2026-11-25-open-backlog-resolver-fixes.
+
+Verification: 381/381 YAML parse OK; 31 run: blocks all pass `bash -n`;
+`actionlint -oneline *.yml | grep -v shellcheck` == 0; masking lint
+--fail-on-new rc=0, 0 NEW. See updates/2026-11-26-gha-workflow-sweep.md.
+---
+ .github/workflows/closed-picks-command.yml    |   8 +
+ .github/workflows/crypto-ohlcv-refresh.yml    |   1 -
+ .github/workflows/daily-prices-yf-refresh.yml |   1 -
+ .github/workflows/db-freshness-guardian.yml   |   1 -
+ .github/workflows/dna_strategy_pipeline.yml   |   6 +-
+ .github/workflows/pod-h201-forward-clock.yml  |   5 +-
+ .github/workflows/stocks-daily.yml            |   1 -
+ .github/workflows/weekly-scorecard.yml        |   7 +-
+ .../won-pnl-contradiction-backfill.yml        |  15 +-
+ .../emitter-mute-kill-proposal-2026-11-25.md  | 508 ++++++++++++++++++
+ .../supply-bottleneck-analysis-2026-11-25.md  | 240 +++++++++
+ reports/wired-pm-classification-2026-11-25.md | 240 +++++++++
+ .../2026-11-25-open-backlog-resolver-fixes.md | 112 ++++
+ updates/2026-11-26-gha-workflow-sweep.md      | 203 +++++++
+ 14 files changed, 1334 insertions(+), 14 deletions(-)
+ create mode 100644 reports/emitter-mute-kill-proposal-2026-11-25.md
+ create mode 100644 reports/supply-bottleneck-analysis-2026-11-25.md
+ create mode 100644 reports/wired-pm-classification-2026-11-25.md
+ create mode 100644 updates/2026-11-25-open-backlog-resolver-fixes.md
+ create mode 100644 updates/2026-11-26-gha-workflow-sweep.md
+
+diff --git a/.github/workflows/closed-picks-command.yml b/.github/workflows/closed-picks-command.yml
+index e468b0abdca13..77a26b8caf3f9 100644
+--- a/.github/workflows/closed-picks-command.yml
++++ b/.github/workflows/closed-picks-command.yml
+@@ -37,6 +37,14 @@ jobs:
+       
+       - name: Send Closed Picks Summary
+         env:
++          # closed_picks_command.py does `from signal_aggregator.picks_router
++          # import PicksRouter`. Running it as
++          # `python signal_aggregator/closed_picks_command.py` puts
++          # ./signal_aggregator on sys.path instead of the repo root, so the
++          # package import failed with "No module named 'signal_aggregator'"
++          # (run 45740823581). Pinning PYTHONPATH to the workspace makes the
++          # repo root importable regardless of how the script is invoked.
++          PYTHONPATH: ${{ github.workspace }}
+           DISCORD_MASTER_PICKS: ${{ secrets.DISCORD_MASTER_PICKS }}
+         run: |
+           python signal_aggregator/closed_picks_command.py ${{ github.event.inputs.days || '30' }}
+diff --git a/.github/workflows/crypto-ohlcv-refresh.yml b/.github/workflows/crypto-ohlcv-refresh.yml
+index a1ecf1be72cfe..a7c50f1428670 100644
+--- a/.github/workflows/crypto-ohlcv-refresh.yml
++++ b/.github/workflows/crypto-ohlcv-refresh.yml
+@@ -15,7 +15,6 @@ name: crypto-ohlcv refresh
+ concurrency:
+   group: crypto-ohlcv-refresh
+   cancel-in-progress: false
+-  queue: max
+ 
+ permissions:
+   contents: read
+diff --git a/.github/workflows/daily-prices-yf-refresh.yml b/.github/workflows/daily-prices-yf-refresh.yml
+index 649653514df71..39596f95e9e2d 100644
+--- a/.github/workflows/daily-prices-yf-refresh.yml
++++ b/.github/workflows/daily-prices-yf-refresh.yml
+@@ -12,7 +12,6 @@ permissions:
+ concurrency:
+   group: daily-prices-yf-refresh
+   cancel-in-progress: false
+-  queue: max
+ jobs:
+   refresh:
+     runs-on: ubuntu-latest
+diff --git a/.github/workflows/db-freshness-guardian.yml b/.github/workflows/db-freshness-guardian.yml
+index f54bed4939ba3..9d6a608271ca8 100644
+--- a/.github/workflows/db-freshness-guardian.yml
++++ b/.github/workflows/db-freshness-guardian.yml
+@@ -20,7 +20,6 @@ on:
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+   cancel-in-progress: false
+-  queue: max
+ 
+ permissions:
+   contents: read
+diff --git a/.github/workflows/dna_strategy_pipeline.yml b/.github/workflows/dna_strategy_pipeline.yml
+index 713e6b1c29ac7..d671037c95543 100644
+--- a/.github/workflows/dna_strategy_pipeline.yml
++++ b/.github/workflows/dna_strategy_pipeline.yml
+@@ -113,7 +113,11 @@ jobs:
+     name: Generate Active Picks
+     needs: evolve-strategies
+     runs-on: ${{ vars.ACTIONS_RUNNER_LABEL || 'ubuntu-latest' }}
+-    timeout-minutes: 30
++    # Was 30. Measured on run 45730970357: started 00:46:22Z, force-cancelled
++    # 01:16:38Z = 30m16s, i.e. it hit the cap mid-write. 4 of the 6 runs before
++    # 2026-11-26 were cancelled the same way, so this was a coin-flip per cycle,
++    # not a one-off. 45 matches the evolve-strategies budget above.
++    timeout-minutes: 45
+     outputs:
+       picks_generated: ${{ steps.gen.outputs.picks_count }}
+       regime_detected: ${{ steps.gen.outputs.regime }}
+diff --git a/.github/workflows/pod-h201-forward-clock.yml b/.github/workflows/pod-h201-forward-clock.yml
+index d7e4ebcd69b2f..7209db9d5773a 100644
+--- a/.github/workflows/pod-h201-forward-clock.yml
++++ b/.github/workflows/pod-h201-forward-clock.yml
+@@ -46,7 +46,10 @@ jobs:
+           cache: 'pip'
+ 
+       - name: Install dependencies
+-        run: pip install pandas numpy yfinance
++        # tools/pod_forward.py imports per_class_edge_harness, which does
++        # `from scipy import stats as sps`. scipy was never installed, so every
++        # run died at import with ModuleNotFoundError (run 45740844705).
++        run: pip install pandas numpy yfinance scipy
+ 
+       - name: Record forward rows
+         run: |
+diff --git a/.github/workflows/stocks-daily.yml b/.github/workflows/stocks-daily.yml
+index 2a10dbbc93b44..a5d08cb1f8fe2 100644
+--- a/.github/workflows/stocks-daily.yml
++++ b/.github/workflows/stocks-daily.yml
+@@ -17,7 +17,6 @@ permissions:
+ concurrency:
+   group: stocks-daily-generator
+   cancel-in-progress: false
+-  queue: max
+ 
+ jobs:
+   generate:
+diff --git a/.github/workflows/weekly-scorecard.yml b/.github/workflows/weekly-scorecard.yml
+index 1eaf7e561c290..45a4fcd9bfdbb 100644
+--- a/.github/workflows/weekly-scorecard.yml
++++ b/.github/workflows/weekly-scorecard.yml
+@@ -73,5 +73,10 @@ jobs:
+             echo "no scorecard change"
+           else
+             git commit -m "chore(scorecard): weekly verdicts [skip ci]"
+-            git push
++            # A bare `git push` loses the race whenever another workflow commits
++            # to main in the same window -- it died with
++            # "! [rejected] main -> main (fetch first)" (run 45740861437).
++            # safe_push.sh rebases with retry/backoff and is the standard in
++            # 200+ other workflows in this repo.
++            bash .github/scripts/safe_push.sh
+           fi
+diff --git a/.github/workflows/won-pnl-contradiction-backfill.yml b/.github/workflows/won-pnl-contradiction-backfill.yml
+index cf100e09b482b..cf5558647f187 100644
+--- a/.github/workflows/won-pnl-contradiction-backfill.yml
++++ b/.github/workflows/won-pnl-contradiction-backfill.yml
+@@ -58,17 +58,18 @@ jobs:
+           DB_STOCKS_NAME: ejaguiar1_stocks
+           DB_STOCKS_PORT: '3306'
+         run: |
+-          APPLY="false"
+-          DRY_RUN="true"
++          # audit_won_picks_auto.py only defines --apply and --report. There is
++          # no --dry-run-only flag, so the old DRY_RUN variable was dead, and
++          # APPLY="false" was passed through unquoted as a literal argument:
++          #   error: unrecognized arguments: false   (run 45740864308)
++          # Corrections are already opt-in via --apply, so the default is no flag.
++          APPLY=""
+ 
+           if [ "${{ inputs.apply }}" = "true" ]; then
+             APPLY="--apply"
+             echo "APPLY MODE: WON rows will be corrected to LOST"
+-          fi
+-
+-          if [ "${{ inputs.dry_run }}" = "false" ] && [ "${{ inputs.apply }}" = "false" ]; then
+-            DRY_RUN="--dry-run-only"
+-            echo "DRY RUN MODE: Report only, no changes"
++          else
++            echo "DRY RUN (default): report only, no DB writes"
+           fi
+ 
+           python tools/audit_won_picks_auto.py $APPLY --report reports/won_pnl_contradiction_dryrun_$(date -u +%Y%m%d_%H%M)Z.json
+diff --git a/reports/emitter-mute-kill-proposal-2026-11-25.md b/reports/emitter-mute-kill-proposal-2026-11-25.md
+new file mode 100644
+index 0000000000000..abb61caeb864d
+--- /dev/null
++++ b/reports/emitter-mute-kill-proposal-2026-11-25.md
+@@ -0,0 +1,508 @@
++# Emitter Mute/Kill Proposal (S5) - 2026-11-25
++
++READ-ONLY analysis. No code was changed, no DB row mutated, no git command run.
++Strictly read-only SQL (SELECT/SHOW only, 15s timeouts, sequential); `smart_picks_engine.py`
++and `check_active_picks.py` NOT run (per standing instruction).
++
++Scope: "emitter" = a strategy/generator producing picks into (a) raw/shadow tables
++(`trading_picks.strategy`, `at_raw_picks.strategy`), (b) JSON pick sources
++(`JSON_PICK_SOURCES`, `active_*` JSONs), (c) workflow crons that feed them.
++
++Status: COMPLETE - all 4 stages done. 25 read-only SELECT/SHOW statements + 17 read-only GitHub API reads. No mutations, no git commands, no other files touched.
++
++---
++
++## Stage 1 - Top emitters by volume (90d + 30d)
++
++SQL: 8 statements in this stage (trading_picks schema + 90d aggregate, at_raw_picks
++schema + 90d aggregate, at_local_picks OPEN aggregate, trading_picks category mix,
++trading_picks_v2 clean-ledger class summary). "OPEN%-90d" = share of a strategy's 90d
++rows carrying status OPEN/ACTIVE; "=0" columns are closed rows with pnl_pct exactly 0 (fake zeros,
++cf. S4 Q2).
++
++### 1a. trading_picks (THE 99,345-row backlog table) - top emitters, last 90d
++
++| strategy | n90 | n30 | OPEN | OPEN%-90d | aged OPEN >7d | closed n | meas. W/L | WR (meas) | PF | =0 pnl | last emit | age |
++|---|---|---|---|---|---|---|---|---|---|---|---|---|
++| forex_rsi2_mean_reversion | 9,191 | 3,180 | 7,987 | 86.9% | 7,897 | 1,204 | 210/193 | 52.1% | 2.34 | **800/1,204 (66.4%)** | 2026-11-19 | 6.3d |
++| non_crypto_consensus | 8,770 | 4,362 | **8,770** | **100%** | 8,114 | **0** | - | - | - | 0 | 2026-11-25 | live |
++| forex_zscore_200d_fade | 8,623 | 2,070 | 8,580 | 99.5% | 7,635 | 43 | 8/35 | 18.6% | 1.08 | 0 | 2026-11-25 | live |
++| combined_confidence | 2,785 | 1,469 | 2,771 | 99.5% | 2,719 | 14 | 4/10 | 28.6% | 1.47 | 0 | 2026-11-25 | live |
++| luxalgo_confluence | 2,643 | 1,033 | 1,175 | 44.5% | 885 | 1,468 | 616/833 | 42.6% | 1.096 | 0 | 2026-11-25 | live |
++| futures_bb_mean_reversion | 2,540 | 978 | **2,539** | **99.96%** | 2,031 | 1 | - | - | - | 0 | 2026-11-25 | live |
++| short_dominant_engine | 2,341 | 531 | **2,341** | **100%** | 2,200 | 0 | - | - | - | 0 | 2026-11-25 | live |
++| smart_money_accumulation | 2,272 | 797 | 2,271 | 99.96% | 1,873 | 1 | - | - | - | 0 | 2026-11-24 | 1.4d |
++| futures_connors_rsi2 | 1,689 | 458 | 1,685 | 99.8% | 1,685 | 4 | - | - | - | 0 | 2026-11-18 | 7.8d |
++| cftc_cot_commercial_signal | 1,576 | 489 | 1,574 | 99.9% | 1,564 | 2 | - | - | - | 0 | 2026-11-19 | 6.3d |
++| regime_mild_bear | 1,354 | 224 | 1,242 | 91.7% | 1,218 | 112 | 45/66 | 40.5% | 0.97 | 0 | 2026-11-24 | 1.4d |
++| stocks_ema_golden_cross | 1,316 | 321 | **1,316** | **100%** | 1,314 | 0 | - | - | - | 0 | 2026-11-24 | 1.4d |
++| regime_accumulation | 1,017 | 116 | 932 | 91.6% | 916 | 85 | 39/46 | 45.9% | 0.74 | 0 | 2026-11-24 | 1.6d |
++| copy_pm_pm_f705fa04 | 670 | 459 | 670 | 100% | 463 | 0 | - | - | - | 0 | 2026-11-25 | live |
++| copy_pm_pm_06dc5182 | 666 | 209 | 666 | 100% | 568 | 0 | - | - | - | 0 | 2026-11-25 | 1d |
++| regime_strong_bear | 637 | 160 | 589 | 92.5% | 528 | 48 | 21/27 | 43.8% | 0.76 | 0 | 2026-11-25 | 17h |
++| regime_mild_bull | 536 | 110 | 500 | 93.3% | 480 | 36 | 8/28 | 22.2% | 0.52 | 0 | 2026-11-23 | 2.6d |
++| copy_pm_tokor | 412 | 226 | 412 | 100% | 280 | 0 | - | - | - | 0 | 2026-11-25 | 12h |
++| pm_macro_expansion | 353 | 353 | 353 | 100% | 0 | 0 | - | - | - | 0 | 2026-11-25 | 2h |
++| etf_rsi2_pullback | 346 | 72 | 345 | 99.7% | 338 | 1 | 0/1 | 0% | 0.00 | 0 | 2026-11-19 | 6.4d |
++| (empty strategy) | 266 | 45 | 134 | 50.4% | 128 | 132 | 105/27 | **79.5%** | 8.44 | 0 | 2026-11-25 | 11h |
++| leveraged_etf_decay | 246 | 70 | 246 | 100% | 232 | 0 | - | - | - | 0 | 2026-11-25 | 5.5h |
++| etf_faber_tactical | 205 | 55 | 198 | 96.6% | 197 | 7 | 0/7 | 0% | 0.00 | 0 | 2026-11-19 | 6.4d |
++| rapid_momentum_filter_mut | 192 | 60 | 161 | 83.9% | 159 | 31 | 18/13 | 58.1% | 1.69 | 0 | 2026-11-25 | 14h |
++| etf_dual_momentum | 177 | 47 | 177 | 100% | 173 | 0 | - | - | - | 0 | 2026-11-24 | 1.4d |
++| bond_yield_momentum | 143 | 38 | 135 | 94.4% | 130 | 8 | **0/8** | 0% | 0.00 | 0 | 2026-11-20 | 5.4d |
++| etf_sector_momentum | 153 | 46 | 152 | 99.3% | 151 | 1 | 0/1 | 0% | 0.00 | 0 | 2026-11-19 | 6.4d |
++| funding_rate_arb | 144 | 80 | 144 | 100% | 132 | 0 | - | - | - | 0 | 2026-11-22 | 3.8d |
++| etf_sector_dual_momentum | 144 | 36 | 144 | 100% | 138 | 0 | - | - | - | 0 | 2026-11-24 | 1.4d |
++
++(Lower-volume tail omitted: copy_pm_* polymarket-copy family, regime_crash,
++tv_community_consensus, tsmom_28d, high_trust_momentum, cnn_lite_pattern_signal all show
++the same 100%-OPEN pattern.)
++
++**Stage 1 headline facts (measured):**
++- **"Emits but never closes" cluster = 100% OPEN over 90d:** non_crypto_consensus (8,770),
++  short_dominant_engine (2,341), stocks_ema_golden_cross (1,316), every copy_pm_* clone
++  (~2,500 rows across 9 emitters), leveraged_etf_decay, etf_dual_momentum, etf_sector_dual_momentum,
++  futures_bb_mean_reversion (99.96%), smart_money_accumulation (99.96%), funding_rate_arb.
++  These are pure backlog machines: each row enters the 99,345-row pile and never leaves.
++- **Close-regime emitters (they do resolve):** luxalgo_confluence (44.5% open - closes),
++  the regime_* family, rapid_momentum_filter_mut, the unlabeled '' cohort (WR 79.5%, PF 8.4!).
++- **forex_rsi2 anomaly resolved in this table:** its 90d *closed* cohort has 66.4% of rows
++  at exactly pnl_pct=0; the 403 measurable rows are WR 52.1% / PF 2.34 - i.e. the emitter
++  itself is fine, the *measurement* is broken (S4 Q2 zero-cohort), and the 7,987 OPEN rows
++  (7,897 >7d) are the closer's fault, not the strategy's. This is a REDUCE/keep-with-closer
++  case, not a KILL.
++- **P60 of rows in trading_picks 90d never close** (open% per row above): FOREX category
++  alone is 27,147 rows/90d with 25,801 OPEN (95.0%).
++- **2026-11-19 cluster:** forex_rsi2, etf_rsi2_pullback, etf_faber_tactical,
++  etf_sector_momentum, cftc_cot all stop at 11-19 12:33/16:47 - one shared feed went dark
++  6 days ago (see Stage 3).
++
++### 1b. at_raw_picks (raw/shadow pipeline, 114k rows) - top emitters, last 90d
++
++at_raw_picks closes normally (hourly stale sweep works here), so open% is low and WR/PF is real.
++
++| strategy | n90 | n30 | OPEN | closed | won/lost | WR | gross W/L | PF | null/=0 | banned/stale hit | last emit |
++|---|---|---|---|---|---|---|---|---|---|---|---|
++| prediction_market_consensus | 3,914 | 1,048 | 0 | 3,914 | 1701/2152 | 44.1% | +4388/-3956 | 1.11 | 5/1 | 0/0 | 11-19 |
++| forex_zscore_200d_fade | 3,424 | 691 | 4 | 3,420 | 958/1964 | **32.8%** | +507/-1003 | **0.51** | 127/277 | 0/0 | 11-23 |
++| atr_percentile_gate_scanner | 2,600 | 644 | 0 | 2,600 | 952/1602 | 37.0% | +4228/-4661 | 0.92 | 4/42 | 0/0 | 11-19 |
++| regime_mild_bear | 1,969 | 328 | 0 | 1,969 | 866/632 | 57.9% | +7752/-1871 | **4.14** | 117/341 | 0/0 | 11-21 |
++| commodity_term_cot | 1,455 | 239 | 0 | 1,455 | 592/655 | 47.5% | +1130/-1054 | 1.07 | 6/201 | 0/0 | 11-19 |
++| regime_accumulation | 1,402 | 166 | 0 | 1,402 | 459/745 | 38.1% | +1257/-4338 | 0.29 | 36/132 | 0/0 | 11-24 |
++| luxalgo_confluence | 1,198 | 244 | 0 | 1,198 | 594/594 | 50.0% | +2306/-1749 | 1.32 | 0/1 | 0/0 | 11-19 |
++| regime_strong_bear | 956 | 248 | 17 | 939 | 294/322 | 47.7% | +2377/-1170 | 2.03 | 63/258 | 0/0 | 11-25 |
++| regime_mild_bull | 763 | 155 | 0 | 763 | 228/331 | 40.7% | +561/-1816 | 0.31 | 45/138 | 0/0 | 11-23 |
++| commodity_momentum | 383 | 194 | 0 | 383 | 180/203 | 47.0% | +493/-387 | 1.28 | 0/0 | 0/0 | 11-19 |
++| claude_ml_moderate_mut | 308 | 30 | 0 | 308 | 132/176 | 42.9% | +469/-544 | 0.86 | 0/0 | 0/0 | 11-13 |
++| vix_regime_overlay | 258 | 75 | 8 | 250 | 69/124 | 35.7% | +154/-362 | 0.42 | 7/49 | 0/0 | 11-25 |
++| rapid_momentum_filter_mut | 250 | 62 | 0 | 250 | 106/144 | 42.4% | +306/-350 | 0.87 | 0/0 | 0/0 | 11-18 |
++| regime_crash | 208 | 152 | 37 | 171 | 13/53 | 19.7% | +67/-230 | 0.29 | 62/43 | 0/0 | 11-25 |
++| futures_connors_rsi2 | 159 | 17 | 0 | 159 | 35/88 | 28.5% | +56/-144 | 0.39 | 0/36 | 0/0 | 11-17 |
++| cta_golden_cross_200 | 159 | 25 | 0 | 159 | 35/78 | 31.0% | +29/-138 | 0.21 | 0/42 | 0/0 | 11-17 |
++| quan_engine_swing | 123 | 6 | 0 | 123 | 35/88 | 28.5% | +155/-235 | 0.66 | 0/0 | 0/0 | 10-30 |
++| high_trust_momentum | 119 | 0 | 0 | 119 | 65/50 | 56.5% | +196/-109 | 1.79 | 0/0 | 0/0 | **10-21** |
++| claude_ml_conservative_mut | 64 | 4 | 0 | 64 | 24/40 | 37.5% | +48/-88 | 0.55 | 0/0 | 0/0 | 11-13 |
++| A_amp_VolatilityRegimeSwitch_v0 | 32 | 3 | 0 | 32 | 8/23 | 25.8% | +9/-57 | 0.16 | 0/0 | 0/0 | 11-05 |
++
++
++Note: `was_banned`/`was_stale` hits are 0/0 within 90d at strategy level here - the ban
++flag banding S4 saw lives in older rows; the 74.7% `incubator_strategy` gate rejections all
++happen *before* insert (at_filter_log) so they never appear in this table.
++
++### 1d. Stage 1 classification (preliminary; refined in Stage 4)
++
++- **DELETE-candidate -> "remove-from-cron" (owner may not delete code):**
++  non_crypto_consensus (8,770 new OPEN/90d, 0 closed ever), short_dominant_engine
++  (2,341/100% OPEN), the copy_pm_* polymarket-copy family (~2,500 rows/90d, all OPEN,
++  no closer), futures_bb_mean_reversion (2,539 OPEN/90d, 1 close in 90d).
++- **MUTE (stop emitting, keep history):** decided in Stage 4 after the FOREX/ETF deep dive;
++  strongest candidate so far is forex_zscore_200d_fade (PF 0.51 / WR 32.8% on 2,922
++  measurable at_raw_picks closes; WR 18.6% on 43 measurable trading_picks closes; 8,580
++  OPEN rows).
++- **REDUCE (narrow scope):** forex_rsi2_mean_reversion (best measurable large-emitter
++  economics WR 52.1% PF 2.34 - but it emits ~7x what any closer can process and carries
++  66.4% fake zeros); the etf_* cluster (each variant: ~150-350 rows, 97-100% OPEN, 1 or 0
++  closes in 90d).
++- **KEEP (demonstrated to close):** luxalgo_confluence (44.5% open, n=1,468 closed),
++  regime_strong_bear (PF 2.03 at_raw) / regime_strong_bull, rapid_momentum_filter_mut
++  (WR 58.1% PF 1.69 in trading_picks), the unlabeled '' cohort (WR 79.5%, PF 8.44).
++- **Silent emitters (60h+, detailed in Stage 3):** the 2026-11-19 12:33 feed (etf_rsi2,
++  etf_faber_tactical, etf_sector_momentum), forex_rsi2 + cftc_cot at 11-19 16:47,
++  futures_connors_rsi2 11-18, at_raw (prediction_market_consensus / atr_percentile_gate /
++  commodity_term_cot) 11-19, high_trust_momentum 10-21.
++
++
++---
++
++## Stage 2 - FOREX + ETF deep dive (the two FAIL classes)
++
++### 2a. Class ledgers (measured)
++
++`trading_picks` lifetime by category (all-time, not just 90d):
++
++| class | rows | OPEN | closed | meas W/L | WR (meas) | PF (gains/losses) | zero-pnl closed | first/last emit |
++|---|---|---|---|---|---|---|---|---|
++| FOREX | 64,467 | **46,570 (72%)** | 17,897 | 8,580/7,490 | 52.8% | 1.21 | 1,782 | 2026-02-17 / live |
++| ETF (category='ETF') | 1,047 | 640 | 407 | 177/160 | 52.6% | 1.51 | 66 | 2026-03-11 / live |
++| ETF orphan (category='' - the etf_* family) | 2,632 | **2,477 (94%)** | 155 | 71/83 | 46.1% | 0.69 | 0 | 2026-02-20 / 11-19 |
++
++FOREX alone is 47.6% of all `trading_picks` rows created in the last 90d
++(27,147 of 57,025) and 48.5% of the 90d OPEN intake (25,801 of 53,221).
++
++`at_pick_outcomes` (the metric-grade resolved ledger, `resolution_method`
++TP_HIT/SL_HIT/TIME_EXPIRED) tells a much darker story than `trading_picks` - this is the
++cohort family the money-ready audit's FAIL verdicts live in:
++
++| strategy (asset_class) | n | W/L | WR | PF | zero-pnl rows |
++|---|---|---|---|---|---|
++| ig_contrarian_sentiment (FOREX) | 4,100 | 179/306 | 36.9% | 1.98 | 3,587 (87%) |
++| non_crypto_consensus (FOREX) | 3,552 | 118/105 | 52.9% | 9.95 | 3,316 (93%) |
++| myfxbook_retail_contrarian (FOREX) | 2,971 | 186/280 | 40.0% | 1.28 | 2,503 (84%) |
++| **forex_rsi2_mean_reversion (FOREX)** | 2,852 | 437/660 | **39.8%** | **0.39** | 1,691 (59%) |
++| forex_carry_momentum (FOREX) | 1,184 | 12/142 | 7.8% | 8.96* | 1,004 (85%) |
++| cta_cross_asset_tsmom (FOREX) | 866 | 101/87 | 53.7% | 0.81 | 676 (78%) |
++| forex_zscore_200d_fade (FOREX) | 65 | 1/1 | - | - | 61 (94%) |
++| leveraged_etf_decay (ETF) | 43 | 0/0 | - | - | **43 (100%)** |
++| etf_rsi2_pullback (ETF) | 37 | 2/1 | - | 24.5* | 34 (92%) |
++| etf_faber_tactical (ETF) | 16 | 0/0 | - | - | 16 (100%) |
++| etf_sector_momentum (ETF) | 15 | 0/0 | - | - | 15 (100%) |
++
++\* PF distorted by one +428% feed-bug win (see `alpha_engine/production_scanner.py:1416-1425`,
++which already documents `forex_carry_momentum n=1183 WR 1.0%` and
++`forex_rsi2 n=2441 WR 12.7% PF 0.39` on this same cohort).
++
++Note the three-way ledger disagreement for the SAME strategy: forex_rsi2 = PF 0.39
++(at_pick_outcomes, n=2,852) vs PF 2.34 (trading_picks measurable, n=403)
++vs PF ~2.4 (symbol-track "shadow", n=19). See 2d.
++
++### 2b. Is FOREX unsalvageable, or dragged by 1-2 emitters?
++
++Per source_system x strategy in `trading_picks`, last 90d:
++
++| source_system / strategy | n90 | OPEN | closed | W/L | zero | verdict |
++|---|---|---|---|---|---|---|
++| multi_asset_copytrader / forex_rsi2 | 8,930 | 7,829 | 1,101 | 200/173 | **728 (66%)** | measurable WR 53.6% PF 2.34 - strategy possibly OK, measurement + closer broken |
++| multi_asset_copytrader / forex_zscore_200d_fade | 6,555 | 6,539 | 16 | 2/14 | 0 | never closes; at_raw cohort says **WR 32.8% PF 0.51 (n=3,420)** |
++| non_crypto_consensus / non_crypto_consensus | 6,441 | **6,441 (100%)** | 0 | - | - | pure backlog, zero measurement possible |
++| forex_copy_trader / forex_zscore_200d_fade | 2,027 | 1,999 | 28 | 6/22 | 0 | WR 21.4% PF 0.47 |
++| forex_copy_trader / forex_rsi2 | 256 | 158 | 98 | 10/20 | 68 | 69% zeros, meas WR 33% |
++| combined_confidence_strategy / combined_confidence | 2,045 | 2,033 | 12 | 2/10 | 0 | WR 16.7% |
++| regime_terminal / regime_accumulation..strong_bull (4 rows) | 618 | 598 | 43 | **34/9** | 0 | PF 1.23 - KEEP |
++| fx_cot_extremes / fx_cot_extremes | 43 | 15 | 28 | 6/20 | 2 | PF 0.24 |
++| alpha_engine_fast / alpha_engine_fast | 41 | 41 | 0 | - | - | no closes |
++
++**Answer: the FOREX class is not uniformly dead - it is 2-3 emitters plus one measurement bug.**
++
++- 21,986 of 27,147 FOREX rows/90d (81%) come from `multi_asset_copytrader`,
++  `non_crypto_consensus` and `forex_copy_trader`. Stop those three from entering the DB
++  funnel and the class's backlog cost collapses while `regime_terminal` FOREX (34/9 W/L),
++  `fx_overnight_reversal` (8/4, PF 2.63) and the regime sleeves keep emitting.
++- Class-level WR 52.8% / PF 1.21 in `trading_picks` vs WR ~32-40% / PF 0.39-0.66 in
++  `at_pick_outcomes` is a cohort artifact, not a market verdict. `trading_picks` closes are
++  dominated by the rsi2 zero-polluted subset (66-69% of rows exactly 0); `at_pick_outcomes`
++  is dominated by the June-banned emitters (ig/myfxbook/carry, 84-93% zeros). Both
++  ledgers are contaminated differently. Neither is decision-grade until S4 Q2 fix #3
++  (stop writing 0-as-missing at `alpha_engine/outcome_resolver.py:2000 - 2005`) lands;
++  `audit_trail/zero_pnl_detector.py` runs daily in `ab_analysis.yml:70` but only PRINTS
++  the UPDATE (`zero_pnl_detector.py:145`), applying nothing.
++
++### 2c. ETF: dead tail vs live core
++
++- **Dead tail = `etf_all_strategies` (the category='' orphan cluster):** 2,632 rows
++  lifetime, 2,477 OPEN, 155 closed; last emit **2026-11-19 12:33:44 (156h ago)**; 90d
++  closed = 5 rows, **0 wins / 5 losses**. Its six strategies (etf_rsi2_pullback n=746,
++  etf_faber_tactical 456, etf_sector_momentum 453, etf_dual_momentum 391,
++  etf_sector_dual_momentum 141, etf_cross_sectional_momentum 89) all carry an EMPTY
++  category, so they are invisible to every `category='ETF'` filter/gate while still
++  inflating raw counts - the same class of bug flagged at
++  `alpha_engine/mysql_trading_sync.py:79` and `:530`.
++- **Live core = category='ETF':** 1,047 rows, closes normally (407 closed, WR 52.6%,
++  PF 1.51) but is *small*. Component `leveraged_etf_decay` (247 rows/90d, 100% OPEN, 0
++  closes; 43/43 zero-pnl in at_pick_outcomes) is a no-closer emitter with no measured
++  history at all.
++- **ETF's n=45 / WR 2.2 / PF 0.02 money-ready verdict is explained by `at_pick_outcomes`:**
++  108+ of the class's rows there are zero-pnl-only (43+34+16+15 across four strategies,
++  `forward_validated = 0` on every ETF row queried). ETF fails on *measurement emptiness
++  + orphan labeling*, not on 45 honest trades.
++- The `PROVEN_STRATEGIES` set (`alpha_engine/emitter_discipline.py:66-79`) explicitly
++  lists etf_dual_momentum, etf_sector_momentum, etf_faber_tactical, etf_risk_parity_rotation,
++  etf_trend_following - i.e. the ETF tail is *supposed* to be good. It is producing
++  unusable rows because the sink is broken (empty category, no closer), not because the
++  strategies are toxic. **REDUCE/REPAIR, not KILL, for that cluster.**
++
++### 2d. Reconciling "forex_rsi2 shadow ~63% / PF 2.4 on n=19" with live emission
++
++Not resolvable as a like-for-like A/B - and the reasons are themselves the finding:
++
++1. **n=19 is a strategy-symbol track, not a cohort.** The dashboard's shadow/forward
++   tracks are stamped point-in-time per (strategy,symbol):
++   `audit_trail/dashboard_generator.py:16394` ("Leakage-free shadow metric: stamp
++   sym_track_wr_pit / sym_track_total_pit") and `_build_strategy_symbol_track_stats`
++   (:5895). n=19 cannot adjudicate a strategy whose ledgers hold 2,852 / 16,062 rows.
++2. **The literal shadow resolver scores differently.** `alpha_engine/shadow_tracker.py`
++   (writes `alpha_engine/data/shadow_blocked.json`, confirmed 500 records) scores blocked
++   signals with a single `price_after_24h` sample plus boolean `would_have_hit_tp` /
++   `would_have_hit_sl` flags (keys verified in the file): no intrabar ordering, no fees,
++   no spread, no session filter, no hold-window. The live resolver orders TP/SL intrabar
++   (`audit_trail/universal_pick_resolver.py::_check_tp_sl_intrabar`, whose
++   `_ENTRY_ANCHORED` A/B is pre-registered with explicit flip thresholds in
++   `tools/shadow_diff_entry_anchored.py:14-22` precisely because entry-anchoring flips
++   outcomes).
++3. **Entry vs exit conditions are governed in different places.** Signal generation:
++   `alpha_engine/forex_strategies.py:360-445` - RSI2<5, RRSI2<10, stoch<20, above 200
++   SMA, RSI14>=25 - with `TP/SL = _forex_tp_sl(tp_mult=1.5, sl_mult=1.0)`, `RR>=1.0`
++   reject, `max_hold_bars=5` (daily bars => 5 sessions ~= 120h), `confidence` capped by
++   `_forex_conf_cap(0.70,...)`, wrapped in `_session_guard` (:1105 session-hour filter).
++   The *exit* clock is instead `tools/pick_hold_windows.py:13-31` = 72h for FOREX. The
++   two disagree (120h vs 72h) and neither is enforced by a running closer for
++   `trading_picks` (S4 Q1).
++4. **No cost model anywhere in the shadow path**: `grep -i "spread|slippage|fee|commission"`
++   over `tools/shadow_diff_entry_anchored.py` and `tools/new_strategies_shadow_tracker.py`
++   returns 0 hits. `trading_picks.execution_slippage_pct` exists in schema but is not part
++   of these WR/PF computations.
++
++**Conclusion:** the live-vs-shadow divergence for forex_rsi2 is a measurement-pipeline
++artifact, not evidence of tradable edge. Three cohorts give PF 0.39 (n=2,852), PF 2.34
++(n=403 measurable, with 66% zeros excluded), PF 2.4 (n=19). **Do not keep it emitting on
++the strength of the n=19 figure, and do not kill it purely on the class verdict -
++REDUCE it and repair its measurement.** Note it is already *soft*-killed at feed level in
++two places that evidently do not cover this path: `alpha_engine/fx_kill_switch.py`
++`_KNOWN_TOXIC_FOREX_STRATEGIES` contains `forex_rsi2_mean_reversion`, and
++`alpha_engine/emitter_whitelist.py` `HARDCODED_TOXIC_PAIRS` contains
++`("FOREX","forex_rsi2_mean_reversion")` - yet it produced 9,191 rows in 90d. Root cause:
++those gates run at *scanner intake / active-pick* level (and `EMITTER_WHITELIST_ENFORCE`
++defaults off - shadow mode, see `emitter_whitelist.py:10-13`), while the row still enters
++`trading_picks` through `alpha_engine/mysql_trading_sync.py::sync()`, whose only
++class-level gate is `FOREX_HARD_DISABLE` (default OFF,
++`alpha_engine/config.py:418-423`) plus the sleeve/CLEAN_INGEST gates at
++`mysql_trading_sync.py:945-990`. **There is no per-strategy blocklist in that funnel.**
++
++---
++
++## Stage 3 - Silent + zombie check
++
++Method: (a) `gh workflow list --limit 500 --json name,path,state` (read-only) for
++scheduled-workflow state; (b) `gh run list --workflow=<file> --limit 1` for last-run
++conclusion; (c) DB `MAX(created_at)` per source_system / per strategy (measured above).
++
++### 3a. Workflow disable state - NOTHING is disabled
++
++```
++total workflows: 380
++Counter({'active': 380})   # not one disabled_manually / disabled_inactivity
++```
++
++**No emitter is "disabled_manually" at the GitHub level**, so nothing is currently sitting
++in a silently-disabled state that could be re-enabled unnoticed - equally, "the cron is
++still there" does NOT mean "the emitter is alive" (3b). Removal-from-cron would have to be
++done from the repo file or the GitHub UI; if the owner takes any KILL-cron action below,
++the disabled state must be tracked outside this report (GitHub does not record it in YAML).
++
++### 3b. Last-run state of the emitter workflows that matter (UTC, 2026-11-26 ~01:15)
++
++| workflow | cron | last run | result | DB evidence |
++|---|---|---|---|---|
++| multi-asset-scanner.yml (`multi_asset_copytrader`) | `14/30 * * * *` | 11-26 00:53 | success | last emit 11-26 00:54 - ALIVE, 23,359 rows/90d |
++| alpha-engine-live.yml | `25 */2 * * *` | 11-26 00:43 | in_progress | alive |
++| alpha-engine-fast.yml (`alpha_engine_fast`) | `3,33 * * * *` | 11-26 00:33 | success | alive, 2,268 rows/90d, 100% OPEN |
++| regime-terminal.yml (`regime_terminal`) | `36,6 * * * *` | 11-26 00:50 | success | alive; 3,750 rows/90d of which only 302 closed |
++| specialized-scanners.yml (`short_dominant_engine`) | `32 1,5,9,13,17,21 * * *` | 11-25 21:35 | success | alive, 2,341 rows/90d 100% OPEN |
++| copy-trader-intelligence.yml | `53,38 * * * *` | 11-26 00:57 | pending | alive |
++| alpha-engine-etf.yml (`leveraged_etf_decay`) | `25 */6 * * *` | 11-26 00:45 | success | alive, 247 rows/90d 100% OPEN |
++| **etf-agent.yml (ETF rotation family)** | `22 14 * * 1-5` | **11-25 14:28** | **success** | **but `etf_all_strategies` dead since 11-19 12:33 (156h)** - cron green, output dark |
++| cftc-cot-refresh.yml (`cftc_socrata`) | `35 12 * * 6` (weekly) | 11-21 12:37 | success (weekly cadence) | **`cftc_socrata` dead since 11-19 16:47 (152h)** - 3,079 OPEN pinned; the 11-21 run emitted nothing |
++| audit-dashboard.yml (`non_crypto_consensus` step :450-451) | `10 */3 * * *` | n/a | non-fatal step (`|| echo ...`) | alive: source emitting 4,362 rows/30d |
++| ml-strategy-reviver.yml (`ml_strategy_reviver`) | `2 */2 * * *` | 11-26 00:32 | success | **source silent 638h (since 10-30)** - cron green, output dark |
++| bond-agent.yml / etf-bond-scanner.yml (`bond_scanner`) | `29 13 * * 1-5` etc. | 11-25 14:05/14:34 | success | source silent 58h (since 11-23 14:39) |
++| enhanced-ml-crypto.yml (`ml_crypto_predictor`) | `38 2 * * *` | 11-26 00:50 | success | **source silent 3,705h (since 06-24)** - cron green, output dark |
++| signal-engine.yml | `39,9 * * * *` | 11-26 00:51 | success | previous emits to kimi_riseoftheclaw stopped 11-18 (193h) |
++
++### 3c. Silent emitters in trading_picks - >48h since last row, with zombies still parked
++
++| source_system | total rows | last emit | silent | rows OPEN now (cost) | workflow status |
++|---|---|---|---|---|---|
++| cta_replicator | 5,606 | 2026-06-12 | **3,987h (5.5 mo)** | **1,106** | already HARD_KILL + BLOCKED (drifted intent: emit stopped, backlog remains) |
++| cftc_socrata | 3,122 | 2026-11-19 | 152h | **3,087** | cron weekly, runs green, no rows since 11-19 |
++| etf_all_strategies | 2,720 | 2026-11-19 | 156h | **2,448** | cron daily green (etf-agent), output dark |
++| ml_crypto_predictor | 2,311 | 2026-06-24 | 3,705h | **482** | cron green, output dark |
++| polymarket_whale_tracker | 1,582 | 2026-05-25 | 4,420h | 0 | **no workflow file references it - dead path** |
++| ml_strategy_reviver | 835 | 2026-10-30 | 638h | **352** | cron every 2h green, output dark |
++| copy_trader_intel | 538 | 2026-06-03 | 4,212h | 4 | dead path (superseded) |
++| bond_scanner | 406 | 2026-11-23 | 58h | **340** | cron daily weekdays green |
++| signal_validation | 404 | 2026-06-08 | 4,101h | **398** | **no workflow references it - dead path** |
++| polymarket_momentum | 402 | 2026-05-22 | 4,494h | 0 | dead path |
++| multi_asset_cot | 387 | 2026-11-23 | 68h | **250** | in alpha-engine-live/ci-tests |
++| ml_strategy_reviver_inverse | 365 | 2026-07-11 | 3,309h | **125** | cron green, output dark |
++| prediction_market_consensus | 316 | 2026-05-04 | 4,921h | 0 | HARD_KILL already |
++| battleground_luxalgo | 301 | 2026-06-12 | 3,993h | 42 | HARD_KILL already |
++| coinglass_sentiment | 219 | 2026-06-25 | 3,692h | 6 | dead path |
++| kimi_riseoftheclaw_equity_breakout | 175 | 2026-11-18 | 193h | **16** | signal-engine green |
++| kimi_signal_tracking | 173 | 2026-03-29 | 5,809h | 0 | HARD_KILL already |
++| battleground | 152 | 2026-03-28 | 5,809h | 0 | dead path |
++
++**Zombies owed by silents ~ 8,656 OPEN rows** (sum of the OPEN column above) - i.e. ~8.7%
++of the 99,345-row backlog is parked behind sources that are no longer producing anything.
++
++### 3d. Silent *strategies* inside still-alive sources (the sneakier case)
++
++Live source, dead strategy - these need a strategy-level mute, not a cron kill:
++
++| source / strategy | total | last emit | silent | OPEN pinned |
++|---|---|---|---|---|
++| multi_asset_copytrader / **forex_rsi2_mean_reversion** | 16,062 | 11-19 16:47 | 152h | **11,558** |
++| multi_asset_copytrader / futures_connors_rsi2 | 3,273 | 11-18 04:47 | 188h | **2,773** |
++| cftc_socrata / cftc_cot_commercial_signal | 3,114 | 11-19 16:47 | 152h | **3,079** |
++| multi_asset_copytrader / ig_contrarian_sentiment | 4,680 | 06-12 | 3,987h | 395 |
++| multi_asset_copytrader / myfxbook_retail_contrarian | 3,034 | 06-12 | 3,987h | 103 |
++| multi_asset_copytrader / futures_momentum | 2,586 | 06-12 | 3,987h | 204 |
++| multi_asset_copytrader / stocks_rsi2_pullback | 2,041 | 06-12 | 3,987h | 466 |
++| multi_asset_copytrader / forex_carry_momentum | 1,257 | 06-12 | 3,987h | 80 |
++| prediction_market_agents / prediction_market_consensus | 3,000 | 06-12 | 3,987h | 251 |
++| cta_replicator / cta_cross_asset_tsmom + cta_commodity_momentum_term + cta_golden_cross_200 | 5,559 | 06-12 | 3,987h | **1,106** |
++| etf_all_strategies / etf_rsi2_pullback + faber + sector + dual (4) | 2,046 | 11-19 12:33 | 156h | **1,836** |
++| regime_terminal / regime_mild_bull | 1,288 | 11-23 18:32 | 54h | 1,172 |
++| bond_scanner / bond_yield_momentum | 321 | 11-20 14:05 | 131h | 292 |
++| forex_copy_trader / forex_rsi2_mean_reversion | 873 | 11-19 12:23 | 156h | 418 |
++
++Note the **2026-06-12 21:36 clustered stop** (six strategies, 3,987h) - that is the mass
++HARD_KILL event; those strategies leave open positions behind every time and nothing
++reaps them (S4 Q1 root cause 1-3). The **2026-11-18/19 cluster** (forex_rsi2,
++futures_connors_rsi2, cftc, etf_all_strategies, bond_yield_momentum) is a second, newer
++shared stop whose trigger was NOT located in code during this run - worth a follow-up
++because it spans three independent producers simultaneously (market-data gate? a shared
++`at_raw`/price-fetch failure on 11-19?).
++
++### 3e. Zombie check: workflows with cron but no reachable output
++
++- **Dead paths (no workflow references the module):** `polymarket_whale_tracker`,
++  `signal_validation`, `polymarket_momentum`, `coinglass_sentiment`, `battleground`,
++  `copy_trader_intel` (superseded) - 3,297 lifetime rows of which 408 still OPEN. Their crons
++  do not exist, so "nothing resurrects silently" holds **only if the JSON source files
++  they wrote are also removed/emptied** - each may still be listed in `JSON_PICK_SOURCES`
++  (`audit_trail/dashboard_generator.py:3718+`, 66 sources) and will be read as long as the
++  file exists.
++- **Green-cron-but-dark (the dangerous category):** etf-agent, ml-strategy-reviver,
++  enhanced-ml-crypto, bond-scanner, cftc-cot-refresh all report `success` while their
++  `trading_picks` output stopped 58h-3,705h ago. Muting decisions must not assume "cron
++  alive == emitter alive".
++- **HARD_KILL already-effective sources** (cta_replicator, prediction_market_consensus,
++  kimi_signal_tracking, battleground_luxalgo, ig/myfxbook/carry family) confirm the
++  intake-level kill mechanism works *where wired* - but every one of them still parks an
++  OPEN residue (8,656 rows total) because no reaper runs (S4 Q1).
++
++---
++
++## Stage 4 - Ranked emitter proposal (NOT executed - owner decides)
++
++Legend for **where it hurts**:
++- **(a)** dashboard-visible surface = JSON source read by `/audit` via
++  `JSON_PICK_SOURCES` (`audit_trail/dashboard_generator.py:3718+`, 66 sources) or a panel
++  fed from `trading_picks`
++- **(b)** DB backlog = rows landing in `trading_picks` / `at_local_picks` (the 99,345 +
++  33,515 OPEN pile; every row costs resolver time now and future audit cost later)
++- **(c)** silent/dead = cron or source with no output (nothing to mute in the DB; the
++  cost is its parked OPEN residue + the false "cron is green" signal)
++
++**Mechanics already in-repo (reuse, do not invent):** the write funnel every JSON-source
++pick crosses is `alpha_engine/mysql_trading_sync.py::sync()` (`mysql_trading_sync.py:863`,
++row loop `:945-990`) and it currently gates ONLY `FOREX_HARD_DISABLE`
++(`alpha_engine/config.py:418-423`, default OFF), the INVERSE_ML sleeve gate and the
++opt-in `CLEAN_INGEST_V2_ENFORCE`. Per-strategy blocking exists at *read/intake* level in
++five independent places - `alpha_engine/strategy_blocklist.py` (via
++`feed_hygiene.py:233 is_blocked_pick`), `alpha_engine/emitter_discipline.HARD_KILL_STRATEGIES`
++(wired at `production_scanner.py:4127`), `alpha_engine/fx_kill_switch.py`,
++`alpha_engine/emitter_whitelist.HARDCODED_TOXIC_PAIRS` (enforce flag default off), and
++`audit_trail/quality_gates.py` BLOCKED_* sets (`:1941`, `:2184`, `:2584`, `:2600`) -
++**none of them runs inside the DB write loop.** That asymmetry is why
++`forex_rsi2_mean_reversion` is on three kill lists and still produced 9,191 rows in 90d,
++and why nothing that is muted on the dashboard stops adding to the 99,345-row backlog.
++
++| # | emitter (source_system / strategy) | class | evidence (n, WR, PF, OPEN cost, staleness) | recommendation | blast radius if muted | risk | owner-decision |
++|---|---|---|---|---|---|---|---|
++| 1 | **multi_asset_copytrader** (forex_rsi2, forex_zscore, tv_community_consensus + June-killed family) | FOREX-dominant | 23,359 rows/90d = **24.8% of all `trading_picks` inflow**; 22,238 OPEN/90d; forex_zscore sleeve at_raw PF **0.51** (n=3,420, WR 32.8%); forex_rsi2 outcomes PF **0.39** (n=2,852 zeros 59%); forex_rsi2 alone pins **11,558 OPEN**; already in `HARDCODED_TOXIC_PAIRS` + `BANNED_SOURCES` yet bypasses them (scraper `copy_trader_intel/multi_asset_copytrader_scraper.py` writes JSON straight to disk); alive (last run 11-26 00:53, cron `14/30 * * * *`) | **MUTE at DB funnel** (add to sync-time denylist) **+ REDUCE source scope** (drop FOREX sleeve, keep equity/futures/commodity sleeves until measured). Optional stronger variant: KILL-cron on `multi-asset-scanner.yml` | (a) if funnel-only: NONE - the 4 JSON files (`multi_asset_picks`, `forex_copytrader_picks`, `stocks_copytrader_picks`, `commodity_copytrader_picks`, `dashboard_generator.py:3937-3957`) keep updating so cards stay live; (b) `trading_picks` inflow -23.4k rows/90d (largest single cut). KILL-cron variant freezes those 4 panels instead | Low (funnel) / Medium (cron) | **Y** |
++| 2 | **non_crypto_consensus** (source + strategy) | FOREX 90d 6,441 / mixed | **8,770 rows/90d, 100% OPEN, 0 closed ever**, 8,114 already >7d; at_raw history 3,552 rows but **93% zero-pnl** (WR 52.9% is computed on 223 rows); step `audit-dashboard.yml:450-451` runs non-fatally every `10 */3 * * *` | **MUTE (DB funnel)** until a closer exists; keep emitting JSON for the consensus panel (a) | (a) none if funnel-only; (b) **-8,770 rows/90d (15.4%)**, removes the #2 backlog machine; dashboard consensus cards unaffected | Low | **Y** |
++| 3 | **forex_zscore_200d_fade** (strategy, in sources 1 + forex_copy_trader) | FOREX | trading_picks 90d: 8,623 rows, **99.5% OPEN** (8,580), 43 closed -> meas WR 18.6%, PF 1.08; **at_raw_picks: WR 32.8%, PF 0.51, n=3,420** -> the single worst statistically-validated emitter; not on any kill list; last emit live (11-26 00:54) | **MUTE (strategy)** - both at funnel and at `emitter_discipline.HARD_KILL_STRATEGIES` (mirrors the treatment given `forex_carry_momentum`) | (a) it does not have its own JSON source (rides multi_asset/forex_copy_trader files) so panels keep the parent source's other picks; (b) -8,582 FOREX rows/90d (6,555 via multi_asset_copytrader + 2,027 via forex_copy_trader) | Low-Medium: FOREX class n-build slows, but its closed cohort is worthless (PF 0.51) so it cannot legitimately carry the class anyway | **Y** |
++| 4 | **short_dominant_engine** (source+strategy) + **futures_bb_mean_reversion**, **stocks_ema_golden_cross**, **smart_money_accumulation**, **funding_rate_arb** (family) | multi | 100%/99.96% OPEN over 90d with **0/1/0/1/0 closes** (2,341 + 2,540 + 1,316 + 2,272 + 144 = **8,613 rows/90d, 8,611 OPEN**); all alive (jobs green) so this is pure backlog burn, not silence | **MUTE (DB funnel) / REDUCE emission** until S4 action #1 (`--table trading_picks` on the hourly sweep) is live; then re-measure before restoring | (a) `short_dominant_engine` has no JSON source of record in our sample (comes via specialized-scanners), fastest-reverting panels unaffected; (b) -8.6k rows/90d of which ~100% is zombie-eligible | Low; sole risk is removing raw supply that is currently *mislabeled* supply anyway | **Y** |
++| 5 | **etf_all_strategies / etf_* family** (etf_rsi2_pullback, etf_faber_tactical, etf_sector_momentum, etf_dual_momentum, etf_sector_dual_momentum, etf_cross_sectional_momentum) | ETF-orphan (category='') | 2,632 rows lifetime, **2,477 OPEN (94%)**, 155 closed; 90d closes = **5 rows, 0W/5L**; last emit **156h ago** while `etf-agent.yml` reports SUCCESS daily; category='' hides them from every `category='ETF'` gate; at_pick_outcomes: 79 of 88 ETF rows there are pure zero-pnl; BUT these 5 strategies are listed in `emitter_discipline.PROVEN_STRATEGIES:66-79` | **REDUCE + REPAIR**, not kill: (i) do not re-point the dark feed until category='' is stamped `'ETF'`; (ii) keep the 5 PROVEN strategies in paper/shadow; (iii) drop the two non-proven variants (etf_risk_parity_rotation n=31 9d-old, etf_trend_following) from DB insert until measured; KILL-cron is NOT recommended | (a) `active_picks_etf.json` + ETF rows on the dashboard already starve (5 closes/90d) - muting changes little; (b) stops 1,164 rows/90d + 1,836 already-parked OPEN becoming unreapable | Medium: if `category` is fixed instead of mutating, ETF's n-build resumes quickly (this is the cheapest path to un-failing ETF) | **Y** |
++| 6 | **leveraged_etf_decay** (source+strategy) | ETF | 247 rows/90d, **100% OPEN, 0 closes**; at_pick_outcomes **43/43 rows = 100% zero-pnl**, forward_validated 0; alive (alpha-engine-etf, 11-26 00:45) | **MUTE (DB funnel)** with an explicit re-enable condition: re-enable when either a closer resolves a first cohort or a real n>=20 measured history exists | (a) `active_picks_etf.json` (also feeds `alpha_engine/etf_scanner.py:89` merge) keeps flowing - panel unaffected; (b) -247 rows/90d | Low | **Y** |
++| 7 | **copy_trader_polymarket** + `copy_pm_*` strategies (`copy_pm_pm_f705fa04`, `copy_pm_pm_06dc5182`, `copy_pm_tokor`, `copy_pm_getbipped`, `copy_pm_sharky6999`, `copy_pm_eager47259`, `copy_pm_cleancoinflip`, `copy_pm_jnstrtprdctnmrkts`, `copy_pm_egozic86`) + `pm_macro_expansion` | CRYPTO / prediction-market | source 3,700 rows/90d (100% OPEN, 0 closes), of which ~2,634 are the copy_pm_* clones (all 100% OPEN), + 358 `pm_macro_expansion` = ~4,058 rows/90d, some 80+ days stale (`copy_pm_jnstrtprdctnmrkts` last emit 2026-09-06, 113 rows all OPEN); alive (cron every 30 min) | **REDUCE** (cap to top-N / paper-only sleeve) rather than kill: these are paper-only and harmless to live money, but they are **(b)-class cost** - they inflate raw counts and the 99k pile while never closing | (a) polymarket panel keeps history if funnel-only mute; (b) -4.3k rows/90d of pure OPEN | Low. Keep them separate from "harmless shadow" - they are harmless *to P&L* but costly *to the funnel* | **Y** |
++| 8 | **cftc_socrata / cftc_cot_commercial_signal** | COMMODITY/FOREX (COT) | 1,572 rows/90d, **1,564 >7d**, 3,087 OPEN parked; **silent 152h** though `cftc-cot-refresh.yml` ran SUCCESS 11-21 12:37 (weekly `35 12 * * 6`); 90d closed = 2; historically n=72 (below the n=100 floor) and 20 NULL/0-polluted (S4) | **KEEP the cron** (weekly, cheap, data-source legit) + **do not re-expand emission until the 11-19 stop is diagnosed**; the action item is reaping its 3,087 OPEN (S4 closer fix), not muting | (a) COT panel/edge reports keep their history; (b) no new rows while dark; reap path needs S4 #1 | Low; flag: the 11-21 green run producing zero rows is a **telemetry discrepancy** to chase, not a reason to kill | **Y** |
++| 9 | **Dead paths**: `polymarket_whale_tracker`, `signal_validation`, `polymarket_momentum`, `coinglass_sentiment`, `battleground`, `copy_trader_intel` + **green-cron-dark**: `ml_crypto_predictor`, `ml_strategy_reviver`, `ml_strategy_reviver_inverse` | mixed | dead paths: 3,297 lifetime rows, **408 OPEN**, no workflow references the modules; green-cron-dark: 3,511 rows, **959 OPEN**, silent 638h/3,705h/3,309h while `ml-strategy-reviver.yml` and `enhanced-ml-crypto.yml` run SUCCESS | **KILL-cron-equivalent = remove from `JSON_PICK_SOURCES` + stop treating them as live** (there is no cron left to kill for the first group); for green-cron-dark: **investigate then MUTE** - a SUCCESS run that emits nothing is worse than a failed run because dashboards assume freshness | (a) only the JSON files they still write; verify each has no live panel before delisting (66-source list, `dashboard_generator.py:3718+`) - any panel that still reads them goes empty, which is truthful; (b) 1,367 zombie OPEN become reapable once removed from "active" mental model | Medium: delisting silently can hide a regression that is actually a bug; pair with one-line "dead since <date>" notes in the source list | **Y** |
++| 10 | **bond_scanner / bond_yield_momentum** | BOND | 179 rows/90d, 157 OPEN, silent 58h; strategy closed 90d = **0W/8L, PF 0.00, -59.56 gross**; bonds are the class where high-alert rolling-WR drops were flagged; workflows `bond-agent.yml` / `etf-bond-scanner.yml` green 11-25 | **KEEP (monitor)** - n=8 is under any kill threshold (`fx_kill_switch`-style rules need 15-20 trades); do not promote to tier 2/3 | (a) bond panel + BOND class n-building stops if muted - and BOND has only 67 rows in the clean ledger already | Low but self-inflicted: muting here destroys the class's only live supply | **Y** |
++| 11 | **regime_terminal** (regime_mild_bear/strong_bear/accumulation/...) | multi incl. FOREX+ETF | FOREX sleeve **34W/9L** in 90d (PF 1.23), at_raw regime_mild_bear PF 4.14 (n=1,969); closes 302/3,750 = genuine resolver throughput; alive | **KEEP** | n/a | - | **Y** |
++| 12 | **luxalgo_confluence / luxalgo_filters** | multi | 2,643 rows/90d, closes 1,468 (44.5% OPEN), WR 42.6%, PF 1.096, at_raw PF 1.32 (n=1,198); the only large emitter whose close ratio is healthy | **KEEP** (best evidence that the pipeline can work when the closer runs for it) | n/a | - | **Y** |
++| 13 | **forex_rsi2_mean_reversion** (in multi_asset + forex_copy_trader) | FOREX | 9,191 rows/90d (7,987 OPEN) but measurable cohort WR 52.1% / PF 2.34; outcomes-ledger PF 0.39 (n=2,852); shadow n=19 PF 2.4; on 3 kill lists but none apply to its path; silent 152h since 11-19; `execution_slippage_pct`/spread never modeled | **REDUCE + REPAIR MEASUREMENT** (not KILL, not keep-as-is): stop the FOREX sleeve now (rows #1/#3 above already stop it), leave the code, fix zero-pnl writes (S4 Q2 #3) and entry-vs-exit hold mismatch (`forex_strategies.py:400 max_hold_bars=5` vs `pick_hold_windows.py:72h`), then re-decide with a repaired ledger. Explicitly: **do not re-enable on the n=19 shadow number** | (a) the FOREX cards already mostly show other sources; (b) bundled into rows 1+3 | Medium: if the repaired ledger later shows PF>1.5, re-enable is a config flip (silently reversible) - asymmetric upside | **Y** |
++| 14 | **alpha_engine_fast**, **combined_confidence_strategy** | EQUITY/CRYPTO avg | 2,268 + 2,773 rows/90d at **100% / 99.5% OPEN**, 0-14 closes; both alive | **REDUCE** (cap daily insert volume; keep JSON emission for their panels) pending the closer fix | (a) `active_picks_fast.json` panel unaffected if funnel-only; (b) -5.0k rows/90d | Low; risk is symmetric (fast sleeve is a money-ready candidate, so cap not kill) | **Y** |
++| 15 | Unlabeled '' cohort (266 rows/90d, **WR 79.5%, PF 8.44**) | mixed | best measured cohort in the table, but `strategy` is empty -> invisible to every per-strategy gate and could be silently muting ITSELF from tier flooring | **KEEP + LABEL** (stamp source/strategy on insert) | n/a | Low | **Y** |
++
++### Class-level switches kept on the table (blunt instruments)
++
++| switch | what it does | when it is the right call | risk |
++|---|---|---|---|
++| `FOREX_HARD_DISABLE=1` | blocks ALL FOREX at the DB funnel (`mysql_trading_sync.py:959`), scanner (`scanner.py:2606`) and risk validator (`risk_regime_validator.py:304`) | only if the owner accepts FOREX class elimination: today FOREX = 47.6% of inflow and includes the 2 keepers (regime sleeves, fx_overnight_reversal) | High blast radius on (a) panels and BOND/ETF-adjacent cross-class logic; not reversible per-strategy |
++| `EMITTER_WHITELIST_ENFORCE=1` | switches `emitter_whitelist` from shadow to reject mode for all `pf_registry`-derived toxic pairs | catches emitters we did not personally enumerate (incl. copy_pm_* clones) in one flag | Medium: default-off exists for a reason - a stale/empty registry would reject everything; audit `pf_registry.json` freshness first |
++| `CLEAN_INGEST_V2_ENFORCE=1` | already present in the same funnel (opt-in) | use as the *labeling* enforcement (drops implausible rows) rather than as a mute | Low-medium |
++
++### Top 5 safest high-impact actions (all owner-decision = YES)
++
++1. **Add a per-strategy/source denylist check inside `mysql_trading_sync.sync()`'s row loop
++   (`alpha_engine/mysql_trading_sync.py:945-990`), reusing the EXISTING
++   `strategy_blocklist.is_blocked_pick` + `quality_gates.BLOCKED_STRATEGY_*` sets.**
++   Biggest structural win: MUTE finally reaches the backlog. Dashboard (a) surfaces keep
++   reading JSON, so rows 1/2/3/4/6/14 above mute without a single panel going dark;
++   blast radius is (b) only, exactly where it is wanted. *(Y)*
++2. **MUTE the three biggest backlog machines at that funnel: `multi_asset_copytrader`
++   FOREX sleeve + `non_crypto_consensus` + `forex_copy_trader`** - 23,359 + 8,770
++   (first two = **56.3% of all 90d `trading_picks` inflow**) and 34,457 rows together
++   (**60.4%**), i.e. ~31k of the OPEN intake, from emitters that are already blocked on
++   paper but not in practice. `forex_zscore_200d_fade` alone accounts for 8,582 of those
++   rows across the two FOREX sources. *(Y)*
++3. **Reap, then delist, the (c) dead emitters:** the 18 silent sources hold **8,656 OPEN
++   rows today**; first land S4's closer fix (hourly sweep `--table trading_picks` + daily
++   resolver apply), then remove the 6 workflow-less sources from `JSON_PICK_SOURCES` so
++   they cannot resurrect as stale panels. Never delete their history rows. *(Y)*
++4. **Repair instead of killing the ETF orphan cluster:** stamp `category='ETF'` on the
++   `etf_*` family (they are already `PROVEN_STRATEGIES`), then let `etf_all_strategies`
++   resume; keep `leveraged_etf_decay` muted until it has >=20 measurable closes. This is
++   the cheapest route to un-failing the ETF class (currently n=45, WR 2.2, PF 0.02 purely
++   from 100%-zero rows). *(Y)*
++5. **Diagnose the 2026-11-18/19 silent cluster before any FOREX re-enable**
++   (forex_rsi2, futures_connors_rsi2, cftc_socrata, etf_all_strategies, bond_yield_momentum
++   all stop within ~28h of each other across 3 independent producers) - then keep
++   forex_rsi2 marked REDUCE-REPAIR, and promote `luxalgo_confluence` / `regime_*` as the
++   KEEP template for what a healthy emitter looks like (measured: closes 40-50% of what it
++   emits, PF > 1). *(Y)*
++
++### Explicit non-actions
++
++- **No history deleted anywhere.** All recommendations are "stop emitting" / "reap OPEN" /
++  "relabel"; `trading_picks`, `at_raw_picks`, `at_pick_outcomes` rows stay.
++- **No code changed** in this run (report file only), no cron/workflow touched, no DB
++  mutation.
++- **`smart_picks_engine.py` and `check_active_picks.py` were NOT run.**
++
++---
++
++## Method / appendix
++
++- SQL: strictly SELECT/SHOW, one connection per statement, 15s connect/read timeouts,
++  sequential; a local guard script additionally rejects any statement that does not start
++  with SELECT/SHOW/EXPLAIN or contains DML/DDL keywords. **25 statements executed**
++  (11 schema/SHOW probes, 14 aggregates) against `ejaguiar1_stocks` - within the <=30
++  budget. No writes; no retries that widen timeouts (two GROUP BYs were re-scoped instead).
++- GitHub reads: `gh workflow list --json ... state` (380 rows) and
++  `gh run list --workflow=<file> --limit 1` for 16 workflows - read-only.
++- Time base: DB `NOW()` is UTC (max `created_at` 2026-11-26 00:54 = 19:54 EST on
++  2026-11-25 local). "silent" hours are therefore UTC-to-UTC.
++- Files touched: this report only.
++- Known limits / caveats: (1) local JSON file mtimes in this checkout reflect the last
++  git sync (mostly 2026-11-23), NOT production update times - production freshness was
++  taken from DB `MAX(created_at)` and workflow run timestamps instead; (2) the "shadow
++  ~63%/PF 2.4 on n=19" figure is carried from the task brief - its exact artifact file
++  could not be pinned to a single file in this checkout (three candidate mechanisms
++  documented in 2d), so it is treated as an unreproducible input rather than re-verified;
++  (3) `at_local_picks` (76M rows) was only sampled via its `idx_status` path for OPEN
++  counts; (4) workflow *run* results are a 1-run sample per workflow, not a 30-day
++  history; (5) FOREX class lifetime ledger includes the June-banned emitters, so its
++  52.8%/1.21 headline is not a clean-eligible number - both raw and clean views are shown
++  in 2a/2b for exactly that reason.
+diff --git a/reports/supply-bottleneck-analysis-2026-11-25.md b/reports/supply-bottleneck-analysis-2026-11-25.md
+new file mode 100644
+index 0000000000000..e61961de5370c
+--- /dev/null
++++ b/reports/supply-bottleneck-analysis-2026-11-25.md
+@@ -0,0 +1,240 @@
++# Supply-Bottleneck Analysis (S4 round 2) — 2026-11-25
++
++Read-only code analysis + strictly read-only SQL (SELECT/SHOW/EXPLAIN).
++Baseline context (given, not re-verified): 0/9 asset classes money-ready; ~4100+ raw
++picks vs ~20-22 active; Smart Picks structurally ~0; ~91k rows stuck OPEN; many cohorts
++pnl_pct null/0/constant. Clean-trade supply is THE bottleneck.
++
++Status: COMPLETE — all four research questions answered; ranked action plan included.
++
++---
++
++## Q1 — OPEN backlog (~91k reported): where it lives, who should close it, why they don't
++
++### Findings (measured 2026-11-25, ejaguiar1_stocks, read-only SELECTs)
++
++**Status distribution of the candidate pick tables:**
++
++| table | total (sum of statuses) | OPEN rows | notes |
++|---|---|---|---|
++| `trading_picks` | 153,366 | **99,345** | THE backlog. Statuses: OPEN 99,345 / TIME_EXIT 33,646 / LOST 5,798 / TP_HIT 7,281 / SL_HIT 4,000 / EXPIRED 2,524 / ACTIVE 37 / CLOSED 159 |
++| `at_local_picks` | ~76.3M rows (info_schema est.) | **33,515** | second OPEN pool; index `idx_status` exists; full count infeasible in 15s (76M-row table) |
++| `picks` | 8,532 | 85 | small legacy table |
++| `at_raw_picks` | 114,100 | 180 | healthy — hourly stale-sweep resolves it (OPEN min created 2026-11-22, i.e. no OPEN older than ~4d) |
++| `trading_picks_v2` | 72,891 | 285 | clean-ledger mirror, healthy |
++| `at_pick_outcomes` | 54,315 | 0 | fully resolved (WON 13,692 / LOST 19,530 / EXPIRED 29,647 / FLAT 1,046) |
++
++Open-task figure "~91k" is the same phenomenon; direct measurement is stronger: **99,345 + 33,515 = ~132,860 OPEN rows across the two big tables**.
++
++**Age buckets of `trading_picks.status='OPEN'` (99,345 rows, by created_at):**
++
++| bucket | n | range |
++|---|---|---|
++| <7d | 5,381 | 2026-11-19 .. 2026-11-25 (legit recently-open) |
++| 7-30d | 14,069 | 2026-10-27 .. 2026-11-18 |
++| 30-90d | 33,756 | 2026-08-28 .. 2026-10-27 |
++| **>90d** | **46,139** | 2026-02-20 .. 2026-08-28 (definitively zombie) |
++
++Even with a generous 7-day live window, **~93,964 of 99,345 (94.6%) are past any plausible hold window** (hold windows are 48-120h; see below).
++
++**Top strategies still emitting/stuck in OPEN (`trading_picks`):**
++
++| strategy | OPEN n | of which >30d | newest |
++|---|---|---|---|
++| non_crypto_consensus | 20,181 | 15,819 | 2026-11-25 |
++| forex_rsi2_mean_reversion | 11,978 | 9,139 | 2026-11-19 |
++| forex_zscore_200d_fade | 11,844 | 9,784 | 2026-11-25 |
++| combined_confidence | 6,111 | 4,654 | 2026-11-25 |
++| short_dominant_engine | 4,883 | 4,352 | 2026-11-25 |
++| futures_bb_mean_reversion | 4,398 | 3,420 | 2026-11-25 |
++| smart_money_accumulation | 3,329 | 2,532 | 2026-11-24 |
++| cftc_cot_commercial_signal | 3,086 | 2,597 | 2026-11-19 |
++| futures_connors_rsi2 | 2,804 | 2,346 | 2026-11-18 |
++
++Emission is still live: `trading_picks` is fed hourly by `.github/workflows/mysql-trading-sync.yml` (cron `54 * * * *`) via `alpha_engine/mysql_trading_sync.py:195` (`INSERT ... ON DUPLICATE KEY UPDATE`), which syncs JSON pick sources (`active_picks.json` etc.) with pick `status` defaulting to OPEN (`mysql_trading_sync.py:344`).
++
++### Root cause: who is supposed to close them, and why they don't
++
++Hold windows are tiny: `tools/pick_hold_windows.py:13-31` — 48h crypto/meme, 72h forex/penny, 96h equity/ETF/commodity/futures, 120h bond; `DEFAULT_HOLD_HOURS=48`. Nothing is legitimately OPEN for >7d. Three independent resolver defects let the backlog grow:
++
++1. **Cron-scheduled resolver runs in DRY-RUN mode forever.**
++   `.github/workflows/mysql-stale-picks-resolver.yml:64` — `DRY_RUN="${{ github.event.inputs.dry_run || 'true' }}"`. On a scheduled run (`cron: '25 4 * * *'`, line 5) `inputs.dry_run` is empty → defaults to `'true'` → the tool is always invoked with `--dry-run` (line 70). This is *the* tool whose docstring says "finds OPEN picks older than N days" and targets `trading_picks` (`tools/mysql_stale_picks_resolver.py:307-309`). It has therefore **never applied on a schedule** — confirmed empirically: `resolve_pick()` writes status 'WIN'/'LOSS' (`mysql_stale_picks_resolver.py:250`) but `trading_picks` contains **zero** WIN/LOSS rows either (status is varchar(20) so an apply would have stuck).
++   *Fix: flip default to `'false'` (or drop the `|| 'true'`), effort S, risk low — but see risk note: WIN/LOSS labels are non-canonical (should map to TP_HIT/SL_HIT/time-exit per `tools/standardize_statuses.py` convention), so apply once in DRY-RUN audit first.*
++
++2. **The hourly stale-pick sweep points at the WRONG TABLE.**
++   `.github/workflows/outcome-resolver.yml:143` runs `python tools/resolve_stale_open_picks.py --execute --batch-size 500 --max-batches 30` — with **no `--table`**, and the CLI default is `at_raw_picks` (`tools/resolve_stale_open_picks.py:643`). The tool *does* support `trading_picks` (config at line 90: statuses OPEN+ACTIVE, resolves to `TIME_EXIT`/`TIME_EXIT_MAX_HOLD`), but the hourly job never selects it. So `trading_picks` has **no scheduled closer at all**: the only closer-by-design (mysql_stale_picks_resolver) is locked in dry-run, and the one that runs targets a different table.
++   *Fix: add `--table trading_picks` as a second invocation in outcome-resolver.yml, effort S, risk low (tool is idempotent, batch-capped, oldest-first).*
++
++3. **`trading_picks`' other close path matches at most ONE row per symbol+direction and only when *something else* already computed the exit.**
++   `audit_trail/mysql_client.py:815-824` (`mysql_close_trade`): `WHERE symbol=%s AND direction=%s AND status IN ('OPEN','ACTIVE','CLOSED','FLAT') ... LIMIT 1` — it closes the *latest* row only and only when a closing event with exit_price/pnl arrives from a resolver run. `alpha_engine/outcome_resolver.py:2012-2014` updates `trading_picks` by `id` — but only for picks in its in-memory `resolved_picks` list, i.e. only picks whose TP/SL/time condition the resolver observed (comment at `outcome_resolver.py:1858`: "the DB row stays OPEN/unresolved" when pnl can't be computed). Rows whose price fetch failed (`mysql_stale_picks_resolver.py` `skipped_no_price`) are retried forever, never expired lazily.
++
++Nobody runs a lazy "expire anything past max-age" mutation on `trading_picks` in cron: `tools/db_p0_integrity_remediation.py:46` has exactly such a 45-day EXPIRED sweeper but is **not referenced by any workflow** (`grep db_p0_integrity_remediation .github/workflows/*.yml` → 0 hits).
++
++**Why it matters for supply:** OPEN rows are excluded from every clean-trade ledger/closed-cohort metric (dashboards treat `pnl_pct` of OPEN as not-yet-real), so 99k zombie rows simultaneously (a) inflate "raw" counts while (b) contributing zero closed trades.
++
++## Q2 — PnL backfill gaps: where pnl_pct gets set, and which cohorts are broken
++
++### Findings (measured 2026-11-25)
++
++**A. `trading_picks` closed rows (status in TP_HIT/SL_HIT/LOST/EXPIRED/TIME_EXIT/CLOSED, n=53,415) — mostly healthy:**
++
++| status | n | NULL pnl | =0 pnl | distinct pnl |
++|---|---|---|---|---|
++| TIME_EXIT | 33,646 | 86 (0.3%) | 2,174 (6.5%) | 12,686 |
++| TP_HIT | 7,281 | 110 (1.5%) | 17 | 3,100 |
++| LOST | 5,798 | 73 (1.3%) | 27 | 2,136 |
++| SL_HIT | 4,000 | 23 (0.6%) | 0 | 967 |
++| EXPIRED | 2,524 | 120 (4.8%) | **2,026 (80.3%)** | 364 |
++| CLOSED | 159 | 0 | 0 | 150 |
++
++Overall NULL only 0.8% — but **EXPIRED is a near-constant zero cohort (80% = 0.0, 364 distinct over 2,524 rows)** and TIME_EXIT still carries 2,174 zeros.
++
++Worst `trading_picks` strategies by zero share (n>50, zero >10%):
++
++| strategy | n | =0 | %0 |
++|---|---|---|---|
++| smart_money_accumulation | 442 | 211 | **47.7%** |
++| forex_rsi2_mean_reversion | 4,989 | 1,703 | 34.1% |
++| stocks_ema_golden_cross | 347 | 111 | 32.0% |
++| cot_positioning | 139 | 64 | 46.0% |
++| futures_momentum | 2,395 | 349 | 14.6% |
++| stocks_rsi2_pullback | 1,620 | 320 | 19.8% |
++
++**B. `at_raw_picks` closed rows (n=110,xxx of 114,100) — much worse, this is where "null/0/constant cohorts" live:**
++
++| asset_class | n | NULL | =0 | NULL+0 share | distinct |
++|---|---|---|---|---|---|
++| CRYPTO | 69,456 | 6,194 | 17,898 | **34.7%** | 31,555 |
++| FOREX | 15,830 | 1,540 | 1,515 | 19.3% | 6,655 |
++| EQUITY | 14,601 | 1,239 | 1,332 | 17.6% | 3,219 |
++| FUTURES | 8,638 | 888 | 468 | 15.7% | 4,073 |
++| MEMECOIN | 2,001 | 525 | 741 | **63.3%** | 568 |
++| PENNY_STOCK | 494 | 236 | 231 | **94.5%** | 26 |
++| UNKNOWN | 672 | 152 | 520 | **99.9%** | **1** |
++
++Strategy-level constant cohorts (`at_raw_picks`, n>50, (NULL+0)/n > 30%) — exact constants are a data-integrity defect, not a market outcome:
++
++| strategy | n | NULL | =0 | distinct |
++|---|---|---|---|---|
++| incubator_gainer | 5,124 | 9 | 4,794 (93.6%) | 322 |
++| audit_trail_local | 468 | 6 | 462 | **1** |
++| goldmine_meme | 297 | 0 | 297 | **1** |
++| SCALP | 282 | 0 | 282 | **1** |
++| FearGreedReversal | 297 | 156 | 141 | **1** |
++| macd_crossover | 229 | 1 | 225 | 2 |
++| CCIReversal | 217 | 13 | 204 | 1 |
++| coinglass_leverage_squeeze | 219 | 101 | 118 | 1 |
++| yahoo_analyst_consensus | 374 | 321 (86% NULL) | 3 | 47 |
++| cta_tsmom_blend | 281 | 256 (91% NULL) | 0 | 25 |
++| binance_smart_money | 245 | 233 (95% NULL) | 12 | 1 |
++| IRB Hoffman | 234 | 228 (97% NULL) | 6 | 1 |
++| Correlation - HMA Trend | 261 | 238 (91% NULL) | 23 | 1 |
++| coingecko-trending-spike-scout | 434 | 293 (68% NULL) | 137 | 5 |
++
++**Never-computed vs legit 0%:** the NULL-heavy strategies above are *closed* (terminal status) but never got an exit computation — i.e. "closed by status, not by price". The 0-heavy ones wrote `0.0` as a *default*, notably `alpha_engine/outcome_resolver.py:2000` — `pnl_raw = pick.get("pnl_pct", 0) or 0` → the universal close path **coerces missing pnl to 0.0** before writing (~line 2005 `pnl = round(float(pnl_raw), 4)`). Correlation with stuck OPEN is distinct: OPEN rows (Q1) are `pnl_pct IS NULL` by construction and are excluded from closed cohorts, so the "91k stuck OPEN" and the "closed-but-NULL/0" problems are two separate leaks out of the same funnel.
++
++### Root causes (file:line)
++
++1. **Zero-as-missing at close time:** `alpha_engine/outcome_resolver.py:2000-2005` writes `pnl = 0.0` whenever the source pick has no `pnl_pct`. Every close without a price becomes a fake 0% trade → contaminates WR/PF averages of the cohorts above.
++2. **Emitters that close without prices at all:** `at_raw_picks` strategies like IRB Hoffman / binance_smart_money / Correlation-HMA / cta_tsmom_blend are 91-97% NULL even in terminal status — their emit/close path marks terminal without an exit price (they come in via `mysql_record_raw_pick`, `audit_trail/mysql_client.py:537`, whose only pnl input is `pick.get('pnl_pct')`).
++3. **Constant-zero legacy cohorts** (`audit_trail_local`, `goldmine_meme`, `SCALP`, `FearGreedReversal` — distinct = 1) were imported/resolved with a hard-coded 0 and nothing ever re-derived them from prices.
++4. **`EXPIRED` semantics:** `mysql_close_trade` (`audit_trail/mysql_client.py:740-786`) maps reason TIME_EXIT/MAX_HOLD/EXPIRED → status EXPIRED; without an exit price the earlier fill (line 765 `if _pnl is None and _exit is not None`) is skipped, leaving the 0.0/NULL that produces the 80% zero EXPIRED cohort.
++
++### Existing backfill tooling and why it missed
++
++| tool | scope | scheduled? | why it misses |
++|---|---|---|---|
++| `tools/backfill_null_pnl.py` | `trading_picks` WHERE `pnl_pct IS NULL` + terminal status (line 61-66), LIMIT param | daily, `auto-shutdown-monitor.yml:27` (08:06 UTC) | covers NULL only, never the 0-default cohort; skip rules at line 88-91 mark sign-contradictory rows and leave them |
++| `audit_trail/zero_pnl_detector.py` | detects `ABS(COALESCE(pnl_pct,0)) < 0.0001` terminal rows, `--limit 500` (line 64, 80-92) | daily, `ab_analysis.yml:70` (05:16 UTC) | **detect-only: prints the UPDATE it would run (line 145), applies nothing.** 500-row cap even if it did |
++| `tools/backfill_time_exit_pnl.py` | `trading_picks` TIME_EXIT with 0/NULL (line 73) | **no workflow** (grep → 0 hits) | manual one-shot; explains why only 2,174 zeros remain of the ~33k it targeted |
++| `tools/backfill_resolved_pnl.py`, `backfill_null_pnl_safe.py` | trading_picks | no workflow | manual, status-gated to ('TP_HIT','SL_HIT','LOST','TIME_EXIT') (`backfill_null_pnl_safe.py:52`) — misses EXPIRED and everything in `at_raw_picks` |
++| `tools/resolve_stale_open_picks.py --backfill-pnl-null` | maps 0.0 → NULL **only for `UNMEASURABLE_PNL_EXIT_REASONS`** (line 286-335) | workflow runs it without this flag | direction is zero→NULL (cohort hygiene), not a recomputation; and never scheduled with the flag |
++| `tools/backfill_closed_smart_scores.py` | smart_score (see Q3) | no workflow | n/a |
++
++Net: NULL backfill is scheduled but narrow (trading_picks only, skips EXPIRED/0-cohorts); zero detection runs daily but never mutates; every `at_raw_picks` constant cohort has **no** scheduled backfill at all.
++
++Note: "`at_raw_picks` closed rows (n=110,xxx)" above = 113,920 terminal rows (WON 34,018 + LOST 34,654 + EXPIRED 11,262 + CLOSED 22,201 + ABANDONED 11,785).
++
++### Q2 fix options
++- **Option 1 — stop writing 0-as-missing (effort S, risk low):** in `alpha_engine/outcome_resolver.py:2000`, treat missing `pnl_pct` as `None` instead of `0 or 0` and let the close path leave pnl NULL when no price exists (NULL is honest and the scheduled `backfill_null_pnl` can fill later; 0.0 is a lie baked into WR/PF math). Behavior change requires re-checking the sign-coherence DB check (`chk_pnl_sign_coherence`) tolerates NULL — low risk, code-level only.
++- **Option 2 — give zero_pnl_detector teeth (effort S, risk medium):** convert `audit_trail/zero_pnl_detector.py`'s printed UPDATE (line 145) into an applied, price-recomputed, sign-checked UPDATE behind an `--execute` flag + schedule it. Risk: recomputing stale exit prices can inject wrong pnl if entry/exit scale mismatch (mitigate with the existing |pnl|>5.0 guard already in `mysql_stale_picks_resolver.py:230-240`).
++- **Option 3 — scheduled at_raw_picks constant-cohort remediation (effort M, risk low):** one-off + weekly job: for terminal `at_raw_picks` rows with pnl NULL/0 and an exit price derivable, backfill from prices; for constant-cohort imports (`audit_trail_local`, `goldmine_meme`, `SCALP`) whose distinct = 1 and no price trail exists, quarantine them from statistics (flag, don't rewrite history). No quality-bar change — it removes corrupt observations instead of trusting them.
++
++## Q3 — smart_score / trust_tier stamping (code-only)
++
++### Where they are WRITTEN
++
++**smart_score — computed at READ time, never stamped by emitters:**
++- `audit_trail/quality_gates.py:10859` — `"smart_score": calculate_smart_score(pick)` (smart-pick payload build)
++- `audit_trail/integrate_quality_gates.py:33` — same, at gate integration
++- `audit_trail/dashboard_generator.py:18357` — `pick_copy["smart_score"] = calculate_smart_score(pick_copy)` (render-time copy; original untouched)
++- `audit_trail/non_crypto_smart_score.py:162` — non-crypto variant, computed
++- `tools/backfill_closed_smart_scores.py:43` — backfill for closed picks (manual, no workflow)
++- Explicit confirmation that it is never persisted: `tools/edge_finder.py:205` — `d["smart_score"] = None  # not persisted in trading_picks`. Schema check: **no `smart_score` column exists on `trading_picks` or `at_raw_picks`**; only `at_pick_surface_eval` and `sp_picks` (snapshot tables) and Mongo-style feature store DDL (`audit_trail/pick_feature_store.py:90`) have it, i.e. it never reaches the pick-of-record.
++
++**trust_tier — written by exactly one production stamper, for exactly one source:**
++- `audit_trail/stamp_pick_quality.py:468,478` — stamps PROVEN/WATCH/MONITOR/AVOID from `strat_fwd_wr`/`strat_fwd_trades`, plus hf_conviction_tier/hf_quality_score; **saves back to the pick file** (`active_picks.json`).
++- Invoked **only** in `.github/workflows/alpha-engine-live.yml:268`: `python -m audit_trail.stamp_pick_quality alpha_engine/data/active_picks.json || echo '...non-fatal'` — single file, failure swallowed as non-fatal. (File header claiming it "Runs as a step in audit-dashboard.yml" is stale — grep finds no such step.)
++- Ad-hoc writers: `alpha_engine/sandbox_mutation_experiments.py:118` (SANDBOX), `alpha_engine/strategies/etf_decay_shorts.py:227` + `strategies/vix_reversal.py:168,219,291` ("DEVELOPING"), `alpha_engine/quan_engine_scalp_hybrid_inverse.py:368` (hard-coded "SANDBOX"), `alpha_engine/phase5_dashboard_integration.py:63` (defaults to "UNPROVEN" when missing — so most picks surface as UNPROVEN).
++
++### Top active emitters that stamp NEITHER
++
++The MySQL pick ingest syncs `JSON_PICK_SOURCES` from `audit_trail/dashboard_generator.py:3718+` — **66 sources** (alpha_engine, battleground, mercury2, paper_trading, ml_bg_a..f, crypto_signal_engine, coinglass, rl_agent, genetic_programmer, audit_ensemble, mape_evolver, ensemble_evolver, neat_neural, hyperparam_dna, momentum_evolver, multitf_evolver, contrarian_evolver, regime_terminal, ml_crypto_pred, riseoftheclaw, rapid_fire, quan_engine, meme_scanner, live_spike_trader, multi_asset, ai_challenge_*, smart_money, meta_strategy, copy_trader_*, bond_scanner, ml_gatekeeper, ml_consensus, stocksunify2, wired_in_childlike, consensus_picks, ...).
++
++- **Only `alpha_engine`'s file receives trust_tier.** The other 65 ship no trust_tier (dashboard falls back to UNPROVEN via `phase5_dashboard_integration.py:63`).
++- **No emitter ships smart_score for any source** — it is synthesized at render time, so anything that reads picks before the dashboard (mysql_trading_sync, smart-picks pre-filter, ledgers) sees nothing.
++
++### Minimal stamping point (shared path)
++
++Two genuine chokepoints exist; the elected one should be (1)+(2):
++
++1. **`alpha_engine/mysql_trading_sync.sync()` — after the JSON load loop (`mysql_trading_sync.py:884-905`), before the upsert loop.** Precedent: this exact spot already does an "Elite-score backfill before sync" (`mysql_trading_sync.py:911-915`, added 2026-05-09 because 92% of picks had elite_score=NULL and were invisible downstream — same class of bug as smart_score/trust_tier today).
++2. **`audit_trail/stamp_pick_quality.py` invoked per source**: make the alpha-engine-live step loop `JSON_PICK_SOURCES` active files instead of one hardcoded path (the tool already takes `--file`). Cheap: WR-based tier needs only closed_picks history, which every source has.
++
++Schema caveat: `trading_picks` has `trust_score INT` but **no `trust_tier`/`smart_score` column** and `at_raw_picks` carries only `raw_payload` JSON — so DB persistence needs either an `ALTER TABLE ADD smart_score/trust_tier` (small migration) or stamping into the JSON sources pre-sync (zero schema change, works for the dashboard, which reads JSON sources first anyway).
++
++Fix options:
++- **A (effort S, risk low):** loop `stamp_pick_quality --file <each active file>` in `mysql-trading-sync.yml`/`alpha-engine-live.yml`; results land in JSON sources; no schema change. Adds trust_tier to 65 sources.
++- **B (effort M, risk low-medium):** A + call `calculate_smart_score()` in the same loop and write `smart_score` into the JSON picks (still no schema change).
++- **C (effort M, risk medium):** `ALTER TABLE trading_picks/at_raw_picks ADD smart_score, trust_tier` and stamp inside `mysql_trading_sync.sync()`/`recorder.record_raw_pick` — persist at the DB chokepoint, survives JSON churn, but schema migration + resolver/dashboard reads must learn the columns.
++
++## Q4 — Gate funnel: raw -> gated -> active
++
++### Findings (measured 2026-11-25)
++
++- **Raw:** `at_raw_picks` lifetime 114,100 rows; last 7 days 993 new raw rows. (Dashboard-side "~4100 raw" is the JSON-source funnel window, taken as given.)
++- **Gated:** `at_filter_log` last 7 days = 356 rejected rows; top 3 gate reasons:
++
++| rank | filter_reason | n (7d) | share |
++|---|---|---|---|
++| 1 | `incubator_strategy` | 266 | 74.7% |
++| 2 | `no_consensus` | 40 | 11.2% |
++| 3 | `banned_strategy` | 26 | 7.3% |
++
++| also: demoted_system 14, wr_suppressed 4, staleness 4, banned_purge 2 |
++
++- **Lifetime ingest flags** (`at_raw_picks`, n=114,100): `was_banned` 11,901 (10.4%), `was_stale` 3,400 (3.0%), **`was_demoted` 0, `was_wr_suppressed` 0** — two flag columns are never written even though `recorder.py:395-396` maps those reasons; they only survive in `at_filter_log`. Any funnel reading the columns undercounts gates by 18/44 of reason types.
++- **Active:** taken as given ~20-22 (not re-verified).
++- **Funnel telemetry is broken in two places:** (a) `at_pick_flow_daily` reports `rejected_total=0` and empty `reject_top_reason` for all 36 rows in the last 7 days (raw_emitted 861, closed 697) — the daily funnel's rejection tracking is dead; (b) `pick_funnel_views` last generated 2026-05-29, `at_discord_gate_log` has 0 rows in 14 days. So the dashboard's funnel counts cannot currently self-report gate reasons — only `at_filter_log` is alive.
++
++### Root cause of low active supply (no quality bars touched)
++
++The funnel is not primarily *rejecting* — it is **starving**:
++- Only ~7-14% of recent raw picks are filtered (356/993 in 7d by filter log; 861 raw emitted vs 697 closed in `at_pick_flow_daily`). The choke is downstream: 94.6% of `trading_picks` OPEN rows never resolve (Q1), so closed-trade cohorts never reach the Tier-2/3 sample floor.
++- **Sample-size floor proximity (measured):** Tier 2/3 requires `n >= 100` (`audit_trail/dashboard_generator.py:6485-6486, 6512-6514, 11936-11938`; below-floor = "Building"). 8 strategies sit just under it in `trading_picks`: pm_whale_0x6e1d50 n=93, ensemble n=88, claude_ml_moderate_mut n=87, **etf_rsi2_pullback n=87** (matches the documented ETF n=87 "below charter floor" at `dashboard_generator.py:6108-6147`), inverse_ml_enhanced_RENDERUSDT_1h n=78, pm_whale_0xeee92f n=76, inverse_ml_enhanced_RENDERUSDT_4h n=74, cftc_cot_commercial_signal n=72 (20 of which are NULL/0-polluted).
++- **Single change that raises clean supply WITHOUT lowering any quality bar: fix resolve-time (Q1 wiring)** — point the hourly stale sweep at `trading_picks` and unlock the daily resolver's apply mode. It converts up to ~93,964 aged OPEN rows into resolved TIME_EXIT/time-based closes with price-derived pnl. Capacity math: the hourly job runs `--batch-size 500 --max-batches 30` = 1,500 rows/hour headroom, so the backlog drains in ~63 hours of runs; closed-trade cohorts grow from 53,415 to potentially ~147k (+175%), which pushes every 72-99-n strategy across the n=100 floor with the *existing* PF/WR thresholds untouched. Gate-latency and floor changes were considered and rejected: gate staleness accounts for only 4/356 filter rows (negligible), and lowering the n=100 floor would weaken the bar (out of scope).
++
++## Ranked Action Plan (top 5)
++
++| # | change | expected supply impact | risk | owner-decision? |
++|---|---|---|---|---|
++| 1 | **Wire the hourly stale sweep to `trading_picks`**: add a second invocation `python tools/resolve_stale_open_picks.py --execute --table trading_picks --batch-size 500 --max-batches 30` in `.github/workflows/outcome-resolver.yml:143` | Drains the 99,345-row OPEN backlog (93,964 aged >7d) at up to 1,500/run/hr; closed cohorts 53k -> ~147k (+175%); pushes 8 near-floor strategies over n>=100; biggest single unlock | Low — tool is idempotent, oldest-first, batch-capped at TIME_EXIT with `TIME_EXIT_MAX_HOLD` reason; cohorts stay separable; spot-check first run for pnl plausibility | **Y/N** (touches production UPDATE cadence) |
++| 2 | **Unlock the daily resolver's apply mode**: in `.github/workflows/mysql-stale-picks-resolver.yml:64` change `|| 'true'` -> `|| 'false'`, and map `resolve_pick()`'s WIN/LOSS (`tools/mysql_stale_picks_resolver.py:250`) to canonical TP_HIT/SL_HIT/TIME_EXIT first | Same backlog, second pump (runs daily 04:25); currently 100% dry-run = zero effect since the 2026-05-23 re-registration | Medium until labels canonicalized (WIN/LOSS would enter a status vocabulary the rest of the stack filters with `IN ('TP_HIT','SL_HIT',...)` and silently vanish from some queries) — land label mapping in same PR | **Y/N** |
++| 3 | **Fix close-time pnl coercion**: `alpha_engine/outcome_resolver.py:2000` missing pnl -> None, not 0.0; plus scheduled `--execute` mode for `zero_pnl_detector.py` limited to price-recomputable rows | Removes fake-0 trades from WR/PF: directly repairs smart_money_accumulation (47.7% zeros), EXPIRED (80.3% zeros), forex_rsi2 (34.1%); smaller headcount effect but large *cleanliness* effect — zero-polluted n stops counting as evidence | Medium — NULL flows into downstream `COALESCE(pnl,0)` aggregators, so audit those first (many exist; `zero_pnl_detector` itself uses COALESCE at line 84) | **Y/N** |
++| 4 | **Stamp trust_tier + smart_score at the shared chokepoint** (Q3 options A+B): loop `audit_trail.stamp_pick_quality --file` over every `JSON_PICK_SOURCES` active file (in `alpha-engine-live.yml:268` or `mysql-trading-sync.yml`) + write `calculate_smart_score()` alongside; no schema change | Un-suppresses Smart Picks: 65 of 66 sources currently ship neither field (all surface UNPROVEN); removes the structural ~0 Smart Picks cause without loosening any gate | Low — stamping adds information gates consume; worst case tiers default as today. Watch: AVOID tier may *reduce* active count initially (intended) | **Y/N** |
++| 5 | **Repair funnel telemetry** so this stays measurable: re-enable `at_pick_flow_daily.rejected_total`/`reject_top_reason` feed (currently 0/empty for 7 straight days), record `was_demoted`/`was_wr_suppressed` flags in `at_raw_picks` (both 0/114,100 despite `recorder.py:395-396`), regenerate `pick_funnel_views` (stale since 2026-05-29) | Neutral for supply, essential for verification: without it, none of #1-#4 can be measured from the dashboard; `at_filter_log` remains the only living gate log | Low — read-mostly repairs; flag write touches insert path (additive columns already exist) | **Y/N** |
++
++## Method / appendix
++- All SQL: read-only SELECT/SHOW/EXPLAIN against `ejaguiar1_stocks` via `tools/db_env.get_stocks_creds()` credential pattern (variable names only; no secret values in this file), 15s read timeout, sequential. Two transient timeouts on large `GROUP BY` (76M-row `at_local_picks`) were retried as indexed/partial queries instead of widened.
++- ~22 successful SELECTs total (Q1: 10, Q2: 5, Q3: 1 schema probe, Q4: 6); timeout/failed statements reported as such. `information_schema` statistics (indexes/table_rows) used where full scans exceeded the 15s cap — table_rows estimates are stale (e.g. `trading_picks` estimate 46,135 vs measured 153,366), so measured COUNTs are used everywhere except `at_local_picks`.
++- Backtests DB (`ejaguiar1_backtests`) was not needed — all four questions resolved against stocks DB + code. `smart_picks_engine.py` and `check_active_picks.py` were NOT run (per standing instruction). No files outside this report were created/modified; no git commands executed.
+diff --git a/reports/wired-pm-classification-2026-11-25.md b/reports/wired-pm-classification-2026-11-25.md
+new file mode 100644
+index 0000000000000..36f2cc661ae2f
+--- /dev/null
++++ b/reports/wired-pm-classification-2026-11-25.md
+@@ -0,0 +1,240 @@
++# WIRED_IN + Prediction-Market Persistence Analysis (S3, round 2)
++
++Date: 2026-11-25
++Scope: read-only code/CI/.gitignore analysis. No file edits except this report.
++Convention: all file:line citations are from the working tree at analysis time.
++
++---
++
++## Stage A -- PM persistence map (code-only)
++
++### A.0 The gitignore rules that matter
++
++`.gitignore:326-333` (live-state churn policy):
++
++```
++**/data/active_picks.json          # 326
++**/data/live_*.json                # 327
++**/data/*_signals.json             # 328   <-- catches almost every PM signal output
++# 2026-06-13 (D): must persist or the PM overlay no-ops (risk-review found it gitignored).
++!prediction_market_agents/data/pm_macro_overlay_signals.json   # 328 negation precedent (333)
++```
++
++Two operational consequences (both verified):
++
++1. A file matched by line 328 cannot be committed by `git add <path>` (silently
++   fails; every `git add` in the PM workflows is `... || true`).
++2. A gitignored file is **not in a fresh CI checkout**. Every production run does
++   `actions/checkout`, so if the producer step for a `*_signals.json` file fails
++   (all are wrapped in `|| echo non-fatal`), the dashboard loader sees *no file at
++   all* -- the exact "PM overlay no-ops" failure the 2026-06-13 note warns about.
++
++### A.1 Per-source map
++
++| # | Producer (module) | Runtime output | Gitignored? | Tracked / state | Dashboard payload key(s) | Runner / schedule |
++|---|---|---|---|---|---|---|
++| 1 | `alpha_engine/polymarket_signals.py` (`OUTPUT_FILE`, :29) | `alpha_engine/data/polymarket_signals.json` | YES -- `.gitignore:328` | **absent from git** (untracked, ignored); exists locally only (mtime Nov 14) | `pm_polymarket_re_signals` (`audit_trail/dashboard_generator.py:4346-4349`), paper-only (`:4366`) | `polymarket-signals.yml` cron `2,32 * * *`; also run inside `audit-dashboard.yml:128` and `alpha-engine-live.yml:296`; GH `ubuntu-latest` (or `vars.ACTIONS_RUNNER_LABEL`) |
++| 2 | `alpha_engine/kalshi_signals.py` (:31) | `alpha_engine/data/kalshi_signals.json` | YES -- `:328` | **absent from git AND absent on disk** here | `pm_kalshi_re_signals` (`dashboard_generator.py:4351-4352`), paper-only (`:4367`) | `polymarket-signals.yml:62`, `audit-dashboard.yml:129`, `alpha-engine-live.yml:309` |
++| 3 | `alpha_engine/prediction_market_consensus.py` (:32-33, :605, :644) | `alpha_engine/data/prediction_market_picks.json` + merges into `alpha_engine/data/active_picks.json` | NO (neither matches any ignore rule; both already tracked) | TRACKED, committed daily (last `2026-11-24 0ff2e46`, msg "Prediction market signals ... [skip ci]") | special loader `_load_prediction_market_consensus_signals` (`dashboard_generator.py:7487`, wired at `:9634`) -> `source_system=prediction_market_consensus` (`:7478`), plus virtual `pm_high_conviction` duplicate (`:9649-9652`) | `polymarket-signals.yml:76`, `audit-dashboard.yml:130` |
++| 4 | `prediction_market_agents/orchestrator.py` + sub-agents (`kalshi_signal_agent`, `polymarket_momentum_agent`, `cross_market_consensus`) | `prediction_market_agents/data/{kalshi,momentum,whale,consensus}_signals.json` | **all YES** -- `:328` | all 4 absent from git and (here) absent on disk | `pm_kalshi_signals` `pm_momentum_signals` `pm_whale_signals` (`dashboard_generator.py:4118-4127`); `consensus_signals.json` via "special collector" comment (`:4115`) | `prediction-market-agents.yml` cron `12 */2`; also `audit-dashboard.yml:133` (`python -m prediction_market_agents.orchestrator`) |
++| 5 | `prediction_market_agents/polymarket_whale_tracker.py` (:101-103) | `data/whale_tracker.json`, `whale_signals.json`, `whale_alerts.json` | tracker/alerts NO; `whale_signals.json` YES (`:328`) | `whale_tracker.json` TRACKED (last 2026-11-24), `whale_alerts.json` TRACKED but stale (last commit 2026-05-23), `whale_signals.json` never persisted | `pm_whale_signals` (`:4121`) | via orchestrator on both workflows above |
++| 6 | `prediction_market_agents/pm_macro_overlay.py` (:48, :397) | `prediction_market_agents/data/pm_macro_overlay_signals.json` | negated/re-included at `.gitignore:333` | TRACKED (committed with alpha-engine runs) | overlay is an input to scanner; picks mirror at `alpha_engine/data/pm_macro_overlay_picks.json` (on disk, mtime Nov 15) | `alpha-engine-live.yml` family |
++| 7 | `tools/pm_macro_expansion.py` (invoked `prediction-market-agents.yml:61`) | `alpha_engine/data/pm_macro_expansion_picks.json` | NO | on disk, tracked | `pm_macro_expansion` (`dashboard_generator.py:4130-4135`) | `prediction-market-agents.yml`, cron `12 */2 * * *` |
++| 8 | `copy_trader_intel/polymarket_scraper.py` (leaderboard/wallet scraper, :1622-1623) | `copy_trader_intel/data/{polymarket_picks,polymarket_trader_profiles}.json` | NO | TRACKED, committed daily (last 2026-11-24 `8d37d53`) | `polymarket_signals` (`dashboard_generator.py:4116`) -- *note: this key is the copy-trader wallet file, not #1* | `audit-dashboard.yml:127`, `polymarket-signals.yml:55` |
++| 9 | `alpha_engine/prediction_market_whales.py` (:54) | `alpha_engine/data/prediction_market_whales.json` | NO | TRACKED, committed by `polymarket-signals.yml:85` | consumed as consensus input (`prediction_market_consensus.py` whale path); not a direct payload key | `polymarket-signals.yml:64` |
++| 10 | `prediction_market_agents/pm_odds_history.py` + `pm_lead_lag_analyzer.py` (:45-46) | `pm_odds_history.jsonl`, `pm_leadlag_report.json` | NO | TRACKED (research outputs) | none (research only) | manual/research |
++| 11 | `prediction_market_agents/polymarket_btc_updown_agent.py` (:40, :211) | `data/btc_updown_signals.json`, `btc_agent_circuit_state.json` | signals YES (`:328`); circuit state NO (but never `git add`ed) | both absent from git | none found in `JSON_PICK_SOURCES` -- **orphan** | no workflow reference |
++| 12 | `prediction_market_agents/polymarket_strategy_audit.py` (:28) | `data/polymarket_strategy_audit.json` | NO | TRACKED | none (report) | manual |
++| 13 | `audit_trail/pm_outcome_ingest.py` (:36) | `data/pm_market_outcomes.json` | NO (no rule matches `data/*.json` except `.sql` line 145) | **absent on disk and never committed** (no git history for it) | feeds `pm_contract_resolver` (not the payload directly) | `audit-dashboard.yml:141`, right before the resolver |
++| 14 | `sports_prediction_market_bridge.py` (:40-43) | `alpha_engine/data/sports_prediction_market_signals.json` + `live-monitor/backfill/...` | YES (`:328`) | never persisted | none found in the registry -- **orphan** | `sports-betting-refresh.yml` (grep match only) |
++
++### A.2 The race that matters (why `git add` in CI is a silent no-op)
++
++`audit-dashboard.yml:961-968` stages an explicit list that *includes*
++`alpha_engine/data/polymarket_signals.json`, `alpha_engine/data/kalshi_signals.json`
++and `prediction_market_agents/data/*.json`, and `polymarket-signals.yml:80-83`
++even prints `::notice::polymarket_signals.json is gitignored -- FTP-deployed only;
++git add would silently no-op`. So the intent to persist exists; the `.gitignore`
++negation is the missing half. CM=the pm_macro_overlay precedent is the template.
++
++### A.3 Persistence gaps + minimal fixes (recommended `.gitignore` lines -- NOT applied)
++
++Add as its own line (never inline-comment a pattern line, see note at `.gitignore:332`),
++in the block right after `.gitignore:333`:
++
++```
++!alpha_engine/data/polymarket_signals.json
++!alpha_engine/data/kalshi_signals.json
++!prediction_market_agents/data/kalshi_signals.json
++!prediction_market_agents/data/momentum_signals.json
++!prediction_market_agents/data/whale_signals.json
++!prediction_market_agents/data/consensus_signals.json
++```
++
++Per-gap rationale:
++
++| Gap | Symptom today | Minimal fix | Effort |
++|---|---|---|---|
++| G1 `alpha_engine/data/polymarket_signals.json` (feeds `pm_polymarket_re_signals`) | absent from git; CI regenerates each run; a failed refresh step = 0 rows in payload with only a `::warning::` | line `!alpha_engine/data/polymarket_signals.json` | S |
++| G2 `alpha_engine/data/kalshi_signals.json` (feeds `pm_kalshi_re_signals`) | never even regenerated locally here (file absent) -> key currently loads **nothing** on this host; non-fatal `|| echo` in 3 workflows hides it | line `!alpha_engine/data/kalshi_signals.json` | S |
++| G3 `prediction_market_agents/data/{kalshi,momentum,whale,consensus}_signals.json` (feed `pm_kalshi_signals`, `pm_momentum_signals`, `pm_whale_signals`, consensus collector) | 4 payload keys whose files exist **only inside a running CI job**; no history, no FTP fallback, no local repro | 4 negation lines (above) | S |
++| G4 `data/pm_market_outcomes.json` (contract settlement feed) | written each run by `pm_outcome_ingest` but **never committed** and `data/` listing in `audit-dashboard.yml:961` does not include it -> contract outcomes rebuilt from API each run; if ingest fails, all contract picks resolve to EXPIRED/`pnl_pct=None` | add `data/pm_market_outcomes.json` to the `for f in ...` list in `audit-dashboard.yml:961` (no gitignore change needed) | S |
++| G5 `prediction_market_agents/data/btc_agent_circuit_state.json` + orphan `btc_updown_signals.json` | agent has no workflow at all; "Wire-up:" docstring says `if signal.edge >= 0.08 and DRY_RUN=false` execute | either wire an agent workflow + negation, or delete the dead path (owner decision) | M |
++| G6 sports bridge (`sports_prediction_market_signals.json`) | output written but no payload key reads it; matches `:328` so nothing persists either | register a payload key + negation, or treat as ARCHIVE | M |
++
++---
++
++## Stage B -- Pricing-distortion check (how PM PnL is actually resolved)
++
++**Two resolution paths exist, and which one a row takes is decided by a shape test, not by its source.**
++
++1. **Binary-contract path (correct in principle).** `audit_trail/universal_pick_resolver.py:1490`
++   routes a pick through `pm_contract_resolver.resolve_contract_pick` when
++   `is_contract_pick()` (`audit_trail/pm_contract_resolver.py:151`) is true -- i.e.
++   `asset_class  in  {PREDICTION_MARKET, EVENT_CONTRACT}` **or** the row carries a
++   market id (`market_id|market_ticker|condition_id|ticker|slug`) *and* a side
++   (`contract_side|outcome|side|position`, LONG/SHORT mapped to YES/NO at
++   `pm_contract_resolver.py:139`). Settlement math is payout-based:
++   `pnl_pct_for()` at `pm_contract_resolver.py:166` computes `(payout - entry)/entry*100`
++   with `payout  in  {1.0, 0.0}` (module docstring lines 22-25); outcome comes from
++   local feeds indexed by `load_market_outcomes()` (`:317`) built from
++   `audit_trail/pm_outcome_ingest.py:36` (`data/pm_market_outcomes.json`, fetched from
++   the settled Kalshi/Polymarket APIs at `pm_outcome_ingest.py:115,:146`).
++   No outcome + past expiry -> `EXPIRED` with `pnl_pct=None` ("never invents a PnL").
++
++2. **Spot path (where the distortion lives).** Anything failing that shape test falls
++   through to the ordinary spot pipeline: `universal_pick_resolver.py:1560-1563`
++   backfills a missing `entry_price` via `_snapshot_prediction_market_entry()`
++   (`universal_pick_resolver.py:1027`, twin at `dashboard_generator.py:5659`), which
++   sets **entry := the current spot price of the underlying at resolver time** and,
++   if TP/SL are absent, *synthesizes* them from confidence via
++   `_derive_prediction_market_trade_levels()` (`dashboard_generator.py:5633`:
++   `tp = min(0.04, max(0.015, 0.014 + (conf-0.55)*0.04 ...))`, `sl = tp/1.67`).
++   From there PnL is plain spot math: `dashboard_generator.py:1803-1805`
++   (`pnl = (price-entry)/entry*100`) and `universal_pick_resolver.py:353` (`_compute_pnl`).
++
++**Paragraph answer -- is WR/PF for PM rows trustworthy?** *Partially, and only for the
++contract rows.* The contract path is honest (outcome-based payout, EXPIRED-with-None
++rather than fake zeros) but it is only as good as its feed: `data/pm_market_outcomes.json`
++is never persisted (Gap G4), so a failed ingest step turns settled contracts into
++`EXPIRED/pnl_pct=None` -- those drop out of WR without being wrong, which *biases*
++win-rate upward if losses are also resolving as EXPIRED. The spot-derived side is not
++a contract PnL at all: entry is snapshotted late (first resolver run that sees a live
++price), TP/SL are synthesized from a confidence scalar rather than from the contract,
++and the resulting `pnl_pct` is a move in the underlying asset, not the payoff of the
++contract a reader would infer from a "prediction-market" row. On top of that, the one
++PM system with a long closed ledger -- `prediction_market_consensus` (PF 24.5 / WR 90% /
++n=89) -- is **already formally retired as a resolver artifact** in
++`audit_trail/quality_gates.py:2045-2051` (23 DOGEUSDT rows tagged `SL_HIT_RESOLVED`
++with *positive* PnL, one XRPUSDT row `SL_HIT` worth **+80.37%**), and
++`copy_trader_intel` was re-blocked as a real loser (quality_gates note, same file,
++a few lines below). Meanwhile PM sources are *exempt* from the sanity gate
++(`_pick_sanity_gate_exempt`, `quality_gates.py:3857-3865`), so sign/exit contradictions
++are not being caught at ingest either. **Verdict: contract-row WR/EXPIRED counts are
++directionally usable with the G4 caveat; spot-derived PM PnL and any PF quoted for
++`prediction_market_consensus`/`copy_trader_intel` are not trustworthy for money-ready
++decisions -- treat them as display-only (which is why they are already in
++`_PAPER_ONLY_SYSTEMS`, `dashboard_generator.py:4363-4372`).**
++
++---
++## Stage C -- WIRED_IN classification (25 dirs + 1 manifest)
++
++### C.0 Method
++
++* Runtime-consumer test: `git grep` for `WIRED_IN/` across `audit_trail/ audit_dashboard/
++  alpha_engine/ tools/ tests/ .github/ copy_trader_intel/ prediction_market_agents/`
++  -> only two hits: `audit_trail/dashboard_generator.py:4328` (comment naming the
++  `2026-11-15T0150Z_childlike-airport` spec) and `tools/build_theory_tracker_sidecar.py:8`
++  (which actually reads `reports/h0XX_*.json`, not WIRED_IN files).
++* Consumer test: `wired_in_childlike` is referenced at
++  `dashboard_generator.py:4330-4332` (JSON_PICK_SOURCES), `:4369` (`_PAPER_ONLY_SYSTEMS`),
++  `audit_trail/universal_pick_resolver.py:320` (SYSTEM_SOURCES) and locked by
++  `tests/test_wired_in_childlike_wireup.py`.
++* Row-level check: `WIRED_IN/2026-11-15T0150Z_childlike-airport/picks/active_picks.json`
++  = 3 rows (XLV, LLY, SHY) and `audit_dashboard/data/wired_in_childlike_active_picks.json`
++  = the same 3 rows -> the wire is live (SNAPSHOT-level drift only).
++* Existing internal index: `WIRED_IN/archive/2026-11/MANIFEST.md` (2026-11-16). I verified
++  and **partially disagree** with it -- see C.2.
++
++### C.1 Table
++
++| # | dir | class | evidence | wiring effort |
++|---|-----|-------|----------|---------------|
++| 1 | `2026-11-15T0150Z_childlike-airport` | **WIRED** | `dashboard_generator.py:4330` + `universal_pick_resolver.py:320` + `tests/test_wired_in_childlike_wireup.py`; 3 shadow rows = live payload file | -- (S for refresh) |
++| 2 | `2026-11-15T0230Z_childlike-airport` | ARCHIVE | 1 md (root-cause/QA bugfix doc); no producer, no consumer -- supersedes nothing, superseded by `0653Z` follow-ups | S |
++| 3 | `2026-11-15T0653Z_childlike-airport` | ARCHIVE | explicitly "Template. Do not fill" (`STRATEGY_SHORTLIST.md`); prompt/HEAD_START pack, no runtime reader | S |
++| 4 | `2026-11-15T0700Z_childlike-airport` | ARCHIVE | "Merged master prompt ... This folder does not claim a strategy is profitable" (`README.md`) | S |
++| 5 | `2026-11-15T0703Z_childlike-airport` | RESEARCH-ONLY | negative-result diagnosis (0/10 proof gates), no picks | S |
++| 6 | `2026-11-15T0709Z_childlike-airport` | RESEARCH-ONLY | DB-relevance + failure-signature notes; no picks (credentials correctly not stored) | S |
++| 7 | `2026-11-15T065338Z_hilarious-seer` | RESEARCH-ONLY (ARCHIVE-candidate) | audit prompt templates + `taa_backtest_result.json`; verdicts marked BLOCKED/Unwired by its own table | S |
++| 8 | `2026-11-15T0700Z_finpredict-summary` | RESEARCH-ONLY (ARCHIVE-candidate) | "0/23 hypotheses survived clean OOS" -- taxonomy, no picks; folded into `final_v001` | S |
++| 9 | `2026-11-15T0130Z_scratch-hippodraco` | ARCHIVE (CANDIDATE-adjacent) | `picks/pick_justification.md`: EQUITY top-8 / ETF top-4 **"PAPER CANDIDATE ... candidates for forward-test tracking only"**, CRYPTO/FOREX/etc BLOCKED; no machine-readable picks file | M (needs an emitter) |
++| 10 | `2026-11-15T0657Z_scratch-hippodraco` | ARCHIVE | same worktree as #9, later stamp, "Complete research audit -- no profitable asset class found"; `research/forward_tracker.py` meta only | S |
++| 11 | `2026-11-15_0125` (finpredict-v4) | ARCHIVE | superseded by `final_v001/2026-11-15T0740Z_finpredict-v4` (same author, later digest) | S |
++| 12 | `2026-11-15_012638_UTC_copilot-financial-review-20261115` | RESEARCH-ONLY | self-declares: "No algorithm in this package is newly wired into production" | S |
++| 13 | `2026-11-15_0128_buffy` | **CANDIDATE** | `FORWARD_TEST.md` section 1 puts 4 named rules on the clock (`FABER10_SPY`, `BTC_TREND200`, `vwap-reversion-scout`, `rs-breakout-scout`) + `state/forward_test/plan.json` exists; **none of them emit to `JSON_PICK_SOURCES`** (only forward_validator/monitor data files mention them) | **M** (add emitters -> JSON_PICK_SOURCES entries) |
++| 14 | `2026-11-15_0135` (inspect-wt) | **CANDIDATE** | README: "two deployable candidates under pre-registered forward gates" -- MF/ETF monthly 12-1 momentum sleeve (166-mo backtest) + variant-C selector (n=237, PF 1.26, p<0.0013) | **M/L** (new emitters + hypothesis registration) |
++| 15 | `2026-11-15_0654_UTC_quant_prompt_kit` | ARCHIVE | 4 prompt/template files only | S |
++| 16 | `2026-11-15_0700_scratch-hippodraco` | RESEARCH-ONLY (ARCHIVE-candidate) | consolidated audit: "Zero asset classes proven profitable"; also states `skyrocket_detector` NOT wired -- **stale**: it *is* wired today (`JSON_PICK_SOURCES.append(("skyrocket_detector", ...))` at `dashboard_generator.py:4199`) | S |
++| 17 | `2026-11-15_0708` (HERMES_WIN_inspect-wt) | RESEARCH-ONLY (ARCHIVE-candidate) | repo-archaeology pack: proof protocol, plans, tracker CSV; manifest row already ARCHIVE-CANDIDATE; only self-referencing `run.py` hit in git grep | S |
++| 18 | `2026-11-15_0711_buffy` | RESEARCH-ONLY (ARCHIVE-candidate) | master prompt + experiments (`repo_mine.py`, `build_tracker.py`) -- sidecar tool reads their `reports/h0XX_*.json`, not the WIRED_IN dir | S |
++| 19 | `2026-11-15_0725_inspect-wt` | RESEARCH-ONLY (ARCHIVE-candidate) | repo archaeology (44.8k files), failure taxonomy, PROOF_PROTOCOL; no picks | S |
++| 20 | `2026-11-15_AM_profitability_plan` | ARCHIVE | per-class spec docs; duplicates the identically-dated repo-root plan dir (`2026-11-15_AM_profitability-plan/`) | S |
++| 21 | `archive/` | ARCHIVE | self-describing: `2026-11/MANIFEST.md` index of the other dirs | -- |
++| 22 | `final_v001` | **CANDIDATE (roadmap)** / ARCHIVE (docs) | 6 consolidated decision docs; `2026-11-15T0750Z_childlike-airport/README.md` is the actionable one: extends `wired_in_trend_momo_4d` (ETF), enhances `wired_in_short_duration_ballast` (BOND), names per-class priorities -- **but no new code or pick file shipped with it** | **L** (multi-phase) |
++| 23 | `flaxen-hair_2026-11-15T0125` | ARCHIVE | audit/elimination md pack; superseded by `final_v001/2026-11-15T0741_flaxen-hair` | S |
++| 24 | `flaxen-hair_2026-11-15T0234_flaxen-hair` | ARCHIVE | 9-section plan pack (asset-class plans, holding-period analysis); superseded by `final_v001/2026-11-15T0741_flaxen-hair` | S |
++| 25 | `2026-11-15T0724_flaxen-hair` | ARCHIVE | 1 file (`PRE_PROMPT.md`) -- a prompt stub | S |
++
++### C.2 Disagreement with the internal manifest
++
++`WIRED_IN/archive/2026-11/MANIFEST.md` marks `0230Z` / `0653Z` / `0700Z` childlike variants
++"LIVE-REFERENCED (variants)". **Verified false in the narrow sense**: no generator, resolver,
++panel, workflow or test references those directories (only `dashboard_generator.py:4328`
++points at `0150Z`). They are prompt/status snapshots kept "until childlike emitter
++consolidation" -- harmless to keep (S), but they are not runtime inputs.
++
++### C.3 Recommended wire-vs-archive summary
++
++* **Wire (do not archive):** `0150Z_childlike-airport` only -- it is the live one (3 rows).
++* **Wire next (best ROI, in order):** `2026-11-15_0128_buffy` (4 pre-registered rules already
++  on the forward clock -- the monitoring exists, only transport to `JSON_PICK_SOURCES` is
++  missing) -> `2026-11-15_0135` (two pre-registered candidates, one needs a new emitter +
++  `reports/hypothesis_registry.json` entry) -> `final_v001/...0750Z_childlike-airport`
++  roadmap (L, phase-gated).
++* **Archive -- 11 dirs, all effort S** (after the standing checklist in
++  `archive/2026-11/MANIFEST.md` "Later-pass checklist"): #2 `0230Z`, #3 `0653Z`, #4 `0700Z`,
++  #7 `065338Z_hilarious-seer`, #10 `0657Z_scratch`, #11 `_0125`, #15 `_0654_UTC_quant_prompt_kit`,
++  #20 `_AM_profitability_plan`, #23 `flaxen_hair_0125`, #24 `flaxen_hair_0234`, #25 `0724_flaxen-hair`
++  -- prompts/templates/duplicates/summaries. (#9 `0130Z_scratch` stays put until #14/#4 decide
++  whether its paper-candidate rules are revived; `archive/`, RESEARCH-ONLY packs
++  `0703`/`0709`/`012638`/`0700_scratch`/`0708`/`0711`/`0725`, and `final_v001` stay in place
++  because active docs still cite them.)
++* **Nothing to delete** -- every recommendation is a move under `WIRED_IN/archive/2026-11/`,
++  never a delete (manifest Rule section), and each move needs `git grep <dir>` first.
++
++---
++## Stage D -- Ranked action plan (top 5)
++
++Owner-decision column: **Y** = needs an explicit owner call (changes repo policy, displayed
++stats, or what surfaces as a pick); **N** = mechanically additive, safe to do on review.
++
++| # | Action (what + exact change) | Why it is ranked here | Effort | Owner decision? |
++|---|---|---|---|---|
++| 1 | **Re-include the PM signal files** -- add these 6 own-line entries to `.gitignore` right after line 333 (comments on their own lines, `.gitignore:332`): `!alpha_engine/data/polymarket_signals.json`, `!alpha_engine/data/kalshi_signals.json`, `!prediction_market_agents/data/kalshi_signals.json`, `!prediction_market_agents/data/momentum_signals.json`, `!prediction_market_agents/data/whale_signals.json`, `!prediction_market_agents/data/consensus_signals.json`; then `git add` each once so they enter history | Today 4 dashboard keys (`pm_polymarket_re_signals`, `pm_kalshi_re_signals`, `pm_kalshi_signals`, `pm_momentum_signals`, `pm_whale_signals`) depend solely on a `|| echo non-fatal` producer step inside a fresh checkout. One failed producer = rows silently vanish from `/audit` (the exact 2026-06-13 pm_macro_overlay failure mode, `.gitignore:331`). `alpha_engine/data/kalshi_signals.json` is *currently* absent on disk too | S | **Y** (repo-churn policy: these were ignored to stop commit churn; the counter-argument is that they are the fallback the `git add` lists already assume) |
++| 2 | **Persist contract settlements** -- add `data/pm_market_outcomes.json` to the `for f in ...` list in `.github/workflows/audit-dashboard.yml` step "Commit updated data" (~line 961). No `.gitignore` change needed (verified: no rule matches `data/*.json` except `.sql`) | The whole point of the 2026-11-16 contract-resolver fix leaks: outcomes are rebuilt from the Kalshi/Polygon APIs every run, so a transient ingest failure rewrites settled contracts as `EXPIRED/pnl_pct=None` (WR bias) and there is no persisted evidence trail | S | **N** (pure additive persistence, no display/behavior change) |
++| 3 | **Make PM WR/PF readable again** -- three small, independent changes: (a) surface the already-computed `pm_pick_kind` (set at `universal_pick_resolver.py:1506`) as a dashboard split so contract rows and `spot_derived` rows never share a WR/PF cell; (b) drop PM sources from `_pick_sanity_gate_exempt` (`audit_trail/quality_gates.py:3857-3865`) so `SL_HIT_RESOLVED`-with-positive-PnL contradictions are rejected at ingest; (c) keep `prediction_market_consensus` retired (`quality_gates.py:2045-2051`) rather than "fixing" its PF 24.5 | Stage B: contract PnL is sound, spot-derived PnL is a proxy that never matches a contract payoff; the two are currently mixed, and PM rows are exempt from the sanity gate that would catch sign contradictions | M | **Y** (changes headline stats people read) |
++| 4 | **Wire buffy's pre-registered rules** (`WIRED_IN/2026-11-15_0128_buffy`): add emitters for `FABER10_SPY`, `BTC_TREND200`, `vwap-reversion-scout`, `rs-breakout-scout` (already on the forward clock via `state/forward_test/plan.json` + `tools/forward_tracker.py`) and register 1-2 `JSON_PICK_SOURCES` entries, shadow/paper-only first (`_PAPER_ONLY_SYSTEMS` pattern like `wired_in_childlike`) | Highest-leverage supply win: these are pre-registered, forward-tracked, still-unemitted rules. The sibling S4 analysis shows clean-trade supply (~20 active of ~4100/pick supply, ~99k OPEN rows) is the binding bottleneck, so a WIRED_IN candidate that is *already* on the forward clock beats mining another plan | M | **Y** (it promotes research to visible pick source) |
++| 5 | **WIRED_IN archive pass** -- execute the standing checklist in `WIRED_IN/archive/2026-11/MANIFEST.md`: `git grep` each dir, move the 11 S-effort dirs listed in C.3 under `WIRED_IN/archive/2026-11/<dir>/`, update the manifest table, run `tests/test_wired_in_childlike_wireup.py` + one audit cycle. Corrects the manifest's stale "LIVE-REFERENCED (variants)" claim for `0230Z`/`0653Z`/`0700Z` | 25 dirs with 1 runtime consumer is pure navigation cost for the next agent; the manifest itself already declared this the "safe first step" -- the index exists, only the move is deferred | S + 1 audit cycle | **Y** (file moves in a shared tree) |
++
++**Explicit non-actions (deliberately not ranked):** do not delete any WIRED_IN dir; do not
++promote PM rows out of `_PAPER_ONLY_SYSTEMS` (Stage B says their PnL is not money-grade);
++do not wire `polymarket_btc_updown_agent` / `sports_prediction_market_bridge` (orphans, Gap
++G5/G6) -- decide deprecation vs wiring only after #1-#3 land.
++
++### Verification notes for this report (evidence trail)
++
++* gitignore verdicts come from `git check-ignore -v` + `git ls-files` per path (Stage A table).
++* Workflow/cron/runner facts from `.github/workflows/{polymarket-signals,prediction-market-agents,alpha-engine-live,audit-dashboard,kalshi-snapshot}.yml`.
++* Runtime-consumer test for WIRED_IN = `git grep -l "WIRED_IN/"` over the 9 code roots; hits were `audit_trail/dashboard_generator.py:4328` and `tools/build_theory_tracker_sidecar.py:8`.
++* WIRED row-count check: 3 rows (XLV/LLY/SHY) in both the WIRED_IN pick snapshot and `audit_dashboard/data/wired_in_childlike_active_picks.json`.
+diff --git a/updates/2026-11-25-open-backlog-resolver-fixes.md b/updates/2026-11-25-open-backlog-resolver-fixes.md
+new file mode 100644
+index 0000000000000..f6ea90fe30e44
+--- /dev/null
++++ b/updates/2026-11-25-open-backlog-resolver-fixes.md
+@@ -0,0 +1,112 @@
++# Open-backlog resolver fixes — exact diffs, ready to apply (2026-11-25)
++
++Source: `reports/supply-bottleneck-analysis-2026-11-25.md` (S4 measurement, ~22 read-only SELECTs).
++**Nothing here is applied yet — each item arms production data-writes on the next cron, so all are owner-approved-before-merge.**
++
++## What's broken (measured 2026-11-25)
++
++| Pool | OPEN rows | Past any 48-120h hold window | Scheduled closer? |
++|---|---|---|---|
++| `trading_picks` | **99,345** (of 153,366) | **94.6%** | **none that ever applies** (both bugs below) |
++| `at_local_picks` | 33,515 | n/a (ingest archive, no resolver by design) | none |
++| `at_raw_picks` | 180 | healthy (~4d max) | `outcome-resolver.yml` hourly — but it caps 15k/run |
++
++Closed-supply today: 53,415 rows. Closing the backlog grows it to **~147k (+175%)** and pushes the
++8 strategies currently sitting just under the n≥100 tier floor (e.g. `etf_rsi2_pullback` n=87)
++across it **without lowering any threshold** (that is the recommended supply lever — not the bar).
++
++## Fix 1 (PRIMARY) — give the hourly resolver the right table
++
++`.github/workflows/outcome-resolver.yml`, step `MySQL stale live picks (OPEN+ACTIVE hold window)`
++(cron `47 */1 * * *`). Today it runs `resolve_stale_open_picks.py` which defaults
++`--table at_raw_picks` (`tools/resolve_stale_open_picks.py:643-648`, `choices=["at_raw_picks","trading_picks"]`) —
++i.e. the table with **180** stale rows while the **99,345-row pool nobody points at**.
++
++```diff
++         run: |
++           echo "::group::stale OPEN+ACTIVE resolver"
++           python tools/resolve_stale_open_picks.py --execute --batch-size 500 --max-batches 30
+++          # 2026-11-25: trading_picks has no scheduled closer at all (this call defaults
+++          # --table at_raw_picks: 180 OPEN, healthy). 99,345 OPEN / 94.6% past window ->
+++          # +175% closed supply. Keep the existing at_raw line untouched.
+++          python tools/resolve_stale_open_picks.py --table trading_picks --execute --batch-size 500 --max-batches 30
++           echo "::endgroup::"
++```
++
++- Capacity: 30×500 = **15,000 rows/run, hourly** → backlog drains in ~7h if batches stay full
++  (the tool is hold-window aware; it self-limits to rows actually past window).
++- Blast radius: closed counts jump; WR/PF recompute more honestly; **active list unaffected**
++  (active = recent OPEN within window; the resolver only closes rows past window).
++- Reload: no secrets/env change (same `env:` block).
++
++## Fix 2 (SECONDARY) — the dedicated trading_picks closer must not dry-run forever
++
++`.github/workflows/mysql-stale-picks-resolver.yml` (daily `25 4 * * *`), step line ~64:
++
++```diff
++-          # Determine mode from input or default to dry-run on schedule
++-          DRY_RUN="${{ github.event.inputs.dry_run || 'true' }}"
+++          # 2026-11-25: scheduled runs were dry-run by default, so this by-design
+++          # trading_picks closer has NEVER applied (empirical: zero WIN/LOSS rows exist).
+++          # Manual workflow_dispatch can still override via the dry_run input.
+++          DRY_RUN="${{ github.event.inputs.dry_run || 'false' }}"
++```
++
++- Also consider `MAX_AGE` default `30` days → lower (e.g. `'3'`) to match the 48-120h hold window,
++  and `BATCH` 500 → higher (tool runs once daily; 99k at +500/day would take 198 days — with
++  Fix 1 as the workhorse this one is a nightly sweep, batch 2000 is a reasonable default).
++
++## Fix 3 — stop laundering missing PnL into 0.0 (decision: sequence after Fix 1)
++
++`alpha_engine/outcome_resolver.py:2000` coerces missing pnl → `0.0` at close; that plus emitters
++closing terminal without exit prices creates the zero/constant cohorts
++(`EXPIRED` 80.3% zero; `PENNY_STOCK` 94.5% NULL+0; `smart_money_accumulation` 47.7% zeros).
++Backfill tooling exists but is narrow (`backfill_null_pnl.py`, run 08:06) or detect-only
++(`zero_pnl_detector.py` prints, never applies, cap 500; `backfill_time_exit_pnl.py` has no workflow).
++
++Recommended order: (1) land Fixes 1-2, (2) one careful commit: write `NULL` (not `0.0`) for
++missing-exit closes + give `zero_pnl_detector.py` an `--execute` mode behind the existing
++non-fatal step pattern, (3) one bounded backfill run over the constant cohorts (COHORT-LISTED in
++the S4 report — never a blanket UPDATE). Risk: medium; display-shifts historical WR/PF once,
++then stops moving.
++
++## Fix 4 — stamp `trust_tier` / `smart_score` at the shared chokepoint (Smart Picks structurally 0)
++
++65 of 66 `JSON_PICK_SOURCES` ship **neither** field → everything lands `UNPROVEN` → "Smart Picks"
++can never fill. `smart_score` is read-time only (`quality_gates.py:10859`,
++`dashboard_generator.py:18357`); `trust_tier` is stamped by `stamp_pick_quality.py:468,478` but
++invoked for exactly one file (`alpha-engine-live.yml:268` → `active_picks.json`).
++
++Minimal fix (S/M, no schema change): loop `python -m tools.stamp_pick_quality --file <src>` over
++the `JSON_PICK_SOURCES` list in the audit generator, or stamp once at
++`parent_process`-style chokepoint `mysql_trading_sync.sync()` after the JSON load loop
++(`tools/mysql_trading_sync.py:884-905`) — precedent exists there (elite-score backfill, :911-915).
++Then quality gates stop reporting "Smart Picks 0" as a mystery.
++
++## Fix 5 — funnel telemetry is dead, so 1-4 can't stay measurable
++
++`at_filter_log` 7d: 356 rejections with `incubator_strategy` 74.7% top;
++`was_demoted`/`was_wr_suppressed` **never written** (0 ever); `at_pick_flow_daily.rejected_total`
++= 0 for 7+ days; `pick_funnel_views` stale since 2026-05-29. Repair the ingest flag writes +
++refresh the view before trusting any "reject rate" claim afterward.
++
++## Verify after each fix
++
++1. `gh run view <run-id> --log | grep -i "resolved\|closed"` after one cron cycle.
++2. DB: `SELECT COUNT(*) FROM trading_picks WHERE status='OPEN'` — expect steady decline after Fix 1.
++3. WIN/LOSS rows appear (proof Fix 2 works; today ZERO exist).
++4. `/audit/` closed counts move the expected direction; `pick_funnel` rejections stop reading 0.
++5. Rollback = revert the one-line change (both fixes are single-line diffs above).
++
++## Decision matrix
++
++| # | Change | Lines | Risk | Owner decision |
++|---|---|---|---|---|
++| 1 | `--table trading_picks` invocation (hourly) | +4 (1 cmd) + comment | LOW | Y |
++| 2 | dry-run default `'true'`→`'false'` (daily) | 2 | MED (arms DB writes) | Y |
++| 3 | NULL-not-0 close + detector `--execute` | ~20-40 py | MED | Y |
++| 4 | trust_tier/smart_score stamping chokepoint | ~10-30 py | LOW-MED | Y |
++| 5 | funnel flags + view repair | ~10-30 | LOW | Y |
++
++Explicitly **not** recommended: lowering n≥100 / WR / PF thresholds; deleting history;
++blanket PnL UPDATEs; resurrecting `disabled_manually` workflows.
+diff --git a/updates/2026-11-26-gha-workflow-sweep.md b/updates/2026-11-26-gha-workflow-sweep.md
+new file mode 100644
+index 0000000000000..cf5cca2b477c0
+--- /dev/null
++++ b/updates/2026-11-26-gha-workflow-sweep.md
+@@ -0,0 +1,203 @@
++# GHA Workflow Integrity Sweep — 2026-11-26
++
++**Scope:** Exercise every unique workflow on `main` / `gh-pages`, triage the
++failures, and fix the ones that are genuine repo defects (as opposed to
++environment or credential problems).
++
++**Method:** 383 `*.yml` files statically validated (YAML parse, `bash -n` on
++every `run:` block, `actionlint -oneline`, workflow-masking lint), then 386
++registered workflows classified by live health, then 20 workflows dispatched
++via `workflow_dispatch` on `main` and their logs read.
++
++---
++
++## Static baseline (before)
++
++| Check | Result |
++|---|---|
++| `*.yml` under `.github/workflows/` | 383 |
++| YAML parse | 383 / 383 OK |
++| `run:` blocks through `bash -n` | 1,936 blocks, 0 failures |
++| `actionlint -oneline` diagnostics | 325 total (321 shellcheck info + **4 real errors**) |
++| Workflow-masking lint | rc=0 — `73 with continue-on-error; 38 silent, 38 baselined, 0 NEW` |
++| Dispatchable (`workflow_dispatch` present) | 376 / 383 |
++
++Live health (386 registered): 349 success · 21 never-run · 7 in_progress ·
++5 failure · 3 cancelled · 1 pending.
++
++---
++
++## Defects fixed in this PR
++
++### 1. `dna_strategy_pipeline.yml` — `Generate Active Picks` hard-timeout at 30m
++
++**Broken:** run `45730970357`, job `Generate Active Picks` started
++`2026-11-26T00:46:22Z` and completed `01:16:38Z` = **30m16s**, i.e. it hit the
++`timeout-minutes: 30` cap mid-write. 4 of the 6 runs before this date were
++cancelled the same way (`45695769471`, `45654835612`, `45615258591`,
++`45577220514`), so the overrun was a coin-flip per cycle, not a one-off.
++
++**Changed:** `generate-picks` timeout `30` → `45`, matching the
++`evolve-strategies` job budget already in the same file, plus a comment citing
++the measured run.
++
++### 2. `won-pnl-contradiction-backfill.yml` — `unrecognized arguments: false`
++
++**Broken:** run `45740864308` → `audit_won_picks_auto.py: error: unrecognized
++arguments: false`. The step did `APPLY="false"` and then invoked
++`python tools/audit_won_picks_auto.py $APPLY ...`. Because `$APPLY` was
++unquoted, `false` was passed as a positional argument. The companion
++`DRY_RUN="--dry-run-only"` variable was **dead code** — `tools/audit_won_picks_auto.py`
++only defines `--apply` and `--report` (lines 88-89).
++
++**Changed:** `APPLY=""` by default, corrected the dry-run echo text, and
++deleted the entire dead `DRY_RUN` branch. Corrections are already opt-in via
++`--apply`, so "no flag" *is* the dry run. The invocation line is unchanged.
++
++### 3. `closed-picks-command.yml` — `No module named 'signal_aggregator'`
++
++**Broken:** run `45740823581` → `ERROR:__main__:Error: No module named
++'signal_aggregator'`. `signal_aggregator/closed_picks_command.py:45` does
++`from signal_aggregator.picks_router import PicksRouter`, but the workflow runs
++it as `python signal_aggregator/closed_picks_command.py`, which puts
++`./signal_aggregator` on `sys.path` instead of the repo root.
++
++**Changed:** added `PYTHONPATH: ${{ github.workspace }}` to the step env so the
++repo root is importable regardless of how the script is invoked.
++
++### 4. `pod-h201-forward-clock.yml` — `No module named 'scipy'`
++
++**Broken:** run `45740844705` → `ModuleNotFoundError: No module named 'scipy'`,
++raised from `tools/per_class_edge_harness.py:28`
++(`from scipy import stats as sps`), imported by `tools/pod_forward.py:53`. The
++install step only did `pip install pandas numpy yfinance`.
++
++**Changed:** added `scipy` to the install line.
++
++### 5. `weekly-scorecard.yml` — `! [rejected] main -> main (fetch first)`
++
++**Broken:** run `45740861437` → the `Commit scorecard` step used a bare
++`git push`. That loses the race whenever any other workflow commits to `main`
++in the same window.
++
++**Changed:** `git push` → `bash .github/scripts/safe_push.sh`, the repo
++standard already used by 200+ workflows (rebases with retry/backoff).
++
++### 6. `concurrency.queue: max` — invalid key in 4 workflows
++
++`queue:` is not a valid child of `concurrency:` in GitHub Actions. It is
++silently ignored, but it makes `actionlint` report a hard error on each file.
++Removed from:
++
++- `crypto-ohlcv-refresh.yml`
++- `daily-prices-yf-refresh.yml`
++- `db-freshness-guardian.yml`
++- `stocks-daily.yml`
++
++`group:` and `cancel-in-progress:` are untouched, so runtime behaviour is
++identical. This takes the repo from **4 real actionlint errors to 0**.
++
++### Bonus: 4 markdown files recovered from PR #1149
++
++PR #1149 was closed as "code already merged" (squash `21a47251f6b7`), but 4 of
++its 12 files never landed. Recovered verbatim from commit `6542e7382e60`:
++
++- `reports/emitter-mute-kill-proposal-2026-11-25.md` (508 lines)
++- `reports/supply-bottleneck-analysis-2026-11-25.md` (240 lines)
++- `reports/wired-pm-classification-2026-11-25.md` (240 lines)
++- `updates/2026-11-25-open-backlog-resolver-fixes.md` (112 lines)
++
++---
++
++## Verification
++
++```bash
++# 1. YAML parses
++python3 -c "
++import glob, yaml
++bad = 0
++for p in sorted(glob.glob('.github/workflows/*.yml')):
++    try: yaml.safe_load(open(p))
++    except Exception as e: bad += 1; print('FAIL', p, e)
++print(f'{len(glob.glob(\".github/workflows/*.yml\"))} files, {bad} parse failures')
++"
++# -> 381 files, 0 parse failures
++
++# 2. Every run: block is valid bash
++python3 - <<'PY'
++import yaml, subprocess
++files = ['dna_strategy_pipeline','won-pnl-contradiction-backfill',
++         'closed-picks-command','pod-h201-forward-clock','weekly-scorecard']
++bad = n = 0
++for f in files:
++    d = yaml.safe_load(open(f'.github/workflows/{f}.yml'))
++    for j in d['jobs'].values():
++        for s in j.get('steps', []):
++            r = s.get('run')
++            if not r: continue
++            n += 1
++            if subprocess.run(['bash','-n'], input=r, text=True).returncode:
++                bad += 1; print('FAIL', f, s.get('name'))
++print(f'{n} blocks, {bad} failures')
++PY
++# -> 31 blocks, 0 failures
++
++# 3. actionlint — zero real errors repo-wide
++actionlint -oneline .github/workflows/*.yml 2>&1 | grep -v shellcheck | grep -c ':'
++# -> 0
++
++# 4. Masking policy not weakened
++python3 scripts/lint_workflow_masking.py --fail-on-new
++# -> rc=0, 0 NEW
++```
++
++Diff: **9 workflow files, 31 insertions(+), 14 deletions(-)** — no generated
++data, no dashboard HTML, no credentials.
++
++---
++
++## Known-broken but NOT fixed here (need a human decision or external config)
++
++1. **10 workflows are `disabled_manually`**, including the **entire 5-workflow
++   sports pipeline** (`sports-betting-refresh`, `sports-data-snapshots`,
++   `sports-forensics-weekly`, `sports-prediction-market-sync`,
++   `sports-smoke-and-e2e`) plus `ai-tournament-pipeline`, `battle_test`,
++   `db-secret-scan`, `mirror-site` (since re-enabled and dispatched as run
++   `45740915469`), and `mermaid-test-deploy`. The sports pipeline being off is a
++   **Goal #2 blocker**; enabling it is a product decision, not a code fix.
++2. **`mermaid-test-deploy.yml` is `disabled_manually` on GitHub but no longer
++   exists on `origin/main`** — an orphan registration on GitHub's side.
++3. **`db-freshness-guardian.yml:63` is `continue-on-error: true`**, which
++   masks an exit-2 RED from the freshness gate. Un-masking is a policy call.
++4. **`POD-EQUITY-BREAKOUT` emitter never landed** —
++   `forward-observations-ingest.yml` run `45741022038` correctly reports
++   `has 0 forward rows 7.1d after pre-registration (grace 7.0d)`. The watchdog
++   is working; the emitter is genuinely missing.
++5. **`clear-channel-command.yml`** run `45740820521` — `Bot lacks permission to
++   delete messages in channel 1476311595977150779`. Discord role config, not code.
++6. **`wsl-runner-manager.yml`** run `45740866986` — `WSL_E_DISTRO_NOT_FOUND`.
++   Self-hosted runner image drift, not code.
++7. **Resolver no-op** — `Outcome Resolver  Validate Unresolved Picks` is green
++   while committing `resolved 0 picks (WR=0%)`. This is the mechanical cause of
++   the "CRYPTO 0 closed in 48h / 322 still active" symptom in `CLAUDE.md`.
++   **Goal #1 blocker**, tracked separately.
++
++---
++
++## Notes for future maintainers
++
++- `actionlint -format` is broken in 1.7.7 (`can't evaluate field File`) — use
++  `actionlint -oneline`.
++- PyYAML parses `on:` as boolean `True`; read `d.get('on') or d.get(True)`.
++- A `gh workflow run` HTTP 422 has two very different causes — *disabled
++  workflow* vs *missing required input*. They look identical in a truncated
++  log; always print the full error.
++- Before "fixing" a secret-dependent workflow, check `gh secret list`
++  `updated_at` — a peer may already have rotated the secret and the fix is only
++  a re-run. That was the case for `mirror-site.yml` (`FTP_HOST`/`FTP_USER`/
++  `FTP_PASS` were bumped ~2h after the failure).
++- When inserting a comment block into a YAML `run: |`, the comment lines must be
++  indented to **at least** the block's first-line indent. A shallower line
++  silently terminates the block scalar and YAML then fails with "expected
++  `<block end>`, but found `<scalar>`". This bit twice while writing this PR —
++  always re-run the YAML parse after editing a `run:` body.
+-- 
+2.56.1.windows.2
+
+
+From cf9188429bcb1d1b8f60c39cc92aca074196fd82 Mon Sep 17 00:00:00 2001
+From: "github-actions[bot]" <eaguiar2015@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 02:24:28 +0000
+Subject: [PATCH 2/2] chore(ci): re-trigger PR workflows (synchronize event)
+
+-- 
+2.56.1.windows.2
+

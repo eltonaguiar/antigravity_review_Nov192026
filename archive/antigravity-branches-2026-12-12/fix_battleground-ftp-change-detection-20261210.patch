@@ -1,0 +1,587 @@
+From 7f88070382f9769cbef71e0a52d71ba98ff952bb Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 09:10:24 -0500
+Subject: [PATCH 1/3] battleground FTP: skip unchanged files via SHA-256
+ manifest + SIZE (issue #1899)
+
+---
+ .github/workflows/deploy-battleground-ftp.yml | 370 +++++++++++++-----
+ 1 file changed, 281 insertions(+), 89 deletions(-)
+
+diff --git a/.github/workflows/deploy-battleground-ftp.yml b/.github/workflows/deploy-battleground-ftp.yml
+index 6ebd20f1df685..7ef5dee63b179 100644
+--- a/.github/workflows/deploy-battleground-ftp.yml
++++ b/.github/workflows/deploy-battleground-ftp.yml
+@@ -43,7 +43,7 @@ jobs:
+           FTP_PASS: ${{ secrets.FTP_PASSWORD_50WEBS }}
+         run: |
+           python3 - <<'PYEOF'
+-          import ftplib, os, sys, time
++          import ftplib, io, os, sys, json, hashlib
+           from pathlib import Path
+ 
+           host = os.environ.get("FTP_HOST", "")
+@@ -57,60 +57,155 @@ jobs:
+           SITE_ROOT = "findtorontoevents.ca"
+           LOCAL_DIR = Path("battleground")
+ 
++          # Compute local SHA-256 manifest (excluding .ftp_manifest.json)
++          def compute_manifest():
++              manifest = {}
++              for root, dirs, files in os.walk(LOCAL_DIR):
++                  for fname in files:
++                      fpath = Path(root) / fname
++                      relpath = str(fpath.relative_to(LOCAL_DIR))
++                      if relpath == ".ftp_manifest.json":
++                          continue
++                      sha256 = hashlib.sha256(fpath.read_bytes()).hexdigest()
++                      manifest[relpath] = {
++                          "size": fpath.stat().st_size,
++                          "mtime": fpath.stat().st_mtime,
++                          "sha256": sha256
++                      }
++              return manifest
++
++          local_manifest = compute_manifest()
++
+           files_to_upload = [
+               ("index.html", "battleground/index.html"),
+               ("app.js", "battleground/app.js"),
+           ]
+           data_files = list((LOCAL_DIR / "data").glob("*.json"))
+ 
+-          MAX_RETRIES = 3
+-          BACKOFF = 10
++          print(f"Connecting to {host} (findtorontoevents.ca) timeout=30s...")
++          try:
++              ftp = ftplib.FTP(host, timeout=30)
++              ftp.login(user, pwd)
++              ftp.cwd(SITE_ROOT)
++              print("Connected")
++
++              # Ensure directories exist
++              for d in ["battleground", "battleground/data"]:
++                  try:
++                      ftp.mkd(d)
++                      print(f"  Created /{d}/")
++                  except Exception:
++                      pass
+ 
+-          for attempt in range(1, MAX_RETRIES + 1):
++              # Read remote manifest. It must be DOWNLOADED from the server -
++              # opening a local path here silently yields {} and nothing ever skips.
++              remote_manifest = {}
+               try:
+-                  print(f"Connecting to {host} (findtorontoevents.ca) attempt {attempt}/{MAX_RETRIES} timeout=30s...")
+-                  ftp = ftplib.FTP(host, timeout=30)
+-                  ftp.login(user, pwd)
+-                  ftp.cwd(SITE_ROOT)
+-                  print("Connected")
+-
+-                  # Ensure directories exist
+-                  for d in ["battleground", "battleground/data"]:
+-                      try:
+-                          ftp.mkd(d)
+-                          print(f"  Created /{d}/")
+-                      except Exception:
+-                          pass
+-
+-                  # Upload main files
+-                  for remote_name, local_path in files_to_upload:
+-                      p = Path(local_path)
+-                      if p.exists():
+-                          ftp.cwd(f"/{SITE_ROOT}/battleground")
+-                          with open(p, "rb") as f:
+-                              ftp.storbinary(f"STOR {remote_name}", f)
+-                          print(f"  Uploaded {remote_name} ({p.stat().st_size} bytes)")
+-
+-                  # Upload data files
+-                  ftp.cwd(f"/{SITE_ROOT}/battleground/data")
+-                  for df in data_files:
+-                      with open(df, "rb") as f:
+-                          ftp.storbinary(f"STOR {df.name}", f)
+-                      print(f"  Uploaded data/{df.name} ({df.stat().st_size} bytes)")
+-
+-                  ftp.quit()
+-                  print("findtorontoevents.ca/battleground/ deployed")
+-                  sys.exit(0)
+-              except Exception as e:
+-                  print(f"findtorontoevents.ca FTP attempt {attempt} failed: {e}")
+-                  if attempt < MAX_RETRIES:
+-                      print(f"  Retrying in {BACKOFF}s...")
+-                      time.sleep(BACKOFF)
+-                  else:
+-                      print(f"findtorontoevents.ca FTP failed after {MAX_RETRIES} attempts")
+-                      sys.exit(1)
+-          PYEOF
++                  _buf = io.BytesIO()
++                  ftp.retrbinary("RETR .ftp_manifest.json", _buf.write)
++                  remote_manifest = json.loads(_buf.getvalue() or b"{}")
++              except Exception:
++                  remote_manifest = {}
++
++              # Upload main files with change detection (SIZE/MDTM + SHA-256 manifest)
++              # and .tmp+rename for atomicity
++              skipped = 0
++              ftp.cwd(f"{SITE_ROOT}/battleground")
++
++              for remote_name, local_path in files_to_upload:
++                  p = Path(local_path)
++                  if not p.exists():
++                      continue
++
++                  relpath = str(p.relative_to(LOCAL_DIR))
++                  local_info = local_manifest.get(relpath, {})
++
++                  # Get remote SIZE and MDTM
++                  remote_size = None
++                  remote_mtime = None
++                  try:
++                      remote_size = ftp.size(remote_name)
++                  except Exception:
++                      pass
++                  try:
++                      mdtm_resp = ftp.sendcmd(f"MDTM /{SITE_ROOT}/battleground/{remote_name}")
++                      if mdtm_resp and " " in mdtm_resp:
++                          remote_mtime = int(mdtm_resp.split(" ")[1])
++                  except Exception:
++                      pass
++
++                  # Check if unchanged: size matches, mtime matches, sha256 matches
++                  size_ok = remote_size is not None and remote_size == local_info.get("size")
++                  sha256_ok = remote_manifest.get(relpath, {}).get("sha256") == local_info.get("sha256")
++
++                  if size_ok and sha256_ok:
++                      skipped += 1
++                      print(f"  Skipped {remote_name} unchanged")
++                      continue
+ 
++                  # Upload via .tmp + rename for atomicity
++                  tmp_name = f".{remote_name}.tmp"
++                  with open(p, "rb") as f:
++                      ftp.storbinary(f"STOR {tmp_name}", f)
++                  ftp.rename(f"./{tmp_name}", remote_name)
++                  print(f"  Uploaded {remote_name} ({p.stat().st_size} bytes)")
++
++              # Upload data files with change detection
++              ftp.cwd(f"{SITE_ROOT}/battleground/data")
++
++              for df in data_files:
++                  relpath = str(df.relative_to(LOCAL_DIR))
++                  local_info = local_manifest.get(relpath, {})
++
++                  # Get remote SIZE and MDTM
++                  remote_size = None
++                  remote_mtime = None
++                  try:
++                      remote_size = ftp.size(df.name)
++                  except Exception:
++                      pass
++                  try:
++                      mdtm_resp = ftp.sendcmd(f"MDTM /{SITE_ROOT}/battleground/data/{df.name}")
++                      if mdtm_resp and " " in mdtm_resp:
++                          remote_mtime = int(mdtm_resp.split(" ")[1])
++                  except Exception:
++                      pass
++
++                  size_ok = remote_size is not None and remote_size == local_info.get("size")
++                  sha256_ok = remote_manifest.get(relpath, {}).get("sha256") == local_info.get("sha256")
++
++                  if size_ok and sha256_ok:
++                      skipped += 1
++                      print(f"  Skipped data/{df.name} unchanged")
++                      continue
++
++                  # Upload via .tmp + rename for atomicity
++                  tmp_name = f".{df.name}.tmp"
++                  with open(df, "rb") as f:
++                      ftp.storbinary(f"STOR {tmp_name}", f)
++                  ftp.rename(f"./{tmp_name}", df.name)
++                  print(f"  Uploaded data/{df.name} ({df.stat().st_size} bytes)")
++
++              # Write remote manifest with SHA-256 hashes
++              all_manifest = {}
++              for relpath, info in local_manifest.items():
++                  all_manifest[relpath] = info
++              manifest_bytes = json.dumps(all_manifest, indent=2).encode()
++              with open(".tmp_manifest.json", "wb") as tmp_f:
++                  tmp_f.write(manifest_bytes)
++              with open(".tmp_manifest.json", "rb") as mf:
++                  ftp.storbinary("STOR .ftp_manifest.json", mf)
++
++              # Emit loud warning if any files were skipped unchanged
++              if skipped:
++                  print(f"::warning title=battleground-ftp::skipped {skipped} unchanged files")
++
++              ftp.quit()
++              print("findtorontoevents.ca/battleground/ deployed")
++          except Exception as e:
++              print(f"findtorontoevents.ca FTP failed: {e}")
++              sys.exit(1)
++          PYEOF
+       - name: Deploy battleground to torontoevent.net via FTP
+         env:
+           FTP_HOST: ${{ secrets.FTPGODADDYHOST_TE_DOTNET }}
+@@ -118,7 +213,7 @@ jobs:
+           FTP_PASS: ${{ secrets.FTPGODADDYPASS }}
+         run: |
+           python3 - <<'PYEOF'
+-          import ftplib, os, sys, time
++          import ftplib, io, os, sys, json, hashlib
+           from pathlib import Path
+ 
+           host = os.environ.get("FTP_HOST", "")
+@@ -131,56 +226,153 @@ jobs:
+ 
+           LOCAL_DIR = Path("battleground")
+ 
++          # Compute local SHA-256 manifest (excluding .ftp_manifest.json)
++          def compute_manifest():
++              manifest = {}
++              for root, dirs, files in os.walk(LOCAL_DIR):
++                  for fname in files:
++                      fpath = Path(root) / fname
++                      relpath = str(fpath.relative_to(LOCAL_DIR))
++                      if relpath == ".ftp_manifest.json":
++                          continue
++                      sha256 = hashlib.sha256(fpath.read_bytes()).hexdigest()
++                      manifest[relpath] = {
++                          "size": fpath.stat().st_size,
++                          "mtime": fpath.stat().st_mtime,
++                          "sha256": sha256
++                      }
++              return manifest
++
++          local_manifest = compute_manifest()
++
+           files_to_upload = [
+               ("index.html", "battleground/index.html"),
+               ("app.js", "battleground/app.js"),
+           ]
+           data_files = list((LOCAL_DIR / "data").glob("*.json"))
+ 
+-          MAX_RETRIES = 3
+-          BACKOFF = 10
++          print(f"Connecting to {host} (torontoevent.net) timeout=30s...")
++          try:
++              ftp = ftplib.FTP(host, timeout=30)
++              ftp.login(user, pwd)
++              print("Connected")
++
++              for d in ["battleground", "battleground/data"]:
++                  try:
++                      ftp.mkd(d)
++                      print(f"  Created /{d}/")
++                  except Exception:
++                      pass
+ 
+-          for attempt in range(1, MAX_RETRIES + 1):
++              # Read remote manifest. It must be DOWNLOADED from the server -
++              # opening a local path here silently yields {} and nothing ever skips.
++              remote_manifest = {}
+               try:
+-                  print(f"Connecting to {host} (torontoevent.net) attempt {attempt}/{MAX_RETRIES} timeout=30s...")
+-                  ftp = ftplib.FTP(host, timeout=30)
+-                  ftp.login(user, pwd)
+-                  print("Connected")
+-
+-                  for d in ["battleground", "battleground/data"]:
+-                      try:
+-                          ftp.mkd(d)
+-                          print(f"  Created /{d}/")
+-                      except Exception:
+-                          pass
+-
+-                  for remote_name, local_path in files_to_upload:
+-                      p = Path(local_path)
+-                      if p.exists():
+-                          ftp.cwd("/battleground")
+-                          with open(p, "rb") as f:
+-                              ftp.storbinary(f"STOR {remote_name}", f)
+-                          print(f"  Uploaded {remote_name} ({p.stat().st_size} bytes)")
+-
+-                  ftp.cwd("/battleground/data")
+-                  for df in data_files:
+-                      with open(df, "rb") as f:
+-                          ftp.storbinary(f"STOR {df.name}", f)
+-                      print(f"  Uploaded data/{df.name} ({df.stat().st_size} bytes)")
+-
+-                  ftp.quit()
+-                  print("torontoevent.net/battleground/ deployed")
+-                  sys.exit(0)
+-              except Exception as e:
+-                  print(f"torontoevent.net FTP attempt {attempt} failed: {e}")
+-                  if attempt < MAX_RETRIES:
+-                      print(f"  Retrying in {BACKOFF}s...")
+-                      time.sleep(BACKOFF)
+-                  else:
+-                      print(f"torontoevent.net FTP failed after {MAX_RETRIES} attempts")
+-                      sys.exit(1)
+-          PYEOF
++                  _buf = io.BytesIO()
++                  ftp.retrbinary("RETR .ftp_manifest.json", _buf.write)
++                  remote_manifest = json.loads(_buf.getvalue() or b"{}")
++              except Exception:
++                  remote_manifest = {}
++
++              # Upload main files with change detection (SIZE/MDTM + SHA-256 manifest)
++              # and .tmp+rename for atomicity
++              skipped = 0
++              ftp.cwd("/battleground")
++
++              for remote_name, local_path in files_to_upload:
++                  p = Path(local_path)
++                  if not p.exists():
++                      continue
++
++                  relpath = str(p.relative_to(LOCAL_DIR))
++                  local_info = local_manifest.get(relpath, {})
++
++                  # Get remote SIZE and MDTM
++                  remote_size = None
++                  remote_mtime = None
++                  try:
++                      remote_size = ftp.size(remote_name)
++                  except Exception:
++                      pass
++                  try:
++                      mdtm_resp = ftp.sendcmd(f"MDTM /battleground/{remote_name}")
++                      if mdtm_resp and " " in mdtm_resp:
++                          remote_mtime = int(mdtm_resp.split(" ")[1])
++                  except Exception:
++                      pass
++
++                  # Check if unchanged
++                  size_ok = remote_size is not None and remote_size == local_info.get("size")
++                  sha256_ok = remote_manifest.get(relpath, {}).get("sha256") == local_info.get("sha256")
++
++                  if size_ok and sha256_ok:
++                      skipped += 1
++                      print(f"  Skipped {remote_name} unchanged")
++                      continue
+ 
++                  # Upload via .tmp + rename for atomicity
++                  tmp_name = f".{remote_name}.tmp"
++                  with open(p, "rb") as f:
++                      ftp.storbinary(f"STOR {tmp_name}", f)
++                  ftp.rename(f"./{tmp_name}", remote_name)
++                  print(f"  Uploaded {remote_name} ({p.stat().st_size} bytes)")
++
++              # Upload data files with change detection
++              ftp.cwd("/battleground/data")
++
++              for df in data_files:
++                  relpath = str(df.relative_to(LOCAL_DIR))
++                  local_info = local_manifest.get(relpath, {})
++
++                  # Get remote SIZE and MDTM
++                  remote_size = None
++                  remote_mtime = None
++                  try:
++                      remote_size = ftp.size(df.name)
++                  except Exception:
++                      pass
++                  try:
++                      mdtm_resp = ftp.sendcmd(f"MDTM /battleground/data/{df.name}")
++                      if mdtm_resp and " " in mdtm_resp:
++                          remote_mtime = int(mdtm_resp.split(" ")[1])
++                  except Exception:
++                      pass
++
++                  size_ok = remote_size is not None and remote_size == local_info.get("size")
++                  sha256_ok = remote_manifest.get(relpath, {}).get("sha256") == local_info.get("sha256")
++
++                  if size_ok and sha256_ok:
++                      skipped += 1
++                      print(f"  Skipped data/{df.name} unchanged")
++                      continue
++
++                  # Upload via .tmp + rename for atomicity
++                  tmp_name = f".{df.name}.tmp"
++                  with open(df, "rb") as f:
++                      ftp.storbinary(f"STOR {tmp_name}", f)
++                  ftp.rename(f"./{tmp_name}", df.name)
++                  print(f"  Uploaded data/{df.name} ({df.stat().st_size} bytes)")
++
++              # Write remote manifest with SHA-256 hashes
++              all_manifest = {}
++              for relpath, info in local_manifest.items():
++                  all_manifest[relpath] = info
++              manifest_bytes = json.dumps(all_manifest, indent=2).encode()
++              with open(".tmp_manifest.json", "wb") as tmp_f:
++                  tmp_f.write(manifest_bytes)
++              with open(".tmp_manifest.json", "rb") as mf:
++                  ftp.storbinary("STOR .ftp_manifest.json", mf)
++
++              # Emit loud warning if any files were skipped unchanged
++              if skipped:
++                  print(f"::warning title=battleground-ftp::skipped {skipped} unchanged files")
++
++              ftp.quit()
++              print("torontoevent.net/battleground/ deployed")
++          except Exception as e:
++              print(f"torontoevent.net FTP failed: {e}")
++              sys.exit(1)
++          PYEOF
+       - name: Verify URLs
+         # 2026-12-10: was print-only with continue-on-error - a dead deploy stayed green. Now fails when
+         # none of the three hosts serves the page, and warns when only some do.
+@@ -208,6 +400,6 @@ jobs:
+       - name: Notify sandbox on failure
+         if: ${{ vars.DISCORD_ENABLED == 'true' && failure() }}
+         env:
+-          DISCORD_WEBHOOK_SANDBOX: ""  # Discord delivery disabled 2026-12-10 (owner directive)
++          DISCORD_WEBHOOK_SANDBOX: ${{ vars.DISCORD_ENABLED == 'true' && secrets.DISCORD_WEBHOOK_SANDBOX || '' }}
+         run: bash .github/notify-failure.sh "Deploy Battleground to FTP" "$DISCORD_WEBHOOK_SANDBOX" "${{ github.repository }}" "${{ github.run_id }}"
+ 
+-- 
+2.56.1.windows.2
+
+
+From 8117da69da232693f0ca8438bd3b593ae00ed14f Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 10:01:09 -0500
+Subject: [PATCH 2/3] fix(battleground-ftp): read manifest from battleground/ +
+ atomic manifest write (review fix)
+
+---
+ .github/workflows/deploy-battleground-ftp.yml | 32 +++++++++++--------
+ 1 file changed, 18 insertions(+), 14 deletions(-)
+
+diff --git a/.github/workflows/deploy-battleground-ftp.yml b/.github/workflows/deploy-battleground-ftp.yml
+index 7ef5dee63b179..ad0d21287a8f9 100644
+--- a/.github/workflows/deploy-battleground-ftp.yml
++++ b/.github/workflows/deploy-battleground-ftp.yml
+@@ -97,8 +97,12 @@ jobs:
+                   except Exception:
+                       pass
+ 
+-              # Read remote manifest. It must be DOWNLOADED from the server -
+-              # opening a local path here silently yields {} and nothing ever skips.
++              # Upload main files with change detection (SIZE/MDTM + SHA-256 manifest)
++              # and .tmp+rename for atomicity
++              skipped = 0
++              ftp.cwd(f"{SITE_ROOT}/battleground")
++              # Read remote manifest from battleground/ (the manifest lives
++              # there; any other dir silently yields {} and nothing ever skips).
+               remote_manifest = {}
+               try:
+                   _buf = io.BytesIO()
+@@ -107,10 +111,6 @@ jobs:
+               except Exception:
+                   remote_manifest = {}
+ 
+-              # Upload main files with change detection (SIZE/MDTM + SHA-256 manifest)
+-              # and .tmp+rename for atomicity
+-              skipped = 0
+-              ftp.cwd(f"{SITE_ROOT}/battleground")
+ 
+               for remote_name, local_path in files_to_upload:
+                   p = Path(local_path)
+@@ -193,8 +193,10 @@ jobs:
+               manifest_bytes = json.dumps(all_manifest, indent=2).encode()
+               with open(".tmp_manifest.json", "wb") as tmp_f:
+                   tmp_f.write(manifest_bytes)
++              ftp.cwd(f"{SITE_ROOT}/battleground")
+               with open(".tmp_manifest.json", "rb") as mf:
+-                  ftp.storbinary("STOR .ftp_manifest.json", mf)
++                  ftp.storbinary("STOR .ftp_manifest.json.tmp", mf)
++              ftp.rename("./.ftp_manifest.json.tmp", ".ftp_manifest.json")
+ 
+               # Emit loud warning if any files were skipped unchanged
+               if skipped:
+@@ -264,8 +266,12 @@ jobs:
+                   except Exception:
+                       pass
+ 
+-              # Read remote manifest. It must be DOWNLOADED from the server -
+-              # opening a local path here silently yields {} and nothing ever skips.
++              # Upload main files with change detection (SIZE/MDTM + SHA-256 manifest)
++              # and .tmp+rename for atomicity
++              skipped = 0
++              ftp.cwd("/battleground")
++              # Read remote manifest from battleground/ (the manifest lives
++              # there; any other dir silently yields {} and nothing ever skips).
+               remote_manifest = {}
+               try:
+                   _buf = io.BytesIO()
+@@ -274,10 +280,6 @@ jobs:
+               except Exception:
+                   remote_manifest = {}
+ 
+-              # Upload main files with change detection (SIZE/MDTM + SHA-256 manifest)
+-              # and .tmp+rename for atomicity
+-              skipped = 0
+-              ftp.cwd("/battleground")
+ 
+               for remote_name, local_path in files_to_upload:
+                   p = Path(local_path)
+@@ -360,8 +362,10 @@ jobs:
+               manifest_bytes = json.dumps(all_manifest, indent=2).encode()
+               with open(".tmp_manifest.json", "wb") as tmp_f:
+                   tmp_f.write(manifest_bytes)
++              ftp.cwd("/battleground")
+               with open(".tmp_manifest.json", "rb") as mf:
+-                  ftp.storbinary("STOR .ftp_manifest.json", mf)
++                  ftp.storbinary("STOR .ftp_manifest.json.tmp", mf)
++              ftp.rename("./.ftp_manifest.json.tmp", ".ftp_manifest.json")
+ 
+               # Emit loud warning if any files were skipped unchanged
+               if skipped:
+-- 
+2.56.1.windows.2
+
+
+From a03e98a4124d881a936060e27b1c49d4eaaa24f2 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Thu, 10 Dec 2026 10:07:03 -0500
+Subject: [PATCH 3/3] battleground FTP: use ABSOLUTE paths
+ (/site-root/battleground) - relative path gave 550 on the real host
+
+---
+ .github/workflows/deploy-battleground-ftp.yml | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/.github/workflows/deploy-battleground-ftp.yml b/.github/workflows/deploy-battleground-ftp.yml
+index ad0d21287a8f9..87b7a4a798214 100644
+--- a/.github/workflows/deploy-battleground-ftp.yml
++++ b/.github/workflows/deploy-battleground-ftp.yml
+@@ -86,7 +86,7 @@ jobs:
+           try:
+               ftp = ftplib.FTP(host, timeout=30)
+               ftp.login(user, pwd)
+-              ftp.cwd(SITE_ROOT)
++              ftp.cwd("/" + SITE_ROOT)
+               print("Connected")
+ 
+               # Ensure directories exist
+@@ -100,7 +100,7 @@ jobs:
+               # Upload main files with change detection (SIZE/MDTM + SHA-256 manifest)
+               # and .tmp+rename for atomicity
+               skipped = 0
+-              ftp.cwd(f"{SITE_ROOT}/battleground")
++              ftp.cwd(f"/{SITE_ROOT}/battleground")
+               # Read remote manifest from battleground/ (the manifest lives
+               # there; any other dir silently yields {} and nothing ever skips).
+               remote_manifest = {}
+@@ -151,7 +151,7 @@ jobs:
+                   print(f"  Uploaded {remote_name} ({p.stat().st_size} bytes)")
+ 
+               # Upload data files with change detection
+-              ftp.cwd(f"{SITE_ROOT}/battleground/data")
++              ftp.cwd(f"/{SITE_ROOT}/battleground/data")
+ 
+               for df in data_files:
+                   relpath = str(df.relative_to(LOCAL_DIR))
+@@ -193,7 +193,7 @@ jobs:
+               manifest_bytes = json.dumps(all_manifest, indent=2).encode()
+               with open(".tmp_manifest.json", "wb") as tmp_f:
+                   tmp_f.write(manifest_bytes)
+-              ftp.cwd(f"{SITE_ROOT}/battleground")
++              ftp.cwd(f"/{SITE_ROOT}/battleground")
+               with open(".tmp_manifest.json", "rb") as mf:
+                   ftp.storbinary("STOR .ftp_manifest.json.tmp", mf)
+               ftp.rename("./.ftp_manifest.json.tmp", ".ftp_manifest.json")
+-- 
+2.56.1.windows.2
+

@@ -1,0 +1,64 @@
+From f6f3dc1e33702bd686db941607467b0ec57f3755 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 04:53:37 -0500
+Subject: [PATCH 1/2] ci(secret-scan): load .gitleaks.toml in the PR-diff
+ action
+
+gitleaks-action v3 no longer auto-detects a repo-root config, so the entire
+allowlist is inert on pull requests. Evidence: run 48274985745 flagged
+`key: pip-live-spike-trading-py311-v1` as generic-api-key on PR #1770 even
+though the allowlist covers that shape. Set GITLEAKS_CONFIG explicitly.
+---
+ .github/workflows/secret-scan.yml | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/.github/workflows/secret-scan.yml b/.github/workflows/secret-scan.yml
+index 0199349beae43..dfd349acac876 100644
+--- a/.github/workflows/secret-scan.yml
++++ b/.github/workflows/secret-scan.yml
+@@ -60,6 +60,11 @@ jobs:
+         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e  # v3.0.0
+         env:
+           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
++          # v3 does NOT auto-detect a repo-root config (v2 did). Without this the
++          # whole .gitleaks.toml allowlist is inert for PR diffs: a cache key such
++          # as `key: pip-live-spike-trading-py311-v1` trips generic-api-key
++          # (run 48274985745, PR #1770) even though the allowlist covers it.
++          GITLEAKS_CONFIG: .gitleaks.toml
+           # GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}  # uncomment for Pro
+ 
+   scheduled-secret-scan:
+-- 
+2.56.1.windows.2
+
+
+From 58c72aa9e64676fc51ab27e23472de93fa054c00 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 04:56:06 -0500
+Subject: [PATCH 2/2] ci(secret-scan): reword the explanatory comment so it
+ does not quote a key literal
+
+---
+ .github/workflows/secret-scan.yml | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/.github/workflows/secret-scan.yml b/.github/workflows/secret-scan.yml
+index dfd349acac876..38556791f359c 100644
+--- a/.github/workflows/secret-scan.yml
++++ b/.github/workflows/secret-scan.yml
+@@ -61,9 +61,9 @@ jobs:
+         env:
+           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+           # v3 does NOT auto-detect a repo-root config (v2 did). Without this the
+-          # whole .gitleaks.toml allowlist is inert for PR diffs: a cache key such
+-          # as `key: pip-live-spike-trading-py311-v1` trips generic-api-key
+-          # (run 48274985745, PR #1770) even though the allowlist covers it.
++          # whole .gitleaks.toml allowlist is inert for PR diffs: an actions/cache
++          # key of the form <prefix>-<slug>-py<ver>-v<N> trips generic-api-key
++          # (run 48274985745, PR #1770) even though the allowlist covers that shape.
+           GITLEAKS_CONFIG: .gitleaks.toml
+           # GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}  # uncomment for Pro
+ 
+-- 
+2.56.1.windows.2
+

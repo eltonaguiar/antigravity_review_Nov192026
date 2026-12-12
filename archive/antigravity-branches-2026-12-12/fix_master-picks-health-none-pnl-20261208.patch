@@ -1,0 +1,1873 @@
+From e64096b6dbfbaefa75a174bfd86c7c6ae6c167cf Mon Sep 17 00:00:00 2001
+From: hermes-agent <agent@localhost>
+Date: Tue, 8 Dec 2026 16:04:12 -0500
+Subject: [PATCH 1/4] fix(fred): circuit-break dead backends, give csv its own
+ budget
+
+Measured 2026-12-08: empty FRED_API_KEY made fred_json answer HTTP 400 for every series while fredapi/pandas_datareader were not installed, so the fallback chain paid 2 wasted INFO lines + a 30s csv timeout per series (6 x 30s of dead wall-clock) and returned no macro inputs.
+
+- keyed backends are skipped entirely (one warning per run) when FRED_API_KEY is empty, instead of raising per series. - fredgraph_csv gets its own FRED_CSV_TIMEOUT_S budget (default 90s) and a short first-attempt probe (FRED_CSV_PROBE_TIMEOUT_S, default 10s) so an unreachable host costs seconds. - a csv failure is cached for the rest of the process: remaining series skip FRED instead of paying the timeout again. - the per-series all-backends-failed line is emitted once per run at WARNING, not six times at ERROR. - alpha-engine-fast.yml now wires FRED_API_KEY (it did not) and both alpha workflows wire SKIP_FRED / vars.FRED_SKIP so FRED can be disabled without code.
+---
+ .github/workflows/alpha-engine-fast.yml |   6 ++
+ .github/workflows/alpha-engine-live.yml |   3 +
+ alpha_engine/bond_data_fred.py          | 110 ++++++++++++++++++++---
+ tests/test_bond_data_fred_circuit.py    | 111 ++++++++++++++++++++++++
+ 4 files changed, 218 insertions(+), 12 deletions(-)
+ create mode 100644 tests/test_bond_data_fred_circuit.py
+
+diff --git a/.github/workflows/alpha-engine-fast.yml b/.github/workflows/alpha-engine-fast.yml
+index 9dfe5aa9b7071..8650050606cce 100644
+--- a/.github/workflows/alpha-engine-fast.yml
++++ b/.github/workflows/alpha-engine-fast.yml
+@@ -56,6 +56,12 @@ jobs:
+           ALPHA_CONFLUENCE: "1"
+           ALPHA_TOURNAMENT: "1"
+           ALPHA_MIN_FAMILIES: "2"
++          # FRED macro/bond inputs. Without these the scanner silently ran on
++          # empty yield-curve/credit-spread data (2026-12-08 audit). FRED_API_KEY
++          # is the keyed backend; SKIP_FRED lets the repo variable FRED_SKIP=1
++          # turn FRED off explicitly instead of failing per series.
++          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
++          SKIP_FRED: ${{ vars.FRED_SKIP || vars.BOND_SKIP_FRED || '0' }}
+           HF_GATE_EQUITY_BANNED_SOURCES: 'stocks_competition,fast_stocks_competition,multi_asset_institutional,kimi_signal_tracking,ml_bg_system_f'
+           DB_PASS_STOCKS: ${{ secrets.DB_PASS_STOCKS || secrets.MYSQL_PASSWORD }}
+           DB_STOCKS_PASSWORD: ${{ secrets.DB_PASS_STOCKS || secrets.MYSQL_PASSWORD || secrets.DB_STOCKS_PASSWORD }}
+diff --git a/.github/workflows/alpha-engine-live.yml b/.github/workflows/alpha-engine-live.yml
+index f990e60fab1bf..444eba9306bbd 100644
+--- a/.github/workflows/alpha-engine-live.yml
++++ b/.github/workflows/alpha-engine-live.yml
+@@ -64,6 +64,9 @@ jobs:
+       # Add more keys here as they become available as GitHub secrets.
+       FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
+       FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
++      # Explicit kill-switch: FRED_SKIP=1 (or the shared BOND_SKIP_FRED) turns
++      # all FRED macro/bond fetches off without a code change.
++      SKIP_FRED: ${{ vars.FRED_SKIP || vars.BOND_SKIP_FRED || '0' }}
+       # 2026-06-21: activate the rsi5070 forward-measurement shadow lane (PR #628). Tags
+       # rsi5070-condition CRYPTO LONG picks (CRYPTO ∧ LONG ∧ 50≤RSI(14,1h)≤70 ∧ US session)
+       # forward_test_only/_monitor_mode/_sizing_override=zero so they pass the CRYPTO-LONG
+diff --git a/alpha_engine/bond_data_fred.py b/alpha_engine/bond_data_fred.py
+index 40a83a1c59625..4a5460f0a575f 100644
+--- a/alpha_engine/bond_data_fred.py
++++ b/alpha_engine/bond_data_fred.py
+@@ -71,6 +71,43 @@ CACHE_DIR.mkdir(parents=True, exist_ok=True)
+ 
+ DEFAULT_MAX_AGE_HOURS = 24
+ 
++# Per-backend budgets. The keyed JSON API normally answers in <2s, so a short
++# cap is enough; the keyless fredgraph.csv endpoint is the only backend that
++# works without a key and is regularly slow from CI egress, so it gets its own
++# (larger) budget. Override independently via env.
++DEFAULT_API_TIMEOUT_S = 30.0
++DEFAULT_CSV_TIMEOUT_S = 90.0
++# First keyless probe of a run is cheap on purpose: if fredgraph.csv is
++# unreachable we want to learn that in seconds, not by paying the full budget
++# once per series (6 series x 90s = 9 minutes of dead wall-clock).
++DEFAULT_CSV_PROBE_TIMEOUT_S = 10.0
++
++# Per-process (== per CI run) circuit state. A failing FRED backend must not be
++# re-tried for every series: measured 2026-12-08, both keyed backends were dead
++# (empty FRED_API_KEY -> HTTP 400) and fredgraph.csv timed out, so the fallback
++# chain burned 6 x 30s per run to return nothing.
++_RUN_STATE: dict = {
++    "key_warning_logged": False,
++    "csv_dead": False,
++    "csv_dead_reason": "",
++    "csv_ok": False,
++    "fetch_failure_logged": False,
++}
++
++
++def reset_run_state() -> None:
++    """Clear the per-run circuit state (tests / long-lived processes)."""
++    _RUN_STATE.update(key_warning_logged=False, csv_dead=False,
++                      csv_dead_reason="", csv_ok=False,
++                      fetch_failure_logged=False)
++
++
++def _env_float(name: str, default: float) -> float:
++    try:
++        return float(os.environ.get(name, "") or default)
++    except (TypeError, ValueError):
++        return default
++
+ 
+ def _cache_path(series_id: str, start: str, end: str) -> Path:
+     key = hashlib.md5(f"{series_id}|{start}|{end}".encode()).hexdigest()[:16]
+@@ -283,30 +320,79 @@ def fetch_fred_series(
+     # timeout — without this a stalled backend blocks the whole CI run (the
+     # 10-min stall documented in alpha-engine-bond.yml). Override via
+     # FRED_FETCH_TIMEOUT_S; default 30s (FRED normally responds in <2s).
+-    try:
+-        _fred_timeout = float(os.environ.get("FRED_FETCH_TIMEOUT_S", "30") or 30)
+-    except (TypeError, ValueError):
+-        _fred_timeout = 30.0
++    _api_timeout = _env_float("FRED_FETCH_TIMEOUT_S", DEFAULT_API_TIMEOUT_S)
++    _csv_timeout = _env_float("FRED_CSV_TIMEOUT_S", DEFAULT_CSV_TIMEOUT_S)
++    _csv_probe_timeout = _env_float("FRED_CSV_PROBE_TIMEOUT_S",
++                                    DEFAULT_CSV_PROBE_TIMEOUT_S)
++
++    # Backend chain, built once per call. Keyed backends are omitted entirely
++    # when FRED_API_KEY is missing: fred_json would answer HTTP 400 and
++    # fredapi/pandas_datareader would only add two more import errors per
++    # series (that noise is what the tracker counted as module_not_found).
++    backends: list[tuple] = []
++    api_key = os.environ.get("FRED_API_KEY", "").strip()
++    if api_key:
++        backends.extend((
++            ("fred_json", _fetch_via_fred_json, _api_timeout),
++            ("fredapi", _fetch_via_fredapi, _api_timeout),
++            ("pandas_datareader", _fetch_via_pdr, _api_timeout),
++        ))
++    elif not _RUN_STATE["key_warning_logged"]:
++        _RUN_STATE["key_warning_logged"] = True
++        logger.warning(
++            "FRED_API_KEY not set — keyed FRED backends (fred_json, fredapi, "
++            "pandas_datareader) disabled; using keyless fredgraph_csv only")
++
++    if _RUN_STATE["csv_dead"]:
++        logger.debug("fredgraph_csv skipped for %s: disabled earlier this run (%s)",
++                     series_id, _RUN_STATE["csv_dead_reason"])
++    else:
++        # Before the first success of the run, probe the csv endpoint with a
++        # short budget so an unreachable host costs seconds instead of the
++        # full 90s.
++        csv_budget = _csv_timeout if _RUN_STATE["csv_ok"] else min(
++            _csv_timeout, _csv_probe_timeout)
++        backends.append(("fredgraph_csv", _fetch_via_fredgraph_csv, csv_budget))
+ 
+     last_err: Optional[Exception] = None
+-    for backend_name, backend in (("fred_json", _fetch_via_fred_json),
+-                                   ("fredapi", _fetch_via_fredapi),
+-                                   ("pandas_datareader", _fetch_via_pdr),
+-                                   ("fredgraph_csv", _fetch_via_fredgraph_csv)):
++    for backend_name, backend, budget in backends:
+         try:
+-            rows = _call_with_timeout(
+-                backend, (series_id, start, end), _fred_timeout)
++            rows = _call_with_timeout(backend, (series_id, start, end), budget)
+             if rows:
+                 logger.info("fetched %s via %s (%d rows)",
+                             series_id, backend_name, len(rows))
++                if backend_name == "fredgraph_csv":
++                    _RUN_STATE["csv_ok"] = True
+                 _cache_write(cache_file, rows)
+                 return rows
++            # An empty result from csv is as useless as an exception — treat it
++            # as a backend failure so the rest of the run skips it.
++            last_err = RuntimeError("backend returned no rows")
++            logger.info("%s returned no rows for %s", backend_name, series_id)
+         except Exception as e:
+             last_err = e
+             logger.info("%s failed for %s: %s", backend_name, series_id, e)
+-            continue
+ 
+-    logger.error("all FRED backends failed for %s: %s", series_id, last_err)
++        if backend_name == "fredgraph_csv":
++            # Cache the failure for the rest of the run (one dead 90s stall
++            # instead of six).
++            _RUN_STATE["csv_dead"] = True
++            _RUN_STATE["csv_dead_reason"] = str(last_err) or last_err.__class__.__name__
++            if not api_key:
++                logger.warning(
++                    "FRED_API_KEY not set — macro inputs disabled: "
++                    "fredgraph_csv unavailable (%s); skipping FRED for the "
++                    "remaining series this run", last_err)
++            else:
++                logger.warning(
++                    "fredgraph_csv disabled for the rest of this run: %s",
++                    last_err)
++
++    if not _RUN_STATE["fetch_failure_logged"]:
++        _RUN_STATE["fetch_failure_logged"] = True
++        logger.warning("all FRED backends failed for %s: %s", series_id, last_err)
++    else:
++        logger.debug("all FRED backends failed for %s: %s", series_id, last_err)
+     return []
+ 
+ 
+diff --git a/tests/test_bond_data_fred_circuit.py b/tests/test_bond_data_fred_circuit.py
+new file mode 100644
+index 0000000000000..260e23084eab4
+--- /dev/null
++++ b/tests/test_bond_data_fred_circuit.py
+@@ -0,0 +1,111 @@
++"""Circuit-breaker + keyless behaviour of alpha_engine.bond_data_fred.
++
++Network-free: every backend is monkeypatched. Regression cover for the
++2026-12-08 finding — empty FRED_API_KEY produced two import/400 errors per
++series and a dead keyless backend cost 6 x 30s per run.
++"""
++from __future__ import annotations
++
++import logging
++from pathlib import Path
++
++import pytest
++
++import alpha_engine.bond_data_fred as bdf
++
++SERIES = ["DGS2", "DGS10", "DGS2", "T10Y2Y", "FEDFUNDS", "VIXCLS"]
++
++
++@pytest.fixture(autouse=True)
++def _isolated(monkeypatch, tmp_path):
++    monkeypatch.setattr(bdf, "CACHE_DIR", Path(tmp_path))
++    monkeypatch.delenv("FRED_API_KEY", raising=False)
++    monkeypatch.setenv("SKIP_FRED", "0")
++    monkeypatch.setattr(bdf, "_RUN_STATE", {
++        "key_warning_logged": False,
++        "csv_dead": False,
++        "csv_dead_reason": "",
++        "csv_ok": False,
++        "fetch_failure_logged": False,
++    })
++    yield
++
++
++def _rows(sid):
++    return [{"date": "2026-12-01", "value": 4.0}]
++
++
++def test_missing_key_skips_keyed_backends_once(monkeypatch, caplog):
++    calls = {"fred_json": 0, "fredapi": 0, "pdr": 0}
++
++    def _boom(name):
++        def _f(*a, **k):
++            calls[name] += 1
++            raise RuntimeError("should not be called")
++        return _f
++
++    monkeypatch.setattr(bdf, "_fetch_via_fred_json", _boom("fred_json"))
++    monkeypatch.setattr(bdf, "_fetch_via_fredapi", _boom("fredapi"))
++    monkeypatch.setattr(bdf, "_fetch_via_pdr", _boom("pdr"))
++    monkeypatch.setattr(bdf, "_fetch_via_fredgraph_csv",
++                        lambda sid, s, e: _rows(sid))
++
++    with caplog.at_level(logging.INFO, logger=bdf.logger.name):
++        out = bdf.fetch_bond_bundle(365, series=SERIES)
++
++    assert calls == {"fred_json": 0, "fredapi": 0, "pdr": 0}
++    assert all(out[sid] for sid in SERIES)
++    key_warnings = [r for r in caplog.records
++                    if "FRED_API_KEY not set" in r.getMessage()]
++    assert len(key_warnings) == 1, [r.getMessage() for r in key_warnings]
++
++
++def test_csv_failure_is_cached_for_the_run(monkeypatch, caplog):
++    attempts = {"n": 0}
++
++    def _timeout(sid, s, e):
++        attempts["n"] += 1
++        raise TimeoutError("FRED backend exceeded 10s timeout")
++
++    monkeypatch.setattr(bdf, "_fetch_via_fredgraph_csv", _timeout)
++    monkeypatch.setattr(bdf, "_fetch_via_fred_json", _timeout)  # unused: no key
++
++    with caplog.at_level(logging.INFO, logger=bdf.logger.name):
++        out = bdf.fetch_bond_bundle(365, series=SERIES)
++
++    assert attempts["n"] == 1, "csv backend must be probed once per run"
++    assert out == {sid: [] for sid in SERIES}
++    msgs = [r.getMessage() for r in caplog.records]
++    assert any("macro inputs disabled" in m for m in msgs)
++    # The per-series "all FRED backends failed" line is emitted once, not 6x.
++    assert sum("all FRED backends failed" in m for m in msgs) == 1
++
++
++def test_keyed_backend_still_runs_when_key_present(monkeypatch):
++    monkeypatch.setenv("FRED_API_KEY", "a" * 32)
++    seen = {"fred_json": 0, "csv": 0}
++
++    def _json(sid, s, e):
++        seen["fred_json"] += 1
++        return _rows(sid)
++
++    def _csv(sid, s, e):
++        seen["csv"] += 1
++        return _rows(sid)
++
++    monkeypatch.setattr(bdf, "_fetch_via_fred_json", _json)
++    monkeypatch.setattr(bdf, "_fetch_via_fredgraph_csv", _csv)
++
++    out = bdf.fetch_bond_bundle(365, series=["DGS10", "DGS2"])
++
++    assert seen["fred_json"] == 2
++    assert seen["csv"] == 0  # keyed backend succeeded, csv never needed
++    assert out["DGS10"] and out["DGS2"]
++
++
++def test_skip_fred_still_short_circuits(monkeypatch):
++    monkeypatch.setenv("SKIP_FRED", "1")
++    monkeypatch.setattr(bdf, "_fetch_via_fredgraph_csv",
++                        lambda *a, **k: pytest.fail("must not fetch"))
++    out = bdf.fetch_bond_bundle(365, series=["DGS10"])
++    assert out == {"DGS10": []}
+-- 
+2.56.1.windows.2
+
+
+From a583eb1aab6e555ed4a60db949faa383a8741ab5 Mon Sep 17 00:00:00 2001
+From: hermes-agent <hermes@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 16:11:52 -0500
+Subject: [PATCH 2/4] fix(gha): put the repo root on sys.path for `python
+ path/to/script.py` steps
+
+A step that runs `python pkg/script.py` gets the *script's own directory* as
+`sys.path[0]`, so every repo-root package (`tools`, `alpha_engine`, `shared`,
+`audit_trail`, `signal_aggregator`, `ml_gatekeeper`, ...) is invisible. Each
+site catches the ImportError and prints a "skipped (non-fatal)" line, so the
+job stays green while the capability is off.
+
+Measured (2026-12-08 logs): `signal_aggregator` missing in master-picks-health,
+`incubator` in baby-strat-forward-paper, `ml_gatekeeper` in audit-dashboard,
+`tools`/`audit_trail` in alpha-engine-fast, `shared` in mutation-lab,
+`alpha_engine` in hyro-daily, `requests` in now-scanner (a real missing pip
+dep, not a path issue).
+
+What this changes
+-----------------
+* 17 workflows get a workflow-level `PYTHONPATH: ${{ github.workspace }}`
+  (18 scripts / 22 step invocations). Step-level and job-level env still win,
+  so no existing step changes behaviour beyond resolving its imports.
+  alpha-engine-fast, quan-engine-live, mutation-lab and baby-strat-forward-paper
+  were audited and already carry the fix (env on the step / workflow) or a
+  `parents[N]` bootstrap in the script, so they are untouched.
+* now-scanner.yml: `pip install pymysql` -> `pip install pymysql requests`
+  (cross_aggregation/freshpicks_notify.py imports requests; the Discord step
+  printed "Discord notify failed (non-fatal): No module named 'requests'").
+* tools/check_workflow_pythonpath.py + tests/test_workflow_pythonpath.py:
+  a zero-cost guard, wired into ci-tests, that walks .github/workflows/*.yml,
+  collects `python <path>/<script>.py` invocations, parses each script's
+  imports, and fails when a repo-root package is imported from a step with no
+  workspace PYTHONPATH unless the script boots the repo root onto sys.path
+  itself (`.parent.parent`, `parents[N]`, `dirname(dirname(...))`, cwd `.`).
+  `python -m pkg.module` is exempt by construction.
+
+Verification (local, this branch)
+---------------------------------
+* `python tools/check_workflow_pythonpath.py` -> 634 invocations checked,
+  0 violations (25 before the 17 workflow edits).
+* `pytest tests/test_workflow_pythonpath.py` -> 13 passed, including
+  "real repo is clean" and "guard fails when PYTHONPATH is stripped".
+* Every one of the 18 scripts was probed with `sys.path[0] == <script dir>`:
+  19/20 imports raise ModuleNotFoundError with no PYTHONPATH and all resolve
+  with `PYTHONPATH=<repo root>`.
+* All 421 workflow YAMLs still parse.
+
+Why PYTHONPATH rather than `python -m` everywhere
+------------------------------------------------
+`-m` also drops the script directory from `sys.path` and executes the package
+`__init__`, which several of these scripts rely on (`alpha_engine/__init__.py`
+is 49 lines of lazy exports, `genome/__init__.py` 88) and into which they are
+launched today. `PYTHONPATH` is additive: same `sys.path[0]`, plus the checkout
+root. The guard accepts both styles, so a script can migrate to `-m` freely.
+---
+ .../workflows/ai-tournament-price-tracker.yml |   6 +
+ .github/workflows/alpha-engine-live.yml       |   4 +
+ .github/workflows/audit-dashboard.yml         |   6 +
+ .github/workflows/ci-tests.yml                |  11 +
+ .../workflows/copy-trader-forward-test.yml    |   6 +
+ .../workflows/copy-trader-intelligence.yml    |   4 +
+ .github/workflows/copytrader-tracker.yml      |   6 +
+ .github/workflows/cross-db-audit.yml          |   6 +
+ .github/workflows/db-freshness-guardian.yml   |   6 +
+ .github/workflows/discord_status.yml          |   6 +
+ .github/workflows/gha-workflow-audit.yml      |   6 +
+ .github/workflows/hyro-daily.yml              |   6 +
+ .github/workflows/master-picks-health.yml     |   4 +
+ .github/workflows/mega-mutation-tracker.yml   |   4 +
+ .github/workflows/mysql_dedup_fix.yml         |   6 +
+ .github/workflows/now-scanner.yml             |   5 +-
+ .github/workflows/poc-picks-checkpoint.yml    |   6 +
+ .github/workflows/smart-picks-tracker.yml     |   6 +
+ .github/workflows/stock-picks-writer.yml      |   6 +
+ tests/test_workflow_pythonpath.py             | 216 +++++++++++++
+ tools/check_workflow_pythonpath.py            | 283 ++++++++++++++++++
+ 21 files changed, 608 insertions(+), 1 deletion(-)
+ create mode 100644 tests/test_workflow_pythonpath.py
+ create mode 100644 tools/check_workflow_pythonpath.py
+
+diff --git a/.github/workflows/ai-tournament-price-tracker.yml b/.github/workflows/ai-tournament-price-tracker.yml
+index 5f335fcc134cd..5a7b7e063b76e 100644
+--- a/.github/workflows/ai-tournament-price-tracker.yml
++++ b/.github/workflows/ai-tournament-price-tracker.yml
+@@ -24,6 +24,12 @@ concurrency:
+   # supersedes this one's output; add `queue: max` if every trigger must land.
+   cancel-in-progress: false
+ 
++env:
++  # Repo root on sys.path: steps run `python path/to/script.py`, so sys.path[0] is
++  # the script's own directory and repo-root packages (tools/, alpha_engine/, ...)
++  # were invisible -- the step printed 'No module named ...' and silently skipped.
++  PYTHONPATH: ${{ github.workspace }}
++
+ jobs:
+   track-prices:
+     runs-on: ubuntu-latest
+diff --git a/.github/workflows/alpha-engine-live.yml b/.github/workflows/alpha-engine-live.yml
+index 444eba9306bbd..885450305dba6 100644
+--- a/.github/workflows/alpha-engine-live.yml
++++ b/.github/workflows/alpha-engine-live.yml
+@@ -47,6 +47,10 @@ concurrency:
+ 
+ env:
+   AUDIT_DB_PASS: ${{ secrets.DB_PASS_STOCKS || secrets.MYSQL_PASSWORD }}
++  # Repo root on sys.path: steps run `python path/to/script.py`, so sys.path[0] is
++  # the script's own directory and repo-root packages (tools/, alpha_engine/, ...)
++  # were invisible -- the step printed 'No module named ...' and silently skipped.
++  PYTHONPATH: ${{ github.workspace }}
+ 
+ permissions:
+   contents: write
+diff --git a/.github/workflows/audit-dashboard.yml b/.github/workflows/audit-dashboard.yml
+index bd5cc738337a2..4a5c09a07cd22 100644
+--- a/.github/workflows/audit-dashboard.yml
++++ b/.github/workflows/audit-dashboard.yml
+@@ -82,6 +82,12 @@ concurrency:
+ permissions:
+   contents: write
+ 
++env:
++  # Repo root on sys.path: steps run `python path/to/script.py`, so sys.path[0] is
++  # the script's own directory and repo-root packages (tools/, alpha_engine/, ...)
++  # were invisible -- the step printed 'No module named ...' and silently skipped.
++  PYTHONPATH: ${{ github.workspace }}
++
+ jobs:
+   generate-and-deploy:
+     # Belt-and-suspenders: skip push-triggered runs whose commit has [skip ci].
+diff --git a/.github/workflows/ci-tests.yml b/.github/workflows/ci-tests.yml
+index 940ba41760c2a..a503f5bf349ef 100644
+--- a/.github/workflows/ci-tests.yml
++++ b/.github/workflows/ci-tests.yml
+@@ -161,6 +161,17 @@ jobs:
+         # evidence is thin). Reads audit_dashboard/template.html, no npm install.
+         run: node tests/test_active_pick_why_justification.js
+ 
++      - name: Repo-package-as-script guard (workflow python path)
++        # A `python path/to/script.py` step puts the script's own directory on
++        # sys.path[0], so repo-root packages are invisible and the step prints
++        # "No module named '<pkg>'" while the job stays green. This fails when a
++        # workflow gains such a step without `PYTHONPATH: ${{ github.workspace }}`
++        # and the script does not bootstrap the repo root onto sys.path itself.
++        run: python tools/check_workflow_pythonpath.py
++
++      - name: Repo-package-as-script guard acceptance tests
++        run: python -m pytest tests/test_workflow_pythonpath.py -q
++
+       - name: PBO promotion gate (hard) acceptance
+         # Mirrors docs/DSR_PBO_CONTRACT.md: PBO <= 0.05 AND DSR >= 0.95 are both
+         # required before a hub row may carry CANDIDATE or better. An unavailable
+diff --git a/.github/workflows/copy-trader-forward-test.yml b/.github/workflows/copy-trader-forward-test.yml
+index 40a0718055513..95b8b57e2ee3d 100644
+--- a/.github/workflows/copy-trader-forward-test.yml
++++ b/.github/workflows/copy-trader-forward-test.yml
+@@ -12,6 +12,12 @@ concurrency:
+   group: copy-trader-forward-test
+   cancel-in-progress: false  # 2026-04-19: was true, caused 100% cancellation of runs that were mid-push
+ 
++env:
++  # Repo root on sys.path: steps run `python path/to/script.py`, so sys.path[0] is
++  # the script's own directory and repo-root packages (tools/, alpha_engine/, ...)
++  # were invisible -- the step printed 'No module named ...' and silently skipped.
++  PYTHONPATH: ${{ github.workspace }}
++
+ jobs:
+   forward-test:
+     runs-on: ${{ vars.ACTIONS_RUNNER_LABEL || 'ubuntu-latest' }}
+diff --git a/.github/workflows/copy-trader-intelligence.yml b/.github/workflows/copy-trader-intelligence.yml
+index a073a41bd052f..144705bbc6ea4 100644
+--- a/.github/workflows/copy-trader-intelligence.yml
++++ b/.github/workflows/copy-trader-intelligence.yml
+@@ -33,6 +33,10 @@ concurrency:
+ 
+ env:
+   AUDIT_DB_PASS: ${{ secrets.DB_PASS_STOCKS || secrets.MYSQL_PASSWORD }}
++  # Repo root on sys.path: steps run `python path/to/script.py`, so sys.path[0] is
++  # the script's own directory and repo-root packages (tools/, alpha_engine/, ...)
++  # were invisible -- the step printed 'No module named ...' and silently skipped.
++  PYTHONPATH: ${{ github.workspace }}
+ 
+ permissions:
+   contents: write
+diff --git a/.github/workflows/copytrader-tracker.yml b/.github/workflows/copytrader-tracker.yml
+index 21d357844ffdf..af6e5b52afd46 100644
+--- a/.github/workflows/copytrader-tracker.yml
++++ b/.github/workflows/copytrader-tracker.yml
+@@ -12,6 +12,12 @@ concurrency:
+ permissions:
+   contents: write
+ 
++env:
++  # Repo root on sys.path: steps run `python path/to/script.py`, so sys.path[0] is
++  # the script's own directory and repo-root packages (tools/, alpha_engine/, ...)
++  # were invisible -- the step printed 'No module named ...' and silently skipped.
++  PYTHONPATH: ${{ github.workspace }}
++
+ jobs:
+   track-copytrader:
+     runs-on: ${{ vars.ACTIONS_RUNNER_LABEL || 'ubuntu-latest' }}
+diff --git a/.github/workflows/cross-db-audit.yml b/.github/workflows/cross-db-audit.yml
+index c9e26167b03b7..d477b1efa8704 100644
+--- a/.github/workflows/cross-db-audit.yml
++++ b/.github/workflows/cross-db-audit.yml
+@@ -23,6 +23,12 @@ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+   cancel-in-progress: true
+ 
++env:
++  # Repo root on sys.path: steps run `python path/to/script.py`, so sys.path[0] is
++  # the script's own directory and repo-root packages (tools/, alpha_engine/, ...)
++  # were invisible -- the step printed 'No module named ...' and silently skipped.
++  PYTHONPATH: ${{ github.workspace }}
++
+ jobs:
+   cross-db-audit:
+     name: Cross-DB Consistency Audit
+diff --git a/.github/workflows/db-freshness-guardian.yml b/.github/workflows/db-freshness-guardian.yml
+index c995fac098d1a..c1ce5b4905df5 100644
+--- a/.github/workflows/db-freshness-guardian.yml
++++ b/.github/workflows/db-freshness-guardian.yml
+@@ -23,6 +23,12 @@ concurrency:
+ permissions:
+   contents: read
+ 
++env:
++  # Repo root on sys.path: steps run `python path/to/script.py`, so sys.path[0] is
++  # the script's own directory and repo-root packages (tools/, alpha_engine/, ...)
++  # were invisible -- the step printed 'No module named ...' and silently skipped.
++  PYTHONPATH: ${{ github.workspace }}
++
+ jobs:
+   freshness-check:
+     name: DB Freshness Check
+diff --git a/.github/workflows/discord_status.yml b/.github/workflows/discord_status.yml
+index 5841b4101fc82..6d7c2b756caa0 100644
+--- a/.github/workflows/discord_status.yml
++++ b/.github/workflows/discord_status.yml
+@@ -12,6 +12,12 @@ concurrency:
+ permissions:
+   contents: read
+ 
++env:
++  # Repo root on sys.path: steps run `python path/to/script.py`, so sys.path[0] is
++  # the script's own directory and repo-root packages (tools/, alpha_engine/, ...)
++  # were invisible -- the step printed 'No module named ...' and silently skipped.
++  PYTHONPATH: ${{ github.workspace }}
++
+ jobs:
+   post-status:
+     runs-on: ${{ vars.ACTIONS_RUNNER_LABEL || 'ubuntu-latest' }}
+diff --git a/.github/workflows/gha-workflow-audit.yml b/.github/workflows/gha-workflow-audit.yml
+index b9fbdace44374..cf4985834978e 100644
+--- a/.github/workflows/gha-workflow-audit.yml
++++ b/.github/workflows/gha-workflow-audit.yml
+@@ -29,6 +29,12 @@ permissions:
+   contents: read
+   actions: read
+ 
++env:
++  # Repo root on sys.path: steps run `python path/to/script.py`, so sys.path[0] is
++  # the script's own directory and repo-root packages (tools/, alpha_engine/, ...)
++  # were invisible -- the step printed 'No module named ...' and silently skipped.
++  PYTHONPATH: ${{ github.workspace }}
++
+ jobs:
+   audit:
+     runs-on: ${{ vars.ACTIONS_RUNNER_LABEL || 'ubuntu-latest' }}
+diff --git a/.github/workflows/hyro-daily.yml b/.github/workflows/hyro-daily.yml
+index d412981f66f27..b12344ef6ac45 100644
+--- a/.github/workflows/hyro-daily.yml
++++ b/.github/workflows/hyro-daily.yml
+@@ -14,6 +14,12 @@ concurrency:
+   group: hyro-daily
+   cancel-in-progress: true
+ 
++env:
++  # Repo root on sys.path: steps run `python path/to/script.py`, so sys.path[0] is
++  # the script's own directory and repo-root packages (tools/, alpha_engine/, ...)
++  # were invisible -- the step printed 'No module named ...' and silently skipped.
++  PYTHONPATH: ${{ github.workspace }}
++
+ jobs:
+   hyro:
+     runs-on: ubuntu-latest
+diff --git a/.github/workflows/master-picks-health.yml b/.github/workflows/master-picks-health.yml
+index 2ceb33a26bbbe..703a3e901e85a 100644
+--- a/.github/workflows/master-picks-health.yml
++++ b/.github/workflows/master-picks-health.yml
+@@ -8,6 +8,10 @@ on:
+ 
+ env:
+   PYTHONUNBUFFERED: 1
++  # Repo root on sys.path: steps run `python path/to/script.py`, so sys.path[0] is
++  # the script's own directory and repo-root packages (tools/, alpha_engine/, ...)
++  # were invisible -- the step printed 'No module named ...' and silently skipped.
++  PYTHONPATH: ${{ github.workspace }}
+ 
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+diff --git a/.github/workflows/mega-mutation-tracker.yml b/.github/workflows/mega-mutation-tracker.yml
+index 925095a6745ff..685c141c9e5c5 100644
+--- a/.github/workflows/mega-mutation-tracker.yml
++++ b/.github/workflows/mega-mutation-tracker.yml
+@@ -18,6 +18,10 @@ on:
+ 
+ env:
+   AUDIT_DB_PASS: ${{ secrets.DB_PASS_STOCKS || secrets.MYSQL_PASSWORD }}
++  # Repo root on sys.path: steps run `python path/to/script.py`, so sys.path[0] is
++  # the script's own directory and repo-root packages (tools/, alpha_engine/, ...)
++  # were invisible -- the step printed 'No module named ...' and silently skipped.
++  PYTHONPATH: ${{ github.workspace }}
+ 
+ permissions:
+   contents: write
+diff --git a/.github/workflows/mysql_dedup_fix.yml b/.github/workflows/mysql_dedup_fix.yml
+index 0dad89a36305b..201f456b8885a 100644
+--- a/.github/workflows/mysql_dedup_fix.yml
++++ b/.github/workflows/mysql_dedup_fix.yml
+@@ -22,6 +22,12 @@ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+   cancel-in-progress: true
+ 
++env:
++  # Repo root on sys.path: steps run `python path/to/script.py`, so sys.path[0] is
++  # the script's own directory and repo-root packages (tools/, alpha_engine/, ...)
++  # were invisible -- the step printed 'No module named ...' and silently skipped.
++  PYTHONPATH: ${{ github.workspace }}
++
+ jobs:
+   dedup:
+     name: Dedup trading_picks
+diff --git a/.github/workflows/now-scanner.yml b/.github/workflows/now-scanner.yml
+index 865764707169e..ac67c19731581 100644
+--- a/.github/workflows/now-scanner.yml
++++ b/.github/workflows/now-scanner.yml
+@@ -37,7 +37,10 @@ jobs:
+           cache: 'pip'
+ 
+       - name: Install dependencies
+-        run: pip install pymysql
++        # `requests` is needed by cross_aggregation/freshpicks_notify.py in the
++        # "Send FreshPicks to Discord" step; without it that step printed
++        # "Discord notify failed (non-fatal): No module named 'requests'".
++        run: pip install pymysql requests
+ 
+       - name: Track existing picks (TP/SL/time exits)
+         run: |
+diff --git a/.github/workflows/poc-picks-checkpoint.yml b/.github/workflows/poc-picks-checkpoint.yml
+index 1e228fdcfc26a..903f0144b5dc5 100644
+--- a/.github/workflows/poc-picks-checkpoint.yml
++++ b/.github/workflows/poc-picks-checkpoint.yml
+@@ -20,6 +20,12 @@ concurrency:
+   group: poc-picks-checkpoint
+   cancel-in-progress: false
+ 
++env:
++  # Repo root on sys.path: steps run `python path/to/script.py`, so sys.path[0] is
++  # the script's own directory and repo-root packages (tools/, alpha_engine/, ...)
++  # were invisible -- the step printed 'No module named ...' and silently skipped.
++  PYTHONPATH: ${{ github.workspace }}
++
+ jobs:
+   checkpoint:
+     runs-on: ubuntu-latest
+diff --git a/.github/workflows/smart-picks-tracker.yml b/.github/workflows/smart-picks-tracker.yml
+index 9fe648caca6b9..02cd5a9e5721e 100644
+--- a/.github/workflows/smart-picks-tracker.yml
++++ b/.github/workflows/smart-picks-tracker.yml
+@@ -18,6 +18,12 @@ concurrency:
+ permissions:
+   contents: write
+ 
++env:
++  # Repo root on sys.path: steps run `python path/to/script.py`, so sys.path[0] is
++  # the script's own directory and repo-root packages (tools/, alpha_engine/, ...)
++  # were invisible -- the step printed 'No module named ...' and silently skipped.
++  PYTHONPATH: ${{ github.workspace }}
++
+ jobs:
+   track:
+     runs-on: ${{ vars.ACTIONS_RUNNER_LABEL || 'ubuntu-latest' }}
+diff --git a/.github/workflows/stock-picks-writer.yml b/.github/workflows/stock-picks-writer.yml
+index 151c8da8756ec..71b6094533b32 100644
+--- a/.github/workflows/stock-picks-writer.yml
++++ b/.github/workflows/stock-picks-writer.yml
+@@ -32,6 +32,12 @@ concurrency:
+   group: stock-picks-writer
+   cancel-in-progress: false
+ 
++env:
++  # Repo root on sys.path: steps run `python path/to/script.py`, so sys.path[0] is
++  # the script's own directory and repo-root packages (tools/, alpha_engine/, ...)
++  # were invisible -- the step printed 'No module named ...' and silently skipped.
++  PYTHONPATH: ${{ github.workspace }}
++
+ jobs:
+   write:
+     runs-on: ubuntu-latest
+diff --git a/tests/test_workflow_pythonpath.py b/tests/test_workflow_pythonpath.py
+new file mode 100644
+index 0000000000000..ec90a7bfe63d0
+--- /dev/null
++++ b/tests/test_workflow_pythonpath.py
+@@ -0,0 +1,216 @@
++"""Acceptance tests for `tools/check_workflow_pythonpath.py`.
++
++The guard exists because a `python path/to/script.py` step puts the *script's
++directory* on ``sys.path[0]``; repo-root packages are invisible, so the step
++prints "No module named '<pkg>'" and quietly skips its work while the job stays
++green.  These tests pin both directions:
++
++* the real repository must be clean (no such step today);
++* a stripped ``PYTHONPATH`` must make the guard fail (it really detects the bug).
++"""
++from __future__ import annotations
++
++import os
++import shutil
++import subprocess
++import sys
++import textwrap
++from pathlib import Path
++
++import pytest
++
++REPO = Path(__file__).resolve().parents[1]
++TOOL = REPO / "tools" / "check_workflow_pythonpath.py"
++
++sys.path.insert(0, str(REPO / "tools"))
++import check_workflow_pythonpath as guard  # noqa: E402
++
++
++# ---------------------------------------------------------------------------
++# helpers
++# ---------------------------------------------------------------------------
++def _write(path: Path, text: str) -> None:
++    path.parent.mkdir(parents=True, exist_ok=True)
++    path.write_text(textwrap.dedent(text).lstrip("\n"), encoding="utf-8", newline="\n")
++
++
++def _workflow(script: str, *, pythonpath: bool, job_level: bool = False, python: str = "python") -> str:
++    lines = ["name: fixture", "on: [workflow_dispatch]", "jobs:", "  job:"]
++    if pythonpath and job_level:
++        lines += ["    env:", "      PYTHONPATH: ${{ github.workspace }}"]
++    lines += ["    runs-on: ubuntu-latest", "    steps:", "      - name: run"]
++    if pythonpath and not job_level:
++        lines += ["        env:", "          PYTHONPATH: ${{ github.workspace }}"]
++    lines.append("        run: %s %s" % (python, script))
++    return "\n".join(lines) + "\n"
++
++
++def _mini_repo(tmp_path: Path) -> Path:
++    """A repo whose only top-level package is `tools`, plus a script in it."""
++    _write(tmp_path / "tools" / "__init__.py", "")
++    _write(tmp_path / "tools" / "worker.py", "from tools.helper import VALUE\nprint(VALUE)\n")
++    _write(tmp_path / "tools" / "helper.py", "VALUE = 1\n")
++    return tmp_path
++
++
++def _scan(repo: Path) -> dict:
++    return guard.scan(str(repo))
++
++
++# ---------------------------------------------------------------------------
++# the rule
++# ---------------------------------------------------------------------------
++def test_flags_step_without_pythonpath(tmp_path):
++    repo = _mini_repo(tmp_path)
++    _write(repo / ".github" / "workflows" / "bad.yml", _workflow("tools/worker.py", pythonpath=False))
++    result = _scan(repo)
++    assert len(result["violations"]) == 1, result
++    v = result["violations"][0]
++    assert v["script"] == "tools/worker.py"
++    assert v["missing_root_packages"] == ["tools"]
++    assert v["workflow"] == "bad.yml"
++
++
++def test_step_level_pythonpath_is_enough(tmp_path):
++    repo = _mini_repo(tmp_path)
++    _write(repo / ".github" / "workflows" / "good.yml", _workflow("tools/worker.py", pythonpath=True))
++    assert _scan(repo)["violations"] == []
++
++
++def test_job_level_pythonpath_is_enough(tmp_path):
++    repo = _mini_repo(tmp_path)
++    _write(repo / ".github" / "workflows" / "good.yml",
++           _workflow("tools/worker.py", pythonpath=True, job_level=True))
++    assert _scan(repo)["violations"] == []
++
++
++def test_workflow_level_pythonpath_is_enough(tmp_path):
++    repo = _mini_repo(tmp_path)
++    wf = _workflow("tools/worker.py", pythonpath=False).replace(
++        "jobs:\n", "env:\n  PYTHONPATH: ${{ github.workspace }}\njobs:\n", 1
++    )
++    _write(repo / ".github" / "workflows" / "good.yml", wf)
++    assert _scan(repo)["violations"] == []
++
++
++def test_python_dash_m_is_exempt(tmp_path):
++    repo = _mini_repo(tmp_path)
++    _write(repo / ".github" / "workflows" / "mod.yml",
++           _workflow("-m tools.worker", pythonpath=False))
++    assert _scan(repo)["violations"] == []
++
++
++def test_script_that_bootstraps_sys_path_is_exempt(tmp_path):
++    repo = _mini_repo(tmp_path)
++    _write(repo / "tools" / "guarded.py", """
++        import sys
++        from pathlib import Path
++
++        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
++        from tools.helper import VALUE
++        print(VALUE)
++        """)
++    _write(repo / ".github" / "workflows" / "guarded.yml",
++           _workflow("tools/guarded.py", pythonpath=False))
++    assert _scan(repo)["violations"] == []
++
++
++def test_bootstrap_that_only_adds_its_own_dir_is_not_enough(tmp_path):
++    repo = _mini_repo(tmp_path)
++    _write(repo / "tools" / "halfguard.py", """
++        import os
++        import sys
++
++        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
++        from tools.helper import VALUE
++        print(VALUE)
++        """)
++    _write(repo / ".github" / "workflows" / "half.yml",
++           _workflow("tools/halfguard.py", pythonpath=False))
++    assert len(_scan(repo)["violations"]) == 1
++
++
++def test_sibling_import_needs_no_pythonpath(tmp_path):
++    repo = _mini_repo(tmp_path)
++    _write(repo / "tools" / "localsib.py", "import helper\nprint(helper.VALUE)\n")
++    _write(repo / ".github" / "workflows" / "localsib.yml",
++           _workflow("tools/localsib.py", pythonpath=False))
++    assert _scan(repo)["violations"] == []
++
++
++def test_third_party_import_needs_no_pythonpath(tmp_path):
++    repo = _mini_repo(tmp_path)
++    _write(repo / "tools" / "third.py", "import requests\nprint(requests)\n")
++    _write(repo / ".github" / "workflows" / "third.yml",
++           _workflow("tools/third.py", pythonpath=False))
++    assert _scan(repo)["violations"] == []
++
++
++def test_missing_script_is_not_a_violation(tmp_path):
++    repo = _mini_repo(tmp_path)
++    _write(repo / ".github" / "workflows" / "missing.yml",
++           _workflow("tools/generated_at_runtime.py", pythonpath=False))
++    result = _scan(repo)
++    assert result["violations"] == []
++    assert result["invocations_with_missing_script"] == 1
++
++
++# ---------------------------------------------------------------------------
++# CLI behaviour
++# ---------------------------------------------------------------------------
++def _run_tool(repo: Path) -> subprocess.CompletedProcess:
++    return subprocess.run(
++        [sys.executable, str(TOOL), "--repo", str(repo)],
++        capture_output=True, text=True, encoding="utf-8", errors="replace",
++    )
++
++
++def test_cli_exit_codes(tmp_path):
++    repo = _mini_repo(tmp_path)
++    _write(repo / ".github" / "workflows" / "bad.yml", _workflow("tools/worker.py", pythonpath=False))
++    bad = _run_tool(repo)
++    assert bad.returncode == 1, bad.stdout + bad.stderr
++    assert "tools/worker.py" in bad.stdout
++    assert "PYTHONPATH" in bad.stdout
++
++    _write(repo / ".github" / "workflows" / "bad.yml", _workflow("tools/worker.py", pythonpath=True))
++    good = _run_tool(repo)
++    assert good.returncode == 0, good.stdout + good.stderr
++
++
++# ---------------------------------------------------------------------------
++# the real repository
++# ---------------------------------------------------------------------------
++@pytest.mark.skipif(not (REPO / ".github" / "workflows").is_dir(), reason="no workflows")
++def test_real_repository_is_clean():
++    result = _scan(REPO)
++    assert result["python_invocations_checked"] > 100, result["python_invocations_checked"]
++    assert result["violations"] == [], (
++        "these steps would print \"No module named '<pkg>'\" and skip their work:\n"
++        + "\n".join(
++            "%s: %s -> %s" % (v["workflow"], v["script"], v["missing_root_packages"])
++            for v in result["violations"]
++        )
++    )
++
++
++def test_real_repository_guard_fails_when_pythonpath_is_stripped(tmp_path):
++    """Copy a real offender into a scratch repo, strip PYTHONPATH, expect a failure."""
++    script = REPO / "signal_aggregator" / "send_health_score.py"
++    if not script.is_file():
++        pytest.skip("signal_aggregator/send_health_score.py not present")
++    repo = tmp_path / "repo"
++    _write(repo / "signal_aggregator" / "__init__.py", "")
++    shutil.copy2(script, repo / "signal_aggregator" / "send_health_score.py")
++    _write(repo / "signal_aggregator" / "picks_router.py", "class PicksRouter:\n    pass\n")
++
++    _write(repo / ".github" / "workflows" / "stripped.yml",
++           _workflow("signal_aggregator/send_health_score.py", pythonpath=False))
++    stripped = _run_tool(repo)
++    assert stripped.returncode == 1, stripped.stdout + stripped.stderr
++    assert "signal_aggregator" in stripped.stdout
++
++    _write(repo / ".github" / "workflows" / "stripped.yml",
++           _workflow("signal_aggregator/send_health_score.py", pythonpath=True))
++    with_pp = _run_tool(repo)
++    assert with_pp.returncode == 0, with_pp.stdout + with_pp.stderr
+diff --git a/tools/check_workflow_pythonpath.py b/tools/check_workflow_pythonpath.py
+new file mode 100644
+index 0000000000000..c92d842a84364
+--- /dev/null
++++ b/tools/check_workflow_pythonpath.py
+@@ -0,0 +1,283 @@
++#!/usr/bin/env python3
++"""Guard: repo-package imports from `python path/to/script.py` workflow steps.
++
++Why this exists
++---------------
++When GitHub Actions runs ``python pkg/script.py``, the interpreter puts the
++*script's own directory* on ``sys.path[0]`` -- not the repository root.  Any
++top-level package of this repo (``alpha_engine``, ``tools``, ``shared``,
++``audit_trail``, ...) is therefore invisible, and the usual
++``except ImportError: print("... skipped (non-fatal)")`` keeps the job green
++while the capability is silently off.  Several workflows shipped that bug
++(``signal_aggregator`` in master-picks-health, ``incubator`` in
++baby-strat-forward-paper, ``ml_gatekeeper`` in audit-dashboard, ...).
++
++The rule
++--------
++For every ``python [3[.x]] <path>/<script>.py`` invocation found in
++``.github/workflows/*.yml``:
++
++1. parse the script and collect its top-level imports;
++2. keep the ones that name a module/package living at the *repo root* and not
++   resolvable from the script's own directory (i.e. genuinely broken);
++3. if any remain, the step must either
++     a. carry ``PYTHONPATH`` containing ``${{ github.workspace }}`` at step,
++        job or workflow scope (or inline as ``PYTHONPATH=... python``), or
++     b. the script itself must put an ancestor directory on ``sys.path``
++        (``sys.path.insert(0, str(Path(__file__).resolve().parent.parent))``
++        or the ``REPO_ROOT = ...`` / ``sys.path.insert(0, str(REPO_ROOT))``
++        spelling).
++
++Anything else is a violation: the step will print "No module named '<pkg>'"
++and skip work.
++
++``python -m pkg.module`` is exempt by construction: ``-m`` puts the working
++directory (the checkout root) on ``sys.path``.
++
++Usage
++-----
++    python tools/check_workflow_pythonpath.py            # exit 1 on violations
++    python tools/check_workflow_pythonpath.py --json     # machine-readable
++    python tools/check_workflow_pythonpath.py --repo DIR
++"""
++from __future__ import annotations
++
++import argparse
++import ast
++import json
++import os
++import re
++import sys
++
++SKIP_DIRS = {"node_modules", "venv", ".venv", ".git", "__pycache__", "backups"}
++
++# python  python3  python3.11  /usr/bin/python3.11 -- but never -m / -c / --version
++PY_INVOKE = re.compile(
++    r"(?:^|[|;&(\s])(?:[A-Za-z]:)?[^\s|;&()]*?python(?:3(?:\.\d+)?)?\s+"
++    r"(?!-m\b|-c\b|-V\b|--version\b|-u\s+-c\b)([^\s|;&<>'\"]+\.py)\b"
++)
++
++
++# --------------------------------------------------------------------------
++# repo / script analysis
++# --------------------------------------------------------------------------
++def repo_root_modules(repo: str) -> dict[str, str]:
++    """Top-level importable names that live at the repo root."""
++    out: dict[str, str] = {}
++    for entry in sorted(os.listdir(repo)):
++        if entry.startswith(".") or entry in SKIP_DIRS:
++            continue
++        full = os.path.join(repo, entry)
++        if os.path.isdir(full) and os.path.isfile(os.path.join(full, "__init__.py")):
++            out[entry] = full
++        elif os.path.isfile(full) and entry.endswith(".py") and entry != "__init__.py":
++            out[entry[:-3]] = full
++    return out
++
++
++def _bootstrap_levels(text: str) -> int:
++    """Best-effort: how far up from the file any sys.path bootstrap reaches.
++
++    Recognises the spellings this repo actually uses:
++        Path(__file__).resolve().parent.parent
++        Path(__file__).resolve().parents[2]
++        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
++        REPO = __file__ ; for _ in range(2): REPO = os.path.dirname(REPO)
++        sys.path.insert(0, '.')            # cwd-relative (Actions runs at the workspace root)
++    """
++    if not re.search(r"sys\.path\.(insert|append)\s*\(", text):
++        return -1  # never touches sys.path
++    best = 0
++    for m in re.finditer(r"(?:\.parent)+", text):
++        best = max(best, m.group(0).count(".parent"))
++    for m in re.finditer(r"parents\[(\d+)\]", text):
++        best = max(best, int(m.group(1)) + 1)  # parents[0] is the file's own directory
++    if re.search(r"\.parents\b(?!\[)", text):
++        best = max(best, 1)
++    lines = text.splitlines()
++    for i, line in enumerate(lines):
++        if "dirname(" in line:
++            window = " ".join(lines[max(0, i - 2): i + 1])
++            levels = window.count("dirname(")
++            for m in re.finditer(r"range\((\d+)\)", window):
++                levels += int(m.group(1))
++            best = max(best, levels)
++    if re.search(r"sys\.path\.(insert|append)\(\s*0\s*,\s*['\"]\.['\"]", text):
++        return 10 ** 6  # cwd-relative insert: workflow steps run from the workspace root
++    if "pardir" in text or "'..'" in text or '".."' in text:
++        best = max(best, 1)
++    return best
++
++
++def script_self_guards(path: str, depth: int) -> str | None:
++    """True (returns evidence) when the script puts the repo root on sys.path itself."""
++    try:
++        text = open(path, encoding="utf-8", errors="replace").read()
++        ast.parse(text, filename=path)  # syntax check; the analysis is textual on purpose
++    except (OSError, SyntaxError):
++        return None
++    levels = _bootstrap_levels(text)
++    if levels < 0:
++        return None
++    # a script in <sub>/x.py needs depth+1 levels up to reach the checkout root
++    if levels >= depth + 1:
++        return "sys.path bootstrap climbs %d level(s) up" % levels
++    return None
++
++
++def script_imports(path: str) -> set[str]:
++    try:
++        tree = ast.parse(open(path, encoding="utf-8", errors="replace").read(), filename=path)
++    except (OSError, SyntaxError):
++        return set()
++    roots: set[str] = set()
++    for node in ast.walk(tree):
++        if isinstance(node, ast.Import):
++            for a in node.names:
++                roots.add(a.name.split(".")[0])
++        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
++            roots.add(node.module.split(".")[0])
++    return roots
++
++
++# --------------------------------------------------------------------------
++# workflow analysis
++# --------------------------------------------------------------------------
++def _has_workspace_pythonpath(env_maps) -> bool:
++    for env in env_maps:
++        if not isinstance(env, dict):
++            continue
++        for k, v in env.items():
++            if str(k).upper() == "PYTHONPATH" and v:
++                s = str(v)
++                if "github.workspace" in s or "GITHUB_WORKSPACE" in s:
++                    return True
++    return False
++
++
++def _inline_pythonpath(line: str) -> bool:
++    idx = PY_INVOKE.search(line)
++    head = line[: idx.start() + 1] if idx else line
++    return re.search(r"PYTHONPATH=\S*(\$?\{?\{?\s*github\.workspace|\$GITHUB_WORKSPACE|\.(:|$|\s))", head) is not None
++
++
++def scan(repo: str) -> dict:
++    try:
++        import yaml
++    except ImportError:  # pragma: no cover
++        sys.exit("PyYAML is required: python -m pip install pyyaml")
++
++    wf_dir = os.path.join(repo, ".github", "workflows")
++    root_mods = repo_root_modules(repo)
++    violations: list[dict] = []
++    checked = 0
++    skipped_missing = 0
++
++    for fn in sorted(os.listdir(wf_dir)):
++        if not fn.endswith((".yml", ".yaml")):
++            continue
++        try:
++            wf = yaml.safe_load(open(os.path.join(wf_dir, fn), encoding="utf-8", errors="replace"))
++        except Exception:
++            continue
++        if not isinstance(wf, dict):
++            continue
++        wf_env = wf.get("env")
++        for job_id, job in (wf.get("jobs") or {}).items():
++            if not isinstance(job, dict):
++                continue
++            for step_idx, step in enumerate(job.get("steps") or []):
++                if not isinstance(step, dict):
++                    continue
++                run = step.get("run")
++                if not isinstance(run, str):
++                    continue
++                for line in run.splitlines():
++                    for m in PY_INVOKE.finditer(line):
++                        rel = m.group(1).strip("\"'")
++                        if rel.startswith(("${{", "/opt/", "/usr/")):
++                            continue
++                        rel = rel.replace("${{ github.workspace }}/", "").lstrip("./")
++                        abs_script = os.path.join(repo, rel)
++                        if not os.path.isfile(abs_script):
++                            skipped_missing += 1
++                            continue
++                        checked += 1
++                        script_dir = os.path.dirname(rel) or "."
++                        depth = 0 if script_dir in ("", ".") else len(script_dir.replace(os.sep, "/").split("/"))
++                        unresolved = []
++                        for name in sorted(script_imports(abs_script) & set(root_mods)):
++                            if os.path.isfile(os.path.join(script_dir, name + ".py")):
++                                continue
++                            if os.path.isdir(os.path.join(script_dir, name)):
++                                continue
++                            unresolved.append(name)
++                        if not unresolved:
++                            continue
++                        if _has_workspace_pythonpath((step.get("env"), job.get("env"), wf_env)):
++                            continue
++                        if _inline_pythonpath(line):
++                            continue
++                        guard = script_self_guards(abs_script, depth)
++                        if guard:
++                            continue
++                        violations.append({
++                            "workflow": fn,
++                            "job": job_id,
++                            "step_index": step_idx,
++                            "step_name": step.get("name", ""),
++                            "script": rel,
++                            "missing_root_packages": unresolved,
++                            "command": line.strip()[:200],
++                        })
++
++    return {
++        "repo": repo,
++        "repo_root_packages": len(root_mods),
++        "python_invocations_checked": checked,
++        "invocations_with_missing_script": skipped_missing,
++        "violations": violations,
++    }
++
++
++def main(argv=None) -> int:
++    here = os.path.dirname(os.path.abspath(__file__))
++    default_repo = os.path.dirname(here) if os.path.basename(here) == "tools" else os.getcwd()
++    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
++    ap.add_argument("--repo", default=default_repo)
++    ap.add_argument("--json", action="store_true")
++    args = ap.parse_args(argv)
++
++    result = scan(os.path.abspath(args.repo))
++    if args.json:
++        print(json.dumps(result, indent=2))
++    else:
++        v = result["violations"]
++        print(
++            "repo-package-as-script guard: %d invocation(s) checked, %d violation(s)"
++            % (result["python_invocations_checked"], len(v))
++        )
++        for item in v:
++            print(
++                "\n  %s [job %s step %d%s]\n    script : %s\n    missing: %s\n    cmd    : %s"
++                % (
++                    item["workflow"],
++                    item["job"],
++                    item["step_index"],
++                    (" " + item["step_name"]) if item["step_name"] else "",
++                    item["script"],
++                    ", ".join(item["missing_root_packages"]),
++                    item["command"],
++                )
++            )
++        if v:
++            print(
++                "\nFix: add `PYTHONPATH: ${{ github.workspace }}` to the step/job/workflow env,"
++                "\n     or run the module with `python -m package.module`,"
++                "\n     or put the repo root on sys.path inside the script."
++            )
++    return 1 if result["violations"] else 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+-- 
+2.56.1.windows.2
+
+
+From 07a6fc013e7a5a60c4543474e740347467120fe0 Mon Sep 17 00:00:00 2001
+From: hermes-agent <hermes@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 16:59:02 -0500
+Subject: [PATCH 3/4] =?UTF-8?q?fix(gha):=20master-picks-health=20needs=20n?=
+ =?UTF-8?q?umpy=20=E2=80=94=20the=20path=20fix=20exposed=20the=20next=20mi?=
+ =?UTF-8?q?ssing=20dep?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+With PYTHONPATH: ${{ github.workspace }} the health-score step resolves
+signal_aggregator and then fails one hop deeper in
+signal_aggregator/picks_router.py: "No module named 'numpy'" (run 48170690076 on
+the verify branch). Install it alongside requests.
+---
+ .github/workflows/master-picks-health.yml | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/.github/workflows/master-picks-health.yml b/.github/workflows/master-picks-health.yml
+index 703a3e901e85a..57f16e208e566 100644
+--- a/.github/workflows/master-picks-health.yml
++++ b/.github/workflows/master-picks-health.yml
+@@ -37,8 +37,11 @@ jobs:
+           python-version: '3.11'
+       
+       - name: Install dependencies
++        # `numpy` is imported by signal_aggregator/picks_router.py; without it the
++        # health-score step now resolves `signal_aggregator` but dies one hop later
++        # with "No module named 'numpy'" (seen in run 48170690076 on the fix branch).
+         run: |
+-          pip install requests
++          pip install requests numpy
+       
+       - name: Send Health Score to Discord
+         env:
+-- 
+2.56.1.windows.2
+
+
+From 31359d152b3880cde49ca3f4f54b849531aeadbb Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 17:15:40 -0500
+Subject: [PATCH 4/4] fix(master-picks): health embed degrades to n/a instead
+ of TypeError on unscored picks
+
+MasterPick.pnl_percent is Optional[float]: an active pick is None until it
+closes. dict.get('pnl_percent', 0) returns that None (the key exists), so
+calculate_health_score() died on the comparison None > 0:
+
+    TypeError: '>' not supported between instances of 'NoneType' and 'int'
+
+picks_router.send_master_picks_health_score() caught it, logged
+'Error sending master-picks health score' and returned False, so
+master-picks-health.yml stayed green while #master-picks never got a score.
+The tracked tracker holds 5 unclosed picks with pnl_percent=None, which is
+the exact CI shape.
+
+* Add get_pnl_percent() coercion (None/NaN/inf/junk -> unscored) and route
+  every metric through it.
+* calculate_health_score(): split scored/unscored picks, compute from scored
+  only, return overall_score=None (grade 'N/A (no realized P/L yet)') plus
+  tracked_picks/unscored_picks instead of a fabricated neutral 50.
+* format_health_embed(): grey '[NO DATA]' embed saying 'n/a - N tracked
+  pick(s), none with a realized P/L yet'; component scores and the closed-pick
+  summary render 'n/a' where the value is unknown.
+* get_closed_picks_summary(): same split, unscored count reported.
+* update_pick_status(): a close with no exit price counts as unscored instead
+  of comparing None with 0.
+* picks_router: logger.exception (full traceback) at the same except, not a
+  widened catch -- a broken health score is now named and visible.
+* tests/test_master_picks_health_embed.py: 6 tests (empty tracker, active
+  picks with pnl=None = the CI regression, mixed scored/unscored, closed
+  summary, value coercion).
+
+Verified locally: a probe over the repo's real tracker json now logs
+'Master-picks health score sent successfully' and posts an n/a embed; the
+same 6 tests fail on the pre-fix file with the reported TypeError.
+---
+ signal_aggregator/master_picks_tracker.py | 273 +++++++++++++++-------
+ signal_aggregator/picks_router.py         |   7 +-
+ tests/test_master_picks_health_embed.py   | 143 ++++++++++++
+ 3 files changed, 340 insertions(+), 83 deletions(-)
+ create mode 100644 tests/test_master_picks_health_embed.py
+
+diff --git a/signal_aggregator/master_picks_tracker.py b/signal_aggregator/master_picks_tracker.py
+index bdac8a8a43026..1fcdac18a88ef 100644
+--- a/signal_aggregator/master_picks_tracker.py
++++ b/signal_aggregator/master_picks_tracker.py
+@@ -126,6 +126,32 @@ def format_pnl(pnl: float) -> str:
+         return "N/A"
+     sign = "+" if pnl >= 0 else ""
+     return f"{sign}{pnl:.2f}%"
++
++
++def get_pnl_percent(pick: Dict) -> Optional[float]:
++    """Return a pick's realized P/L as a float, or ``None`` when it is unknown.
++
++    ``MasterPick.pnl_percent`` is ``Optional[float]``: an active pick has
++    ``None`` until it closes, and a closed pick with no exit price keeps
++    ``None``. ``dict.get("pnl_percent", 0)`` returns that ``None`` (the key
++    exists), so any ``> 0`` comparison against it raises
++    ``TypeError: '>' not supported between instances of 'NoneType' and 'int'``.
++    Every metric calculation must go through this coercion, and must treat
++    ``None`` as "unscored", never as a 0% trade.
++    """
++    raw = pick.get("pnl_percent")
++    if raw is None:
++        return None
++    try:
++        value = float(raw)
++    except (TypeError, ValueError):
++        return None
++    # Reject NaN / inf: they poison sums and look like data in an embed
++    if value != value or value in (float("inf"), float("-inf")):
++        return None
++    return value
++
++
+ TRACKER_FILE = DATA_DIR / "master_picks_tracker.json"
+ HISTORY_FILE = DATA_DIR / "master_picks_history.json"
+ 
+@@ -267,12 +293,19 @@ class MasterPicksTracker:
+                     self.history_data.append(pick)
+                     self.tracker_data["active_picks"].remove(pick)
+                     
+-                    # Update stats
+-                    if pick.get("pnl_percent", 0) > 0:
+-                        self.tracker_data["stats"]["winning_picks"] += 1
++                    # Update stats — a close with no exit price has an unknown
++                    # P/L (None); count it separately instead of comparing it
++                    # with 0 (TypeError) or silently booking it as 0%.
++                    pnl = get_pnl_percent(pick)
++                    if pnl is None:
++                        stats = self.tracker_data["stats"]
++                        stats["unscored_picks"] = stats.get("unscored_picks", 0) + 1
+                     else:
+-                        self.tracker_data["stats"]["losing_picks"] += 1
+-                    self.tracker_data["stats"]["total_pnl"] += pick.get("pnl_percent", 0)
++                        if pnl > 0:
++                            self.tracker_data["stats"]["winning_picks"] += 1
++                        else:
++                            self.tracker_data["stats"]["losing_picks"] += 1
++                        self.tracker_data["stats"]["total_pnl"] += pnl
+                 
+                 self._save_tracker()
+                 self._save_history()
+@@ -314,37 +347,54 @@ class MasterPicksTracker:
+             except:
+                 continue
+         
+-        if not recent_picks:
++        # Active picks carry pnl_percent=None until they close, so split the
++        # sample into picks with a known realized P/L and picks without one.
++        # Unknown P/L is reported honestly rather than coerced to 0% or
++        # compared with an int (which raised TypeError before this split).
++        scored_picks = []
++        for pick in recent_picks:
++            pnl = get_pnl_percent(pick)
++            if pnl is not None:
++                scored_picks.append((pick, pnl))
++
++        tracked_picks = len(recent_picks)
++        unscored_picks = tracked_picks - len(scored_picks)
++
++        if not scored_picks:
++            # No fabricated neutral score: the embed says "n/a" instead of
++            # claiming a 50/100 grade it cannot support.
+             return {
+-                "overall_score": 50,  # Neutral when no data
+-                "grade": "N/A (No Data)",
+-                "win_rate": 0,
+-                "profit_factor": 0,
+-                "avg_trade": 0,
++                "overall_score": None,
++                "grade": "N/A (no realized P/L yet)",
++                "win_rate": None,
++                "profit_factor": None,
++                "avg_trade": None,
+                 "total_trades": 0,
++                "tracked_picks": tracked_picks,
++                "unscored_picks": unscored_picks,
+                 "gross_profit": 0,
+                 "gross_loss": 0,
+                 "period_days": days,
+                 "components": {
+-                    "win_rate_score": 50,
+-                    "profit_factor_score": 50,
+-                    "consistency_score": 50,
+-                    "recency_score": 50
++                    "win_rate_score": None,
++                    "profit_factor_score": None,
++                    "consistency_score": None,
++                    "recency_score": None
+                 }
+             }
++
++        # Calculate metrics from the picks whose P/L is actually known
++        winning_trades = [pnl for _, pnl in scored_picks if pnl > 0]
++        losing_trades = [pnl for _, pnl in scored_picks if pnl <= 0]
+         
+-        # Calculate metrics
+-        winning_trades = [p for p in recent_picks if p.get("pnl_percent", 0) > 0]
+-        losing_trades = [p for p in recent_picks if p.get("pnl_percent", 0) <= 0]
+-        
+-        total_trades = len(recent_picks)
+-        win_rate = len(winning_trades) / total_trades * 100 if total_trades > 0 else 0
++        total_trades = len(scored_picks)
++        win_rate = len(winning_trades) / total_trades * 100
+         
+-        gross_profit = sum(p.get("pnl_percent", 0) for p in winning_trades)
+-        gross_loss = abs(sum(p.get("pnl_percent", 0) for p in losing_trades))
++        gross_profit = sum(winning_trades)
++        gross_loss = abs(sum(losing_trades))
+         profit_factor = gross_profit / gross_loss if gross_loss > 0 else float('inf')
+         
+-        avg_trade = sum(p.get("pnl_percent", 0) for p in recent_picks) / total_trades
++        avg_trade = sum(pnl for _, pnl in scored_picks) / total_trades
+         
+         # Calculate component scores (0-100)
+         # Win rate: 50%+ is good (100 score), <30% is bad (0 score)
+@@ -357,9 +407,9 @@ class MasterPicksTracker:
+             profit_factor_score = min(100, max(0, (profit_factor - 0.5) / 1.5 * 100))
+         
+         # Consistency: Standard deviation of returns (lower is better)
+-        if len(recent_picks) > 1:
++        if len(scored_picks) > 1:
+             import statistics
+-            returns = [p.get("pnl_percent", 0) for p in recent_picks]
++            returns = [pnl for _, pnl in scored_picks]
+             try:
+                 std_dev = statistics.stdev(returns)
+                 # Lower std dev is better, target <5% std dev
+@@ -400,6 +450,8 @@ class MasterPicksTracker:
+             "profit_factor": round(profit_factor, 2) if profit_factor != float('inf') else "∞",
+             "avg_trade": round(avg_trade, 2),
+             "total_trades": total_trades,
++            "tracked_picks": tracked_picks,
++            "unscored_picks": unscored_picks,
+             "period_days": days,
+             "gross_profit": round(gross_profit, 2),
+             "gross_loss": round(gross_loss, 2),
+@@ -432,76 +484,121 @@ class MasterPicksTracker:
+         return active
+     
+     def get_closed_picks_summary(self, days: int = 30) -> Dict:
+-        """Get summary of closed picks performance"""
++        """Get summary of closed picks performance.
++
++        Closed picks without a recorded P/L are counted but excluded from the
++        win-rate / profit-factor maths, which would raise TypeError on a
++        ``None`` comparison otherwise.
++        """
+         recent_closed = self.get_recent_history(days)
+-        
+-        if not recent_closed:
++        scored = []
++        for pick in recent_closed:
++            pnl = get_pnl_percent(pick)
++            if pnl is not None:
++                scored.append((pick, pnl))
++
++        unscored_closed = len(recent_closed) - len(scored)
++
++        if not scored:
+             return {
+-                "total_closed": 0,
++                "total_closed": len(recent_closed),
++                "scored_closed": 0,
++                "unscored_closed": unscored_closed,
+                 "winners": 0,
+                 "losers": 0,
+-                "win_rate": 0,
+-                "avg_realized_pnl": 0,
++                "win_rate": None,
++                "avg_realized_pnl": None,
+                 "total_realized_pnl": 0,
+-                "profit_factor": 0,
++                "profit_factor": None,
++                "gross_profit": 0,
++                "gross_loss": 0,
+                 "best_trade": None,
+                 "worst_trade": None
+             }
+-        
+-        winners = [p for p in recent_closed if p.get("pnl_percent", 0) > 0]
+-        losers = [p for p in recent_closed if p.get("pnl_percent", 0) <= 0]
+-        
+-        total_pnl = sum(p.get("pnl_percent", 0) for p in recent_closed)
+-        gross_profit = sum(p.get("pnl_percent", 0) for p in winners)
+-        gross_loss = abs(sum(p.get("pnl_percent", 0) for p in losers))
+-        
+-        best = max(recent_closed, key=lambda x: x.get("pnl_percent", -999)) if recent_closed else None
+-        worst = min(recent_closed, key=lambda x: x.get("pnl_percent", 999)) if recent_closed else None
+-        
++
++        winners = [pnl for _, pnl in scored if pnl > 0]
++        losers = [pnl for _, pnl in scored if pnl <= 0]
++
++        total_pnl = sum(pnl for _, pnl in scored)
++        gross_profit = sum(winners)
++        gross_loss = abs(sum(losers))
++
++        best_pick, best_pnl = max(scored, key=lambda item: item[1])
++        worst_pick, worst_pnl = min(scored, key=lambda item: item[1])
++
+         return {
+             "total_closed": len(recent_closed),
++            "scored_closed": len(scored),
++            "unscored_closed": unscored_closed,
+             "winners": len(winners),
+             "losers": len(losers),
+-            "win_rate": round(len(winners) / len(recent_closed) * 100, 1),
+-            "avg_realized_pnl": round(total_pnl / len(recent_closed), 2),
++            "win_rate": round(len(winners) / len(scored) * 100, 1),
++            "avg_realized_pnl": round(total_pnl / len(scored), 2),
+             "total_realized_pnl": round(total_pnl, 2),
+             "profit_factor": round(gross_profit / gross_loss, 2) if gross_loss > 0 else float('inf'),
+             "gross_profit": round(gross_profit, 2),
+             "gross_loss": round(gross_loss, 2),
+             "best_trade": {
+-                "symbol": best["symbol"],
+-                "pnl": round(best.get("pnl_percent", 0), 2)
+-            } if best else None,
++                "symbol": best_pick["symbol"],
++                "pnl": round(best_pnl, 2)
++            },
+             "worst_trade": {
+-                "symbol": worst["symbol"],
+-                "pnl": round(worst.get("pnl_percent", 0), 2)
+-            } if worst else None
++                "symbol": worst_pick["symbol"],
++                "pnl": round(worst_pnl, 2)
++            }
+         }
+-    
++
+     def format_health_embed(self) -> Dict:
+-        """Format health score as Discord embed with active picks"""
++        """Format health score as Discord embed with active picks.
++
++        Degrades honestly when there is nothing to score: a tracker holding
++        only unclosed picks (every one carries ``pnl_percent=None``) renders as
++        "n/a" with a grey embed instead of raising TypeError or inventing a
++        neutral 50/100 score.
++        """
+         health = self.calculate_health_score(days=7)
+-        
+-        # Color based on score
+-        if health["overall_score"] >= 70:
+-            color = 0x00ff00  # Green
+-            emoji = "[HEALTHY]"
+-        elif health["overall_score"] >= 50:
+-            color = 0xffaa00  # Orange
+-            emoji = "[CAUTION]"
+-        else:
+-            color = 0xff0000  # Red
+-            emoji = "[WARNING]"
+-        
+-        # Progress bar
+         score = health["overall_score"]
+-        filled = int(score / 10)
+-        empty = 10 - filled
+-        progress_bar = "█" * filled + "░" * empty
+-        
++        tracked_picks = health.get("tracked_picks", 0)
++        unscored_picks = health.get("unscored_picks", 0)
++
++        if score is None:
++            color = 0x95a5a6  # Grey: nothing scored yet
++            emoji = "[NO DATA]"
++            if tracked_picks:
++                score_line = (
++                    f"**n/a — {tracked_picks} tracked pick(s), none with a "
++                    f"realized P/L yet**"
++                )
++            else:
++                score_line = "**n/a — no tracked picks yet**"
++        else:
++            # Color based on score
++            if score >= 70:
++                color = 0x00ff00  # Green
++                emoji = "[HEALTHY]"
++            elif score >= 50:
++                color = 0xffaa00  # Orange
++                emoji = "[CAUTION]"
++            else:
++                color = 0xff0000  # Red
++                emoji = "[WARNING]"
++
++            # Progress bar (clamped so an out-of-range score can't break it)
++            filled = max(0, min(10, int(score / 10)))
++            empty = 10 - filled
++            progress_bar = "█" * filled + "░" * empty
++            score_line = f"**{progress_bar} {score}/100**"
++
++        description = f"{score_line}\nGrade: **{health['grade']}**"
++        if score is not None and unscored_picks:
++            description += (
++                f"\n*{unscored_picks} of {tracked_picks} tracked pick(s) have "
++                f"no realized P/L yet*"
++            )
++
+         embed = {
+             "title": f"{emoji} Master-Picks Health Score",
+-            "description": f"**{progress_bar} {score}/100**\nGrade: **{health['grade']}**",
++            "description": description,
+             "color": color,
+             "fields": [],
+             "footer": {
+@@ -552,15 +649,22 @@ class MasterPicksTracker:
+         # Add Closed Picks Rollup Summary
+         closed_summary = self.get_closed_picks_summary(days=7)
+         if closed_summary["total_closed"] > 0:
++            win_rate = closed_summary["win_rate"]
++            avg_realized = closed_summary["avg_realized_pnl"]
++            profit_factor = closed_summary["profit_factor"]
+             closed_value = (
+                 f"```\n"
+                 f"Closed Trades:   {closed_summary['total_closed']}\n"
+-                f"Win Rate:        {closed_summary['win_rate']}% ({closed_summary['winners']}W/{closed_summary['losers']}L)\n"
+-                f"Profit Factor:   {closed_summary['profit_factor']}\n"
+-                f"Avg Realized:    {closed_summary['avg_realized_pnl']}%\n"
++                f"Win Rate:        {win_rate if win_rate is not None else 'n/a'}% ({closed_summary['winners']}W/{closed_summary['losers']}L)\n"
++                f"Profit Factor:   {profit_factor if profit_factor is not None else 'n/a'}\n"
++                f"Avg Realized:    {avg_realized if avg_realized is not None else 'n/a'}%\n"
+                 f"Total Realized:  {format_pnl(closed_summary['total_realized_pnl'])}\n"
+                 f"```"
+             )
++            if closed_summary.get("unscored_closed"):
++                closed_value += (
++                    f"\n*{closed_summary['unscored_closed']} closed pick(s) have no recorded P/L*"
++                )
+             if closed_summary.get("best_trade"):
+                 closed_value += (
+                     f"```diff\n"
+@@ -576,14 +680,18 @@ class MasterPicksTracker:
+             })
+         
+         # Add Component Scores (collapsed)
++        def _score_str(value: Optional[float]) -> str:
++            """Render a component score, or 'n/a' when it is unscored."""
++            return "n/a" if value is None else f"{value:.0f}/100"
++
+         embed["fields"].append({
+             "name": "Component Scores",
+             "value": (
+                 f"```\n"
+-                f"Win Rate:     {health['components']['win_rate_score']:.0f}/100\n"
+-                f"Profit Factor: {health['components']['profit_factor_score']:.0f}/100\n"
+-                f"Consistency:  {health['components']['consistency_score']:.0f}/100\n"
+-                f"Sample Size:  {health['components']['recency_score']:.0f}/100\n"
++                f"Win Rate:     {_score_str(health['components']['win_rate_score'])}\n"
++                f"Profit Factor: {_score_str(health['components']['profit_factor_score'])}\n"
++                f"Consistency:  {_score_str(health['components']['consistency_score'])}\n"
++                f"Sample Size:  {_score_str(health['components']['recency_score'])}\n"
+                 f"```"
+             ),
+             "inline": True
+@@ -633,7 +741,10 @@ class MasterPicksTracker:
+         
+         embed = {
+             "title": f"Closed Master-Picks (Last {days}d)",
+-            "description": f"**Total Realized P/L: {total_pnl_str}** | Win Rate: {summary['win_rate']}%",
++            "description": (
++                f"**Total Realized P/L: {total_pnl_str}** | "
++                f"Win Rate: {summary['win_rate'] if summary['win_rate'] is not None else 'n/a'}%"
++            ),
+             "color": 0x3498db if summary['total_realized_pnl'] >= 0 else 0xe74c3c,
+             "fields": [
+                 {
+@@ -645,7 +756,7 @@ class MasterPicksTracker:
+                     "name": "Statistics",
+                     "value": (
+                         f"```\n"
+-                        f"Win Rate:       {summary['win_rate']}%\n"
++                        f"Win Rate:       {summary['win_rate'] if summary['win_rate'] is not None else 'n/a'}%\n"
+                         f"Win/Loss:       {summary['winners']}/{summary['losers']}\n"
+                         f"Profit Factor:  {summary['profit_factor']}\n"
+                         f"Avg Trade:      {summary['avg_realized_pnl']}%\n"
+diff --git a/signal_aggregator/picks_router.py b/signal_aggregator/picks_router.py
+index 779ac0f6930cc..cb5a2c65b7091 100644
+--- a/signal_aggregator/picks_router.py
++++ b/signal_aggregator/picks_router.py
+@@ -1084,8 +1084,11 @@ class PicksRouter:
+                 logger.error(f"Failed to send health score: {response.status_code}")
+                 return False
+                 
+-        except Exception as e:
+-            logger.error(f"Error sending master-picks health score: {e}")
++        except Exception:
++            # Deliberately NOT widened or swallowed: log the full traceback so a
++            # broken health score is a named, visible failure in the run log
++            # instead of an anonymous False the caller treats as non-fatal.
++            logger.exception("Error sending master-picks health score")
+             return False
+     
+     def send_closed_picks_summary(self, days: int = 30) -> bool:
+diff --git a/tests/test_master_picks_health_embed.py b/tests/test_master_picks_health_embed.py
+new file mode 100644
+index 0000000000000..7310230e79f07
+--- /dev/null
++++ b/tests/test_master_picks_health_embed.py
+@@ -0,0 +1,143 @@
++"""Regression tests: master-picks health embed must degrade, not raise.
++
++`MasterPick.pnl_percent` is `Optional[float]`: an active pick is `None` until it
++closes. `dict.get("pnl_percent", 0)` returns that `None`, so the health-score
++metrics died on
++
++    TypeError: '>' not supported between instances of 'NoneType' and 'int'
++
++`picks_router.send_master_picks_health_score()` caught it, logged
++"Error sending master-picks health score" and returned False, so
++master-picks-health.yml stayed green while #master-picks never got a score.
++
++These tests pin the honest-degradation behaviour: an unscored tracker produces
++a valid embed saying "n/a", never a fabricated 50/100 and never an exception.
++"""
++
++from datetime import datetime, timedelta
++
++import pytest
++
++from signal_aggregator import master_picks_tracker as mpt
++
++
++@pytest.fixture
++def tracker(tmp_path, monkeypatch):
++    """A tracker backed by temp files, so tests never touch repo data."""
++    monkeypatch.setattr(mpt, "TRACKER_FILE", tmp_path / "master_picks_tracker.json")
++    monkeypatch.setattr(mpt, "HISTORY_FILE", tmp_path / "master_picks_history.json")
++    return mpt.MasterPicksTracker()
++
++
++def _pick(symbol="BTCUSDT", pnl=None, hours_old=3, status="active"):
++    """Build a tracked pick dict. `pnl=None` mirrors an unclosed pick."""
++    ts = (datetime.utcnow() - timedelta(hours=hours_old)).isoformat()
++    return {
++        "id": f"{symbol}_{hours_old}h",
++        "timestamp": ts,
++        "symbol": symbol,
++        "direction": "LONG",
++        "entry_price": 50000.0,
++        "tp_price": 55000.0,
++        "sl_price": 48000.0,
++        "confidence": 80.0,
++        "systems": ["alpha_engine"],
++        "status": status,
++        "exit_price": None,
++        "exit_time": None,
++        "pnl_percent": pnl,
++        "notes": "",
++    }
++
++
++def test_format_health_embed_empty_tracker_returns_embed(tracker):
++    """Zero-row tracker: an embed comes back, no exception."""
++    embed = tracker.format_health_embed()
++
++    assert isinstance(embed, dict)
++    assert "Master-Picks Health Score" in embed["title"]
++    assert "n/a" in embed["description"]
++    assert "no tracked picks yet" in embed["description"]
++    assert embed["color"] == 0x95a5a6
++    assert embed["fields"]  # active + component sections still render
++
++
++def test_health_score_is_not_fabricated_without_pnl(tracker):
++    """No scored picks => overall_score is None, never a made-up neutral 50."""
++    health = tracker.calculate_health_score(days=7)
++
++    assert health["overall_score"] is None
++    assert health["total_trades"] == 0
++    assert health["components"]["win_rate_score"] is None
++
++
++def test_format_health_embed_active_picks_without_pnl(tracker):
++    """The exact CI failure: active picks exist, all carry pnl_percent=None."""
++    tracker.tracker_data["active_picks"] = [
++        _pick("BTCUSDT", pnl=None, hours_old=3),
++        _pick("ETHUSDT", pnl=None, hours_old=5),
++    ]
++
++    embed = tracker.format_health_embed()  # used to raise TypeError
++
++    assert isinstance(embed, dict)
++    assert embed["color"] == 0x95a5a6
++    assert "n/a" in embed["description"]
++    assert "2 tracked pick(s)" in embed["description"]
++    # The active-picks field still reports the picks themselves
++    assert any("Active Picks" in f["name"] for f in embed["fields"])
++
++
++def test_format_health_embed_mixes_scored_and_unscored(tracker):
++    """Scored picks drive the score; unscored ones are reported, not scored."""
++    tracker.tracker_data["active_picks"] = [
++        _pick("BTCUSDT", pnl=4.0, hours_old=3),
++        _pick("ETHUSDT", pnl=-2.0, hours_old=4),
++        _pick("SOLUSDT", pnl=None, hours_old=5),
++    ]
++
++    health = tracker.calculate_health_score(days=7)
++    assert health["overall_score"] is not None
++    assert health["total_trades"] == 2
++    assert health["tracked_picks"] == 3
++    assert health["unscored_picks"] == 1
++    assert health["win_rate"] == 50.0
++
++    embed = tracker.format_health_embed()
++    assert isinstance(embed, dict)
++    assert "1 of 3 tracked pick(s) have no realized P/L yet" in embed["description"]
++
++
++def test_closed_picks_summary_handles_unknown_pnl(tracker):
++    """Closed picks with pnl_percent=None are counted but never compared."""
++    tracker.history_data = [
++        _pick("BTCUSDT", pnl=None, hours_old=2, status="expired"),
++        _pick("ETHUSDT", pnl=None, hours_old=4, status="hit_sl"),
++    ]
++
++    summary = tracker.get_closed_picks_summary(days=7)
++
++    assert summary["total_closed"] == 2
++    assert summary["scored_closed"] == 0
++    assert summary["unscored_closed"] == 2
++    assert summary["win_rate"] is None
++    assert summary["profit_factor"] is None
++
++    # And the embed built from it must still render
++    embed = tracker.format_health_embed()
++    assert isinstance(embed, dict)
++    assert any("Closed Picks Summary" in f["name"] for f in embed["fields"])
++    assert "no recorded P/L" in embed["fields"][-2]["value"] or any(
++        "no recorded P/L" in f["value"] for f in embed["fields"]
++    )
++
++
++def test_get_pnl_percent_rejects_non_numbers():
++    """Coercion helper: None, NaN/inf and junk all mean "unscored"."""
++    assert mpt.get_pnl_percent({"pnl_percent": None}) is None
++    assert mpt.get_pnl_percent({}) is None
++    assert mpt.get_pnl_percent({"pnl_percent": "abc"}) is None
++    assert mpt.get_pnl_percent({"pnl_percent": float("nan")}) is None
++    assert mpt.get_pnl_percent({"pnl_percent": float("inf")}) is None
++    assert mpt.get_pnl_percent({"pnl_percent": "2.5"}) == 2.5
++    assert mpt.get_pnl_percent({"pnl_percent": 0}) == 0.0
+-- 
+2.56.1.windows.2
+

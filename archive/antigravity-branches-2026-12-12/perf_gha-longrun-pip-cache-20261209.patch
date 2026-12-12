@@ -1,0 +1,297 @@
+From 97cc55c2c369ee384f54f5a334378c56379b9082 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <eltonaguiar@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 04:46:52 -0500
+Subject: [PATCH 1/4] perf(gha): stable pip wheel cache for 6 long-running
+ scheduled workflows
+
+- gainer-predictor, live_spike_trading, gha-queue-audit, ueps-pick-runner,
+  picks-now-refresh: actions/cache@v6 with stable pip-<slug>-py<ver>-v1 key
+  (no github.run_id), matching copy-trader-intelligence/strategy-exploration.
+- ueps-pick-runner: fetch-depth 0 -> 1 (no git history read; safe_push.sh
+  self-deepens). 2hour_challenge already cached via setup-python -> untouched.
+---
+ .github/workflows/gainer-predictor.yml      |  8 +++
+ .github/workflows/gha-queue-audit.yml       |  8 +++
+ .github/workflows/live_spike_trading.yml    |  8 +++
+ .github/workflows/picks-now-refresh.yml     |  8 +++
+ .github/workflows/ueps-pick-runner.yml      | 15 ++++-
+ updates/2026-12-09-gha-longrun-pip-cache.md | 69 +++++++++++++++++++++
+ 6 files changed, 115 insertions(+), 1 deletion(-)
+ create mode 100644 updates/2026-12-09-gha-longrun-pip-cache.md
+
+diff --git a/.github/workflows/gainer-predictor.yml b/.github/workflows/gainer-predictor.yml
+index 7fd090ef648d6..1e80e49fdfade 100644
+--- a/.github/workflows/gainer-predictor.yml
++++ b/.github/workflows/gainer-predictor.yml
+@@ -32,6 +32,14 @@ jobs:
+           update-environment: true
+           python-version: '3.12'
+ 
++      - name: Restore pip wheel cache
++        uses: actions/cache@v6
++        with:
++          path: ~/.cache/pip
++          key: pip-gainer-predictor-py312-v1
++          restore-keys: |
++            pip-gainer-predictor-py312-
++
+       - name: Install dependencies
+         run: pip install requests numpy pandas
+ 
+diff --git a/.github/workflows/gha-queue-audit.yml b/.github/workflows/gha-queue-audit.yml
+index b0a42faa218e7..26abe3d9cc552 100644
+--- a/.github/workflows/gha-queue-audit.yml
++++ b/.github/workflows/gha-queue-audit.yml
+@@ -60,6 +60,14 @@ jobs:
+         with:
+           python-version: '3.11'
+ 
++      - name: Restore pip wheel cache
++        uses: actions/cache@v6
++        with:
++          path: ~/.cache/pip
++          key: pip-gha-queue-audit-py311-v1
++          restore-keys: |
++            pip-gha-queue-audit-py311-
++
+       - name: Install requests
+         run: pip install requests
+ 
+diff --git a/.github/workflows/live_spike_trading.yml b/.github/workflows/live_spike_trading.yml
+index 7df3e8da03d8b..e320222d28f86 100644
+--- a/.github/workflows/live_spike_trading.yml
++++ b/.github/workflows/live_spike_trading.yml
+@@ -34,6 +34,14 @@ jobs:
+         update-environment: true
+         python-version: '3.11'
+         
++    - name: Restore pip wheel cache
++      uses: actions/cache@v6
++      with:
++        path: ~/.cache/pip
++        key: pip-live-spike-trading-py311-v1
++        restore-keys: |
++          pip-live-spike-trading-py311-
++
+     - name: Install dependencies
+       run: |
+         python -m pip install --upgrade pip
+diff --git a/.github/workflows/picks-now-refresh.yml b/.github/workflows/picks-now-refresh.yml
+index cca8bdec35e8e..eb81cc037ced7 100644
+--- a/.github/workflows/picks-now-refresh.yml
++++ b/.github/workflows/picks-now-refresh.yml
+@@ -39,6 +39,14 @@ jobs:
+         with:
+           python-version: "3.11"
+ 
++      - name: Restore pip wheel cache
++        uses: actions/cache@v6
++        with:
++          path: ~/.cache/pip
++          key: pip-picks-now-refresh-py311-v1
++          restore-keys: |
++            pip-picks-now-refresh-py311-
++
+       - name: Install dependencies
+         run: |
+           python3 -m pip install --upgrade pip -q
+diff --git a/.github/workflows/ueps-pick-runner.yml b/.github/workflows/ueps-pick-runner.yml
+index d579a564974e4..94a2c8b4d10b3 100644
+--- a/.github/workflows/ueps-pick-runner.yml
++++ b/.github/workflows/ueps-pick-runner.yml
+@@ -42,7 +42,12 @@ jobs:
+       - name: Checkout
+         uses: actions/checkout@v7
+         with:
+-          fetch-depth: 0  # PR #436 — avoid `git fetch --unshallow` cost
++          # 2026-12-09: was fetch-depth: 0 (full 371k-commit history, blobless).
++          # Nothing in this workflow reads git history — run_ueps_pickers.py is a
++          # pure screener and safe_push.sh deepens a shallow clone itself
++          # (--deepen=150) when a rebase needs it. Depth 1 drops the full-history
++          # download (same change strategy-exploration.yml made the same day).
++          fetch-depth: 1
+           filter: blob:none
+           token: ${{ secrets.GH_PAT || github.token }}
+ 
+@@ -51,6 +56,14 @@ jobs:
+         with:
+           python-version: '3.11'
+ 
++      - name: Restore pip wheel cache
++        uses: actions/cache@v6
++        with:
++          path: ~/.cache/pip
++          key: pip-ueps-pick-runner-py311-v1
++          restore-keys: |
++            pip-ueps-pick-runner-py311-
++
+       - name: Install dependencies
+         run: |
+           python -m pip install --upgrade pip
+diff --git a/updates/2026-12-09-gha-longrun-pip-cache.md b/updates/2026-12-09-gha-longrun-pip-cache.md
+new file mode 100644
+index 0000000000000..2f1fae86c7941
+--- /dev/null
++++ b/updates/2026-12-09-gha-longrun-pip-cache.md
+@@ -0,0 +1,69 @@
++# Stable pip wheel caching for the 6 longest-running scheduled workflows
++
++**Date:** 2026-12-09
++**Scope:** 5 workflow files (1 more already cached — no change)
++
++## Finding
++
++The repo's longest-running scheduled workflows re-downloaded pandas/numpy/yfinance
++wheels on every fire because they `pip install`ed inline packages with no cache.
++The fleet already proves the fix in `copy-trader-intelligence.yml` and
++`strategy-exploration.yml`: an `actions/cache@v6` step keyed
++`pip-<slug>-py<ver>-v1` over `~/.cache/pip`, with a `restore-keys` prefix so a
++package-line bump still warm-starts instead of cache-missing.
++
++| workflow | avg runtime | fix |
++|---|---|---|
++| gainer-predictor.yml | 5,291m / 374 runs | cache `pip-gainer-predictor-py312-v1` |
++| live_spike_trading.yml | 1,459m / 97 runs | cache `pip-live-spike-trading-py311-v1` |
++| 2hour_challenge.yml | 733m / 6 runs | already `setup-python` `cache: 'pip'` + `requirements.txt` — no change |
++| gha-queue-audit.yml | 647m / 53 runs | cache `pip-gha-queue-audit-py311-v1` |
++| ueps-pick-runner.yml | 636m / 49 runs | cache `pip-ueps-pick-runner-py311-v1` + `fetch-depth: 0` → `1` |
++| picks-now-refresh.yml | 365m / 24 runs | cache `pip-picks-now-refresh-py311-v1` |
++
++## Change
++
++`actions/cache@v6` step inserted between `setup-python` and the install step, using
++the exact key/restore-keys shape of the two reference workflows (stable `-v1` key,
++prefix-only restore — **no `github.run_id`**):
++
++```yaml
++      - name: Restore pip wheel cache
++        uses: actions/cache@v6
++        with:
++          path: ~/.cache/pip
++          key: pip-<slug>-py<ver>-v1
++          restore-keys: |
++            pip-<slug>-py<ver>-
++```
++
++`2hour_challenge.yml` already runs `setup-python@v7` with `cache: 'pip'` +
++`cache-dependency-path: requirements.txt` and installs via `pip install -r
++requirements.txt`, so it is left untouched.
++
++`ueps-pick-runner.yml` also drops `fetch-depth: 0` to `fetch-depth: 1`. Nothing in
++that workflow reads git history: `run_ueps_pickers.py` is a pure screener (no git
++calls), `assert_no_conflict_markers.sh` only inspects the staged diff, and
++`safe_push.sh` deepens a shallow clone itself (`git fetch --deepen=150`) when a
++rebase needs it. The `fetch-depth: 0` full-history download (~371k commits,
++blobless) was pure overhead — the same change `strategy-exploration.yml` made the
++same day for the same reason.
++
++## Verification
++
++- `yaml.safe_load` over all 6 workflow files: parse clean.
++- `python tools/silent_continue_on_error.py --baseline docs/silent_continue_on_error_baseline.json --verify`
++  → exit 0 (235 silent / 47 annotating, baseline 235).
++- `pytest tests/test_workflow_lint_gate.py tests/test_action_pin_baseline.py -q`
++  → 22 passed (run with `PYTEST_DISABLE_PLUGIN_AUTOLOAD=1`; the bare `pytest`
++  invocation trips on an unrelated seleniumbase `--browser` argparse conflict in
++  this environment, not on these tests).
++- `actions/cache@v6` is the fleet floor (`MIN_MAJOR["actions/cache"] = 6`), so the
++  action-pin ratchet stays green.
++
++## Not touched
++
++- `2hour_challenge.yml` (already correctly cached).
++- No `concurrency`, permissions, triggers, or commit/push behaviour changed.
++- No `[skip ci]` on this commit: it touches `.github/workflows/` and must be able
++  to trigger CI.
+-- 
+2.56.1.windows.2
+
+
+From 40bcf93ebe6e8efb537f0afe0c380dcc1ee4d99d Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 04:50:49 -0500
+Subject: [PATCH 2/4] ci(gitleaks): clear actions/cache key VALUES, not just
+ the key: line
+
+The line-targeted allowlist did not suppress the PR-diff scan: generic-api-key
+captures the key value (pip-live-spike-trading-py311-v1) as the secret. Add a
+secret-targeted rule limited to prefix-slug-vN cache keys.
+---
+ .gitleaks.toml | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/.gitleaks.toml b/.gitleaks.toml
+index dfb603ec850d3..e5e63c4e5e9a6 100644
+--- a/.gitleaks.toml
++++ b/.gitleaks.toml
+@@ -107,3 +107,14 @@ regexTarget = "line"
+ regexes = [
+   '''^\s*(?:key|restore-keys):\s*(?:pip|pead-cache|npm|node|cargo|go)-[A-Za-z0-9._${} /-]*$''',
+ ]
++
++# 2026-12-09: the line-targeted rule above did not suppress a cache key in the PR-diff scan
++# (secret-scan run 48274474152 flagged `key: pip-live-spike-trading-py311-v1` as generic-api-key).
++# The captured SECRET is the key value itself, so this entry targets the secret: it clears only a
++# cache-key VALUE of the shape <prefix>-<slug>-v<N>. A credential does not look like this, and any
++# new literal in any workflow that is not this shape still trips the scan.
++[[allowlists]]
++description = "actions/cache key VALUES (not credentials)"
++regexes = [
++  '''^(?:pip|pead-cache|npm|node|cargo|go)-[a-z0-9][a-z0-9._-]*-v[0-9]+$''',
++]
+-- 
+2.56.1.windows.2
+
+
+From 041f2429eb3b02717a22d14d2f3e822fa6602895 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 05:01:22 -0500
+Subject: [PATCH 3/4] docs(gha): record the gitleaks PR-diff config fix behind
+ this PR's cache work
+
+---
+ updates/2026-12-09-gha-longrun-pip-cache.md | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/updates/2026-12-09-gha-longrun-pip-cache.md b/updates/2026-12-09-gha-longrun-pip-cache.md
+index 2f1fae86c7941..ed4930ae9b37a 100644
+--- a/updates/2026-12-09-gha-longrun-pip-cache.md
++++ b/updates/2026-12-09-gha-longrun-pip-cache.md
+@@ -67,3 +67,7 @@ same day for the same reason.
+ - No `concurrency`, permissions, triggers, or commit/push behaviour changed.
+ - No `[skip ci]` on this commit: it touches `.github/workflows/` and must be able
+   to trigger CI.
++
++## 2026-12-09 — secret-scan false positive cleared
++
++The PR-diff Gitleaks job flagged `key: pip-live-spike-trading-py311-v1` as `generic-api-key`. It is a cache key, not a credential. Root cause was not the allowlist: `gitleaks-action@v3` does not auto-detect a repo-root config, so `.gitleaks.toml` was inert on PRs. Fixed on main (#1774, `1712bde6`) by setting `GITLEAKS_CONFIG: .gitleaks.toml`.
+-- 
+2.56.1.windows.2
+
+
+From 16b2c8daf346f1158541173921134882a4f84260 Mon Sep 17 00:00:00 2001
+From: eltonaguiar <38769710+eltonaguiar@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 05:06:42 -0500
+Subject: [PATCH 4/4] docs(gha): note the stable-key rationale above the cache
+ step
+
+---
+ .github/workflows/live_spike_trading.yml | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/.github/workflows/live_spike_trading.yml b/.github/workflows/live_spike_trading.yml
+index e320222d28f86..f1ef15ddae74c 100644
+--- a/.github/workflows/live_spike_trading.yml
++++ b/.github/workflows/live_spike_trading.yml
+@@ -34,6 +34,8 @@ jobs:
+         update-environment: true
+         python-version: '3.11'
+         
++    # Stable key (no run_id): one entry reused across runs; see #1774 for the
++    # secret-scan config fix that this key previously tripped as a false positive.
+     - name: Restore pip wheel cache
+       uses: actions/cache@v6
+       with:
+-- 
+2.56.1.windows.2
+
