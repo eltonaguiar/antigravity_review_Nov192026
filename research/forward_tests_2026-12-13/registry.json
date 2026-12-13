@@ -1,0 +1,103 @@
+{
+ "version": 2,
+ "frozen_utc": "2026-12-13T23:30:00Z",
+ "version2_utc": "2026-12-14T00:20:00Z",
+ "note": "Do not edit the rule, the cost ceiling or the pass line. Add a new version instead.",
+ "changelog": [
+  {
+   "version": 2,
+   "why": "The price source was wrong, not the test. The local and yfinance SHIB-USD files have 68% identical daily closes, so most returns are 0.0. Binance SHIBUSDT daily klines have 1.3% identical closes over 2,044 bars. The rule, the 120 bp ceiling and the pass line are unchanged; only the source changed, before any forward trade exists."
+  }
+ ],
+ "tests": [
+  {
+   "id": "FT-2026-12-13-01",
+   "version": 2,
+   "name": "SHIB 5-day reversion, paper forward, exchange feed",
+   "symbol": "SHIBUSDT",
+   "class": "meme",
+   "price_source": {"type": "binance", "symbol": "SHIBUSDT", "interval": "1d",
+                    "field": "close", "cache": "results/SHIBUSDT_daily.csv"},
+   "rule": "rev5_1d",
+   "rule_definition": "Long when the 5-bar return is below the 10th percentile of the trailing 252-bar 5-bar returns; exit when the condition is false. Decide on bar close t, hold from t+1.",
+   "bars_used": "daily close, one position, long only, no leverage",
+   "freeze_last_bar": "2026-12-13",
+   "cost_bps_round_trip": 120.0,
+   "cost_model": "maker-only, stop-limit entries; 120 bp round trip is the ceiling the rule was shown to survive on the rounded file, kept so the forward result is comparable",
+   "pass": {
+    "min_closed_trades": 100,
+    "pf_bootstrap_ci_low_gt": 1.0,
+    "bootstrap_draws": 2000,
+    "bootstrap_seed": 13,
+    "bootstrap_ci": 0.05
+   },
+   "report_separately": "first 50 closed trades",
+   "fail_conditions": [
+    "PF bootstrap 5th percentile <= 1.0 at n >= 100",
+    "PF < 1.0 at cost 120 bp on the first 100 trades",
+    "no closed trade in 60 consecutive bars while the data keeps updating",
+    "more than 10% of the last 90 closes identical (source not fit for judgement)"
+   ],
+   "evidence_pre_freeze": {
+    "source": "binance SHIBUSDT daily, 2021-05-10 -> 2026-12-13, 2044 bars, stale 1.3%",
+    "pf_at_40bp_all": 1.112,
+    "pf_at_120bp_all": 0.757,
+    "pf_at_200bp_all": 0.973,
+    "n_all": 79,
+    "pf_at_120bp": 1.529,
+    "n_oos": 41,
+    "oos_window": "2024-12-13 -> 2026-12-13 (last 40%)",
+    "honest_read": "Full history at 120 bp loses (PF 0.757, n=79). It wins only in the last 40% (PF 1.529, n=41). A rule that needs the recent window is a window, not an edge. The rounded file this test was found on shows PF 2.58, so that number was partly rounding.",
+    "rounded_file_for_comparison": {"pf_at_120bp": 2.584, "n": 88, "stale_share": 0.682}
+   },
+   "not_allowed": [
+    "resizing on results",
+    "adding a second symbol to the same test",
+    "changing the cost ceiling after the first forward trade",
+    "hand-filtering trades",
+    "judging on the rounded yfinance or local CSV"
+   ]
+  },
+  {
+   "id": "FT-2026-12-13-02",
+   "version": 1,
+   "name": "QQQ volatility-target book, paper forward",
+   "symbol": "QQQ",
+   "class": "equity",
+   "price_source": {"type": "yfinance", "ticker": "QQQ", "field": "close"},
+   "cash_source": {"type": "yfinance", "ticker": "^IRX", "note": "13-week T-bill yield, percent, daily"},
+   "rule": "vt15",
+   "rule_definition": "Weight = min(1.0, 0.15 / (20-day realised vol annualised)), decided on the close and held next day. No leverage. The uninvested part earns the T-bill yield.",
+   "rule_alt_fixed": "Control book: fixed 0.6 weight, same cash yield, same cost. 0.6 is the average weight of vt15 over the backtest.",
+   "freeze_last_bar": "2026-12-11",
+   "cost_bps_round_trip": 6.71,
+   "cost_model": "ETF cost of record, charged on |change in weight| every day",
+   "pass": {
+    "min_forward_days": 250,
+    "sharpe_at_least_hold": true,
+    "maxdd_at_most_fraction_of_hold": 0.65
+   },
+   "report_separately": "the fixed 60% weight control; the book is a risk lever, not alpha",
+   "fail_conditions": [
+    "Sharpe below QQQ buy-and-hold on the same forward window at n >= 250 days",
+    "drawdown worse than 65% of the buy-and-hold drawdown on the same window",
+    "no new bar for 10 trading days (source broken)"
+   ],
+   "evidence_pre_freeze": {
+    "source": "voltarget_check.py, QQQ 2005-2026, cash from ^IRX, cost 6.71 bp",
+    "confirm_window": "last 40% of history",
+    "vt15": {"sharpe": 0.93, "maxdd": -0.208, "total_pct": 213.8},
+    "fixed60": {"sharpe": 0.86, "maxdd": -0.217, "total_pct": 172.7},
+    "hold": {"sharpe": 0.79, "maxdd": -0.351, "total_pct": 311.8},
+    "null_block_permuted": {"draws": 200, "p05": null, "p50": 0.768, "p95": 0.918, "p_value": 0.025, "beats_null": true},
+    "honest_read": "The book keeps a small edge over a fixed 60% weight (+0.07 Sharpe) and it survives a block-permuted null at p=0.025. Most of the drawdown cut is the lower exposure, so the fixed-weight control must be reported with every forward result."
+   },
+   "not_allowed": [
+    "raising the leverage cap above 1.0",
+    "moving the target vol after the first forward day",
+    "changing the pass line after the first forward day",
+    "reporting the book without the fixed 60% control"
+   ]
+  }
+ ]
+}
