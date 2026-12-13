@@ -70,3 +70,21 @@ Steps 8 (`commit_gate_stamp --check`) and 28 (dispersion coupling) cannot pass b
 The mirror is an **operator-run** tool (`tools/mirror_upstream_ledger.py`), invoked with an upstream checkout; no workflow calls it. Its docstring already enumerates the review-side blocks it preserves — the fill convention was not one of them. After this change the next mirror run will trip the remint refusal ("the measurement predates the ledger") instead of silently reverting, but the durable fix is to have the mirror re-run the remint, or to add the same coupling check the dispersion measurement has. That is deliberately left out of this PR: it is a behavioural change to a tool that touches every published row and deserves its own review.
 
 Status: **paper only, no capital authorised.** These are run diagnostics on a research ledger, not a statement that any strategy is suitable for live trading.
+
+## Follow-on: the dispersion restatement the repricing forces
+
+Repricing the ledger changes every dispersion measurement taken on it, so the CI coupling step ("a ledger change regenerates the dispersion measurement") is satisfied only by re-measuring, and every page that quotes a survivor count must then restate that count's V/SD. Done in dependency order:
+
+| Artifact | Before | After |
+|---|---|---|
+| `docs/dsr_cluster_neff.json/.html` | rebuilt | 32 / 15 / 3 published-neff-clustered pass |
+| `docs/dsr_dispersion_measurement.json` | canonical_ledger SD 0.165193 | **0.1622658** (V 0.0263302) |
+| `docs/dsr_sensitivity.json` | `sd_cross_sectional` 0.1651926 (2026-12-09) | **0.1622658** (2026-12-13) |
+| `docs/dsr_pbo_gate_report.json` | 2026-12-08 | regenerated |
+| `docs/contracts.html`, `docs/dsr_conventions.html`, `docs/dsr_cluster_neff.html`, `docs/strategies_audit.html`, `docs/strategies_financial_audit.html`, `docs/strategies_quality_picks.html` | cited the superseded basis | restated at the same precision (57 numeric cells) |
+
+`check_dsr_disclosure.py --strict`: **PASS - 37 DSR survivor count(s) across 72 page(s) all carry V, SD, N and construction** (was FAIL, 20 of 37 with no matching basis).
+
+Note for the next operator: the two `strategies_*` pages and `dsr_conventions.html` are hand-authored, so those restatements are direct edits, not generator output. If a future rebuild of `contracts.html` or `dsr_cluster_neff.html` re-emits the old basis, the citation source is `docs/dsr_sensitivity.json` — regenerate that first.
+
+Local replay after these changes: **34 of 34 executable steps pass except step 8**, which compares the working-tree stamp against HEAD and can only pass once the commit exists.
