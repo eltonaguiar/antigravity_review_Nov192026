@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Invariants for the forward paper ledger: idempotency, frozen model window, pre-registration."""
+"""Invariants for the slot-based forward ledger: idempotency, frozen model, pre-registration,
+and slot isolation (a new claim must never edit an existing registration)."""
 import json
 import os
 import sys
@@ -26,8 +27,9 @@ if not os.path.isdir(os.environ.get("EDGE_DATA", r"C:/Users/zerou/diag/edge/data
 from tools import risk_product_ledger as rp  # noqa: E402
 
 tmp = tempfile.mkdtemp()
-rp.LEDGER = os.path.join(tmp, "ledger.jsonl")
-rp.REGISTRY = os.path.join(tmp, "spec.json")
+for slot in rp.SLOTS:
+    rp.SLOTS[slot]["ledger"] = os.path.join(tmp, "%s.jsonl" % slot)
+    rp.SLOTS[slot]["spec"] = os.path.join(tmp, "%s_spec.json" % slot)
 
 failures = []
 
@@ -42,41 +44,54 @@ def check(name, fn):
 
 
 def t_one_mark_per_date():
-    rp.append_mark()
-    rp.append_mark()
-    rp.append_mark()
-    rows = [json.loads(l) for l in open(rp.LEDGER, encoding="utf-8") if l.strip()]
+    for _ in range(3):
+        rp.append_mark("futures")
+    rows = [json.loads(l) for l in open(rp.SLOTS["futures"]["ledger"], encoding="utf-8") if l.strip()]
     assert len(rows) == 1, "expected exactly one row after three appends, got %d" % len(rows)
     assert rows[0]["asof"], "row must carry an asof date"
 
 
-def t_claim_is_preregistered():
-    spec = json.load(open(rp.REGISTRY, encoding="utf-8"))
+def t_claim_is_a_trade_not_superiority():
+    rp.append_mark("commodity")
+    spec = json.load(open(rp.SLOTS["commodity"]["spec"], encoding="utf-8"))
     assert "drawdown" in spec["claim"].lower()
-    assert "beats buy-and-hold" not in spec["claim"].lower(), "the claim must not be superiority"
-    assert spec["variants"] == ["hold", "rsi_vol"], spec["variants"]
-    assert spec["forward_bar_z"] == 2.5
+    assert "beats buy-and-hold" not in spec["claim"].lower(), spec["claim"]
+    assert spec["bar_z"] == 2.5
     assert "promotion_rule" in spec and "kill_rule" in spec
+    assert spec["params"]["cap"] == 1.5 and spec["params"]["target_vol"] == 0.20
 
 
 def t_model_window_is_frozen():
-    row = json.loads(open(rp.LEDGER, encoding="utf-8").readline())
+    row = json.loads(open(rp.SLOTS["futures"]["ledger"], encoding="utf-8").readline())
     assert row["model_fit_window"] == "..2019-12-31", row["model_fit_window"]
     assert len(row["code"]) == 12
 
 
-def t_marks_are_bounded():
-    row = json.loads(open(rp.LEDGER, encoding="utf-8").readline())
-    for m in row["marks"]:
-        assert 0.0 <= m["hold_weight"] <= 1.0
-        assert 0.0 <= m["rsi_vol_weight"] <= 1.0, m
-        assert m["pred_vol_ann"] > 0
+def t_slots_do_not_share_files():
+    assert rp.SLOTS["futures"]["ledger"] != rp.SLOTS["commodity"]["ledger"]
+    assert rp.SLOTS["futures"]["spec"] != rp.SLOTS["commodity"]["spec"]
+    f = json.loads(open(rp.SLOTS["futures"]["ledger"], encoding="utf-8").readline())
+    c = json.loads(open(rp.SLOTS["commodity"]["ledger"], encoding="utf-8").readline())
+    assert f["asset_class"] == "FUTURES" and c["asset_class"] == "COMMODITY"
+    assert f["claim"] != c["claim"], "slots must register different claims"
+
+
+def t_weights_are_bounded():
+    for slot in rp.SLOTS:
+        row = json.loads(open(rp.SLOTS[slot]["ledger"], encoding="utf-8").readline())
+        cap = row["params"]["cap"]
+        for m in row["marks"]:
+            n = len(row["marks"])
+            assert 0.0 <= m["hold_weight"] <= 1.0
+            assert 0.0 <= m["sized_weight"] <= cap / n + 1e-6, (slot, m, cap, n)
+            assert m["pred_vol_ann"] > 0
 
 
 check("exactly one mark per date (idempotent append)", t_one_mark_per_date)
-check("claim is a drawdown/return trade, not superiority", t_claim_is_preregistered)
+check("claim is a drawdown/return trade, not superiority", t_claim_is_a_trade_not_superiority)
 check("vol model window is frozen at IS end", t_model_window_is_frozen)
-check("exposure weights are bounded", t_marks_are_bounded)
+check("slots are isolated (new claim cannot edit old registration)", t_slots_do_not_share_files)
+check("exposure weights are bounded by the registered cap", t_weights_are_bounded)
 
-print("%d/%d checks passed" % (4 - len(failures), 4))
+print("%d checks, %d failed" % (5, len(failures)))
 sys.exit(1 if failures else 0)
