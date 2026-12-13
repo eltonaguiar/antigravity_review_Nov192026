@@ -127,6 +127,23 @@ def signals(family, close, variant):
         raw[r < thresh] = 1.0
         hold = raw.rolling(variant, min_periods=1).max()
         return hold.shift(1).fillna(0.0)
+    if family == "rsi_band":
+        # Daily analogue of the estate's live pre-registered crypto entry condition
+        # RSI(14) in 50-70 (the US-session filter cannot exist on daily bars).
+        delta = c.diff()
+        up = delta.clip(lower=0).ewm(alpha=1.0 / 14, adjust=False).mean()
+        dn = (-delta.clip(upper=0)).ewm(alpha=1.0 / 14, adjust=False).mean()
+        rsi = 100.0 - 100.0 / (1.0 + up / dn.replace(0, np.nan))
+        raw = pd.Series(np.nan, index=c.index)
+        raw[(rsi >= 50) & (rsi <= 70)] = 1.0
+        raw[rsi > 70] = 0.0
+        return raw.ffill().shift(1).fillna(0.0)
+    if family == "short_volhigh":
+        # Daily analogue of "F4 vol regime=HIGH AND direction=SHORT": short only when
+        # 20d realized vol sits in its own trailing 2y top quintile.
+        vol = c.pct_change().rolling(20).std()
+        thr = vol.rolling(504, min_periods=120).quantile(0.80)
+        return (-(vol >= thr).astype(float)).shift(1).fillna(0.0)
     if family == "rp_hold":
         # Always invested; exposure = target/realized vol, capped at 1.0. This is the one
         # family here that can beat buy-and-hold on a RISK-ADJUSTED basis, because it cuts
@@ -165,6 +182,8 @@ def run_class(cls, symbols, cost_rt_bps, mult=1.0):
         "reversal": [3, 5, 10],
         "vol_trend": [200],
         "rp_hold": [20, 60],
+        "rsi_band": [14],
+        "short_volhigh": [20],
     }
     for family, variants in families.items():
         for v in variants:
@@ -180,8 +199,8 @@ def run_class(cls, symbols, cost_rt_bps, mult=1.0):
                         pos[s] = signals(family, px[s], v)
                 pos = pd.DataFrame(pos).reindex(px.index).fillna(0.0)
             # Normalize: equal weight across active names (so |sum weights| <= 1).
-            active = pos.sum(axis=1).replace(0, np.nan)
-            w = pos.div(active, axis=0).fillna(0.0)
+            n_active = (pos != 0).sum(axis=1)
+            w = pos.div(n_active.replace(0, np.nan), axis=0).fillna(0.0)
             gross = (w.shift(1) * ret).sum(axis=1)
             turnover = (w - w.shift(1)).abs().sum(axis=1)
             net = gross - turnover * cost_side
@@ -319,7 +338,7 @@ def main(argv=None):
                "generated_at": datetime.now().replace(microsecond=0).isoformat(),
                "select_window": ".." + IS_END, "prove_window": OOS_START + "..",
                "families": ["trend", "ma_cross", "breakout", "xs_momentum", "reversal",
-                            "vol_trend", "rp_hold"],
+                            "vol_trend", "rp_hold", "rsi_band", "short_volhigh"],
                "trials": trials, "significance_bar_global": round(bar, 2),
                "significance_bar_note": "class bar = Bonferroni over that class's variants; "
                                        "global bar = Bonferroni over every variant tried",
