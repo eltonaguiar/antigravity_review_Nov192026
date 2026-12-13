@@ -514,3 +514,39 @@ risk — not alpha. The only thing left with a measured edge is the intraday ML 
 hit vs 50.7% base on 1h bars, which is smaller than a 20 bp round trip), and the forward clock on
 FT-2026-12-13-01. Another daily-bar rule search is not worth the compute until one of those moves.
 
+
+## 13. External review, and the funding test it asked for
+
+Six outside models read the same dossier (two through a logged-in browser, four through the local
+free-model router). Their points and our changes are in
+[`EXTERNAL_CRITIQUE_2026-12-13.md`](EXTERNAL_CRITIQUE_2026-12-13.md). The short form:
+
+- The random-entry null is not conditional on volatility and trend, so a rule can beat it by being
+  conditional rather than predictive.
+- Inverse-vol rows cannot be judged against an entry null; that null is for entry rules only.
+- The luck bar is an approximation; a final claim needs a deflated Sharpe above 0.95.
+- The last 40% is no longer an untouched holdout, because it has been read many times.
+- 300 null draws cannot produce p = 0.000; use p = (1 + #)/(B + 1) with B >= 2,000.
+
+Adopted in code today: `stats_gate.py` (deflated Sharpe with skew and kurtosis, moving-block
+bootstrap, honest p) and `series_quality()` (reject a series above 2% identical closes, which is what
+the SHIB file at 68% needed).
+
+### 13.1 The first hypothesis with an economic mechanism: crypto funding
+
+Price-indicator search is exhausted. Funding is a cash flow, so it is the cheapest mechanism to test
+with free data. `funding_check.py`: Binance USD-M funding history plus unrounded daily closes, ten
+symbols, 2,348-2,652 funding days each, cost 40 bp, null draws 2,000.
+
+| rule | select | confirm | total | DSR | block CI | null median | verdict |
+|---|---|---|---|---|---|---|---|
+| time series, 3-day funding z, 3-day hold | -0.01 | -0.03 | — | 0.00 | — | rule worse than 90% of nulls | fail |
+| cross-section, 7-day funding rank, weekly, market neutral | — | 0.018 | +22.8% | 0.50 | -0.032 .. 0.070 | 0.0196 | fail |
+
+The cross-section rule ends almost exactly on the null median. The time-series rule is worse than
+random entries. SHIB has no funding history (0 rows), so the one symbol with a live lead could not be
+tested this way.
+
+**Verdict: no edge.** This closes the hypothesis we most expected to work, at this cost and this
+holding period. It does not close the mechanism — 8-hour funding at 40 bp round trip is the harshest
+possible version of it.

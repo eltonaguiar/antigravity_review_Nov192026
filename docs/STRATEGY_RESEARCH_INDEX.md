@@ -95,3 +95,15 @@ Pre-declared forward tests and their gate live in `research/forward_tests_2026-1
 is the source of record, not a copy of `edgeml_repo`, because the gate reads a frozen registry.
 Runners pin one thread, run at idle priority, and take a time budget, so a research run cannot take
 the desktop to 100% CPU.
+
+## External review and the funding test (2026-12-13)
+
+Six models reviewed the method; the points and the adopted fixes are in
+`docs/EXTERNAL_CRITIQUE_2026-12-13.md`. Adopted: deflated Sharpe gate, moving-block bootstrap,
+honest p-value, and a feed-hygiene check that rejects a series above 2% identical closes
+(`research/daily_rules_2026-12-13/stats_gate.py`).
+
+Funding was the first mechanism test, not another price rule: no edge at 40 bp with a 3-day to
+1-week hold (time-series z-score worse than 90% of random books; cross-section at Sharpe 0.018,
+DSR 0.50, block CI spanning zero). Details in `PER_CLASS_STRATEGY_AND_ML_CHECK_2026-12-13.md` §13.
+This is closed as a lead at this cost; the mechanism stays open only at lower cost or longer hold.
