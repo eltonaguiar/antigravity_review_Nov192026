@@ -64,16 +64,20 @@ z > 1.96, and the beta share (asset's move ÷ recorded net return).
    their significance the moment the null is drawn from the same era as the trades (t 3.20 →
    1.85 and 3.05 → 2.15), and neither clears 3.76. Under the all-history null they looked like
    skill; that was the sample period, not the rules.
-2. **ETF is reliably worse than random.** delta -0.462 pp per trade at t = -2.34, 2.3 % of
+2. **ETF is nominally worse than random.** delta -0.462 pp per trade at t = -2.34, 2.3 % of
    trades beating the null (below the 2.5 % a coin flip gives). The ETF rules pick worse-than-
-   random windows for their own direction.
+   random windows for their own direction. That is nominal significance (|t| = 2.34 clears a
+   two-sided 1.96 bar) but not family-wise: it does not clear the 10-class bar of ~2.81 used
+   elsewhere in this table.
 3. **The recorded return is mostly the asset's move.** Beta shares of 2.78 (CRYPTO) and 5.77
    (EQUITY) mean the asset travelled 3-6x the size of the recorded net return over the same
    windows: these are long-biased rules capturing a fraction of drift after stops and costs.
    That is beta, and the summary site already says so — this quantifies it.
 4. **The biggest class cannot be measured at all.** FUTURES (24,240 fills) and FOREX (19,483)
-   have no local daily bars (0 % coverage), and COMMODITY has 3.8 %. Two thirds of the estate's
-   fills therefore have no benchmark test in this repo. Reported as unmeasured, never as zero.
+   have no local daily bars (0 % coverage), and COMMODITY has 3.8 %. 43,723 of 106,790 fills
+   (40.9 %) have zero coverage; 47,803 (44.8 %) share counting COMMODITY's unmeasured
+   portion. Reported as unmeasured, never as zero. An earlier draft of this note said
+   "two thirds"; the committed JSON does not support that ratio.
 
 ## Limits, stated
 
@@ -90,3 +94,20 @@ Nothing in the covered classes has demonstrated tradable edge, and the one class
 measurable and large enough to judge (ETF) is mildly but reliably anti-skilled. This is
 consistent with the estate's standing verdict — no strategy clears its gates, capital deployed
 $0 — and it replaces "we think it is beta" with a number.
+
+## Corrections after peer review (2026-12-13T19:43Z)
+
+Code- and artifact-level review of this note found two overstatements and one tool caveat. The
+skill verdict is unchanged.
+
+1. **Coverage ratio corrected above.** 43,723 / 106,790 fills (40.9 %) sit in classes with zero
+   local bars; 47,803 (44.8 %) counting COMMODITY's 3.8 % measured share. Not two thirds.
+2. **ETF is nominal, not family-wise.** t = -2.34 against the 10-class Bonferroni bar of ~2.81.
+3. **Bar-count caveat in `tools/timing_skill_null.py` (line 142).** Trade length is computed as
+   `(exit - entry).days` (calendar days) and then used as a *bar* count in `window_return`
+   (`closes[i0 + length]`, lines 96-98). For weekday-only classes a 7-calendar-day trade is
+   measured over ~5 bars, which inflates the recorded window return and the beta share (EQUITY's
+   5.77 would be about 4.1 on true bar counts). Trade-vs-null deltas use the same length on both
+   sides, so the skill verdict survives; the recorded-% and beta columns should be read as upper
+   bounds until an index-based length lands. Regenerating `docs/timing_skill_null.json` needs the
+   local `data_dir` fills and bars, so this correction is prose-only and leaves the JSON untouched.
