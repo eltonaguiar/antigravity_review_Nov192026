@@ -26,6 +26,11 @@ What we have tried, what the numbers say, and where the evidence lives. Newest f
 | separate feed | `altfeed_check.py` | does yfinance fix it? | no: `SHIB-USD` is 68.3% identical too |
 | exchange feed | `binance_check.py` | does the rule survive unrounded klines? | SHIB 1.3% identical, and at 120 bp **PF 0.76 over full history**, 1.53 in the last 40% |
 | forward test | `forward_test.py` | can the survivor be measured forward without being reworded? | registered on the exchange feed, frozen, gate reads `insufficient` at 0 of 100 trades |
+| crypto daily search, clean | `crypto_search_clean.py` | does any of 28 rule cells beat holding on clean klines? | no: best confirm Sharpe 0.20 vs luck bar 1.50; pooled PF 1.97, null p=0.23 |
+| crypto cross-section | `xs_crypto.py` | does long-short ranking beat a flat market? | no: honest pick confirms at −0.23, null p=0.46 |
+| sector ETF momentum | `equity_etf_search.py` | does sector rotation beat equal weight? | no: best confirm 0.10 vs luck bar 1.30, equal weight 0.44 |
+| turn-of-month | `tom_check.py` | is the seasonal window real, and is it better than holding? | real (p=0.013 vs random days) but **worse than holding** (0.68 vs 0.76) |
+| volatility targeting | `voltarget_check.py` | can we keep return and cut drawdown? | mostly less exposure: SPY vt15 0.86 vs fixed-60% 0.85; QQQ keeps +0.07 (p=0.025) |
 
 ## Current standing (2026-12-13)
 
@@ -54,6 +59,17 @@ What we have tried, what the numbers say, and where the evidence lives. Newest f
    registered yet; it needs the same clock before it means anything.
 3. BTC 200-day momentum. Still a lead; the sweep put xover50_200 ahead of it on confirm, so it is
    not special.
+4. **Volatility targeting is a risk lever, not alpha.** On SPY it adds nothing over a fixed 60%
+   weight (0.86 vs 0.85 confirm Sharpe) and at a 10% target the fixed 40% book wins (0.96 vs 0.89).
+   QQQ keeps a small residual (+0.07 Sharpe, block-null p=0.025). Useful for drawdown control:
+   −18.8% instead of −33.7% on SPY.
+
+## What the five new searches on 2026-12-13 settled
+
+No daily-bar timing rule beat holding out of sample: 28 crypto cells, weekly crypto cross-section,
+monthly sector momentum, turn-of-month timing, and volatility targeting. The full table is §12 of
+`PER_CLASS_STRATEGY_AND_ML_CHECK_2026-12-13.md`. Do not spend more compute on another daily-bar
+rule search until the forward clock or the intraday ML work moves.
 
 Everything else measured so far is drift, noise, or cost.
 

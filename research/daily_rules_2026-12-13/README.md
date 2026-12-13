@@ -15,6 +15,11 @@ Code and measured output behind `docs/PER_CLASS_STRATEGY_AND_ML_CHECK_2026-12-13
 | `stale_check.py` | share of identical closes per series and per year; rule rerun on changed rows only | `results/stale_check.json` |
 | `altfeed_check.py` | same rule on yfinance `SHIB-USD` / `DOGE-USD` / `WIF-USD` | `results/altfeed_check.json` |
 | `binance_check.py` | same rule on unrounded Binance daily klines (public endpoint), cached to CSV | `results/binance_check.json`, `results/*_daily.csv` |
+| `crypto_search_clean.py` | 28 rule cells on 11 clean Binance coins: select/confirm, luck bar, cost ladder, random-entry null | `results/crypto_search_clean.json` |
+| `xs_crypto.py` | weekly long-short cross-section (7/30/90-day return), market neutral, random-portfolio null | `results/xs_crypto.json` |
+| `equity_etf_search.py` | sector ETF momentum, monthly, top 1/3/5, with a 200-day filter, vs equal weight and SPY | `results/equity_etf_search.json` |
+| `tom_check.py` | turn-of-month on SPY and sectors, with T-bill cash and a random-day null | `results/tom_check.json` |
+| `voltarget_check.py` | vol targeting vs hold and vs fixed weights, with a block-permuted null | `results/voltarget_check.json` |
 
 ## How to run
 

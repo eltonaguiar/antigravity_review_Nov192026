@@ -406,3 +406,45 @@ written in `registry.json` as version 2 with the reason.
 clock". It is a rule that loses at 120 bp on clean data over its full history and wins in one
 recent window. The forward gate is the only thing that can decide it, and the base rate for
 something like this is not good. Report it that way.
+
+---
+
+## 12. Five more searches for a better strategy
+
+All five use the same protocol as §7: 60% select, 40% confirm, pick on select only, a luck bar for
+the number of trials, a null, and the cost shown on every row. Clean data only (Binance klines for
+crypto, yfinance for ETFs).
+
+| search | what it tested | best confirm result | verdict |
+|---|---|---|---|
+| crypto daily, 28 cells, 11 coins | momentum, crossovers, Donchian, RSI2, Bollinger, 6 reversion cells, volume-filtered reversion, vol scaling | `donch55_20`, Sharpe 0.20 vs luck bar **1.50**; pooled PF 1.97 at 40 bp, null p=0.23 | NOISE |
+| crypto cross-section, weekly | long top third / short bottom third by 7, 30, 90-day return, market neutral | 30-day cell confirm Sharpe 0.50 but select −0.60; the honest pick (7-day) confirms at −0.23, null p=0.46 | NOISE |
+| sector ETFs, monthly | 12-1 and 6-1 momentum, top 1/3/5, with and without a 200-day filter | best confirm Sharpe 0.10 vs luck bar **1.30**; equal-weight sectors 0.44, SPY 0.61 | NOISE |
+| turn-of-month | long from the last day of the month to the third day of the next, cash otherwise | beats a random-day null (p=0.013) but **loses to holding**: confirm Sharpe 0.68 vs 0.76, total +56% vs +201% | real effect, not a better strategy |
+| volatility targeting | weight = target vol / 20-day vol, capped at 1.0, no leverage | SPY 15% target: Sharpe 0.86, drawdown −18.8%, vs hold 0.76 / −33.7% | see below — mostly less exposure |
+
+The volatility-targeting row needs its control, because "lower Sharpe with lower risk" is easy to
+fake by just holding less. Same average exposure, held all the time:
+
+| book | confirm Sharpe | confirm drawdown |
+|---|---|---|
+| SPY hold | 0.76 | −33.7% |
+| SPY 15% vol target (avg weight 0.6) | 0.86 | −18.8% |
+| SPY fixed 60% weight | **0.85** | −21.3% |
+| SPY 10% vol target (avg weight ~0.4) | 0.89 | −12.5% |
+| SPY fixed 40% weight | **0.96** | −14.5% |
+| QQQ 15% vol target | 0.93 | −20.8% |
+| QQQ fixed 60% weight | 0.86 | −21.7% |
+| equal-weight sectors 15% target | 0.80 | −16.3% |
+| equal-weight sectors fixed 60% | **0.82** | −21.7% |
+
+So on SPY the vol rule adds nothing over holding a fixed weight, and at the 10% target it is worse
+than the fixed 40% book. QQQ keeps a small residual (+0.07 Sharpe at the same average weight) and it
+survives a block-permuted null at p=0.025; SPY (p=0.055) and sectors (p=0.085) do not.
+
+**What this leaves.** No timing rule on daily bars beat holding out of sample in five fair tests.
+Volatility targeting is a risk lever — it roughly halves the drawdown at a fixed return per unit of
+risk — not alpha. The only thing left with a measured edge is the intraday ML result from §6 (55.0%
+hit vs 50.7% base on 1h bars, which is smaller than a 20 bp round trip), and the forward clock on
+FT-2026-12-13-01. Another daily-bar rule search is not worth the compute until one of those moves.
+
