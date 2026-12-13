@@ -363,3 +363,46 @@ bar exists (last SHIB bar in the data is 2026-12-05):
   losing book, so all three branches are exercised.
 
 A registered test is not an edge. It is a clock that can only be read one way.
+
+---
+
+## 11. The clean-feed check cuts the survivor down to a window
+
+Section 9 left one doubt: the SHIB file has 68% identical daily closes. Two causes give the same
+number — a frozen feed, or a vendor that rounds SHIB to about two significant digits. So the same
+rule was rerun on unrounded Binance daily klines (`binance_check.py`, public endpoint, no key).
+
+| series | bars | identical closes |
+|---|---|---|
+| local CSV and yfinance `SHIB-USD` | 2,276 | 68.2% |
+| Binance `SHIBUSDT` | 2,044 | **1.3%** |
+| Binance `DOGEUSDT` | 2,719 | 0.3% |
+
+So the file was rounding, not frozen. That is good news for the data and bad news for the lead,
+because the rule was measuring those rounded prints.
+
+Clean SHIBUSDT, 2021-05-10 → 2026-12-13, cost 120 bp, full history:
+
+| cost | all history | last 40% |
+|---|---|---|
+| 40 bp | n=79, PF 1.11 | n=41, PF 2.50 |
+| 120 bp | **n=79, PF 0.76** | n=41, PF 1.53 |
+| 200 bp | n=79, PF 0.52 | n=41, PF 0.97 |
+
+At the registered cost ceiling the rule **loses money over the full clean history** and only wins in
+the last 40%, which is the window the rounded file made look strong. The 2.58 that made this the
+"only survivor" was partly rounding.
+
+Clean DOGEUSDT over 2019-07 → 2026-12 is the other way round: PF 2.98 at 120 bp over 109 trades,
+but 1.07 in the last 40%. So DOGE is stable over history and flat recently; SHIB is the mirror.
+Neither is an edge yet. Both need the same forward clock.
+
+**What changed in the registration:** the rule, the 120 bp ceiling and the pass line are unchanged.
+The price source is now the exchange feed (Binance `SHIBUSDT` daily close), and the freeze moved to
+the last clean bar, 2026-12-13. That is a source fix, made before any forward trade, and it is
+written in `registry.json` as version 2 with the reason.
+
+**What this costs us in honesty:** FT-2026-12-13-01 is no longer "a rule with PF 2.58 waiting for a
+clock". It is a rule that loses at 120 bp on clean data over its full history and wins in one
+recent window. The forward gate is the only thing that can decide it, and the base rate for
+something like this is not good. Report it that way.

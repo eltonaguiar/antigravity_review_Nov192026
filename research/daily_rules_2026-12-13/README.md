@@ -12,6 +12,9 @@ Code and measured output behind `docs/PER_CLASS_STRATEGY_AND_ML_CHECK_2026-12-13
 | `null_test.py` | 300 random-entry books of the same length and count, to separate skill from drift | `results/null_test.json` |
 | `meme_cost.py` | cost ladder (40 → 400 bp) on the one rule that beat its null | `results/meme_cost.json` |
 | `robustness.py` | same rule on DOGE/SHIB/WIF: by year, with a one-bar entry delay, and across a 3×3 parameter grid | `results/robustness.json` |
+| `stale_check.py` | share of identical closes per series and per year; rule rerun on changed rows only | `results/stale_check.json` |
+| `altfeed_check.py` | same rule on yfinance `SHIB-USD` / `DOGE-USD` / `WIF-USD` | `results/altfeed_check.json` |
+| `binance_check.py` | same rule on unrounded Binance daily klines (public endpoint), cached to CSV | `results/binance_check.json`, `results/*_daily.csv` |
 
 ## How to run
 

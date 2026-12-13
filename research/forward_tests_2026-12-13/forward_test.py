@@ -43,6 +43,19 @@ sys.path.insert(0, os.path.abspath(RULES))
 
 from class_scorecard import load_series                      # noqa: E402
 from sweep import families, net_returns                      # noqa: E402
+from binance_check import klines                             # noqa: E402
+
+
+def price_series(test: dict) -> pd.Series | None:
+    """Load bars from the test's declared source. A CSV is not assumed."""
+    src = test.get("price_source") or {"type": "csv", "path": test.get("price_file")}
+    if src.get("type") == "binance":
+        try:
+            return klines(src["symbol"])
+        except Exception as exc:
+            print(f"  [source] binance fetch failed: {type(exc).__name__}: {exc}", flush=True)
+            return None
+    return load_series(src["path"])
 
 
 def pf_of(tr: np.ndarray) -> float | None:
@@ -74,9 +87,9 @@ def bootstrap_ci_low(tr: np.ndarray, draws: int, seed: int, ci: float) -> float 
 
 def record(test: dict) -> dict:
     """Rebuild the forward trade list for one test. Returns a status row."""
-    s = load_series(test["price_file"])
-    if s is None:
-        return {"id": test["id"], "error": "price file missing"}
+    s = price_series(test)
+    if s is None or s.empty:
+        return {"id": test["id"], "error": "price source unavailable"}
     freeze = pd.Timestamp(test["freeze_last_bar"])
     w = families(s)[test["rule"]]
     r1 = s.pct_change()
@@ -106,8 +119,14 @@ def record(test: dict) -> dict:
         for t in trades:
             fh.write(json.dumps(t) + "\n")
 
+    # data-integrity gate: a frozen price series can fake the whole one-bar edge
+    tail = s.iloc[-90:]
+    stale_share = float((tail.diff().fillna(1.0) == 0).mean()) if len(tail) > 2 else 0.0
+
     status = {
         "id": test["id"], "name": test["name"], "symbol": test["symbol"],
+        "stale_share_last_90": round(stale_share, 3),
+        "data_stale": bool(stale_share > 0.10),
         "rule": test["rule"], "cost_bps_round_trip": test["cost_bps_round_trip"],
         "freeze_last_bar": test["freeze_last_bar"],
         "data_last_bar": str(s.index[-1].date()),
@@ -128,9 +147,9 @@ def verify_accounting(test: dict) -> dict:
     with the freeze moved back to the start of the out-of-sample window, and
     compares the profit factor with the number in registry.json.
     """
-    s = load_series(test["price_file"])
-    if s is None:
-        return {"id": test["id"], "error": "price file missing"}
+    s = price_series(test)
+    if s is None or s.empty:
+        return {"id": test["id"], "error": "price source unavailable"}
     cut = int(len(s) * 0.6)
     oos_start = s.index[cut]
     w = families(s)[test["rule"]]
@@ -228,7 +247,11 @@ def gate(test: dict, status: dict) -> dict:
     lo = bootstrap_ci_low(a, p["bootstrap_draws"], p["bootstrap_seed"], p["bootstrap_ci"])
     out["pf_bootstrap_ci_low"] = None if lo is None else round(lo, 3)
 
-    if a.size < p["min_closed_trades"]:
+    if status.get("data_stale"):
+        verdict = "invalid_data"
+        why = (f"{status['stale_share_last_90']:.0%} of the last 90 closes are unchanged; "
+               "the price file is frozen or stale, so the trades are not evidence")
+    elif a.size < p["min_closed_trades"]:
         verdict = "insufficient"
         why = f"n={a.size} < {p['min_closed_trades']} closed trades"
     elif lo is None or lo <= p["pf_bootstrap_ci_low_gt"]:
@@ -280,6 +303,9 @@ def main() -> None:
             continue
         print(f"  data last bar {status['data_last_bar']}, forward bars {status['forward_bars']}, "
               f"closed trades {status['closed_trades']}")
+        if status.get("data_stale"):
+            print(f"  WARNING price file stale: {status['stale_share_last_90']:.0%} of the last 90 "
+                  "closes unchanged")
         if args.gate:
             g = gate(test, status)
             gates.append(g)

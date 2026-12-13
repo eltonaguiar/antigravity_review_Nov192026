@@ -1,20 +1,29 @@
 {
- "version": 1,
+ "version": 2,
  "frozen_utc": "2026-12-13T23:30:00Z",
- "note": "Pre-declared before any forward bar exists. Do not edit numbers; add a new version instead.",
+ "version2_utc": "2026-12-14T00:20:00Z",
+ "note": "Do not edit the rule, the cost ceiling or the pass line. Add a new version instead.",
+ "changelog": [
+  {
+   "version": 2,
+   "why": "The price source was wrong, not the test. The local and yfinance SHIB-USD files have 68% identical daily closes, so most returns are 0.0. Binance SHIBUSDT daily klines have 1.3% identical closes over 2,044 bars. The rule, the 120 bp ceiling and the pass line are unchanged; only the source changed, before any forward trade exists."
+  }
+ ],
  "tests": [
   {
    "id": "FT-2026-12-13-01",
-   "name": "SHIB 5-day reversion, paper forward",
-   "symbol": "SHIB",
+   "version": 2,
+   "name": "SHIB 5-day reversion, paper forward, exchange feed",
+   "symbol": "SHIBUSDT",
    "class": "meme",
-   "price_file": "data/meme-coin/SHIB_USD.csv",
+   "price_source": {"type": "binance", "symbol": "SHIBUSDT", "interval": "1d",
+                    "field": "close", "cache": "results/SHIBUSDT_daily.csv"},
    "rule": "rev5_1d",
    "rule_definition": "Long when the 5-bar return is below the 10th percentile of the trailing 252-bar 5-bar returns; exit when the condition is false. Decide on bar close t, hold from t+1.",
    "bars_used": "daily close, one position, long only, no leverage",
-   "freeze_last_bar": "2026-12-05",
+   "freeze_last_bar": "2026-12-13",
    "cost_bps_round_trip": 120.0,
-   "cost_model": "maker-only, stop-limit entries; 120 bp round trip is the ceiling the rule was shown to survive",
+   "cost_model": "maker-only, stop-limit entries; 120 bp round trip is the ceiling the rule was shown to survive on the rounded file, kept so the forward result is comparable",
    "pass": {
     "min_closed_trades": 100,
     "pf_bootstrap_ci_low_gt": 1.0,
@@ -26,22 +35,27 @@
    "fail_conditions": [
     "PF bootstrap 5th percentile <= 1.0 at n >= 100",
     "PF < 1.0 at cost 120 bp on the first 100 trades",
-    "no closed trade in 60 consecutive bars while the data keeps updating"
+    "no closed trade in 60 consecutive bars while the data keeps updating",
+    "more than 10% of the last 90 closes identical (source not fit for judgement)"
    ],
    "evidence_pre_freeze": {
-    "null_test_p_value": 0.0,
-    "null_pf_p95": 1.337,
-    "pf_at_120bp": 2.735,
-    "pf_at_200bp": 1.834,
-    "pf_at_400bp": 0.852,
-    "oos_window": "2024-06-07 -> 2026-12-05",
-    "source": "research/daily_rules_2026-12-13/results/null_test.json, results/meme_cost.json"
+    "source": "binance SHIBUSDT daily, 2021-05-10 -> 2026-12-13, 2044 bars, stale 1.3%",
+    "pf_at_40bp_all": 1.112,
+    "pf_at_120bp_all": 0.757,
+    "pf_at_200bp_all": 0.973,
+    "n_all": 79,
+    "pf_at_120bp": 1.529,
+    "n_oos": 41,
+    "oos_window": "2024-12-13 -> 2026-12-13 (last 40%)",
+    "honest_read": "Full history at 120 bp loses (PF 0.757, n=79). It wins only in the last 40% (PF 1.529, n=41). A rule that needs the recent window is a window, not an edge. The rounded file this test was found on shows PF 2.58, so that number was partly rounding.",
+    "rounded_file_for_comparison": {"pf_at_120bp": 2.584, "n": 88, "stale_share": 0.682}
    },
    "not_allowed": [
     "resizing on results",
     "adding a second symbol to the same test",
     "changing the cost ceiling after the first forward trade",
-    "hand-filtering trades"
+    "hand-filtering trades",
+    "judging on the rounded yfinance or local CSV"
    ]
   }
  ]

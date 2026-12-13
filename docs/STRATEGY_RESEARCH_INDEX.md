@@ -22,7 +22,10 @@ What we have tried, what the numbers say, and where the evidence lives. Newest f
 | per-trade PF + null test | `challenger.py`, `null_test.py` | is a good profit factor skill or drift? | 6 of 7 classes inside the random-entry null |
 | cost sensitivity | `meme_cost.py` | where does the one survivor die? | DOGE at 80 bp, SHIB at 200 bp |
 | robustness | `robustness.py` | is the survivor a lucky window, a lucky parameter, or a lucky fill? | parameters fine (9 of 9 cells on SHIB), years mixed, **one bar of entry delay kills it** (PF 2.58 → 0.76) |
-| forward test | `forward_test.py` | can the survivor be measured forward without being reworded? | registered, frozen, gate reads `insufficient` at 0 of 100 trades |
+| stale-price check | `stale_check.py` | is the price file a market or a set of repeats? | SHIB 68% identical closes, DOGE 0.3%, WIF 0.1% |
+| separate feed | `altfeed_check.py` | does yfinance fix it? | no: `SHIB-USD` is 68.3% identical too |
+| exchange feed | `binance_check.py` | does the rule survive unrounded klines? | SHIB 1.3% identical, and at 120 bp **PF 0.76 over full history**, 1.53 in the last 40% |
+| forward test | `forward_test.py` | can the survivor be measured forward without being reworded? | registered on the exchange feed, frozen, gate reads `insufficient` at 0 of 100 trades |
 
 ## Current standing (2026-12-13)
 
@@ -36,19 +39,20 @@ What we have tried, what the numbers say, and where the evidence lives. Newest f
 
 ## The open leads
 
-1. **SHIB 5-day reversion** is now the only rule that beats a random-entry null (PF 3.19 vs null
-   p95 1.34, p = 0.000). It survives 120 bp per round trip and dies at 200 bp. Pass needs n ≥ 100
-   closed forward trades and PF CI-LB > 1.0. Paper only, maker orders, small size.
-   **Registered 2026-12-13 as FT-2026-12-13-01** in `research/forward_tests_2026-12-13/`. The gate
-   reads 0 of 100 closed trades and says `insufficient`. The recorder reproduced the pre-freeze
-   PF of 2.735 at 120 bp, so the gate and the backtest use the same accounting.
-   **Known weakness:** one bar of entry delay turns it into a loser (PF 2.58 → 0.76 at 120 bp).
-   The edge is the single bar after the signal, so the fill has to be at the close the signal is
-   read on, and the forward book must log the fill bar. Parameter grid: 9 of 9 cells above PF 1.0
-   on SHIB; WIF, a symbol that was not in the search, only 4 of 9. Shorting the top decile also pays
-   on SHIB (PF 1.45), so the effect is two-sided there — reversion, not just drift. DOGE and WIF are
-   long side only.
-2. BTC 200-day momentum. Still a lead; the sweep put xover50_200 ahead of it on confirm, so it is
+1. **SHIB 5-day reversion** is registered as FT-2026-12-13-01 and is now demoted, not promoted.
+   It beat its random-entry null on the rounded file (PF 3.19, null p95 1.34, p = 0.000). Then the
+   clean-feed check showed the file was the problem: local and yfinance `SHIB-USD` have 68%
+   identical daily closes, Binance `SHIBUSDT` has 1.3%. On the clean series at 120 bp the rule has
+   **PF 0.76 over the full history (n=79)** and 1.53 only in the last 40% (n=41). So the headline
+   was partly rounding and partly a recent window.
+   The test stands, with the same rule, cost ceiling and pass line (n ≥ 100, PF CI-LB > 1.0), but on
+   the exchange feed and frozen at 2026-12-13. Gate today: `insufficient`, 0 of 100 trades.
+   Two facts to keep: one bar of entry delay turns it into a loser (2.58 → 0.76), and on the rounded
+   file shorting the top decile also pays (PF 1.45), so the effect there is reversion, not drift.
+2. **DOGE 5-day reversion on the clean feed** is the more interesting series: PF 2.98 at 120 bp over
+   109 trades across 2019-2026, but 1.07 in the last 40%. Stable over history, flat recently. Not
+   registered yet; it needs the same clock before it means anything.
+3. BTC 200-day momentum. Still a lead; the sweep put xover50_200 ahead of it on confirm, so it is
    not special.
 
 Everything else measured so far is drift, noise, or cost.
@@ -67,7 +71,9 @@ class PF **and** its own random-entry null, or it is not a challenger.
 `sweep.py` (19-family sweep with a luck bar), `walkforward.py` (yearly re-selection),
 `cross_section.py` (12-1 relative strength), `challenger.py` (per-trade PF/WR/n),
 `null_test.py` (random-entry null), `meme_cost.py` (cost ladder on the survivor),
-`robustness.py` (by year, with an entry delay, across a parameter grid).
+`robustness.py` (by year, with an entry delay, across a parameter grid), `stale_check.py`
+(identical-close share per series and per year), `altfeed_check.py` (yfinance cross-check),
+`binance_check.py` (unrounded exchange klines, cached as `results/*_daily.csv`).
 Pre-declared forward tests and their gate live in `research/forward_tests_2026-12-13/` — that folder
 is the source of record, not a copy of `edgeml_repo`, because the gate reads a frozen registry.
 Runners pin one thread, run at idle priority, and take a time budget, so a research run cannot take
