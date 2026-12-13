@@ -104,3 +104,55 @@ hysteresis, multiclass sweep) all fail a pre-registered rule, and the failures a
 commodity results were regime artifacts, the crypto gain was symbol-concentrated, and the multiclass sweep is
 underpowered by construction. The next run must either lengthen the OOS window or raise bar frequency so the
 n >= 100 gate can be met honestly, and must include DSR to price the number of trials already spent.
+---
+
+# Addendum — the turnover-matched control, done correctly
+
+The first worker to run this admitted its control "registered as 0.0 due to a computational bug in the
+dir-change reconstruction". A control that does not trade cannot be turnover-matched, so its Sharpe
+comparison was void. Re-ran it here: the base rule's position changes are executed with probability q,
+q bisected per symbol until realised turnover matches the hysteresis variant, 200 seeds, 5 bps/side.
+Turnover match is achieved (equities 75.9 vs 70.9; commodities 57.6 vs 57.9).
+
+## EQUITIES
+| symbol | base SR | hysteresis SR | turnover-matched control SR (mean±sd) | turnover base/hyst/ctrl |
+|---|---|---|---|---|
+| AAPL | 0.47 | 0.22 | 0.169±0.333 | 131.0/65.8/66.4 |
+| MSFT | -0.43 | 0.11 | -0.461±0.496 | 101.0/63.1/63.0 |
+| NVDA | -0.29 | -0.45 | 0.034±0.602 | 147.0/37.0/36.4 |
+| JPM | -0.91 | -0.34 | -0.676±0.356 | 123.0/69.6/69.2 |
+| XOM | -0.3 | 0.18 | -0.02±0.376 | 189.0/74.7/74.7 |
+| KO | -0.04 | -0.15 | 0.112±0.273 | 145.0/101.9/101.2 |
+| SPY | 0.39 | -0.06 | 0.412±0.1 | 77.0/116.5/77.0 |
+| QQQ | 0.09 | 0.23 | 0.053±0.206 | 87.0/78.3/79.0 |
+
+
+mean base **-0.128**, hysteresis **-0.033**, matched control **-0.047 ± 0.343**.
+Hysteresis gains +0.095 over base; the matched control already captures +0.081 of it (~85%).
+The residual +0.014 is an order of magnitude below the seed-to-seed sd. **Verdict: turnover effect.**
+
+## COMMODITIES
+| symbol | base SR | hysteresis SR | turnover-matched control SR (mean±sd) | turnover base/hyst/ctrl |
+|---|---|---|---|---|
+| GC=F | 0.18 | 0.94 | 0.334±0.251 | 137.0/87.1/87.1 |
+| CL=F | 0.11 | 0.62 | -0.144±0.562 | 167.0/50.9/50.9 |
+| NG=F | -1.33 | -0.84 | -0.358±0.491 | 217.0/26.1/26.9 |
+| HG=F | 0.57 | 0.12 | 0.429±0.286 | 147.0/74.2/74.8 |
+| SI=F | 0.76 | 1.13 | 0.763±0.321 | 189.0/49.1/49.0 |
+| ZC=F | -0.77 | -0.16 | -0.849±0.629 | 157.0/58.3/58.8 |
+
+
+mean base **-0.080**, hysteresis **+0.302**, matched control **+0.029 ± 0.423**.
+Hysteresis gains +0.382; the control captures +0.109 (~28%), leaving +0.273 — but that residual sits
+inside one sd of the control distribution. **Verdict: not a turnover effect, and still not proven.**
+
+## Reconciling this with the window-split failure above
+Commodities hysteresis is positive on the full sample and positive here, yet negative in disjoint window A
+(-1.01) and positive only in window B. Those are not contradictory: the effect is real in some regimes and
+reverses in others, and a what-if control run over one long sample cannot detect that. Time-splitting
+outranks turnover-matching as a falsification test, and it already failed.
+
+## Corrected bottom line
+Round 2 now has a fifth rejection and one clarification: the equity hysteresis gain is **turnover, not
+information**; the commodity hysteresis gain is **not** turnover but is **regime-dependent** and failed
+replication. No challenger from round 2 is promotable, and no class baseline is dethroned.
