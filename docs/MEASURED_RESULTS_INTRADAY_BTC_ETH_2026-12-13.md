@@ -11,12 +11,19 @@ Data: Binance 1m klines, aggregated to 5m/15m/1h; BTCUSDT and ETHUSDT.
 Models: ridge LOGIT and histogram gradient boosting (HGB); feature sets `base`
 and `flow`; entry thresholds 0.55/0.60/0.65; evaluated at 10 bp round-trip cost.
 
+Coverage note (added after the run): the 48-variant grid below covers BTCUSDT at
+**60m and 180m** (3 years of history). A 5m BTCUSDT pass was also run and is
+negative (LOGIT base sr -3.62, hit 0.552; LOGIT flow sr -5.21, hit 0.516, n=45795).
+ETHUSDT 5m/15m and both assets' 15m grids were stopped before completion - they
+are NOT measured and are not claimed here.
+
 | horizon | best hit rate | best net Sharpe | pass gate | why it failed |
 |---|---|---|---|---|
 | 60m LOGIT base | 0.540 | +0.01 | no | n=63 trades, p >= alpha |
 | 60m LOGIT flow | 0.533 | -0.49 | no | subperiods, p |
 | 180m HGB base | 0.590 | -1.72 | no | no hit edge, subperiods |
 | 180m LOGIT flow | 0.528 | -1.33 | no | no hit edge |
+| 5m LOGIT base | 0.552 | -3.62 | no | net Sharpe far below 0 |
 
 Gate (pre-registered before looking): n >= 150 trades, positive hit edge,
 binomial p < Bonferroni alpha (1.04e-3), Sharpe > 1.0, 2/3 positive subperiods,
