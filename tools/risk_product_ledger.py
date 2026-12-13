@@ -44,8 +44,9 @@ from tools.class_vol_prediction import (FEATURES, IS_END, TARGET_VOL, TRADING_DA
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-LEDGER = os.path.join(ROOT, "data", "risk_product_forward.jsonl")
-REGISTRY = os.path.join(ROOT, "data", "risk_product_spec.json")
+# published under docs/ so the pre-registration and marks are publicly readable
+LEDGER = os.path.join(ROOT, "docs", "risk_product_forward.jsonl")
+REGISTRY = os.path.join(ROOT, "docs", "risk_product_spec.json")
 
 CLAIM = ("RSI(14) 50-70 long entry with exposure = 0.15/predicted_vol (cap 1.0) on the declared "
          "9 FUTURES panels reduces max drawdown by >=35% vs equal-weight buy-and-hold, at a "
