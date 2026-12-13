@@ -139,9 +139,15 @@ def test_thresholds_state_the_split():
     assert fcv["t4_measures"]["gate_sample_floor"] >= 1
     assert fcv["t4t_measures"]["id"] == "T4T"
     assert fcv["required"][0].lower().startswith("next-open")
-    # the freeze log records that VALUES did not move when the claim was renamed
-    last = THR["freeze_log"][-1]
-    assert last["values_changed"] is False
+    # the freeze log records that VALUES did not move when the claim was renamed.
+    # Find that entry by CONTENT, not by position: a later freeze is legitimate and may
+    # record a real value change (2026-12-10: pbo.status UNAVAILABLE -> validated CSCV,
+    # values_changed true). Pinning freeze_log[-1] made this test fail on every honest
+    # entry appended after the rename, and the suite aborted before it for a month.
+    rename = [e for e in THR["freeze_log"]
+              if "T4" in (e.get("why") or "") and "T4T" in (e.get("why") or "")]
+    assert rename, "no freeze_log entry records the T4/T4T split"
+    assert rename[0]["values_changed"] is False, rename[0]
 
 
 def _check_against(tmpdir, recon):
