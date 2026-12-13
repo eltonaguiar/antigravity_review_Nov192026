@@ -442,6 +442,37 @@ So on SPY the vol rule adds nothing over holding a fixed weight, and at the 10% 
 than the fixed 40% book. QQQ keeps a small residual (+0.07 Sharpe at the same average weight) and it
 survives a block-permuted null at p=0.025; SPY (p=0.055) and sectors (p=0.085) do not.
 
+### 12.1 Per-class hunt, eight classes in parallel, one protocol
+
+`class_hunt.py` runs one class per process, so the classes were searched at the same time. Same
+protocol as §12, plus a Benjamini-Hochberg correction across the eight class verdicts at q = 0.10.
+Universe and cost of record per class: equity 10 mega-caps at 12.07 bp, ETF 11 sector funds at
+6.71 bp, bond ETF 5 funds at 0.61 bp, crypto 10 clean Binance pairs at 40 bp, FX 6 pairs at 7.53 bp,
+futures 2 index futures at 8 bp, commodity 5 contracts at 12 bp, meme 3 clean pairs at 40 bp.
+
+| class | symbols | picked on select | select | confirm | luck bar | buy & hold | null p | verdict |
+|---|---|---|---|---|---|---|---|---|
+| futures | 2 | `xover50_200` | 0.50 | 0.73 | 0.76 | 0.81 | 0.283 | NOISE |
+| equity | 10 | `voltarget15` | 0.78 | 0.71 | 0.86 | 0.69 | no trade list | NOISE |
+| ETF | 11 | `voltarget15` | 0.68 | 0.62 | 0.83 | 0.62 | no trade list | NOISE |
+| bond ETF | 5 | `voltarget15` | 0.77 | 0.44 | 0.84 | 0.45 | no trade list | NOISE |
+| commodity | 5 | `xover50_200` | 0.39 | 0.32 | 0.76 | 0.38 | 0.643 | NOISE |
+| crypto | 10 | `donch20_10` | 0.94 | 0.29 | 1.16 | 0.13 | 0.152 | NOISE |
+| FX | 6 | `xover50_200` | 0.00 | −0.10 | 0.79 | 0.04 | 0.665 | NOISE |
+| meme | 3 | `boll20_2` | 0.66 | −0.36 | 1.41 | −0.33 | 0.699 | NOISE |
+
+**0 of 8 classes are significant after the BH correction.** The pattern is the same as §12: the
+winner picked in the first 60% does not hold in the last 40%, and where it does (futures, equity, ETF)
+the margin over buy-and-hold is a few hundredths of a Sharpe point, well inside the luck bar.
+
+Two notes on the harness, because they change how the table reads:
+
+- `voltarget15` is a weighting rule, not a trade list. It has one long stretch per symbol, so a
+  per-trade profit factor and a random-entry null would be meaningless. Those classes are judged on
+  Sharpe only and carry no p-value; they enter the BH correction at p = 1.0 rather than being dropped.
+- Futures has only 2 symbols and 11 trades in the confirm window. Its 0.73 Sharpe is one or two
+  trades, not a result.
+
 **What this leaves.** No timing rule on daily bars beat holding out of sample in five fair tests.
 Volatility targeting is a risk lever — it roughly halves the drawdown at a fixed return per unit of
 risk — not alpha. The only thing left with a measured edge is the intraday ML result from §6 (55.0%

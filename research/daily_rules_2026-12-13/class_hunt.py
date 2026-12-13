@@ -100,6 +100,18 @@ def load_class(cls: str) -> list[tuple[str, pd.Series]]:
     return out
 
 
+def is_continuous(w: pd.Series) -> bool:
+    """A weighting rule (inverse vol) is not a trade list. Skip its trade stats."""
+    return len(np.unique(np.round(w.fillna(0.0).to_numpy(), 6))) > 2
+
+
+def clean_pf(st: dict) -> dict:
+    """Keep the JSON valid: an infinite profit factor becomes None plus a flag."""
+    if st.get("pf") is not None and not np.isfinite(st["pf"]):
+        st = dict(st, pf=None, pf_infinite=True)
+    return st
+
+
 def luck_bar(k: int, years: float) -> float:
     if years <= 0.2:
         return 99.0
@@ -155,7 +167,8 @@ def main() -> None:
     pooled: dict[str, list[float]] = {}
     null_pfs: list[float] = []
     rng = np.random.default_rng(97)
-    for sym, s in series:
+    continuous = is_continuous(families(series[0][1])[pick])
+    for sym, s in series if not continuous else []:
         r1 = s.pct_change()
         w = families(s)[pick]
         cut = int(len(s) * SPLIT)
@@ -190,10 +203,15 @@ def main() -> None:
 
     pooled_out = {}
     for mult, tr in pooled.items():
-        st = pf_wr(tr)
+        st = clean_pf(pf_wr(tr))
         pooled_out[mult] = {"n": st["n"], "pf": st["pf"], "wr": st["wr"],
-                            "mean_pct": st["mean_pct"]}
-    rule_pf = pooled_out["x1"]["pf"]
+                            "mean_pct": st["mean_pct"],
+                            "pf_infinite": bool(st.get("pf_infinite", False))}
+    if continuous:
+        pooled_out = {}
+        pooled_out["note"] = ("continuous-weight rule (inverse-vol): one long stretch per symbol, "
+                              "so a per-trade profit factor would be meaningless. Judge on Sharpe only.")
+    rule_pf = pooled_out.get("x1", {}).get("pf") if not continuous else None
     null = None
     if null_pfs and rule_pf is not None:
         arr = np.array(null_pfs)
@@ -217,7 +235,8 @@ def main() -> None:
            "picked": pick, "picked_select_sharpe": round(mean_sel[pick], 3),
            "picked_confirm_sharpe": round(mean_con[pick], 3),
            "picked_confirm_edge_vs_bh": round(mean_con[pick] - bh_con_mean, 3),
-           "pooled_by_cost": pooled_out, "null": null, "verdict": verdict,
+           "pooled_by_cost": pooled_out, "null": null, "continuous_weight": bool(continuous),
+           "verdict": verdict,
            "cells_confirm_ranked": {n: round(mean_con[n], 3)
                                     for n in sorted(mean_con, key=mean_con.get, reverse=True)},
            "per_symbol": per_sym}
@@ -227,7 +246,10 @@ def main() -> None:
         json.dump(out, fh, indent=1)
     print(f"  picked {pick}: select {out['picked_select_sharpe']} confirm "
           f"{out['picked_confirm_sharpe']} (bar {bar}, bh {out['buy_hold_confirm_sharpe']})")
-    print(f"  pooled x1 {pooled_out['x1']} | x4 {pooled_out['x4']}")
+    if continuous:
+        print(f"  pooled: {pooled_out['note']}")
+    else:
+        print(f"  pooled x1 {pooled_out['x1']} | x4 {pooled_out['x4']}")
     print(f"  null {null}")
     print(f"  VERDICT {verdict}  -> {path}")
 

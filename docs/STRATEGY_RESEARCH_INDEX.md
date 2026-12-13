@@ -31,6 +31,7 @@ What we have tried, what the numbers say, and where the evidence lives. Newest f
 | sector ETF momentum | `equity_etf_search.py` | does sector rotation beat equal weight? | no: best confirm 0.10 vs luck bar 1.30, equal weight 0.44 |
 | turn-of-month | `tom_check.py` | is the seasonal window real, and is it better than holding? | real (p=0.013 vs random days) but **worse than holding** (0.68 vs 0.76) |
 | volatility targeting | `voltarget_check.py` | can we keep return and cut drawdown? | mostly less exposure: SPY vt15 0.86 vs fixed-60% 0.85; QQQ keeps +0.07 (p=0.025) |
+| per-class hunt, 8 classes in parallel | `class_hunt.py`, `aggregate_hunt.py` | does any class have a rule that survives its own null? | **0 of 8 significant after BH q=0.10**; best cells are all inside the luck bar |
 
 ## Current standing (2026-12-13)
 
