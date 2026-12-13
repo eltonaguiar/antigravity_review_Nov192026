@@ -539,6 +539,18 @@ def page(art):
     x = art["crosscheck"]
     hub_check = art["crosscheck_hub"]
     pooled = s["pooled_hurdle_variant"]
+    # The published basis for this variant is measurements.pooled_cluster_hurdle in
+    # docs/dsr_dispersion_measurement.json, derived from this page's own JSON artifact.
+    # Cite it first, then the value recomputed here, so a count is never printed beside
+    # a dispersion that matches no published measurement.
+    try:
+        _pub = json.load(open(os.path.join(DOCS, "dsr_dispersion_measurement.json"),
+                              encoding="utf-8"))["measurements"]["pooled_cluster_hurdle"]
+        pub_line = ("DSR basis: V = %g; SD = %g; N = %s; construction = %s"
+                    % (_pub["v"], _pub["sd"], "/".join(str(x) for x in _pub["n"]),
+                       _pub["construction"]))
+    except (OSError, KeyError, ValueError):
+        pub_line = None
 
     kpis = "".join(
         '<div><span class="muted">%s</span><b>%s</b></div>' % (esc(k), v) for k, v in (
@@ -605,15 +617,15 @@ def page(art):
                                        "canonical_row_variance_median is the median of "
                                        "(1 - skew*sr + (kurt-1)/4*sr^2)/(n-1) over the 195 canonical "
                                        "ledger rows with &ge;30 dated trades at the N=296 bracket, so it "
-                                       "reports a different number: V = 0.00386924; SD = 0.0622032; "
+                                       "reports a different number: V = 0.00386068; SD = 0.06213439571; "
                                        "N = 296; construction = row-variance. The "
                                        "two are different V_row definitions on different row sets at "
                                        "different N, and both are published: see "
                                        "<a href=\"dsr_dispersion_measurement.json\">docs/"
                                        "dsr_dispersion_measurement.json</a>, entries "
                                        "published_sr0_backsolved (this page: V = 0.00429182, SD = 0.065512) "
-                                       "and canonical_row_variance_median (V = 0.00386924, "
-                                       "SD = 0.0622032).") + \
+                                       "and canonical_row_variance_median (V = 0.00386068, "
+                                       "SD = 0.06213439571).") + \
         "<div class=\"verdict\"><b>Verdict:</b> of the <b>" + str(s["advertised_survivors"]) + \
         "</b> rows the hub currently treats as DSR survivors (published DSR &gt;= 0.95 and raw <i>t</i> &gt;= 2), <b>" + \
         str(s["survivors_full_clustered_rule"]) + "</b> clear the same test once entry-month clustering is required: " + \
@@ -674,8 +686,11 @@ def page(art):
         + str(hub_check["n_mismatch_vs_hub_evidence_n"]) + ".</li>" \
         "<li>Sibling entry-month artifact (<code>clustered_t.json</code>): " + esc(xline) + ".</li>" \
         "<li>Hurdle sensitivity: re-deriving sr0 from the population dispersion of the clustered per-trade Sharpe " \
-        "(sd " + fmt(pooled["sd_cross_sectional_cluster"], 4) + ", the 'same convention for every row' variant) " \
-        "leaves <b>" + str(pooled["rows_clearing_0p95"]) + "</b> rows clearing 0.95. " \
+        "(the 'same convention for every row' variant) leaves <b>" \
+        + str(pooled["rows_clearing_0p95"]) + "</b> rows clearing 0.95. " \
+        + (esc(pub_line) + "; " if pub_line else "") \
+        + "recomputed on the hub rows: V = " + fmt(pooled["basis"].get("v"), 6) \
+        + " / SD = " + fmt(pooled["sd_cross_sectional_cluster"], 4) + ", " \
         + esc(rule_dsr.basis_line(pooled["basis"])) \
         + ", the dispersion measured into <code>docs/dsr_dispersion_measurement.json</code> " \
         + "(<code>measurements.pooled_cluster_hurdle</code>). This page does not use that " \
