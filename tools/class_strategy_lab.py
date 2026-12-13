@@ -280,6 +280,14 @@ def main(argv=None):
             is_st = stats(is_s, [t for t in trades[key]])     # IS trades are all of them; noted in limits
             oos_st = stats(oos_s, trades[key])
             two = stats(rets2[key][OOS_START:], trades2[key])
+            if oos_st is not None:
+                # superiority test: is the strategy's daily return ABOVE the benchmark's?
+                # t_daily is only "mean daily return > 0" and must never be read as superiority.
+                bb = bench[OOS_START:]
+                dd = (oos_s - bb).dropna()
+                oos_st["t_vs_hold"] = (round(float(dd.mean() / (dd.std() / math.sqrt(len(dd)))), 2)
+                                       if len(dd) > 60 and dd.std() else None)
+                oos_st["t_daily_means"] = "t that mean daily return > 0 (NOT superiority vs buy-and-hold)"
             rows.append({"key": key, "family": meta[key]["family"], "variant": meta[key]["variant"],
                          "symbols": meta[key]["symbols"], "is_sharpe": is_st["sharpe"] if is_st else None,
                          "oos": oos_st, "oos_2x_cost": two,
@@ -320,8 +328,9 @@ def main(argv=None):
         c["class_bar"] = round(class_bar, 2)
         checks = {
             "positive_after_cost": (o["cagr_pct"] or 0) > 0,
-            "beats_class_bar": (o.get("t_daily") or 0) >= class_bar,
-            "beats_global_bar": (o.get("t_daily") or 0) >= bar,
+            "beats_class_bar": (o.get("t_vs_hold") or 0) >= class_bar,
+            "beats_global_bar": (o.get("t_vs_hold") or 0) >= bar,
+            "beats_hold_significantly": (o.get("t_vs_hold") or 0) >= class_bar,
             "beats_buy_and_hold": (o["sharpe"] or -9) > (b.get("sharpe") or 0),
             "survives_2x_cost": (sel["oos_2x_cost"] or {}).get("cagr_pct", -1) is not None
                                 and ((sel["oos_2x_cost"] or {}).get("cagr_pct") or -1) > 0,
