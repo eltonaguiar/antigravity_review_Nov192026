@@ -522,11 +522,38 @@ def remint_surface(trades, engine, panels, dates, stems, basis=None):
             "trades": len(trades)}
 
 
-def measure(data_adj, data_raw):
+def engines_from_diff(path):
+    """Recover the defect set from a recorded re-mint diff.
+
+    A hub re-mirror can overwrite the re-minted trades while
+    `docs/fill_convention_by_engine.json` still describes the FIXED state, so
+    `select_engines` selects nothing and `--apply` is a no-op while `--check`
+    fails ("the ledger is back on the pre-fix fills"). This reads the engines the
+    recorded diff actually re-priced, so the same contract can be re-applied to
+    the restored ledger. The panel is the one recorded per engine.
+    """
+    doc = json.load(open(path, encoding="utf-8"))
+    engines = doc.get("engines") or {}
+    if not engines:
+        raise SystemExit("%s records no re-minted engine" % path)
+    return {sid: {"panel": (rec.get("panel") or "adj"),
+                  "convention": rec.get("convention_before"),
+                  "tradeable_fill": False,
+                  "fill_basis": DEFECT_BASIS,
+                  "recovered_from": os.path.basename(path)}
+            for sid, rec in engines.items()}
+
+
+def measure(data_adj, data_raw, engines_from=None):
     hub = json.load(open(HUB, encoding="utf-8"))
     summary = json.load(open(SUMMARY, encoding="utf-8"))
     engine_doc = json.load(open(ENGINES, encoding="utf-8"))
-    selected = select_engines(engine_doc)
+    selected = (engines_from_diff(engines_from) if engines_from
+                else select_engines(engine_doc))
+    if engines_from:
+        print("recovering from %s: %d engine(s) selected from the recorded diff "
+              "(docs/fill_convention_by_engine.json describes the fixed state)"
+              % (engines_from, len(selected)))
     panels, dates, stems, meta = load_panels(data_adj, data_raw)
     if not panels["adj"] and not panels["raw"]:
         raise SystemExit("no price panel readable under %s / %s" % (data_adj, data_raw))
@@ -835,13 +862,17 @@ def main(argv=None):
     ap.add_argument("--data-adj", default=fce.DATA)
     ap.add_argument("--data-raw", default=fce.DATA_RAW)
     ap.add_argument("--no-export", action="store_true")
+    ap.add_argument("--engines-from", default=None,
+                    help="recover the re-mint after a hub re-mirror: read the engine list from a "
+                         "recorded FILL_REMINT_DIFF.json instead of docs/fill_convention_by_engine.json "
+                         "(which describes the fixed state and would select nothing)")
     a = ap.parse_args(argv)
 
     if a.check:
         return check()
 
     hub, summary, engine_doc, selected, engine_rows, before_after, dsr, meta = measure(
-        a.data_adj, a.data_raw)
+        a.data_adj, a.data_raw, engines_from=a.engines_from)
     if not selected:
         # Idempotency guard: once the fix is in, the measured artifact carries no
         # NON_TRADEABLE_FILL engine, so a re-run has nothing to do. Do NOT overwrite

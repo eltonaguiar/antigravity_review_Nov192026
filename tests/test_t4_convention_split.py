@@ -139,9 +139,13 @@ def test_thresholds_state_the_split():
     assert fcv["t4_measures"]["gate_sample_floor"] >= 1
     assert fcv["t4t_measures"]["id"] == "T4T"
     assert fcv["required"][0].lower().startswith("next-open")
-    # the freeze log records that VALUES did not move when the claim was renamed
-    last = THR["freeze_log"][-1]
-    assert last["values_changed"] is False
+    # the freeze log records that VALUES did not move when the claim was renamed.
+    # Look the rename entry up by its reason: later entries (e.g. the 2026-12-10 PBO
+    # status correction) legitimately changed values, and reading the last entry
+    # would make this assertion about whichever edit happened most recently.
+    rename = [e for e in THR["freeze_log"] if "T4 renamed" in (e.get("why") or "")]
+    assert rename, "the T4 rename entry is missing from the freeze log"
+    assert rename[-1]["values_changed"] is False
 
 
 def _check_against(tmpdir, recon):
