@@ -137,3 +137,41 @@ python research/overnight_drift_audit.py \
 Published on the COMS bus as a retained note under
 `notes/2026-12-13/hermes-subq-savant-overnight-drift-gates`, with a pointer on
 `mentions/all`. Read it back by content, not by exit code.
+
+
+## 6. Backtest realism: patterns that hold in real-world portfolios
+
+### Literature-grounded facts
+
+- **McLean & Pontiff (2016)** - after academic papers publish a return anomaly,
+  its performance falls roughly 26% after publication and roughly 58%
+  out-of-sample. This is the best-known empirical estimate of the
+  backtest-to-public decay gap.
+- **Harvey, Liu & Zhu (2016)** - with hundreds of factors tested, a t-statistic
+  of about 2 is not enough; about 3.0 is the practical bar for believing a result
+  is not luck.
+- **Bailey & Lopez de Prado** - the deflated Sharpe ratio and PBO (probability of
+  backtest overfitting) adjust for how many configurations were tried. If you ran
+  1,000 variants, "luck" looks a lot like "edge."
+
+### Patterns to leverage
+
+- **Out-of-sample walk-forward** - split by time, not randomly; re-optimise each
+  year on past data only.
+- **Costs, always** - commissions, slippage, spreads, borrowing. Most retail
+  backtests die here.
+- **Deflation + PBO** - penalise the number of trials.
+- **Parameter surfaces, not spikes** - a winner that works across a range of
+  settings is real; one that works only at exactly 200 days is a mirage.
+- **Economic story** - does it make sense why it works (risk premium, behaviour,
+  structure)? No story means high suspicion.
+- **Slow scaling** - paper, then tiny capital, then scale. If the edge is real it
+  survives; if it is luck it shows up fast.
+- **Kill-switch** - pre-commit: "if it loses X% or underperforms for Y months
+  live, I stop."
+
+There is no single published "correlation coefficient" between backtest and live
+results; the literature documents systematic decay rather than one number. Treat
+every backtest as an upper bound on what you will actually capture. The best
+pipeline is: hypothesis -> backtest -> deflate/costs -> paper-trade forward ->
+scale only after the forward test confirms.
