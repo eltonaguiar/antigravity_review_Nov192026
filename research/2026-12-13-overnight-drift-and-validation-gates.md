@@ -353,3 +353,67 @@ the pasted version was wrong. These are candidate sources, not proof of edge.
 3. Risk: HRP or similar across low-correlation strategy returns, not one
    directional bet.
 4. Rigour: DSR on every candidate, plus PBO and a forward test before scaling.
+
+
+## 10. Simulation probe: do the "proven" families hold on our data?
+
+Using `research/theory_probe.py` on `multi_ohlcv.json` (1,000 daily bars per
+symbol, 2022-12 to 2026-12), net of one-way costs (equities 26, forex 10,
+commodities 10, futures 5, bonds 5, funds 20, crypto 40 bps). This is a screening
+probe: no purged CV, no PBO, no DSR.
+
+| Class | 12-1 TSMOM + vol target | Long-only vol overlay | Buy & hold |
+|---|---:|---:|---:|
+| Equities | 0.40 | 1.16 | **1.54** |
+| Forex | -0.69 | -0.05 | **0.57** |
+| Commodities | 0.11 | **0.88** | 0.67 |
+| Futures | 0.44 | 0.55 | **0.90** |
+| Bonds | -0.30 | -0.50 | **-0.24** |
+| Mutual funds | -0.58 | 0.15 | **0.72** |
+| Crypto | -0.73 | -0.22 | **0.08** |
+| Crypto 2-week XS momentum | -0.21 | - | - |
+| Equal-weight combination (TSMOM + vol + crypto XS) | **-0.18** | - | - |
+
+Read: the vol overlay is the only component that beats buy-and-hold anywhere
+(commodities 0.88 vs 0.67). It loses in six of seven classes. 12-1 TSMOM is
+positive only in equities and futures and is worse than holding in every class
+except none. Crypto cross-sectional momentum is negative after 40 bps. The
+equal-weight combination is negative. On this sample, the "proven" families do
+not survive on their own or in combination.
+
+### Independent web-AI reviews (BrowserOS Neo, new tabs, 2026-12-13)
+
+**ChatGPT** (paraphrase): 12-1 TSMOM is weak/reject for now; the long-only vol
+overlay survives provisionally (equities 1.16, commodities 0.88) but buy-and-hold
+beats it in equities, futures and funds; crypto cross-sectional momentum is a
+reject; the equal-weight combination is a reject; buy-and-hold is the baseline
+winner. Critical weaknesses it raised: 1,000 daily bars is a small, regime-poor
+sample; universe/survivorship bias; vol-targeting details (lookback, lag,
+leverage, rebalance frequency, estimator, realised exposure); Sharpe alone is
+insufficient (add CAGR, drawdown, turnover, exposure, skew, tails, confidence
+intervals); equal-weighting sleeves with different volatilities and overlapping
+exposures is misleading; verify TSMOM skip-month and roll methodology. Its
+smallest next tests: TSMOM on equities and futures separately with 6/9/12-month
+lookback sensitivity; vol overlay against matched buy-and-hold exposure with
+20/60/120-day lookbacks; crypto XS excluding BTC/ETH with as-of universe and
+executable costs; covariance-aware or rolling OOS weights for the combination.
+
+**Gemini** (paraphrase): nothing survives alone or combined. Only the commodities
+vol overlay beats its benchmark (0.88 vs 0.67), and a +0.21 spread is noise. The
+equal-weight combination (-0.18) fails outright. It put the Sharpe standard error
+near 0.50 for ~4 years of daily bars, so no result is distinguishable from zero,
+and 12-1 TSMOM has only ~4 independent annual signals. It also flagged that a 10%
+vol target with a 3x cap pins low-vol classes (FX, bonds) against the cap and
+amplifies turnover; a 12-month lookback is too slow for crypto/FX; the vol overlay
+trails buy-and-hold in 6 of 7 classes because lagging vol estimates trim exposure
+during bull runs and add rebalance/financing drag; crypto XS without a size or
+liquidity filter harvests micro-cap spreads, borrow costs and short squeezes; and
+equal-weighting ignores sleeve volatility and blends negative-expectancy legs.
+Its falsifying tests: extend TSMOM to 15+ years and split gross vs net; compare
+the vol overlay against buy-and-hold at matched realised volatility net of
+financing; restrict crypto XS to top-20 liquid coins with 4-week rebalancing; and
+inverse-vol weight only sleeves with positive gross Sharpe.
+
+Both are AI opinions, not evidence. They agree with the measured table on the
+main point: no family is validated here, and the commodities vol overlay is the
+only lead worth a disciplined follow-up.
