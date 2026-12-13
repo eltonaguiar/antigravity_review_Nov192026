@@ -175,3 +175,100 @@ results; the literature documents systematic decay rather than one number. Treat
 every backtest as an upper bound on what you will actually capture. The best
 pipeline is: hypothesis -> backtest -> deflate/costs -> paper-trade forward ->
 scale only after the forward test confirms.
+
+
+## 7. Experiment Prompt Pack (things to try)
+
+### 7.1 Vol-scaling sweep (confirmed winner)
+
+- **Action:** vary target vol 10/15/20/25% across all 24 futures + equities + crypto.
+- **Pass:** at least 75% of cells improve in at least 2 classes, and no class drops
+  below baseline -0.10.
+- **Fail:** improvement only at one vol level (a spike = overfit, not edge).
+
+### 7.2 Mutate: apply vol-scaling to mean-reversion
+
+- **Action:** the winner was scaling on trend. Apply the same scaling to MR everywhere.
+- **Pass:** the FOREX gain repeats without killing COMMODITY again.
+- **Fail:** it reproduces the "relocation" pattern (helps one class, breaks another).
+
+### 7.3 200d gate sensitivity
+
+- **Action:** test 150/180/200/250 days for the ETF gate.
+- **Pass:** the gain is a plateau (flat across settings).
+- **Fail:** only exactly 200 works - that is a red flag for curve-fitting.
+
+### 7.4 Cost realism pass (mandatory before calling anything a winner)
+
+- **Action:** re-run every "winner" with 0.05%/side futures costs, 0.10% equity,
+  and slippage of half a spread.
+- **Pass:** median OOS stays at least 0.7x the zero-cost version.
+- **Fail:** it collapses.
+
+### 7.5 Beat the benchmark - the main quest
+
+- **Action:** build the buy-and-hold 24-contract benchmark correctly
+  (equal-weight, scheduled rolling, roll costs, margin interest). Then run:
+  trend+vol-scale, carry, 14-day momentum, dual momentum.
+- **Pass:** any variant beats 1.14 by at least 0.15 OOS and is positive in at
+  least 70% of overlapping periods.
+- **Fail:** nothing clears the bus - accept that and report it.
+
+### 7.6 De-flation test (anti-luck filter)
+
+- **Action:** compute deflated Sharpe (adjusts for how many total configurations
+  you have tried) and PBO (probability of backtest overfitting, via combinatorial
+  purged cross-validation) for vol-scaling.
+- **Pass:** deflated Sharpe at least 1.0 and PBO below 0.5.
+- **Fail:** they do not survive - the result is likely data-mining noise.
+
+### 7.7 Fund minimum-bound test
+
+- **Action:** replicate the fund selection at $500/$1k/$3k.
+- **Hypothesis:** selection never adds more than 0.05 OOS at any budget up to $3k.
+- **Pass:** hypothesis confirmed.
+- **Fail:** there is a budget where ranking starts to matter.
+
+### 7.8 Sports - opening vs closing line
+
+- **Action:** test if betting at the opening line (before it moves) beats the close.
+- **Pass:** any bucket above 0 with more than 1,000 bets and robustness across
+  leagues and years.
+- **Fail:** nothing positive - confirms no edge.
+
+### 7.9 Sports - favourite-longshot bias
+
+- **Action:** bucket soccer by odds; plot ROI vs odds.
+- **Pass:** monotone decline (longshots steadily worse). This validates the data
+  pipeline more than it finds edge.
+
+### 7.10 Regime + correlation audit of any winner
+
+- **Action:** split winner returns by year and by VIX tercile; compute pairwise
+  correlation of winning cells.
+- **Pass:** profitable in at least 2 regimes, no single year above 40% of profit,
+  average correlation below 0.4 (otherwise all "winners" are one bet).
+
+## 8. Mutate-and-Backtest Loop (if nothing wins)
+
+**Round 0:** run the baselines above. If a winner passes steps 4-6, scale SLOWLY
+(paper -> tiny capital -> grow), and pre-register the next hypothesis before
+looking at new data.
+
+If no winner, for up to 3 rounds:
+
+1. Take the single best cell.
+2. Mutate: perturb parameters +/-20%; try the inverse gate; swap signal family
+   (trend <-> MR); combine the top-2 variants.
+3. Re-run with full OOS + costs + deflation.
+4. Accept only if it beats the benchmark (1.14) and survives the cost and
+   deflation filters.
+
+After 3 rounds with no winner, conclude "no edge found" and stop. Trying more than
+about 3 rounds without a filter is how people fool themselves.
+
+### Consensus protocol
+
+Run the same experiment prompt in 3 different models. Require at least 2 to agree
+on the configuration and at least 2 to agree on the interpretation. Treat any
+singleton claim as low confidence.
