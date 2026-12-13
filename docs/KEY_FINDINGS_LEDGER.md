@@ -34,6 +34,10 @@ human index — the JSONL is the detail of record for basis/evidence fields).
 | KF-2026-007 | 2026-11-19 | per-class-gate | audit3: 0 proven / 1 candidate (barred: single-source 98%, discovery); CRYPTO aggregate KILL | cited-read |
 | KF-2026-008 | 2026-12-13 | crypto-ml | Prior ML inventory 0/60 gate passes; best GBM below base rate, −41.5pp @25bp | cited-read |
 | KF-2026-009 | 2026-12-13 | ops | CPU freeze unattributed (no crash/OOM/hw evidence); AsusFanControlService spin is by-design polling — do not disable | measured |
+| KF-2026-010 | 2026-12-13 | crypto-ml | E1 confidence gating (top-quartile) FAILS 0/4 cells: gated gross ≤+1.09bp, net@11 −9.91…−10.88, 0/5 folds positive | measured |
+| KF-2026-011 | 2026-12-13 | crypto-ml | E2 ETH 180m multi-year FAILS 0/2 models (gross −4.33…+0.72bp/yr); KF-2026-005 watch CLOSED | measured |
+| KF-2026-012 | 2026-12-13 | per-class-gate | Hermes intrabar surface verified in `money_ready_verdict.json` @2026-12-09T13:24:08Z; `money_ready=[]` 0/10 exact; relayed values drift slightly | cited-read |
+| KF-2026-013 | 2026-12-13 | per-class-gate | Gate board re-run 2026-12-13 identical to 2026-12-09 (REJECT; CRYPTO H-119 n=439 DSR .59<.95, DD .52>.35, Sharpe .52<1) — ledger not grown (482 rows) | cited-read |
 
 ## Entries
 
@@ -52,6 +56,15 @@ Detail lives in `key_findings_ledger.jsonl` (same IDs). Headlines with evidence:
 - **KF-2026-008** — `docs/ML_ALGORITHMS_INVENTORY.md`.
 - **KF-2026-009** — COMS notes `kilo-cpu-freeze-asusfan-2026-12-13` and its
   `-correction-` follow-up (broker-retained, read-back verified 2026-12-13).
+- **KF-2026-010/011** — challenger battery v2 (`challengers_v2.py`,
+  `results_challengers_v2.json`, runtime 146.2s): E1 top-quartile confidence
+  gating and E2 ETH-180m pooled 2024–2026 yearly folds, both 0 passes vs the
+  pre-registered bars in the script docstring. KF-2026-011 closes KF-2026-005.
+- **KF-2026-012** — external-repo artifact `money_ready_verdict.json`
+  (findtorontoevents_antigravity, generated 2026-12-09T13:24:08Z, read
+  2026-12-13): intrabar PF/WR/n per class + `money_ready=[]` (0/10).
+- **KF-2026-013** — validation gate re-run 2026-12-13 on the current
+  482-row `forward_observations.jsonl`: board unchanged (REJECT).
 
 ## How to append
 

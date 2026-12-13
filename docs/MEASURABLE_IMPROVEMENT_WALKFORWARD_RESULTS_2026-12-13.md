@@ -155,3 +155,59 @@ or order-book features; 2026 regime only; spot bars used for both symbols'
 direction tests; binomial z ignores regime clustering (upper-bound significance).
 Zero cells pass, so no multiplicity-adjusted discovery is claimed either way —
 the pass bar, not post-hoc selection, decides.
+
+## Challenger battery v2 (executed same day, 2026-12-13)
+
+Next-steps 1 and 2 above were pre-registered in `challengers_v2.py` (docstring,
+fixed before the run) and executed against the now-verified per-class bars.
+Both fail cleanly. Runtime 146.2 s; full numbers in `results_challengers_v2.json`.
+
+**Verified baselines (the bars).** Two distinct ledger surfaces — do not mix:
+
+| Surface (file, generated) | CRYPTO | EQUITY | ETF | FOREX | BOND | COMMODITY | FUTURES |
+|---|---|---|---|---|---|---|---|
+| Intrabar (`money_ready_verdict.json`, 2026-12-09T13:24:08Z) | PF 0.9772, n=3,952 | PF 1.1507, n=422 | PF 0.0796, n=75 | PF 0.6231, n=702 | PF 0.2925, n=43 | PF 1.0498, n=251 | PF 1.2623, n=100 |
+| audit3 classes (`audit3_ledger.json`, 2026-12-09T12:40Z) | PF 0.8118, n=7,525 | PF 1.0418, n=972 | PF 0.9868, n=593 | PF 0.6758, n=217 | PF 0.6434, n=36 | PF 3.872, n=5 | — |
+
+Intrabar `summary`: `money_ready=[]`, `watch=[]`, `n_classes=10` — 0/10
+money-ready, exactly as Hermes relayed (their PF/n values drift slightly,
+e.g. CRYPTO 1.028/n=3,990 vs file 0.9772/n=3,952: later snapshot; the file
+values above are the bar). Gate board re-run 2026-12-13 on the current
+482-row forward ledger: **identical to 2026-12-09** (overall REJECT; CRYPTO
+H-119 n=439, DSR 0.5905 < 0.95, maxDD 0.5226 > 0.35, Sharpe 0.5221 < 1.0).
+No class verdict has moved — the ledger has not grown. (KF-2026-012/013.)
+
+**E1 — confidence-gated entries (top-quartile |p−0.5|, cost per taken decision).**
+Pass bar: gated gross > ungated AND gated net@11bp > 0 pooled AND > 0 in ≥3/5 folds.
+
+| Cell | Gated gross bp/dec | vs ungated | Gated net@11 | Folds net@11 > 0 | Pass |
+|---|---:|---:|---:|---:|---|
+| ETH 15m HGB | +0.71 | +0.35 | −10.29 | 0/5 | ✗ |
+| BTC 15m LogReg | +1.09 | +0.39 | −9.91 | 0/5 | ✗ |
+| ETH 5m HGB | +0.12 | +0.12 | −10.88 | 0/5 | ✗ |
+| BTC 5m LogReg | +0.21 | +0.03 | −10.79 | 0/5 | ✗ |
+
+Gating multiplies 15m gross ~2× but the top confidence decile still earns only
+~1.2 bp/decision and decile means are non-monotonic — confidence carries almost
+no usable ranking beyond the mean edge. KF-2026-010.
+
+**E2 — ETH 180m pooled multi-year (2024–2026, 310,176 bars).**
+Pass bar: gross > 11 bp/decision in both test years (train 2024→2025;
+train 2024–25→2026; purge+embargo = 36 bars). CSV SHA-256
+`4f18f270…cb9` in the results JSON; the 17 MB CSV is fetch-on-demand, not committed.
+
+| Model | 2025 gross (AUC, n) | 2026 gross (AUC, n) | Pass |
+|---|---|---|---|
+| HGB | −2.10 bp (0.5076, 2,920) | +0.72 bp (0.5240, 2,767) | ✗ |
+| XGB | −4.33 bp (0.4917, 2,920) | −0.03 bp (0.5269, 2,767) | ✗ |
+
+The KF-2026-005 watch cell (+7.43 bp gross on 2026-pooled folds) does not
+replicate cross-regime and would fail even at maker RT≈4 bp (net@4 ≤ −1.38 bp
+in 3/4 model-years). **Watch closed.** KF-2026-011.
+
+**Consequence for the plan above:** next-steps 1 and 2 are executed and closed
+as directional-entry variants; step 3's closure (5–60m taker-directional OHLCV)
+stands and now extends to 180m OHLCV at these features. Reopen conditions are
+unchanged and specific: order-book/funding features *and* a pre-registered fee
+model, or a pass-bar cell on either verified surface above. Still nothing
+registered forward — there is still no cell that beats any verified bar.
