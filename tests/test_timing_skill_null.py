@@ -104,11 +104,19 @@ def test_window_return_rejects_short_history():
            tsn.window_return((dates, closes), 25, 20, "LONG") is None)
 
 
+def test_panel_name_aliases():
+    record("Yahoo FX ticker maps to the panel name",
+           tsn.candidates("EURUSD=X") == ["EURUSD=X", "EURUSD_X"], tsn.candidates("EURUSD=X"))
+    record("a plain ticker is left alone", tsn.candidates("SPY") == ["SPY"])
+    record("spread pseudo-symbols do not resolve to a single asset",
+           tsn.candidates("NQ=F/ES=F") == ["NQ=F_ES=F"], tsn.candidates("NQ=F/ES=F"))
+
+
 def main():
     for fn in (test_short_is_signed_negatively, test_index_of_is_first_bar_on_or_after,
                test_nonoverlap_is_greedy_by_exit, test_nonoverlap_ignores_undated_trades,
                test_pf_and_mean_semantics, test_bonferroni_bar_bites,
-               test_t_stat_is_none_for_degenerate_samples,
+               test_t_stat_is_none_for_degenerate_samples, test_panel_name_aliases,
                test_window_return_rejects_short_history):
         fn()
     failed = [n for n, ok in RESULTS if not ok]
