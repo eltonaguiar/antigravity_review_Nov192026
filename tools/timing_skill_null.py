@@ -56,13 +56,33 @@ OUT = os.path.join(DOCS, "timing_skill_null.json")
 _CACHE = {}
 
 
+def candidates(symbol):
+    """Panel filenames to try for a hub symbol.
+
+    The hub names FX pairs the Yahoo way (``EURUSD=X``) while the panels store them as
+    ``EURUSD_X``. Without this the whole FOREX class reads as 0% coverage and gets reported
+    "unmeasured" when the data is sitting on disk under another name.
+    """
+    if "/" in symbol:                      # spread pseudo-symbols are not a single asset
+        return [symbol.replace("/", "_")]
+    out = [symbol]
+    if symbol.endswith("=X"):
+        out.append(symbol[:-2] + "_X")
+    return out
+
+
 def load_prices(symbol):
     """Date list + close list for one symbol, or None if no local CSV."""
     if symbol in _CACHE:
         return _CACHE[symbol]
-    path = os.path.join(DATA, symbol + ".csv")
     out = None
-    if os.path.exists(path):
+    path = None
+    for cand in candidates(symbol):
+        attempt = os.path.join(DATA, cand + ".csv")
+        if os.path.exists(attempt):
+            path = attempt
+            break
+    if path and os.path.exists(path):
         dates, closes = [], []
         with open(path, encoding="utf-8", newline="") as fh:
             for row in csv.DictReader(fh):
@@ -139,8 +159,12 @@ def main(argv=None):
             i0 = index_of(prices[0], entry)
             if i0 is None:
                 continue
-            length = max(1, (datetime.fromisoformat(exit_) - datetime.fromisoformat(entry)).days)
-            usable.append((t, prices, i0, length))
+            # Length in BARS, not calendar days: a 7-calendar-day equity trade spans ~5
+            # bars, and using 7 inflates the recorded window return and the beta ratio.
+            i_exit = index_of(prices[0], exit_)
+            if i_exit is None or i_exit <= i0:
+                continue
+            usable.append((t, prices, i0, i_exit - i0))
         measured = 0
         deltas, betas, zs, recs, wrs = [], [], [], [], []
         step = max(1, len(usable) // a.sample) if usable else 1
@@ -182,7 +206,9 @@ def main(argv=None):
             if nsd > 0:
                 zs.append((wr - nm) / nsd)
             wrs.append(wr)
-            if rec not in (None, 0):
+            # The ratio is meaningless when the recorded return is ~0; a -36x "beta" is
+            # denominator noise. Only keep ratios with a real base.
+            if rec is not None and abs(rec) >= 0.05:
                 betas.append(wr / rec)
             if rec is not None:
                 recs.append(rec)
