@@ -814,7 +814,24 @@ for _r in rows:
         _px_bad[_r.get("id")] = ("%d of %d fill(s) cannot be re-priced and no note says why"
                                  % (len(_tr) - _npx, len(_tr)))
     elif _npx and _r.get("fills_unpriced"):
-        _px_bad[_r.get("id")] = "carries a fills_unpriced flag while every fill has a price"
+        # The flag is a dict (n / n_unpriced / note) and drives TWO chips: FILLS UNPRICED
+        # when nothing can be re-priced, FILLS PARTIAL when only some fills cannot. The
+        # old branch treated any flag over a partly-priced row as a lie, which was true
+        # only while a partial row had zero priced fills; after a fill-model change a
+        # partial row legitimately carries prices AND the flag. Judge the flag on its own
+        # count instead of on its presence - a flag that understates the unpriced fills,
+        # or claims all of them while prices exist, is still refused.
+        _flagd = _r.get("fills_unpriced")
+        _flagd = _flagd if isinstance(_flagd, dict) else {}
+        _flag_unp = _flagd.get("n_unpriced")
+        _ledger_unp = len(_tr) - _npx
+        if not isinstance(_flag_unp, int):
+            _px_bad[_r.get("id")] = ("carries a fills_unpriced flag with no n_unpriced "
+                                     "count; the page cannot say how many fills are unpriced")
+        elif _flag_unp != _ledger_unp:
+            _px_bad[_r.get("id")] = ("fills_unpriced.n_unpriced=%d but the ledger leaves "
+                                     "%d of %d fill(s) un-priced"
+                                     % (_flag_unp, _ledger_unp, len(_tr)))
 metrics["fills_unpriced_rows"] = _px_unpriced_rows
 metrics["fills_unpriced_trades"] = _px_unpriced_trades
 metrics["fills_priced_share_pct"] = (round(100.0 * _px_priced_trades / _px_total_trades, 2)
