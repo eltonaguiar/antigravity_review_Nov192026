@@ -272,3 +272,84 @@ about 3 rounds without a filter is how people fool themselves.
 Run the same experiment prompt in 3 different models. Require at least 2 to agree
 on the configuration and at least 2 to agree on the interpretation. Treat any
 singleton claim as low confidence.
+
+
+## 9. Quant source directory and paper-to-production workflow
+
+This section archives the source-directory notes, with repo paths corrected where
+the pasted version was wrong. These are candidate sources, not proof of edge.
+
+### 9.1 Engines and libraries
+
+- `nautechsystems/nautilus_trader` - Rust core with Python bindings; event-driven
+  backtester and execution engine. Handles L2 order-book data, tick-level
+  execution, fee schedules, latency simulation and multi-currency margin rules.
+  Best for HFT, market-making, intraday stat-arb and execution-algo testing.
+- `stefan-jansen/zipline-reloaded` - Python; the maintained fork of Quantopian's
+  engine. The pasted note said `quantopian/zipline-reloaded`; that path is wrong.
+  Enforces point-in-time data handling. Best for cross-sectional equity factor
+  models and multi-asset trend.
+- `polakowo/vectorbt` - Python/Numba; very fast vectorised screening. The pasted
+  note said `polakopl/vectorbt`; that path is wrong. Use it for rapid hypothesis
+  screening, then move survivors to an event-driven engine.
+- `microsoft/qlib` - AI-oriented quant platform: data processing, model training
+  (LightGBM, neural nets, transformers), factor discovery and portfolio
+  optimisation.
+- `robertmartin8/PyPortfolioOpt` - efficient frontier, mean-variance,
+  Black-Litterman and hierarchical risk parity. Useful for combining weak,
+  low-correlation signals.
+- `cuemacro/finmarketpy` - macro/FX market-event analysis, seasonality,
+  microstructure and trend-following modules.
+
+### 9.2 Where to search for papers
+
+- **SSRN** - Financial Economics Network (FEN); filter by top downloads in
+  quantitative finance, asset management and market microstructure.
+- **arXiv `q-fin`** - especially `q-fin.ST` (statistical finance), `q-fin.PM`
+  (portfolio management) and `q-fin.TR` (trading and microstructure).
+- **Journals** - *Journal of Finance*, *Journal of Financial Economics*,
+  *Journal of Portfolio Management*, *Journal of Systematic Trading*.
+
+### 9.3 Four seminal papers with actionable mechanisms
+
+1. **"Value and Momentum Everywhere"** (Asness, Moskowitz, Pedersen, *Journal of
+   Finance*). Value and momentum are negatively correlated but both positive
+   across equities, currencies, commodities and government bonds. Combining them
+   can cancel drawdowns while keeping positive expected return.
+2. **"Demystifying Time-Series Momentum"** (Baltas & Kosowski, *Journal of
+   Financial Markets*). Documents volatility-scaled TSMOM: size by inverse
+   realised vol (`1 / sigma_t`) to stabilise a non-stationary trend signal across
+   futures baskets.
+3. **"Betting Against Beta"** (Frazzini & Pedersen, *Journal of Financial
+   Economics*). Leverage-constrained investors bid up high-beta assets, so
+   low-beta assets can be underpriced. Long low-beta (levered to beta 1), short
+   high-beta (unlevered).
+4. **"Advances in Financial Machine Learning"** (Marcos Lopez de Prado, book).
+   Explains why standard cross-validation fails in finance; introduces triple
+   barrier labelling, purged group time-series splits and sample deflation.
+
+### 9.4 Five-step workflow from repo/paper to production check
+
+1. **Data audit** - drop the first N bars after a rolling window instead of
+   zero-filling or forward-filling; use point-in-time corporate actions.
+2. **Friction injection (2x test)** - apply fees, borrow costs and half-spread
+   slippage to every trade. Heuristic: if doubling friction cuts Sharpe by more
+   than 50%, discard.
+3. **Deflated Sharpe Ratio (DSR)** - record every parameter iteration `N`; reject
+   if DSR is below 0.95.
+4. **Parameter surface audit** - a broad plateau is credible; a single spike at
+   one lookback is curve-fitting.
+5. **Minimum-capital forward test** - micro-size for at least 60 live trades.
+   `Realization Ratio = live realised Sharpe / simulated OOS Sharpe`. A ratio
+   above 0.70 is a useful heuristic, not proof; 60 trades is a floor, not
+   statistical significance. Below 0.50 suggests execution drag or unmodelled
+   impact is eroding the alpha.
+
+### 9.5 Summary checklist
+
+1. Engine: event-driven for tick/minute, vectorised for screening.
+2. Signal discovery: structural inefficiencies first (overnight drift, ETF
+   rebalancing, commodity roll yield, betting against beta).
+3. Risk: HRP or similar across low-correlation strategy returns, not one
+   directional bet.
+4. Rigour: DSR on every candidate, plus PBO and a forward test before scaling.
