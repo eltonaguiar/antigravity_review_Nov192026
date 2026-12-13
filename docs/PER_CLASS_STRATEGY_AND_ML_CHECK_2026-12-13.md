@@ -180,7 +180,108 @@ target is below 4× the 16 bp round trip. That is the same arithmetic that kills
 
 ---
 
-## 7. Data-quality notes found while doing this
+## 7. More strategies, four independent tests, one survivor
+
+The question was "can we beat the best per class?". Before beating anything, the number to beat
+(from the honest intrabar ledger) is: CRYPTO PF 1.028 (n=3,990), EQUITY 1.146 (n=431), FUTURES
+1.286 (n=101), COMMODITY 1.066 (n=255), FOREX 0.629 (n=710), ETF 0.080 (n=75).
+
+Four new modules, each with a pre-declared rule set, t+1 entry, and the class cost of record:
+`sweep.py`, `walkforward.py`, `cross_section.py`, `challenger.py` + `null_test.py`, `meme_cost.py`.
+
+### 7.1 Rule sweep: 19 families, pick on one window, judged on another
+
+A cell is chosen on the first 60% of the data and scored on the last 40%. The bar is what the best
+of K noise trials reaches, `sqrt(2 ln K)/sqrt(years)` — with 19 cells and 5 years that is about 0.7
+to 1.2 Sharpe.
+
+| class | buy&hold confirm | picked on select | select | confirm | edge | bar | verdict |
+|---|---|---|---|---|---|---|---|
+| equity | 0.78 | xover50_200 | 0.56 | 0.69 | −0.09 | 0.70 | NOISE |
+| crypto | 0.12 | donch20_10 | 1.35 | 0.33 | +0.20 | 1.06 | NOISE |
+| fx | 0.07 | tsmom126 | 0.08 | −0.20 | −0.28 | 0.76 | NOISE |
+| futures | 0.81 | xover50_200 | 0.50 | 0.73 | −0.08 | 0.76 | NOISE |
+| commodity | 0.33 | xover50_200 | 0.52 | 0.35 | +0.03 | 0.76 | NOISE |
+| meme | −0.05 | donch20_10 | 0.99 | 0.05 | +0.10 | 1.17 | NOISE |
+| bond ETF | 0.26 | voltarget15 | 0.61 | 0.25 | −0.01 | 0.84 | NOISE |
+
+The pattern matters more than any single row: every class's selected rule drops from select to
+confirm, and none reaches its own luck bar. Crypto's donch20_10 falls 1.35 → 0.33.
+
+### 7.2 Walk-forward selection: re-pick every year on the two years before it
+
+| class | walk-forward | ensemble (no selection) | buy&hold | edge | error | verdict |
+|---|---|---|---|---|---|---|
+| equity | 0.20 | 0.58 | 0.56 | +0.02 | 0.19 | fail |
+| crypto | 0.76 | 0.80 | 0.76 | +0.04 | 0.32 | fail |
+| fx | −0.10 | −0.11 | 0.03 | −0.13 | 0.20 | fail |
+| futures | 0.41 | 0.67 | 0.65 | +0.02 | 0.20 | fail |
+| commodity | 0.23 | 0.28 | 0.35 | −0.07 | 0.20 | fail |
+| meme | 0.50 | 0.42 | 0.44 | +0.06 | 0.36 | fail |
+| bond ETF | 0.42 | 0.49 | 0.45 | +0.04 | 0.23 | fail |
+
+Two facts: picking rules on past performance is worse than never picking (equity 0.20 vs 0.58 for
+the equal-weight ensemble), and no edge reaches one standard error. "Use all the rules equally"
+is hard to beat, and it only matches holding.
+
+### 7.3 Cross-sectional momentum: the family the literature says survives
+
+Long the top third by 12-month return (skipping the last month), rebalanced monthly, cost on
+|turnover|, long-only, against an equal-weight basket of the same names.
+
+| class | names | momentum | basket | SPY | edge | error | sub-period wins | verdict |
+|---|---|---|---|---|---|---|---|---|
+| equity | 10 | 0.75 | 0.90 | 0.62 | −0.15 | 0.21 | 0/3 | NO_EDGE |
+| bond ETF | 6 | 0.48 | 0.61 | 0.62 | −0.14 | 0.21 | 1/3 | NO_EDGE |
+| crypto | 6 | 0.60 | 0.76 | 0.66 | −0.16 | 0.24 | 1/3 | NO_EDGE |
+| fx | 3 | 0.00 | 0.08 | 0.61 | −0.08 | 0.18 | 1/3 | NO_EDGE |
+| commodity | 3 | 0.33 | 0.24 | 0.62 | +0.09 | 0.20 | 1/3 | NO_EDGE |
+
+Relative strength loses to holding everything in 4 of 5 panes. The published 12-1 momentum premium
+is not visible in this universe, this window, at this cost.
+
+### 7.4 The null test that matters: random entries, same length and count
+
+Every rule above is long-only in an up market, so profit factor alone flatters all of them. Each
+class's best rule was compared with 300 random-entry books: same trade count, same average holding
+period, same cost, same window.
+
+| class | best rule | rule PF | null p5 / p50 / p95 | p | result |
+|---|---|---|---|---|---|
+| equity | xover50_200 | 13.87 | 4.16 / 13.81 / 103.2 | 0.497 | inside null |
+| crypto | xover20_100 | 2.49 | 0.24 / 1.55 / 12.5 | 0.322 | inside null |
+| fx | xover20_100 | 1.50 | 0.29 / 1.08 / 3.68 | 0.340 | inside null |
+| futures | xover50_200 | 39.5 | 4.08 / 14.2 / 114.1 | 0.170 | inside null |
+| commodity | xover50_200 | 3.33 | 0.52 / 3.85 / 42.1 | 0.553 | inside null |
+| meme | **rev5_1d** | **3.19** | 0.27 / 0.67 / 1.34 | **0.000** | **beats null** |
+| bond ETF | tsmom252 | 3.35 | 0.57 / 1.46 / 7.47 | 0.162 | inside null |
+
+So the challenger table's "19 rules beat the baseline PF" is mostly drift. Only one rule beats its
+null: 5-day reversion on meme coins. That agrees with the earlier scorecard, which found meme's
+0.79 Sharpe came from SHIB alone.
+
+### 7.5 Cost test on the survivor, with cost varying in the output
+
+OOS only, per round trip, PF / n / win rate / mean / Sharpe / total:
+
+| symbol | 40 bp | 80 bp | 120 bp | 200 bp | 400 bp |
+|---|---|---|---|---|---|
+| DOGE | 1.68 / 57 / 58% / +0.94% / +0.31 / +27.1% | 1.35 / −0.05 / −19.7% | 1.08 / −0.41 / −49.3% | 0.69 / −1.08 / −79.9% | 0.24 / −2.40 / −98.1% |
+| SHIB | 4.69 / 50 / 36% / +3.22% / +1.27 / +253.8% | 3.49 / +0.91 / +137.0% | 2.74 / +0.55 / +58.5% | 1.83 / −0.15 / −29.4% | 0.85 / −1.68 / −90.9% |
+
+Read it plainly: DOGE dies at 80 bp, SHIB survives to 120 bp and dies at 200 bp. SHIB's win rate is
+36% with a +3.22% mean, so the edge is a few big bounces. A 120 bp round trip on SHIB is plausible
+only with maker orders and small size.
+
+### 7.6 What to do with that
+
+One forward test, not a position: SHIB 5-day reversion, cost ceiling 120 bp, pre-registered pass
+rule n ≥ 100 closed trades and PF confidence lower bound > 1.0, with the first 50 trades reported
+separately so a lucky first month cannot promote it.
+
+---
+
+## 8. Data-quality notes found while doing this
 
 - `class_scorecard.py` resolved `results/SPY_daily.csv` against the home directory, not the repo, so
   the equity class was silently dropped from the first run. Fixed: the loader now tries the repo
@@ -189,6 +290,9 @@ target is below 4× the 16 bp round trip. That is the same arithmetic that kills
 - `notes/tsmom-cost-sensitivity-corrected-2026-12-01` records a real correction: a cost test that
   bound the cost as a default argument ran at 2 bp three times and looked "cost-insensitive". Any
   cost-sensitivity claim must show the cost varying in the output, not just the label.
+- A per-symbol profit factor is not comparable with the ledger's pooled PF. Mine is a median over
+  symbols with different windows and trade counts. Treat 7.4, not 7.1's challenger table, as the
+  verdict.
 - The newest `money_ready_2026-12-08.json` has `classes: []`. The copy checked carried an empty class
   map and only `summary`/`drift`. A readiness file with no classes cannot be used as evidence either
   way, and a consumer that reads `by_class` will silently see nothing.
