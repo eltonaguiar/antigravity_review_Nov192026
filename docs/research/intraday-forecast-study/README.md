@@ -94,3 +94,14 @@ overwrites both CSVs and results. Compare hashes before using refetched data.
 Existing estate context: `docs/ML_ALGORITHMS_INVENTORY.md` documents prior ML
 null results; `docs/EVALUATION_HARNESS.md` and `docs/FORWARD_CLAIM_RULES.md`
 describe the stricter promotion and forward-evidence requirements.
+
+
+## Walk-forward follow-up (2026-12-13, kilo branch)
+
+The steps above were executed in `walkforward_horizons.py` (5 purged walk-forward
+folds, 2026 full-year data, 5 model families + baselines, 11/20/25 bp cost tiers):
+classifiers beat this baseline Ridge on AUC in 32/32 cells with fold-stable skill
+(ETH 15m HGB AUC 0.546), but **0/40 ML cells pass** the pre-registered
+net-of-cost bar (best gross +0.39 bp/decision at 15m). See
+`docs/MEASURABLE_IMPROVEMENT_WALKFORWARD_RESULTS_2026-12-13.md` and
+`results_walkforward.json`. No forward registration resulted.
