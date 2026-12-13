@@ -108,6 +108,8 @@ def test_panel_name_aliases():
     record("Yahoo FX ticker maps to the panel name",
            tsn.candidates("EURUSD=X") == ["EURUSD=X", "EURUSD_X"], tsn.candidates("EURUSD=X"))
     record("a plain ticker is left alone", tsn.candidates("SPY") == ["SPY"])
+    record("futures ticker maps to its panel",
+           tsn.candidates("NG=F") == ["NG=F", "NG_F"], tsn.candidates("NG=F"))
     record("spread pseudo-symbols do not resolve to a single asset",
            tsn.candidates("NQ=F/ES=F") == ["NQ=F_ES=F"], tsn.candidates("NQ=F/ES=F"))
 

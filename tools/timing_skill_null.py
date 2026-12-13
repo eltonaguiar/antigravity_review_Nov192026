@@ -66,8 +66,8 @@ def candidates(symbol):
     if "/" in symbol:                      # spread pseudo-symbols are not a single asset
         return [symbol.replace("/", "_")]
     out = [symbol]
-    if symbol.endswith("=X"):
-        out.append(symbol[:-2] + "_X")
+    if "=" in symbol:                      # Yahoo style -> panel style: EURUSD=X, NG=F
+        out.append(symbol.replace("=", "_"))
     return out
 
 
@@ -127,7 +127,7 @@ def main(argv=None):
     ap.add_argument("--write", action="store_true")
     ap.add_argument("--hub", default=HUB)
     ap.add_argument("--sample", type=int, default=700, help="max trades measured per class")
-    ap.add_argument("--k", type=int, default=25, help="null draws per trade")
+    ap.add_argument("--k", type=int, default=200, help="null draws per trade")
     ap.add_argument("--seed", type=int, default=20261213)
     ap.add_argument("--era-days", type=int, default=365,
                     help="draw null windows within +/- this many days of the trade (0 = whole history)")
@@ -189,9 +189,13 @@ def main(argv=None):
                 cand = list(range(lo, hi + 1))
             if len(cand) < 8:
                 continue
+            # Per-trade deterministic seed: a shared RNG stream makes every class's result
+            # depend on which OTHER classes were measured in the same run. That is not a
+            # result, it is a test-ordering artifact.
+            trade_rng = random.Random("%d:%s:%s:%s" % (a.seed, cls, t.get("symbol"), entry))
             draws = []
             for _ in range(a.k):
-                j = rng.choice(cand)
+                j = trade_rng.choice(cand)
                 v = window_return(prices, j, length, side)
                 if v is not None:
                     draws.append(v)
