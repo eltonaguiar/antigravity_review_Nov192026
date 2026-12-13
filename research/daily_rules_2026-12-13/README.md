@@ -11,6 +11,7 @@ Code and measured output behind `docs/PER_CLASS_STRATEGY_AND_ML_CHECK_2026-12-13
 | `challenger.py` | per-trade profit factor, win rate, trade count per rule | `results/challenger.json` |
 | `null_test.py` | 300 random-entry books of the same length and count, to separate skill from drift | `results/null_test.json` |
 | `meme_cost.py` | cost ladder (40 → 400 bp) on the one rule that beat its null | `results/meme_cost.json` |
+| `robustness.py` | same rule on DOGE/SHIB/WIF: by year, with a one-bar entry delay, and across a 3×3 parameter grid | `results/robustness.json` |
 
 ## How to run
 

@@ -6,6 +6,7 @@ What we have tried, what the numbers say, and where the evidence lives. Newest f
 |---|---|---|
 | 2026-12-13 | [`PER_CLASS_STRATEGY_AND_ML_CHECK_2026-12-13.md`](PER_CLASS_STRATEGY_AND_ML_CHECK_2026-12-13.md) | Does any simple strategy beat holding, per class? Do the ML models beat a coin flip after cost? Prior-art index from the money-maker file index. |
 | 2026-12-13 | [`MEASURABLE_CONTINUOUS_IMPROVEMENT_PLAN.md`](MEASURABLE_CONTINUOUS_IMPROVEMENT_PLAN.md) | Draft plan for better ML targets and stronger backtest rules. |
+| 2026-12-13 | [`../research/forward_tests_2026-12-13/SPEC.md`](../research/forward_tests_2026-12-13/SPEC.md) | Pre-declared paper forward test FT-2026-12-13-01: SHIB 5-day reversion, frozen rule, 120 bp cost ceiling, gate at n ≥ 100. |
 | — | [`ML_ALGORITHMS_INVENTORY.md`](ML_ALGORITHMS_INVENTORY.md) | Every ML algorithm tried, with hyperparameters, target, and result. Headline: 0 of 60 configs pass. |
 | — | [`EVALUATION_HARNESS.md`](EVALUATION_HARNESS.md) | The DSR/PBO/purged-CV rules and the cost of record per class. |
 | — | [`strategy_hub/class_benchmarks/README.md`](strategy_hub/class_benchmarks/README.md) | Which series each class is judged against, and how to recompute one row. |
@@ -20,6 +21,8 @@ What we have tried, what the numbers say, and where the evidence lives. Newest f
 | cross-sectional momentum | `cross_section.py` | does relative strength beat the basket? | no; loses in 4 of 5 panes |
 | per-trade PF + null test | `challenger.py`, `null_test.py` | is a good profit factor skill or drift? | 6 of 7 classes inside the random-entry null |
 | cost sensitivity | `meme_cost.py` | where does the one survivor die? | DOGE at 80 bp, SHIB at 200 bp |
+| robustness | `robustness.py` | is the survivor a lucky window, a lucky parameter, or a lucky fill? | parameters fine (9 of 9 cells on SHIB), years mixed, **one bar of entry delay kills it** (PF 2.58 → 0.76) |
+| forward test | `forward_test.py` | can the survivor be measured forward without being reworded? | registered, frozen, gate reads `insufficient` at 0 of 100 trades |
 
 ## Current standing (2026-12-13)
 
@@ -36,6 +39,13 @@ What we have tried, what the numbers say, and where the evidence lives. Newest f
 1. **SHIB 5-day reversion** is now the only rule that beats a random-entry null (PF 3.19 vs null
    p95 1.34, p = 0.000). It survives 120 bp per round trip and dies at 200 bp. Pass needs n ≥ 100
    closed forward trades and PF CI-LB > 1.0. Paper only, maker orders, small size.
+   **Registered 2026-12-13 as FT-2026-12-13-01** in `research/forward_tests_2026-12-13/`. The gate
+   reads 0 of 100 closed trades and says `insufficient`. The recorder reproduced the pre-freeze
+   PF of 2.735 at 120 bp, so the gate and the backtest use the same accounting.
+   **Known weakness:** one bar of entry delay turns it into a loser (PF 2.58 → 0.76 at 120 bp).
+   The edge is the single bar after the signal, so the fill has to be at the close the signal is
+   read on, and the forward book must log the fill bar. Parameter grid: 9 of 9 cells above PF 1.0
+   on SHIB; WIF, a symbol that was not in the search, only 4 of 9.
 2. BTC 200-day momentum. Still a lead; the sweep put xover50_200 ahead of it on confirm, so it is
    not special.
 
@@ -54,6 +64,9 @@ class PF **and** its own random-entry null, or it is not a challenger.
 `run.py` (grid + improvement ledger), `class_scorecard.py` (per-class daily card),
 `sweep.py` (19-family sweep with a luck bar), `walkforward.py` (yearly re-selection),
 `cross_section.py` (12-1 relative strength), `challenger.py` (per-trade PF/WR/n),
-`null_test.py` (random-entry null), `meme_cost.py` (cost ladder on the survivor).
+`null_test.py` (random-entry null), `meme_cost.py` (cost ladder on the survivor),
+`robustness.py` (by year, with an entry delay, across a parameter grid).
+Pre-declared forward tests and their gate live in `research/forward_tests_2026-12-13/` — that folder
+is the source of record, not a copy of `edgeml_repo`, because the gate reads a frozen registry.
 Runners pin one thread, run at idle priority, and take a time budget, so a research run cannot take
 the desktop to 100% CPU.

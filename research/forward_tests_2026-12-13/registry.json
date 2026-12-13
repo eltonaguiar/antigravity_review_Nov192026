@@ -1,0 +1,48 @@
+{
+ "version": 1,
+ "frozen_utc": "2026-12-13T23:30:00Z",
+ "note": "Pre-declared before any forward bar exists. Do not edit numbers; add a new version instead.",
+ "tests": [
+  {
+   "id": "FT-2026-12-13-01",
+   "name": "SHIB 5-day reversion, paper forward",
+   "symbol": "SHIB",
+   "class": "meme",
+   "price_file": "data/meme-coin/SHIB_USD.csv",
+   "rule": "rev5_1d",
+   "rule_definition": "Long when the 5-bar return is below the 10th percentile of the trailing 252-bar 5-bar returns; exit when the condition is false. Decide on bar close t, hold from t+1.",
+   "bars_used": "daily close, one position, long only, no leverage",
+   "freeze_last_bar": "2026-12-05",
+   "cost_bps_round_trip": 120.0,
+   "cost_model": "maker-only, stop-limit entries; 120 bp round trip is the ceiling the rule was shown to survive",
+   "pass": {
+    "min_closed_trades": 100,
+    "pf_bootstrap_ci_low_gt": 1.0,
+    "bootstrap_draws": 2000,
+    "bootstrap_seed": 13,
+    "bootstrap_ci": 0.05
+   },
+   "report_separately": "first 50 closed trades",
+   "fail_conditions": [
+    "PF bootstrap 5th percentile <= 1.0 at n >= 100",
+    "PF < 1.0 at cost 120 bp on the first 100 trades",
+    "no closed trade in 60 consecutive bars while the data keeps updating"
+   ],
+   "evidence_pre_freeze": {
+    "null_test_p_value": 0.0,
+    "null_pf_p95": 1.337,
+    "pf_at_120bp": 2.735,
+    "pf_at_200bp": 1.834,
+    "pf_at_400bp": 0.852,
+    "oos_window": "2024-06-07 -> 2026-12-05",
+    "source": "research/daily_rules_2026-12-13/results/null_test.json, results/meme_cost.json"
+   },
+   "not_allowed": [
+    "resizing on results",
+    "adding a second symbol to the same test",
+    "changing the cost ceiling after the first forward trade",
+    "hand-filtering trades"
+   ]
+  }
+ ]
+}

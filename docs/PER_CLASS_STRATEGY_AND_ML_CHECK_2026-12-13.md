@@ -296,3 +296,55 @@ separately so a lucky first month cannot promote it.
 - The newest `money_ready_2026-12-08.json` has `classes: []`. The copy checked carried an empty class
   map and only `summary`/`drift`. A readiness file with no classes cannot be used as evidence either
   way, and a consumer that reads `by_class` will silently see nothing.
+
+---
+
+## 9. Robustness of the only survivor, and the one thing that breaks it
+
+`research/daily_rules_2026-12-13/robustness.py` → `results/robustness.json`. Cost 120 bp per round
+trip on every variant. The idea is the same on all three symbols: buy the bottom decile of a 5-day
+return, hold while it is still in the decile.
+
+| symbol | all history | last 40% | one-bar entry delay | parameter cells above PF 1 | median cell PF |
+|---|---|---|---|---|---|
+| DOGE | n=131, PF 2.23 | 1.08 | **0.75** | 8 of 9 | 2.23 |
+| SHIB | n=88, PF 2.58 | 2.74 | **0.76** | 9 of 9 | 2.29 |
+| WIF | n=32, PF 1.74 | 6.16 | **0.62** | 4 of 9 | 0.94 |
+
+The parameter grid varies the drop window (3, 5, 10 bars) and the decile (5%, 10%, 20%). SHIB
+clears PF 1.0 in all nine cells, so the result does not need exactly 5 days and exactly 10%. WIF — a
+meme coin that was not in the test that found the rule — clears only 4 of 9, so the family does not
+travel as well as the two symbols that found it.
+
+Year by year, SHIB at 120 bp: 2022 PF 0.62 (n=11), 2023 3.65, 2024 2.46, 2025 3.90, 2026 4.74. One
+losing year out of five, and it is the one bear year. DOGE loses in 5 of 9 years. That is not
+stability; it is a survival rate.
+
+**The breaking result is the entry delay.** Give the rule one extra bar — signal at *t*, fill at
+*t+2* — and every symbol loses: SHIB 2.58 → 0.76, DOGE 2.23 → 0.75, WIF 1.74 → 0.62. The whole edge
+sits in the single bar after the signal. Two consequences:
+
+1. The fill must be at the close the signal is read on. A daily close fill on a thin meme coin is a
+   strong assumption, and a late fill is worth less than nothing.
+2. Any live capture that is late by one bar is not a slow version of the edge. It is a losing book
+   that looks like the edge.
+
+So the forward test must log the fill bar, not only the fill price. A forward book that enters late
+will show PF near 1 and look like "the edge decayed" when it is the execution that failed.
+
+---
+
+## 10. What is now registered
+
+`research/forward_tests_2026-12-13/` holds the pre-declaration, frozen 2026-12-13 before any forward
+bar exists (last SHIB bar in the data is 2026-12-05):
+
+- FT-2026-12-13-01, SHIB only, rule `rev5_1d`, cost ceiling 120 bp, pass at n ≥ 100 closed trades
+  and PF bootstrap 5th percentile > 1.0 (2,000 draws, seed 13), first 50 trades reported apart.
+- Gate output today: `insufficient`, 0 of 100 closed trades, 0 forward bars.
+- `forward_test.py --verify` rebuilt PF 2.735 on 50 trades at 120 bp from the same series — the same
+  number as `meme_cost.json` — so the gate measures what the backtest measured.
+- `forward_test.py --self-test` returns `insufficient`, `pass`, `fail` on an empty, a winning and a
+  losing book, so all three branches are exercised.
+
+A registered test is not an edge. It is a clock that can only be read one way.
