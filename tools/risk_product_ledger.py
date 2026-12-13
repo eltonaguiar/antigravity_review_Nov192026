@@ -1,30 +1,25 @@
 #!/usr/bin/env python3
-"""Forward paper ledger for the one claim that survived the per-class search.
+"""Forward paper ledger, per-slot. Each slot is its own pre-registered claim and file.
 
-The claim, pre-registered here and nowhere else:
+Slot 1 (FUTURES, registered 2026-11-19): RSI(14) 50-70 long entry sized by target/predicted
+volatility cuts max drawdown >=35% vs equal-weight buy-and-hold at <=50% return cost.
 
-    On the 9 declared FUTURES panels, RSI(14) 50-70 long entry with exposure scaled by
-    target/predicted volatility, capped at 1.0, reduces max drawdown by at least 35% relative
-    to equal-weight buy-and-hold, at a return cost of no more than 50%.
+Slot 2 (COMMODITY, registered 2026-12-13): exposure = 0.20/predicted_vol capped at 1.5 cuts max
+drawdown >=25% (-48.6% -> -33.8% in sample) while the daily return difference vs holding stays
+above -0.10%/day. COMMODITY earned this slot because correcting the leverage cap and the zero cash
+yield produced the project's only dominance result there; the paired t on its return difference was
+-0.34, so the drawdown cut is the claim and the return cost is what needs watching forward.
 
-Note what this claim is NOT. It is not "beats buy-and-hold": the 2020-2026 evidence says the
-strategy earns LESS return (t_vs_hold -2.06 on rp_hold, and the RSI+vol object lands at 9.09%
-CAGR vs 15.81%) and only looks good on Sharpe because it de-risks. The falsifiable content is
-the drawdown-for-return trade, and that is what this ledger measures forward.
-
-Design rules that make the forward test worth anything:
-
-  * The volatility model is fitted ONCE on data up to 2019-12-31 and frozen. Refitting it later
-    would let the ledger adapt to the outcomes it is supposed to be testing.
-  * Only two objects are tracked (hold, rsi_vol), so the comparison bar stays near 2.5 rather
-    than inflating with every idea.
-  * One mark per calendar date, written idempotently. Re-running on the same date replaces
-    nothing and reports the existing row.
-  * Every row carries the code fingerprint so a silent code change cannot pass as continuity.
+Rules that make both slots worth anything:
+  * the volatility model is fitted once on data <= 2019-12-31 and frozen at registration;
+  * one mark per calendar date, idempotent;
+  * a new slot never edits an existing registration or ledger - separate files, separate spec;
+  * every row carries a code fingerprint.
 
 Usage
-    python tools/risk_product_ledger.py --append      # write today's mark (idempotent)
-    python tools/risk_product_ledger.py --report      # forward metrics from the ledger only
+    python tools/risk_product_ledger.py --slot futures --append
+    python tools/risk_product_ledger.py --slot commodity --append
+    python tools/risk_product_ledger.py --report
 """
 from __future__ import annotations
 
@@ -33,26 +28,45 @@ import hashlib
 import json
 import os
 import sys
-from datetime import date
 
 import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from tools.class_vol_prediction import (FEATURES, IS_END, TARGET_VOL, TRADING_DAYS, VOL_CAP,
-                                        frame, ols_fit, ols_pred, universes)
+from tools.class_vol_prediction import FEATURES, IS_END, TARGET_VOL, VOL_CAP, frame, ols_fit, ols_pred, universes
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-# published under docs/ so the pre-registration and marks are publicly readable
-LEDGER = os.path.join(ROOT, "docs", "risk_product_forward.jsonl")
-REGISTRY = os.path.join(ROOT, "docs", "risk_product_spec.json")
 
-CLAIM = ("RSI(14) 50-70 long entry with exposure = 0.15/predicted_vol (cap 1.0) on the declared "
-         "9 FUTURES panels reduces max drawdown by >=35% vs equal-weight buy-and-hold, at a "
-         "return cost of <=50%.")
-VARIANTS = ["hold", "rsi_vol"]
-FORWARD_BAR_Z = 2.50          # two variants, one-sided, pre-registered
+SLOTS = {
+    "futures": {
+        "asset_class": "FUTURES", "cap": 1.0, "target": TARGET_VOL, "floor": 0.0, "use_rsi": True,
+        "bar_z": 2.50,
+        "claim": ("RSI(14) 50-70 long entry with exposure = 0.15/predicted_vol (cap 1.0) on the "
+                  "declared 9 FUTURES panels reduces max drawdown by >=35% vs equal-weight "
+                  "buy-and-hold, at a return cost of <=50%."),
+        "promotion": ("promote only if, at n>=60 marks, mean daily return of the sized book is not "
+                      "below hold by more than 50% of hold's mean AND max drawdown improves >=35%, "
+                      "with |z|>=2.5 on the drawdown ratio"),
+        "kill": "kill if forward drawdown improvement < 15% at n>=60",
+        "ledger": os.path.join(ROOT, "docs", "risk_product_forward.jsonl"),
+        "spec": os.path.join(ROOT, "docs", "risk_product_spec.json"),
+        "registered": "2026-11-19",
+    },
+    "commodity": {
+        "asset_class": "COMMODITY", "cap": 1.5, "target": 0.20, "floor": 0.0, "use_rsi": False,
+        "bar_z": 2.50,
+        "claim": ("Exposure = 0.20/predicted_vol capped at 1.5 on the declared COMMODITY panels "
+                  "reduces max drawdown by >=25% vs equal-weight buy-and-hold (-48.6% -> -33.8% in "
+                  "sample) while the daily return difference vs holding stays above -0.10%/day."),
+        "promotion": ("promote only if, at n>=60 marks, drawdown improvement is >=25% and the mean "
+                      "daily return difference vs hold is above -0.10%/day with |z|>=2.5"),
+        "kill": "kill if forward drawdown improvement < 10% at n>=60",
+        "ledger": os.path.join(ROOT, "docs", "risk_product_forward_commodity.jsonl"),
+        "spec": os.path.join(ROOT, "docs", "risk_product_spec_commodity.json"),
+        "registered": "2026-12-13",
+    },
+}
 
 
 def code_fingerprint():
@@ -74,10 +88,9 @@ def rsi_pos(close, lo=50.0, hi=70.0, n=14):
     return raw.ffill().shift(1).fillna(0.0)
 
 
-def frozen_model():
+def frozen_model(asset_class):
     """Fit on <=IS_END only. Frozen at registration; never refit by this script."""
-    syms = universes()["FUTURES"]
-    frames = [(s, frame(s)) for s in syms]
+    frames = [(s, frame(s)) for s in universes()[asset_class]]
     frames = [(s, f) for s, f in frames if f is not None and len(f) > 400]
     allf = pd.concat([f for _, f in frames]).sort_index()
     is_m = allf.index <= IS_END
@@ -85,73 +98,80 @@ def frozen_model():
     return model, frames
 
 
-def today_marks():
-    model, frames = frozen_model()
-    marks = []
-    asof = None
+def current_marks(slot):
+    cfg = SLOTS[slot]
+    model, frames = frozen_model(cfg["asset_class"])
+    out, asof = [], None
     for sym, f in frames:
         f = f.sort_index()
-        r = f["ret"].fillna(0.0).to_numpy(float)
-        c = pd.Series(np.cumprod(1.0 + r) * 100.0, index=f.index)
         pv = float(np.exp(ols_pred(model, f[FEATURES].tail(1).to_numpy(float))[0]))
-        w = float(np.clip(TARGET_VOL / pv, 0.0, VOL_CAP))
-        rs = float(rsi_pos(c).iloc[-1])
-        marks.append({"symbol": sym, "pred_vol_ann": round(pv, 4),
-                      "hold_weight": 1.0 / len(frames),
-                      "rsi_vol_weight": round(w * rs / len(frames), 6),
-                      "rsi_on": bool(rs > 0)})
+        w = float(np.clip(max(cfg["floor"], cfg["target"] / pv), cfg["floor"], cfg["cap"]))
+        gate = 1.0
+        if cfg["use_rsi"]:
+            r = f["ret"].fillna(0.0).to_numpy(float)
+            c = pd.Series(np.cumprod(1.0 + r) * 100.0, index=f.index)
+            gate = float(rsi_pos(c).iloc[-1] > 0)
+        out.append({"symbol": sym, "pred_vol_ann": round(pv, 4),
+                    "hold_weight": round(1.0 / len(frames), 6),
+                    "sized_weight": round(w * gate / len(frames), 6),
+                    "gate_on": bool(gate)})
         d = f.index[-1].date().isoformat()
         asof = d if asof is None else max(asof, d)
-    return asof, marks
+    return asof, out
 
 
-def append_mark():
-    asof, marks = today_marks()
-    os.makedirs(os.path.dirname(LEDGER), exist_ok=True)
+def append_mark(slot):
+    cfg = SLOTS[slot]
+    asof, m = current_marks(slot)
+    os.makedirs(os.path.dirname(cfg["ledger"]), exist_ok=True)
     existing = []
-    if os.path.isfile(LEDGER):
-        with open(LEDGER, encoding="utf-8") as fh:
-            existing = [json.loads(line) for line in fh if line.strip()]
-    if any(row.get("asof") == asof for row in existing):
-        print("already marked for %s (%d rows in ledger)" % (asof, len(existing)))
+    if os.path.isfile(cfg["ledger"]):
+        with open(cfg["ledger"], encoding="utf-8") as fh:
+            existing = [json.loads(l) for l in fh if l.strip()]
+    if any(r.get("asof") == asof for r in existing):
+        print("%s: already marked for %s (%d rows)" % (slot, asof, len(existing)))
         return
-    row = {"asof": asof, "recorded_at_utc": pd.Timestamp.now("UTC").strftime("%Y-%m-%dT%H:%M:%SZ"),
-           "code": code_fingerprint(), "claim": CLAIM, "variants": VARIANTS,
-           "model_fit_window": ".." + IS_END, "marks": marks}
-    with open(LEDGER, "a", encoding="utf-8") as fh:
+    row = {"slot": slot, "asset_class": cfg["asset_class"], "asof": asof,
+           "recorded_at_utc": pd.Timestamp.now("UTC").strftime("%Y-%m-%dT%H:%M:%SZ"),
+           "code": code_fingerprint(), "claim": cfg["claim"],
+           "params": {"cap": cfg["cap"], "target_vol": cfg["target"], "floor": cfg["floor"],
+                      "rsi_gate": cfg["use_rsi"]},
+           "model_fit_window": ".." + IS_END, "marks": m}
+    with open(cfg["ledger"], "a", encoding="utf-8") as fh:
         fh.write(json.dumps(row, sort_keys=True) + "\n")
-    spec = {"claim": CLAIM, "variants": VARIANTS, "forward_bar_z": FORWARD_BAR_Z,
-            "registered": row["recorded_at_utc"], "code": row["code"],
-            "promotion_rule": ("promote only if, at n>=60 forward marks, mean daily return of "
-                               "rsi_vol is not below hold by more than 50% of hold's mean AND "
-                               "max drawdown improves by >=35%, with |z|>=2.5 on the drawdown ratio"),
-            "kill_rule": "kill if forward max drawdown improvement < 15% at n>=60"}
-    with open(REGISTRY, "w", encoding="utf-8") as fh:
-        json.dump(spec, fh, indent=1, sort_keys=True)
-    print("appended mark for %s (%d contracts)" % (asof, len(marks)))
+    if not os.path.isfile(cfg["spec"]):     # never rewrite an existing registration
+        with open(cfg["spec"], "w", encoding="utf-8") as fh:
+            json.dump({"slot": slot, "asset_class": cfg["asset_class"], "claim": cfg["claim"],
+                       "params": row["params"], "bar_z": cfg["bar_z"],
+                       "registered": cfg["registered"], "code": row["code"],
+                       "promotion_rule": cfg["promotion"], "kill_rule": cfg["kill"]},
+                      fh, indent=1, sort_keys=True)
+    print("%s: appended %s (%d symbols)" % (slot, asof, len(m)))
 
 
 def report():
-    if not os.path.isfile(LEDGER):
-        print("no ledger yet; run --append")
-        return
-    rows = [json.loads(line) for line in open(LEDGER, encoding="utf-8") if line.strip()]
-    rows.sort(key=lambda r: r["asof"])
-    print("ledger: %d marks, %s .. %s" % (len(rows), rows[0]["asof"], rows[-1]["asof"]))
-    if len(rows) < 2:
-        print("need >=2 marks for any forward measurement (this is the honest state: nothing to prove yet)")
-        return
-    print("marks are exposure targets, not returns; forward return/drawdown needs price marks.")
-    print(json.dumps(rows[-1]["marks"][:3], indent=1))
+    for slot, cfg in SLOTS.items():
+        p = cfg["ledger"]
+        if not os.path.isfile(p):
+            print("%s: no ledger yet" % slot)
+            continue
+        rows = [json.loads(l) for l in open(p, encoding="utf-8") if l.strip()]
+        rows.sort(key=lambda r: r["asof"])
+        print("%s: %d marks, %s .. %s" % (slot, len(rows), rows[0]["asof"], rows[-1]["asof"]))
+        if len(rows) < 2:
+            print("   need >=2 marks; nothing to measure yet (honest state)")
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
+    ap.add_argument("--slot", default="all", choices=list(SLOTS) + ["all"])
     ap.add_argument("--append", action="store_true")
     ap.add_argument("--report", action="store_true")
     a = ap.parse_args(argv)
+    slots = list(SLOTS) if a.slot == "all" else [a.slot]
     if a.append:
-        append_mark()
+        for s in slots:
+            append_mark(s)
     if a.report or not a.append:
         report()
 
