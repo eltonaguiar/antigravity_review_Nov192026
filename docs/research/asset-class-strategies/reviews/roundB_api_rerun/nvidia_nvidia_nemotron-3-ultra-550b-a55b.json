@@ -1,0 +1,23 @@
+{
+  "spec": "nvidia/nvidia/nemotron-3-ultra-550b-a55b",
+  "requested_model": "nvidia/nemotron-3-ultra-550b-a55b",
+  "provider": "nvidia",
+  "status": 200,
+  "served": "nvidia/nemotron-3-ultra-550b-a55b",
+  "finish": "stop",
+  "text": "1. WEAKEST CLAIM: Claim 12. The gates use materially different thresholds: [GATE] min_profit_factor=1.30, max_drawdown=0.35, max_pbo=0.20; [MRPY] MIN_PF=1.5, MDD_GATE_THRESHOLD=0.20, PBO_THRESHOLD=0.55. A strategy with PF=1.4, MDD=0.30, PBO=0.30 passes [GATE] but fails [MRPY], so “0/10 money-ready” may be a gate artifact. Cheapest falsification: run both gate implementations on the CRYPTO H-119 ledger (n=439, derived from public Binance klines) and observe contradictory verdicts (e.g., [GATE] DSR 0.59 fails 0.95 while [MRPY] DSR 0.0 fails; [GATE] PBO 0.0 passes 0.20 while [MRPY] PBO 0.0 passes 0.55). Runnable in minutes on existing ledger.\n\n2. DEFENDED CLAIM: Claim 9. Short-horizon ML shows statistically significant AUC (0.5459) but gross profit 0.39 bp/decision vs. 11–25 bp round-trip costs (28–64× gap). This separation of statistical skill from economic viability is robust across 40 cells, 5 folds, and two symbols.\n\n3. METHOD FLAWS:\n   a) Gate threshold inconsistency: [GATE] min_profit_factor=1.30 vs [MRPY] MIN_PF=1.5; [GATE] max_drawdown=0.35 vs [MRPY] MDD_GATE_THRESHOLD=0.20; [GATE] max_pbo=0.20 vs [MRPY] PBO_THRESHOLD=0.55.\n   b) DSR trial count uses CLASS_TRIAL_ESTIMATES (policy constants: CRYPTO 49, EQUITY 49, etc.) instead of measured trial counts, making DSR unreliable.\n   c) Cost constants differ across layers: CRYPTO round-trip cost is 9.94 bp in [A3], 15 bp in [MRPY], 40 bp in [PROT] (20 bp/side), rendering net expectancy non-comparable.\n\n4. NEW IDEAS:\n   CRYPTO: Rule – 4h SMA trend filter on top-10 USDT pairs; long if SMA_fast > SMA_slow else cash. Grid: fast∈{20,50,100}, slow∈{100,200,300} (6). Cost sensitivity: moderate (~10 bp/turn). Data: Binance 4h klines. KILL RULE: annualized net Sharpe < 0.5.\n   EQUITY+ETF: Rule – Sector rotation with 10 GICS sector ETFs; long top N by 12m momentum. Grid: lookback∈{3,6,9,12m}, top N∈{2,3,4}, rebalance∈{monthly,quarterly} (6). Cost sensitivity: low (~5 bp/turn). Data: Yahoo Finance sector ETFs. KILL RULE: net Sharpe < 0.8.\n   FOREX: Rule – G10 carry basket; long top N currencies by 3m rate vs USD. Grid: top N∈{1,2,3}, rate source∈{policy,3m LIBOR}, rebalance∈{weekly,monthly} (6). Cost sensitivity: low (~2 bp/turn). Data: FRED rates, Yahoo FX. KILL RULE: annual net return < 1%.\n   BOND: Rule – Bond ETF carry; long top N by distribution yield minus expense ratio. Grid: carry measure∈{yield,roll-down}, top N∈{1,2,3}, rebalance∈{monthly,quarterly} (6). Cost sensitivity: low (~3 bp/turn). Data: Yahoo bond ETFs. KILL RULE: net Sharpe < 0.6.\n   COMMODITY+FUTURES: Rule – Futures term-structure carry; long front contract if roll yield (front-second)/front > threshold. Grid: threshold∈{0%,1%,2%}, holding∈{1m,3m}, sector∈{energy,metals,ags} (6). Cost sensitivity: moderate (~10 bp/turn incl. roll). Data: Yahoo =F series (roll-adjusted). KILL RULE: net Sharpe < 0.5.\n\n5. WORKED EXAMPLE: Family-wise α=0.05, N=77. Per-trial α = 0.05/77 = 0.000649. Two-sided critical z = Φ⁻¹(1 − 0.000649/2) = Φ⁻¹(0.999675) = 3.40.",
+  "usage": {
+    "prompt_tokens": 12539,
+    "completion_tokens": 8544,
+    "total_tokens": 21083,
+    "prompt_tokens_details": {
+      "cached_tokens": 8768
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 7382
+    }
+  },
+  "secs": 123.9,
+  "prompt_file": "reviews\\promptB_critique.txt",
+  "asked_utc": "2026-12-13T23:30:52Z"
+}
