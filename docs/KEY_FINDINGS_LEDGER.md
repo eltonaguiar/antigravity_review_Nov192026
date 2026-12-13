@@ -38,6 +38,20 @@ human index — the JSONL is the detail of record for basis/evidence fields).
 | KF-2026-011 | 2026-12-13 | crypto-ml | E2 ETH 180m multi-year FAILS 0/2 models (gross −4.33…+0.72bp/yr); KF-2026-005 watch CLOSED | measured |
 | KF-2026-012 | 2026-12-13 | per-class-gate | Hermes intrabar surface verified in `money_ready_verdict.json` @2026-12-09T13:24:08Z; `money_ready=[]` 0/10 exact; relayed values drift slightly | cited-read |
 | KF-2026-013 | 2026-12-13 | per-class-gate | Gate board re-run 2026-12-13 identical to 2026-12-09 (REJECT; CRYPTO H-119 n=439 DSR .59<.95, DD .52>.35, Sharpe .52<1) — ledger not grown (482 rows) | cited-read |
+| KF-2026-014 | 2026-12-13 | crypto-strategy | Daily BTC>SMA100 regime strategy: OOS Sharpe 0.804 vs EW 0.415, diff CI [−0.335,+1.098] includes 0; DSR .376; fragile to SMA length — NO-IMPROVEMENT | measured |
+| KF-2026-015 | 2026-12-13 | equity-etf-strategy | EQUITY Sharpe 0.957 vs EW 0.994 (CI [−0.34,+0.29]); ETF 0.525 vs 0.832 significantly worse (CI [−0.50,−0.10]); 0/5 folds both — NO-IMPROVEMENT | measured |
+| KF-2026-016 | 2026-12-13 | bond-strategy | 0/14 variants beat EW bond ETFs (Sharpe 0.366 vs 0.463, CI [−0.37,+0.18]); cash earns 0 biases de-risked variants — NO-IMPROVEMENT | measured |
+| KF-2026-017 | 2026-12-13 | commodity-futures-strategy | Commodity ETF 0.517 vs 0.566; futures 0.450 vs 0.552 (spliced, weak evidence); fail at 2x — NO-IMPROVEMENT | measured |
+| KF-2026-018 | 2026-12-13 | forex-strategy | Spot-only FX: net Sharpe −0.05 vs 0.23, gross 0.04; carry/PPP NOT tested — NO-IMPROVEMENT (open: carry) | measured |
+| KF-2026-019 | 2026-12-13 | forex-strategy | FX carry (rate differential, accrual): net Sharpe −0.31 vs EW-with-carry −0.11, gross −0.30, CI [−0.69,+0.27], skew −0.55..−0.79 — NO-IMPROVEMENT; closes KF-018 open item | measured |
+| KF-2026-020 | 2026-12-13 | review-panel | Round-B outside-AI critique: 3/15 panes passed worked-example screen; method flaws echoed our own briefing; verified-real: gate constants conflict (0/334 pass either), BOND cash=0 bias (SHY proxy Sharpe .508 vs EW .463, CI includes 0), N=77 never charged | measured |
+| KF-2026-021 | 2026-12-13 | ops | FRED unreachable over plain HTTP from this PC, reachable via BrowserOS neo in-page fetch; 11 series cached with SHA-256 (EUR/GBP rates stale since 2026-01) | measured |
+| KF-2026-022 | 2026-12-13 | bond-strategy | BOND round-2 with real T-bill cash: Sharpe 0.605 vs EW(monthly, costed) 0.458, CI [−0.21,+0.54] contains 0; 4/14 variants flip sign; maxDD 7.2% vs 19.1% — NO-IMPROVEMENT, artefact real (+0.24 Sharpe) but verdict holds | measured |
+| KF-2026-023 | 2026-12-13 | commodity-futures-strategy | Commodity ETF round-2 T-bill cash: Sharpe 0.832 vs 0.566, CI [−0.17,+0.79] contains 0, return lags EW, 2/5 folds; cash artefact +0.28 Sharpe real, 3/16 flip, NO PASS; OOS only ~7y | measured |
+| KF-2026-024 | 2026-12-13 | equity-strategy | EQUITY round-2 (vol-scaled momentum, reversal, combo): Sharpe 0.916 vs EW 0.994, CI [−0.38,+0.21], 0/5 folds; reversal turnover ~94x/yr costs ~5.3%/yr — NO-IMPROVEMENT | measured |
+| KF-2026-025 | 2026-12-13 | crypto-strategy | Funding carry: headline V3 Sharpe −1.40 CI [−4.28,+1.08]; V1 always-on BTC+ETH clears literal bar on notional but ~3.2% on capital < 4.06% cash, 2x test vacuous, not claimed; 2021 carried the history — NO-IMPROVEMENT | measured |
+| KF-2026-026 | 2026-12-13 | forex-strategy | FX carry robust to stale EUR/GBP rates: ex-EUR/GBP Sharpe +0.03 vs −0.09 CI [−0.30,+0.54]; carried-forward −0.25 vs −0.11 CI [−0.64,+0.28]; both NO-IMPROVEMENT (post-hoc, not trials) | measured |
+| KF-2026-027 | 2026-12-13 | commodity-futures-strategy | COT positioning (publication-lagged): Sharpe 0.790 vs EW 0.610, CI [−0.06,+0.47] contains 0, return lags EW, 1/5 folds; lift is ~50% exposure de-risking — NO-IMPROVEMENT | measured |
 
 ## Entries
 
@@ -65,6 +79,19 @@ Detail lives in `key_findings_ledger.jsonl` (same IDs). Headlines with evidence:
   2026-12-13): intrabar PF/WR/n per class + `money_ready=[]` (0/10).
 - **KF-2026-013** — validation gate re-run 2026-12-13 on the current
   482-row `forward_observations.jsonl`: board unchanged (REJECT).
+- **KF-2026-014..018** — round-1 per-class strategy studies under
+  `docs/research/asset-class-strategies/<class>/` (protocol in `PROTOCOL.md`,
+  hypotheses pre-registered in each `HYPOTHESES.md`): all five NO-IMPROVEMENT
+  vs same-universe equal-weight buy-and-hold, walk-forward, costs charged.
+- **KF-2026-019** — `forex/round2/` (carry; reran 6/6 tests + `run.py --offline`).
+- **KF-2026-020** — `reviews/ROUNDB_DIGEST.md` (panel scoring + verified method flaws).
+- **KF-2026-021** — `data_fred/MANIFEST.json` (neo-fetched FRED cache).
+- **KF-2026-022** — `bond/round2/` (T-bill cash; reran tests + `run.py --offline`).
+- **KF-2026-023** — `commodity_futures/round2/` (T-bill cash + inverse-vol trend; reran 4/4 tests + `run.py --offline`).
+- **KF-2026-024** — `equity_etf/round2/` (vol-scaled momentum + reversal; reran 4/4 tests + `run.py --offline`).
+- **KF-2026-025** — `crypto/round2_funding/` (funding carry; reran 6/6 tests + `run.py --offline`).
+- **KF-2026-026** — `forex/round2/results_sens_*.json` (stale-rate sensitivities).
+- **KF-2026-027** — `cot/` (CFTC COT with publication lag; reran 4/4 tests).
 
 ## How to append
 
