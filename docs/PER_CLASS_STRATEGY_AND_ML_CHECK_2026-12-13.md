@@ -473,6 +473,41 @@ Two notes on the harness, because they change how the table reads:
 - Futures has only 2 symbols and 11 trades in the confirm window. Its 0.73 Sharpe is one or two
   trades, not a result.
 
+### 12.2 Intraday ML on 1h bars, at a 20 bp cost floor
+
+Setup: Binance 1h bars, BTCUSDT and ETHUSDT, 35,999 bars each (2022-11 → 2026-12-13). Purged and
+embargoed walk-forward, refit every 400 bars, only the last 40% is scored. Signal at the close of
+bar *t*, entry at `open[t+1]`, exit at `open[t+1+H]`, blocks spaced H apart so returns never overlap.
+Horizons 60 and 180 minutes; models LOGIT and gradient boosting; two feature sets (price only, and
+price plus taker-buy flow); thresholds 0.55/0.60/0.65; long/short and long-only. 94 scored cells.
+
+**The cost floor is 20 bp per round trip**, not 10 (`run.py --gate-cost 20`). That is the crypto cost
+of record, not a convenient number.
+
+| cost | cells with positive net Sharpe | best cell | median cell |
+|---|---|---|---|
+| 5 bp | 1 of 94 | +0.30 | −1.71 |
+| 10 bp | 1 of 94 | +0.01 | −3.17 |
+| **20 bp** | **0 of 94** | **−0.56** | **−5.98** |
+
+What the cells say:
+
+- **Nothing passes at 20 bp.** 0 of 94 cells clear the gate (Bonferroni alpha 0.00053). The best
+  cell is BTCUSDT 1h, LOGIT on price features, threshold 0.65, long/short, 63 trades, Sharpe −0.56.
+- **There is no probability skill.** The best Brier skill score across all 94 cells is 0.00048. A
+  model with no skill can still show a fine hit rate when the base rate of the window is high.
+- **Hit rates are a trap here.** They run from 0.50 to 0.71, but the best hit-rate cells are the
+  small-sample ones and their net Sharpe is negative. Same lesson as §7: a hit rate is not a return.
+- **Taker flow does not help.** The best flow cell is −1.40 at 20 bp, and price-only beats
+  price+flow in 17 of 46 matched pairs — a coin flip.
+- **The sample is big enough to trust the negative.** 80 of the 94 cells have at least 150 trades at
+  20 bp, and the largest cell has 7,152.
+
+So the earlier reading of "1h skill, 55.0% hit against a 50.7% base, just under a 20 bp round trip"
+was too generous. With the cost floor at 20 bp and a multiple-testing correction, the same grid gives
+nothing. Re-running these 94 cells will not change that. What could: a signal this data does not
+contain (order book depth, funding, open interest), or a slower horizon, which §12 already fails.
+
 **What this leaves.** No timing rule on daily bars beat holding out of sample in five fair tests.
 Volatility targeting is a risk lever — it roughly halves the drawdown at a fixed return per unit of
 risk — not alpha. The only thing left with a measured edge is the intraday ML result from §6 (55.0%
