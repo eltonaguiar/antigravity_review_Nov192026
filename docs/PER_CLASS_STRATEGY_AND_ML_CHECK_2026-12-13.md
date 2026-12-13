@@ -332,6 +332,21 @@ sits in the single bar after the signal. Two consequences:
 So the forward test must log the fill bar, not only the fill price. A forward book that enters late
 will show PF near 1 and look like "the edge decayed" when it is the execution that failed.
 
+### 9.1 Is it reversion, or is it a long-only bet on the class going up?
+
+The short side of the same rule answers that: short the top decile of the 5-day return, same cost.
+If only the long side pays, the "edge" is drift wearing a reversion label. If both pay, it is
+reversion and the long side is not a one-way bet.
+
+| symbol | long, bottom decile | short, top decile | verdict |
+|---|---|---|---|
+| SHIB | PF 2.58 (n=88) | PF 1.45 (n=60) | both sides pay → reversion, not drift |
+| DOGE | PF 2.23 (n=131) | PF 0.23 (n=95) | long side only → partly drift |
+| WIF | PF 1.74 (n=32) | PF 0.32 (n=27) | long side only |
+
+SHIB is the only one where the effect is two-sided. That is the strongest single fact in favour of
+the registered test, and it is not stronger than that: one symbol, 88 trades, one bar of timing.
+
 ---
 
 ## 10. What is now registered

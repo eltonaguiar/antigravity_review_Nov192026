@@ -45,7 +45,9 @@ What we have tried, what the numbers say, and where the evidence lives. Newest f
    **Known weakness:** one bar of entry delay turns it into a loser (PF 2.58 → 0.76 at 120 bp).
    The edge is the single bar after the signal, so the fill has to be at the close the signal is
    read on, and the forward book must log the fill bar. Parameter grid: 9 of 9 cells above PF 1.0
-   on SHIB; WIF, a symbol that was not in the search, only 4 of 9.
+   on SHIB; WIF, a symbol that was not in the search, only 4 of 9. Shorting the top decile also pays
+   on SHIB (PF 1.45), so the effect is two-sided there — reversion, not just drift. DOGE and WIF are
+   long side only.
 2. BTC 200-day momentum. Still a lead; the sweep put xover50_200 ahead of it on confirm, so it is
    not special.
 

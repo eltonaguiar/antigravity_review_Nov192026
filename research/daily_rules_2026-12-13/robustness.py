@@ -72,6 +72,39 @@ def stats(trades: list[dict]) -> dict:
     return {"n": st["n"], "pf": st["pf"], "wr": st["wr"], "mean_pct": st["mean_pct"]}
 
 
+def trades_any(s: pd.Series, w: pd.Series) -> list[dict]:
+    """Round trips for a book that can be long or short (w in {-1, 0, +1})."""
+    net = net_returns(w, s.pct_change(), COST_BPS).fillna(0.0)
+    held = w.shift(1).fillna(0.0)
+    out, acc, entry = [], None, None
+    for dt, h, r in zip(s.index, held.to_numpy(), net.to_numpy()):
+        if h != 0:
+            if acc is None:
+                acc, entry = 1.0, dt
+            acc *= 1 + r
+        elif acc is not None:
+            out.append({"year": int(entry.year), "ret": acc - 1})
+            acc, entry = None, None
+    if acc is not None and entry is not None:
+        out.append({"year": int(entry.year), "ret": acc - 1})
+    return out
+
+
+def symmetric_check(s: pd.Series) -> dict:
+    """Short the top decile of the same 5-day return.
+
+    If the long side pays and the short side loses, the edge may be drift with a
+    reversion entry. If both sides pay, it is reversion, and the long side is not
+    a one-way bet on the class going up.
+    """
+    r5 = s.pct_change(5)
+    thr = r5.rolling(252).quantile(0.90)
+    short = -(r5 > thr).astype(float)
+    long_ = (r5 < r5.rolling(252).quantile(0.10)).astype(float)
+    return {"long_bottom_decile": stats(trades_any(s, long_)),
+            "short_top_decile": stats(trades_any(s, short))}
+
+
 def variant_weights(s: pd.Series, lookback: int, decile: float) -> pd.Series:
     """The same idea with a different drop window and a different decile."""
     r = s.pct_change(lookback)
@@ -119,6 +152,7 @@ def main() -> None:
             "delayed_entry": stats(delayed),
             "by_year": years,
             "parameter_grid": variant_grid(s),
+            "symmetric": symmetric_check(s),
         }
         b = out["symbols"][sym]
         print(f"\n{sym}  {b['start']} -> {b['end']}  ({b['bars']} bars)  cost {COST_BPS:g} bp")
@@ -145,6 +179,13 @@ def main() -> None:
         }
         for k, v in b["parameter_grid"].items():
             print(f"    {k:9s} n={v['n']:3d} pf={v['pf']}  mean={v['mean_pct']}%")
+        sy = b["symmetric"]
+        summary[sym]["short_top_decile_pf"] = sy["short_top_decile"]["pf"]
+        summary[sym]["both_sides_pay"] = bool(
+            sy["long_bottom_decile"]["pf"] is not None and sy["long_bottom_decile"]["pf"] > 1.0
+            and sy["short_top_decile"]["pf"] is not None and sy["short_top_decile"]["pf"] > 1.0)
+        print(f"    short top decile n={sy['short_top_decile']['n']:3d} "
+              f"pf={sy['short_top_decile']['pf']}  mean={sy['short_top_decile']['mean_pct']}%")
     out["summary"] = summary
 
     path = os.path.join(RESULTS, "robustness.json")
