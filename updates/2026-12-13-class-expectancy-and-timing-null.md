@@ -74,8 +74,8 @@ z > 1.96, and the beta share (asset's move ÷ recorded net return).
    windows: these are long-biased rules capturing a fraction of drift after stops and costs.
    That is beta, and the summary site already says so — this quantifies it.
 4. **The biggest class cannot be measured at all.** FUTURES (24,240 fills) and FOREX (19,483)
-   have no local daily bars (0 % coverage), and COMMODITY has 3.8 %. 43,723 of 106,790 fills (40.9 %) have zero coverage; 47,803 (44.8 %) share counting COMMODITY's
-   unmeasured portion. Reported as unmeasured, never as zero. An earlier draft of this note said
+   have no local daily bars (0 % coverage), and COMMODITY has 3.8 %. 43,723 of 106,790 fills
+   (40.9 %) have zero coverage; 47,803 (44.8 %) share counting COMMODITY's unmeasured portion. Reported as unmeasured, never as zero. An earlier draft of this note said
    "two thirds"; the committed JSON does not support that ratio.
 
 ## Limits, stated
