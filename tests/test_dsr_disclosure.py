@@ -184,10 +184,16 @@ def case_unmatched_phrasings():
         record("phrasing %d with a basis beside it: exit 0" % i, rc == 0, "rc=%d\n%s" % (rc, out))
     # a disclosure that starts in the same sentence as the count must not be blanked
     # away with the claim ("... leaves 1 rows clearing 0.95. DSR basis: V = ...")
-    inline = ('<p>That variant leaves <b>1</b> rows clearing 0.95. DSR basis: V = 0.0221017; '
-              'SD = 0.148667; N = 237; construction = cross-sectional (sr0 = SD_cs * bracket(N), '
+    # Derive the pooled-hurdle numbers: they move with the ledger (the coupling gate
+    # forces a re-measurement on every repricing), and a hard-coded literal makes this
+    # case fail for a stale fixture rather than for the rule under test.
+    with open(os.path.join(ROOT, "docs", "dsr_dispersion_measurement.json"), encoding="utf-8") as fh:
+        pooled = json.load(fh)["measurements"]["pooled_cluster_hurdle"]
+    inline = ('<p>That variant leaves <b>1</b> rows clearing 0.95. DSR basis: V = %.7f; '
+              'SD = %.6f; N = %d; construction = cross-sectional (sr0 = SD_cs * bracket(N), '
               'measured into <code>docs/dsr_dispersion_measurement.json</code> as '
-              'pooled_cluster_hurdle).</p>')
+              'pooled_cluster_hurdle).</p>'
+              % (float(pooled["v"]), float(pooled["sd"]), int(pooled.get("rows") or 237)))
     repo = make_repo({"inline.html": inline})
     rc, out = run(repo, "--strict")
     record("count immediately followed by its basis: exit 0", rc == 0, "rc=%d\n%s" % (rc, out))
