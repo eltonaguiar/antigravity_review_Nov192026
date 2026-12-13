@@ -65,3 +65,56 @@ signal.
 A second crypto dataset (different venue or period) where no-100 beats base in BOTH halves. Until then this is
 `NOT_PROVEN` and stays out of the live lane. Trial count this round: 6 variants + 2 validation runs; DSR should
 be applied before any of them is revisited.
+
+---
+
+# Addendum — second dataset, DSR, and what the weight cap actually is
+
+date: 2026-12-13 18:28:22 EST
+
+## 1. Re-test of the 20/50 claim on an independent dataset
+Pre-registered rule: replicate iff no-100 beats base on OOS Sharpe AND in BOTH halves AND the bootstrap CI of the
+difference excludes zero. Data: **Yahoo daily, 5y, 8 majors, 1,826 bars, OOS from 2025-06-12** — different source,
+different length, different period from the 1,000-bar panel used in round 3.
+
+| measure | base 20/50/100 | no-100 20/50 |
+|---|---|---|
+| OOS Sharpe | 0.900 | **1.096** |
+| full-sample Sharpe | 0.545 | 0.615 |
+| first half | 0.621 | **0.636** |
+| second half | 0.477 | **0.598** |
+| symbols better | — | 5 of 8 |
+| bootstrap CI of the OOS difference | — | **[-0.00020, +0.00032] — includes zero** |
+
+**Verdict: NOT_REPLICATED.** The direction survives on the independent data (both halves positive, unlike dataset 1
+where the first half was worse), but the effect is statistically indistinguishable from zero and only 5/8 symbols
+improve. Honest classification: *directionally consistent, not significant.*
+
+## 2. Deflated Sharpe over the trial family (12 trials)
+Trials: 6 variants x 2 datasets. Expected max Sharpe under the null from that family: **SR0 = 1.053**.
+- no-100 on the independent dataset: SR 1.096 -> **DSR 0.788** (below the 0.95 bar).
+- no-100 on the original dataset: SR 1.530 -> DSR ~1.0 by the formula, but that dataset already failed the
+  half-split test, so the high DSR is not a rescue; it shows how much T and family variance drive the statistic.
+Also note `(30,60,120)` scored 1.684 and 1.046 — a *different* lookback set performs like the 20/50 one. When several
+neighbouring parameter sets land within noise of each other, that is the signature of selection noise, not of a
+special lookback pair.
+
+## 3. The weight cap: what it actually is
+| dataset | cost assumption | base SR | cap 2x-equal SR | max DD base -> cap | turnover |
+|---|---|---|---|---|---|
+| ds1 (1000 bars) | 10 bps | 0.816 | 1.027 | 0.088 -> 0.052 | -41.5% |
+| ds1 | **0 bps** | 0.958 | 1.117 | — | — |
+| ds2 (1826 bars) | 10 bps | 0.900 | 1.007 | 0.104 -> 0.073 | -41.8% |
+| ds2 | **0 bps** | 1.021 | 1.085 | — | — |
+
+It survives at zero cost on both datasets (+0.158 / +0.064 Sharpe), so it is not purely a cost artefact — but the
+bootstrap of the *mean* difference includes zero on both ([-0.0315%, +0.0244%] and [-0.0263%, +0.0127%]).
+**Interpretation: the cap raises Sharpe by cutting volatility, not by adding return.** That is a legitimate risk
+setting (drawdown 0.088 -> 0.052, 0.104 -> 0.073, on 40% less turnover) and an illegitimate "edge". Adopt as a
+sizing rule, never as a signal, and never quote it as alpha.
+
+## 4. Net position after round 3 + addendum
+- CRYPTO champion unchanged: 20/50/100 + 15% vol target, OOS 0.816 (ds1) / 0.900 (ds2).
+- no-100: NOT_PROVEN (directionally consistent, DSR 0.788, 5/8 symbols).
+- cap 2x-equal: **carry forward as risk control only**, 40% less turnover and ~40% lower max DD on both datasets.
+- Nothing promoted. No class baseline dethroned. Paper only.
