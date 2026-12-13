@@ -149,6 +149,23 @@ def test_published_artifacts_carry_the_fix():
     assert minted > 0, "no reminted trade found in the published hub"
 
 
+def test_a_stale_measurement_cannot_silence_the_remint():
+    """The 2026-12-09 mirror re-adopted upstream's pre-fix fills and left the
+    measurement describing the OLDER (reminted) ledger, so nothing was selected and
+    the tool answered "already applied, nothing to re-mint" against a ledger holding
+    none of the stamps. Pin the detection in both directions."""
+    stale = {"generated_utc": "2026-12-08T12:55:54+00:00"}
+    fresh = {"generated_utc": "2026-12-13T16:47:00+00:00"}
+    ledger = {"regenerated_at": "2026-12-09T09:06:23+00:00"}
+    assert efr.measurement_predates_ledger(ledger, stale) is True
+    assert efr.measurement_predates_ledger(ledger, fresh) is False
+    # a missing stamp is unknown, never "stale" - the guard must not invent a failure
+    assert efr.measurement_predates_ledger(ledger, {}) is False
+    assert efr.measurement_predates_ledger({}, stale) is False
+    # falls back to generated_at when the hub carries no regenerated_at
+    assert efr.measurement_predates_ledger({"generated_at": "2026-12-09T09:03:49+00:00"}, stale) is True
+
+
 def test_check_is_green():
     assert efr.check() == 0
 

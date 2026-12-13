@@ -522,11 +522,46 @@ def remint_surface(trades, engine, panels, dates, stems, basis=None):
             "trades": len(trades)}
 
 
+def _ts(value):
+    """Parse an ISO-8601 stamp with a UTC offset into an aware datetime."""
+    return datetime.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+
+
+def measurement_predates_ledger(hub, engine_doc):
+    """True when the by-engine measurement describes an OLDER ledger than the hub's.
+
+    The 2026-12-09 ledger mirror re-adopted upstream's pre-fix fills without re-running
+    `fill_convention_by_engine.py`, so the committed measurement still described the
+    reminted ledger (0 NON_TRADEABLE_FILL engines) while the hub carried none of the
+    stamps. `select_engines` then found nothing to fix and the tool answered "already
+    applied, nothing to re-mint" - a stale artifact silencing the very repair it should
+    trigger. A measurement that predates the ledger it describes is not evidence.
+    """
+    measured = (engine_doc or {}).get("generated_utc")
+    ledger = (hub or {}).get("regenerated_at") or (hub or {}).get("generated_at")
+    if not measured or not ledger:
+        return False
+    try:
+        return _ts(measured) < _ts(ledger)
+    except (TypeError, ValueError):
+        return False
+
+
 def measure(data_adj, data_raw):
     hub = json.load(open(HUB, encoding="utf-8"))
     summary = json.load(open(SUMMARY, encoding="utf-8"))
     engine_doc = json.load(open(ENGINES, encoding="utf-8"))
     selected = select_engines(engine_doc)
+    if not selected and measurement_predates_ledger(hub, engine_doc):
+        raise SystemExit(
+            "emitter_fill_remint: refusing to report 'already applied'. The fill-convention "
+            "measurement (%s) predates the ledger of record (%s), so \"no engine is "
+            "NON_TRADEABLE_FILL\" describes an older ledger, not this one. Re-measure the "
+            "ledger you are about to re-mint, then re-run this tool:\n"
+            "  python tools/fill_convention_by_engine.py --ledger docs/all_trades.json "
+            "--out docs/fill_convention_by_engine.json"
+            % (engine_doc.get("generated_utc"),
+               hub.get("regenerated_at") or hub.get("generated_at")))
     panels, dates, stems, meta = load_panels(data_adj, data_raw)
     if not panels["adj"] and not panels["raw"]:
         raise SystemExit("no price panel readable under %s / %s" % (data_adj, data_raw))
