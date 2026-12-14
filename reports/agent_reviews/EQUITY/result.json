@@ -1,0 +1,503 @@
+{
+ "class": "EQUITY",
+ "baseline": {
+  "hold": {
+   "cagr_pct": 23.63,
+   "max_dd_pct": -30.8,
+   "sharpe": 1.092
+  },
+  "best_grid_sharpe_point": {
+   "cap": 1.5,
+   "target_vol": 0.1,
+   "floor": 0.5,
+   "cagr_pct": 13.45,
+   "max_dd_pct": -16.8,
+   "sharpe": 1.21
+  },
+  "static_blend_sharpe_point": {
+   "sharpe": 1.227,
+   "cagr_pct": 13.66,
+   "max_dd_pct": -16.5,
+   "w_star": 0.507
+  },
+  "naive_20d_sharpe_point": {
+   "sharpe": 1.204,
+   "cagr_pct": 13.4,
+   "max_dd_pct": -16.7
+  },
+  "n_dominating_in_docs_grid": 0,
+  "replicated_in_this_script": {
+   "sharpe": 1.21,
+   "cagr_pct": 13.45,
+   "max_dd_pct": -16.8,
+   "n_days": 1736
+  }
+ },
+ "candidates": [
+  {
+   "name": "baseline_ps_ols_replicated",
+   "description": "Per-symbol OLS (6 feats, IS-fit) vol targeting at the docs best-Sharpe grid point.",
+   "params": {
+    "cap": 1.5,
+    "target_vol": 0.1,
+    "floor": 0.5,
+    "family": "per-symbol OLS"
+   },
+   "cagr_pct": 13.45,
+   "max_dd_pct": -16.8,
+   "sharpe": 1.21,
+   "dominates_hold": false,
+   "cost_stress_x2": {
+    "sharpe": 1.199,
+    "cagr_pct": 13.31,
+    "max_dd_pct": -16.8,
+    "n_days": 1736
+   },
+   "notes": "Reference only. Static blend (1.227) already beats it in docs. Matched-vol static blend: w*=0.507, Sharpe=1.227, CAGR=13.66%, maxDD=-16.5%."
+  },
+  {
+   "name": "ps_ols_finer_grid_max_sharpe",
+   "description": "Per-symbol OLS, finer grid (5 caps x 8 targets x 5 floors = 200), max Sharpe in grid.",
+   "params": {
+    "cap": 1.0,
+    "target_vol": 0.05,
+    "floor": 0.0,
+    "family": "per-symbol OLS finer grid",
+    "grid_n": 200,
+    "n_dominating_in_grid": 0
+   },
+   "cagr_pct": 4.49,
+   "max_dd_pct": -5.0,
+   "sharpe": 1.701,
+   "dominates_hold": false,
+   "cost_stress_x2": {
+    "sharpe": 1.64,
+    "cagr_pct": 4.33,
+    "max_dd_pct": -5.0,
+    "n_days": 1736
+   },
+   "notes": "ARTEFACT: lowest target/floor = mostly rf cash; static blend Sharpe >> strategy, so timing subtracts value. 0/200 finer-grid configs dominate hold (best CAGR 24.02% at cap1.5/t0.30/fl1.0 but maxDD -32.8%). Matched-vol static blend: w*=0.121, Sharpe=2.102, CAGR=5.59%, maxDD=-4.0%."
+  },
+  {
+   "name": "ps_ewma94_finer_grid_max_sharpe",
+   "description": "Per-symbol EWMA(lambda=0.94) realised vol, same finer grid, max Sharpe.",
+   "params": {
+    "cap": 1.0,
+    "target_vol": 0.05,
+    "floor": 0.0,
+    "family": "per-symbol EWMA94 finer grid",
+    "grid_n": 200,
+    "n_dominating_in_grid": 0
+   },
+   "cagr_pct": 4.35,
+   "max_dd_pct": -3.8,
+   "sharpe": 1.9,
+   "dominates_hold": false,
+   "cost_stress_x2": {
+    "sharpe": 1.841,
+    "cagr_pct": 4.21,
+    "max_dd_pct": -3.9,
+    "n_days": 1736
+   },
+   "notes": "ARTEFACT as above: low-target cash dilution; static blend Sharpe >> strategy. 0 dominating. Matched-vol static blend: w*=0.105, Sharpe=2.279, CAGR=5.25%, maxDD=-3.5%."
+  },
+  {
+   "name": "ps_trail20_basecfg",
+   "description": "Per-symbol 20d trailing realised vol at baseline cfg.",
+   "params": {
+    "cap": 1.5,
+    "target_vol": 0.1,
+    "floor": 0.5,
+    "family": "trail20",
+    "regime": false
+   },
+   "cagr_pct": 13.37,
+   "max_dd_pct": -16.5,
+   "sharpe": 1.202,
+   "dominates_hold": false,
+   "cost_stress_x2": {
+    "sharpe": 1.188,
+    "cagr_pct": 13.2,
+    "max_dd_pct": -16.6,
+    "n_days": 1736
+   },
+   "notes": "Same Sharpe as OLS; forecast choice is immaterial per-symbol. Matched-vol static blend: w*=0.508, Sharpe=1.227, CAGR=13.68%, maxDD=-16.5%."
+  },
+  {
+   "name": "ps_blend_ols_trail20_basecfg",
+   "description": "Per-symbol geometric 50/50 blend of OLS and trailing-20d vol, baseline cfg.",
+   "params": {
+    "cap": 1.5,
+    "target_vol": 0.1,
+    "floor": 0.5,
+    "family": "blend",
+    "regime": false
+   },
+   "cagr_pct": 13.42,
+   "max_dd_pct": -16.7,
+   "sharpe": 1.208,
+   "dominates_hold": false,
+   "cost_stress_x2": {
+    "sharpe": 1.196,
+    "cagr_pct": 13.28,
+    "max_dd_pct": -16.7,
+    "n_days": 1736
+   },
+   "notes": "No gain over OLS alone. Matched-vol static blend: w*=0.507, Sharpe=1.227, CAGR=13.66%, maxDD=-16.5%."
+  },
+  {
+   "name": "ps_ols_regime_basecfg",
+   "description": "Per-symbol OLS, exposure halved when pred vol > per-symbol IS 90th pct (IS thresholds), baseline cfg.",
+   "params": {
+    "cap": 1.5,
+    "target_vol": 0.1,
+    "floor": 0.5,
+    "family": "ols",
+    "regime": true
+   },
+   "cagr_pct": 9.93,
+   "max_dd_pct": -13.0,
+   "sharpe": 1.189,
+   "dominates_hold": false,
+   "cost_stress_x2": {
+    "sharpe": 1.148,
+    "cagr_pct": 9.56,
+    "max_dd_pct": -13.0,
+    "n_days": 1736
+   },
+   "notes": "Regime halving cuts CAGR a lot, Sharpe falls; static blend beats it by more. Matched-vol static blend: w*=0.383, Sharpe=1.316, CAGR=11.08%, maxDD=-12.6%."
+  },
+  {
+   "name": "port_trail20_winner",
+   "description": "Portfolio-level vol targeting: single w_t from 20d trailing vol of the equal-weight portfolio, applied to the portfolio (one turnover charge). Winner = max Sharpe in finer grid among target>=0.10 (lower targets excluded as rf-cash Sharpe inflation).",
+   "params": {
+    "cap": 1.0,
+    "target_vol": 0.1,
+    "floor": 0.25,
+    "family": "portfolio trailing20",
+    "selection": "max Sharpe, target>=0.10, in 200-config finer grid (OOS-selected: grid artefact)",
+    "grid_n": 200,
+    "n_dominating_in_grid": 11
+   },
+   "cagr_pct": 14.23,
+   "max_dd_pct": -15.1,
+   "sharpe": 1.267,
+   "dominates_hold": false,
+   "cost_stress_x2": {
+    "sharpe": 1.218,
+    "cagr_pct": 13.6,
+    "max_dd_pct": -15.4,
+    "n_days": 1736
+   },
+   "notes": "Beats baseline PS-OLS and its matched static blend at near-identical static weight (0.509 vs 0.507). Cap plateau 1.0-2.0 is flat (1.264-1.267). Matched-vol static blend: w*=0.509, Sharpe=1.226, CAGR=13.71%, maxDD=-16.6%.",
+   "static_blend": {
+    "w_star": 0.509,
+    "sharpe": 1.226,
+    "cagr_pct": 13.71,
+    "max_dd_pct": -16.6,
+    "n_days": 1736
+   },
+   "avg_exposure_oos": 0.621,
+   "bootstrap_vs_hold": {
+    "prob_strategy_drawdown_smaller": 1.0,
+    "prob_strategy_cagr_higher": 0.0395,
+    "prob_dominates": 0.0395,
+    "dd_diff_pct_point": 16.16,
+    "dd_diff_pct_ci95": [
+     6.06,
+     29.48
+    ],
+    "cagr_diff_pct_point": -9.65,
+    "cagr_diff_pct_ci95": [
+     -22.92,
+     0.99
+    ]
+   },
+   "bootstrap_vs_baseline_ps_ols": {
+    "prob_strategy_drawdown_smaller": 0.635,
+    "prob_strategy_cagr_higher": 0.6905,
+    "prob_dominates": 0.482,
+    "dd_diff_pct_point": 1.41,
+    "dd_diff_pct_ci95": [
+     -4.84,
+     7.79
+    ],
+    "cagr_diff_pct_point": 0.81,
+    "cagr_diff_pct_ci95": [
+     -2.79,
+     4.15
+    ]
+   },
+   "halves_sharpe": {
+    "2020-2022": 1.061,
+    "2023+": 1.437,
+    "baseline_ps_ols_2020-2022": 0.952,
+    "baseline_ps_ols_2023+": 1.616
+   }
+  },
+  {
+   "name": "port_trail20_dominating",
+   "description": "Portfolio trailing-20d, highest-CAGR dominating config in finer grid (CAGR and maxDD both beat hold).",
+   "params": {
+    "cap": 2.0,
+    "target_vol": 0.2,
+    "floor": 0.75,
+    "family": "portfolio trailing20",
+    "grid_n": 200,
+    "n_dominating_in_grid": 11
+   },
+   "cagr_pct": 25.75,
+   "max_dd_pct": -29.6,
+   "sharpe": 1.116,
+   "dominates_hold": true,
+   "cost_stress_x2": {
+    "sharpe": 1.071,
+    "cagr_pct": 24.45,
+    "max_dd_pct": -29.9,
+    "n_days": 1736
+   },
+   "notes": "Dominates hold on point estimates (avg exposure ~1.26x incl. leverage) but Sharpe 1.116 < baseline 1.210; bootstrap P(dominates hold)=0.46 -- a coin flip. Matched-vol static blend: w*=1.062, Sharpe=1.084, CAGR=24.85%, maxDD=-32.5%."
+  },
+  {
+   "name": "port_trail20_max_timing_diff",
+   "description": "Portfolio trailing-20d config maximising (Sharpe - matched-static Sharpe) among target>=0.10 pt20 grid configs.",
+   "params": {
+    "cap": 1.0,
+    "target_vol": 0.15,
+    "floor": 0.5,
+    "family": "portfolio trailing20",
+    "timing_diff_sharpe": 0.067
+   },
+   "cagr_pct": 19.3,
+   "max_dd_pct": -21.5,
+   "sharpe": 1.213,
+   "dominates_hold": false,
+   "cost_stress_x2": {
+    "sharpe": 1.192,
+    "cagr_pct": 18.9,
+    "max_dd_pct": -21.8,
+    "n_days": 1736
+   },
+   "notes": "Highest CAGR of the credible pt20 configs; timing adds the most vs constant dilution here but still does not dominate hold. Matched-vol static blend: w*=0.721, Sharpe=1.146, CAGR=18.06%, maxDD=-22.9%."
+  },
+  {
+   "name": "port_blend_basecfg",
+   "description": "Portfolio-level geometric blend of trailing-20d vol and mean per-symbol OLS pred vol, baseline cfg.",
+   "params": {
+    "cap": 1.5,
+    "target_vol": 0.1,
+    "floor": 0.5,
+    "family": "portfolio blend trail20/OLS-avg"
+   },
+   "cagr_pct": 13.66,
+   "max_dd_pct": -16.3,
+   "sharpe": 1.24,
+   "dominates_hold": false,
+   "cost_stress_x2": {
+    "sharpe": 1.234,
+    "cagr_pct": 13.59,
+    "max_dd_pct": -16.3,
+    "n_days": 1736
+   },
+   "notes": "Sharpe above baseline but static blend essentially ties it; no timing value added. Matched-vol static blend: w*=0.501, Sharpe=1.231, CAGR=13.55%, maxDD=-16.3%."
+  },
+  {
+   "name": "port_ewma94_dominating",
+   "description": "Portfolio EWMA(lambda=0.94) vol targeting, highest-CAGR dominating config in finer grid.",
+   "params": {
+    "cap": 2.0,
+    "target_vol": 0.2,
+    "floor": 0.75,
+    "family": "portfolio EWMA94",
+    "grid_n": 200,
+    "n_dominating_in_grid": 4
+   },
+   "cagr_pct": 24.1,
+   "max_dd_pct": -28.7,
+   "sharpe": 1.084,
+   "dominates_hold": true,
+   "cost_stress_x2": {
+    "sharpe": 1.046,
+    "cagr_pct": 23.06,
+    "max_dd_pct": -29.0,
+    "n_days": 1736
+   },
+   "notes": "Barely dominating (CAGR margin ~0.1pp in grid); weaker than pt20 dominating config. Matched-vol static blend: w*=1.030, Sharpe=1.088, CAGR=24.22%, maxDD=-31.7%."
+  },
+  {
+   "name": "invvol_weighted_port_trail20",
+   "description": "Daily inverse-trailing20-vol symbol weights (portfolio), then portfolio trailing-20d vol targeting at cap1.0/tgt0.05/fl0.0 (its grid-region best). Daily weight-turnover cost NOT charged (scalar cost only) -- flatters it.",
+   "params": {
+    "cap": 1.0,
+    "target_vol": 0.05,
+    "floor": 0.0,
+    "family": "inverse-vol weights + portfolio trail20",
+    "invvol_hold_unscaled": {
+     "sharpe": 1.052,
+     "cagr_pct": 6.79,
+     "max_dd_pct": -11.3,
+     "n_days": 1736
+    }
+   },
+   "cagr_pct": 5.82,
+   "max_dd_pct": -8.7,
+   "sharpe": 1.173,
+   "dominates_hold": false,
+   "cost_stress_x2": {
+    "sharpe": 1.111,
+    "cagr_pct": 5.5,
+    "max_dd_pct": -9.2,
+    "n_days": 1736
+   },
+   "notes": "Inverse-vol hold alone: CAGR 6.79%, maxDD -11.3%, Sharpe 1.052 -- downweighting high-vol winners destroys CAGR. Static blend here is vs the inverse-vol portfolio, still beats the strategy. Matched-vol static blend: w*=0.229, Sharpe=1.561, CAGR=7.86%, maxDD=-7.6%."
+  },
+  {
+   "name": "cleaned_universe_ps_ols_basecfg",
+   "description": "Drop non-equity tickers a priori (IDX_* indices, DX-Y.NYB, UVXY/VXX levered vol ETPs, BIL/SHY/TIP bond ETFs; 13 names), per-symbol OLS at baseline cfg. Dominance judged vs ORIGINAL hold.",
+   "params": {
+    "cap": 1.5,
+    "target_vol": 0.1,
+    "floor": 0.5,
+    "family": "per-symbol OLS, cleaned universe",
+    "dropped": [
+     "BIL",
+     "DX-Y.NYB",
+     "IDX_FVX",
+     "IDX_GSPC",
+     "IDX_IRX",
+     "IDX_TNX",
+     "IDX_TYX",
+     "IDX_VIX",
+     "IDX_VIX3M",
+     "SHY",
+     "TIP",
+     "UVXY",
+     "VXX"
+    ],
+    "cleaned_hold_unscaled": {
+     "sharpe": 0.815,
+     "cagr_pct": 19.48,
+     "max_dd_pct": -39.3,
+     "n_days": 1732
+    }
+   },
+   "cagr_pct": 11.8,
+   "max_dd_pct": -21.2,
+   "sharpe": 0.912,
+   "dominates_hold": false,
+   "cost_stress_x2": {
+    "sharpe": 0.903,
+    "cagr_pct": 11.67,
+    "max_dd_pct": -21.2,
+    "n_days": 1732
+   },
+   "notes": "Cleaned hold alone is much WORSE (CAGR 19.48%, maxDD -39.3%, Sharpe 0.815): IDX_VIX/BIL/SHY act as crisis diversifiers in the equal-weight mean, so the baseline hold is flattered by junk tickers. Static blend below is vs each series' own vol-matched original hold. Matched-vol static blend: w*=0.613, Sharpe=1.141, CAGR=15.23%, maxDD=-19.7%."
+  }
+ ],
+ "winner": {
+  "name": "port_trail20_winner",
+  "description": "Portfolio-level vol targeting: single w_t from 20d trailing vol of the equal-weight portfolio, applied to the portfolio (one turnover charge). Winner = max Sharpe in finer grid among target>=0.10 (lower targets excluded as rf-cash Sharpe inflation).",
+  "params": {
+   "cap": 1.0,
+   "target_vol": 0.1,
+   "floor": 0.25,
+   "family": "portfolio trailing20",
+   "selection": "max Sharpe, target>=0.10, in 200-config finer grid (OOS-selected: grid artefact)",
+   "grid_n": 200,
+   "n_dominating_in_grid": 11
+  },
+  "cagr_pct": 14.23,
+  "max_dd_pct": -15.1,
+  "sharpe": 1.267,
+  "dominates_hold": false,
+  "cost_stress_x2": {
+   "sharpe": 1.218,
+   "cagr_pct": 13.6,
+   "max_dd_pct": -15.4,
+   "n_days": 1736
+  },
+  "notes": "Beats baseline PS-OLS and its matched static blend at near-identical static weight (0.509 vs 0.507). Cap plateau 1.0-2.0 is flat (1.264-1.267). Matched-vol static blend: w*=0.509, Sharpe=1.226, CAGR=13.71%, maxDD=-16.6%.",
+  "static_blend": {
+   "w_star": 0.509,
+   "sharpe": 1.226,
+   "cagr_pct": 13.71,
+   "max_dd_pct": -16.6,
+   "n_days": 1736
+  },
+  "avg_exposure_oos": 0.621,
+  "bootstrap_vs_hold": {
+   "prob_strategy_drawdown_smaller": 1.0,
+   "prob_strategy_cagr_higher": 0.0395,
+   "prob_dominates": 0.0395,
+   "dd_diff_pct_point": 16.16,
+   "dd_diff_pct_ci95": [
+    6.06,
+    29.48
+   ],
+   "cagr_diff_pct_point": -9.65,
+   "cagr_diff_pct_ci95": [
+    -22.92,
+    0.99
+   ]
+  },
+  "bootstrap_vs_baseline_ps_ols": {
+   "prob_strategy_drawdown_smaller": 0.635,
+   "prob_strategy_cagr_higher": 0.6905,
+   "prob_dominates": 0.482,
+   "dd_diff_pct_point": 1.41,
+   "dd_diff_pct_ci95": [
+    -4.84,
+    7.79
+   ],
+   "cagr_diff_pct_point": 0.81,
+   "cagr_diff_pct_ci95": [
+    -2.79,
+    4.15
+   ]
+  },
+  "halves_sharpe": {
+   "2020-2022": 1.061,
+   "2023+": 1.437,
+   "baseline_ps_ols_2020-2022": 0.952,
+   "baseline_ps_ols_2023+": 1.616
+  }
+ },
+ "delta_vs_baseline": {
+  "vs_best_grid_point": {
+   "sharpe": 0.057,
+   "cagr_pp": 0.78,
+   "max_dd_pp": 1.7
+  },
+  "vs_hold": {
+   "sharpe": 0.175,
+   "cagr_pp": -9.4,
+   "max_dd_pp": 15.7,
+   "dominates_hold": false
+  },
+  "vs_static_blend_sharpe": 0.041
+ },
+ "verdict": "BEATS baseline best grid point on Sharpe/CAGR/maxDD and beats its matched-vol static blend (timing adds +0.041 Sharpe), but does NOT dominate hold (CAGR 14.23% < 23.63%), is OOS-grid-selected, bootstrap vs the baseline config is a coin flip (P(CAGR higher)=0.69, P(dominates baseline cfg)=0.48), loses the 2023+ half to baseline PS-OLS, and at 2x cost Sharpe falls to ~baseline level. Trust it only as 'portfolio-level trailing vol >= per-symbol OLS at CAP~1/target0.10', not as proven edge. A separate pt20 config dominates hold on point estimates but with bootstrap P(dominates)=0.46 and lower Sharpe.",
+ "method": {
+  "is_fit": "<=2019-12-31",
+  "oos": ">=2020-01-01",
+  "rf": "FRED DGS3MO daily (tools.mdd_block_bootstrap.rf_series)",
+  "cost_bps_rt": 10.0,
+  "cost_stress_x2": "winner/candidates rerun at 2x cost",
+  "selection_warning": "Winner IN GRID selected on OOS (max Sharpe, target>=0.10, pt20 finer grid) -- grid artefact, not untouched OOS proof.",
+  "dominating_candidate_bootstrap_vs_hold": {
+   "prob_strategy_drawdown_smaller": 0.5445,
+   "prob_strategy_cagr_higher": 0.755,
+   "prob_dominates": 0.462,
+   "dd_diff_pct_point": 0.25,
+   "dd_diff_pct_ci95": [
+    -9.32,
+    7.99
+   ],
+   "cagr_diff_pct_point": 2.25,
+   "cagr_diff_pct_ci95": [
+    -4.37,
+    8.85
+   ]
+  }
+ }
+}
