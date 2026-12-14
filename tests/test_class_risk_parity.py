@@ -144,8 +144,9 @@ def test_benchmark_and_book_use_one_exposure_rule():
     w = pd.DataFrame(1.0 / 3, index=idx, columns=R.columns)
     res = book_returns(w, R, rebal_cost=0.0)
     bench = R.fillna(0.0).mean(axis=1)
-    assert np.allclose(res["gross"].to_numpy(), bench.to_numpy()), (res["gross"].tolist(),
-                                                                    bench.tolist())
+    assert float(res["gross"].iloc[0]) == 0.0        # not invested yet on the first row
+    assert np.allclose(res["gross"].iloc[1:].to_numpy(), bench.iloc[1:].to_numpy()), (
+        res["gross"].tolist(), bench.tolist())
 
 
 def test_turnover_is_not_free_when_the_allocation_changes_every_day():
@@ -159,9 +160,14 @@ def test_turnover_is_not_free_when_the_allocation_changes_every_day():
     assert abs(float(hold["turnover"].iloc[1:].sum())) < 1e-12, hold["turnover"].tolist()
     assert abs(float(hold["cost"].iloc[1:].sum())) < 1e-15
 
+    # The renormalising mode does not change the TARGET, so it must be caught on the weights
+    # actually held: they move every day the roster of open markets changes, which is exactly
+    # why that mode is labelled NON_TRADABLE rather than costed.
     old = book_returns(w, R, rebal_cost=REBAL_COST, policy=RENORMALIZE_PRESENT)
-    assert float(old["turnover"].iloc[1:].sum()) > 0.5, old["turnover"].tolist()
-    assert float(old["cost"].iloc[1:].sum()) > 0.0
+    held = old["weights"]
+    assert float(held.diff().abs().sum(axis=1).iloc[2:].sum()) > 0.5, held.to_dict()
+    # the holding mode buys once and then never moves again: an absent bar is a held position
+    assert abs(float(hold["weights"].diff().abs().sum(axis=1).iloc[2:].sum())) < 1e-12
 
 
 def test_rebalance_cost_is_charged_on_the_weights_actually_held():
@@ -180,7 +186,10 @@ def test_fully_present_row_is_unchanged():
     R = pd.DataFrame({"A": [0.01, -0.02, 0.03], "B": [0.00, 0.04, -0.01]}, index=idx)
     w = pd.DataFrame({"A": [0.6, 0.6, 0.6], "B": [0.4, 0.4, 0.4]}, index=idx)
     res = book_returns(w, R, rebal_cost=0.0)
-    assert np.allclose(res["gross"].to_numpy(), (w * R).sum(axis=1).to_numpy())
+    # row 0 establishes the position from cash (nothing is held before it), so the
+    # no-op claim is about the rows where the book is actually invested
+    assert float(res["gross"].iloc[0]) == 0.0
+    assert np.allclose(res["gross"].iloc[1:].to_numpy(), (w * R).sum(axis=1).iloc[1:].to_numpy())
 
 
 def test_a_row_with_no_bars_returns_zero_not_nan():
