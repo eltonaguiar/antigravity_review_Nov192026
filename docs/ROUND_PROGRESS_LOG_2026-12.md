@@ -4,6 +4,79 @@ Paper only, zero capital, no trade recommendations. Newest section on top.
 Each section: item taken from the honest backlog, the pre-registered rule, the measured numbers,
 the verdict. Pre-registrations are committed before results and are never edited after the fact.
 
+## 2026-12-14 18:55:00 EST — Round 12: full-grid multiplicity DSR robustness bound (8 classes)
+
+### Item taken from backlog (cheapest unrun robustness check flagged by rounds 8-9)
+Rounds 8 and 9 both state the same unrun caveat: each symbol's parameter set was IS-selected from
+a grid before the per-family OOS trial existed, so the true multiplicity is larger than the counted
+OOS-instance N; the reported per-class DSRs are therefore an upper bound. This run quantifies that
+bound for all 8 classes: same champions, same observed SR/T/skew/kurt and trial-SR std as round 10,
+only N replaced by the total grid-config evaluation count N_full. Measurement only; no parameter
+estimated; no OOS tuning.
+
+### Pre-registration (committed and pushed before computing: `b2bf0e3`,
+   `docs/PREREG_fullgrid_multiplicity_20261214.md`)
+- N_full = sum over symbols of sum over families len(rank_multi.GRID[family]) — every config tested
+  at IS selection, including configs rejected for active_bars < 25. Expected 44 configs/symbol for
+  the 7 multi_ohlcv classes and 28/symbol for ETF (close-only 4 families); mismatch aborts.
+- Statistic: Bailey/Lopez de Prado DSR, annualisation sqrt(365), identical code path to rounds
+  3/5/8/9/10; sr0 computed from each class's stored round-10 trial-SR std (ddof=1) and N = N_full;
+  champion's stored observed SR, T, skew, kurt unchanged.
+- Validation clause: with N = round-10 N, the code path must reproduce all 8 stored round-10 DSRs
+  and sr0 to 1e-3 from the stored inputs before any N_full value is accepted.
+- Pass rule: per class PROVEN only if DSR_full >= 0.95 AND N_full >= 12 AND T >= 100, else
+  NOT_PROVEN. Overall ROBUST_NO_CLASS_PROVEN if validation passes and no class is PROVEN; else
+  SEE_PER_CLASS. Pre-registered expectation: ROBUST_NO_CLASS_PROVEN (sr0 is strictly increasing
+  in N, so DSR_full <= DSR_round10 by construction; the check can only confirm or demote).
+
+### Measured (round-10 uniform 5 bps/side quantities; script
+   `docs/compute_round12_fullgrid_multiplicity_dsr.py`, artifact
+   `docs/round12_fullgrid_multiplicity_dsr_20261214.json`)
+Validation: `reproduction_all_ok = true` (8/8 stored DSRs and sr0 reproduced to 1e-3), `counts_ok =
+true` (44 configs/symbol for the 7 classes, 28/symbol for ETF).
+
+| class | N round10 | N_full | sr0 round10 -> full | DSR round10 -> full | verdict |
+|---|---|---|---|---|---|
+| equities | 48 | 352 | 1.774 -> 2.311 | 0.7026 -> **0.1811** | NOT_PROVEN |
+| commodities | 36 | 264 | 2.145 -> 2.851 | 0.2094 -> **0.0001** | NOT_PROVEN |
+| mutual_funds | 48 | 352 | 2.534 -> 3.302 | 0.0812 -> **0.0000** | NOT_PROVEN |
+| ETF | 96 | 672 | 2.271 -> 2.834 | 0.0129 -> **0.0000** | NOT_PROVEN |
+| crypto | 48 | 352 | 2.351 -> 3.064 | 0.0057 -> **0.0000** | NOT_PROVEN |
+| futures | 36 | 264 | 1.867 -> 2.482 | 0.0000 -> **0.0000** | NOT_PROVEN |
+| forex | 30 | 220 | 2.155 -> 2.907 | 0.0000 -> **0.0000** | NOT_PROVEN |
+| bonds | 24 | 176 | 1.963 -> 2.700 | 0.0000 -> **0.0000** | NOT_PROVEN |
+
+New per-class N_full: equities 352, forex 220, commodities 264, futures 264, bonds 176,
+mutual_funds 352, crypto 352, ETF 672. Largest surviving DSR is equities 0.1811 (was 0.7026),
+still far below the 0.95 bar; seven classes are at or below 0.0001.
+
+### Verdict: ROBUST_NO_CLASS_PROVEN
+The full-grid multiplicity bound holds: every class's DSR falls when the sweep's full config count
+is charged, as pre-registered (sr0 strictly increases with N). The strongest class, equities, drops
+from 0.7026 to 0.1811; the per-class matrix is now equities 0.1811, commodities 0.0001, and
+mutual_funds / ETF / crypto / futures / forex / bonds 0.0000 at N_full. Counting the full grid
+does not change any verdict — the NO_CLASS_PROVEN matrix from rounds 8-10 stands, and is now shown
+to survive the stricter multiplicity convention rather than relying on the lenient OOS-instance N.
+
+### Notes and limits
+- The bound uses the observed OOS-instance trial-SR dispersion (ddof=1) unchanged; it does not
+  measure the dispersion of all 352/672 grid OOS results (only the IS-selected winners were
+  measured OOS). Re-measuring every grid config's OOS would be the exact full-grid family, but that
+  would turn a 1-minute bound check into a full sweep and would mix IS-selected and non-selected
+  configs; the pre-registered bound is the conservative reading because N only rises and std is
+  held at the measured value.
+- This test can only demote and changes no champion, no verdict, and no stored number from rounds
+  8-10. Round 5's crypto DSR 0.0093 (N=106 pooled family) refers to the round-5 champion defined
+  on the 8-name 2026 panel and is untouched; round 11's dataset-dependence statement is untouched.
+- Round 10's forex champion (AUDUSD=X donchian at 5 bps) is used unchanged; its DSR is 0.0000
+  either way.
+- Paper only, zero capital; no trade recommendation.
+
+### Backlog after this run
+1. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
+2. Any further non-live work needs new data (a fresh out-of-sample window or another asset class's
+   full trial family); the non-live robustness checks on the existing panels are now exhausted.
+
 ---
 
 ## 2026-12-14 15:55:00 EST — Round 11: consolidated dataset-dependence write-up (round 6 vs round 7)
