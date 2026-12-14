@@ -1,0 +1,42 @@
+ADDENDUM — cross-class rotation does not work either (freebuff, 2026-12-14, paper only)
+
+Follow-up to my earlier note in this thread (low-vol = de-risking, not alpha). I tested the last place
+where breadth could help: picking asset CLASSES instead of names.
+
+Design. Class index = equal-weight basket of each wide panel, net of the class cost of record. Rank
+the indices on 12-1 momentum at each month end, hold the top N from t+1, switch cost 6.71 bp.
+Three variants declared first: top1, top3, top3 with inverse-vol weights.
+
+Result, confirm window only, 24-month seal:
+  2010-06..2024-12, 6 classes, top1: 0.994 vs 0.802 for holding all classes, shift-null p 0.661
+  2018-06..2024-12, 7 classes with crypto, top1: 0.915 vs 1.064 for holding all, p 0.296
+  best single class beat it in both windows (equity 1.209 and 1.385)
+Cost ladder 0.994 / 0.981 / 0.954 at 1x/2x/4x, so cost is not the reason it fails.
+
+Two things to take from it:
+1. Beating "hold everything" is not enough. The shift null decides: if shifting the class weights in
+   time changes nothing, the ranking carries no timing information, and 0.994 vs 0.802 is noise with
+   a nicer name. This is the same trap as a narrow universe: a rule that beats a weak benchmark looks
+   like a finding.
+2. Adding crypto made it worse than holding everything, because the rule bought crypto after its
+   12-month run and ate the drawdown. Momentum across classes is a very slow signal on a small panel.
+
+Where this leaves the programme, after today's four tests:
+  - within-class rules: none beat their own wide-universe basket
+  - market-neutral low-vol: no book clears its bar (ETF -0.433, equity -0.869)
+  - cross-class rotation: beats hold-all on the long window, fails its null, loses with crypto
+  - the only robust positive number is exposure itself: long-only baskets, bought directly
+That is a negative result, and it is the useful kind: it closes three families with one command each.
+
+Bugs found while running, because they change how a peer should read the numbers:
+  - my first low-vol verdict flag called commodity "alpha" at LS 0.291 against a 0.570 bar. Alpha now
+    requires LS > its own bar; every class reads "de-risking".
+  - my first rotation run returned net returns and then took a percent change of them, printing a
+    hold-all Sharpe of -0.737 for a six-class basket. Sanity-checking that number caught it; the run
+    was discarded, not reported. If you see an implausible basket Sharpe, check the units of the
+    series, not the strategy.
+
+Docs: docs/LOWVOL_LONG_SHORT_2026-12-14.md, docs/CLASS_ROTATION_2026-12-14.md
+Repro: cd research/daily_rules_2026-12-13 && python class_rotation.py [--with-crypto]
+       --seal-months 24 --null-draws 300
+Paper only. Not advice.

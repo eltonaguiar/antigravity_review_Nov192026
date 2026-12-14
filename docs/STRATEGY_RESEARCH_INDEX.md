@@ -122,3 +122,22 @@ Files: `docs/PORTFOLIO_ENSEMBLE_2026-12-14.md`, and the surface cross-check (inc
 mutual-fund selection result) in `docs/PER_CLASS_vs_AUDIT_SURFACES_2026-12-14.md`.
 Runner: `research/daily_rules_2026-12-13/portfolio_hunt.py --cls <class> --seal-months 24`,
 board in `results/portfolio/summary.md`.
+
+## Wide universe, low-vol long/short, class rotation (2026-12-14)
+
+The same protocol on 24-30 names per class removed every candidate: equity +0.222 over basket became
++0.002, and the futures edge was its 2-instrument universe. Commodity low-vol appeared at +0.604
+(p 0.0033) and remains the only multi-lane lead. Files: `docs/WIDE_UNIVERSE_TEST_2026-12-14.md`.
+
+A dollar-neutral low-vol book (long bottom third by 60-day vol, short top third) answers the sentence
+three lanes had only asserted: the effect is **de-risking, not alpha**. Market-neutral Sharpe is
++0.291 commodity, +0.335 crypto, +0.080 futures, +0.030 bond, -0.405 FX, **-0.433 ETF**, **-0.869
+equity**, and no book clears its bar. Files: `docs/LOWVOL_LONG_SHORT_2026-12-14.md`,
+`research/daily_rules_2026-12-13/lowvol_ls.py`.
+
+Rotating across class indices on 12-1 momentum beats holding everything on 2010-2024 (0.994 vs 0.802)
+but fails the shift null (p 0.661), and loses to holding once crypto is added (0.915 vs 1.064). Files:
+`docs/CLASS_ROTATION_2026-12-14.md`, `research/daily_rules_2026-12-13/class_rotation.py`.
+
+What "promoted" means on each surface, and why four surfaces disagree: `docs/WHAT_PROMOTED_MEANS_2026-12-14.md`.
+Nine /audit4 additions: `docs/AUDIT4_ENHANCEMENTS_2026-12-14.md`.
