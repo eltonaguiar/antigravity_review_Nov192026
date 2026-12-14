@@ -76,6 +76,20 @@ def t_slots_do_not_share_files():
     assert f["claim"] != c["claim"], "slots must register different claims"
 
 
+def t_trail20_slot_is_separate_and_param_free():
+    rp.append_mark("commodity_trail20")
+    spec = json.load(open(rp.SLOTS["commodity_trail20"]["spec"], encoding="utf-8"))
+    assert spec["vol_model"] == "trail20", spec
+    assert spec["params"]["cap"] == 1.5 and spec["params"]["target_vol"] == 0.20
+    assert rp.SLOTS["commodity_trail20"]["ledger"] != rp.SLOTS["commodity"]["ledger"]
+    assert rp.SLOTS["commodity_trail20"]["spec"] != rp.SLOTS["commodity"]["spec"]
+    c2 = json.loads(open(rp.SLOTS["commodity"]["ledger"], encoding="utf-8").readline())
+    assert "trailing" not in c2["claim"].lower(), "slot 2 registration must stay untouched"
+    row = json.loads(open(rp.SLOTS["commodity_trail20"]["ledger"], encoding="utf-8").readline())
+    assert row["vol_model"] == "trail20" and row["model_fit_window"] == "..2019-12-31"
+    assert len(row["marks"]) == 2
+
+
 def t_weights_are_bounded():
     for slot in rp.SLOTS:
         row = json.loads(open(rp.SLOTS[slot]["ledger"], encoding="utf-8").readline())
@@ -91,7 +105,8 @@ check("exactly one mark per date (idempotent append)", t_one_mark_per_date)
 check("claim is a drawdown/return trade, not superiority", t_claim_is_a_trade_not_superiority)
 check("vol model window is frozen at IS end", t_model_window_is_frozen)
 check("slots are isolated (new claim cannot edit old registration)", t_slots_do_not_share_files)
+check("trail20 slot is separate, parameter-free and bounded", t_trail20_slot_is_separate_and_param_free)
 check("exposure weights are bounded by the registered cap", t_weights_are_bounded)
 
-print("%d checks, %d failed" % (5, len(failures)))
+print("%d checks, %d failed" % (6, len(failures)))
 sys.exit(1 if failures else 0)
