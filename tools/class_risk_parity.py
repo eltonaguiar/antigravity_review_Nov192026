@@ -40,6 +40,64 @@ MAX_CLASS_W = 0.40
 VOL_LOOKBACK = 60
 
 
+def cap_weights_row(w, cap=MAX_CLASS_W, tol=1e-12, max_iter=200):
+    """Return (weights, feasible) with every weight <= cap and the row summing to 1.
+
+    The published method clipped at ``cap`` and then divided by the row sum, which
+    rescales the clipped weights straight back above the cap: the constraint the docstring
+    advertises was never enforced. This redistributes the clipped excess across the
+    weights that are still below the cap (water-filling) until none exceeds it.
+
+    ``feasible`` is False when ``cap * n_available < 1``: no allocation of n positive
+    weights can both sum to 1 and respect the cap. That case falls back to equal weight,
+    the allocation closest to the cap, and says so instead of silently violating it.
+    """
+    w = np.asarray(w, dtype=float)
+    mask = np.isfinite(w) & (w > 0)
+    n = int(mask.sum())
+    out = np.zeros_like(w)
+    if n == 0:
+        return out, True
+    if cap * n < 1.0 - tol:
+        out[mask] = 1.0 / n
+        return out, False
+    v = w[mask]
+    v = v / v.sum()
+    for _ in range(max_iter):
+        over = v > cap + tol
+        if not over.any():
+            break
+        excess = float((v[over] - cap).sum())
+        v[over] = cap
+        free = ~over
+        if not free.any():
+            break
+        v[free] += excess * (v[free] / v[free].sum())
+    v = np.minimum(v, cap)
+    v = v / v.sum()
+    out[mask] = v
+    return out, True
+
+
+def cap_weights(df, cap=MAX_CLASS_W):
+    """Row-wise :func:`cap_weights_row`; NaN rows stay NaN so the caller can fill them."""
+    if df.empty:
+        return df
+    rows, flags = [], []
+    for _, row in df.iterrows():
+        vals = row.to_numpy(dtype=float)
+        if not np.isfinite(vals).any():
+            rows.append(vals)
+            flags.append(True)
+            continue
+        fixed, feasible = cap_weights_row(vals, cap)
+        rows.append(fixed)
+        flags.append(feasible)
+    out = pd.DataFrame(rows, index=df.index, columns=df.columns)
+    out.attrs["cap_feasible"] = bool(all(flags))
+    return out
+
+
 def class_series(cls, syms, cap, target, floor, rf_daily):
     frames = [(s, frame(s)) for s in syms]
     frames = [(s, f) for s, f in frames if f is not None and len(f) > 400]
@@ -71,11 +129,30 @@ def class_series(cls, syms, cap, target, floor, rf_daily):
 def inv_vol_weights(R):
     vol = R.rolling(VOL_LOOKBACK, min_periods=20).std()
     w = (1.0 / vol.replace(0, np.nan))
-    w = w.div(w.sum(axis=1), axis=0).clip(upper=MAX_CLASS_W)
-    w = w.div(w.sum(axis=1), axis=0).fillna(0.0)
+    w = w.div(w.sum(axis=1), axis=0)
+    w = cap_weights(w, MAX_CLASS_W).fillna(0.0)
     # monthly rebalance, forward-filled
     w = w.resample("ME").last().reindex(R.index, method="ffill").shift(1).fillna(0.0)
     return w
+
+
+def book_returns(wmat, R, rebal_cost=REBAL_COST):
+    """Net daily return of a weight matrix on a return panel, with one exposure rule.
+
+    ``wmat`` are nominal portfolio weights; ``R`` the per-class returns with NaN where a
+    class has no bar. A row is renormalised over the weights that HAVE a bar, so a sparse
+    date is the same bet for the book as for the ``H.mean(axis=1)`` benchmark. Returns
+    (net, gross, turnover, exposure) so callers and tests can see the denominators.
+    """
+    wmat = wmat.reindex(index=R.index, columns=R.columns).fillna(0.0)
+    present = R.notna()
+    held = wmat * present.astype(float)
+    exposure = held.sum(axis=1)
+    gross_sum = (held * R.fillna(0.0)).sum(axis=1)
+    gross = gross_sum.where(exposure > 0, 0.0) / exposure.where(exposure > 0, 1.0)
+    turn = wmat.diff().abs().sum(axis=1).fillna(0.0)
+    net = gross - turn * rebal_cost
+    return net, gross, turn, exposure
 
 
 def main(argv=None):
@@ -105,10 +182,8 @@ def main(argv=None):
     b = perf(eq)
 
     def book(name, wmat, R):
-        wmat = wmat.reindex(R.index).fillna(0.0)
-        gross = (wmat * R).sum(axis=1)
-        turn = (wmat.diff().abs().sum(axis=1)).fillna(0.0)
-        net = gross - turn * REBAL_COST
+        net, _gross, _turn, _exposure = book_returns(wmat, R)
+        wmat = wmat.reindex(index=R.index, columns=R.columns).fillna(0.0)
         st = perf(net)
         dom = (st["cagr_pct"] > (b["cagr_pct"] or 0) and st["max_dd_pct"] > (b["max_dd_pct"] or 0))
         out["books"][name] = {"stats": st, "dominates_equal_weight_hold": bool(dom),
