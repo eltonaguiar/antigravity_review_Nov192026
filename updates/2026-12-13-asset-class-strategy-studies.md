@@ -58,3 +58,9 @@ ROUND5_PREREG.md before running. Rules (no grid): Faber 210d trend filter and 15
 All 16 NO-IMPROVEMENT on both objectives; largest full-period z = 1.63. A trend filter cuts SPY max drawdown -55% -> -22% vs buy-and-hold (independently recomputed) but vs the matched blend the benefit is the 2007-09 crisis only. KF-2026-040.
 Long-history OHLCV (37 ETF/crypto files, 1993-2007 start) fetched via BrowserOS neo into data_ohlcv/. Peer replies (freebuff, hermes) agree FX carry / crypto funding fail; commodity drawdown effect = same phenomenon (KF-2026-039).
 Pending (not committed here): /audit4 vs /audit /audit2 /audit3 class cross-check and mutual-fund comparison (two agents running).
+
+## Addendum 2026-12-14 (later) - /audit..audit4 class cross-check and mutual-fund comparison (KF-2026-041, 042)
+
+- /audit4 (Challenger Ledger) agrees with our headline (nothing survives; 5-month OOS underpowered) but is a different estimand (signal-pick PF vs incumbent, not same-universe EW). money_ready_verdict.json was REGENERATED 2026-12-14T13:13Z (verified by coordinator against the live file; CRYPTO intrabar PF 0.9772 -> 1.0277); this corrects KF-2026-012. Same-class PFs differ by estimand across pages (CRYPTO 1.03 / 0.81 / 0.26); the /audit ETF table mixes n=75 with PF 1.5558 (policy n=44); audit4 trial count 81 vs 15 cells unreconciled.
+- Mutual-fund prediction work is live-site only (findmutualfunds2), invisible to all audit pages (n=0 INSUFFICIENT_DATA in the gate); its 35 closed positions are a backfilled backtest (created 02-12..15, hold up to 334d): 14W/21L, mean -2.47%, PF 0.467 (recomputed). Five tests proposed, none run.
+- Snapshots under reviews/audit_snapshots/ (small ones); NOT committed: live_dashboard_data.json (21.8MB), live_audit3_audit3_evidence.json (4MB), audit.html (1.4MB); SHA-256 in AUDIT_PAGES_CROSSCHECK.md.
