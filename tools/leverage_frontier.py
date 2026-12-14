@@ -35,6 +35,7 @@ from tools.class_vol_prediction import (COST_BPS_RT, FEATURES, IS_END, OOS_START
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 OUT = os.path.join(ROOT, "docs", "leverage_frontier.json")
+OUT_RF = os.path.join(ROOT, "docs", "leverage_frontier_real_rf.json")
 
 CAPS = [1.0, 1.5, 2.0]
 TARGETS = [0.10, 0.15, 0.20]
@@ -44,9 +45,16 @@ DAYS = 252.0
 
 
 def class_book(cls, syms, model, cap, target, floor, cost, rf_daily):
-    """Return (strategy daily portfolio, hold daily portfolio) for one class."""
+    """Return (strategy daily portfolio, hold daily portfolio) for one class.
+
+    rf_daily is either a scalar annual/252 or a pd.Series of DAILY decimal rates indexed by date.
+    """
     s_cols, h_cols = {}, {}
     for sym, f in syms:
+        if isinstance(rf_daily, pd.Series):
+            rf_vec = rf_daily.reindex(f.index.normalize()).ffill().bfill().to_numpy(float)
+        else:
+            rf_vec = np.full(len(f), float(rf_daily))
         pv = np.exp(ols_pred(model, f[FEATURES].to_numpy(float)))
         w = np.clip(np.maximum(floor, target / pv), floor, cap)
         r_next = f["ret_next"].to_numpy(float)
@@ -57,7 +65,8 @@ def class_book(cls, syms, model, cap, target, floor, cost, rf_daily):
         out = np.zeros(len(f))
         for i in range(len(f)):
             wi = w[i]
-            carry = (1.0 - wi) * rf_daily if wi < 1.0 else -(wi - 1.0) * (rf_daily + LEVER_SPREAD / DAYS)
+            rft = rf_vec[i]
+            carry = (1.0 - wi) * rft if wi < 1.0 else -(wi - 1.0) * (rft + LEVER_SPREAD / DAYS)
             out[i] = wi * r_next[i] - abs(wi - prev) * cost + carry
             prev = wi
         s_cols[sym] = pd.Series(out, index=f.index)
@@ -81,15 +90,28 @@ def build(cls, syms):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--write", action="store_true")
-    ap.add_argument("--rf", type=float, default=0.04, help="annual cash/funding rate")
+    ap.add_argument("--rf", type=float, default=0.04, help="flat annual cash/funding rate")
+    ap.add_argument("--rf-mode", choices=["flat", "fred"], default="flat")
+    ap.add_argument("--rf-csv", default=os.path.join(ROOT, "data", "fred_dgs3mo.csv"),
+                    help="FRED DGS3MO daily 3-month T-bill CSV (DATE,DGS3MO)")
     a = ap.parse_args(argv)
-    rf_daily = a.rf / DAYS
+    if a.rf_mode == "fred":
+        raw = pd.read_csv(a.rf_csv)
+        raw.columns = [c.strip().upper() for c in raw.columns]
+        raw["DATE"] = pd.to_datetime(raw["DATE"])
+        raw["DGS3MO"] = pd.to_numeric(raw["DGS3MO"], errors="coerce")
+        raw = raw.dropna(subset=["DGS3MO"]).set_index("DATE")["DGS3MO"] / 100.0 / DAYS
+        rf_daily = raw.sort_index()
+    else:
+        rf_daily = a.rf / DAYS
 
     out = {"prove_window": OOS_START + "..", "is_fit_window": ".." + IS_END,
            "caps": CAPS, "target_vols": TARGETS, "floors": FLOORS,
-           "rf_annual": a.rf, "leverage_spread_bps": 100.0,
+           "rf_mode": a.rf_mode,
+           "rf_annual": (round(float(rf_daily.mean()) * DAYS, 4) if isinstance(rf_daily, pd.Series) else a.rf),
+           "leverage_spread_bps": 100.0,
            "criterion": "dominates = CAGR > hold AND max drawdown > hold",
-           "corrections": ["leverage cap > 1.0 allowed", "cash earns rf on (1-w)",
+           "corrections": ["leverage cap > 1.0 allowed", "cash earns rf on (1-w); rf is FRED DGS3MO when --rf-mode fred",
                            "combined cross-class book"],
            "classes": {}, "combined_book": {}}
 
@@ -162,9 +184,10 @@ def main(argv=None):
 
     if a.write:
         os.makedirs(os.path.dirname(OUT), exist_ok=True)
-        with open(OUT, "w", encoding="utf-8") as fh:
+        dest = OUT_RF if a.rf_mode == "fred" else OUT
+        with open(dest, "w", encoding="utf-8") as fh:
             json.dump(out, fh, indent=1, sort_keys=True)
-        print("wrote", OUT)
+        print("wrote", dest)
     return out
 
 
