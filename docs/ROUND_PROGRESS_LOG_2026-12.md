@@ -6,6 +6,72 @@ the verdict. Pre-registrations are committed before results and are never edited
 
 ---
 
+## 2026-12-14 12:55:00 EST — Round 10: uniform 5 bps/side robustness re-check of all 8 per-class DSRs
+
+### Item taken from backlog (cheapest unrun robustness check)
+Round 9 backlog item 2: the per-class DSRs from rounds 8-9 were measured under light, class-specific
+cost conventions (equities 2.5, forex 0.5, commodities 1.5, futures 1.0, bonds 1.5, mutual funds 0.0,
+crypto 6.0, ETF 6.0 bps/side). This run re-sweeps and re-measures all 8 classes under one uniform
+**5 bps/side** convention to check whether NO_CLASS_PROVEN is a cost-convention artifact. Measurement
+only; no champion changes; no OOS tuning.
+
+### Pre-registration (committed before computing: `89f2933`, `docs/PREREG_uniform5bps_dsr_20261214.md`)
+- Hypothesis: H0 = at least one class reaches DSR >= 0.95 at uniform 5 bps/side; pre-registered
+  expectation H0 is false (all classes stay NOT_PROVEN).
+- Data: unchanged from rounds 8-9 (`multi_ohlcv.json` 7 classes, `etf_daily_20261214.json` 24 ETFs).
+- Method: identical construction to rounds 8-9, but `cost_bps_side` overridden to 5.0 for every
+  class in BOTH the IS selection pass and the OOS measurement (cost affects IS selection, so the
+  sweep is re-run; no stored trials reused). Same 70/30 split, min_active 25, same GRIDs, same DSR.
+- Pass rule: per class PROVEN only if DSR >= 0.95 AND N >= 12 AND T >= 100; else NOT_PROVEN.
+  Overall: ROBUST_NO_CLASS_PROVEN if reproduction passes and no class is PROVEN; else SEE_PER_CLASS.
+- Validation clause: `cost_override=None` must reproduce all 8 stored round-8/round-9 results
+  (N, trial std, sr0, obs, skew, kurt, DSR; tolerance 1e-3) before any 5 bps number is accepted.
+
+### Validation and reproduction
+Same script with original class costs reproduced all 8 stored results exactly: round-8 DSRs
+equities 0.7593, forex 0.0, commodities 0.2104, futures 0.0232, bonds 0.0, mutual_funds 0.41,
+crypto 0.0051 and round-9 ETF 0.0102; N and champion identity identical for all 8. `all_ok: true`.
+
+### Measured (uniform 5 bps/side, N unchanged from rounds 8/9)
+
+| class | N | trial std | observed SR | sr0 | DSR @5bps | DSR @orig | verdict | champion (vs stored) |
+|---|---|---|---|---|---|---|---|---|
+| equities | 48 | 0.785 | 1.972 | 1.774 | **0.7026** | 0.7593 | NOT_PROVEN | SPY trend_pullback (same) |
+| mutual_funds | 48 | 1.121 | 2.168 | 2.534 | **0.0812** | 0.4100 | NOT_PROVEN | VWELX trend_pullback (same) |
+| commodities | 36 | 0.999 | 1.947 | 2.145 | **0.2094** | 0.2104 | NOT_PROVEN | SI=F momentum (same) |
+| ETF | 96 | 0.902 | 1.828 | 2.271 | **0.0129** | 0.0102 | NOT_PROVEN | SLV momentum (same) |
+| crypto | 48 | 1.040 | 1.595 | 2.351 | **0.0057** | 0.0051 | NOT_PROVEN | XRPUSDT trend_pullback (same) |
+| futures | 36 | 0.870 | 1.450 | 1.867 | **0.0000** | 0.0232 | NOT_PROVEN | RTY=F bollinger (same) |
+| forex | 30 | 1.039 | 1.511 | 2.155 | **0.0000** | 0.0000 | NOT_PROVEN | AUDUSD=X donchian (**changed** from USDJPY=X rsi_mr) |
+| bonds | 24 | 0.991 | 1.230 | 1.962 | **0.0000** | 0.0000 | NOT_PROVEN | TLT bollinger (same) |
+
+Secondary (no verdict authority): ETF with the 19 prior ETF hypothesis trials appended: N=115,
+trial std 0.8712, sr0 2.2471, DSR 0.0175 — same verdict.
+
+### Verdict: ROBUST_NO_CLASS_PROVEN
+No class reaches the 0.95 bar under uniform 5 bps/side. The highest DSR is equities 0.7026
+(sr0 1.774 vs observed 1.972), still far below 0.95. The NO_CLASS_PROVEN matrix stands and is not
+a cost-convention artifact: at 5 bps side the matrix is equities 0.7026, commodities 0.2094,
+mutual_funds 0.0812, ETF 0.0129, crypto 0.0057, futures/forex/bonds 0.0000.
+
+### Notes and limits
+- Direction as predicted: costs rose for 6 classes (equities, forex, commodities, futures, bonds,
+  mutual funds) and fell slightly for crypto and ETF (6 -> 5), so those two DSRs ticked up a hair;
+  neither is near the bar.
+- Because cost enters IS selection, the sweep was re-run. One champion changed identity under the
+  new cost (forex: USDJPY=X rsi_mr -> AUDUSD=X donchian at 5 bps, IS SR -1.652); the class verdict
+  is unchanged (DSR 0.0000).
+- Largest drop: mutual_funds 0.41 -> 0.0812 — the zero-cost convention was the most lenient.
+- T = 300 bars for the 7 `multi_ohlcv` classes, T = 452 for ETF; N values identical to rounds 8/9.
+- Measurement only: nothing promoted, no trade recommendation; round 7's dataset-dependence
+  statement and round 5's crypto DSR 0.0093 stand.
+
+### Backlog after this run
+1. Single consolidated write-up stating, in one place, that the 20/50 vs 20/50/100 config choice is
+   dataset-dependent (round 6 within-panel PROVEN vs round 7 cross-dataset NOT_PROVEN) — the last
+   remaining non-live item, pure write-up.
+2. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
+
 ## 2026-12-14 09:50:00 EST — Round 9: ETF per-class Deflated Sharpe (closes the last NOT_TESTED class)
 
 ### Item taken from backlog (cheapest unrun)
