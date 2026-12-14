@@ -6,6 +6,85 @@ the verdict. Pre-registrations are committed before results and are never edited
 
 ---
 
+## 2026-12-14 09:50:00 EST — Round 9: ETF per-class Deflated Sharpe (closes the last NOT_TESTED class)
+
+### Item taken from backlog (cheapest unrun)
+Round 8 backlog item 2: ETF was the only asset class NOT_TESTED (N=5 < 12 floor). Every other class
+had a per-class DSR from its own discovery-sweep family. This run builds the same kind of family for
+ETF from the existing 24-ETF daily panel and deflates its best OOS result against it. Measurement
+only; no champion changes; no OOS tuning.
+
+### Pre-registration (committed before computing: `6c942f2`, `docs/PREREG_etf_perclass_dsr_20261214.md`)
+- Data: `etf_daily_20261214.json`, 24 US ETFs, close-only daily bars, 1506 bars each
+  (2020-12-14 .. 2026-12-11), 70/30 split at bar 1054 (IS 1054, OOS 452).
+- Family: deterministic sweep, 24 ETFs x 4 close-only `discover.GRID` families (`ema_cross` 12
+  configs, `rsi_mr` 6, `bollinger` 6, `momentum` 4) = 96 slots. `donchian` and `trend_pullback`
+  excluded by construction (need high/low, which this file does not carry). Per (symbol, family):
+  IS-select max IS ann_sharpe with IS active_bars >= 25, then measure OOS ONCE with
+  `discover.backtest` (next-bar execution) at **6 bps/side** (lane ETF convention).
+- Statistic: observed SR = max OOS ann_sharpe in the family; T = OOS bars of that champion; skew/kurt
+  from the champion's OOS stream; sr0 from family trial-SR std (ddof=1) and N; Bailey/Lopez de Prado
+  DSR, identical code path to round 8.
+- Pass rule: PROVEN only if DSR >= 0.95 AND N >= 12 AND T >= 100; else NOT_PROVEN; N < 12 => NOT_TESTED.
+- Validation clause: the DSR code path must reproduce the stored round-8 equities DSR 0.7593 (and
+  skew/kurt) before the ETF numbers are accepted.
+
+### Validation and reproduction
+Re-ran the round-8 equities sweep on the same code path: N=48, observed 2.050, skew 4.596, kurt
+51.765, sr0 1.777, DSR **0.7593** — exact match to the stored `round8_perclass_dsr_20261214.json`.
+ETF sweep: 96 of 96 slots produced an instance (0 dropped); all 24 symbols x 4 families present.
+
+### Measured (ETF family, N=96, T=452 OOS bars)
+Trial SR: mean 0.016, std 0.909, min -2.064, max 1.826; 51 of 96 trials positive.
+Champion: **SLV momentum 100-bar** (IS-selected for SLV momentum; IS SR -0.096), OOS SR **1.826**,
+total_ret 2.177, maxDD -0.425, active 445/452 bars, skew -1.778, kurt 17.24, PSR vs zero 1.000.
+
+| N | trial SR std | sr0 (null expected max) | observed SR | DSR | verdict |
+|---|---|---|---|---|---|
+| 96 | 0.909 | 2.287 | 1.826 | **0.0102** | **NOT_PROVEN** |
+
+Secondary diagnostics (no verdict authority):
+- Adding the 19 prior ETF hypothesis-test trials (primaries + disclosed sensitivities in the three
+  `hyp_etf_*_20261214.json` artifacts): N=115, std 0.878, sr0 2.266, DSR 0.0134 — same verdict.
+  (The pre-registration's parenthetical "the 5 prior trials" was round 8's count for
+  `hyp_etf_xs_momentum` alone; the pre-registered definition was "primaries + disclosed sensitivities
+  in the three files", which totals 19.)
+- Equal-weight portfolio of the top-5 instances' OOS streams: SR 2.640, ret 93.4%, maxDD -15.1%,
+  PF 1.50 (daily rebalance of the 5 best family instances; diagnostic only, selection-biased).
+- Family bests: momentum 1.826, rsi_mr 1.741, bollinger 1.614, ema_cross 1.149. Top-5 families:
+  momentum 2, rsi_mr 2, bollinger 1.
+- No IS->OOS persistence in the tails: the top-5 IS instances (XLV rsi_mr 1.83, XLC ema_cross 1.54,
+  XLU bollinger 1.49, XLP bollinger 1.47, XLC momentum 1.41) are not the top-5 OOS instances.
+
+### Verdict: ETF NOT_PROVEN — per-class DSR matrix now complete, NO_CLASS_PROVEN
+The ETF family's null expected max (sr0 2.287) exceeds its observed best (1.826); DSR 0.0102 is far
+below 0.95. The last untested class is now tested and fails the DSR bar, same as the other seven.
+With this run, all 8 classes in the lane's universe have a per-class DSR and none reaches 0.95:
+equities 0.759 (round 8), mutf 0.410, commodities 0.210, futures 0.023, crypto 0.005, forex 0.000,
+bonds 0.000, ETF 0.010 (this run).
+
+### Notes and limits (stated because they matter)
+- Lenient by construction, same as round 8: each config is IS-selected from 8-12 grid points before
+  the OOS trial exists, so true multiplicity is larger than N=96 and the true DSR is lower.
+- The 6 bps/side ETF cost is heavier than round 8's equity sweep cost (2.5 bps), which lowers SRs
+  and lowers sr0 (cost is a shared drag, so trial dispersion is slightly smaller too); the verdict
+  is not sensitive to this — observed 1.826 is well below sr0 2.287 in either convention.
+- The ETF panel is 6 years (452 OOS bars) and US-listed only; it shares the equity-market factor, so
+  "ETF" here is not an independent test of the equity result, it is an independent family.
+- Champion is a single-asset (SLV, silver) momentum 100-bar config with negative IS SR: a best-of-96
+  artifact, not a candidate. Nothing is promoted; no trade recommendation.
+- Round 7's dataset-dependence statement and round 5's crypto DSR 0.0093 are unchanged.
+
+### Backlog after this run
+1. Single consolidated write-up stating, in one place, that the 20/50 vs 20/50/100 config choice is
+   dataset-dependent (round 6 within-panel PROVEN vs round 7 cross-dataset NOT_PROVEN) — the last
+   remaining non-live item, pure write-up.
+2. Robustness re-check of the per-class DSRs at 5 bps/side uniform costs (round 8/9 used light
+   class-specific costs) — cheap recompute, expected only to lower all numbers.
+3. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
+
+---
+
 ## 2026-12-14 06:50:00 EST — Round 8: per-asset-class Deflated Sharpe, one trial family per class
 
 ### Item taken from backlog (cheapest unrun)
