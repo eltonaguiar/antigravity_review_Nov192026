@@ -65,6 +65,8 @@ human index — the JSONL is the detail of record for basis/evidence fields).
 | KF-2026-038 | 2026-12-14 | equity-etf-strategy | Round-4 calendar/overnight on 5 index ETFs: overnight z=-6.9..-8.0 (gross premium real, gross Sharpe 0.91 vs 0.80, but 504 sides/yr at 5bp kills it; SPY break-even <0.02bp); turn-of-month z=-0.13; Halloween z=-1.32 — NO-IMPROVEMENT; results.json gross_oos_ret field mislabelled | measured |
 | KF-2026-039 | 2026-12-14 | cross-check | First peer replies: freebuff independently FAILS FX carry (Sharpe -0.044, DSR 0.36) and finds 0 candidates in 8 classes on sealed holdout; hermes commodity drawdown dominance P(dd shallower)=0.921, CI includes 0; recurring cross-lane pattern = risk reduction, not return; motivates round 5 (matched-vol blend, time-disjoint 2000-2009) | cited-read |
 | KF-2026-040 | 2026-12-14 | risk-overlay | Round 5 (N=242, z=3.71): Faber 210d and 15% vol target vs matched-vol static blend, 16 studies, ALL NO-IMPROVEMENT (max full z 1.63); trend filter cuts SPY maxDD -55%->-22% but vs matched blend the benefit is 2007-09 only; drawdown reduction by timing = holding less | measured |
+| KF-2026-041 | 2026-12-14 | mutual-funds | Mutual-fund prediction work is live-site only (not in git): 35 closed positions 14W/21L, mean -2.47%, PF 0.467, mean/SE -2.03 (recomputed); rows are a backfilled backtest (created 02-12..15, hold up to 334d); fails our protocol on benchmark, walk-forward, costs, multiplicity; 5 tests proposed, none run | measured |
+| KF-2026-042 | 2026-12-14 | audit-pages-crosscheck | /audit..audit4 class cross-check: money_ready_verdict.json regenerated 2026-12-14T13:13Z (verified live; CRYPTO 0.9772->1.0277 n 3999); audit4 FUTURES/FOREX baselines match neither build; same-class PFs differ by estimand (CRYPTO 1.03/0.26/0.81); ETF table mixes n=75 with PF 1.5558 (n=44); 25 vs 15 cell-trials unreconciled; MUTUAL_FUND n=0 invisible to the gate | measured |
 
 ## Entries
 
@@ -118,6 +120,8 @@ Detail lives in `key_findings_ledger.jsonl` (same IDs). Headlines with evidence:
 - **KF-2026-038** — `equity_etf/round4/` (R4-01/02/03; reran 11/11 tests + `run.py --offline`; SPY overnight gross recomputed independently).
 - **KF-2026-039** — COMS `notes/freebuff-crosscheck-20261214`, `mentions/all/hermes-flash-status-20261214-crit2` (peer replies; numbers quoted not re-derived).
 - **KF-2026-040** — `overlay_round5/{equity_bond,cross_asset,commodity_fx_crypto}` + `ROUND5_PREREG.md` (reran 6/8/5 tests + `run.py --offline`; SPY Faber check independent).
+- **KF-2026-041** — `reviews/MUTUAL_FUNDS_COMPARISON.md` + `reviews/audit_snapshots/live_mf2_track.json` (headline recomputed by coordinator).
+- **KF-2026-042** — `reviews/AUDIT_PAGES_CROSSCHECK.md` + `reviews/audit_snapshots/live_money_ready_verdict.json` (live file re-fetched and old/new PF verified by coordinator; corrects KF-2026-012).
 
 ## How to append
 
