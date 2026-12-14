@@ -49,13 +49,30 @@ from binance_check import klines                             # noqa: E402
 def price_series(test: dict) -> pd.Series | None:
     """Load bars from the test's declared source. A CSV is not assumed."""
     src = test.get("price_source") or {"type": "csv", "path": test.get("price_file")}
-    if src.get("type") == "binance":
+    kind = src.get("type")
+    if kind == "binance":
         try:
             return klines(src["symbol"])
         except Exception as exc:
             print(f"  [source] binance fetch failed: {type(exc).__name__}: {exc}", flush=True)
             return None
-    return load_series(src["path"])
+    if kind == "csv" or "path" in src:
+        return load_series(src["path"])
+    # A source this runner does not own (e.g. yfinance, gated by voltarget_forward.py).
+    # Fail closed: no series, so the caller reports "source unavailable" instead of crashing.
+    print(f"  [source] '{kind}' source for {test.get('id')} is not loaded by this runner", flush=True)
+    return None
+
+
+def owns(test: dict) -> bool:
+    """True when this runner can load the test's price source.
+
+    The registry holds tests for more than one runner; voltarget_forward.py owns
+    the yfinance books. A runner must only judge what it can load, so a test it
+    cannot price is skipped, never silently passed.
+    """
+    src = test.get("price_source") or {"type": "csv", "path": test.get("price_file")}
+    return src.get("type") in (None, "csv", "binance") or "path" in src
 
 
 def pf_of(tr: np.ndarray) -> float | None:
@@ -283,19 +300,31 @@ def main() -> None:
     reg = json.load(open(args.registry, encoding="utf-8"))
     if args.self_test:
         for test in reg["tests"]:
+            if not owns(test):
+                print(f"self-test {test['id']} SKIP (not this runner's source)")
+                continue
             print(f"self-test {test['id']}")
             self_test(test)
         return
 
     if args.verify:
         for test in reg["tests"]:
+            if not owns(test):
+                print(f"{test['id']} SKIP verify (not this runner's source)")
+                continue
             v = verify_accounting(test)
             print(json.dumps(v, indent=1))
+            if "error" in v:
+                print(f"  SKIP {v['error']}")
+                continue
             print("  ACCOUNTING", "MATCHES" if v.get("matches") else "DOES NOT MATCH")
         return
 
     gates = []
     for test in reg["tests"]:
+        if not owns(test):
+            print(f"{test['id']}  SKIP gate (not this runner's source)")
+            continue
         status = record(test)
         print(f"{test['id']}  {test['name']}")
         if "error" in status:
@@ -314,9 +343,19 @@ def main() -> None:
             print(f"  VERDICT {g['verdict'].upper()} — {g['why']}")
 
     if gates:
-        out = {"generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-               "registry_frozen_utc": reg["frozen_utc"], "gates": gates}
         path = os.path.join(STATE, "gate_latest.json")
+        # Other runners (voltarget_forward.py) own tests this runner skips; keep their
+        # verdict instead of overwriting the shared state with only our own gates.
+        kept = []
+        if os.path.exists(path):
+            try:
+                prev = json.load(open(path, encoding="utf-8"))
+                mine = {g["id"] for g in gates}
+                kept = [g for g in prev.get("gates", []) if g.get("id") not in mine]
+            except Exception:
+                kept = []
+        out = {"generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+               "registry_frozen_utc": reg["frozen_utc"], "gates": gates + kept}
         os.makedirs(STATE, exist_ok=True)
         with open(path, "w", encoding="utf-8") as fh:
             json.dump(out, fh, indent=1)
