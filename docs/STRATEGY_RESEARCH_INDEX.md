@@ -107,3 +107,18 @@ Funding was the first mechanism test, not another price rule: no edge at 40 bp w
 1-week hold (time-series z-score worse than 90% of random books; cross-section at Sharpe 0.018,
 DSR 0.50, block CI spanning zero). Details in `PER_CLASS_STRATEGY_AND_ML_CHECK_2026-12-13.md` §13.
 This is closed as a lead at this cost; the mechanism stays open only at lower cost or longer hold.
+
+## Per-class portfolios and the shift null (2026-12-14)
+
+`portfolio_hunt.py` judges the **class portfolio** instead of one symbol, averages a **pre-declared
+ensemble** of seven composites, and replaces the random-entry null with a **circular shift of the
+whole weight matrix**, which is a valid null for a weighting rule (inverse vol has no entry days).
+Deflated Sharpe stays a rejection device, not a promotion gate.
+Result: equity `ens_trend6` 1.558 vs basket 1.336, ETF `xs_lowvol` 0.925 vs 0.815, futures
+`ens_trend6_vol25` 0.866 vs 0.807, all on a sealed 24-month-holdout confirm window; FX, bond ETF,
+commodity and crypto stay noise; meme is not testable. Benjamini-Hochberg over 7 classes leaves 2.
+No forward row exists.
+Files: `docs/PORTFOLIO_ENSEMBLE_2026-12-14.md`, and the surface cross-check (including the
+mutual-fund selection result) in `docs/PER_CLASS_vs_AUDIT_SURFACES_2026-12-14.md`.
+Runner: `research/daily_rules_2026-12-13/portfolio_hunt.py --cls <class> --seal-months 24`,
+board in `results/portfolio/summary.md`.
