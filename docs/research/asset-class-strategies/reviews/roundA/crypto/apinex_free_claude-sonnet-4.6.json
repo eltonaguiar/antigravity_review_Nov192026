@@ -1,0 +1,29 @@
+{
+  "spec": "apinex/free/claude-sonnet-4.6",
+  "requested_model": "free/claude-sonnet-4.6",
+  "provider": "apinex",
+  "status": 200,
+  "served": "free/claude-sonnet-4.6",
+  "finish": "stop",
+  "text": "Claude here, made by Anthropic. The exact version isn't visible to me.\n\n**Strategy 1: Mean-Reversion via Overshoot Detection**\n(a) Signal: At close t, compute z = (C_t - SMA_20_t)/sigma_20_t. If z < -2.0, signal = +1 (long). Else if z > +2.0, signal = -1 (short). Else signal = 0. Trade executed at t+1 open.\n(b) Parameter grid: z-threshold ∈ {1.5, 2.0, 2.5}; SMA window ∈ {10, 20}; sigma window ∈ {10, 20}. Max 6 combos.\n(c) Rationale: Extreme overshoots in liquid crypto pairs tend to revert within 5–10 days; mean-reversion captures the bounce while buy-and-hold suffers the full drawdown.\n(d) Data: daily close, 20-day rolling mean and std from Binance klines (free API or CSV).\n(e) Expected turnover: ~15% per year; survives 2x cost because entry/exit frequency is low and cost per side is 20bp.\n(f) Kill rule: if total net return over the out-of-sample window < 0, the strategy fails.\n(g) Biggest fooling: overnight gap risk after the close signal; the next-open price may differ materially from the close used for signal.\n\n**Strategy 2: Asymmetric Tail-Hedge via Volatility Spike**\n(a) Signal: At close t, if realized volatility (5-day std of returns ending t) > 90th percentile of its historical distribution, signal = -1 (short the pair via inverse or cash). Else signal = 0. Trade at t+1 open.\n(b) Parameter grid: vol percentile threshold ∈ {85, 90, 95}; lookback days ∈ {5, 10}. Max 6 combos.\n(c) Rationale: Sharp volatility spikes often precede mean-reversion or correction; shorting during these windows profits from the spike decay while buy-and-hold stays long.\n(d) Data: daily closes for 5-day std; Binance klines.\n(e) Expected turnover: ~8% per year; survives 2x cost because short periods are brief and cost is only incurred on the few triggered turns.\n(f) Kill rule: if max drawdown > 30% of initial capital, the strategy is killed.\n(g) Biggest fooling: short-squeeze risk; a sudden reversal after the vol spike can produce large losses on the short side.\n\n**Strategy 3: Carry-Roll Downward-Slope Filter**\n(a) Signal: At close t, compute carry = (forward_rate_t - spot_t)/spot_t for the pair. If carry > 0 and the 30-day carry slope (today vs 30 days ago) < -0.5%/month, signal = +1. Else signal = 0. Trade at t+1 open.\n(b) Parameter grid: carry threshold ∈ {0, 0.5}; slope threshold ∈ {-0.25, -0.5, -0.75}. Max 6 combos.\n(c) Rationale: Positive carry is attractive, but a downward slope signals the carry is eroding; going long only when slope is still positive but declining avoids catching a falling carry knife.\n(d) Data: forward/spot rates from Binance funding rates or futures basis; daily closes.\n(e) Expected turnover: ~10% per year; survives 2x cost because carry selection filters out low-yield pairs and turnover is moderate.\n(f) Kill rule: if annualised Sharpe < 0.8 over the test window, the strategy fails.\n(g) Biggest fooling: funding rate changes; Binance funding can shift abruptly, invalidating the carry assumption mid-walk-forward.\n\n**Worked numerical example for Strategy 1 (5 days):**\n- Day 1 close: price 100.0000; SMA_20 = 101.2000; sigma_20 = 3.0000. z = (100.0000 - 101.2000)/3.0000 = -0.4000. Signal = 0 (no trade).\n- Day 2 close: price 99.5000; SMA_20 = 101.0000; sigma_20 = 2.9000. z = (99.5000 - 101.0000)/2.9000 = -0.5172. Signal = 0.\n- Day 3 close: price 98.2000; SMA_20 = 100.5000; sigma_20 = 2.8000. z = (98.2000 - 100.5000)/2.8000 = -0.8214. Signal = 0.\n- Day 4 close: price 97.0000; SMA_20 = 100.0000; sigma_20 = 2.7000. z = (97.0000 - 100.0000)/2.7000 = -1.1111. Signal = 0.\n- Day 5 close: price 96.5000; SMA_20 = 99.6000; sigma_20 = 2.6000. z = (96.5000 - 99.6000)/2.6000 = -1.1923. Signal = 0.\n\nNo signals triggered; position remains 0 each day. Net return for the 5-day period = 0.0000 (no exposure, no cost incurred). If a signal had fired (e.g., z < -2.0 on a day with price 95.0000), the position would be +1, and the net return for that day would be the price change minus 20bp cost (10bp taker + 10bp slippage per side, but holding overnight incurs only the taker cost on entry; for this example, assume 10bp one-way cost applied to the return).",
+  "usage": {
+    "prompt_tokens": 1561,
+    "completion_tokens": 1404,
+    "total_tokens": 2965,
+    "prompt_tokens_details": {
+      "audio_tokens": 0,
+      "video_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 376,
+      "image_tokens": 0,
+      "audio_tokens": 0,
+      "accepted_prediction_tokens": 0,
+      "rejected_prediction_tokens": 0
+    },
+    "cost_tokens": 0
+  },
+  "secs": 51.0,
+  "prompt_file": "reviews\\roundA\\promptA_crypto.txt",
+  "asked_utc": "2026-12-13T23:28:20Z"
+}

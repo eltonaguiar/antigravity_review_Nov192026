@@ -1,0 +1,55 @@
+You are a skeptical senior quantitative researcher reviewing our trading-research program. Paper research only; no orders.
+Below is our BRIEFING: best/worst strategies, methods, gates and claims per asset class, plus round-1 results.
+Be concrete and numeric. Do not flatter. Do not restate our numbers as if they were your findings.
+Rules: only name a repository, paper or dataset if you are confident it exists, otherwise write 'unknown'. Do not pad.
+
+Answer in EXACTLY this structure, at most 900 words total:
+1. WEAKEST CLAIM: name the ONE numbered claim from section (D) most likely to be wrong, say why, and give the single cheapest test that would falsify it (runnable on public daily data in under one hour).
+2. DEFENDED CLAIM: name one claim you would defend, and why.
+3. METHOD FLAWS: the top 3 flaws in our validation methodology or in our gate constants (cite the specific constant or step).
+4. NEW IDEAS: for EACH of crypto, equity+etf, forex, bond, commodity+futures give ONE concrete strategy or test-design change that is NOT in our tried list. State: the exact rule, a parameter grid of at most 6 variants, expected cost sensitivity, the data source, and a KILL RULE written as a numeric condition that fires when results are WORSE than a stated bar (state the direction explicitly).
+5. WORKED EXAMPLE: compute the Bonferroni-adjusted two-sided critical z for family-wise alpha 0.05 with N=77 trials. Show the per-trial alpha and the z value to 2 decimals.
+
+=== BRIEFING START (shortened: sections A, B8, D only) ===
+## (A) CONSTRAINTS-ONLY SUMMARY (BLIND PROMPT BODY - contains NO measured results)
+
+1. Goal: find, per asset class, a trading rule that beats a same-universe equal-weight buy-and-hold after costs, out of sample. Research and paper trading only; no live orders, no leverage, no shorting unless stated.
+2. Classes: CRYPTO, EQUITY, ETF, FOREX, BOND, COMMODITY, FUTURES. Data: public no-key sources only (Binance klines, Yahoo chart, FRED); daily bars unless stated.
+3. Costs charged per side: CRYPTO 10 bp taker + 10 bp slippage; EQUITY/ETF 5 bp; FOREX 2 bp; COMMODITY/FUTURES 5 bp; BOND ETF 3 bp. Report net, gross and 2x cost. [PROT]
+4. Validation: expanding-window walk-forward, >=4 folds, purge+embargo >= holding period; parameters/variant chosen on train folds only; next-bar execution; every feature unit-tested for causality (truncate and recompute).
+5. Pre-registration: list every variant (trial count N) and the pass bar BEFORE running; adding variants increments N; best-of-N chosen on test data is not a result.
+6. Benchmark that decides: EW buy-and-hold of the SAME universe and window (single index reported only as a side number).
+7. Pass bar (all): net Sharpe above EW with paired block-bootstrap (>=2000 resamples) 95% CI excluding 0; net return >= EW; max drawdown <= EW + 5pp; survives 2x cost; positive excess in >=3 of >=4 folds; >=100 independent decisions.
+8. Promotion gate on closed-trade ledgers: min trades 100, min PF 1.30, DSR >= 0.95, PBO <= 0.20, max drawdown 0.35, annualised Sharpe >= 1.0, bootstrap ruin probability <= 0.05; multiplicity counted with the true trial count.
+9. Universe caveat to state, not fix: fixed liquid ticker/ETF lists (survivorship), no point-in-time membership rebuild.
+10. Forbidden: look-ahead, selection on test data, quoting a PF without n + cost basis + resolution mode, calling a backtest "proven" (strongest label from backtest = CANDIDATE).
+
+---------------------------------------------------------------------------
+### B8. ROUND-1 RESULTS (all pre-registered, walk-forward, costs charged, decision benchmark = same-universe EW)
+Protocol [PROT]: pass bar = Sharpe-diff CI excludes 0 AND return >= EW AND maxDD <= EW+5pp AND survives 2x cost AND >=3 positive folds AND >=100 decisions.
+
+| Class | Universe | Window (OOS) | N variants | OOS net Sharpe | EW Sharpe | Sharpe diff 95% CI (block bootstrap) | Folds positive | Verdict |
+|---|---|---|---|---|---|---|---|---|
+| CRYPTO | 10 Binance USDT pairs, daily | data 2020-09-01..2026-12-12; OOS 2022-09-01..2026-12-12 (1564d, 5 folds) | 24 | 0.804 (20bp/side); 0.722 at 40bp | 0.415 | +0.389 [-0.335,+1.098]; 2x: +0.307 [-0.419,+1.020] | 4/5 (1x); 3/5 (2x) | NO-IMPROVEMENT (CI includes 0; DSR 0.376) |
+| EQUITY | 38 mega-cap tickers, monthly | test 2010-01-04..2026-12-11, 5 folds | 14 | 0.957 | 0.994 | -0.037 [-0.34,+0.29] | 0/5 | NO-IMPROVEMENT |
+| ETF | 14 ETFs, monthly | same window | 14 (shared) | 0.525 | 0.832 | -0.307 [-0.50,-0.10] | 0/5 | NO-IMPROVEMENT (significantly worse than EW) |
+| BOND | 10 bond ETFs (SHY IEF TLT AGG LQD HYG TIP MUB EMB BND) | common 2007-12-19..2026-12-11; OOS 2011-12-19..2026-12-11 | 14 | 0.366 | 0.463 | [-0.366,+0.184] | 2/5 | NO-IMPROVEMENT |
+| COMMODITY | 8 ETFs (GLD SLV USO UNG DBA DBB CPER PDBC) | OOS 2019-09..2026-12 | 16 | 0.517 | 0.566 | -0.049 [-0.48,+0.47] | 2/5 | NO-IMPROVEMENT |
+| FUTURES | 11 Yahoo =F series | OOS 2011-05..2026-12 | 16 | 0.450 | 0.552 | -0.102 [-0.27,+0.06] | 1/5 | NO-IMPROVEMENT (unadjusted roll-spliced data: weak evidence) |
+| FOREX | 10 pairs (7 FRED USD pairs + synthetic crosses), spot-only | OOS 2010-02-03..2026-12-04 | 9 | -0.05 (2bp); -0.14 (4bp) | 0.23 | [-1.00,+0.43]; DSR 0.08 | 1/5 | NO-IMPROVEMENT |
+
+
+## (D) CLAIMS TABLE (attack these)
+1. CRYPTO signal-pick portfolio has negative net expectancy (-0.3814% per trade, CI [-0.6578,-0.1144]) and is KILL, so no crypto pick generator carries edge.
+2. Honest intrabar PF for CRYPTO is 0.9772 (n 3952), i.e. roughly break-even before the 15 bp cost, while the daily-bar PF 0.2701 is the "inflated/deflated" artifact.
+3. A simple BTC>SMA100 trend filter on an EW basket of 10 coins does NOT beat EW buy-and-hold in a statistically established way (Sharpe diff +0.389, CI [-0.335,+1.098]) despite OOS Sharpe 0.804 vs 0.415 and 4/5 positive folds.
+4. Equity/ETF trend and momentum rules have no gross edge over monthly-rebalanced EW (equity -0.037 [-0.34,+0.29]; ETF -0.307 [-0.50,-0.10]); costs are not the cause.
+5. The walk-forward selector's choice of defensive variants (equity MKT_MA200/MA150, ETF TREND_MA100_SHY) was driven by the 2005-2009 GFC train window and did not transfer.
+6. Bond ETF timing (trend, vol-target, credit regime) does not improve on EW (Sharpe 0.366 vs 0.463, CI [-0.366,+0.184]) and credit-regime variants are the worst (full-OOS Sharpe 0.20).
+7. FX momentum/vol-targeted TSM has zero gross edge on spot (gross Sharpe 0.04, net -0.05) vs EW long-base 0.23, so FX has no spot trend edge at 2 bp.
+8. Commodity and futures trend/vol-target rules do not beat EW (ETF -0.049 [-0.48,+0.47]; futures -0.102 [-0.27,+0.06]); the drawdown cut is de-risking, not alpha.
+9. Short-horizon (5m-3h) OHLCV ML on BTC/ETH has real ranking skill (AUC up to 0.5459) but 0/40 cells survive 11-25 bp costs (best ungated gross +0.39 bp at 5-60m); the direction is closed for OHLCV features.
+10. The ETH 180m "watch cell" (+7.43 bp gross in 2026 folds) was a regime artifact: 2025 gross -2.10 bp (HGB), -4.33 bp (XGB); would fail even at 4 bp maker RT.
+11. No class has a PROVEN_T2 or CANDIDATE cell: 0 proven, 0 candidate, 56 weak, 9 kill of 65 tested cells; 269 of 334 cells have n<30.
+12. The gates are mutually consistent enough that "0/10 money-ready" is a real finding rather than a gate artifact. (Reviewer: attack this - [GATE] and [MRPY] use different PF/PBO/drawdown thresholds, and [MR] CRYPTO passes PBO 0.0 and FDR while failing DSR 0.0.)
+=== BRIEFING END ===

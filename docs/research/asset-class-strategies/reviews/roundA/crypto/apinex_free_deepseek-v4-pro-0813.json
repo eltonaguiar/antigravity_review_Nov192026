@@ -1,0 +1,26 @@
+{
+  "spec": "apinex/free/deepseek-v4-pro-0813",
+  "requested_model": "free/deepseek-v4-pro-0813",
+  "provider": "apinex",
+  "status": 200,
+  "served": "free/deepseek-v4-pro-0813",
+  "finish": "length",
+  "text": "**Strategy 1 — Cross-sectional 5-day reversal (contrarian), weekly rebalance**\n\n(a) Pseudo-code:\n```\nif t is rebalance day (every 5 trading days):\n  for i in U: r5_i = C_i(t)/C_i(t-5)-1\n  rank_i = rank of r5_i descending (1 = largest)\n  w_i = rank_i / (N*(N+1)/2)   # overweight recent losers\n  if sum |w_i - w_i_prev|/2 > 0.05: trade to w at open t+1\nelse: hold weights (drift allowed)\n```\n(b) Variants (6): L∈{3,5,10} with rebalance every 5d; L=5 with rebalance every 10d; L=5 every 5d with 5pp trade threshold; L=5 every 10d with 5pp threshold.  \n(c) Crypto short-horizon returns often overreact to liquidity shocks; ranking recent losers higher harvests reversal while keeping long-only market exposure. Rebalancing only on rank changes limits churn versus daily momentum.  \n(d) Daily OHLCV for ~10 liquid USDT spot pairs; Binance klines (public, no key).  \n(e) Expected one-way turnover ~120%/yr; at 20 bp/side cost ~48 bp/yr, so it survives 2x cost only if gross edge exceeds ~1%/yr.  \n(f) Kill if median fold net Sharpe ≤ EW median fold net Sharpe, or max drawdown > EW max drawdown + 5 pp (lower Sharpe / higher drawdown is worse).  \n(g) Biggest fool: fixed liquid list plus close-price ranks can encode survivorship and stale-price effects, making reversal look stronger than tradable reality.\n\n**Strategy 2 — BTC/ETH 3-day sign rotation into alts**\n\n(a) Pseudo-code:\n```\nat close t:\n  RB = P_BTC(t)/P_BTC(t-3)-1; RE = P_ETH(t)/P_ETH(t-3)-1\n  if RB>0 and RE>0: target = equal weight of 8 non-BTC/ETH alts\n  elif RB<0 and RE<0: target = cash\n  else: target = previous target (or EW if no prior)\n  if target changed: trade at open t+1\n  hold for at least 3 days\n```\n(b) Variants (6): lag/hold ∈ {1,3,5} days; plus mixed-signal state ∈ {hold previous, EW, cash} for the 3-day case.  \n(c) Altcoins often lag BTC/ETH beta shocks; conditioning on both majors’ recent direction captures contagion while avoiding single-asset noise. Cash in joint downturns reduces left-tail exposure without continuous shorting.  \n(d) Daily close for BTC, ETH and alt USDT pairs; Binance klines.  \n(e) Expected one-way turnover ~180%/yr; state changes are discrete, but 2x cost (~72 bp/yr) requires gross edge above ~1.5%/yr.  \n(f) Kill if net return < EW net return, or positive excess in fewer than 3 of ≥4 folds (lower return / fewer winning folds is worse).  \n(g) Biggest fool: the rule may just load altcoin beta; apparent timing can be risk-premium exposure rather than predictive signal.\n\n**Strategy 3 — Low-volatility selection (bottom-K by 20d vol)**\n\n(a) Pseudo-code:\n```\nif t is rebalance day (every 10 or 20 trading days):\n  for i in U: vol_i = std(log(C_i(t-k+1..t))) over k days\n  select K assets with lowest vol_i\n  w_i = 1/K for selected, 0 otherwise\n  trade to w at open t+1\n```\n(b) Variants (6): K∈{3,5}; vol lookback ∈{10,20}; rebalance ∈{10,20} days (six combinations listed, not all eight).  \n(c) In crypto, high realized volatility often accompanies adverse jumps and funding stress; selecting lower-vol assets can improve Sharpe and drawdown versus naive EW. This is selection, not scaling every asset to a vol target.  \n(d) Daily close prices; Binance klines.  \n(e) Expected one-way turnover ~100%/yr; selection changes are modest, so 2x cost (~40 bp/yr) is likely survivable if gross edge exceeds ~0.8%/yr.  \n(f) Kill if annualised net Sharpe < 1.0, or bootstrap ruin probability > 0.05 (lower Sharpe / higher ruin probability is worse).  \n(g) Biggest fool: the “low-vol” set may include stablecoin-like or stale-priced assets, and fixed liquid lists embed survivorship.\n\n**Worked example — Strategy 1 (3 assets for illustration; cost 20 bp/side)**\n\nPrior 5-day returns at close day 5: X=-0.1000, Y=0.0000, Z=0.1000. Ranks descending: Z=1, Y=2, X=3. Weights: X=3/6=0.5000, Y=2/6=0.3333, Z=1/6=0.1667. Previous weights assumed EW (0.3333 each); one-way turnover=0.1667; cost=2×0.1667×0.0020=0.0007.\n\n| Day | X ret | Y ret | Z ret | Gross | Cost | Net |\n|---|---:|---:|---:|---:|---:|---:|\n| 6 | 0.0200 | 0.0100 | -0.0100 | 0.0117 | 0.0007 | 0.0110 |\n| 7 | -0.0050 | 0.0020 | 0.0040 | -0.0012 | 0.0000 | -0.0012 |\n| 8 | 0.0010 | -0.0030 | 0.0020 | -0.0002 | 0.0000 | -0.0002 |\n| 9 | 0.0040 | 0.0010 | -0.0020 | 0.0020 | 0.0000 | 0.0020 |\n| 10 | -0.0020 | 0.0030 | 0.0010 | 0.000",
+  "usage": {
+    "prompt_tokens": 1576,
+    "completion_tokens": 8000,
+    "total_tokens": 9576,
+    "prompt_tokens_details": {
+      "audio_tokens": 0,
+      "video_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 6483,
+      "image_tokens": 0
+    },
+    "cost_tokens": 0
+  },
+  "secs": 52.4,
+  "prompt_file": "reviews\\roundA\\promptA_crypto.txt",
+  "asked_utc": "2026-12-13T23:28:22Z"
+}

@@ -1,0 +1,29 @@
+{
+  "spec": "apinex/free/deepseek-v4-pro-0813",
+  "requested_model": "free/deepseek-v4-pro-0813",
+  "provider": "apinex",
+  "status": 200,
+  "served": "free/deepseek-v4-pro-0813",
+  "finish": "stop",
+  "text": "DeepSeek here. DeepSeek built me.\n\nStrategy 1: Calendar roll pressure\n(a) At close t compute roll_yield_t = front_price_t - second_price_t. If roll_yield_t > 0, hold long at t+1; if roll_yield_t < 0, hold short at t+1; otherwise flat. No shorting allowed per constraints, so short maps to flat.\n(b) Grid: lookback in {5, 10, 20, 40, 60, 90} days applied to smoothed roll yield.\n(c) Contango backwardation roll yield predicts near-term futures returns because arbitrage capital must finance storage and convenience yield.\n(d) Daily front and second contract settlement prices; Yahoo chart or Binance klines for crypto-linked commodities.\n(e) Expected turnover 12-25 per year; survives 2x cost only if roll signal persists >5 days.\n(f) Kill rule: net Sharpe below EW Sharpe by more than 0.15 in any fold.\n(g) Roll yield is slow-moving; daily noise can trigger whipsaws that erase the roll premium.\n\nStrategy 2: Basis momentum term structure\n(a) At close t compute basis_t = spot_proxy - front_future. If basis_t rising over 20 days, long front at t+1; if falling, flat.\n(b) Grid: basis window {10, 20, 30, 45, 60, 90}.\n(c) Rising basis signals tightening physical supply relative to paper, which tends to lift nearby futures before spot catches up.\n(d) Spot ETF price and front future from Yahoo chart; continuous roll-spliced futures.\n(e) Expected turnover 8-18 per year; survives 2x cost if holding exceeds 4 days.\n(f) Kill rule: annualised net Sharpe below 1.0 in >=2 folds.\n(g) Spot proxy ETF may trade off future due to creation-redemption frictions, creating spurious basis.\n\nStrategy 3: Intraday overnight gap reversal proxy\n(a) At close t compute gap_t = open_t - close_{t-1}. If gap_t < -0.5% and close_t > open_t, long at t+1; else flat.\n(b) Grid: gap threshold {-0.3, -0.5, -0.7, -1.0, -1.5, -2.0} percent.\n(c) Oversold openings followed by intraday recovery often reverse overnight as mean-seeking capital re-enters at the next open.\n(d) Daily OHLC from Yahoo chart or Binance klines.\n(e) Expected turnover 30-60 per year; survives 2x cost only if average edge >8 bp.\n(f) Kill rule: profit factor below 1.30 after 2x cost.\n(g) Daily bars cannot confirm intraday recovery, so the close_t > open_t condition may be mis-specified.\n\nWorked example Strategy 1, made-up daily returns:\nDay 0 close front 100.00, second 101.00, roll = -1.00 -> flat Day 1.\nDay 1 close front 100.50, second 100.25, roll = +0.25 -> long Day 2.\nDay 2 return +0.40%, cost 10 bp round trip -> net +0.3000%.\nDay 3 close front 101.00, second 100.50, roll = +0.50 -> remain long.\nDay 3 return -0.20%, no new cost -> net -0.2000%.\nDay 4 close front 100.80, second 101.20, roll = -0.40 -> flat Day 5, sell at Day 4 close.\nDay 4 return -0.10%, exit cost 10 bp -> net -0.2000%.\nDay 5 flat -> net 0.0000%.\nCumulative net over Days 1-5: -0.1000%.",
+  "usage": {
+    "prompt_tokens": 1596,
+    "completion_tokens": 901,
+    "total_tokens": 2497,
+    "prompt_tokens_details": {
+      "audio_tokens": 0,
+      "video_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 196,
+      "image_tokens": 0,
+      "audio_tokens": 0,
+      "accepted_prediction_tokens": 0,
+      "rejected_prediction_tokens": 0
+    },
+    "cost_tokens": 0
+  },
+  "secs": 9.4,
+  "prompt_file": "reviews\\roundA\\promptA_commodity_futures.txt",
+  "asked_utc": "2026-12-13T23:51:23Z"
+}

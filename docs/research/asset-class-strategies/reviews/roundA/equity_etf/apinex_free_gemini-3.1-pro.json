@@ -1,0 +1,24 @@
+{
+  "spec": "apinex/free/gemini-3.1-pro",
+  "requested_model": "free/gemini-3.1-pro",
+  "provider": "apinex",
+  "status": 200,
+  "served": "free/gemini-3.1-pro",
+  "finish": "stop",
+  "text": "**Gemini here, Google-built.** Three proposals below; all decide at close t, execute at t+1 open, 5bp/side.\n\n---\n\n## Strategy 1 — Short-Horizon Cross-Sectional Reversal (weekly)\n\n**(a) Rule**\n```\neach Friday close t:\n  r_i = close_i[t]/close_i[t-5] - 1        # 5-day return\n  z_i = cross-sectional z-score of r_i over universe U\n  w_i = -z_i / sum(|z|)  , clipped to [-0.05, +0.05]\n  long-only variant: w_i = max(w_i,0); renormalise to sum 1\n  hold Mon-Fri; rebalance at t+1 open\n```\n**(b) Grid (6):** lookback {3,5,10} × long-only {yes,no} = 6.\n**(c) Rationale:** Short-horizon overreaction/liquidity-provision premium: recent losers rebound as transient price pressure unwinds. Distinct from 12-1 momentum (opposite sign, opposite horizon).\n**(d) Data:** Yahoo chart API daily adjusted closes (`query1.finance.yahoo.com/v8/finance/chart/`). Free, no key.\n**(e) Turnover:** ~100-150%/yr per leg, ~250-300% round-trip. At 5bp/side ≈ 2.5-3.0%/yr drag; survives 2x cost only if gross edge >6%/yr — test explicitly, expect marginal.\n**(f) KILL RULE:** kill if net Sharpe(strategy) − net Sharpe(EW) < 0.20 in walk-forward test folds, OR if 2x-cost net return < EW net return. (Direction: fires when strategy is *worse*.)\n**(g) Fooling us:** bid-ask bounce and stale closes in the 5-day return create spurious reversal that vanishes at t+1 open execution; must use open-to-open returns to check.\n\n**Worked example (long-only, 5bp/side, 1 asset, weight 1.0):**\n\n| day | close | 5d ret | signal | pos held | gross ret | cost | net |\n|---|---|---|---|---|---|---|---|\n|1|100.00|—|—|0|0|0|0.0000|\n|2|101.00|—|—|0|0|0|0.0000|\n|3|100.50|—|—|0|0|0|0.0000|\n|4|99.00|—|—|0|0|0|0.0000|\n|5|98.00|−0.0200|long (z<0)|1|—|0.0005|−0.0005|\n|6|99.50|—|—|1|+0.01531|0|+0.01531|\n\nDay-5 net = −0.0005 (entry cost only, no return yet). Day-6 net = 99.50/98.00 − 1 − 0 = +0.0153. Cumulative net over the trade = +0.0148.\n\n---\n\n## Strategy 2 — Earnings-Announcement-Drift Proxy via Post-Gap Continuation\n\n**(a) Rule**\n```\nat close t: gap_i = open_i[t]/close_i[t-1] - 1 ; vol_i = 20d realised vol\n  if |gap_i| > 2.0*vol_i and volume_i[t] > 2*median(volume,20):\n      side_i = sign(gap_i)          # continuation\n      enter t+1 open, hold H=10 trading days, equal-weight across active names\n```\n**(b) Grid (6):** gap threshold {1.5,2.0,2.5}σ × hold {5,10} days.\n**(c) Rationale:** Underreaction to salient information shocks (PEAD-adjacent): large volume-confirmed gaps drift rather than revert. Not in tried list (no momentum/trend filter involved).\n**(d) Data:** Yahoo chart (OHLCV). Free.\n**(e) Turnover:** ~8-15 events/yr/universe × 10d hold ≈ 60-120% annualised. Survives 2x cost plausibly (few, large trades).\n**(f) KILL RULE:** kill if net PF < 1.30 with n≥100, OR net Sharpe − EW Sharpe < 0.20 in test folds.\n**(g) Fooling us:** gap definition conflates earnings with index-wide opens; must residualise gap against SPY open to avoid beta contamination.\n\n---\n\n## Strategy 3 — Low-Volatility / Betting-Against-Beta Long Leg with Sector Neutrality\n\n**(a) Rule**\n```\nmonthly, last trading day close t:\n  vol_i = 60d realised vol ; beta_i = 250d OLS beta vs SPY\n  within each sector: rank by vol_i, long bottom tercile (low vol)\n  w_i = 1/n_long, sector-neutral renormalise to sum 1\n  rebalance t+1 open\n```\n**(b) Grid (6):** vol window {40,60,120} × rank metric {vol, beta} = 6.\n**(c) Rationale:** Leverage-constraint and lottery-demand premium: low-beta names earn higher risk-adjusted returns because constrained investors overpay for high-beta. Distinct from inverse-vol *scaling* (which sizes, not selects).\n**(d) Data:** Yahoo chart + sector map (hardcode GICS from public list). Free.\n**(e) Turnover:** ~12 rebalances × ~30% turnover ≈ 350%/yr; at 5bp ≈ 1.75%/yr; survives 2x cost if gross alpha >3.5%/yr.\n**(f) KILL RULE:** kill if net Sharpe(strategy) − net Sharpe(EW) < 0.15 across ≥4 folds, OR max DD > EW max DD + 5pp.\n**(g) Fooling us:** survivorship in the fixed 38-name list biases low-vol selection toward names that survived; state as caveat, do not fix.\n\n---\n\n**Pre-registration:** N = 18 variants total (6 per strategy). Pass bar as in constraint 7. Strongest label: CANDIDATE.",
+  "usage": {
+    "completion_tokens": 1378,
+    "completion_tokens_details": {
+      "reasoning_tokens": 335,
+      "audio_tokens": 0,
+      "accepted_prediction_tokens": 0,
+      "rejected_prediction_tokens": 0
+    },
+    "prompt_tokens": 1497,
+    "total_tokens": 2875,
+    "cost_tokens": 0
+  },
+  "secs": 9.8,
+  "prompt_file": "reviews\\roundA\\promptA_equity_etf.txt",
+  "asked_utc": "2026-12-13T23:33:45Z"
+}
