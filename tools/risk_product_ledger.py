@@ -10,7 +10,13 @@ above -0.10%/day. COMMODITY earned this slot because correcting the leverage cap
 yield produced the project's only dominance result there; the paired t on its return difference was
 -0.34, so the drawdown cut is the claim and the return cost is what needs watching forward.
 
-Rules that make both slots worth anything:
+Slot 3 (COMMODITY trail20, registered 2026-12-14): the same exposure rule as slot 2 but the
+predicted volatility is the parameter-free 20-day trailing realised vol instead of the 5-feature
+OLS. On the 2020-2026 panel this cuts max drawdown -48.6% -> -30.7% (36.8%) at a mean daily return
+difference of -0.0097%/day (t -0.58), so the claim is again the drawdown cut. Registered as its own
+slot because a registered claim is never edited; slot 2 stays open and untouched.
+
+Rules that make the slots worth anything:
   * the volatility model is fitted once on data <= 2019-12-31 and frozen at registration;
   * one mark per calendar date, idempotent;
   * a new slot never edits an existing registration or ledger - separate files, separate spec;
@@ -33,7 +39,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from tools.class_vol_prediction import FEATURES, IS_END, TARGET_VOL, VOL_CAP, frame, ols_fit, ols_pred, universes
+from tools.class_vol_prediction import FEATURES, IS_END, TARGET_VOL, VOL_CAP, frame, load, ols_fit, ols_pred, universes
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -41,7 +47,7 @@ ROOT = os.path.dirname(HERE)
 SLOTS = {
     "futures": {
         "asset_class": "FUTURES", "cap": 1.0, "target": TARGET_VOL, "floor": 0.0, "use_rsi": True,
-        "bar_z": 2.50,
+        "model": "ols", "bar_z": 2.50,
         "claim": ("RSI(14) 50-70 long entry with exposure = 0.15/predicted_vol (cap 1.0) on the "
                   "declared 9 FUTURES panels reduces max drawdown by >=35% vs equal-weight "
                   "buy-and-hold, at a return cost of <=50%."),
@@ -55,7 +61,7 @@ SLOTS = {
     },
     "commodity": {
         "asset_class": "COMMODITY", "cap": 1.5, "target": 0.20, "floor": 0.0, "use_rsi": False,
-        "bar_z": 2.50,
+        "model": "ols", "bar_z": 2.50,
         "claim": ("Exposure = 0.20/predicted_vol capped at 1.5 on the declared COMMODITY panels "
                   "reduces max drawdown by >=25% vs equal-weight buy-and-hold (-48.6% -> -33.8% in "
                   "sample) while the daily return difference vs holding stays above -0.10%/day."),
@@ -65,6 +71,20 @@ SLOTS = {
         "ledger": os.path.join(ROOT, "docs", "risk_product_forward_commodity.jsonl"),
         "spec": os.path.join(ROOT, "docs", "risk_product_spec_commodity.json"),
         "registered": "2026-12-13",
+    },
+    "commodity_trail20": {
+        "asset_class": "COMMODITY", "cap": 1.5, "target": 0.20, "floor": 0.0, "use_rsi": False,
+        "model": "trail20", "bar_z": 2.50,
+        "claim": ("Exposure = 0.20/20-day trailing realised vol capped at 1.5 on the declared "
+                  "COMMODITY panels reduces max drawdown by >=25% vs equal-weight buy-and-hold "
+                  "(-48.6% -> -30.7% in sample) while the mean daily return difference vs holding "
+                  "stays above -0.10%/day (-0.0097%/day in sample, t -0.58)."),
+        "promotion": ("promote only if, at n>=60 marks, drawdown improvement is >=25% and the mean "
+                      "daily return difference vs hold is above -0.10%/day with |z|>=2.5"),
+        "kill": "kill if forward drawdown improvement < 10% at n>=60",
+        "ledger": os.path.join(ROOT, "docs", "risk_product_forward_commodity_trail20.jsonl"),
+        "spec": os.path.join(ROOT, "docs", "risk_product_spec_commodity_trail20.json"),
+        "registered": "2026-12-14",
     },
 }
 
@@ -100,17 +120,27 @@ def frozen_model(asset_class):
 
 def current_marks(slot):
     cfg = SLOTS[slot]
-    model, frames = frozen_model(cfg["asset_class"])
+    model_kind = cfg.get("model", "ols")
+    if model_kind == "trail20":
+        # parameter-free: 20-day trailing realised vol annualised, no fitting, full history usable
+        frames = [(s, load(s)) for s in universes()[cfg["asset_class"]]]
+        frames = [(s, d) for s, d in frames if d is not None and len(d) > 400]
+        model = None
+    else:
+        model, frames = frozen_model(cfg["asset_class"])
     out, asof = [], None
     for sym, f in frames:
         f = f.sort_index()
-        pv = float(np.exp(ols_pred(model, f[FEATURES].tail(1).to_numpy(float))[0]))
-        w = float(np.clip(max(cfg["floor"], cfg["target"] / pv), cfg["floor"], cfg["cap"]))
         gate = 1.0
-        if cfg["use_rsi"]:
-            r = f["ret"].fillna(0.0).to_numpy(float)
-            c = pd.Series(np.cumprod(1.0 + r) * 100.0, index=f.index)
-            gate = float(rsi_pos(c).iloc[-1] > 0)
+        if model_kind == "trail20":
+            pv = float(f["Close"].pct_change().rolling(20).std().iloc[-1] * np.sqrt(252.0))
+        else:
+            pv = float(np.exp(ols_pred(model, f[FEATURES].tail(1).to_numpy(float))[0]))
+            if cfg["use_rsi"]:
+                r = f["ret"].fillna(0.0).to_numpy(float)
+                c = pd.Series(np.cumprod(1.0 + r) * 100.0, index=f.index)
+                gate = float(rsi_pos(c).iloc[-1] > 0)
+        w = float(np.clip(max(cfg["floor"], cfg["target"] / pv), cfg["floor"], cfg["cap"]))
         out.append({"symbol": sym, "pred_vol_ann": round(pv, 4),
                     "hold_weight": round(1.0 / len(frames), 6),
                     "sized_weight": round(w * gate / len(frames), 6),
@@ -136,13 +166,15 @@ def append_mark(slot):
            "code": code_fingerprint(), "claim": cfg["claim"],
            "params": {"cap": cfg["cap"], "target_vol": cfg["target"], "floor": cfg["floor"],
                       "rsi_gate": cfg["use_rsi"]},
+           "vol_model": cfg.get("model", "ols"),
            "model_fit_window": ".." + IS_END, "marks": m}
     with open(cfg["ledger"], "a", encoding="utf-8") as fh:
         fh.write(json.dumps(row, sort_keys=True) + "\n")
     if not os.path.isfile(cfg["spec"]):     # never rewrite an existing registration
         with open(cfg["spec"], "w", encoding="utf-8") as fh:
             json.dump({"slot": slot, "asset_class": cfg["asset_class"], "claim": cfg["claim"],
-                       "params": row["params"], "bar_z": cfg["bar_z"],
+                       "params": row["params"], "vol_model": cfg.get("model", "ols"),
+                       "bar_z": cfg["bar_z"],
                        "registered": cfg["registered"], "code": row["code"],
                        "promotion_rule": cfg["promotion"], "kill_rule": cfg["kill"]},
                       fh, indent=1, sort_keys=True)
