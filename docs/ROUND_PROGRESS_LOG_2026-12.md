@@ -6,6 +6,83 @@ the verdict. Pre-registrations are committed before results and are never edited
 
 ---
 
+## 2026-12-14 06:50:00 EST — Round 8: per-asset-class Deflated Sharpe, one trial family per class
+
+### Item taken from backlog (cheapest unrun)
+Round 7's backlog item 1: the non-crypto classes still had only un-deflated best numbers. The crypto
+champion had been deflated against its own accumulated family (round 5: DSR 0.0093 at N=106 pooled,
+0.0000 at N=263), but no other class had. This run deflates each class's best discovery-sweep result
+against that class's own trial family — one family per class, never pooled across classes. Measurement
+only: no parameter re-estimated, no OOS tuning.
+
+### Pre-registration (committed before computing: `d304979`, `docs/PREREG_perclass_dsr_20261214.md`)
+- Family: the deterministic `rank_multi.py` discovery sweep on `multi_ohlcv.json` (7 classes, 1000 daily
+  bars/symbol, 70/30 split, per-class costs), reconstructed by importing `rank_multi.py` unchanged.
+  A trial is one (symbol, signal-family) instance whose params were IS-selected (max IS ann_sharpe,
+  active_bars >= 25) then measured once on the ~300-bar OOS tail. Classes: equities, forex,
+  commodities, futures, bonds, mutual_funds, crypto — each its own family.
+- Statistic: observed SR = max OOS ann_sharpe in the class family; T = bars of that champion's OOS
+  stream; skew/kurt from the same stream; sr0 from the family's trial-SR std and N; Bailey/Lopez de
+  Prado DSR, annualisation sqrt(365), identical code path to rounds 3/5.
+- Pass rule: per class PROVEN only if DSR >= 0.95 AND N >= 12 AND T >= 100; else NOT_PROVEN. N < 12
+  => NOT_TESTED. Abort the run if the sweep does not reproduce the stored artifact (`n_instances`
+  exact and top5[0] OOS SR within 0.001).
+- ETF pre-registered NOT_TESTED: its only accumulated Sharpe artifact (`hyp_etf_xs_momentum_20261214.json`)
+  has N=5 trials (primary + 4 disclosed sensitivities), below the N >= 12 floor.
+- This test can only DEMOTE; it is not a promotion gate.
+
+### Reproduction
+Re-running the sweep reproduced `multi_results_20261212T193914.json` exactly: n_instances 48/30/36/36/24/48/48
+for equities/forex/commodities/futures/bonds/mutual_funds/crypto, and all 5 of 5 top-5
+symbol/family/OOS-SR entries per class (best SR 2.050 / 1.309 / 1.953 / 1.473 / 1.296 / 2.332 / 1.585).
+
+### Measured (one family per class, never pooled; T = 300 bars each)
+| class | N | trial SR mean / std | champion (symbol, family) | OOS SR | active bars | sr0 (null max) | DSR | verdict |
+|---|---|---|---|---|---|---|---|---|
+| equities | 48 | -0.095 / 0.786 | SPY trend_pullback 20/50/50 | 2.050 | 16 | 1.777 | **0.7593** | NOT_PROVEN |
+| commodities | 36 | 0.009 / 1.001 | SI=F momentum 100 | 1.953 | 299 | 2.150 | **0.2104** | NOT_PROVEN |
+| mutual_funds | 48 | -0.195 / 1.060 | VWELX trend_pullback 10/50/50 | 2.332 | 26 | 2.396 | **0.4100** | NOT_PROVEN |
+| futures | 36 | -0.062 / 0.767 | RTY=F bollinger 50/2.0 | 1.473 | 299 | 1.647 | **0.0232** | NOT_PROVEN |
+| crypto | 48 | 0.022 / 1.039 | XRPUSDT trend_pullback 10/50/50 | 1.585 | 16 | 2.350 | **0.0051** | NOT_PROVEN |
+| forex | 30 | -0.047 / 0.973 | USDJPY=X rsi_mr 14/30/70 | 1.309 | 299 | 2.018 | **0.0000** | NOT_PROVEN |
+| bonds | 24 | -0.298 / 0.933 | TLT bollinger 20/1.5 | 1.296 | 299 | 1.848 | **0.0000** | NOT_PROVEN |
+| ETF | 5 | OOS SRs 0.116, -0.203, 0.171, 0.236, 0.880 | — | — | — | — | — | NOT_TESTED (N<12) |
+
+All seven champions are positive versus zero (PSR 1.000) and every class's null expected max SR
+(sr0) exceeds its observed best. Skew/kurt of the champions: equities 4.60/51.8, commodities
+-1.60/15.5, mutual_funds 2.13/21.4, futures 0.12/3.7, crypto 3.24/49.8, forex -0.22/7.6, bonds -0.16/3.5.
+Portfolio_top5 SR (diagnostic only, not a family member): equities 2.765, commodities 2.366,
+crypto 2.626, forex 2.330, bonds 2.169, futures 1.793, mutual_funds 1.728.
+
+### Verdict: NO_CLASS_PROVEN
+No class reaches DSR >= 0.95; every tested class is NOT_PROVEN and ETF is NOT_TESTED. The closest is
+equities at 0.759 (SPY trend_pullback, N=48), and that champion is 16 active bars out of 300 with
+skew 4.6 and kurt 51.8 — a handful of trades, not a track record. This is consistent with the whole
+lane's other class-level findings (round 4: nothing promotable; round_forecast_vol / hysteresis:
+no class money-ready): the per-class discovery bests are what a best-of-N search over 48/30/36/36-ish
+trials produces, not edges distinguishable from that search.
+
+### Notes and limits (stated because they matter)
+- Lenient by construction: each symbol's parameter set was IS-selected from 44 grid configs before the
+  per-family OOS trial existed, so the true multiplicity is larger than the N counted here. Counting
+  only the OOS-instance family makes these DSRs an upper bound on significance; the true values are
+  lower, never higher.
+- The sweep used light per-class costs (2.5/0.5/1.5/1.0 bps per side for equities/forex/commodities/
+  futures, 0 for mutual funds); later class rounds at 5 bps/side were worse. That also makes these
+  numbers lenient.
+- ETF could not be tested (N=5). Its primary OOS Sharpe 0.116 already failed its own pass rule.
+- This run changes no champion and permits no promotion. Round 7's statement stands: the 20/50 vs
+  20/50/100 choice is dataset-dependent (round 6 within-panel PROVEN; round 7 cross-dataset NOT_PROVEN),
+  and round 5's DSR 0.0093 remains the binding crypto edge verdict.
+
+### Backlog after this run
+1. Single consolidated write-up stating, in one place, that the 20/50 vs 20/50/100 config choice is
+   dataset-dependent (round 6 vs round 7) — the last remaining non-live item.
+2. ETF per-class family: needs a larger accumulated ETF trial set (N >= 12) before DSR is meaningful.
+3. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
+
+---
+
 ## 2026-12-14 03:50:00 EST — Round 7: cross-dataset promotion gate on the independent Yahoo 5y crypto panel
 
 ### Item taken from backlog (cheapest unrun)
