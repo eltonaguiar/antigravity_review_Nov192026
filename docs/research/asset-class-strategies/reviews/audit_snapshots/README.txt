@@ -1,0 +1,1 @@
+audit3.html (their page copy) was removed from the repo 2026-12-14: tools/check_gate_phrases.py treats the phrase 'gate blocked' inside a shipped copy as OUR claim and failed the gates check on PR 91. The live page remains at https://findtorontoevents.ca/audit3/ ; SHA-256 of the saved copy is in reviews/AUDIT_PAGES_CROSSCHECK.md.
