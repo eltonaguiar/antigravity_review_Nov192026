@@ -6,6 +6,71 @@ the verdict. Pre-registrations are committed before results and are never edited
 
 ---
 
+## 2026-12-14 00:36:00 EST — Round 6: full promotion gate for the 20/50 champion, portfolio definition
+
+### Item taken from backlog (cheapest unrun)
+Backlog item 1 from round 5: the champion had only ever been bootstrapped at the trade-concatenation
+definition (which yields SR 1.087 and is not the configuration that reproduces round 3), so the standing
+promotion gate — OOS better than base, both disjoint halves better, 5000-draw bootstrap 95% CI of the mean
+difference excluding zero, n_OOS >= 100 — had never been applied to the equal-weight portfolio stream that
+reproduces 1.566. Pure measurement: no parameter re-estimated, no OOS data used for any choice.
+
+### Pre-registration (committed before computing: `docs/PREREG_champion_gate_portfolio_20261214.md`)
+- Primary spec: equal-weight 8-name portfolio of per-symbol net OOS returns; signal = mean of
+  sign(c[i]/c[i-L]-1) over L in the leg set; no vol target, no cap; 6 bps/side on |w[i]-w[i-1]|;
+  flat start; OOS = bars [0.70n, n-2] = 299 bars. Base legs {20,50,100}; champion legs {20,50}.
+- Pass rule: PROVEN only if (1) full-OOS SR_champ > SR_base, (2) SR_champ > SR_base in both disjoint
+  halves (149 / 150 bars), (3) 5000-draw iid bootstrap (seed 20261214) 95% CI of mean paired daily
+  difference excludes zero, (4) n_OOS >= 100. Any failure => NOT_PROVEN.
+- Abort clause: champion full-OOS SR must reproduce 1.566 +- 0.02.
+- Secondary diagnostics (no verdict authority): live form (15% vol target, 2x cap), moving-block
+  bootstrap (block 10), per-symbol deltas, turnover.
+
+### Measured (n_OOS = 299 bars, 8 names, 2026 panel)
+| | full OOS | half 1 (149) | half 2 (150) |
+|---|---|---|---|
+| base 20/50/100 | 0.803 | -0.601 | 1.950 |
+| champion 20/50 | **1.560** | **-0.544** | **3.069** |
+| difference | +0.757 | +0.057 | +1.119 |
+
+Reproduction: 1.560 vs 1.566 (|diff| 0.006, inside the +-0.02 tolerance); base 0.803 vs the stored
+0.809 — the same harness-granularity deviation noted in round 5. All 8 symbols improve:
+BTC +1.029, ETH +0.951, SOL +0.603, XRP +0.459, NEAR +0.382, BNB +0.522, ADA +0.073, DOGE +0.605.
+
+Paired daily difference: mean 9.32e-4, sd 7.43e-3, t = 2.17 (two-sided p = 0.030).
+5000-draw iid bootstrap 95% CI of the mean difference: **[+1.41e-4, +1.77e-3]**, excludes zero
+(SR units: +0.36 to +4.55). Moving-block bootstrap (block 10): [+4.9e-5, +2.01e-3], also excludes
+zero. Turnover rises 0.1106 -> 0.1446 per bar (+31%), already charged at 6 bps/side.
+Secondary live form (15% vol target, 2x cap): base 0.679, champion 1.712 (diff +1.033), halves
+-0.590/-0.380 and 1.861/3.380, iid CI [+5.1e-5, +6.4e-4] — same direction, diagnostic only.
+
+### Verdict: PROVEN (relative claim only)
+All four pre-registered conditions pass, so the lane's config question is settled on this panel:
+**dropping the 100-bar leg beats keeping it** at the equal-weight portfolio definition. That is the
+entire content of the verdict. It is not a claim of an absolute edge: round 5's full-family DSR
+(0.0093 at N=106, 0.0000 at N=263) still says the 1.566 level is not distinguishable from best-of-N.
+The two statements answer different questions — "is this better than the incumbent config?" (yes) and
+"is the resulting SR better than the best a null search of this family would produce?" (no).
+
+### Notes and limits (stated because they matter)
+- The half-1 pass is thin: both configs lose money in that half and the champion is better by only
+  +0.057 SR. The gate is met as written, but the evidence is concentrated in half 2.
+- The iid CI excludes zero by a narrow margin in daily units (lower bound 1.4e-4 vs mean 9.3e-4);
+  t = 2.17 is not a large effect. The block bootstrap agrees, so the result is not an artefact of
+  iid resampling, but it is not a robust-looking margin either.
+- One panel only (1000-bar 8-name crypto). Round 4's trade-level version of this comparison on the
+  independent Yahoo-5y panel had a CI that included zero, so the cross-dataset gate is the real test
+  of whether this PROVEN generalises. It is unrun at the portfolio definition.
+- The pre-registration file's timestamp was corrected from a typo (00:45 -> 00:35) before this
+  commit; the commit `ed4f43a` predates any computation and no hypothesis or rule text changed.
+
+### Backlog after this run
+1. Same gate at the portfolio definition on the independent Yahoo-5y panel (SPY-free crypto 5y
+   cache), to test whether the 20/50 promotion is dataset-specific — round 4's trade-level CI
+   included zero there.
+2. Per-class DSR with one trial family per class (equities/ETF/FX/commodity/futures), never pooled.
+3. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
+
 ## 2026-12-13 21:55:00 EST — Round 5: DSR against the FULL accumulated trial family
 
 ### Item taken from backlog (cheapest unrun)
