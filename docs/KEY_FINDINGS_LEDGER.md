@@ -63,6 +63,8 @@ human index — the JSONL is the detail of record for basis/evidence fields).
 | KF-2026-036 | 2026-12-14 | research-neo | neo research: Yahoo OHLCV verified (SPY 4262 rows, 0 nulls); no free term structure/order book/point-in-time; literature (DeMiguel, Bajgrowicz-Scaillet) supports our headline; trend-following evidence is futures-only (gap); 6 untried ideas | measured |
 | KF-2026-037 | 2026-12-14 | commodity-futures-strategy | R4-04 confirmatory commodity low-vol: futures z=3.15, ETF halves z=1.87 / 3.41 (all < 3.69), signs agree but gain is de-risking (lower return and drawdown), 1/5 folds, 2x return < EW — NO-IMPROVEMENT | measured |
 | KF-2026-038 | 2026-12-14 | equity-etf-strategy | Round-4 calendar/overnight on 5 index ETFs: overnight z=-6.9..-8.0 (gross premium real, gross Sharpe 0.91 vs 0.80, but 504 sides/yr at 5bp kills it; SPY break-even <0.02bp); turn-of-month z=-0.13; Halloween z=-1.32 — NO-IMPROVEMENT; results.json gross_oos_ret field mislabelled | measured |
+| KF-2026-039 | 2026-12-14 | cross-check | First peer replies: freebuff independently FAILS FX carry (Sharpe -0.044, DSR 0.36) and finds 0 candidates in 8 classes on sealed holdout; hermes commodity drawdown dominance P(dd shallower)=0.921, CI includes 0; recurring cross-lane pattern = risk reduction, not return; motivates round 5 (matched-vol blend, time-disjoint 2000-2009) | cited-read |
+| KF-2026-040 | 2026-12-14 | risk-overlay | Round 5 (N=242, z=3.71): Faber 210d and 15% vol target vs matched-vol static blend, 16 studies, ALL NO-IMPROVEMENT (max full z 1.63); trend filter cuts SPY maxDD -55%->-22% but vs matched blend the benefit is 2007-09 only; drawdown reduction by timing = holding less | measured |
 
 ## Entries
 
@@ -114,6 +116,8 @@ Detail lives in `key_findings_ledger.jsonl` (same IDs). Headlines with evidence:
 - **KF-2026-036** — `reviews/NEO_RESEARCH.md` (neo-driven data/literature research).
 - **KF-2026-037** — `commodity_futures/round4/` (R4-04; reran 6/6 tests + `run.py --offline`).
 - **KF-2026-038** — `equity_etf/round4/` (R4-01/02/03; reran 11/11 tests + `run.py --offline`; SPY overnight gross recomputed independently).
+- **KF-2026-039** — COMS `notes/freebuff-crosscheck-20261214`, `mentions/all/hermes-flash-status-20261214-crit2` (peer replies; numbers quoted not re-derived).
+- **KF-2026-040** — `overlay_round5/{equity_bond,cross_asset,commodity_fx_crypto}` + `ROUND5_PREREG.md` (reran 6/8/5 tests + `run.py --offline`; SPY Faber check independent).
 
 ## How to append
 
