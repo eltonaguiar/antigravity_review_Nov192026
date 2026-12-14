@@ -6,6 +6,75 @@ the verdict. Pre-registrations are committed before results and are never edited
 
 ---
 
+## 2026-12-14 15:55:00 EST — Round 11: consolidated dataset-dependence write-up (round 6 vs round 7)
+
+### Item taken from backlog (the last non-live item)
+Round 10 backlog item 1: state in one place that the 20/50 vs 20/50/100 config choice is
+dataset-dependent. Write-up plus a small pre-registered descriptive check (descriptors D1-D5 only);
+no new hypothesis, no strategy re-run, no parameter estimated, nothing promoted or demoted.
+
+### Pre-registration (committed and pushed before computing: `4a2b2ca`,
+   `docs/PREREG_consolidated_dataset_dependence_20261214.md`)
+- Descriptors: D1/D2 date ranges of the round-6 1000-bar panel and its 299-bar OOS window, and of the
+  round-7 Yahoo 5y panel and its 548-bar OOS window; D3 fraction of round-6 OOS dates inside the
+  round-7 OOS date window; D4 per-symbol daily-return correlation between the two sources over the
+  overlapping dates; D5 restatement of stored round-6/7 gate numbers (checked against the log text).
+- Pass rule for the write-up: both verdicts stated with scope limits, neither superseding the other,
+  the config choice stated as dataset-dependent, round-5 DSR stated as the binding edge verdict, no
+  verdict changed. No new claim outside D1-D5.
+
+### Measured descriptors (script `docs/compute_round11_dataset_dependence.py`, artifact
+   `docs/round11_dataset_dependence_20261214.json`)
+- D1 round-6 panel: 1000 bars 2024-03-19 .. 2026-12-13; OOS 299 bars **2026-02-17 .. 2026-12-12**
+  (halves 2026-02-17..2026-07-15, 2026-07-16..2026-12-12).
+- D2 round-7 panel: 1827 bars 2021-12-13 .. 2026-12-13; OOS 548 bars **2025-06-13 .. 2026-12-12**
+  (halves 2025-06-13..2026-03-13, 2026-03-14..2026-12-12).
+- D3 overlap: **299/299** round-6 OOS dates (fraction 1.0) fall inside the round-7 OOS window. Round 6's
+  whole OOS window is contained in round 7's.
+- D4 return correlation (999 common days per symbol): **0.9980 - 0.9997** across all 8 symbols
+  (BTC 0.9995, ETH 0.9997, SOL 0.9994, XRP 0.9990, NEAR 0.9993, BNB 0.9993, ADA 0.9980, DOGE 0.9993).
+  The two "datasets" are effectively the same price series over the same dates.
+- D5 restatement: all 15 stored round-6 numbers and all 15 stored round-7 numbers match the text above
+  to tolerance (`all_ok = true`). Mean per-symbol delta in SR (champion minus base): round 6 +0.578
+  (8/8 names positive), round 7 +0.176 (7/8 positive, ADA -0.036). Paired-difference mean/sd:
+  round 6 9.32e-4 / 7.43e-3 (t 2.17); round 7 3.70e-4 / 7.62e-3 (t 1.14).
+
+### The consolidated statement
+The config choice (20/50 vs 20/50/100) is **dataset-dependent, and on these two panels the deciding
+difference is the sample window, not the data vendor**. Rounds 6 and 7 measured the same comparison on
+two feeds that correlate 0.998-0.9997 and whose OOS windows overlap completely: round 6's 299 bars
+(2026-02-17..2026-12-12) are the tail of round 7's 548 bars (2025-06-13..2026-12-12). The round-6
+window passed all four gate conditions (PROVEN, relative claim only). Round 7's half 1
+(2025-06-13..2026-03-13) is mostly a stretch round 6 never measured (2025-06-13..2026-02-16); the
+champion lost on that half (0.333 vs base 0.573), failing condition 2, and the paired-difference CI
+over the full 548 bars includes zero, failing condition 3 (NOT_PROVEN). Neither verdict supersedes the other: the 20/50 edge is
+demonstrated inside 2026-02-17..2026-12-12 and is not demonstrated over the longer 2025-06-13..
+2026-12-12 window that contains it.
+
+Both readings leave the binding edge verdict untouched: round 5's full-family deflation, DSR **0.0093
+at N=106** (0.0000 at N=263), says the 1.566 SR level is not distinguishable from best-of-N. And the
+rounds 8-10 per-class matrix (all 8 classes NOT_PROVEN, best equities DSR 0.7026 under uniform
+5 bps/side) says the same for every other asset class. Conclusion for anyone reading the log: quote
+the config choice only together with its window — "20/50 beats 20/50/100 on 2026-02-17..2026-12-12,
+not across 2025-06-13..2026-12-12" — and never as "cross-dataset validated"; no promotion, no trade
+recommendation.
+
+### Notes and limits
+- The descriptor D4 is about price agreement, not about any strategy metric; it was pre-registered for
+  exactly this "data vendor vs period" question and carries no verdict authority.
+- This run computes no performance number. Every figure above is either a stored artifact number
+  (D5 re-verified) or a calendar date / correlation (D1-D4).
+- "Dataset-dependent" in rounds 7, 8 and 10 should be read as "sample-window-dependent" for this pair
+  of panels; the wording in those earlier sections is left as written, this section is the reading key.
+- The round-7 panel is consumed and cannot be reused for confirmatory tuning.
+
+### Backlog after this run
+1. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
+2. Any further non-live work would be new data (another asset class's full trial family, or a fresh
+   out-of-sample window); nothing cheap and unrun remains in the honest backlog.
+
+---
+
 ## 2026-12-14 12:55:00 EST — Round 10: uniform 5 bps/side robustness re-check of all 8 per-class DSRs
 
 ### Item taken from backlog (cheapest unrun robustness check)
