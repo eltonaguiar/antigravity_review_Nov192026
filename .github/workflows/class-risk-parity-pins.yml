@@ -1,0 +1,44 @@
+# Pins for the cross-class books. Additive on purpose: gates.yml runs its tests one by
+# name, so a new file there needs a new named step (and tests/test_gates_no_starvation.py
+# exists to stop steps losing `if: always()`). This workflow runs only the pins, only when
+# the files they cover change, so no existing gate is edited or weakened.
+name: class-risk-parity pins
+
+on:
+  push:
+    paths:
+      - tools/class_risk_parity.py
+      - tools/class_vol_prediction.py
+      - tests/test_class_risk_parity.py
+      - tests/test_class_calendar.py
+      - tests/test_class_execution.py
+      - .github/workflows/class-risk-parity-pins.yml
+  pull_request:
+    paths:
+      - tools/class_risk_parity.py
+      - tools/class_vol_prediction.py
+      - tests/test_class_risk_parity.py
+      - tests/test_class_calendar.py
+      - tests/test_class_execution.py
+      - .github/workflows/class-risk-parity-pins.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pins:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install test dependencies
+        run: python -m pip install --quiet numpy pandas pytest
+      # The stdlib runner first: it is what a maintainer can run with one command and no
+      # plugin, and it must not depend on pytest being installed to be able to fail.
+      - name: Cross-class book weights respect the cap and one exposure rule
+        run: python tests/test_class_risk_parity.py
+      - name: Same pins under pytest
+        run: python -m pytest tests/test_class_risk_parity.py tests/test_class_calendar.py tests/test_class_execution.py -q
