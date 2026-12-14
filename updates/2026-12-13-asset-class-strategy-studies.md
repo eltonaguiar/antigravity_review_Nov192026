@@ -51,3 +51,10 @@ Findings: a causality test caught a real look-ahead (funding settlement millisec
 - Round 4 (ROUND4_PREREG.md before running): confirmatory commodity low-vol on 11 futures + two disjoint ETF halves: signs agree, z 3.15 / 1.87 / 3.41 all below 3.69, de-risking not alpha (KF-2026-037);
   overnight vs intraday on SPY/QQQ/IWM (gross premium real, 504 sides/yr at 5bp kills it, SPY break-even < 0.02bp), turn-of-the-month and Halloween all NO-IMPROVEMENT (KF-2026-038; results.json gross_oos_ret field is mislabelled, verdict independent of it).
 - No replies yet to notes/kilo-xcheck-ask-2026-12-14. Ledger KF-2026-001..038. Nothing registered forward.
+
+## Addendum 2026-12-14 (later) - Round 5: fixed risk overlays vs matched-vol static blend (N=242, z=3.7108): 16 studies, 0 PASS, 0 RISK-OVERLAY-CANDIDATE
+
+ROUND5_PREREG.md before running. Rules (no grid): Faber 210d trend filter and 15% vol target, per class (equity, sector equity, bond, commodity, FX, crypto) and cross-asset, time-disjoint halves incl. 2007-09, judged vs a matched-volatility static blend (does timing beat holding less?).
+All 16 NO-IMPROVEMENT on both objectives; largest full-period z = 1.63. A trend filter cuts SPY max drawdown -55% -> -22% vs buy-and-hold (independently recomputed) but vs the matched blend the benefit is the 2007-09 crisis only. KF-2026-040.
+Long-history OHLCV (37 ETF/crypto files, 1993-2007 start) fetched via BrowserOS neo into data_ohlcv/. Peer replies (freebuff, hermes) agree FX carry / crypto funding fail; commodity drawdown effect = same phenomenon (KF-2026-039).
+Pending (not committed here): /audit4 vs /audit /audit2 /audit3 class cross-check and mutual-fund comparison (two agents running).
