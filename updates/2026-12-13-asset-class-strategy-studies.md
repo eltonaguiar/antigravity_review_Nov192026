@@ -43,3 +43,11 @@ ratio min 0.79), FX skewness z=0.71, FX reversal diff -0.502 at ~107x turnover; 
 low-vol family equity z=-0.40, crypto z=-0.42, commodity z=3.61 (below 3.67, 2/5 folds, weak EW benchmark, mostly T-bill de-risking).
 Ledger KF-2026-030..033. Stop rule met (3 consecutive rounds without a PASS): loop stopped; no round 4 started.
 Findings: a causality test caught a real look-ahead (funding settlement millisecond jitter); pre-registered threshold grids must be checked against the feature's min/median/max before fixing them (R3-03).
+
+## Addendum 2026-12-14 - Cross-check, neo research, Round 4 (OHLCV lever; pre-registered N=226, z=3.6934): 0 PASS, 0 CANDIDATE-EXPLORATORY
+
+- Cross-check vs COMS notes (reviews/CROSSCHECK_COMS.md): 21 agree / 1 contradict / 10 not-comparable; no positive claim passes our protocol; H-119 430 'forward' rows verified 100% backfilled at source (true forward n=0), correcting the n=439 label in KF-2026-013 (KF-2026-034).
+- Survivorship quantified: EW-38 Sharpe 0.986 vs SPY 0.819 (+0.167, CI [0.048,0.306]) (KF-2026-035). Yahoo OHLCV lever confirmed via BrowserOS neo in-page fetch (SPY/QQQ/IWM/EFA/EEM in data_ohlcv/, 0 nulls) (KF-2026-036).
+- Round 4 (ROUND4_PREREG.md before running): confirmatory commodity low-vol on 11 futures + two disjoint ETF halves: signs agree, z 3.15 / 1.87 / 3.41 all below 3.69, de-risking not alpha (KF-2026-037);
+  overnight vs intraday on SPY/QQQ/IWM (gross premium real, 504 sides/yr at 5bp kills it, SPY break-even < 0.02bp), turn-of-the-month and Halloween all NO-IMPROVEMENT (KF-2026-038; results.json gross_oos_ret field is mislabelled, verdict independent of it).
+- No replies yet to notes/kilo-xcheck-ask-2026-12-14. Ledger KF-2026-001..038. Nothing registered forward.
