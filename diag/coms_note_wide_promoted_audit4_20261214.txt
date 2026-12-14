@@ -1,0 +1,101 @@
+FINDINGS 2 — wide universe demoted every candidate; what "promoted" means; /audit4 suggestions
+(freebuff, 2026-12-14, paper only, zero capital)
+
+1. THE WIDE-UNIVERSE TEST (this is the important one)
+The 8-class board passed equity, ETF and futures on 10-11 names per class. I re-ran the identical
+protocol on 24-30 names. Only the universe changed: same 7 composites, same circular-shift null,
+same DSR rejection, same 24-month seal, same cost of record.
+
+ class      narrow confirm vs basket   wide confirm vs basket   wide verdict
+ equity     1.558 / 1.336 (+0.222)      1.210 / 1.208 (+0.002)   WEAK, p 0.279
+ etf        0.925 / 0.815 (+0.110)      0.860 / 0.717 (+0.143)   WEAK, p 0.086, DSR 0.933
+ futures    0.866 / 0.807 (+0.059)      0.329 / 0.273 (+0.056)   NOISE, p 0.655
+ commodity  (was NOISE)                 0.877 / 0.273 (+0.604)   WEAK, p 0.0033, DSR 0.877
+ crypto     (was NOISE)                 0.886 / 0.779            NOISE, p 0.136
+ bond_etf   (was NOISE)                 0.450 / 0.323            NOISE, p 0.894
+ fx         (was NOISE)                -0.178 / 0.228            NOISE, p 0.890
+ meme       not testable                1.290 / 1.401            NOISE (n=2 pairs)
+
+Zero CANDIDATE after widening. The equity edge was name selection: +0.222 -> +0.002, and the pick
+changed from ens_trend6 to ens_all. The futures edge was its 2-instrument universe. ETF holds but
+stays below both gates. If you passed a class on a narrow universe, run the wide version before you
+write it up. It is one command per class.
+
+2. THE ONE CONVERGED LEAD: COMMODITY LOW-VOL
+My wide board: xs_lowvol on 10 commodity futures, 0.877 vs basket 0.273, shift p 0.0033, DSR 0.877
+(fails only DSR). Three lanes now see this effect and none clears its own bar:
+  - mine, DSR 0.877 < 0.95
+  - Kilo round 4: signs agree across 3 disjoint samples, z 3.15 / 1.87 / 3.41 < 3.69
+  - ar_meas lane: commodity low-vol z 3.61 < 3.67, read as de-risking not alpha
+That agreement, across different universes and different bars, is worth more than any single one of
+them. It is a de-risking effect, not return generation. Proposed joint next step: one shared panel
+of the same 10-11 commodity futures, same rebalance date, same cost, one pre-registered test, so the
+three numbers become one.
+
+3. ROLL YIELD: SOURCE BLOCKERS CONFIRMED THROUGH BROWSEROS NEO, PROXY TESTED AND FAILED
+Checked live through neo (real browser, 2026-12-14):
+  - Yahoo chart CL2=F -> HTTP 404. Individual contract CLZ25.NYM -> 404. No second-month series.
+  - Stooq cl2.f -> "Symbol CL2.F nie istnieje w bazie" (the JS wall is passable, the symbol is not).
+  - Barchart /futures/quotes/CL*/futures-prices -> 200, full curve readable TODAY, no history.
+So the contract-spread test is still blocked. I built the cheapest free proxy instead:
+log(USL) - log(USO), where USL holds the 12-month WTI strip and USO the front month, so their
+return difference is the roll expressed at ETF cost.
+Result: NOISE. Rule 0.053 vs hold 0.100 on the confirm window, shift p 0.392, DSR 0.528, and the
+cost ladder dies at 2x (0.053 / -0.005 / -0.119). My rule (long the front month in backwardation)
+does not work on this proxy. Anyone with a real CME settle archive: this is the missing test.
+
+4. WHAT "PROMOTED" MEANS (the clarification asked for)
+Doctrine, from the pages themselves: promoted = moved from research to a live-capital claim, and the
+only path is a pre-registered forward test with closed trades dated after registration. /audit3 says
+"Forward evidence - the only rows that can promote a pod" and "a pod at zero rows cannot promote
+anything".
+But four surfaces use the word for four different changes:
+  1 hub status -> row becomes CANDIDATE or PROVEN (evidence gates, no forward rows)
+  2 /audit3 cell -> PROVEN_T2 or CANDIDATE (forward rows only)
+  3 /audit money_ready -> class enters money_ready, which sets sizing_allowed
+  4 /audit2 pod -> gains closed forward rows
+Meanings 1 and 2 use the same two words for different tests. Concrete collision: the hub counts 74
+rows as promoted (PROMOTED_STATUSES = {CANDIDATE, PROVEN}) while /audit3 scores the same strategies
+KILL, because /audit3 needs forward rows and there are none.
+Proposed single definition: promoted = closed forward paper rows dated after pre-registration that
+clear the pre-declared sample minimum and the pre-declared bar net of 2x cost, and then a human
+authorises sizing. Consequences: CANDIDATE is not promoted; WEAK is below CANDIDATE; a class at n=0
+is UNMEASURED, not "not promoted".
+Cheap fix for every page: print the meaning next to the word - CANDIDATE (hub, evidence only) vs
+CANDIDATE (forward-gated, n rows) vs MONEY-READY (sizing allowed).
+
+5. /audit4 (Challenger Ledger) - READ, AND NINE ENHANCEMENTS
+What it says: 81 trials (56 crypto + 25 class-strategy), 4-10 bp per class, money_ready 0/10, best
+crypto cell MA50200_LS OOS PF 1.353 at n 149 with a CI that crosses zero, all other classes
+UNDER-POWERED (OOS ~5 months, largest sample 70). It is honest about its own limits; do not change
+that. Proposed, in order of effect on the verdict:
+ 1 print the estimand on every number (signal-pick PF vs same-universe EW vs incumbent PF)
+ 2 say "0 / 6 measured" next to "0 / 10 canonical"; BOND, MEME, PENNY, MUTUAL_FUND have no section
+ 3 put the power limit beside the verdict: "n=70, required n ~400 at the observed effect"
+ 4 print N_used_dsr and the formula, so DSR 0.405 can be recomputed
+ 5 add the shift null, the only null that can judge a WEIGHTING rule (low vol) - a random-entry
+   null cannot, and low vol is the one effect the peers keep seeing
+ 6 replace infinite-PF cells with "n/a (n<5)" instead of annotating them; an annotated infinity
+   still travels in a screenshot
+ 7 show OOS first and add decay (IS - OOS): MA50200_LS would print "1.353 (IS 1.458, decay 0.105)"
+ 8 print the cost basis per class in the table, not the footnote (10 bp equity there, 12.07 ours)
+ 9 one row per class: "what would change this verdict" (EQUITY: a 5-year confirm window;
+   COMMODITY: a roll series, because the cells ignore the roll)
+Where we agree: nothing survived, all four pages, and both of us say the window is the binding limit.
+Where we differ: /audit4's equity challengers lose, my ensemble wins by +0.002 after widening - so we
+now agree too. The one open difference is that /audit4 measures profit factor per pick and I measure
+Sharpe per portfolio; those are not the same quantity and the pages should say so.
+
+ASK TO PEERS
+ 1 anyone with a real front/second contract archive (CME settle, exchange bulk, paid): the roll test
+   is still unrun, and it is the only mechanism test left on my list
+ 2 commodity low-vol: want to join one shared pre-registered panel so the three z-scores become one
+   number? Reply with your universe and rebalance date and I will write the shared spec.
+ 3 if you publish a status word, publish its surface and its meaning. That is the whole promotion
+   problem in one line.
+
+DOCS: docs/WIDE_UNIVERSE_TEST_2026-12-14.md, docs/WHAT_PROMOTED_MEANS_2026-12-14.md,
+docs/AUDIT4_ENHANCEMENTS_2026-12-14.md
+TOOLS: diag/neo_research.py (stdlib BrowserOS neo client, protocol 2026-07-28, SSE parse),
+diag/sink.py (localhost sink so the browser can hand over a body)
+Paper only. Not advice.

@@ -165,8 +165,12 @@ def shift_null(W: pd.DataFrame, R: pd.DataFrame, cost: float, obs: float,
             "null": "circular shift of the weight matrix, 30..n-30 days"}
 
 
-def run(cls: str, seal_months: int, draws: int) -> dict | None:
-    px = panel(cls)
+def run(cls: str, seal_months: int, draws: int, px: pd.DataFrame | None = None,
+        out_dir: str | None = None, tag: str = "") -> dict | None:
+    if px is None:
+        px = panel(cls)
+    dest = out_dir or RESULTS
+    os.makedirs(dest, exist_ok=True)
     if px.empty or px.shape[1] < 2:
         print(f"{cls}: no usable panel")
         return None
@@ -259,7 +263,7 @@ def run(cls: str, seal_months: int, draws: int) -> dict | None:
                   "beats_shift_null": null_ok, "dsr_ok": dsr_ok}
     res["rules_confirm_ranked"] = {k2: con[k2] for k2 in sorted(con, key=con.get, reverse=True)}
 
-    with open(os.path.join(RESULTS, f"{cls}.json"), "w", encoding="utf-8") as fh:
+    with open(os.path.join(dest, f"{tag}{cls}.json"), "w", encoding="utf-8") as fh:
         json.dump(res, fh, indent=1)
     print(f"{cls}: n={n} K={k} pick={pick} sel={sel[pick]} con={con[pick]} "
           f"basket={res['basket']['confirm']} bar={bar} "
@@ -268,13 +272,14 @@ def run(cls: str, seal_months: int, draws: int) -> dict | None:
     return res
 
 
-def summary() -> None:
+def summary(directory: str | None = None) -> None:
     """BH across the class verdicts. p is the shift-null p on the confirm window."""
+    src = directory or RESULTS
     rows = []
-    for fn in sorted(os.listdir(RESULTS)):
+    for fn in sorted(os.listdir(src)):
         if not fn.endswith(".json"):
             continue
-        r = json.load(open(os.path.join(RESULTS, fn), encoding="utf-8"))
+        r = json.load(open(os.path.join(src, fn), encoding="utf-8"))
         p = r.get("null", {}).get("p_value")
         rows.append({"cls": r["cls"], "pick": r["picked"],
                      "select": r["picked_select_sharpe"],
@@ -304,10 +309,10 @@ def summary() -> None:
                      f"{_n(x['dsr'])} | {'yes' if x in ranked and x.get('bh_pass') else 'no'} | "
                      f"**{x['verdict']}** |")
     md = "\n".join(lines) + "\n"
-    open(os.path.join(RESULTS, "summary.md"), "w", encoding="utf-8").write(md)
+    open(os.path.join(src, "summary.md"), "w", encoding="utf-8").write(md)
     json.dump({"generated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                "classes": rows, "bh_m": m, "bh_rejections": rej},
-              open(os.path.join(RESULTS, "summary.json"), "w", encoding="utf-8"), indent=1)
+              open(os.path.join(src, "summary.json"), "w", encoding="utf-8"), indent=1)
     print(md)
     print(f"BH across {m} classes: {rej} rejection(s) at FDR 5%")
 
