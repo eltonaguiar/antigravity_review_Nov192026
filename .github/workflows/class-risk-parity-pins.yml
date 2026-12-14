@@ -10,12 +10,14 @@ on:
       - tools/class_risk_parity.py
       - tools/class_vol_prediction.py
       - tests/test_class_risk_parity.py
+      - tests/test_class_calendar.py
       - .github/workflows/class-risk-parity-pins.yml
   pull_request:
     paths:
       - tools/class_risk_parity.py
       - tools/class_vol_prediction.py
       - tests/test_class_risk_parity.py
+      - tests/test_class_calendar.py
       - .github/workflows/class-risk-parity-pins.yml
   workflow_dispatch:
 
@@ -38,3 +40,9 @@ jobs:
         run: python tests/test_class_risk_parity.py
       - name: Same pins under pytest
         run: python -m pytest tests/test_class_risk_parity.py -q
+      # The calendar/annualisation pins: one row = one calendar day, and CAGR/Sharpe/
+      # turnover annualised on elapsed time rather than on 252 observations/year.
+      - name: One calendar day per row, annualised on elapsed time
+        run: python tests/test_class_calendar.py
+      - name: Same calendar pins under pytest
+        run: python -m pytest tests/test_class_calendar.py -q
