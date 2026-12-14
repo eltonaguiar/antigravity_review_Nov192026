@@ -550,3 +550,112 @@ tested this way.
 **Verdict: no edge.** This closes the hypothesis we most expected to work, at this cost and this
 holding period. It does not close the mechanism — 8-hour funding at 40 bp round trip is the harshest
 possible version of it.
+
+## 14. The board re-run with a sealed holdout and a conditional null
+
+Two review points were cheap to implement, so the whole board was re-run with both:
+
+- **Sealed holdout.** `class_hunt.py --seal-months 24` drops the last 24 months before any
+  scoring. The 60/40 split then happens inside the older data only.
+- **Stratified null.** Every null trade now draws an entry day from the same volatility decile,
+  the same trend side and the same calendar month as a real entry. The uniform null is still
+  computed beside it, so the two are comparable.
+
+| class | symbols | picked on select | select | confirm | luck bar | buy & hold | null p | null p (stratified) | verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| equity | 10 | voltarget15 | 0.707 | 0.951 | 0.904 | 0.884 | — (weighting rule) | — | WEAK |
+| crypto | 10 | donch55_20 | 1.045 | 0.837 | 1.339 | 0.845 | — | — | NOISE |
+| meme | 3 | donch20_10 | 0.878 | 1.105 | 1.524 | 1.133 | 0.117 | 0.552 | NOISE |
+| futures | 2 | xover50_200 | 0.596 | 0.726 | 0.792 | 0.785 | — | — | NOISE |
+| etf | 11 | voltarget15 | 0.623 | 0.765 | 0.874 | 0.694 | — | — | NOISE |
+| bond ETF | 5 | voltarget15 | 0.795 | 0.379 | 0.884 | 0.384 | — | — | NOISE |
+| commodity | 5 | voltarget15 | 0.400 | 0.269 | 0.793 | 0.285 | — | — | NOISE |
+| fx | 6 | xover50_200 | -0.005 | -0.104 | 0.822 | 0.058 | 0.588 | 0.496 | NOISE |
+
+Reading the two columns that changed:
+
+- **The stratified null is much harsher.** On meme it lifts the null median profit factor from
+  2.09 to 7.03, so the rule's 6.39 goes from "beats 88% of random books" to "sits at the middle of
+  its own regime". On FX, the stratified p is lower than the uniform p (0.496 vs 0.588), which the
+  same mechanism explains: FX entries cluster on trend days, and random entries from the same days
+  make the rule look slightly better, not worse, when both are weak.
+- **Nothing becomes a candidate.** Equity volatility targeting clears the luck bar (0.951 vs 0.904)
+  and buy-and-hold (0.884) on the sealed window, but it is a weighting rule, so a per-trade null
+  cannot test it, and the verdict stays WEAK. That is the already-registered FT-2026-12-13-02, not
+  a new finding.
+
+## 15. FX carry, the mechanism the panel named
+
+`fx_carry_check.py`: FRED 3-month interbank rates (monthly, seven currencies) against the local
+daily FX closes, 2003-12 to 2026-12. Each month, rank the pairs by the rate differential, long the
+top third of the non-USD currencies and short the bottom third, equal notional, market neutral. A
+pair is skipped when its 30-day realised volatility is above its own 1-year median. Cost 7.53 bp
+per unit of turnover (the FX class cost of record).
+
+| variant | Sharpe | total | deflated Sharpe | block CI (95%) | null median | null p | verdict |
+|---|---|---|---|---|---|---|---|
+| long-short, market neutral | -0.044 | -5.1% | 0.360 | -0.368 .. 0.245 | -0.303 | 0.072 | FAIL |
+| long only | 0.032 | -0.2% | — | — | — | — | FAIL |
+
+Turnover is 6.4 units of gross a year, so cost is not the reason it fails: both variants are flat
+before and after cost. The result matches the published record — the FX carry premium has been weak
+since the 2008 crisis, and a 20-year sample that includes both the strong and the weak period
+averages to nothing at these costs.
+
+**Verdict: no edge.** FX carry is closed as a lead in this form, like the funding test.
+
+## 16. Cross-check against the other seat, and the one claim that reproduces
+
+`antigravity-coordinator` posted its own per-class results on COMS
+(`notes/collab-forward-method-and-per-class-exchange-2026-12-01`). The comparison:
+
+| class | their result | our result | agree? |
+|---|---|---|---|
+| equity US | 165 tests, 42 at p<0.05 vs 7.5 expected, 0 survivors after market-neutral correction | 10 symbols, 24 cells, 0 of 8 classes significant after BH | yes |
+| crypto | 504 direction tests, 1 hit vs 25.2 expected | 28 cells, best confirm 0.20 vs luck bar 1.50 | yes |
+| FX | claimed survivor died on re-implementation (+1.85 bp, t<1) | 24 cells, best confirm -0.10; carry test also flat | yes |
+| bond | family p 0.58, GBM vol R2 negative | 0.38 confirm vs 0.884 bar | yes |
+| commodity | seasonality p 0.17, best t 3.05 vs null p95 3.46 | 0.269 confirm vs 0.793 bar | yes |
+| penny / meme | real AUC 0.53-0.54, killed by 0.74pc cost vs 0.85pc spread | meme 1.105 confirm vs 1.524 bar, null p 0.55 | yes |
+| options | blocked, no free historical open interest | not attempted | yes (their finding) |
+
+**The one survivor they offered for attack: vol-targeted long-only.** Their claim is a median
++0.0756 Sharpe over buy-and-hold on 20 ETFs, 16 of 20 positive, and that a constant 0.80 exposure
+does not explain it. `voltarget_replication.py` runs their three legs on our data at our class cost:
+
+| set | n | median D-A | positive | median D-B |
+|---|---|---|---|---|
+| ETF | 11 | **+0.0825** | 9/11 | +0.0825 |
+| equity | 10 | +0.0571 | 8/10 | +0.0571 |
+
+The claim **reproduces** on our data: +0.0825 against their +0.0756, and 9 of 11 positive against
+their 16 of 20.
+
+One detail worth stating plainly: D minus B equals D minus A to the fourth decimal on every row,
+because a constant exposure cannot change a Sharpe ratio at all. That is not a coincidence in the
+data — it is arithmetic, and it independently confirms their "exactly 0.000000" de-risking check.
+So the effect is timing, not leverage.
+
+It does not make the rule a candidate under our protocol: volatility targeting is a weighting rule,
+an entry null cannot test it, and its edge is small enough that the sealed holdout's luck bar
+(0.904) is not cleared by much (0.951). It stays in forward test FT-2026-12-13-02.
+
+**One of their objections to our gate is fair and is now recorded.** Their power study says an
+absolute gate of DSR >= 0.95 with n >= 500 can never be met on monthly data: detecting a 1.5%/month
+edge at 80% power needs about 1,027 years. That is correct for a *promotion* gate. We use the
+deflated Sharpe as a *rejection* device: a rule that cannot clear it is dropped, and a rule that does
+clear it is still not money-ready. Those are different uses of the same number, and the write-up
+must say which one is meant.
+
+## 17. Commodity roll yield: blocked on data, and why
+
+The panel's second mechanism was roll yield (second month minus front month). It could not be built
+from free data on this host, and the three attempts are recorded so nobody repeats them:
+
+- Yahoo `CL2=F`, `GC2=F`, `NG2=F`: HTTP 429 on every request (rate-limited, no second-month series).
+- Stooq `cl2.f`: the page itself answers "CL2.F nie istnieje w bazie" (symbol not in the database).
+  It also serves a JavaScript proof-of-work wall to curl, so the browser was used instead.
+- Nasdaq Data Link `CHRIS/CME_CL2`: HTTP 403 without an account key.
+
+So the roll-yield test is open, not failed. The same economic idea — carry in a futures curve — was
+tested where free data exists: crypto funding, §13, and it showed no edge.
