@@ -1,0 +1,29 @@
+{
+  "spec": "apinex/free/qwen-3.8-max",
+  "requested_model": "free/qwen-3.8-max",
+  "provider": "apinex",
+  "status": 200,
+  "served": "free/qwen-3.8-max",
+  "finish": "stop",
+  "text": "This is Qwen, an Alibaba model.\n\nStrategy 1: Cross-sectional mean reversion on relative strength\n(a) At close t, compute 20-day z-score of each asset's 5-day return versus the universe cross-section. Rank assets. Long bottom quintile, short top quintile, equal-weight within legs, net long exposure scaled to 1.0. Execute at t+1 close. Rebalance daily.\n(b) Variants: lookback 5/10/20 days; z-window 20/60 days; quintile 1/2/3. N=9.\n(c) Short-term price overshooting in liquid US equities tends to reverse as liquidity demand eases, while momentum leaders pause; equal-weight long/short capture the spread without directional bet.\n(d) Daily adjusted close and volume for 38 large caps plus 14 ETFs; Yahoo Finance chart endpoint (free, no key).\n(e) Expected turnover roughly 250-400 per year; at 10 bp round trip this is 25-40 bp annual drag, so it survives 2x cost only if gross edge exceeds roughly 50-80 bp.\n(f) Kill rule: if net Sharpe is below EW buy-and-hold in any expanding fold, stop and reject.\n(g) Daily close-to-close prices ignore the auction imbalance at the close; the signal may be stale by t+1 execution, turning apparent reversals into transaction-cost losses.\n\nStrategy 2: ETF sector rotation on relative strength\n(a) At close t, rank the 14 ETFs by 63-day total return. Hold top 3 equal-weight; if the top ETF's return is below its 200-day moving average, hold cash (T-bill proxy) instead. Trade at t+1 close. Rebalance weekly (every Friday close).\n(b) Variants: lookback 63/126/252 days; top N 2/3/4; MA filter 100/200 days. N=9.\n(c) Sector leadership persists over quarters due to earnings cycles and fund flows, so rotating into recent winners captures trend while avoiding laggard sectors.\n(d) Daily ETF adjusted closes; Yahoo Finance chart endpoint.\n(e) Weekly rebalance implies roughly 50-100 trades per year; at 10 bp round trip cost is 5-10 bp annually, easily surviving 2x cost.\n(f) Kill rule: if net annual return is below EW buy-and-hold by more than 2 percentage points in any fold, reject.\n(g) Fixed ETF list suffers survivorship bias; removed or merged ETFs are excluded, inflating historical rotation returns.\n\nStrategy 3: Idiosyncratic volatility lottery avoidance\n(a) At close t, compute each stock's idiosyncratic volatility as the residual standard deviation from regressing daily returns on the market over the past 60 days. Exclude the top decile of IVOL stocks; hold the remaining stocks equal-weight. Trade at t+1 close. Rebalance monthly.\n(b) Variants: IVOL window 30/60/90 days; exclusion decile 5/10/15 percent; rebalance monthly/quarterly. N=9.\n(c) Retail investors overpay for lottery-like stocks with high idiosyncratic volatility, depressing their future returns; avoiding them lifts the portfolio's expected return.\n(d) Daily stock returns and a market proxy (SPY); Yahoo Finance chart endpoint.\n(e) Monthly rebalance with decile turnover implies roughly 60-120 trades per year; cost drag 6-12 bp annually, survives 2x cost.\n(f) Kill rule: if net Sharpe is below EW buy-and-hold in the first two expanding folds, reject.\n(g) IVOL is estimated with a rolling window that uses future information implicitly through the regression's in-sample fit if not carefully truncated, creating look-ahead leakage.\n\nWorked numerical example for Strategy 1 (made-up daily returns, 5 bp per side = 10 bp round trip):\nDay 1: universe 5-day returns [2.0, 1.5, 1.0, 0.5, 0.0], mean 1.0, std 0.707, z-scores [1.414, 0.707, 0.0, -0.707, -1.414]. Long asset 5, short asset 1. Position at t+1: +1 asset 5, -1 asset 1.\nDay 2 returns: asset 5 +0.80%, asset 1 -0.40%. Gross P&L = 0.80% - (-0.40%) = 1.20%. Net = 1.20% - 0.10% = 1.1000%.\nDay 3: re-sort. Returns [0.2, 0.4, 0.6, 0.8, 1.0], z-scores [-1.414, -0.707, 0.0, 0.707, 1.414]. Long asset 1, short asset 5. Turnover 100%. Day 3 returns: asset 1 +0.50%, asset 5 -0.20%. Gross = 0.50% - (-0.20%) = 0.70%. Net after 0.10% cost = 0.6000%.\nDay 4: no rank change. Returns: asset 1 +0.30%, asset 5 -0.10%. Gross = 0.40%. Net = 0.4000% (no turnover cost).\nDay 5: re-sort. Returns [-0.5, -0.3, -0.1, 0.1, 0.3], z-scores [-1.414, -0.707, 0.0, 0.707, 1.414]. Long asset 1, short asset 5. Turnover 100%. Returns: asset 1 -0.20%, asset 5 +0.10%. Gross = -0.20% - 0.10% = -0.30%. Net after cost = -0.4000%.\nCumulative net over 5 days = 1.1000 + 0.6000 + 0.4000 - 0.4000 = 1.7000%.",
+  "usage": {
+    "prompt_tokens": 1579,
+    "completion_tokens": 1459,
+    "total_tokens": 3038,
+    "prompt_tokens_details": {
+      "audio_tokens": 0,
+      "video_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 372,
+      "image_tokens": 0,
+      "audio_tokens": 0,
+      "accepted_prediction_tokens": 0,
+      "rejected_prediction_tokens": 0
+    },
+    "cost_tokens": 0
+  },
+  "secs": 15.1,
+  "prompt_file": "reviews\\roundA\\promptA_equity_etf.txt",
+  "asked_utc": "2026-12-13T23:33:50Z"
+}

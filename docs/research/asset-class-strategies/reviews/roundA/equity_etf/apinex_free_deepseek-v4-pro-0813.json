@@ -1,0 +1,24 @@
+{
+  "spec": "apinex/free/deepseek-v4-pro-0813",
+  "requested_model": "free/deepseek-v4-pro-0813",
+  "provider": "apinex",
+  "status": 200,
+  "served": "free/deepseek-v4-pro-0813",
+  "finish": "stop",
+  "text": "You're talking to DeepSeek, from DeepSeek.\n\nStrategy 1: Cross-sectional mean reversion on relative strength\n(a) At close t, compute 20-day z-score of each asset's 5-day return versus the universe median. Rank assets. Long bottom quintile, short top quintile, equal weight within legs, net long exposure scaled to 1.0. Execute at t+1 close. Rebalance daily.\n(b) Variants: lookback 10/20/40 days; holding 1/3/5 days; quintile width 20/30/40 percent. N=9.\n(c) Short-term overreaction in liquid US equities creates temporary price pressure that reverts; equal-weight long-short captures the reversal while neutralizing broad market drift.\n(d) Daily adjusted close and volume for ~38 large caps and ~14 ETFs; Yahoo Finance chart endpoint (no key).\n(e) Expected turnover ~250x per year; at 10 bp round trip this is 250 bp annual drag, survivable at 2x cost only if gross edge exceeds ~50 bp per trade.\n(f) Kill rule: if net Sharpe is below EW buy-and-hold Sharpe in any single expanding-window fold, stop and reject.\n(g) Daily close-to-close prices ignore intraday microstructure; the signal may decay before execution, making backtested reversal profits illusory.\n\nStrategy 2: ETF sector leadership rotation\n(a) At close t, rank the 14 sector/asset ETFs by 63-day total return. Hold top 3 equal weight. If the top ETF's 200-day slope is negative, hold cash (T-bill proxy) instead. Execute at t+1 close. Rebalance weekly.\n(b) Variants: lookback 63/126/252 days; top N 2/3/4; slope window 100/200 days. N=9.\n(c) Sector leadership persists for several months due to business-cycle flows; rotating into the strongest ETFs captures momentum while avoiding laggards.\n(d) Daily ETF adjusted closes; Yahoo Finance chart endpoint (no key).\n(e) Expected turnover ~26x per year; at 10 bp round trip this is 26 bp annual drag, easily survives 2x cost.\n(f) Kill rule: if net annualized Sharpe is below 1.0 in the final walk-forward fold, stop and reject.\n(g) Fixed ETF list suffers survivorship bias; removed or renamed sector ETFs are excluded, inflating historical leadership.\n\nStrategy 3: Large-cap idiosyncratic volatility low-vol anomaly\n(a) At close t, compute each stock's 60-day idiosyncratic volatility (residual std from rolling regression on market return). Hold the lowest-volatility quintile equal weight. Execute at t+1 close. Rebalance monthly.\n(b) Variants: estimation window 60/120/252 days; quintile width 20/30 percent; market proxy SPY or equal-weight universe. N=6.\n(c) Low-volatility stocks earn risk-adjusted returns above high-volatility stocks despite CAPM predictions; filtering by idiosyncratic volatility avoids lottery-ticket names.\n(d) Daily adjusted closes for large caps and SPY; Yahoo Finance chart endpoint (no key).\n(e) Expected turnover ~12x per year; at 10 bp round trip this is 12 bp annual drag, survives 2x cost easily.\n(f) Kill rule: if net return is below EW buy-and-hold return in >=2 of 4 expanding-window folds, stop and reject.\n(g) Low-volatility portfolios can become crowded and interest-rate sensitive, causing drawdowns exactly when the anomaly reverses.\n\nWorked example (Strategy 1, made-up daily returns, 5 days, cost 5 bp per side = 10 bp round trip):\nDay 1: close return +0.0020, z-score +0.5, top quintile, short 0.5 weight. Day 2: position -0.5, asset return -0.0010, gross +0.0005, cost 0.0010, net -0.0005.\nDay 2: close return -0.0030, z-score -1.2, bottom quintile, long 0.5 weight. Day 3: position +0.5, asset return +0.0020, gross +0.0010, cost 0.0010, net 0.0000.\nDay 3: close return +0.0010, z-score +0.1, middle, flat. Day 4: position 0, asset return +0.0040, gross 0, cost 0, net 0.\nDay 4: close return -0.0020, z-score -0.8, bottom quintile, long 0.5 weight. Day 5: position +0.5, asset return -0.0010, gross -0.0005, cost 0.0010, net -0.0015.\nDay 5: close return +0.0030, z-score +0.9, top quintile, short 0.5 weight (carried to Day 6).\nCumulative net over Days 2-5: -0.0005 + 0.0000 + 0.0000 - 0.0015 = -0.0020.",
+  "usage": {
+    "prompt_tokens": 1574,
+    "completion_tokens": 1235,
+    "total_tokens": 2809,
+    "completion_tokens_details": {
+      "reasoning_tokens": 244,
+      "audio_tokens": 0,
+      "accepted_prediction_tokens": 0,
+      "rejected_prediction_tokens": 0
+    },
+    "cost_tokens": 0
+  },
+  "secs": 11.6,
+  "prompt_file": "reviews\\roundA\\promptA_equity_etf.txt",
+  "asked_utc": "2026-12-13T23:33:47Z"
+}

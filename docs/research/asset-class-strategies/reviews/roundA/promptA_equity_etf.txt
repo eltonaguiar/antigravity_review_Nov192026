@@ -1,0 +1,25 @@
+You are a quantitative researcher. Paper research only; no orders.
+Our standing constraints (read carefully; they define what counts as a result):
+## (A) CONSTRAINTS-ONLY SUMMARY (BLIND PROMPT BODY - contains NO measured results)
+
+1. Goal: find, per asset class, a trading rule that beats a same-universe equal-weight buy-and-hold after costs, out of sample. Research and paper trading only; no live orders, no leverage, no shorting unless stated.
+2. Classes: CRYPTO, EQUITY, ETF, FOREX, BOND, COMMODITY, FUTURES. Data: public no-key sources only (Binance klines, Yahoo chart, FRED); daily bars unless stated.
+3. Costs charged per side: CRYPTO 10 bp taker + 10 bp slippage; EQUITY/ETF 5 bp; FOREX 2 bp; COMMODITY/FUTURES 5 bp; BOND ETF 3 bp. Report net, gross and 2x cost. [PROT]
+4. Validation: expanding-window walk-forward, >=4 folds, purge+embargo >= holding period; parameters/variant chosen on train folds only; next-bar execution; every feature unit-tested for causality (truncate and recompute).
+5. Pre-registration: list every variant (trial count N) and the pass bar BEFORE running; adding variants increments N; best-of-N chosen on test data is not a result.
+6. Benchmark that decides: EW buy-and-hold of the SAME universe and window (single index reported only as a side number).
+7. Pass bar (all): net Sharpe above EW with paired block-bootstrap (>=2000 resamples) 95% CI excluding 0; net return >= EW; max drawdown <= EW + 5pp; survives 2x cost; positive excess in >=3 of >=4 folds; >=100 independent decisions.
+8. Promotion gate on closed-trade ledgers: min trades 100, min PF 1.30, DSR >= 0.95, PBO <= 0.20, max drawdown 0.35, annualised Sharpe >= 1.0, bootstrap ruin probability <= 0.05; multiplicity counted with the true trial count.
+9. Universe caveat to state, not fix: fixed liquid ticker/ETF lists (survivorship), no point-in-time membership rebuild.
+10. Forbidden: look-ahead, selection on test data, quoting a PF without n + cost basis + resolution mode, calling a backtest "proven" (strongest label from backtest = CANDIDATE).
+
+---------------------------------------------------------------------------
+
+ASSET CLASS FOR THIS QUESTION: EQUITY + ETF
+Universe and data: daily bars; fixed list of ~38 liquid US large caps and ~14 liquid sector/asset ETFs; 5bp per side
+Families we have ALREADY tried (do not re-propose these or trivial variants): 12-1 cross-sectional momentum, time-series trend filter with cash/bond fallback, inverse-vol scaled EW, dual momentum, 200d-MA/drawdown de-risking
+
+TASK: propose exactly THREE new, distinct, testable strategies for this asset class that have a plausible economic reason to beat the same-universe equal-weight buy-and-hold after costs and that are NOT in the tried list.
+For EACH give: (a) exact rule in unambiguous pseudo-code with signal timing (decide at close t, trade at t+1); (b) a parameter grid of at most 6 variants; (c) the economic rationale in two sentences; (d) data needed and a free public source; (e) expected turnover per year and whether it survives 2x cost; (f) a KILL RULE stated as a numeric condition that fires when results are WORSE than a stated bar - state the direction explicitly; (g) the single biggest way this backtest could be fooling us.
+Then give ONE worked numerical example for strategy 1: with made-up daily returns you list, show the signal, the position and the net return for 5 days, to 4 decimals, including cost.
+Rules: only name a paper, repo or dataset if you are confident it exists, otherwise write 'unknown'. Do not pad. At most 800 words.

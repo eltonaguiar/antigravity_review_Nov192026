@@ -52,6 +52,12 @@ human index — the JSONL is the detail of record for basis/evidence fields).
 | KF-2026-025 | 2026-12-13 | crypto-strategy | Funding carry: headline V3 Sharpe −1.40 CI [−4.28,+1.08]; V1 always-on BTC+ETH clears literal bar on notional but ~3.2% on capital < 4.06% cash, 2x test vacuous, not claimed; 2021 carried the history — NO-IMPROVEMENT | measured |
 | KF-2026-026 | 2026-12-13 | forex-strategy | FX carry robust to stale EUR/GBP rates: ex-EUR/GBP Sharpe +0.03 vs −0.09 CI [−0.30,+0.54]; carried-forward −0.25 vs −0.11 CI [−0.64,+0.28]; both NO-IMPROVEMENT (post-hoc, not trials) | measured |
 | KF-2026-027 | 2026-12-13 | commodity-futures-strategy | COT positioning (publication-lagged): Sharpe 0.790 vs EW 0.610, CI [−0.06,+0.47] contains 0, return lags EW, 1/5 folds; lift is ~50% exposure de-risking — NO-IMPROVEMENT | measured |
+| KF-2026-028 | 2026-12-13 | review-panel | fmhy no-signup chat sites via neo: 2/6 usable (Solar, Google AI Mode; z=3.41 correct), Ai2 wrong (3.11), 3 failed; no sign-up/CAPTCHA attempted | measured |
+| KF-2026-029 | 2026-12-13 | review-panel | Blind Round A: 15/55 kept, 28 discarded, 12 failed; 12-hypothesis round-3 shortlist (10 runnable on cached close-only data); program-wide multiplicity 149 trials never charged: N=209 → Bonferroni z=3.6735 fixed in ROUND3_PREREG.md | measured |
+| KF-2026-030 | 2026-12-14 | bond-strategy | R3-07 TIP/IEF breakeven RV: Sharpe 0.369 vs EW 0.562, diff −0.194 CI [−0.382,−0.015], z=−2.07 (threshold +3.67), maxDD 22.8% vs 12.9%, 2/5 folds — NO-IMPROVEMENT, significantly worse | measured |
+| KF-2026-031 | 2026-12-14 | forex-strategy | Round-3 FX: R3-03 never traded (threshold grid cannot fire, ratio min 0.79); R3-09 skew diff +0.235 CI [−0.44,+0.85] z=0.71; R3-10 reversal diff −0.502, ~107x/yr turnover — all NO-IMPROVEMENT | measured |
+| KF-2026-032 | 2026-12-14 | low-vol-family | Round-3 low-vol family: equity z−0.40, crypto z−0.42, commodity z=3.61 (below 3.67, 2/5 folds, weak EW benchmark, de-risking) — NO-IMPROVEMENT, signs disagree | measured |
+| KF-2026-033 | 2026-12-14 | crypto-strategy | Round-3 crypto: funding tilt diff +0.006 z=0.04; reversal −0.322 (gross +47.6%, net −16.9%); crowding gate −0.151 — all NO-IMPROVEMENT; look-ahead from funding timestamp jitter caught by causality test | measured |
 
 ## Entries
 
@@ -92,6 +98,12 @@ Detail lives in `key_findings_ledger.jsonl` (same IDs). Headlines with evidence:
 - **KF-2026-025** — `crypto/round2_funding/` (funding carry; reran 6/6 tests + `run.py --offline`).
 - **KF-2026-026** — `forex/round2/results_sens_*.json` (stale-rate sensitivities).
 - **KF-2026-027** — `cot/` (CFTC COT with publication lag; reran 4/4 tests).
+- **KF-2026-028** — `reviews/roundB_fmhy/SUMMARY.md` (no-signup chat panel via neo).
+- **KF-2026-029** — `reviews/ROUNDA_DIGEST.md` + `ROUND3_PREREG.md` (blind-round digest; round-3 pre-registration with program-wide multiplicity).
+- **KF-2026-030** — `bond/round3/` (R3-07; reran 4/4 tests + `run.py --offline`).
+- **KF-2026-031** — `forex/round3/` (R3-03/09/10; reran 8/8 tests + `run.py --offline`).
+- **KF-2026-032** — `LOWVOL_FAMILY_RESULT.md` + `equity_etf/round3`, `crypto/round3_lowvol`, `commodity_futures/round3` (reran 6/6 tests each + `run.py --offline`).
+- **KF-2026-033** — `crypto/round3/` (R3-04/05/06; reran 9/9 tests + `run.py --offline`).
 
 ## How to append
 

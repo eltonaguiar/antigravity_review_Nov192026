@@ -1,0 +1,29 @@
+{
+  "spec": "apinex/free/minimax-m3",
+  "requested_model": "free/minimax-m3",
+  "provider": "apinex",
+  "status": 200,
+  "served": "free/minimax-m3",
+  "finish": "stop",
+  "text": "Name's MiniMax. I come from MiniMax.\n\nStrategy 1: FX carry slope\n(a) Rule:\nrank = cross-sectional rank of 21-day log return among 10 pairs\nlong top 2, short bottom 2, equal weight\ndecide at close t, trade at t+1 close\n(b) Grid: lookback 10, 21, 42, 63, 126, 252 days\n(c) Rationale: currencies with recent appreciation tend to continue as carry and trend capital flows rebalance slowly. Daily rebalancing captures short-horizon momentum without carry accrual.\n(d) Data: daily close for 7 USD majors and 3 FRED crosses. Source: Binance klines or FRED noon rates.\n(e) Turnover: about 260 per year. Survives 2x cost only if average daily edge exceeds 8 bp.\n(f) Kill rule: stop if net Sharpe is below EW Sharpe by more than 0.10 in any fold.\n(g) Biggest fool: cross-sectional rank selection on the same window used to evaluate creates look-ahead through ranking.\n\nStrategy 2: Real-rate differential\n(a) Rule:\ndiff = US 10-year yield minus foreign 10-year yield\nposition = sign(diff_t - diff_t-21), sized 1.0\ndecide at close t, trade at t+1 close\n(b) Grid: lookback 5, 10, 21, 42, 63, 126 days\n(c) Rationale: widening real-rate differentials attract capital to the higher-yield currency, producing persistent spot appreciation. Spot-only returns isolate the exchange-rate leg.\n(d) Data: FRED daily 10-year Treasury yield and foreign sovereign yields; spot from Binance or FRED.\n(e) Turnover: about 60 per year. Survives 2x cost easily at 2 bp per side.\n(f) Kill rule: stop if net return is below EW return in more than half of folds.\n(g) Biggest fool: sovereign yield data may be revised or published with a lag, causing stale signal timing.\n\nStrategy 3: Volatility breakout band\n(a) Rule:\nsigma = 20-day rolling standard deviation of daily log return\nupper = close_t-1 + 1.5 * sigma\nlower = close_t-1 - 1.5 * sigma\nlong if close_t > upper; short if close_t < lower; flat otherwise\ndecide at close t, trade at t+1 close\n(b) Grid: sigma lookback 10, 20, 40, 60, 100, 200 days\n(c) Rationale: volatility expansions often mark regime shifts that persist for several days in FX. Band entries avoid choppy low-volatility environments.\n(d) Data: daily close from Binance klines or FRED noon rates.\n(e) Turnover: about 100 per year. Survives 2x cost if breakout edge exceeds 4 bp per trade.\n(f) Kill rule: stop if net Sharpe is below zero in any fold.\n(g) Biggest fool: daily close-to-close breakouts ignore intraday reversals that erase the signal before execution.\n\nWorked example for Strategy 1, 5 days, cost 2 bp per side:\nDay 1: return 0.0010, signal flat, position 0, net 0.0000\nDay 2: return 0.0020, signal long, position 1, gross 0.0020, cost 0.0002, net 0.0018\nDay 3: return -0.0010, signal long, position 1, gross -0.0010, cost 0.0000, net -0.0010\nDay 4: return 0.0030, signal short, position -1, gross -0.0030, cost 0.0004, net -0.0034\nDay 5: return 0.0010, signal short, position -1, gross -0.0010, cost 0.0000, net -0.0010",
+  "usage": {
+    "prompt_tokens": 1560,
+    "completion_tokens": 945,
+    "total_tokens": 2505,
+    "prompt_tokens_details": {
+      "audio_tokens": 0,
+      "video_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 214,
+      "image_tokens": 0,
+      "audio_tokens": 0,
+      "accepted_prediction_tokens": 0,
+      "rejected_prediction_tokens": 0
+    },
+    "cost_tokens": 0
+  },
+  "secs": 10.4,
+  "prompt_file": "reviews\\roundA\\promptA_forex.txt",
+  "asked_utc": "2026-12-13T23:39:46Z"
+}
