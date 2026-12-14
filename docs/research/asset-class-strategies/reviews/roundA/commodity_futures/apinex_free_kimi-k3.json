@@ -1,0 +1,29 @@
+{
+  "spec": "apinex/free/kimi-k3",
+  "requested_model": "free/kimi-k3",
+  "provider": "apinex",
+  "status": 200,
+  "served": "free/kimi-k3",
+  "finish": "stop",
+  "text": "Name's Kimi. I come from Moonshot AI.\n\nStrategy 1: Calendar roll-convergence mean reversion\n(a) Pseudo-code:\n```\nfor each contract c:\n  roll_yield[t] = log(near_price[t] / next_price[t])\n  z[t] = (roll_yield[t] - mean(roll_yield[t-60:t-1])) / std(roll_yield[t-60:t-1])\n  if z[t] > 1.5: signal[t] = -1   # expensive near contract, short it\n  if z[t] < -1.5: signal[t] = +1  # cheap near contract, long it\n  else: signal[t] = 0\nposition[t+1] = signal[t] * equal_weight_across_active_contracts\n```\nDecide at close t, execute at t+1 close.\n(b) Grid (6 variants): z-entry {1.0, 1.5, 2.0} x lookback {60, 120} days; exit at z=0.\n(c) Rationale: steep contango or backwardation tends to mean-revert as the roll approaches, so harvesting extreme roll yield captures convergence without directional commodity exposure. Positions are sized equally across the roll curve to avoid single-commodity bets.\n(d) Data: daily front-month and second-month futures settlement prices. Source: Yahoo Finance continuous futures tickers (e.g., CL=F, GC=F) or unknown for official roll-spliced series.\n(e) Expected turnover: ~40–60 trades/year per contract; survives 2x cost only if roll-z persistence is strong enough to keep average trade profit above 20 bp round-trip.\n(f) Kill rule: stop if net Sharpe is below the EW benchmark Sharpe in any single fold (direction: worse).\n(g) Biggest fooling risk: using unadjusted continuous futures prices mixes roll yield with price changes, so apparent mean reversion may be a splicing artifact rather than a tradable signal.\n\nStrategy 2: Cross-asset basis momentum\n(a) Pseudo-code:\n```\nbasis[t] = log(futures_price[t] / etf_price[t])   # matched pair, e.g. CL vs USO\nz[t] = (basis[t] - mean(basis[t-20:t-1])) / std(basis[t-20:t-1])\nif z[t] > 0.5: signal[t] = +1 on futures, -1 on ETF   # futures rich, expect convergence\nif z[t] < -0.5: signal[t] = -1 on futures, +1 on ETF  # futures cheap\nelse: signal[t] = 0\nposition[t+1] = signal[t]\n```\nDecide at close t, trade at t+1 close.\n(b) Grid (6 variants): z-entry {0.5, 1.0} x lookback {10, 20, 40} days; exit at z=0.\n(c) Rationale: futures and their ETF proxies can temporarily dislocate due to creation/redemption flows or roll pressure, and the basis tends to snap back. Trading the spread is market-neutral on the underlying commodity.\n(d) Data: daily futures settlement and matching ETF close. Source: Yahoo Finance (e.g., CL=F and USO) or unknown for adjusted pair data.\n(e) Expected turnover: ~80–120 round-trips/year per pair; survives 2x cost only if mean-reversion alpha exceeds ~15 bp per trade after 10 bp round-trip cost.\n(f) Kill rule: stop if the strategy's net Sharpe is lower than the EW benchmark Sharpe across all folds (direction: worse).\n(g) Biggest fooling risk: ETFs hold rolling futures and have expense/roll drag, so the \"basis\" may drift structurally rather than mean-revert, creating phantom convergence signals.\n\nStrategy 3: Intraday overnight gap reversal (daily bars)\n(a) Pseudo-code:\n```\ngap[t] = (open[t] - close[t-1]) / close[t-1]\nz[t] = (gap[t] - mean(gap[t-60:t-1])) / std(gap[t-60:t-1])\nif z[t] < -1.0: signal[t] = +1   # oversold gap down, buy\nif z[t] > 1.0: signal[t] = -1    # overbought gap up, sell\nelse: signal[t] = 0\nposition[t+1] = signal[t]\n```\nDecide at close t after observing today's gap, trade at t+1 close.\n(b) Grid (6 variants): z-entry {0.8, 1.0, 1.2} x lookback {60, 120} days; hold until next close.\n(c) Rationale: commodity futures gaps often overshoot on news or illiquid opens and partially reverse into the close. Fading extreme gaps captures short-term mean reversion with no overnight directional risk beyond one day.\n(d) Data: daily open, high, low, close for continuous futures. Source: Yahoo Finance or unknown for roll-spliced unadjusted series.\n(e) Expected turnover: ~100–150 trades/year per contract; survives 2x cost only if average gap-reversion profit exceeds 20 bp round-trip.\n(f) Kill rule: stop if net Sharpe is below the EW benchmark Sharpe in >=2 of 4 folds (direction: worse).\n(g) Biggest fooling risk: daily bars hide whether the gap actually reversed intraday; the close-to-close return may be driven by the next day's trend, not the fade.\n\nWorked example (Strategy 1, made-up daily returns, 5 days, cost 5 bp per side = 10 bp round-trip = 0.0010):\nDay | roll_z | signal at close t | position t+1 | gross return t+1 | cost | net return\n1 | 1.8 | -1 | -1 | -0.0020 | -0.0010 | -0.0030\n2 | 0.9 | 0 | 0 | 0.0000 | 0.0000 | 0.0000\n3 | -1.7 | +1 | +1 | +0.0030 | -0.0010 | +0.0020\n4 | -0.4 | 0 | 0 | 0.0000 | 0.0000 | 0.0000\n5 | 2.1 | -1 | -1 | -0.0010 | -0.0010 | -0.0020\n\nCumulative net return over 5 days: -0.0030 + 0.0000 + 0.0020 + 0.0000 - 0.0020 = -0.0030.",
+  "usage": {
+    "prompt_tokens": 1610,
+    "completion_tokens": 1556,
+    "total_tokens": 3166,
+    "prompt_tokens_details": {
+      "audio_tokens": 0,
+      "video_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 380,
+      "image_tokens": 0,
+      "audio_tokens": 0,
+      "accepted_prediction_tokens": 0,
+      "rejected_prediction_tokens": 0
+    },
+    "cost_tokens": 0
+  },
+  "secs": 13.5,
+  "prompt_file": "reviews\\roundA\\promptA_commodity_futures.txt",
+  "asked_utc": "2026-12-13T23:51:27Z"
+}

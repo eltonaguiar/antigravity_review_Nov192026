@@ -34,3 +34,12 @@ Cash-at-0% artefact is real (+0.24..0.28 Sharpe) but moves no verdict. Drawdown 
 - Ledger validated: JSONL parses, MD index IDs == JSONL IDs (27).
 - Caveats carried into every entry: fixed 2026-hindsight universes (survivorship), ETF-not-futures proxies, Yahoo =F series roll-spliced/unadjusted, short commodity ETF window (~7y),
   EUR/GBP OECD rates stale since 2026-01, program-wide multiplicity (N~77+) not charged by the per-study Bonferroni/DSR. Research only; nothing registered forward.
+
+## Addendum 2026-12-14 - Round 3 (pre-registered, N=209, program-wide Bonferroni z=3.6735): 0 PASS, 0 CANDIDATE-EXPLORATORY
+
+Round 3 ran 10 hypotheses from the digest-verified blind-panel shortlist (ROUND3_PREREG.md fixed BEFORE running; program multiplicity 149 + 60 = 209).
+All NO-IMPROVEMENT, each reproduced by the coordinator (tests + run.py --offline): BOND TIPS/IEF RV Sharpe diff -0.194 z=-2.07 (significantly worse); FX breakout NEVER TRADED (threshold grid cannot fire,
+ratio min 0.79), FX skewness z=0.71, FX reversal diff -0.502 at ~107x turnover; crypto funding tilt z=0.04, reversal gross +47.6% net -16.9%, crowding gate z=-1.46;
+low-vol family equity z=-0.40, crypto z=-0.42, commodity z=3.61 (below 3.67, 2/5 folds, weak EW benchmark, mostly T-bill de-risking).
+Ledger KF-2026-030..033. Stop rule met (3 consecutive rounds without a PASS): loop stopped; no round 4 started.
+Findings: a causality test caught a real look-ahead (funding settlement millisecond jitter); pre-registered threshold grids must be checked against the feature's min/median/max before fixing them (R3-03).

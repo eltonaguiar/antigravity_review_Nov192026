@@ -1,0 +1,24 @@
+{
+  "spec": "apinex/free/claude-opus-4.6",
+  "requested_model": "free/claude-opus-4.6",
+  "provider": "apinex",
+  "status": 200,
+  "served": "free/claude-opus-4.6",
+  "finish": "stop",
+  "text": "Strategy 1: Cross-sectional earnings-surprise momentum.\n(a) At each close t, compute SUE_t = (EPS_t - EPS_{t-4 quarters}) / std(EPS surprises over prior 20 quarters). Rank universe by SUE_t. Long top quintile, short bottom quintile, equal weight within legs, net long exposure scaled to 1.0 gross. Execute at t+1 close. Rebalance monthly.\n(b) Variants: lookback 4/6/8 quarters; rank quintile/decile; gross exposure 1.0/1.5. N=12.\n(c) Post-earnings announcement drift means prices underreact to earnings news for weeks; ranking by surprise captures this slow diffusion without leverage.\n(d) Quarterly EPS and shares outstanding; unknown free bulk source (Yahoo chart lacks fundamentals).\n(e) ~12 turnovers/year; survives 2x cost (10 bp round trip) because holding is monthly.\n(f) Kill if net Sharpe < EW Sharpe - 0.30 in any expanding fold (worse direction).\n(g) Survivorship in the fixed ticker list and quarterly EPS restatement timing can create look-ahead.\n\nStrategy 2: Idiosyncratic-volatility mean reversion.\n(a) At close t, regress each asset's daily returns on the equal-weight index over the prior 60 days; save residual std ivol_t. Rank assets by ivol_t ascending. Long bottom decile, short top decile, equal weight, dollar neutral. Trade at t+1 close. Rebalance weekly.\n(b) Variants: regression window 30/60/90 days; decile/quintile; rebalance weekly/biweekly. N=12.\n(c) High idiosyncratic volatility stocks are overpriced due to limits to arbitrage; low-ivol stocks earn a premium, so going long low-ivol and short high-ivol captures the anomaly.\n(d) Daily closes from Yahoo Finance; index returns computed from the same universe.\n(e) ~52 turnovers/year; marginal at 2x cost (10 bp round trip) unless slippage is lower.\n(f) Kill if annualised net Sharpe < 0.75 in the first two folds (worse direction).\n(g) Weekly rebalancing with 5 bp per side can turn gross alpha into net losses if the ivol spread is narrow.\n\nStrategy 3: Inter-market relative strength rotation.\n(a) At close t, compute 90-day total return for each sector ETF and for the broad market ETF. Rank sector ETFs by relative strength vs the market. Long top 3 sector ETFs, short bottom 3, equal weight, 100% gross. Trade at t+1 close. Rebalance monthly.\n(b) Variants: lookback 60/90/120 days; long/short count 2/3/4. N=6.\n(c) Sector leadership persists over medium horizons due to capital flows and business-cycle positioning; relative strength isolates leaders without forecasting absolute direction.\n(d) Daily ETF closes from Yahoo Finance.\n(e) ~12 turnovers/year; survives 2x cost easily at monthly frequency.\n(f) Kill if net return < EW return - 2pp annualised in any fold (worse direction).\n(g) Sector ETFs overlap in holdings, so the long and short legs are not truly independent and bootstrap CI may be too narrow.\n\nWorked example (Strategy 1, made-up daily returns, 5 bp per side = 10 bp round trip):\nDay 0 close: SUE ranks computed; long A, short B; weights +1.0, -1.0.\nDay 1 close: A +0.0100, B -0.0050. Gross P&L = 0.0100 - (-0.0050) = 0.0150. Cost 0.0010. Net = 0.0140.\nDay 2 close: A -0.0020, B +0.0010. Gross = -0.0020 - 0.0010 = -0.0030. No rebalance cost. Net = -0.0030.\nDay 3 close: A +0.0080, B -0.0040. Gross = 0.0080 - (-0.0040) = 0.0120. Net = 0.0120.\nDay 4 close (rebalance): close positions at day 4 close, open new at day 5 close. A +0.0030, B -0.0020. Gross = 0.0030 - (-0.0020) = 0.0050. Round-trip cost 0.0010. Net = 0.0040.\nDay 5 close: new positions A +0.0060, B -0.0030. Gross = 0.0060 - (-0.0030) = 0.0090. Net = 0.0090.\nCumulative net over 5 days = 0.0140 - 0.0030 + 0.0120 + 0.0040 + 0.0090 = 0.0360.",
+  "usage": {
+    "prompt_tokens": 1548,
+    "completion_tokens": 1201,
+    "total_tokens": 2749,
+    "completion_tokens_details": {
+      "reasoning_tokens": 299,
+      "audio_tokens": 0,
+      "accepted_prediction_tokens": 0,
+      "rejected_prediction_tokens": 0
+    },
+    "cost_tokens": 0
+  },
+  "secs": 13.9,
+  "prompt_file": "reviews\\roundA\\promptA_equity_etf.txt",
+  "asked_utc": "2026-12-13T23:33:49Z"
+}

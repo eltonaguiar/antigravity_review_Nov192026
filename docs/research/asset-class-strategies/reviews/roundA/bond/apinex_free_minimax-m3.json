@@ -1,0 +1,24 @@
+{
+  "spec": "apinex/free/minimax-m3",
+  "requested_model": "free/minimax-m3",
+  "provider": "apinex",
+  "status": 200,
+  "served": "free/minimax-m3",
+  "finish": "stop",
+  "text": "I'm MiniMax, made by MiniMax.\n\nStrategy 1: Carry-roll curve slope\n(a) Pseudo-code:\n```\nfor t in days:\n    y10 = close(TLT)[t]\n    y2 = close(SHY)[t]\n    slope[t] = y10 - y2\n    if slope[t] > 0: w[t+1] = 1.0 in TLT else w[t+1] = 1.0 in SHY\n```\n(b) Grid: lookback for slope smoothing in {1, 5, 10, 20, 40, 60} days.\n(c) Rationale: A positive long-minus-short yield spread signals positive roll return along the curve. Holding the longer bond captures carry while the short bond avoids negative roll when the curve inverts.\n(d) Data: daily adjusted close for TLT and SHY from Yahoo Finance.\n(e) Expected turnover: 4-12 per year; survives 2x cost because 6 bp round trip is small relative to monthly carry.\n(f) Kill rule: fire if net Sharpe is below EW Sharpe in any expanding fold.\n(g) Biggest fooling risk: duration exposure is not neutralized, so outperformance may come from rate-level beta rather than carry.\n\nStrategy 2: Cross-sectional yield mean reversion\n(a) Pseudo-code:\n```\nfor t in days:\n    ret_20 = close[t] / close[t-20] - 1 for each ETF\n    z = (ret_20 - mean(ret_20)) / std(ret_20)\n    long = ETF with lowest z; short not allowed, so cash\n    w[t+1] = 1.0 in long else cash\n```\n(b) Grid: lookback in {10, 20, 40, 60, 90, 120} days.\n(c) Rationale: Bond ETF total returns overshoot on rate shocks and revert as coupons accrue. Buying the weakest recent performer captures mean reversion in prices.\n(d) Data: daily adjusted close for the 10 ETFs from Yahoo Finance.\n(e) Expected turnover: 20-60 per year; survives 2x cost only if reversion is strong, otherwise no.\n(f) Kill rule: fire if net return is below EW return in >=2 of 4 folds.\n(g) Biggest fooling risk: momentum can persist in rate regimes, making the weakest performer the worst future performer.\n\nStrategy 3: Volatility regime filter\n(a) Pseudo-code:\n```\nfor t in days:\n    vol = std(returns of AGG, last 60 days)\n    if vol[t] < quantile(vol history, 0.33): w[t+1] = EW across 10 ETFs\n    else: w[t+1] = cash\n```\n(b) Grid: lookback in {30, 60, 90, 120, 180, 252} days.\n(c) Rationale: Low-volatility regimes tend to persist and offer positive carry; high-volatility regimes imply rate uncertainty and drawdown risk. Avoiding high volatility preserves capital.\n(d) Data: daily adjusted close for AGG from Yahoo Finance.\n(e) Expected turnover: 2-8 per year; survives 2x cost easily due to low trading frequency.\n(f) Kill rule: fire if max drawdown exceeds EW max drawdown + 5pp.\n(g) Biggest fooling risk: cash earns 0 in the tested set, so the strategy may look better only by avoiding losses rather than generating alpha.\n\nWorked example Strategy 1:\nDay 0: TLT close 90.00, SHY close 80.00, slope = 10.00 > 0, decide TLT, trade Day 1.\nDay 1: TLT close 90.90, return = 1.0000%, cost 0.0600%, net = 0.9400%.\nDay 2: TLT close 90.45, return = -0.4950%, cost 0.0600%, net = -0.5550%.\nDay 3: TLT close 89.55, return = -0.9950%, cost 0.0600%, net = -1.0550%.\nDay 4: TLT close 90.00, return = 0.5025%, cost 0.0600%, net = 0.4425%.\nDay 5: TLT close 90.90, return = 1.0000%, cost 0.0600%, net = 0.9400%.\nPosition held long TLT throughout; net returns to 4 decimals: 0.0094, -0.0056, -0.0106, 0.0044, 0.0094.",
+  "usage": {
+    "prompt_tokens": 1593,
+    "completion_tokens": 1122,
+    "total_tokens": 2715,
+    "completion_tokens_details": {
+      "reasoning_tokens": 330,
+      "audio_tokens": 0,
+      "accepted_prediction_tokens": 0,
+      "rejected_prediction_tokens": 0
+    },
+    "cost_tokens": 0
+  },
+  "secs": 10.9,
+  "prompt_file": "reviews\\roundA\\promptA_bond.txt",
+  "asked_utc": "2026-12-13T23:45:44Z"
+}

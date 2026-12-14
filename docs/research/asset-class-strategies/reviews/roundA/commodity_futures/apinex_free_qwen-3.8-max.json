@@ -1,0 +1,29 @@
+{
+  "spec": "apinex/free/qwen-3.8-max",
+  "requested_model": "free/qwen-3.8-max",
+  "provider": "apinex",
+  "status": 200,
+  "served": "free/qwen-3.8-max",
+  "finish": "stop",
+  "text": "Qwen here. Alibaba built me.\n\nStrategy 1: Calendar roll pressure\n(a) At close t, compute roll_yield = front_price - second_price for each future. Rank assets by roll_yield ascending. Long bottom third, short top third, equal weight. Rebalance monthly at close, execute next open.\n(b) Variants: lookback roll window 1/3/6 months; tercile vs quintile; rebalance monthly vs quarterly; transaction cost 5bp vs 10bp per side; universe futures only vs ETFs only; signal sign normal vs inverted. N=6.\n(c) Commodities in contango tend to underperform spot as longs roll into higher-priced contracts; backwardation implies roll gain. This captures roll return without forecasting spot direction.\n(d) Daily front and second continuous contract prices. Source: Yahoo chart or Binance for crypto-linked commodities; unknown for exact roll-spliced public repository.\n(e) Expected turnover ~12 times per year. Survives 2x cost if average monthly rebalance cost below expected roll differential.\n(f) Kill rule: net Sharpe below EW benchmark by more than 0.2 in any expanding window fold.\n(g) Roll yield is backward-looking and may already be priced into the curve; contango persistence can reverse abruptly.\n\nStrategy 2: Basis momentum term structure\n(a) At close t, compute basis = spot_proxy - front_future for each commodity using ETF price as spot proxy. Rank by 20-day change in basis. Long top third, short bottom third. Rebalance weekly at close, trade next open.\n(b) Variants: basis window 10/20/40 days; rank tercile vs quintile; rebalance weekly vs biweekly; cost 5bp vs 10bp; ETF spot proxy vs futures-only roll yield; long-only vs long-short. N=6.\n(c) A widening basis signals tight nearby supply and expected price strength; narrowing basis signals abundance. Mean reversion in basis changes predicts short-term futures returns.\n(d) Daily ETF prices and front futures prices. Source: Yahoo chart; unknown for synchronized spot-futures public dataset.\n(e) Expected turnover ~52 times per year. Survives 2x cost only if basis momentum is strong and persistent.\n(f) Kill rule: net return below EW buy-and-hold in 3 of 4 expanding folds.\n(g) ETF spot proxy may trade at premium/discount to physical, creating spurious basis signals.\n\nStrategy 3: Open interest divergence\n(a) At close t, compute 10-day percent change in open interest and 10-day percent change in price. Divergence = price_change - oi_change. Long top third divergence, short bottom third. Rebalance weekly at close, trade next open.\n(b) Variants: OI window 5/10/20 days; divergence lookback 5/10/20 days; tercile vs quintile; rebalance weekly vs monthly; cost 5bp vs 10bp; futures only vs ETFs only. N=6.\n(c) Rising price with falling open interest suggests weak buying conviction and potential reversal; rising price with rising open interest confirms trend. Divergence captures unsustainable moves.\n(d) Daily open interest and settlement prices for futures. Source: unknown free public API; exchange websites may provide historical OI but no-key bulk source is unknown.\n(e) Expected turnover ~52 times per year. Survives 2x cost if divergence signals are persistent enough.\n(f) Kill rule: profit factor below 1.30 after costs in any single fold.\n(g) Open interest data for continuous roll-spliced futures may be misaligned across contract rolls, creating artificial divergence.\n\nWorked example Strategy 1:\nCost 5bp per side = 0.0005. Round trip = 0.001.\nDay 0 close: roll yields CL -2, GC -1, SI -3, NG -4, HG -5, ZC -6, ZW -7, ZS -8, ES -9, NQ -10. Bottom third: ZS, ES, NQ. Long equal weight at next open.\nDay 1 returns: ZS +0.0020, ES +0.0015, NQ +0.0010. Position return = 0.0015. Cost on entry = 0.0005. Net = 0.0010.\nDay 2 returns: ZS -0.0010, ES -0.0005, NQ -0.0008. Position return = -0.000767. No rebalance. Net = -0.0008.\nDay 3 returns: ZS +0.0030, ES +0.0025, NQ +0.0020. Position return = 0.0025. No rebalance. Net = 0.0025.\nDay 4 monthly rebalance at close, trade Day 5 open. Exit cost 0.0005. Day 5 returns: ZS +0.0010, ES +0.0008, NQ +0.0006. Position return = 0.0008. Net Day 5 = 0.0003 after exit cost.\nCumulative net over 5 days = 0.0010 - 0.0008 + 0.0025 + 0.0003 = 0.0030.",
+  "usage": {
+    "prompt_tokens": 1602,
+    "completion_tokens": 1218,
+    "total_tokens": 2820,
+    "prompt_tokens_details": {
+      "audio_tokens": 0,
+      "video_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 179,
+      "image_tokens": 0,
+      "audio_tokens": 0,
+      "accepted_prediction_tokens": 0,
+      "rejected_prediction_tokens": 0
+    },
+    "cost_tokens": 0
+  },
+  "secs": 13.8,
+  "prompt_file": "reviews\\roundA\\promptA_commodity_futures.txt",
+  "asked_utc": "2026-12-13T23:51:28Z"
+}

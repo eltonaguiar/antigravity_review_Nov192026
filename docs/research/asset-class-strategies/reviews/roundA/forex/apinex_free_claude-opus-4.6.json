@@ -1,0 +1,29 @@
+{
+  "spec": "apinex/free/claude-opus-4.6",
+  "requested_model": "free/claude-opus-4.6",
+  "provider": "apinex",
+  "status": 200,
+  "served": "free/claude-opus-4.6",
+  "finish": "stop",
+  "text": "Strategy 1: Dollar-bloc carry proxy\n(a) Signal at close t: long AUDUSD and NZDUSD if their 20-day average return exceeds USDJPY's 20-day average return; otherwise flat. Trade at t+1 close. Position size equal across longs.\n(b) Grid: lookback 10, 20, 40, 63, 126, 252 days.\n(c) Rationale: commodity currencies tend to strengthen when global growth momentum is strong relative to safe-haven yen. The spread captures relative growth expectations without carry accrual.\n(d) Data: daily spot for AUDUSD, NZDUSD, USDJPY from Yahoo Finance (free).\n(e) Expected turnover: ~12 times per year; survives 2x cost because round-trip cost is only 4 bp and trades are infrequent.\n(f) Kill rule: if net Sharpe is below the EW benchmark Sharpe in any fold, stop.\n(g) Biggest fooling risk: the 20-day average return uses the close at t, which is known at decision time, but if the data vendor revises the close after publication, the signal is contaminated.\n\nStrategy 2: Real-rate differential mean reversion\n(a) Signal at close t: compute the 63-day change in the 10-year Treasury yield minus the 63-day change in the German bund yield. If the differential is in the top quintile of its own 252-day history, short EURUSD at t+1; if in the bottom quintile, long EURUSD; otherwise flat.\n(b) Grid: lookback 21, 63, 126 days; history 126, 252 days (6 variants).\n(c) Rationale: persistent real-rate divergences eventually mean-revert as capital flows adjust, pushing the exchange rate back toward fundamental value.\n(d) Data: FRED daily DGS10 and German 10-year yield (free); EURUSD spot from Yahoo Finance.\n(e) Expected turnover: ~26 times per year; survives 2x cost because positions are held for weeks and round-trip cost is 4 bp.\n(f) Kill rule: if the 95% bootstrap CI for net excess return over EW includes zero in fold 1, stop.\n(g) Biggest fooling risk: FRED yields are released with a lag; using the same-day close assumes the yield was known at the FX close, which may not be true.\n\nStrategy 3: Volatility-spillover momentum\n(a) Signal at close t: if GBPUSD realized volatility over 21 days exceeds its 63-day median and GBPUSD return over 5 days is positive, long GBPUSD at t+1; if volatility is below median and 5-day return is negative, short GBPUSD; otherwise flat.\n(b) Grid: vol lookback 10, 21, 63 days; return lookback 3, 5, 10 days (6 variants).\n(c) Rationale: high volatility regimes tend to persist and trend in the direction of recent momentum before mean-reverting, creating short-term directional edge.\n(d) Data: GBPUSD daily spot from Yahoo Finance (free).\n(e) Expected turnover: ~52 times per year; survives 2x cost only if average trade profit exceeds 8 bp round-trip.\n(f) Kill rule: if net profit factor is below 1.30 after 100 trades, stop.\n(g) Biggest fooling risk: realized volatility is computed from close-to-close returns, which are known at t, but intraday volatility spikes that occur after the close are not captured, biasing the regime classification.\n\nWorked example (Strategy 1, lookback 20, cost 2 bp per side):\nDay 1: AUDUSD +0.0010, NZDUSD +0.0008, USDJPY -0.0005. 20-day averages: AUD +0.0004, NZD +0.0003, JPY -0.0002. Signal: long AUDUSD and NZDUSD. Position: 0.5 each.\nDay 2: AUDUSD +0.0020, NZDUSD +0.0015, USDJPY -0.0010. Gross return: 0.5*0.0020 + 0.5*0.0015 = 0.00175. Cost: 2 positions * 0.0002 = 0.0004. Net: 0.00135.\nDay 3: AUDUSD -0.0010, NZDUSD -0.0005, USDJPY +0.0008. Gross: 0.5*(-0.0010) + 0.5*(-0.0005) = -0.00075. No rebalance, cost 0. Net: -0.00075.\nDay 4: AUDUSD +0.0015, NZDUSD +0.0010, USDJPY -0.0005. Gross: 0.5*0.0015 + 0.5*0.0010 = 0.00125. Net: 0.00125.\nDay 5: AUDUSD -0.0020, NZDUSD -0.0015, USDJPY +0.0012. Signal flips to flat. Gross: 0.5*(-0.0020) + 0.5*(-0.0015) = -0.00175. Exit cost: 2 * 0.0002 = 0.0004. Net: -0.00215.\nCumulative net over 5 days: 0.00135 - 0.00075 + 0.00125 - 0.00215 = -0.00030.",
+  "usage": {
+    "prompt_tokens": 1534,
+    "completion_tokens": 1355,
+    "total_tokens": 2889,
+    "prompt_tokens_details": {
+      "audio_tokens": 0,
+      "video_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 393,
+      "image_tokens": 0,
+      "audio_tokens": 0,
+      "accepted_prediction_tokens": 0,
+      "rejected_prediction_tokens": 0
+    },
+    "cost_tokens": 0
+  },
+  "secs": 13.9,
+  "prompt_file": "reviews\\roundA\\promptA_forex.txt",
+  "asked_utc": "2026-12-13T23:39:41Z"
+}

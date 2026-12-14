@@ -1,0 +1,29 @@
+{
+  "spec": "apinex/free/kimi-k3",
+  "requested_model": "free/kimi-k3",
+  "provider": "apinex",
+  "status": 200,
+  "served": "free/kimi-k3",
+  "finish": "stop",
+  "text": "Kimi here. Moonshot AI built me.\n\n**Strategy 1: Mean-Reversion on Oversold RSI Divergence**\n(a) **Rule:** At close t, compute 14-period RSI on close price. If RSI < 25 AND the price closed lower than the prior close for 3 consecutive days, generate a long signal. Enter at t+1 open. Exit at t+10 close or when RSI > 70, whichever first.\n(b) **Parameter grid:** RSI period ∈ {10, 14, 20}; oversold threshold ∈ {20, 25, 30}; consecutive down days ∈ {2, 3, 4}.\n(c) **Rationale:** Extreme oversold conditions often precede short-term bounces in low-volatility crypto pairs; the 3-day down filter avoids catching falling knives in strong downtrends.\n(d) **Data:** 14-period RSI on daily close; Binance USDT spot klines (free public API). No other data needed.\n(e) **Turnover:** Low; ~15–25 trades/year per pair. Survives 2x cost due to wide entry/exit bands.\n(f) **Kill rule:** If cumulative net return over the out-of-sample window is < 0, the strategy is killed.\n(g) **Biggest foil:** RSI can remain irrational during strong momentum regimes, causing repeated stop-outs.\n\n**Strategy 2: Volume-Weighted Breakout with Pullback**\n(a) **Rule:** At close t, if today's volume > 2× 20-day volume average AND close > highest high of prior 5 days, generate a long signal. Enter at t+1 open. Exit at t+5 close or when close falls below the prior 5-day low.\n(b) **Parameter grid:** Volume multiplier ∈ {1.5, 2.0, 2.5}; lookback high ∈ {3, 5, 7}; hold days ∈ {3, 5, 7}.\n(c) **Rationale:** Unusual volume on a new high often signals accumulation; the 5-day pullback filter ensures entry after initial momentum exhausts.\n(d) **Data:** Daily close and volume; Binance USDT spot klines (free public API).\n(e) **Turnover:** Moderate; ~40–60 trades/year per pair. Survives 2x cost only if win rate > 55%.\n(f) **Kill rule:** If average trade duration > 15 days and net Sharpe < 0.5, the strategy is killed.\n(g) **Biggest foil:** False breakouts on low-volume rallies can trigger entries with poor risk-reward.\n\n**Strategy 3: Funding-Rate Arbitrage with Skew Filter**\n(a) **Rule:** At close t, fetch 8-hour funding rate for the pair. If funding rate > 0.05% AND recent funding rates (last 3 periods) are all positive, generate a short signal. Enter at t+1. Exit at t+1 close or when funding rate turns negative.\n(b) **Parameter grid:** Funding threshold ∈ {0.03, 0.05, 0.08}; lookback periods ∈ {2, 3, 4}; exit after negative funding ∈ {1, 2, 3 periods}.\n(c) **Rationale:** Persistently positive funding rates indicate overcrowded long positions; shorting captures the premium decay.\n(d) **Data:** 8-hour funding rate per pair; Binance API (public, no key needed for recent rates).\n(e) **Turnover:** High; ~100–150 trades/year per pair. Survives 2x cost only if funding capture > 20 bp per cycle.\n(f) **Kill rule:** If total funding collected over the window < total slippage cost, the strategy is killed.\n(g) **Biggest foil:** Funding rates can turn sharply negative, eroding capital faster than the premium can compensate.\n\n**Worked numerical example for Strategy 1:**\nDaily returns (net of costs) for 5 days:\n- Day 1: Signal generated at close. Position = +1. Return = +0.0150.\n- Day 2: Signal held. Return = -0.0080.\n- Day 3: Signal held. Return = -0.0030.\n- Day 4: RSI > 70, signal exited. Return = +0.0210.\n- Day 5: No signal. Return = 0.0000.\n\nNet return for the 5-day period = 0.0150 + (-0.0080) + (-0.0030) + 0.0210 + 0.0000 = 0.0250.",
+  "usage": {
+    "prompt_tokens": 1600,
+    "completion_tokens": 1049,
+    "total_tokens": 2649,
+    "prompt_tokens_details": {
+      "audio_tokens": 0,
+      "video_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 193,
+      "image_tokens": 0,
+      "audio_tokens": 0,
+      "accepted_prediction_tokens": 0,
+      "rejected_prediction_tokens": 0
+    },
+    "cost_tokens": 0
+  },
+  "secs": 52.7,
+  "prompt_file": "reviews\\roundA\\promptA_crypto.txt",
+  "asked_utc": "2026-12-13T23:28:22Z"
+}
