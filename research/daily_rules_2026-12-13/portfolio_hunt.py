@@ -209,8 +209,8 @@ def run(cls: str, seal_months: int, draws: int, px: pd.DataFrame | None = None,
            "seal_months": seal_months, "trials": k,
            "feed_quality": q, "rules": {}, "basket": {}}
 
-    for tag, sl in (("select", slice(0, cut)), ("confirm", slice(cut, None))):
-        res["basket"][tag] = round(sh(b_net.iloc[sl].to_numpy()), 3)
+    for seg, sl in (("select", slice(0, cut)), ("confirm", slice(cut, None))):
+        res["basket"][seg] = round(sh(b_net.iloc[sl].to_numpy()), 3)
     years = len(b_net.iloc[cut:]) / 252.0
     bar = luck_bar(k, years)
     res.update({"years_confirm": round(years, 2), "luck_bar": bar})
