@@ -58,6 +58,11 @@ human index — the JSONL is the detail of record for basis/evidence fields).
 | KF-2026-031 | 2026-12-14 | forex-strategy | Round-3 FX: R3-03 never traded (threshold grid cannot fire, ratio min 0.79); R3-09 skew diff +0.235 CI [−0.44,+0.85] z=0.71; R3-10 reversal diff −0.502, ~107x/yr turnover — all NO-IMPROVEMENT | measured |
 | KF-2026-032 | 2026-12-14 | low-vol-family | Round-3 low-vol family: equity z−0.40, crypto z−0.42, commodity z=3.61 (below 3.67, 2/5 folds, weak EW benchmark, de-risking) — NO-IMPROVEMENT, signs disagree | measured |
 | KF-2026-033 | 2026-12-14 | crypto-strategy | Round-3 crypto: funding tilt diff +0.006 z=0.04; reversal −0.322 (gross +47.6%, net −16.9%); crowding gate −0.151 — all NO-IMPROVEMENT; look-ahead from funding timestamp jitter caught by causality test | measured |
+| KF-2026-034 | 2026-12-14 | cross-check | COMS cross-check: 21 agree / 1 contradict / 10 not-comparable of 32; no positive claim passes our protocol; verified: H-119's 430 forward rows are 100% backfilled (true forward n=0), correcting the n=439 label in KF-2026-013 | measured |
+| KF-2026-035 | 2026-12-14 | data-benchmark | Survivorship quantified: EW-38 Sharpe 0.986 vs SPY 0.819 (+0.167, CI [0.048,0.306]) 2010-2026; SPY matches French market 0.84; our equity NO-IMPROVEMENT is conservative; peer 'EW beats SPY' claim probably the same artefact | measured |
+| KF-2026-036 | 2026-12-14 | research-neo | neo research: Yahoo OHLCV verified (SPY 4262 rows, 0 nulls); no free term structure/order book/point-in-time; literature (DeMiguel, Bajgrowicz-Scaillet) supports our headline; trend-following evidence is futures-only (gap); 6 untried ideas | measured |
+| KF-2026-037 | 2026-12-14 | commodity-futures-strategy | R4-04 confirmatory commodity low-vol: futures z=3.15, ETF halves z=1.87 / 3.41 (all < 3.69), signs agree but gain is de-risking (lower return and drawdown), 1/5 folds, 2x return < EW — NO-IMPROVEMENT | measured |
+| KF-2026-038 | 2026-12-14 | equity-etf-strategy | Round-4 calendar/overnight on 5 index ETFs: overnight z=-6.9..-8.0 (gross premium real, gross Sharpe 0.91 vs 0.80, but 504 sides/yr at 5bp kills it; SPY break-even <0.02bp); turn-of-month z=-0.13; Halloween z=-1.32 — NO-IMPROVEMENT; results.json gross_oos_ret field mislabelled | measured |
 
 ## Entries
 
@@ -104,6 +109,11 @@ Detail lives in `key_findings_ledger.jsonl` (same IDs). Headlines with evidence:
 - **KF-2026-031** — `forex/round3/` (R3-03/09/10; reran 8/8 tests + `run.py --offline`).
 - **KF-2026-032** — `LOWVOL_FAMILY_RESULT.md` + `equity_etf/round3`, `crypto/round3_lowvol`, `commodity_futures/round3` (reran 6/6 tests each + `run.py --offline`).
 - **KF-2026-033** — `crypto/round3/` (R3-04/05/06; reran 9/9 tests + `run.py --offline`).
+- **KF-2026-034** — `reviews/CROSSCHECK_COMS.md` (cross-check vs COMS notes; R8 backfill verified at source).
+- **KF-2026-035** — `data_ohlcv/SPY_ohlcv.csv` + coordinator SPY-vs-EW38 computation (survivorship).
+- **KF-2026-036** — `reviews/NEO_RESEARCH.md` (neo-driven data/literature research).
+- **KF-2026-037** — `commodity_futures/round4/` (R4-04; reran 6/6 tests + `run.py --offline`).
+- **KF-2026-038** — `equity_etf/round4/` (R4-01/02/03; reran 11/11 tests + `run.py --offline`; SPY overnight gross recomputed independently).
 
 ## How to append
 
