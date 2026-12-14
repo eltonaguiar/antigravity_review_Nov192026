@@ -70,6 +70,9 @@ human index — the JSONL is the detail of record for basis/evidence fields).
 | KF-2026-043 | 2026-12-14 | audit4-review | audit4 enhancement review (12 items): 81 vs 15 trial counts, incumbent PF has two fields (ETF 1.5558 vs 0.0796) and no source/n, infinite-PF row still printed, ledgers unpublished (404 verified, 0 links verified), no multiplicity/required-n for class cells, 83/228 AA contrast failures, 390px overflow | measured |
 | KF-2026-044 | 2026-12-14 | promoted-definition | 'Promoted' = stage change in THEIR pipeline (4 separate mechanisms; PROVEN_T2 rule verified; verdicts auto by CI, pod/hypothesis status manual); none of our labels maps to a stage and none of our results is a promotion candidate; their PF floor 1.30 vs 1.5, PBO 0.20 vs 0.55 conflict | measured |
 | KF-2026-045 | 2026-12-14 | data-blockers | Neo-unblocked: Cboe VIX per-expiry futures (2013+), point-in-time S&P CSVs (1996+, coverage of removed names untested), CFTC managed-money dataset 72hh-3qpy (verified live), FRED BAA10Y/VIXCLS cached; NOT usable: CL/GC/NG term structure, dead-fund data, order books; round 6 pre-registered (N=258, z=3.727) | measured |
+| KF-2026-046 | 2026-12-14 | cot-and-funds | Round 6: managed-money COT on 6 commodity ETFs 0.413 vs 0.422 z=-0.05; fund rank persistence (81 survivors) 0.756 vs 0.752 z=0.05, OOS IC 0.0004 — both NO-IMPROVEMENT; informative null on survivorship-biased universe | measured |
+| KF-2026-047 | 2026-12-14 | vix-futures | Round 6 VIX term-structure carry (168 Cboe expiry files): 6 variants all NO-IMPROVEMENT (best excess Sharpe 0.415 z=1.47); short-M1 variants hit ruin 2018-02-05 (+86.6% in the Mar-18 contract verified in raw file); tail-surviving variants fail costs; SPY 0.75 beats all | measured |
+| KF-2026-048 | 2026-12-14 | survivorship-data | S&P point-in-time audit: membership complete 1996-2026 but only 19.0% of 399 tested removed tickers have usable Yahoo prices (4.6% / 10.9% / 20.7% / 51.3% by decade); corrected EW S&P 500 infeasible 1996-2012, marginal 2013-19, feasible-with-caveats 2020-26 | measured |
 
 ## Entries
 
@@ -128,6 +131,9 @@ Detail lives in `key_findings_ledger.jsonl` (same IDs). Headlines with evidence:
 - **KF-2026-043** — `reviews/AUDIT4_ENHANCEMENTS.md` (neo DOM review; 404s, zero links and ETF two-PF mix verified by coordinator).
 - **KF-2026-044** — `reviews/PROMOTED_DEFINITION.md` (promotion_rule and PF constants verified at source by coordinator).
 - **KF-2026-045** — `reviews/BLOCKERS_NEO.md`, `data_fred/{BAA10Y,VIXCLS}.csv`, `ROUND6_PREREG.md` (COT dataset, S&P changes CSV and FRED hashes verified by coordinator).
+- **KF-2026-046** — `round6_cot/`, `round6_funds/` (reran 5/5 and 6/6 tests + `run.py --offline`).
+- **KF-2026-047** — `round6_vix/` (reran 8/8 tests + `run.py --offline`; Feb-2018 shock verified in raw Cboe file).
+- **KF-2026-048** — `round6_pit/` (reran `run.py --offline`; headline reproduced from cache).
 
 ## How to append
 
