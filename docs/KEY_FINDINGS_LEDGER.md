@@ -67,6 +67,9 @@ human index — the JSONL is the detail of record for basis/evidence fields).
 | KF-2026-040 | 2026-12-14 | risk-overlay | Round 5 (N=242, z=3.71): Faber 210d and 15% vol target vs matched-vol static blend, 16 studies, ALL NO-IMPROVEMENT (max full z 1.63); trend filter cuts SPY maxDD -55%->-22% but vs matched blend the benefit is 2007-09 only; drawdown reduction by timing = holding less | measured |
 | KF-2026-041 | 2026-12-14 | mutual-funds | Mutual-fund prediction work is live-site only (not in git): 35 closed positions 14W/21L, mean -2.47%, PF 0.467, mean/SE -2.03 (recomputed); rows are a backfilled backtest (created 02-12..15, hold up to 334d); fails our protocol on benchmark, walk-forward, costs, multiplicity; 5 tests proposed, none run | measured |
 | KF-2026-042 | 2026-12-14 | audit-pages-crosscheck | /audit..audit4 class cross-check: money_ready_verdict.json regenerated 2026-12-14T13:13Z (verified live; CRYPTO 0.9772->1.0277 n 3999); audit4 FUTURES/FOREX baselines match neither build; same-class PFs differ by estimand (CRYPTO 1.03/0.26/0.81); ETF table mixes n=75 with PF 1.5558 (n=44); 25 vs 15 cell-trials unreconciled; MUTUAL_FUND n=0 invisible to the gate | measured |
+| KF-2026-043 | 2026-12-14 | audit4-review | audit4 enhancement review (12 items): 81 vs 15 trial counts, incumbent PF has two fields (ETF 1.5558 vs 0.0796) and no source/n, infinite-PF row still printed, ledgers unpublished (404 verified, 0 links verified), no multiplicity/required-n for class cells, 83/228 AA contrast failures, 390px overflow | measured |
+| KF-2026-044 | 2026-12-14 | promoted-definition | 'Promoted' = stage change in THEIR pipeline (4 separate mechanisms; PROVEN_T2 rule verified; verdicts auto by CI, pod/hypothesis status manual); none of our labels maps to a stage and none of our results is a promotion candidate; their PF floor 1.30 vs 1.5, PBO 0.20 vs 0.55 conflict | measured |
+| KF-2026-045 | 2026-12-14 | data-blockers | Neo-unblocked: Cboe VIX per-expiry futures (2013+), point-in-time S&P CSVs (1996+, coverage of removed names untested), CFTC managed-money dataset 72hh-3qpy (verified live), FRED BAA10Y/VIXCLS cached; NOT usable: CL/GC/NG term structure, dead-fund data, order books; round 6 pre-registered (N=258, z=3.727) | measured |
 
 ## Entries
 
@@ -122,6 +125,9 @@ Detail lives in `key_findings_ledger.jsonl` (same IDs). Headlines with evidence:
 - **KF-2026-040** — `overlay_round5/{equity_bond,cross_asset,commodity_fx_crypto}` + `ROUND5_PREREG.md` (reran 6/8/5 tests + `run.py --offline`; SPY Faber check independent).
 - **KF-2026-041** — `reviews/MUTUAL_FUNDS_COMPARISON.md` + `reviews/audit_snapshots/live_mf2_track.json` (headline recomputed by coordinator).
 - **KF-2026-042** — `reviews/AUDIT_PAGES_CROSSCHECK.md` + `reviews/audit_snapshots/live_money_ready_verdict.json` (live file re-fetched and old/new PF verified by coordinator; corrects KF-2026-012).
+- **KF-2026-043** — `reviews/AUDIT4_ENHANCEMENTS.md` (neo DOM review; 404s, zero links and ETF two-PF mix verified by coordinator).
+- **KF-2026-044** — `reviews/PROMOTED_DEFINITION.md` (promotion_rule and PF constants verified at source by coordinator).
+- **KF-2026-045** — `reviews/BLOCKERS_NEO.md`, `data_fred/{BAA10Y,VIXCLS}.csv`, `ROUND6_PREREG.md` (COT dataset, S&P changes CSV and FRED hashes verified by coordinator).
 
 ## How to append
 
