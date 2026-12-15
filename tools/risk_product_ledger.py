@@ -98,10 +98,15 @@ SLOTS = {
                   "return, weekly rebalance, dominates equal-weight hold on CAGR, max drawdown and "
                   "Sharpe over the forward window (2019-2026 OOS: 13.82% vs 12.28% CAGR, -22.64% vs "
                   "-34.32% maxDD, Sharpe 0.85 vs 0.78)."),
-        "promotion": ("promote only if, at n>=60 weekly marks, forward CAGR > hold CAGR AND max "
-                      "drawdown shallower than hold AND Sharpe > hold (dominance rule of "
-                      "docs/PREREG_etf_cs_momentum_20261214.md), net of 5 bps one-way cost"),
-        "kill": "kill if at n>=60 marks forward CAGR <= hold CAGR or max drawdown is deeper than hold",
+        "promotion": ("FROZEN 2026-12-14 (gate written before any forward return). PROMOTE only if "
+                      "(a) beats equal-weight hold net of 5 bps one-way costs over the forward window, "
+                      "AND (b) beta-neutral alpha vs hold has t>2 and the top5-vs-bottom5 trailing-252d "
+                      "spread has OOS/forward Sharpe>0 (beta/bottom-5 cannot explain the excess), "
+                      "AND (c) full-grid deflated Sharpe > 0.5 computed on EXCESS returns vs hold and SPY across the 11 pre-registered configs; "
+                      "evaluated at n>=60 weekly marks. No tuning, no new parameters."),
+        "kill": ("KILL if forward excess-vs-hold 95% CI includes 0 after 2 quarters (>=26 weekly marks), "
+                 "OR forward max drawdown converges to hold (|slot DD - hold DD| <= 3pp), OR forward "
+                 "CAGR <= hold CAGR at n>=60 marks"),
         "ledger": os.path.join(ROOT, "docs", "risk_product_forward_etf_xsmom.jsonl"),
         "spec": os.path.join(ROOT, "docs", "risk_product_spec_etf_xsmom.json"),
         "registered": "2026-12-14",

@@ -31,13 +31,35 @@ IS 2011-01-01..2018-12-31 selected the champion among 11 pre-registered configs;
 - IS: 0.62 Sharpe vs 0.47 hold; sign check (bottom-5) OOS +14.67% -> beta, not cross-section, is
   most of the OOS return; the claim is the drawdown reduction at a small return gain.
 
-## Rules
+## Rules — FROZEN 2026-12-14 (EOD gate, written before any forward return exists)
 
-- Promotion at n >= 60 weekly marks: forward CAGR > hold CAGR AND forward maxDD shallower than
-  hold AND forward Sharpe > hold (same dominance rule as the backtest PREREG).
-- Kill at n >= 60 marks: forward CAGR <= hold CAGR or maxDD deeper than hold.
-- One mark per calendar date; every row carries the code fingerprint (ledger + vol prediction
-  tools).
+Rules frozen as registered; the only permitted changes are to log marks. No tuning, no new
+parameters, no universe edits.
+
+PROMOTE only if ALL of:
+
+1. forward return beats the equal-weight hold of the same 25 net of 5 bps one-way costs;
+2. beta/bottom-5 cannot explain it: OLS of (slot - rf) on (hold - rf) gives an annualised alpha
+   with t > 2, AND the top5-vs-bottom5 trailing-252d long-short spread has Sharpe > 0;
+3. full-grid deflated Sharpe > 0.5 across the 11 pre-registered configs.
+
+Evaluated at n >= 60 weekly marks.
+
+KILL if forward excess-vs-hold 95% CI includes 0 after 2 quarters (>= 26 weekly marks), OR
+forward max drawdown converges to hold (|slot DD - hold DD| <= 3pp), OR forward CAGR <= hold
+CAGR at n >= 60 marks. One mark per calendar date; every row carries the code fingerprint.
+
+## EOD 2026-12-14 measurement check (before any forward bar; `docs/etf_xsmom_gate_checks.json`)
+
+- Beta-neutral test on the 2019-2026 OOS: alpha vs hold 3.04%/yr, t = 0.89; beta 0.84,
+  R2 0.68 -> rule 2 NOT met. Beta matched excess (slot - 0.84*hold): CAGR 2.60%, Sharpe 0.315,
+  maxDD -13.12%.
+- Top5-vs-bottom5 trailing-252d spread OOS: CAGR 4.24%, Sharpe 0.29, maxDD -38.14% (top8/bottom8:
+  2.43% / 0.222). Positive but weak; the bottom-5 leg still made money in a bull market.
+- Full-grid DSR (N=11, OOS daily, skew -0.50, kurt 7.81): 0.8845 > 0.5 -> rule 3 met.
+- Beats hold net of costs at 0/5/10/20 bps: CAGR 14.38 / 13.82 / 13.27 / 12.17%; turnover 9.74x
+  one-way per year -> rule 1 met at the backtest level.
+- Gate result: FAIL on rule 2. Candidate stays paper-only; no promotion, no capital.
 
 ## Limits stated up front
 
@@ -46,3 +68,18 @@ IS 2011-01-01..2018-12-31 selected the champion among 11 pre-registered configs;
 - Drawdown difference is the main claim; the CAGR margin (1.5pp OOS) is small.
 - The universe is frozen; a merger or delisting of one of the 25 would require a documented
   amendment rather than a silent replacement.
+
+## 2026-12-15 02:45Z — KILOCODE round-3 rule: DSR gates must use EXCESS returns
+
+The DSR in the section above (0.885) was computed on RAW daily returns, which credits market beta.
+Recomputed on daily excess returns of each of the 11 pre-registered configs, N = 11 trials with
+trial dispersion from the 11 configs' daily excess SRs (`docs/etf_xsmom_gate_checks.json`,
+`dsr_excess`):
+
+- Champion M_L252_k8 excess vs hold: mean CAGR 0.92%, daily SR 0.0089, **DSR 0.137**
+- Champion M_L252_k8 excess vs SPY: mean CAGR -2.66%, daily SR -0.0089, **DSR 0.051**
+- Best of the 11 on excess vs hold: M_L252_k5 DSR 0.277; on excess vs SPY: M_L252_k3 DSR 0.197.
+  Every one of the 11 is below 0.5 on excess vs SPY; none reaches 0.5 on excess vs hold either.
+
+Rule 3 is therefore FAIL as well: on excess returns the full-grid DSR is 0.137 (hold) / 0.051
+(SPY), far below 0.5. Gate = FAIL on rules (b) and (c); NO PROMOTION stands.
