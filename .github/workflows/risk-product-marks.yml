@@ -1,0 +1,71 @@
+name: risk-product forward marks
+
+# The EQUITY_ETF risk-product slot (docs/risk_product_forward_etf_xsmom.jsonl) settles its
+# pre-registered claim over forward marks: one mark per calendar date, idempotent, each carrying
+# the code fingerprint. Nothing in this repo was appending those marks on a clock, so with
+# manual appends the ">= 60 weekly marks" promotion rule would never be reached. This workflow
+# appends the etf_xsmom mark every Monday and commits the ledger when it changed.
+#
+# Only --slot etf_xsmom is run: its inputs live in this repo (data/etf_daily/, frozen universe
+# docs/etf_forward_universe.json), whereas slots 1-3 read the local EDGE_DATA panels
+# (tools/class_vol_prediction.py uses a C:/Users/zerou/... path), which do not exist on a
+# GitHub runner. Appending those here would just crash the job.
+#
+# The cron is off refresh-sources' :17, registry-sync's :41 and forward-progress-sync's :53 so
+# four scheduled writers do not race on main at the same minute. Monday 04:37 UTC runs after the
+# Friday US close, so the mark uses a settled weekly bar.
+#
+# Commits are data-only (a ledger append) and carry [skip ci]; the hand-written source in this
+# workflow is validated by the PR that added it, not by its own data commits.
+
+on:
+  schedule:
+    - cron: "37 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: risk-product-marks
+  cancel-in-progress: false
+
+jobs:
+  marks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet pandas numpy
+
+      - name: Append the weekly etf_xsmom mark
+        run: |
+          set -euo pipefail
+          python tools/risk_product_ledger.py --slot etf_xsmom --append
+          python tools/risk_product_ledger.py --report
+
+      - name: Commit ledger if changed
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/risk_product_forward_etf_xsmom.jsonl docs/risk_product_spec_etf_xsmom.json
+          if git diff --cached --quiet; then
+            echo "no new mark; nothing to commit"
+          else
+            git commit -m "risk-product forward mark: etf_xsmom (weekly append) [skip ci]"
+            git push origin main
+          fi
