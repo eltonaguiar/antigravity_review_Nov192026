@@ -4,6 +4,58 @@ Paper only, zero capital, no trade recommendations. Newest section on top.
 Each section: item taken from the honest backlog, the pre-registered rule, the measured numbers,
 the verdict. Pre-registrations are committed before results and are never edited after the fact.
 
+## 2026-12-15 13:58:00 EST — Round 16: regenerate the lost round-14 script/artifact + reconcile its table (no new hypothesis)
+
+### Item taken from the honest backlog
+Round 15 documented that the round-14 section's named script `compute_round14_accumulated_dsr.py`
+and its JSON artifact never existed on disk, leaving three round-14 table cells unreproducible.
+This run re-runs that same measurement with the established deterministic harness so the script
+and artifact exist again, and reconciles every round-14 table cell against fresh output.
+
+### Pre-registration (committed and pushed before computing: `3b56495`,
+   `docs/PREREG_round16_regenerate_round14_20261215.md`)
+- Fixed definitions copied unchanged from `compute_round10_uniform5bps_dsr.py`: `multi_ohlcv.json`
+  equities (8 symbols x 1000 bars), 70/30 split, `rank_multi.GRID`, MIN_ACTIVE=25, N=48 instances,
+  champion = best OOS Sharpe, DSR with the Euler-Mascheroni sr0 formula. Costs 2.5 (class),
+  5.0 (uniform) and 10.0 bps/side (secondary ladder rung). No parameter estimated, no OOS tuning.
+- Pass rule: validation |fresh - stored| <= 1e-4 at 2.5 bps vs round 8 and at 5 bps vs round 10;
+  each round-14 cell classified MATCH or DEFECT with the fresh value recorded beside it;
+  promotion unchanged (DSR >= 0.95 AND N >= 12 AND T >= 100).
+- Pre-registered expectation: validation passes, the three flagged cells are defects, 10 bps is NOT_PROVEN.
+
+### Measured (script `compute_round16_regenerate_round14.py`, artifact
+   `docs/round16_regenerated_round14_20261215.json`)
+Validation all PASS (2.5 bps reproduces round 8: DSR 0.7593, obs 2.050; 5 bps reproduces round 10:
+DSR 0.7026, N=48, T=300, sr0 1.7739, trial mean -0.1115, std 0.7847, champion SPY trend_pullback
+20/50/50, active 16, obs 1.972).
+
+| cost bps/side | N | T | OOS SR | sr0 | trial mean | trial std | DSR | verdict |
+|---|---|---|---|---|---|---|---|---|
+| 2.5 | 48 | 300 | 2.0500 | 1.7771 | -0.0954 | 0.7861 | 0.7593 | NOT_PROVEN |
+| 5.0 | 48 | 300 | 1.9720 | 1.7739 | -0.1115 | 0.7847 | **0.7026** | NOT_PROVEN |
+| 10.0 | 48 | 300 | 1.8100 | 1.7752 | -0.1046 | 0.7853 | 0.5409 | NOT_PROVEN |
+
+Round-14 cell reconciliation (fresh @5bps / fresh @2.5bps):
+- MATCH at 5 bps: N 48, T 300, DSR 0.7026, active_bars 16, champion SPY trend_pullback
+  {'fast': 20, 'slow': 50, 'lo': 50}.
+- DEFECT: trial SR mean -0.095 and std 0.786 are the **2.5 bps** values (-0.0954 / 0.7861) rounded
+  to 3 dp, not the 5 bps values (-0.1115 / 0.7847); sr0 1.777 is likewise the 2.5 bps value
+  (1.7771) not 5 bps (1.7739); OOS SR 2.050 is the 2.5 bps observation (2.050) not 5 bps (1.972).
+  The round-14 table was therefore assembled from mixed cost conventions, while its DSR headline
+  (0.7026) is the correct 5 bps value.
+
+### Verdict: NOT_PROVEN (unchanged)
+DSR 0.7026 at the 5 bps convention is far below the 0.95 bar; doubling costs to 10 bps lowers it
+to 0.5409, so the verdict is not cost-sensitive in the direction that would matter. The round-14
+headline stands; its three mixed-convention cells are now explained and documented, not edited.
+
+### Notes and limits
+- Same limit as every equities round: the champion has 16 active OOS bars out of 300, a handful
+  of trades, not a track record.
+- No new data, no new class, no promotion gate run; the FUTURES live-ledger item remains blocked
+  on newer intrabar data.
+- Paper only, zero capital; no trade recommendation.
+
 ## 2026-12-15 10:42:00 EST — Round 15: record repair of round 14 + deterministic cross-verification (no new hypothesis)
 
 ### Item taken from the honest backlog
