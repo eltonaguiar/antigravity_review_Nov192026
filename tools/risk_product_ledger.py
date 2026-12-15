@@ -247,12 +247,156 @@ def report():
             print("   need >=2 marks; nothing to measure yet (honest state)")
 
 
+# ---------------------------------------------------------------------------------------------
+# R7 (2026-12-15): slot-4 weekly columns. Definitions also live in
+# docs/risk_product_spec_etf_xsmom.json under "weekly_columns". The OVERALL tracker Section 2
+# row-15 header carries the same five column names.
+XF_SECTORS = {
+    "SPY": "US broad", "IWM": "US small-cap", "QQQ": "Technology", "EEM": "International equity",
+    "GLD": "Gold", "XLF": "Financials", "EFA": "International equity", "GDX": "Gold miners",
+    "XLE": "Energy", "TLT": "Treasuries", "DIA": "US broad", "FXI": "International equity",
+    "XLI": "Industrials", "VWO": "International equity", "EWZ": "International equity",
+    "IYR": "Real estate", "XLV": "Health care", "MDY": "US broad", "XLU": "Utilities",
+    "XOP": "Energy", "XLY": "Consumer discretionary", "XLK": "Technology", "USO": "Energy",
+    "HYG": "High-yield credit", "XLP": "Consumer staples",
+}
+WEEKLY_SECTOR_FLAG_PCT = 30.0
+WEEKLY_COLUMNS = ["excess_vs_hold_ci95", "dsr_on_excess_hold", "dsr_on_excess_spy",
+                  "bottom5_random8_sign", "sector_exposure_top8"]
+
+
+def sector_exposure(marks):
+    """Top-8 sector exposure from the sized weights of one mark."""
+    by = {}
+    for m in marks:
+        w = float(m.get("sized_weight") or 0.0)
+        if w <= 0:
+            continue
+        sec = XF_SECTORS.get(m["symbol"], "Other")
+        e = by.setdefault(sec, {"weight": 0.0, "symbols": []})
+        e["weight"] += w
+        e["symbols"].append(m["symbol"])
+    out = {}
+    for sec, e in sorted(by.items(), key=lambda kv: -kv[1]["weight"]):
+        out[sec] = {"weight_pct": round(e["weight"] * 100.0, 1),
+                    "n": len(e["symbols"]), "symbols": e["symbols"]}
+    return out
+
+
+def bottom5_random8(marks, n_draws=10000, seed=20261215):
+    """Sign check at one mark: top-8 trailing-252 mean vs bottom-5 mean and a random-8 null."""
+    rets = {m["symbol"]: float(m["trail252_ret"]) for m in marks}
+    top = [m["trail252_ret"] for m in marks if m.get("gate_on")]
+    ordered = sorted(rets.values())
+    bottom5 = ordered[:5]
+    top8_mean = float(np.mean(top))
+    bottom5_mean = float(np.mean(bottom5))
+    rng = np.random.default_rng(seed)
+    vals = np.array(ordered)
+    pick = rng.random((n_draws, len(vals))).argsort(axis=1)[:, :8]
+    means = vals[pick].mean(axis=1)
+    p_ge = float((means >= top8_mean).mean())
+    bot_reversed = bottom5_mean > top8_mean
+    return {
+        "top8_mean_trail252_pct": round(top8_mean * 100.0, 2),
+        "bottom5_mean_trail252_pct": round(bottom5_mean * 100.0, 2),
+        "top8_minus_bottom5_pct": round((top8_mean - bottom5_mean) * 100.0, 2),
+        "bottom5_sign_reversed": bool(bot_reversed),
+        "random8_mean_pct": round(float(means.mean()) * 100.0, 2),
+        "random8_p05_pct": round(float(np.percentile(means, 5)) * 100.0, 2),
+        "random8_p95_pct": round(float(np.percentile(means, 95)) * 100.0, 2),
+        "p_random8_ge_top8": round(p_ge, 4),
+        "n_draws": n_draws,
+        "sign_check": ("bottom-5 sign NOT reversed" if not bot_reversed
+                       else "bottom-5 sign REVERSED (beta explains the spread)"),
+    }
+
+
+def weekly_columns(slot="etf_xsmom", ledger_path=None):
+    """Slot-4 weekly diagnostic columns, computed from the ledger's latest mark."""
+    cfg = SLOTS[slot]
+    path = ledger_path or cfg["ledger"]
+    if not os.path.isfile(path):
+        return {"slot": slot, "status": "no ledger yet"}
+    rows = [json.loads(l) for l in open(path, encoding="utf-8") if l.strip()]
+    rows.sort(key=lambda r: r["asof"])
+    latest = rows[-1]
+    n_marks = len(rows)
+    marks = latest["marks"]
+    # excess-vs-hold CI: needs >= 2 marks carrying a NAV / return; holdings alone cannot give it
+    navs = [r.get("nav") for r in rows if r.get("nav") is not None]
+    if n_marks < 2:
+        ci = "n=%d: no CI yet (first CI at n>=2 weekly marks; kill review at n>=26)" % n_marks
+    elif len(navs) >= 2:
+        rets = np.diff(np.array(navs, dtype=float)) / np.array(navs[:-1], dtype=float)
+        se = float(rets.std(ddof=1) / np.sqrt(len(rets)))
+        ci = "mean %.4f%% 95%% CI [%.4f%%, %.4f%%] n=%d" % (
+            rets.mean() * 100, (rets.mean() - 1.96 * se) * 100, (rets.mean() + 1.96 * se) * 100, len(rets))
+    else:
+        ci = "n=%d marks: CI needs mark NAVs (ledger stores holdings only); not computable" % n_marks
+    gc_path = os.path.join(ROOT, "docs", "etf_xsmom_gate_checks.json")
+    gc = json.load(open(gc_path, encoding="utf-8")) if os.path.isfile(gc_path) else {}
+    dex = (gc.get("dsr_excess") or {})
+    bt = []
+    for key, label in (("dsr_excess_vs_hold", "dsr_on_excess_hold"),
+                       ("dsr_excess_vs_spy", "dsr_on_excess_spy")):
+        v = dex.get(key) or {}
+        bt.append((label, v.get("dsr"), v.get("n_trials")))
+    bt_map = {k: "backtest OOS full-grid %.3f (N trials %s); forward n=%d n/a" % (v, ntr, n_marks)
+              if v is not None else "n/a (not in gate checks)"
+              for k, v, ntr in bt}
+    sig = bottom5_random8(marks)
+    sec = sector_exposure(marks)
+    top_sec = next(iter(sec.items())) if sec else (None, {})
+    flag_txt = ""
+    flagged = bool(top_sec[1] and top_sec[1]["weight_pct"] > WEEKLY_SECTOR_FLAG_PCT)
+    if flagged:
+        flag_txt = "FLAG: %s %d/8 = %.1f%% sector concentration (>%.0f%% threshold) - flagged, not a gate trigger" % (
+            top_sec[0].upper(), top_sec[1]["n"], top_sec[1]["weight_pct"], WEEKLY_SECTOR_FLAG_PCT)
+    alpha = gc.get("alpha_vs_hold") or {}
+    status = "WATCH: promote only if beats hold net AND beta/bottom-5 check cannot explain AND full-grid DSR on EXCESS returns moves >0.5; kill if forward excess CI includes 0 after 2 quarters or DD converges to hold."
+    if gc:
+        hv = (dex.get("dsr_excess_vs_hold") or {}).get("dsr")
+        sv = (dex.get("dsr_excess_vs_spy") or {}).get("dsr")
+        status = ("NO PROMOTION (backtest gate FAIL: excess-vs-hold DSR %.3f, excess-vs-SPY DSR %.3f, alpha t=%s, beta=%s). "
+                  % (hv, sv, alpha.get("alpha_t"), alpha.get("beta"))) + \
+                 "PROMOTE only if beats hold net AND beta/bottom-5 check cannot explain AND full-grid DSR on EXCESS returns moves >0.5; kill if forward excess CI includes 0 after 2 quarters (>=26 marks) or DD converges to hold."
+    if flag_txt:
+        status += " " + flag_txt
+    return {
+        "slot": slot, "asof": latest["asof"], "n_marks": n_marks,
+        "columns": {
+            "excess_vs_hold_ci95": ci,
+            "dsr_on_excess_hold": bt_map["dsr_on_excess_hold"],
+            "dsr_on_excess_spy": bt_map["dsr_on_excess_spy"],
+            "bottom5_random8_sign": sig,
+            "sector_exposure_top8": {
+                "by_sector": sec,
+                "top_sector": top_sec[0], "top_sector_pct": top_sec[1].get("weight_pct"),
+                "flag_threshold_pct": WEEKLY_SECTOR_FLAG_PCT, "flagged": flagged, "flag": flag_txt,
+            },
+        },
+        "promote_kill_status": status,
+        "source": "tools/risk_product_ledger.py weekly_columns(); spec docs/risk_product_spec_etf_xsmom.json:weekly_columns",
+    }
+
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--slot", default="all", choices=list(SLOTS) + ["all"])
     ap.add_argument("--append", action="store_true")
     ap.add_argument("--report", action="store_true")
+    ap.add_argument("--weekly", action="store_true", help="print the slot-4 weekly diagnostic columns as JSON")
+    ap.add_argument("--write-weekly", action="store_true", help="write docs/etf_xsmom_weekly_columns.json")
     a = ap.parse_args(argv)
+    if a.weekly or a.write_weekly:
+        out = weekly_columns("etf_xsmom")
+        if a.write_weekly:
+            with open(os.path.join(ROOT, "docs", "etf_xsmom_weekly_columns.json"), "w", encoding="utf-8", newline="\n") as fh:
+                json.dump(out, fh, indent=1, sort_keys=True); fh.write("\n")
+        print(json.dumps(out, indent=1, sort_keys=True))
+        return
     slots = list(SLOTS) if a.slot == "all" else [a.slot]
     if a.append:
         for s in slots:

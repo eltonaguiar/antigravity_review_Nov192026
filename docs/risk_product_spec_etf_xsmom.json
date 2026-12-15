@@ -13,5 +13,44 @@
  "promotion_rule": "FROZEN 2026-12-14 (gate written before any forward return). PROMOTE only if (a) beats equal-weight hold net of 5 bps one-way costs over the forward window, AND (b) beta-neutral alpha vs hold has t>2 and the top5-vs-bottom5 trailing-252d spread has OOS/forward Sharpe>0 (beta/bottom-5 cannot explain the excess), AND (c) full-grid deflated Sharpe > 0.5 computed on EXCESS returns vs hold and vs SPY across the 11 pre-registered configs; evaluated at n>=60 weekly marks. No tuning, no new parameters.",
  "registered": "2026-12-14",
  "slot": "etf_xsmom",
- "vol_model": "xsmom"
+ "vol_model": "xsmom",
+ "weekly_columns": {
+  "added": "2026-12-15 (task R7); diagnostic columns only - claim, promotion_rule and kill_rule are unchanged",
+  "columns": {
+   "bottom5_random8_sign": "top-8 trailing-252 mean vs bottom-5 mean (sign check) and a random-8 null (10,000 draws, seed 20261215): share of draws >= top-8 mean",
+   "dsr_on_excess_hold": "deflated Sharpe on daily EXCESS vs equal-weight hold; backtest OOS full-grid value until forward n allows recomputation",
+   "dsr_on_excess_spy": "deflated Sharpe on daily EXCESS vs SPY; backtest OOS full-grid value until forward n allows recomputation",
+   "excess_vs_hold_ci95": "forward slot mean return minus equal-weight hold mean return, 95% CI; n<2 marks -> 'no CI yet'; kill review at n>=26 weekly marks",
+   "sector_exposure_top8": "sector shares of the 8 sized holdings (1/8 each); flag when any sector > 30%"
+  },
+  "first_mark_note": "2026-12-14 first mark: USO, XLE, XOP = 3/8 ENERGY = 37.5% -> FLAG in promote_kill_status (threshold 30%; flagged, not a gate trigger)",
+  "sector_flag_threshold_pct": 30.0,
+  "sector_map": {
+   "DIA": "US broad",
+   "EEM": "International equity",
+   "EFA": "International equity",
+   "EWZ": "International equity",
+   "FXI": "International equity",
+   "GDX": "Gold miners",
+   "GLD": "Gold",
+   "HYG": "High-yield credit",
+   "IWM": "US small-cap",
+   "IYR": "Real estate",
+   "MDY": "US broad",
+   "QQQ": "Technology",
+   "SPY": "US broad",
+   "TLT": "Treasuries",
+   "USO": "Energy",
+   "VWO": "International equity",
+   "XLE": "Energy",
+   "XLF": "Financials",
+   "XLI": "Industrials",
+   "XLK": "Technology",
+   "XLP": "Consumer staples",
+   "XLU": "Utilities",
+   "XLV": "Health care",
+   "XLY": "Consumer discretionary",
+   "XOP": "Energy"
+  }
+ }
 }
