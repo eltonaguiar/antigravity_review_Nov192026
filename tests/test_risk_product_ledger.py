@@ -125,6 +125,26 @@ def t_etf_xsmom_slot_marks_top8():
     assert n == 1, n
 
 
+def t_slot4_weekly_columns():
+    rp.append_mark("etf_xsmom")
+    w = rp.weekly_columns("etf_xsmom")
+    assert w["n_marks"] >= 1 and w["asof"], w
+    for col in rp.WEEKLY_COLUMNS:
+        assert col in w["columns"], col
+    se = w["columns"]["sector_exposure_top8"]
+    assert se["top_sector"] == "Energy" and se["top_sector_pct"] == 37.5, se
+    assert se["by_sector"]["Energy"]["n"] == 3 and set(se["by_sector"]["Energy"]["symbols"]) == {"USO", "XLE", "XOP"}
+    assert se["flagged"] is True and "ENERGY 3/8 = 37.5%" in w["promote_kill_status"]
+    sig = w["columns"]["bottom5_random8_sign"]
+    assert sig["n_draws"] == 10000 and 0.0 <= sig["p_random8_ge_top8"] <= 1.0
+    assert sig["bottom5_sign_reversed"] is False and sig["top8_mean_trail252_pct"] > sig["bottom5_mean_trail252_pct"]
+    assert "no CI yet" in w["columns"]["excess_vs_hold_ci95"] and w["n_marks"] == 1
+    assert "0.137" in w["columns"]["dsr_on_excess_hold"] and "0.051" in w["columns"]["dsr_on_excess_spy"]
+    spec = json.load(open(os.path.join(ROOT, "docs", "risk_product_spec_etf_xsmom.json"), encoding="utf-8"))
+    assert "weekly_columns" in spec and len(spec["weekly_columns"]["sector_map"]) == 25
+
+
+check("slots 4 weekly columns: sector flag 3/8 energy 37.5%, random-8 null, n=1 CI note", t_slot4_weekly_columns)
 check("exactly one mark per date (idempotent append)", t_one_mark_per_date)
 check("claim is a drawdown/return trade, not superiority", t_claim_is_a_trade_not_superiority)
 check("vol model window is frozen at IS end", t_model_window_is_frozen)
@@ -133,5 +153,5 @@ check("trail20 slot is separate, parameter-free and bounded", t_trail20_slot_is_
 check("exposure weights are bounded by the registered cap", t_weights_are_bounded)
 check("etf_xsmom slot marks top-8 of the frozen 25 and is isolated", t_etf_xsmom_slot_marks_top8)
 
-print("%d checks, %d failed" % (7, len(failures)))
+print("%d checks, %d failed" % (8, len(failures)))
 sys.exit(1 if failures else 0)
