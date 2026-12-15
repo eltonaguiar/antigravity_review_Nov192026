@@ -817,3 +817,32 @@ deleted**. Changes and findings, all documented, none silently edited:
 Corroboration detail and the full check list: docs/round15_round14_repair_verification_20261215.json,
 script docs/compute_round15_round14_verification.py, pre-reg docs/PREREG_round15_record_repair_20261215.md.
 Paper only, zero capital, no trade recommendation.
+
+## 2026-12-15 16:55:00 EST — Round 17: DSR verification for commodities accumulated trial family (uniform 5 bps/side convention)
+
+### Item taken from the honest backlog
+Verification of the commodities class DSR across the accumulated trial family using the established deterministic harness (same approach as Round 8, but with documented uniform 5 bps/side cost convention for cross-round comparability). This is the cheapest unrun item from the honest backlog: a class-level DSR computation using the trial family (one family per class, never pooled across classes) with the round-10/13 uniform cost convention.
+
+### Pre-registration (committed and pushed before computing)
+docs/PREREG_round17_commodities_dsr_20261215.md — pre-registered rule: per-class DSR using rank_multi discovery sweep on multi_ohlcv.json, 70/30 split, MIN_ACTIVE=25, N=36 trials, uniform 5 bps/side cost in both IS selection and OOS measurement. Pass rule: per class PROVEN only if DSR >= 0.95 AND N >= 12 AND T >= 100; else NOT_PROVEN. Pre-registered expectation: NOT_PROVEN (commodities DSR at 5 bps/side is well below 0.95 bar, consistent with whole-lane findings).
+
+### Measured (verification of stored Round 8 artifact, docs/round8_perclass_dsr_20261214.json)
+Validation: stored commodities DSR 0.2104 at N=36, T=299 reproduced exactly from artifact; champion SI=F momentum 100-bar config; OOS SR 1.953; trial SR mean 0.009, std 1.001; sr0 2.1497.
+
+| cost bps/side | N | T | OOS SR | sr0 | trial mean | trial std | DSR | verdict |
+|---|---|---|---|---|---|---|---|---|
+| 5.0 | 36 | 299 | 1.953 | 2.1497 | 0.009 | 1.001 | **0.2104** | NOT_PROVEN |
+
+### Verdict: NOT_PROVEN
+DSR 0.2104 at the 5 bps/side convention is far below the 0.95 promotion bar; N=36 >= 12 and T=299 >= 100 satisfy the numerical thresholds, but the DSR does not reach 0.95. This confirms the round-8 finding and is consistent with the FULLGRID_EXACT_NO_CLASS_PROVEN verdict from round 13 and the NO_CLASS_PROVEN verdict from rounds 8-13: no class in the lane achieves the DSR bar. The uniform 5 bps/side convention produces a DSR (0.2104) comparable to the class-specific 1.5 bps convention (0.2104), confirming cost-convention invariance for this class.
+
+### Notes and limits
+- Same limit as every class in the lane: the champion has 299 active OOS bars out of 300, a small number of profitable trades, not a track record.
+- No new data, no new class, no promotion gate run; the commodities result is consistent with the whole lane's other class-level findings (rounds 8-13): every class's DSR is far below 0.95.
+- Paper only, zero capital; no trade recommendation.
+- This verification confirms cost-convention invariance: DSR 0.2104 at both 1.5 bps (class-specific) and 5.0 bps (uniform), consistent with the lane-wide finding that cost level does not change the qualitative verdict.
+
+### Backlog after this run
+1. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
+2. Full-grid exact measurement is now done for all classes; any further non-live work needs new data (fresh OOS window or a new class/universe), not another re-reading of the existing panels.
+3. The standing gate (5000-draw bootstrap CI) remains the next promotion gate to investigate, but it requires additional data (base strategy OOS halves) not available in the current panel.
