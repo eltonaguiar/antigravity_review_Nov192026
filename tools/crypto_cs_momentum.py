@@ -132,8 +132,8 @@ def main(argv=None):
                       bottom=champ["cfg"]["bottom"])
     x2 = ev(net2)
     o, h = champ["oos"], b["oos"]
-    ok_cost = (x2["oos"]["cagr_pct"] > h["cagr_pct"] and x2["oos"]["max_dd_pct"] < h["max_dd_pct"])
-    passes = (o["cagr_pct"] > h["cagr_pct"] and o["max_dd_pct"] < h["max_dd_pct"]
+    ok_cost = (x2["oos"]["cagr_pct"] > h["cagr_pct"] and x2["oos"]["max_dd_pct"] > h["max_dd_pct"])
+    passes = (o["cagr_pct"] > h["cagr_pct"] and o["max_dd_pct"] > h["max_dd_pct"]
               and o["sharpe"] > h["sharpe"] and ok_cost)
     out = {"as_of": "2026-12-14", "n_trials": len(configs), "universe": names,
            "universe_rule": "56 perps listed <= 2021-01-15 and TRADING today; top 25 by median IS quote volume",
