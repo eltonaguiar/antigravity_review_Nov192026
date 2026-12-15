@@ -92,6 +92,8 @@ def t_trail20_slot_is_separate_and_param_free():
 
 def t_weights_are_bounded():
     for slot in rp.SLOTS:
+        if rp.SLOTS[slot].get("model") == "xsmom":
+            continue
         row = json.loads(open(rp.SLOTS[slot]["ledger"], encoding="utf-8").readline())
         cap = row["params"]["cap"]
         for m in row["marks"]:
@@ -101,12 +103,35 @@ def t_weights_are_bounded():
             assert m["pred_vol_ann"] > 0
 
 
+def t_etf_xsmom_slot_marks_top8():
+    rp.append_mark("etf_xsmom")
+    spec = json.load(open(rp.SLOTS["etf_xsmom"]["spec"], encoding="utf-8"))
+    assert spec["vol_model"] == "xsmom" and spec["params"]["k"] == 8, spec
+    for other in ("commodity", "commodity_trail20", "futures"):
+        assert rp.SLOTS["etf_xsmom"]["ledger"] != rp.SLOTS[other]["ledger"]
+        assert rp.SLOTS["etf_xsmom"]["spec"] != rp.SLOTS[other]["spec"]
+    row = json.loads(open(rp.SLOTS["etf_xsmom"]["ledger"], encoding="utf-8").readline())
+    assert row["asset_class"] == "EQUITY_ETF"
+    assert len(row["marks"]) == 25, len(row["marks"])
+    picks = [m for m in row["marks"] if m["gate_on"]]
+    assert len(picks) == 8, len(picks)
+    assert abs(sum(m["sized_weight"] for m in row["marks"]) - 1.0) < 1e-6
+    assert abs(sum(m["hold_weight"] for m in row["marks"]) - 1.0) < 1e-6
+    # top-k by trailing return: smallest picked signal must exceed largest unpicked signal
+    assert min(m["trail252_ret"] for m in picks) > max(m["trail252_ret"] for m in row["marks"]
+                                                        if not m["gate_on"])
+    rp.append_mark("etf_xsmom")   # idempotent
+    n = sum(1 for _ in open(rp.SLOTS["etf_xsmom"]["ledger"], encoding="utf-8") if _.strip())
+    assert n == 1, n
+
+
 check("exactly one mark per date (idempotent append)", t_one_mark_per_date)
 check("claim is a drawdown/return trade, not superiority", t_claim_is_a_trade_not_superiority)
 check("vol model window is frozen at IS end", t_model_window_is_frozen)
 check("slots are isolated (new claim cannot edit old registration)", t_slots_do_not_share_files)
 check("trail20 slot is separate, parameter-free and bounded", t_trail20_slot_is_separate_and_param_free)
 check("exposure weights are bounded by the registered cap", t_weights_are_bounded)
+check("etf_xsmom slot marks top-8 of the frozen 25 and is isolated", t_etf_xsmom_slot_marks_top8)
 
-print("%d checks, %d failed" % (6, len(failures)))
+print("%d checks, %d failed" % (7, len(failures)))
 sys.exit(1 if failures else 0)

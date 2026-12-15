@@ -16,6 +16,11 @@ OLS. On the 2020-2026 panel this cuts max drawdown -48.6% -> -30.7% (36.8%) at a
 difference of -0.0097%/day (t -0.58), so the claim is again the drawdown cut. Registered as its own
 slot because a registered claim is never edited; slot 2 stays open and untouched.
 
+Slot 4 (EQUITY_ETF xsmom, registered 2026-12-14): long-only top-8 of the 25-name pre-registered
+ETF universe by trailing 252-day return, weekly rebalance. Passed the pre-registered dominance rule
+vs equal-weight hold out of sample (2019-2026: CAGR 13.82% vs 12.28%, maxDD -22.64% vs -34.32%,
+Sharpe 0.85 vs 0.78). Candidate only, settled by the forward marks.
+
 Rules that make the slots worth anything:
   * the volatility model is fitted once on data <= 2019-12-31 and frozen at registration;
   * one mark per calendar date, idempotent;
@@ -86,7 +91,42 @@ SLOTS = {
         "spec": os.path.join(ROOT, "docs", "risk_product_spec_commodity_trail20.json"),
         "registered": "2026-12-14",
     },
+    "etf_xsmom": {
+        "asset_class": "EQUITY_ETF", "model": "xsmom", "lookback": 252, "k": 8,
+        "cap": 1.0, "target": 0.0, "floor": 0.0, "use_rsi": False, "bar_z": 2.50,
+        "claim": ("Long-only top-8 of the 25-name pre-registered ETF universe by trailing 252-day "
+                  "return, weekly rebalance, dominates equal-weight hold on CAGR, max drawdown and "
+                  "Sharpe over the forward window (2019-2026 OOS: 13.82% vs 12.28% CAGR, -22.64% vs "
+                  "-34.32% maxDD, Sharpe 0.85 vs 0.78)."),
+        "promotion": ("promote only if, at n>=60 weekly marks, forward CAGR > hold CAGR AND max "
+                      "drawdown shallower than hold AND Sharpe > hold (dominance rule of "
+                      "docs/PREREG_etf_cs_momentum_20261214.md), net of 5 bps one-way cost"),
+        "kill": "kill if at n>=60 marks forward CAGR <= hold CAGR or max drawdown is deeper than hold",
+        "ledger": os.path.join(ROOT, "docs", "risk_product_forward_etf_xsmom.jsonl"),
+        "spec": os.path.join(ROOT, "docs", "risk_product_spec_etf_xsmom.json"),
+        "registered": "2026-12-14",
+    },
 }
+
+
+def xsmom_marks(cfg):
+    """Cross-sectional momentum mark: rank the frozen 25-ETF universe by trailing return, top-k."""
+    uni = json.load(open(os.path.join(ROOT, "docs", "etf_forward_universe.json"), encoding="utf-8"))
+    names = uni["universe"]
+    px = {}
+    for s in names:
+        d = pd.read_csv(os.path.join(ROOT, "data", "etf_daily", s + ".csv"), parse_dates=["date"])
+        px[s] = d.set_index("date")["adjclose"].astype(float)
+    P = pd.DataFrame(px).sort_index().ffill().dropna(how="all")
+    last = P.index[-1]
+    sig = P.iloc[-1] / P.iloc[-1 - cfg["lookback"]] - 1.0
+    picks = set(sig.sort_values(ascending=False).index[:cfg["k"]])
+    marks = [{"symbol": s, "hold_weight": round(1.0 / len(names), 6),
+              "sized_weight": round(1.0 / cfg["k"], 6) if s in picks else 0.0,
+              "trail252_ret": round(float(sig.get(s)), 4), "gate_on": bool(s in picks),
+              "pred_vol_ann": round(float(P[s].pct_change().tail(20).std() * np.sqrt(252.0)), 4)}
+             for s in names]
+    return last.date().isoformat(), marks
 
 
 def code_fingerprint():
@@ -121,6 +161,8 @@ def frozen_model(asset_class):
 def current_marks(slot):
     cfg = SLOTS[slot]
     model_kind = cfg.get("model", "ols")
+    if model_kind == "xsmom":
+        return xsmom_marks(cfg)
     if model_kind == "trail20":
         # parameter-free: 20-day trailing realised vol annualised, no fitting, full history usable
         frames = [(s, load(s)) for s in universes()[cfg["asset_class"]]]
@@ -161,13 +203,19 @@ def append_mark(slot):
     if any(r.get("asof") == asof for r in existing):
         print("%s: already marked for %s (%d rows)" % (slot, asof, len(existing)))
         return
+    mk = cfg.get("model", "ols")
+    if mk == "xsmom":
+        params = {"lookback_days": cfg["lookback"], "k": cfg["k"], "universe_size": len(m)}
+        fit_win = "n/a (no fitted parameters)"
+    else:
+        params = {"cap": cfg["cap"], "target_vol": cfg["target"], "floor": cfg["floor"],
+                  "rsi_gate": cfg["use_rsi"]}
+        fit_win = ".." + IS_END
     row = {"slot": slot, "asset_class": cfg["asset_class"], "asof": asof,
            "recorded_at_utc": pd.Timestamp.now("UTC").strftime("%Y-%m-%dT%H:%M:%SZ"),
            "code": code_fingerprint(), "claim": cfg["claim"],
-           "params": {"cap": cfg["cap"], "target_vol": cfg["target"], "floor": cfg["floor"],
-                      "rsi_gate": cfg["use_rsi"]},
-           "vol_model": cfg.get("model", "ols"),
-           "model_fit_window": ".." + IS_END, "marks": m}
+           "params": params, "vol_model": mk,
+           "model_fit_window": fit_win, "marks": m}
     with open(cfg["ledger"], "a", encoding="utf-8") as fh:
         fh.write(json.dumps(row, sort_keys=True) + "\n")
     if not os.path.isfile(cfg["spec"]):     # never rewrite an existing registration
