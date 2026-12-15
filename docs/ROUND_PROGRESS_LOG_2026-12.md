@@ -4,6 +4,85 @@ Paper only, zero capital, no trade recommendations. Newest section on top.
 Each section: item taken from the honest backlog, the pre-registered rule, the measured numbers,
 the verdict. Pre-registrations are committed before results and are never edited after the fact.
 
+## 2026-12-14 22:03:01 EST — Round 13: exact full-grid OOS trial family DSR (closes the round-12 limitation)
+
+### Item taken from the honest backlog
+Round 12 left one check explicitly unrun in its notes: "Re-measuring every grid config's OOS would
+be the exact full-grid family ... the pre-registered bound is the conservative reading because N
+only rises and std is held at the measured value." This run performs that exact measurement for
+all 8 classes: the OOS Sharpe of EVERY grid config (not just the IS-selected per-family winners),
+the dispersion of that full set, and the champion re-deflated against it at N = total grid configs.
+Same grid, symbols, 70/30 split and uniform 5 bps/side convention as round 10; no parameter
+estimated, no OOS tuning, no champion changed.
+
+### Pre-registration (committed and pushed before computing: `8505eae`,
+   `docs/PREREG_exact_fullgrid_family_20261214.md`)
+- Full grid per class: every (symbol, family, params) with params in rank_multi.GRID[family];
+  6 families x 44 configs/symbol for the 7 multi_ohlcv classes, close-only 4 x 28 configs/symbol
+  for ETF. IS_FRAC = 0.70; cost 5.0 bps/side in both IS selection and OOS.
+- Measurable set M_class: full-grid configs with OOS ann_sharpe finite AND OOS active_bars >= 25.
+  Non-measurable configs (OOS active_bars < 25) are still counted in N_exact but excluded from std.
+- N_exact = 44*n_symbols / 28*n_symbols (same count as round 12's N_full).
+  std_exact = sample std (ddof=1) of OOS ann_sharpe over M_class.
+- Champion observed SR, T, skew, kurt taken from the round-10 artifact unchanged.
+- Statistic: Bailey/Lopez de Prado DSR, annualisation sqrt(365), identical code path to rounds
+  3/5/8/9/10/12, with sr0 from std_exact and N_exact.
+- Validation (any failure aborts to NOT_TESTED): round-10 IS-selected sweep reproduced in this
+  script for all 8 classes (N, trial-SR std, champion identity, obs, DSR, sr0 to 1e-3); config
+  counts 44/sym and 28/sym; round-12 code path reproduces all 8 stored DSRs to 1e-3; |M| >= 12,
+  T >= 100 and <= 50% non-measurable per class.
+- Pass rule: per class PROVEN only if DSR_exact >= 0.95 AND N_exact >= 12 AND T >= 100, else
+  NOT_PROVEN. Overall FULLGRID_EXACT_NO_CLASS_PROVEN if validation passes and none is PROVEN.
+  Pre-registered expectation: FULLGRID_EXACT_NO_CLASS_PROVEN. (Unlike round 12 this is not
+  one-directional: std_exact can be below the winner-only std, so DSR can move either way.)
+
+### Measured (script `docs/compute_round13_exact_fullgrid_dsr.py`, artifact
+   `docs/round13_exact_fullgrid_dsr_20261214.json`)
+Validation: `all_ok = true` — all 8 round-10 IS-selected quantities reproduced (e.g. equities
+N=48, std 0.7847, obs 1.972, DSR 0.7026, champion SPY trend_pullback(fast=20,slow=50,lo=50);
+ETF N=96, std 0.9025, obs 1.828, DSR 0.0129); all config counts match; `abort = false`.
+
+| class | N_exact (measurable) | std round10 -> exact | sr0 round10 -> exact | DSR round10 -> exact | champ rank in full grid | verdict |
+|---|---|---|---|---|---|---|
+| equities | 352 (297) | 0.7847 -> 0.7674 | 1.774 -> 2.260 | 0.7026 -> **0.2193** | 2 | NOT_PROVEN |
+| commodities | 264 (220) | 0.9987 -> 0.9141 | 2.145 -> 2.610 | 0.2094 -> **0.0034** | 2 | NOT_PROVEN |
+| mutual_funds | 352 (310) | 1.1211 -> 0.9897 | 2.534 -> 2.915 | 0.0812 -> **0.0022** | 3 | NOT_PROVEN |
+| ETF | 672 (672) | 0.9025 -> 0.8647 | 2.271 -> 2.716 | 0.0129 -> **0.0000** | 12 | NOT_PROVEN |
+| crypto | 352 (306) | 1.0401 -> 1.0420 | 2.351 -> 3.069 | 0.0057 -> **0.0000** | 6 | NOT_PROVEN |
+| futures | 264 (212) | 0.8695 -> 0.7463 | 1.867 -> 2.131 | 0.0000 -> **0.0000** | 2 | NOT_PROVEN |
+| forex | 220 (184) | 1.0394 -> 0.9517 | 2.155 -> 2.662 | 0.0000 -> **0.0000** | 6 | NOT_PROVEN |
+| bonds | 176 (146) | 0.9913 -> 0.8326 | 1.963 -> 2.268 | 0.0000 -> **0.0000** | 3 | NOT_PROVEN |
+
+Non-measurable configs (OOS active_bars < 25): equities 55, forex 36, commodities 44, futures 52,
+bonds 30, mutual_funds 42, crypto 46, ETF 0 — charged in N_exact, excluded from the std.
+Champion rank is among the measurable full-grid configs (equities 2nd of 297; ETF 12th of 672).
+
+### Verdict: FULLGRID_EXACT_NO_CLASS_PROVEN
+The exact full-grid family confirms the round-12 bound's conclusion under a measured dispersion
+rather than a held one. The measured full-grid trial-SR std is slightly LOWER than the winner-only
+std in 7 of 8 classes (equities 0.7674 vs 0.7847; crypto 1.0420 vs 1.0401), so sr0 is set by the
+larger N, not by wider dispersion. Equities remains the strongest class at DSR 0.2193 (round-12
+bound 0.1811), commodities 0.0034, mutual_funds 0.0022, ETF / crypto / futures / forex / bonds
+0.0000 — all far below the 0.95 bar. No verdict from rounds 8-12 changes; no champion changes.
+
+### Notes and limits
+- The exact measurement shows the round-12 bound was mildly conservative (equities 0.1811 bound vs
+  0.2193 exact) because the winner-only dispersion overstates the family spread slightly; the
+  conclusion is identical. Both readings are now on record; use the exact figure going forward.
+- Charging every config at N_exact while excluding non-measurable configs from std is the
+  pre-registered convention; including their OOS Sharpes (which sit near 0 from no active bars)
+  would shrink std slightly and move DSR marginally, never to 0.95 at these N.
+- No promotion gate is run here; a class would still need the standing gate (OOS beats base, both
+  halves better, 5000-draw bootstrap 95% CI excluding zero, n_OOS >= 100) to be promoted.
+- Paper only, zero capital; no trade recommendation.
+
+### Backlog after this run
+1. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
+2. Full-grid exact measurement is now done; any further non-live work needs new data (fresh OOS
+   window or a new class/universe), not another re-reading of the existing panels.
+
+---
+
 ## 2026-12-14 18:55:00 EST — Round 12: full-grid multiplicity DSR robustness bound (8 classes)
 
 ### Item taken from backlog (cheapest unrun robustness check flagged by rounds 8-9)
