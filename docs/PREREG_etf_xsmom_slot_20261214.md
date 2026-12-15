@@ -68,3 +68,18 @@ CAGR at n >= 60 marks. One mark per calendar date; every row carries the code fi
 - Drawdown difference is the main claim; the CAGR margin (1.5pp OOS) is small.
 - The universe is frozen; a merger or delisting of one of the 25 would require a documented
   amendment rather than a silent replacement.
+
+## 2026-12-15 02:45Z — KILOCODE round-3 rule: DSR gates must use EXCESS returns
+
+The DSR in the section above (0.885) was computed on RAW daily returns, which credits market beta.
+Recomputed on daily excess returns of each of the 11 pre-registered configs, N = 11 trials with
+trial dispersion from the 11 configs' daily excess SRs (`docs/etf_xsmom_gate_checks.json`,
+`dsr_excess`):
+
+- Champion M_L252_k8 excess vs hold: mean CAGR 0.92%, daily SR 0.0089, **DSR 0.137**
+- Champion M_L252_k8 excess vs SPY: mean CAGR -2.66%, daily SR -0.0089, **DSR 0.051**
+- Best of the 11 on excess vs hold: M_L252_k5 DSR 0.277; on excess vs SPY: M_L252_k3 DSR 0.197.
+  Every one of the 11 is below 0.5 on excess vs SPY; none reaches 0.5 on excess vs hold either.
+
+Rule 3 is therefore FAIL as well: on excess returns the full-grid DSR is 0.137 (hold) / 0.051
+(SPY), far below 0.5. Gate = FAIL on rules (b) and (c); NO PROMOTION stands.

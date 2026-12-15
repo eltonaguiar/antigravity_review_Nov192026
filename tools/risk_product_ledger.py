@@ -102,7 +102,7 @@ SLOTS = {
                       "(a) beats equal-weight hold net of 5 bps one-way costs over the forward window, "
                       "AND (b) beta-neutral alpha vs hold has t>2 and the top5-vs-bottom5 trailing-252d "
                       "spread has OOS/forward Sharpe>0 (beta/bottom-5 cannot explain the excess), "
-                      "AND (c) full-grid deflated Sharpe > 0.5 across the 11 pre-registered configs; "
+                      "AND (c) full-grid deflated Sharpe > 0.5 computed on EXCESS returns vs hold and SPY across the 11 pre-registered configs; "
                       "evaluated at n>=60 weekly marks. No tuning, no new parameters."),
         "kill": ("KILL if forward excess-vs-hold 95% CI includes 0 after 2 quarters (>=26 weekly marks), "
                  "OR forward max drawdown converges to hold (|slot DD - hold DD| <= 3pp), OR forward "

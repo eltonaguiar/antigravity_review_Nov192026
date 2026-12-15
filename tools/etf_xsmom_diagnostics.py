@@ -121,12 +121,36 @@ def main(argv=None):
     # 3) full-grid DSR on OOS: all 11 pre-registered configs
     cfgs = [{"L": L2, "k": k2} for L2 in (60, 120, 252) for k2 in (3, 5, 8)]
     cfgs += [{"L": 252, "k": 5, "trend_filter": True}, {"L": 60, "k": 5, "bottom": True}]
-    trial_srs = []
+    trial_srs, trial_nets = [], []
     for cfg in cfgs:
         net = run_config(P, names, cfg["L"], cfg["k"], rf, trend_filter=cfg.get("trend_filter", False),
                          bottom=cfg.get("bottom", False)).loc[oos]
         trial_srs.append(float(net.mean() / net.std()))
+        trial_nets.append(net)
     d = dsr(c, N_TRIALS, trial_srs)
+
+    # 3b) KILOCODE round-3 rule: DSR must be computed on EXCESS returns, not raw.
+    #   excess_vs_hold = config net return - equal-weight hold of the same 25 (both net of 5 bps)
+    #   excess_vs_spy  = config net return - SPY net return (SPY from the same adjusted panel)
+    spy = (P["SPY"].pct_change().fillna(0.0)).loc[oos]
+    ex_hold = [n - h for n in trial_nets]
+    ex_spy = [n - spy for n in trial_nets]
+    d_ex_hold = dsr(c - h, N_TRIALS, [float(x.mean() / x.std()) for x in ex_hold])
+    d_ex_spy = dsr(c - spy, N_TRIALS, [float(x.mean() / x.std()) for x in ex_spy])
+    per_cfg_excess = {}
+    for cfg, eh, es in zip(cfgs, ex_hold, ex_spy):
+        label = (f"M_L{cfg['L']}_k{cfg['k']}" if "trend_filter" not in cfg and "bottom" not in cfg
+                 else ("T_L252_k5_trend" if cfg.get("trend_filter") else "R_L60_k5_bottom"))
+        per_cfg_excess[label] = {
+            "excess_vs_hold": {**stats(eh), "sr_daily": round(float(eh.mean() / eh.std()), 5),
+                               "dsr": dsr(eh, N_TRIALS, [float(x.mean() / x.std()) for x in ex_hold])["dsr"]},
+            "excess_vs_spy": {**stats(es), "sr_daily": round(float(es.mean() / es.std()), 5),
+                              "dsr": dsr(es, N_TRIALS, [float(x.mean() / x.std()) for x in ex_spy])["dsr"]},
+        }
+    d_excess = {"dsr_excess_vs_hold": d_ex_hold, "dsr_excess_vs_spy": d_ex_spy,
+                "per_config_excess": per_cfg_excess,
+                "note": "DSR computed on daily EXCESS returns (config net - benchmark), N=11 trials, "
+                        "trial dispersion = variance of the 11 configs' daily excess SRs."}
     # concentration / turnover: champion avg annual turnover (one-way sum |dw|)
     px = P[names]
     sig = px / px.shift(L) - 1.0
@@ -145,7 +169,7 @@ def main(argv=None):
          "champion_oos": stats(c), "hold_oos": stats(h),
          "alpha_vs_hold": alpha_vs_hold, "beta_matched_excess": ex_stats,
          "spread_top5_bottom5_oos": stats(sp5), "spread_top8_bottom8_oos": stats(sp8),
-         "dsr_oos": d, "annual_turnover_oneway_x": round(float(turn.mean() * 252), 3),
+         "dsr_oos": d, "dsr_excess": d_excess, "annual_turnover_oneway_x": round(float(turn.mean() * 252), 3),
          "cost_sensitivity_oos": {f"{bps}bps": stats(run_config(P, names, L, K, rf, cost=bps * 1e-4).loc[oos])
                                   for bps in (0, 5, 10, 20)},
          "gate": {}}
@@ -153,12 +177,18 @@ def main(argv=None):
         "beats_hold_net": bool(g["champion_oos"]["cagr_pct"] > g["hold_oos"]["cagr_pct"]),
         "alpha_t_gt_2": bool(alpha_vs_hold["alpha_t"] > 2.0),
         "spread_positive": bool(stats(sp5)["sharpe"] > 0.0),
-        "dsr_gt_0.5": bool(d["dsr"] > 0.5),
+        "dsr_raw_gt_0.5": bool(d["dsr"] > 0.5),
+        "dsr_excess_vs_hold_gt_0.5": bool(d_ex_hold["dsr"] > 0.5),
+        "dsr_excess_vs_spy_gt_0.5": bool(d_ex_spy["dsr"] > 0.5),
     }
     g["gate"]["all_pass"] = all(g["gate"].values())
     for k, v in g.items():
         if k != "gate":
             print(k, json.dumps(v, default=str)[:400])
+    print("dsr raw", d["dsr"], "excess_hold", d_ex_hold, "excess_spy", d_ex_spy)
+    for k, v in per_cfg_excess.items():
+        print("cfg", k, "exH", v["excess_vs_hold"]["cagr_pct"], v["excess_vs_hold"]["sharpe"], v["excess_vs_hold"]["dsr"],
+              "exS", v["excess_vs_spy"]["cagr_pct"], v["excess_vs_spy"]["sharpe"], v["excess_vs_spy"]["dsr"])
     print("gate", g["gate"])
     if a.write:
         json.dump(g, open(os.path.join(ROOT, "docs", "etf_xsmom_gate_checks.json"), "w",

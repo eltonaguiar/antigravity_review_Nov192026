@@ -43,3 +43,16 @@ promote_kill_status row.
 
 `python tools/etf_xsmom_diagnostics.py --write` -> docs/etf_xsmom_gate_checks.json;
 `python tests/test_risk_product_ledger.py` -> 7 checks, 0 failed.
+
+## 2026-12-15 02:45Z addendum — KILOCODE round-3: DSR on EXCESS returns
+
+The 0.885 DSR above was on RAW daily returns and credits market beta. Per the round-3 rule
+(`docs/etf_xsmom_gate_checks.json` field `dsr_excess`), recomputed for all 11 pre-registered
+configs on daily excess returns (config net of 5 bps minus benchmark), N = 11 trials with trial
+dispersion from the 11 configs' daily excess SRs:
+
+- Champion M_L252_k8 excess vs hold: mean CAGR 0.92%, SR 0.142, **DSR 0.137**
+- Champion M_L252_k8 excess vs SPY: mean CAGR -2.66%, SR -0.141, **DSR 0.051**
+- Best of 11 excess vs hold: M_L252_k5 DSR 0.277; best excess vs SPY: M_L252_k3 DSR 0.197.
+- Gate dict now records dsr_raw_gt_0.5 = true, dsr_excess_vs_hold_gt_0.5 = false,
+  dsr_excess_vs_spy_gt_0.5 = false -> gate FAIL on both (b) and (c); NO PROMOTION stands.
