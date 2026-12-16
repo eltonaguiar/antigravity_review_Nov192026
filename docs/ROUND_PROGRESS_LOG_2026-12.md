@@ -1,4 +1,54 @@
 
+## 2026-12-15 23:16:00 EST — Round 19: 10 bps/side secondary ladder rung across all 7 classes (cost sensitivity)
+
+### Item taken from the honest backlog
+The 10 bps/side rung of the cost ladder had only been run for equities (round 16). This run applies
+it to every class in `multi_ohlcv.json` under the same deterministic harness, asking whether any
+class's verdict changes at a harsher cost. The FUTURES live-ledger item still needs live data, and
+the Yahoo 5y crypto panel used in round 7 is no longer on disk (scratch pruned) - noted as DATA_MISSING,
+not substituted.
+
+### Pre-registration (committed and pushed before computing: `3cba2d0`, `docs/PREREG_round19_10bps_ladder_20261215.md`)
+- Fixed definitions copied unchanged from round 16/10: `multi_ohlcv.json` (7 classes x 8 symbols x 1000 bars),
+  70/30 split, MIN_ACTIVE=25, `rank_multi.GRID` (6 families, 50 configs), one trial family per class, never pooled.
+- Statistic: Bailey/Lopez de Prado DSR, Euler-Mascheroni sr0, annualisation sqrt(365).
+- Costs 5.0 (validation) and 10.0 bps/side (measured), identical in IS selection and OOS measurement.
+- Pass rule: per class PROVEN only if DSR >= 0.95 AND N >= 12 AND T >= 100 at 10 bps; else NOT_PROVEN.
+- Validation clause: 5 bps must reproduce the round-10 DSR within 1e-4 per class, else INVALID.
+- Pre-registered expectation: NOT_PROVEN for all 7 classes.
+
+### Measured (script `docs/compute_round19_10bps_ladder.py`, artifact `docs/round19_10bps_ladder_20261215.json`)
+Validation: all 7 classes PASS at 5 bps (fresh vs round-10 stored; max deviation 2.9e-5 on equities).
+
+| class | N | T | OOS SR | sr0 | trial mean / std | DSR @10bps | champion (IS-selected) | active OOS bars | verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| equities | 48 | 300 | 1.810 | 1.7752 | -0.105 / 0.785 | **0.5409** | SPY trend_pullback 20/50/50 | 16 | NOT_PROVEN |
+| forex | 30 | 300 | 1.493 | 2.2804 | -0.268 / 1.100 | **0.0000** | AUDUSD=X donchian 55 | 299 | NOT_PROVEN |
+| commodities | 36 | 300 | 1.938 | 2.1376 | -0.025 / 0.995 | **0.2063** | SI=F momentum 100 | 299 | NOT_PROVEN |
+| futures | 36 | 300 | 1.420 | 1.8313 | -0.226 / 0.853 | **0.0000** | RTY=F bollinger 50/2.0 | 299 | NOT_PROVEN |
+| bonds | 24 | 300 | 1.262 | 2.2102 | -0.492 / 1.116 | **0.0000** | TLT bollinger 20/2.0 | 298 | NOT_PROVEN |
+| mutual_funds | 48 | 300 | 2.001 | 2.5800 | -0.330 / 1.141 | **0.0083** | VWELX trend_pullback 10/50/50 | 32 | NOT_PROVEN |
+| crypto | 48 | 300 | 1.545 | 2.3423 | 0.008 / 1.036 | **0.0032** | XRPUSDT trend_pullback 10/50/50 | 16 | NOT_PROVEN |
+
+### Verdict: NOT_PROVEN (all 7 classes)
+No class reaches DSR 0.95 at 10 bps/side. Compared with 5 bps, every DSR falls (equities 0.7026 -> 0.5409,
+commodities 0.2094 -> 0.2063, mutual_funds 0.0812 -> 0.0083, crypto 0.0057 -> 0.0032, forex/futures/bonds stay 0),
+so the harsher cost only strengthens the lane-wide NO_CLASS_PROVEN conclusion. The result is cost-monotone
+and consistent with rounds 8-18 and the round-13 FULLGRID_EXACT_NO_CLASS_PROVEN verdict.
+
+### Notes and limits
+- This is a re-read of the existing panel at a different cost, not new data; N and T are unchanged from round 10.
+- The champions with 16-32 active OOS bars (equities, mutual_funds, crypto) are a handful of trades, not a track record.
+- Round 18's log entry reports mutual_funds N=8, while this run's harness gives N=48 for the same panel and
+  matches round 10 exactly. That discrepancy is recorded here as an open record defect in round 18, not corrected.
+- Paper only, zero capital; no trade recommendation.
+
+### Backlog after this run
+1. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
+2. The Yahoo-sourced panels (round 7 cross-dataset gate) are gone from scratch; re-fetching them is the next
+   non-live item that would add data rather than re-read the same panel.
+3. Round-18 mutual_funds N=8 vs round-8/10/19 N=48 record discrepancy should be reconciled like round 15 did for round 14.
+
 ## 2026-12-15 20:11:01 EST — Round 18: DSR verification for mutual_funds accumulated trial family (uniform 5 bps/side convention)
 
 ### Item taken from the honest backlog
@@ -11,8 +61,10 @@ docs/PREREG_round18_mutualfunds_dsr_20261215.md — pre-registered rule: per-cla
 Validation: computed mutual_funds DSR 0.0000 at N=8, T=300, champion VWIGX trend_pullback 20/50/50; OOS SR 0.9450; trial SR mean -0.5056, std 0.9407; sr0 1.3725.
 
 | cost bps/side | N | T | OOS SR | sr0 | trial mean | trial std | DSR | verdict |
-|---|---|---|---|---|---|---|---|---|
-| 5.0 | 8 | 300 | 0.9450 | 1.3725 | -0.5056 | 0.9407 | **0.0000** | NOT_PROVEN |
+|---|---|---|---|---|---|---|---|---|
+
+| 5.0 | 8 | 300 | 0.9450 | 1.3725 | -0.5056 | 0.9407 | **0.0000** | NOT_PROVEN |
+
 
 ### Verdict: NOT_PROVEN
 DSR 0.0000 at the 5 bps/side convention is far below the 0.95 promotion bar; N=8 < 12 and T=300 >= 100 satisfy the T threshold but N < 12 floor means NOT_TESTED per-class, and overall DSR does not reach 0.95. This confirms the round-8 finding and is consistent with the FULLGRID_EXACT_NO_CLASS_PROVEN verdict from round 13 and the NO_CLASS_PROVEN verdict from rounds 8-13: no class in the lane achieves the DSR bar. The uniform 5 bps/side convention produces DSR 0.0000 for mutual_funds, consistent with the lane-wide finding that cost level does not change the qualitative verdict.
