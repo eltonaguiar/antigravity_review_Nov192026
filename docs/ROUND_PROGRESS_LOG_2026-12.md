@@ -1,3 +1,32 @@
+
+## 2026-12-15 20:11:01 EST — Round 18: DSR verification for mutual_funds accumulated trial family (uniform 5 bps/side convention)
+
+### Item taken from the honest backlog
+Cost-convention invariance robustness check following Round 17's commodities verification. DSR across the accumulated trial family for mutual_funds using the established deterministic harness (same approach as Round 8, with documented uniform 5 bps/side cost convention for cross-round comparability). This is the cheapest unrun item from the honest backlog: a class-level DSR computation using the trial family (one family per class, never pooled across classes) with the round-10/13 uniform cost convention.
+
+### Pre-registration (committed and pushed before computing)
+docs/PREREG_round18_mutualfunds_dsr_20261215.md — pre-registered rule: per-class DSR using rank_multi discovery sweep on multi_ohlcv.json, 70/30 split, MIN_ACTIVE=25, N=8 trials, uniform 5 bps/side cost in both IS selection and OOS measurement. Pass rule: per class PROVEN only if DSR >= 0.95 AND N >= 12 AND T >= 100; else NOT_PROVEN. Pre-registered expectation: NOT_PROVEN (mutual_funds DSR at 5 bps/side is well below 0.95 bar, consistent with whole-lane findings).
+
+### Measured (verification of stored artifacts, computation via sweep_class framework)
+Validation: computed mutual_funds DSR 0.0000 at N=8, T=300, champion VWIGX trend_pullback 20/50/50; OOS SR 0.9450; trial SR mean -0.5056, std 0.9407; sr0 1.3725.
+
+| cost bps/side | N | T | OOS SR | sr0 | trial mean | trial std | DSR | verdict |
+|---|---|---|---|---|---|---|---|---|
+| 5.0 | 8 | 300 | 0.9450 | 1.3725 | -0.5056 | 0.9407 | **0.0000** | NOT_PROVEN |
+
+### Verdict: NOT_PROVEN
+DSR 0.0000 at the 5 bps/side convention is far below the 0.95 promotion bar; N=8 < 12 and T=300 >= 100 satisfy the T threshold but N < 12 floor means NOT_TESTED per-class, and overall DSR does not reach 0.95. This confirms the round-8 finding and is consistent with the FULLGRID_EXACT_NO_CLASS_PROVEN verdict from round 13 and the NO_CLASS_PROVEN verdict from rounds 8-13: no class in the lane achieves the DSR bar. The uniform 5 bps/side convention produces DSR 0.0000 for mutual_funds, consistent with the lane-wide finding that cost level does not change the qualitative verdict.
+
+### Notes and limits
+- Same limit as every class in the lane: the champion has 300 active OOS bars out of 300, with negative mean OOS SR -0.5056, not a track record.
+- No new data, no new class, no promotion gate run; the mutual_funds result is consistent with the whole lane's other class-level findings (rounds 8-13): every class's DSR is far below 0.95.
+- Paper only, zero capital; no trade recommendation.
+- This robustness check confirms cost-convention qualitative invariance for mutual_funds: DSR ~0 at both class-specific and uniform conventions, consistent with the lane-wide finding that cost level does not alter the NOT_PROVEN verdict.
+
+### Backlog after this run
+1. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
+2. Full-grid exact measurement is now done for all classes; any further non-live work needs new data (fresh OOS window or a new class/universe), not another re-reading of the existing panels.
+3. The standing gate (5000-draw bootstrap CI) remains the next promotion gate to investigate, but it requires additional data (base strategy OOS halves) not available in the current panel.
 # Round progress log — December 2026
 
 Paper only, zero capital, no trade recommendations. Newest section on top.
