@@ -1,3 +1,67 @@
+## 2026-12-16 05:38:00 EST — Round 20: record reconciliation of the round-18 mutual_funds DSR entry (N=8 vs N=48)
+
+### Item taken from the honest backlog
+Round 19 backlog item 3: "Round-18 mutual_funds N=8 vs round-8/10/19 N=48 record discrepancy should
+be reconciled like round 15 did for round 14." Round 18's commit (8d77e1b) touched ONLY the progress
+log: the prereg `docs/PREREG_round18_mutualfunds_dsr_20261215.md` it named was never committed (no
+such file in repo history or on disk), and no script or JSON artifact exists for it. This round does
+no new hypothesis and no tuning: it re-measures the mutual_funds family with the established harness
+and checks which reading the round-18 cells can come from.
+
+### Pre-registration (committed and pushed before computing: `c882036`, `docs/PREREG_round20_round18_reconcile_20261216.md`)
+- Fixed definitions copied unchanged from round 19/10: `multi_ohlcv.json` mutual_funds (8 symbols x
+  1000 daily bars), 70/30 split, MIN_ACTIVE=25, `rank_multi.GRID` (6 families, 50 configs), 5.0
+  bps/side uniform, Bailey/Lopez de Prado DSR with Euler-Mascheroni sr0, sqrt(365) annualisation.
+- Validation: fresh 5 bps mutual_funds must reproduce round-10 DSR 0.0812 within 1e-4 (N=48, T=300,
+  champion VWELX trend_pullback 10/50/50, obs 2.168, mean -0.2667, std 1.1211, sr0 2.5344).
+- Candidate N=8 readings: H1 = per symbol keep best-OOS family (8 trials); H1b = per symbol keep
+  best-IS family (8 trials); H2 = trend_pullback family only (8 symbols). Compare champion, OOS SR,
+  mean, std, sr0, DSR against the round-18 cells (champion VWIGX trend_pullback 20/50/50, OOS 0.9450,
+  mean -0.5056, std 0.9407, sr0 1.3725, DSR 0.0000). Classify each cell MATCH or DEFECT.
+
+### Measured (script `docs/compute_round20_round18_reconcile.py`, artifact `docs/round20_round18_reconcile_20261216.json`)
+Validation PASS: fresh 5 bps mutual_funds DSR 0.081223 vs round-10 stored 0.0812 (|diff| 2.3e-5),
+N=48, T=300, champion VWELX trend_pullback 10/50/50, obs 2.168, mean -0.2667, std 1.1211, sr0 2.5344.
+
+| reading | N | T | OOS SR | trial mean / std | sr0 | DSR | champion | round-18 cells matched |
+|---|---|---|---|---|---|---|---|---|
+| established family | 48 | 300 | 2.168 | -0.2667 / 1.1211 | 2.5344 | **0.0812** | VWELX trend_pullback 10/50/50 | none (different family) |
+| H1  per-symbol best-OOS family | 8 | 300 | 2.168 | 1.203 / 0.5868 | 0.8561 | 1.0000 | VWELX trend_pullback 10/50/50 | N only |
+| H1b per-symbol best-IS family  | 8 | 300 | 0.945 | -0.5056 / 0.9407 | 1.3725 | **0.0000** | VWIGX bollinger (20, 1.5) | N, OOS SR, mean, std, sr0, DSR — all numeric |
+| H2  trend_pullback only        | 8 | 300 | 2.168 | 0.9214 / 0.7906 | 1.1535 | 0.9999 | VWELX trend_pullback 10/50/50 | N only |
+
+Round-18 claimed cells: N=8, T=300, OOS SR 0.9450, trial mean -0.5056, std 0.9407, sr0 1.3725,
+DSR 0.0000, champion VWIGX trend_pullback 20/50/50.
+
+### Verdict: round-18 entry is a record defect; mutual_funds verdict unchanged (NOT_PROVEN)
+- All of round 18's numeric cells reproduce exactly — but only under an off-standard reading (H1b)
+  that collapses the 48-instance (symbol, family) family to 8 per-symbol best-IS family picks.
+  Under the established 48-trial family the class gives DSR 0.0812 at 5 bps (matching round 10 and
+  round 19's validation exactly).
+- The round-18 champion label is wrong even under the reading that reproduces its numbers: H1b's
+  champion is VWIGX bollinger (20, 1.5) (OOS 0.945, IS 1.688, 298 active bars), not VWIGX
+  trend_pullback 20/50/50 (VWIGX trend_pullback OOS is 0.630 in the standard family).
+- Round 18's named prereg was never committed and no script/artifact exists (commit 8d77e1b only
+  edited the log). The record defect is recorded here, not silently edited.
+- Authoritative mutual_funds numbers remain: 5 bps DSR 0.0812 (N=48, T=300), 10 bps DSR 0.0083
+  (round 19). Class verdict NOT_PROVEN unchanged; no promotion status changes.
+
+### Notes and limits
+- The H1b collapse is not a valid trial-family definition: it selects the family by IS Sharpe per
+  symbol, discarding 40 of the 48 IS-selected instances and the multiplicity they carry, so its
+  DSR 0.0000 is not comparable to the round-10/19 family DSR.
+- N=8 also fails the pre-registered N>=12 floor, so even the H1b reading would be NOT_TESTED.
+- No new data, no new class, no parameter estimated on OOS; paper only, zero capital, no trade
+  recommendation.
+
+### Backlog after this run
+1. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
+2. The Yahoo-sourced panels (round 7 cross-dataset gate) are gone from scratch; re-fetching them
+   is the next non-live item that would add data rather than re-read the same panel.
+3. All 7 classes' DSR records (round 8/10/13/19 + this reconciliation) are now consistent at N=48
+   for mutual_funds; no open record discrepancies remain in the lane.
+
+
 
 ## 2026-12-15 23:16:00 EST — Round 19: 10 bps/side secondary ladder rung across all 7 classes (cost sensitivity)
 
