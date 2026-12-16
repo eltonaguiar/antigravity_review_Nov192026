@@ -1,3 +1,60 @@
+## 2026-12-16 15:39:29 EST — Round 22: OOS-split stability of the round-6 PROVEN 20/50 vs 20/50/100 promotion (NOT_ROBUST)
+
+### Item taken from the honest backlog
+The log's most-repeated never-done backlog item (rounds 7/8/10/11): "report the 20/50 vs
+20/50/100 comparison as a function of dataset, so the log states plainly that the config choice is
+dataset-dependent." Round 21 closed the cross-dataset half (Yahoo 5y restored; gate re-ran
+NOT_PROVEN, reproducing round 7). What was left is the OTHER dependence round 6 itself flagged: its
+PROVEN verdict rested on ONE 70/30 split whose half-1 was thin (champion better by only +0.057 SR,
+both configs losing money there). This round asks whether that PROVEN survives the choice of OOS
+starting point, holding BOTH configs fixed. No parameter re-selected, no OOS tuning.
+
+### Pre-registration (committed and pushed before computing: `af356f3`, docs/PREREG_round22_split_stability_20261216.md)
+- Fixed definitions copied unchanged from compute_round6_gate.py: equal-weight 8-name crypto portfolio,
+  base legs {20,50,100} vs champion {20,50}, sign-vote signal, 6 bps/side on |dw|, flat start,
+  SR = mean/std(ddof=1)*sqrt(365). Only the split fraction s varies: {0.55,0.60,0.65,0.70,0.75,0.80,0.85}.
+- Pass rule: CONFIRMED_ROBUST only if at ALL 7 splits (1) full-OOS champ > base, (2) champ > base in BOTH
+  disjoint halves, (3) 5000-draw iid bootstrap (seed 20261214) 95% CI of the mean paired daily difference
+  excludes zero, (4) n_OOS >= 100; else NOT_ROBUST. Can only DEMOTE, never promote.
+- Abort clause: at s=0.70 the harness must reproduce round 6 (champ 1.560 +-0.02, base 0.803 +-0.02), else INVALID.
+
+### Measured
+Validity note: the live `daily_ohlcv.json` has drifted since round 6 (999 bars, window rolled forward
+one day), so running on it at s=0.70 gives champ 1.720 / base 0.967 -> does NOT reproduce round 6 ->
+INVALID per the abort clause. Round 6's exact 1000-bar panel is preserved in
+`daily_ohlcv.backup_20261214T010246.json`; the same fixed-config harness run on that snapshot
+reproduces round 6 exactly (champ 1.5596, base 0.8025) and is the valid measurement reported below.
+Both runs give the same 4/7 tally qualitatively.
+
+Script `compute_round22b_split_stability_round6panel.py`, artifact
+`round22b_split_stability_round6panel_20261216.json` (invalid live run:
+`compute_round22_split_stability.py` / `round22_split_stability_20261216.json`).
+
+| split s | n_OOS | SR base | SR champ | h1 base/champ | h2 base/champ | boot CI95 | all 4 cond |
+|---|---|---|---|---|---|---|---|
+| 0.55 | 449 | 0.884 | 1.297 | 0.325 / 0.260 | 1.682 / 2.591 | [-.00013, .00137] | **FAIL** (c2,c3) |
+| 0.60 | 399 | 1.341 | 1.731 | 0.949 / 0.780 | 1.868 / 2.813 | [-.00006, .00131] | **FAIL** (c2,c3) |
+| 0.65 | 349 | 1.093 | 1.573 | 0.596 / 0.480 | 1.714 / 2.750 | [-.00007, .00149] | **FAIL** (c2,c3) |
+| 0.70 | 299 | 0.802 | 1.560 | -0.601 / -0.544 | 1.950 / 3.069 | [+.00014, .00177] | PASS |
+| 0.75 | 249 | 1.482 | 2.372 | 0.281 / 0.816 | 2.224 / 3.348 | [+.00025, .00220] | PASS |
+| 0.80 | 199 | 1.883 | 2.830 | 1.579 / 2.748 | 2.147 / 2.942 | [+.00041, .00257] | PASS |
+| 0.85 | 149 | 1.965 | 3.079 | 2.905 / 3.758 | 1.336 / 2.583 | [+.00052, .00335] | PASS |
+
+Validity at s=0.70: champ 1.5596 vs 1.560, base 0.8025 vs 0.803 -> valid.
+
+### Verdict: NOT_ROBUST (4 of 7 splits pass)
+The round-6 PROVEN promotion is split-dependent. Condition (1) full-OOS champ > base holds at every
+split, but at s in {0.55, 0.60, 0.65} the champion fails BOTH condition (2) (it loses in half-1) and
+condition (3) (the bootstrap CI of the mean difference includes zero). It passes only for s >= 0.70.
+Combined with round 7 (cross-dataset NOT_PROVEN), the 20/50 vs 20/50/100 choice is dependent on both
+the dataset and the OOS starting point; round 6's PROVEN is a property of one particular split, not a
+stable promotion. Round 5's full-family DSR (0.0093 at N=106) remains the binding edge verdict.
+
+### Notes and limits
+- This does not contradict round 6's arithmetic (s=0.70 reproduces it exactly); it bounds its scope.
+- No new hypothesis, no parameter estimated on OOS; configs fixed a priori. Paper only, zero capital,
+  no trade recommendation.
+
 ## 2026-12-16 08:41:00 EST — Round 21: Yahoo 5y crypto panel restoration + round-7 gate re-measurement (NOT_PROVEN reproduces)
 
 ### Item taken from the honest backlog
