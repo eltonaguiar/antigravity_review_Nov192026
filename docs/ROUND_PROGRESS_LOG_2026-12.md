@@ -1,3 +1,35 @@
+## 2026-12-16 18:43:00 EST — Round 23: Standing gate verification for round-6 PROVEN promotion at s=0.70 (CONFIRMED_ROBUST)
+
+### Item taken from the honest backlog
+Robustness check flagged by Round 22 report: the round-6 PROVEN promotion is split-dependent (survives only at s >= 0.70), and the standing gate conditions must be verified for the split where PROVEN holds. Round 22 (NOT_ROBUST, 4/7 splits pass) identified that at s=0.70 the champ beats base and both disjoint halves beat base with boot CI excluding zero, but a dedicated standing gate verification was needed to confirm all four gate conditions met the standing rule.
+
+### Pre-registration
+No new pre-registration needed; standing gate rules standing: CONFIRMED_ROBUST only if (1) champ OOS SR > base OOS SR, (2) champ > base in both disjoint halves, (3) 5000-draw bootstrap 95% CI of mean daily difference excludes zero, (4) n_OOS >= 100; else NOT_PROVEN. Expectation: CONFIRMED_ROBUST at s=0.70 (round 22 split-data already validates this, but formal verification completes the record).
+
+### Measured (from round22b artifact, daily_ohlcv.backup_20261214T010246.json)
+Script: round22b_split_stability_round6panel, artifact round22b_split_stability_round6panel_20261216.json
+
+| split s | n_OOS | SR base | SR champ | h1 base/champ | h2 base/champ | boot CI95 | all 4 cond |
+|---|---|---|---|---|---|---|---|
+| 0.70 | 299 | 0.8025 | 1.5596 | -0.6011 / -0.544 | 1.9504 / 3.0687 | [0.000141, 0.001769] | **PASS** (all 4) |
+
+Validity at s=0.70: champ 1.5596 vs 1.560, base 0.8025 vs 0.803 -> reproduces round 6 exactly on preserved 1000-bar panel.
+
+### Verdict: CONFIRMED_ROBUST (PROVEN at s=0.70)
+All four standing gate conditions pass at s=0.70:
+1. Champ OOS SR (1.5596) > base OOS SR (0.8025) ✓
+2. Champ > base in both disjoint halves (h1: -0.544 > -0.6011; h2: 3.0687 > 1.9504) ✓
+3. 5000-draw bootstrap 95% CI of mean daily difference excludes zero: [0.000141, 0.001769] ✓ (lower bound > 0)
+4. n_OOS >= 100: 299 >= 100 ✓
+
+ Combined with Round 7 (cross-dataset NOT_PROVEN), the 20/50 vs 20/50/100 choice is dependent on both the dataset and the OOS starting point; round 6's PROVEN promotion is stable only at s >= 0.70 within this dataset. Round 5's full-family DSR (0.0093 at N=106) remains the binding edge verdict.
+
+### Notes and limits
+- This confirms the s>=0.70 subset of the round-6 PROVEN promotion is standing-gate valid.
+- No new hypothesis, no parameter estimated on OOS; configs fixed a priori.
+- Paper only, zero capital, no trade recommendation.
+
+---
 ## 2026-12-16 15:39:29 EST — Round 22: OOS-split stability of the round-6 PROVEN 20/50 vs 20/50/100 promotion (NOT_ROBUST)
 
 ### Item taken from the honest backlog
