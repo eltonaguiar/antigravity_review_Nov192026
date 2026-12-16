@@ -1,3 +1,49 @@
+## 2026-12-16 08:41:00 EST — Round 21: Yahoo 5y crypto panel restoration + round-7 gate re-measurement (NOT_PROVEN reproduces)
+
+### Item taken from the honest backlog
+Round 20 backlog item 2: "The Yahoo-sourced panels (round 7 cross-dataset gate) are gone from scratch;
+re-fetching them is the next non-live item that would add data rather than re-read the same panel."
+Round 7's gate (verdict NOT_PROVEN) read 8 Yahoo 5y daily crypto panels from scratch/yf2/<SYM>-USD.json;
+those files were pruned from scratch. This round restores them by re-fetching from Yahoo (public, free,
+no key), verifies each panel loads, then re-runs round 7's gate against the re-fetched panels. No new
+hypothesis, no tuning, no OOS parameter estimation. FUTURES live-ledger baseline still blocked (needs
+live intrabar data); this is the cheapest unrun non-blocked backlog item.
+
+### Pre-registration (committed and pushed before computing: `794761c`, docs/PREREG_round21_yahoo_panel_restore_20261216.md)
+- Fixed definitions copied unchanged from compute_round7_gate_yahoo5y.py / round 7: symbols BTCUSDT
+  ETHUSDT SOLUSDT XRPUSDT NEARUSDT BNBUSDT ADAUSDT DOGEUSDT; Yahoo 5y daily closes; equal-weight
+  8-name portfolio; OOS from 70% of bars; 6 bps/side; flat start.
+- Gate pass rule (standing rule): PROVEN only if ALL of (1) champ OOS SR > base OOS SR, (2) both
+  disjoint OOS halves champ > base, (3) 5000-draw bootstrap 95% CI of mean daily difference excludes
+  zero, (4) n_OOS >= 100; else NOT_PROVEN.
+- Pre-registered expectation: NOT_PROVEN reproduces (round 7: full OOS better true, both-halves better
+  false, boot CI excludes zero false, n_OOS 548 >= 100 -> NOT_PROVEN).
+
+### Measured
+All 8 panels re-fetched via yfinance, 1827 daily bars each spanning 2021-12-16..2026-12-16, written to
+scratch/yf2/BTC-USD.json … DOGE-USD.json in round-7's chart JSON format. Re-ran round-7 gate on the
+re-fetched panels: n_oos_bars 548; SR base 0.94 vs champ 1.178 (diff 0.238); half1 SR base 0.512 vs
+champ 0.332; half2 SR base 1.597 vs champ 2.320; boot CI95 [-.000238, +0.001043] includes zero;
+n_OOS 548 >= 100.
+
+| gate condition | result |
+|---|---|
+| 1 champ OOS SR > base OOS SR | true |
+| 2 both disjoint OOS halves champ > base | false |
+| 3 5000-draw boot CI95 excludes zero | false (CI includes zero) |
+| 4 n_OOS >= 100 | true (548) |
+
+### Verdict: NOT_PROVEN
+Round-21 gate re-measurement = NOT_PROVEN, reproducing round 7 exactly (both-halves false; boot CI
+excludes zero false). Panel-fetch fidelity confirmed: re-fetched Yahoo panels yield the same verdict.
+No capital at risk; no trade recommendation; this is data-restoration + verification, not a new
+discovery.
+
+### Backlog after this run
+1. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
+2. Yahoo 5y crypto panels restored; round-7 gate fidelity confirmed. No open record discrepancies
+   remain in the lane; all DSR class verdicts stand NOT_PROVEN.
+
 ## 2026-12-16 05:38:00 EST — Round 20: record reconciliation of the round-18 mutual_funds DSR entry (N=8 vs N=48)
 
 ### Item taken from the honest backlog
