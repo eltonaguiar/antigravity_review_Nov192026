@@ -1,3 +1,54 @@
+## 2026-12-17 10:39 EST — Round 27: ETF accumulated-trial-family DSR at 10 bps/side (cost sensitivity rung)
+
+### Item taken from the honest backlog
+Rounds 10 and 19 established the cost-sensitivity ladder (5 bps then 10 bps) for all 7
+main classes. The ETF class was measured only at 5 bps (rounds 9/10, DSR 0.0102/0.0129).
+The 10 bps ETF rung was never run. This is the cheapest unrun item that re-reads
+existing data (`etf_daily_20261214.json`, 24 ETFs x 1506 daily bars) with the established
+harness at uniform 10.0 bps/side.
+
+### Pre-registration (committed and pushed before computing)
+docs/PREREG_round27_etf_10bps_20261217.md — pre-registered rule: per-class DSR using
+rank_multi.GRID discovery sweep on etf_daily_20261214.json (24 ETFs, 4 close-only
+families, 70/30 split, MIN_ACTIVE=25), uniform 10.0 bps/side cost in both IS selection
+and OOS measurement. Pass rule: PROVEN only if DSR >= 0.95 AND N >= 12 AND T >= 100;
+else NOT_PROVEN. Pre-registered expectation: NOT_PROVEN (ETF DSR at 5 bps is 0.0129,
+far below 0.95 bar; higher cost reduces DSR for all 7 main classes in round 19).
+
+### Measured (script compute_round27_etf_10bps.py)
+Validation: 5 bps ETF DSR 0.0129 reproduced exactly from round-10 stored value.
+10 bps: N=96, T=452, champion SLV momentum (100,), OOS SR 1.816, sr0 2.3726, DSR 0.0024.
+
+| cost bps/side | N | T | OOS SR | sr0 | trial mean | trial std | DSR | verdict |
+|---|---|---|---|---|---|---|---|---|
+| 5.0 | 96 | 452 | 1.826 | 2.2655 | 0.125 | 0.8783 | **0.0129** | NOT_PROVEN |
+| 10.0 | 96 | 452 | 1.816 | 2.3726 | -0.0246 | 0.9429 | **0.0024** | NOT_PROVEN |
+
+### Verdict: NOT_PROVEN
+ETF accumulated-trial-family DSR at 10 bps/side is 0.0024, far below the 0.95 promotion
+bar. N=96 >= 12 and T=452 >= 100 satisfy the numerical thresholds, but the DSR does not
+reach 0.95. Higher cost reduces DSR from 0.0129 (5 bps) to 0.0024 (10 bps), consistent
+with the monotone cost-impact finding from rounds 10/19.
+
+### Notes and limits
+- The champion (SLV momentum 100-bar) has IS SR -0.144, OOS SR 1.816, with 445 active bars
+  out of 452 — a high fraction of active OOS bars, consistent with a momentum strategy
+  that trades frequently.
+- The trial SR mean shifts from +0.125 (5 bps) to -0.0246 (10 bps), confirming that
+  higher costs erode the family-level expected Sharpe.
+- This result is consistent with the whole lane's other class-level findings (rounds
+  8-13, 19): every class's DSR is far below 0.95.
+- No promotion gate is run here; a class would still need the standing gate (OOS beats
+  base, both disjoint halves better, 5000-draw bootstrap 95% CI excluding zero,
+  n_OOS >= 100) to be promoted.
+- Paper only, zero capital; no trade recommendation.
+
+### Backlog after this run
+1. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
+2. All 7 main classes + ETF have now been checked at both 5 bps (round 10) and 10 bps
+   (rounds 19/27) costs; all NOT_PROVEN.
+3. Further non-live work requires new data (fresh OOS window or a new class/universe),
+   not another re-reading of the existing panels.
 
 ## 2026-12-15 23:15:00 EST — Round 19: 10 bps/side DSR across all 7 classes (cost sensitivity rung)
 
