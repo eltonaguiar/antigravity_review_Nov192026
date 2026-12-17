@@ -212,6 +212,15 @@ def main(argv=None) -> int:
     if not args.skip_picks:
         steps.append(step("best_picks", lambda: [py, str(ROOT / "tools" / "refresh_best_picks.py")]))
 
+    # index.html is hand-written prose around marked data blocks, so it has no
+    # whole-page generator and used to freeze at its last hand edit (2026-12-08)
+    # while state.json moved every 2 h. Re-render its LIVE_STATE block from the
+    # live artifact, the same marked-block pattern as VALID_PICKS.
+    if args.render_page and (ROOT / "docs" / "state.json").exists():
+        steps.append(step("index_live",
+                          lambda: [py, str(ROOT / "tools" / "build_index_live.py"), "--apply"],
+                          timeout=120))
+
     # The badge is derived from the artifact, so it must be re-stamped after the
     # artifact moves; otherwise the page reads stale for a reason that no longer holds.
     if args.render_page and (ROOT / "tools" / "freshness.py").exists():
@@ -251,6 +260,7 @@ def main(argv=None) -> int:
                  config["heartbeat_path"]]
         if args.commit_pages:
             paths.append("docs/speculative-markets.html")
+            paths.append("docs/index.html")
         existing = [p for p in paths if (ROOT / p).exists()]
         message = "data(refresh): %s pipeline run %s" % (config.get("cadence_hours", "?"), iso(started))
         if not commit(existing, message):
