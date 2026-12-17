@@ -1,3 +1,70 @@
+## 2026-12-17 01:20:00 EST — Round 24: cross-dataset family DSR for crypto on the restored Yahoo 5y panels (NOT_PROVEN)
+
+### Item taken from the honest backlog
+Rounds 7 and 21 ran only the *promotion gate* on the restored Yahoo 5y crypto panels
+(gate = OOS beats base + both disjoint halves + 5000-draw bootstrap CI + n_OOS>=100 → NOT_PROVEN).
+The *family-level deflated Sharpe* (DSR) was never computed on the Yahoo panel: rounds 8/10/13
+measured per-class DSR only on the Binance `multi_ohlcv.json` panel (1000 daily bars). The Yahoo
+panels (1827 daily bars, restored in round 21) are the only independent, longer source on disk, so
+this is the cheapest unrun panel-based item that adds new data rather than re-reading the same panel.
+
+### Pre-registration (committed and pushed before computing: `a099a8a`, docs/PREREG_round24_yahoo_family_dsr_20261217.md)
+- Fixed definitions copied unchanged from rounds 8/10/13: rank_multi.GRID family sweep (6 families),
+  IS-select per (symbol,family) by IS Sharpe, measure OOS on the out-of-sample window, uniform 5.0
+  bps/side in BOTH IS selection and OOS measurement, 70/30 split, MIN_ACTIVE=25.
+- Statistic: Bailey/Lopez de Prado DSR, Euler-Mascheroni sr0, annualisation sqrt(365), identical code
+  path to rounds 3/5/8/9/10/13.
+- Pass rule: per class PROVEN only if DSR >= 0.95 AND N >= 12 AND T >= 100; else NOT_PROVEN. This is
+  a multiplicity correction and can only DEMOTE; it is not a promotion gate.
+- Validation (abort to NOT_TESTED on failure): the same harness on the Binance crypto panel must
+  reproduce round-10 crypto numbers (DSR 0.0057, N=48, obs 1.595, sr0 2.3513, champion XRPUSDT
+  trend_pullback 10/50/50); Yahoo panels must load (8 symbols x 1827 bars); N>=12 and T>=100.
+- Pre-registered expectation: NOT_PROVEN.
+
+### Measured (script `docs/compute_round24_yahoo_family_dsr.py`, artifact `docs/round24_yahoo_family_dsr_20261217.json`)
+Validation PASS: Binance crypto reproduction exact — DSR 0.0057, N=48, obs 1.595, sr0 2.3513,
+trial_std 1.0401, champion XRPUSDT trend_pullback 10/50/50, all matching round 10. All 8 Yahoo
+panels load at 1827 bars each (2021-12-16..2026-12-16).
+
+Yahoo 5y crypto family (close-only panels; 4 close-only families per round-10 ETF convention, N=32):
+
+| metric | value |
+|---|---|
+| N trials | 32 (4 families x 8 symbols) |
+| trial SR mean / std / max | 0.154 / 0.722 / 1.329 |
+| champion | BNB ema_cross (12, 50), OOS SR 1.329, 548 active bars |
+| T (OOS bars) | 549 |
+| skew / kurt | 0.868 / 9.89 |
+| sr0 (expected max under null) | 1.516 |
+| **DSR** | **0.0121** |
+| PSR vs zero | 1.000 |
+| verdict | **NOT_PROVEN** |
+
+### Verdict: NOT_PROVEN
+The crypto family DSR on the independent Yahoo 5y panel is 0.0121, far below the 0.95 promotion bar
+(N=32 >= 12, T=549 >= 100 satisfy the numerical thresholds, but the DSR does not reach 0.95). This
+confirms the round-8/10/13 Binance-panel verdict cross-dataset: crypto's champion is not separable
+from best-of-N on either panel. Consistent with the lane-wide NO_CLASS_PROVEN verdict.
+
+### Notes and limits
+- The Yahoo panels are close-only, so only the 4 close-only families (ema_cross/rsi_mr/bollinger/
+  momentum) are measurable there — the same restriction round 10 applied to ETF. N drops from 48
+  (Binance, full OHLC) to 32 (Yahoo, close-only); the conclusion is unchanged.
+- The champion (BNB ema_cross) is a different config from the Binance champion (XRPUSDT
+  trend_pullback) — expected, since the family is re-selected on a different, longer dataset.
+  DSR deflates the measured champion against its own family; no tuning on OOS.
+- No promotion gate is run here; this is a deflation/multiplicity check only. Paper only, zero
+  capital, no trade recommendation.
+
+### Backlog after this run
+1. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
+2. All 7 classes' family-DSR verdicts are now consistent across datasets where an independent panel
+   exists (crypto: Binance + Yahoo both NOT_PROVEN); no open record discrepancies remain.
+3. Any further non-live new-data item would need a new asset class/universe or a fresh OOS window
+   beyond the panels on disk.
+
+---
+
 ## 2026-12-16 18:43:00 EST — Round 23: Standing gate verification for round-6 PROVEN promotion at s=0.70 (CONFIRMED_ROBUST)
 
 ### Item taken from the honest backlog
