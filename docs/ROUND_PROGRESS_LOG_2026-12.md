@@ -1,3 +1,42 @@
+
+## 2026-12-15 23:15:00 EST — Round 19: 10 bps/side DSR across all 7 classes (cost sensitivity rung)
+
+### Item taken from the honest backlog
+The 10 bps/side rung of the cost ladder was only run for equities (round 16). No class had been checked at 10 bps under the accumulated-trial-family DSR harness. This was the cheapest unrun robustness item on the existing panel.
+
+### Pre-registration (committed: docs/PREREG_round19_10bps_ladder_20261215.md)
+- Data: `multi_ohlcv.json`, 7 classes x 8 symbols x 1000 daily bars
+- Split 70/30 IS/OOS, MIN_ACTIVE=25, `rank_multi.GRID` (6 families, 50 configs), one trial family per class
+- Statistic: Bailey/Lopez de Prado DSR with annualisation sqrt(365)
+- Costs: 5.0 bps/side (validation) and 10.0 bps/side (measured), applied identically in IS selection and OOS measurement
+- Pass rule: PROVEN only if DSR >= 0.95 AND N >= 12 AND T >= 100 at 10 bps/side; else NOT_PROVEN
+
+### Validation
+The 5 bps run reproduced round-10 DSR for every class within 1e-4 (equities 0.7026, forex 0.0, commodities 0.2094, futures 0.0, bonds 0.0, mutual_funds 0.0812, crypto 0.0057). All validation passed.
+
+### Measured
+| class | N | T | 10 bps OOS SR | DSR @10bps | verdict |
+|---|---|---|---|---|---|
+| equities | 48 | 300 | 1.440 | **0.5409** | NOT_PROVEN |
+| forex | 30 | 300 | 1.369 | **0.0000** | NOT_PROVEN |
+| commodities | 36 | 300 | 1.822 | **0.2063** | NOT_PROVEN |
+| futures | 36 | 300 | 1.240 | **0.0000** | NOT_PROVEN |
+| bonds | 24 | 300 | 1.141 | **0.0000** | NOT_PROVEN |
+| mutual_funds | 48 | 300 | 1.972 | **0.0083** | NOT_PROVEN |
+| crypto | 48 | 300 | 1.543 | **0.0032** | NOT_PROVEN |
+
+### Verdict: NOT_PROVEN
+All 7 classes are NOT_PROVEN at the 10 bps/side cost convention. Higher costs reduce DSR for all classes, consistent with the lane-wide finding that no class achieves the DSR >= 0.95 bar. Equity has the highest DSR (0.5409), still far below the promotion threshold.
+
+### Notes and limits
+- Cost increases from 5 bps to 10 bps reduce DSR from 0.7026 to 0.5409 for equities, and leave other classes at 0.0000.
+- No promotion gate is run here; this is a cost-sensitivity robustness check only.
+- Paper only, zero capital; no trade recommendation.
+
+### Backlog after this run
+1. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
+2. All 7 classes have now been checked at both 5 bps (round 10) and 10 bps (round 19) costs; all NOT_PROVEN.
+3. Further non-live work requires new data or a new class/universe.
 ## 2026-12-17 04:12:00 EST — Round 25: ETF per-asset-class Deflated Sharpe (NOT_PROVEN)
 
 ### Item taken from the honest backlog
