@@ -106,6 +106,13 @@ class ApplyTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.m.apply_block("<html></html>", "x")
 
+    def test_end_at_eof_does_not_grow_a_newline(self):
+        # Peer-review case: END is the last bytes of the file.
+        block = self.m.render_block(STATE)
+        out = self.m.apply_block("<html>\r\n<!-- LIVE_STATE:START --><!-- LIVE_STATE:END -->", block)
+        self.assertTrue(out.endswith(self.m.END))
+        self.assertEqual(out.count(self.m.END), 1)
+
     def test_main_apply_is_idempotent(self):
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
@@ -117,6 +124,25 @@ class ApplyTests(unittest.TestCase):
             self.assertIn(b"2026-12-17T17:49:07Z", first)
             self.assertEqual(self.m.main(["--apply"]), 0)
             self.assertEqual((d / "index.html").read_bytes(), first)
+
+
+class PipelineWiringTests(unittest.TestCase):
+    """Peer review flagged that --render-page/--commit-pages were untested.
+
+    main() shells out to subprocesses, so the wiring is pinned statically the
+    same way the repo's workflow-hygiene tests read YAML: the step must exist,
+    be gated on --render-page (so a plain run never dirties the tree), and the
+    page must be in the --commit-pages path list.
+    """
+
+    def test_index_live_step_is_wired_and_gated(self):
+        src = (ROOT / "tools" / "refresh_pipeline.py").read_text(encoding="utf-8")
+        i = src.find('step("index_live"')
+        self.assertGreater(i, 0)
+        self.assertIn("build_index_live.py", src[i:i + 400])
+        self.assertIn("args.render_page", src[max(0, i - 400):i])
+        self.assertLess(src.find("if args.commit_pages:"),
+                        src.find('paths.append("docs/index.html")'))
 
 
 if __name__ == "__main__":

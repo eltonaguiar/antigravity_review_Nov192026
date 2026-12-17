@@ -108,7 +108,13 @@ def apply_block(index_text, block):
     if "\r\n" in index_text:
         block = block.replace("\r\n", "\n").replace("\n", "\r\n")
     rest = index_text[j + len(END):]
-    rest = rest[2:] if rest.startswith("\r\n") else rest[1:] if rest.startswith("\n") else rest
+    if rest.startswith("\r\n"):
+        rest = rest[2:]
+    elif rest.startswith("\n"):
+        rest = rest[1:]
+    else:
+        # END at EOF with no line ending: don't grow one from the block.
+        block = block.rstrip("\r\n")
     return index_text[:i] + block + rest
 
 
