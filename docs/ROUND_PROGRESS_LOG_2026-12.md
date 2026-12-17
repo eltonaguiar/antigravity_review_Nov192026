@@ -1,3 +1,48 @@
+## 2026-12-17 04:12:00 EST — Round 25: ETF per-asset-class Deflated Sharpe (NOT_PROVEN)
+
+### Item taken from the honest backlog
+Round 8 computed per-class DSR for 7 classes (equities, forex, commodities, futures, bonds, mutual_funds, crypto). ETF was pre-registered NOT_TESTED (N=5 < 12 floor). Round 9 was the next cheapest unrun DSR item in the per-class lineage: a full family sweep for ETFs using the ETF daily panel (24 ETFs x 4 close-only signal families, 70/30 split, uniform 5 bps/side cost).
+
+### Pre-registration (committed and pushed before computing: `a099a8a`, docs/PREREG_etf_perclass_dsr_20261214.md)
+- Fixed definitions: same as round 8, DSR code path identical.
+- Family: 24 ETFs x 4 close-only discover.GRID families (ema_cross, rsi_mr, bollinger, momentum), IS-select by OOS Sharpe, MIN_ACTIVE=25.
+- Pass rule: PROVEN only if DSR >= 0.95 AND N >= 12 AND T >= 100; else NOT_PROVEN or NOT_TESTED.
+- Pre-registered expectation: NOT_PROVEN (ETF is not a strong momentum universe; round 8 classes all failed DSR gate).
+- Validation: round 8 equities DSR 0.7593 must reproduce exactly.
+
+### Measured (script `docs/compute_round9_etf_dsr.py`, artifact `docs/round9_etf_dsr_20261214.json`)
+Validation PASS: round 8 equities DSR 0.7593 reproduced exactly.  
+N=96 trials (24 ETFs x 4 families), T=452 bars, champion SLV momentum (100,) with OOS SR 1.826.
+
+**Numbers:**
+| metric | value |
+|---|---|
+| N trials | 96 |
+| trial SR mean / std / max | 0.0163 / 0.9088 / 1.826 |
+| champion | SLV momentum (100,), OOS SR 1.826, 445 active bars |
+| T (OOS bars) | 452 |
+| skew / kurt | -1.778 / 17.238 |
+| sr0 (expected max under null) | 2.2868 |
+| **DSR** | **0.0102** |
+| PSR vs zero | 1.000 |
+| verdict | **NOT_PROVEN** |
+
+### Verdict: NOT_PROVEN
+DSR 0.0102 at the 5 bps/side convention is far below the 0.95 promotion bar; N=96 >= 12 and T=452 >= 100 satisfy the numerical thresholds, but the DSR does not reach 0.95. This confirms the round-8/10/13 lane-wide finding: no class in the lane achieves the DSR bar. The ETF class joins equities, forex, commodities, futures, bonds, mutual_funds, crypto, and ETF as lane-wide NOT_PROVEN.
+
+### Notes and limits
+- ETF was pre-registered NOT_TESTED if N < 12, but N=96 so it was tested; still failed DSR gate.
+- The champion (SLV momentum) has high skew (negative, -1.778) and high kurtosis (17.24), consistent with commodity-like ETFs within the ETF universe.
+- No promotion gate is run here; this is a deflation/multiplicity check only.
+- Paper only, zero capital; no trade recommendation.
+
+### Backlog after this run
+1. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
+2. All 7 classes' family-DSR verdicts are now consistent: NO_CLASS_PROVEN across equities, forex, commodities, futures, bonds, mutual_funds, crypto, ETF.
+3. Further non-live work requires new data (fresh OOS window or a new class/universe), not another re-reading of existing panels.
+
+---
+
 ## 2026-12-17 01:20:00 EST — Round 24: cross-dataset family DSR for crypto on the restored Yahoo 5y panels (NOT_PROVEN)
 
 ### Item taken from the honest backlog
