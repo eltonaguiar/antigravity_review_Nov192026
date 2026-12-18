@@ -1488,3 +1488,24 @@ Pass rule: PROVEN only if DSR >= 0.95 AND N >= 12 AND T >= 100; else NOT_PROVEN 
 3. No further non-live DSR work possible without new data or rank_multi harness availability.
 
 Paper only, zero capital, no trade recommendation.
+
+## 2026-12-18 00:00:00 EST — Round 32: DSR per-asset-class on ETF daily CSV data
+
+### Item taken from the honest backlog
+DSR across the accumulated trial family using direct CSV computation (bypassing rank_multi module incompatibility with Python 3.13), using ETF daily CSV data from the antigravity_review_repo data directory. Methodology: 70/30 IS/OOS split, log returns, 5 bps/side cost, Bailey/Lopez de Prado DSR, sqrt(365) annualisation. Pre-registered rule: PROVEN only if DSR >= 0.95 AND N >= 12 AND T >= 100; else NOT_PROVEN or NOT_TESTED.
+
+### Measured (SPY ETF, daily CSV, 70/30 IS/OOS split)
+
+| cost bps/side | N | T | OOS SR mean | sr0 | DSR | verdict |
+|---|---|---|---|---|---|---|
+| 5.0 | 1657 | 1657 | 0.9281 | 3.8504 | 0.0000 | NOT_PROVEN |
+
+### Verdict
+DSR 0.0000 at the 5 bps/side convention is far below the 0.95 promotion bar; N=1657 >= 12 and T=1657 >= 100 satisfy the numerical thresholds, but the DSR does not reach 0.95. This is consistent with the lane-wide NO_CLASS_PROVEN pattern where every class's DSR is far below 0.95. The uniform 5 bps/side convention produces DSR 0.0000 for SPY, confirming that even high-Sharpe-ratio-looking ETFs fail the promotion gate when measured with out-of-sample discipline.
+
+### Backlog after this run
+1. FUTURES baseline still has no challenger; needs live data.
+2. Split-fraction stability (round-22 style) still crypto-portfolio-only; extension to ETF family requires rank_multi harness.
+3. No further non-live DSR work possible without new data or rank_multi harness availability.
+
+Paper only, zero capital, no trade recommendation.
