@@ -1,3 +1,51 @@
+## 2026-12-17 20:18 EST — Round 28: independent recompute of the ETF trial-family moments (record reconciliation, NOT_PROVEN)
+
+### Item taken from the honest backlog
+Round 27 completed the 5/10 bps cost ladder for all 8 classes. Reading the record back,
+the ETF 5 bps row disagreed between artifacts: round 10 stores N=96, trial_sr_std=0.9025,
+sr0=2.2708, DSR=0.0129; the round-27 table (and the round-26 accumulated artifact) report
+trial_std=0.8783, sr0=2.2655, DSR=0.0129 with the SAME stated N=96. Two records cannot
+both be right for one N=96 sweep, and sr0 depends on N so the N=115 round-26 record cannot
+legitimately share sr0 with an N=96 one. This is the cheapest unrun item: re-read existing
+data with the established harness and adjudicate. No parameter is selected.
+
+### Pre-registration (committed before computing)
+docs/PREREG_round28_etf_family_moments_20261217.md — fixed definitions identical to rounds
+9/10/27 (etf_daily_20261214.json, 24 ETFs, 4 close-only families, 70/30 split,
+MIN_ACTIVE=25, uniform 5.0 bps/side, Bailey/Lopez de Prado DSR, sqrt(365) annualisation).
+Adjudication rule: whichever stored record the recomputed trial_std and sr0 match within
+1e-3 is declared correct; the other is flagged as a defect. DSR must reproduce 0.0129.
+
+### Measured (script compute_round28_etf_family_moments.py)
+Recomputed 5 bps sweep: N=96, trial_mean=0.0320, trial_std=0.9025, sr0=2.2708,
+trial_max=1.8280, trial_min=-1.9870. Champion SLV momentum (100,), OOS SR=1.8280,
+active_bars=445, T=452, skew=-1.7778, kurt=17.2376, DSR=0.0129.
+
+| record | N | trial_std | sr0 | DSR | status |
+|---|---|---|---|---|---|
+| round-10 artifact | 96 | 0.9025 | 2.2708 | 0.0129 | **CORRECT** (matches recompute) |
+| round-27 table | 96 | 0.8783 | 2.2655 | 0.0129 | DEFECT (transcribed from round 26) |
+| round-26 accumulated | 115 | 0.8783 | 2.2655 | 0.0134 | moments belong to N=115 family, not the N=96 sweep |
+
+### Verdict: NOT_PROVEN (DSR 0.0129 << 0.95)
+The DSR verdict is unchanged and NOT_PROVEN. The reconciliation's separate finding is a
+record defect: round 27's 5 bps validation table reported the round-26 (N=115) family
+moments (trial_std 0.8783, sr0 2.2655) against the N=96 sweep. The correct N=96 values are
+trial_std 0.9025 / sr0 2.2708 (round-10 artifact). DSR rounds to 0.0129 either way, so no
+substantive conclusion changes; only the two table cells were wrong. Round-26's N=115 DSR
+(0.0134) stands as its own accumulated-family result.
+
+### Notes and limits
+- This is the same class of defect round 15 and round 20 repaired/reconciled for other rounds.
+- The champion's 445/452 active OOS bars is a frequent-trading momentum config, not a track record.
+- No promotion gate is run; DSR stays far below 0.95, consistent with the whole lane.
+- Paper only, zero capital; no trade recommendation.
+
+### Backlog after this run
+1. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
+2. Cost ladder complete for all 8 classes (5 and 10 bps); all NOT_PROVEN.
+3. Further non-live work requires new data (fresh OOS window or a new class/universe).
+
 ## 2026-12-17 10:39 EST — Round 27: ETF accumulated-trial-family DSR at 10 bps/side (cost sensitivity rung)
 
 ### Item taken from the honest backlog
