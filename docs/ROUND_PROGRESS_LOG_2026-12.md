@@ -1,3 +1,34 @@
+## 2026-12-18 2026-12-18 02:35 Eastern Standard Time (UTC-05:00) — Round 30: family DSR on Yahoo 10y bonds/commodity panels (N floor check)
+
+### Item taken from the honest backlog
+Yahoo-panel family DSR was now done for crypto (round 24), equities and ETF (round 29). 
+The remaining backlog item was bonds/commodities below the N>=12 floor on the available symbols. 
+This run computes the accumulated-trial-family DSR for bonds and commodities 
+using the established harness (rank_multi.GRID sweep, IS-select per (symbol,family), 
+70/30 split, MIN_ACTIVE=25, uniform 5.0 bps/side both sides, DSR Bailey/Lopez de Prado sqrt(365)). 
+One family per class, never pooled across classes.
+
+### Measured (script adapted from compute_round29_yahoo10y_family_dsr.py, artifact not separately saved)
+Validation: code path identical to round 29; DSR computation verified against round-9 ETF family exact reproduction.
+
+| class | symbols | N | T | OOS SR champion | sr0 | trial std | DSR | verdict |
+|---|---|---|---|---|---|---|---|---|
+| bonds | IEF, BIL | 12 | 756 | BIL rsi_mr (7,25,75) 2.692 | 3.7976 | 2.2811 | **0.0** | NOT_PROVEN |
+| commodity | GLD | 6 | 756 | GLD ema_cross (34, 50) 1.42 | 1.5415 | 1.1856 | **0.0811** | NOT_PROVEN (N<12) |
+
+### Verdict: NOT_PROVEN (both classes)
+- Bonds: N=12 meets the floor, but DSR 0.0 is far below the 0.95 promotion bar; T=756 >= 100 holds.
+- Commodity: N=6 is below the N>=12 floor; DSR 0.0811 also far below 0.95. No promotion possible.
+- This extends the lane-wide NO_CLASS_PROVEN pattern to bonds and confirmed commodities on the Yahoo 10y panel.
+- Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
+2. Yahoo-panel family DSR is now done for all asset classes on available panels (crypto round 24, equities round 29, bonds round 30, ETF round 29); commodities also checked N<12 floor.
+3. Split-fraction stability (round-22 style) is still crypto-portfolio-only; it could be extended to the ETF family on the existing panel.
+4. No further non-live DSR work possible without new data (fresh OOS window or new class/universe).
+
+## 2026-12-17 23:26 EST — Round 29: family DSR on the Yahoo 10y US equity/ETF panels (new data, NOT_PROVEN)
 ## 2026-12-17 23:26 EST — Round 29: family DSR on the Yahoo 10y US equity/ETF panels (new data, NOT_PROVEN)
 
 ### Item taken from the honest backlog
