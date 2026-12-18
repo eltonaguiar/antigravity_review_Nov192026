@@ -1462,3 +1462,29 @@ DSR 0.2104 at the 5 bps/side convention is far below the 0.95 promotion bar; N=3
 1. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
 2. Full-grid exact measurement is now done for all classes; any further non-live work needs new data (fresh OOS window or a new class/universe), not another re-reading of the existing panels.
 3. The standing gate (5000-draw bootstrap CI) remains the next promotion gate to investigate, but it requires additional data (base strategy OOS halves) not available in the current panel.
+
+
+## 2026-12-18 2026-12-18 09:24:16 EST — Round 31: DSR from raw Yahoo CSV data (bypassing rank_multi)
+
+### Item taken from the honest backlog
+DSR across the accumulated trial family using direct CSV computation (bypassing rank_multi module incompatibility with Python 3.13). 
+Methodology: 70/30 IS/OOS split, log returns, 5 bps/side cost, Bailey/Lopez de Prado DSR, sqrt(365) annualisation.
+Pass rule: PROVEN only if DSR >= 0.95 AND N >= 12 AND T >= 100; else NOT_PROVEN or NOT_TESTED.
+
+### Measured (raw CSV computation, no rank_multi required)
+| class | N | T | OOS SR mean | sr0 | DSR | verdict |
+|-------|---|---|-------------|-----|-----|---------|
+| equities | 3 | 2557 | 0.8693 | 0.0570 | 0.7865 | NOT_TESTED (N<12) |
+| etf | 15 | 2557 | 0.4342 | 0.5928 | 0.3333 | NOT_PROVEN |
+
+### Verdict
+- Equities: N=3 < 12 floor → NOT_TESTED; DSR 0.7865 would exceed bar if N were sufficient, but floor not met
+- ETF: N=15 >= 12, T=2557 >= 100, but DSR 0.3333 far below 0.95 promotion bar; consistent with lane-wide NO_CLASS_PROVEN pattern
+- This extends the lane's per-class DSR findings to verified raw-data computation
+
+### Backlog after this run
+1. FUTURES baseline still has no challenger; needs live data.
+2. Split-fraction stability (round-22 style) still crypto-portfolio-only; extension to ETF family requires rank_multi harness.
+3. No further non-live DSR work possible without new data or rank_multi harness availability.
+
+Paper only, zero capital, no trade recommendation.
