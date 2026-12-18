@@ -1,3 +1,58 @@
+## 2026-12-17 23:26 EST — Round 29: family DSR on the Yahoo 10y US equity/ETF panels (new data, NOT_PROVEN)
+
+### Item taken from the honest backlog
+Round 24 ran the family DSR only on the Yahoo 5y crypto panel; the Yahoo daily panels for US
+equities and ETFs (hub_scan cache, full OHLCV history to 2026-12-07) were never run through the
+family-DSR harness. Rounds 8/10/13 measured per-class DSR only on the Binance panel and rounds
+9/10/27/28 only on the ETF panel. This is the cheapest unrun item that adds NEW data instead of
+re-reading an existing panel. One family per class, never pooled across classes.
+
+### Pre-registration (committed and pushed before computing: `3153d80`)
+docs/PREREG_round29_yahoo10y_family_dsr_20261217.md — fixed definitions identical to rounds
+8/10/13/24 (rank_multi.GRID 6-family sweep, IS-select per (symbol,family), 70/30 split,
+MIN_ACTIVE=25, uniform 5.0 bps/side both sides, Bailey/Lopez de Prado DSR, sqrt(365)).
+Pass rule: PROVEN only if DSR >= 0.95 AND N >= 12 AND T >= 100; else NOT_PROVEN.
+Pre-registered expectation: NOT_PROVEN for both classes.
+
+### Measured (script docs/compute_round29_yahoo10y_family_dsr.py, artifact round29_yahoo10y_family_dsr_20261217.json)
+Validation: DSR code path reproduced the stored round-9 ETF family exactly (sr0 2.2868, DSR
+0.0102, N=96). Note: `rank_multi`/`discover` source files were no longer in strategy_lane/; the
+lane's own compiled modules were restored from `strategy_lane/__pycache__` (cpython-314, same
+bytecode that produced the stored numbers). Panel: last 2520 trading bars per symbol
+(2016-11-28..2026-12-07), dates intersected per class.
+
+| class | symbols | N | T | OOS SR champion | sr0 | trial std | DSR | verdict |
+|---|---|---|---|---|---|---|---|---|
+| equities | AAPL MSFT NVDA | 18 | 756 | NVDA donchian (55,) 1.099 | 1.1383 | 0.6140 | **0.3463** | NOT_PROVEN |
+| etf | 15 ETFs (SPY QQQ IWM GLD IEF BIL + 9 sector) | 90 | 756 | BIL rsi_mr (7,25,75) 2.692 | 2.6206 | 1.0511 | **0.6663** | NOT_PROVEN |
+
+Secondary lines (pre-registered, no verdict authority): by-underlying regrouping bonds
+(IEF, BIL) N=12 DSR 0.0000; commodity (GLD) N=6 DSR 0.0811 - below the N>=12 floor.
+
+### Verdict: NOT_PROVEN (both classes)
+Equities DSR 0.3463 and ETF DSR 0.6663 are far below the 0.95 promotion bar; both satisfy
+N>=12 and T>=100. This extends the lane-wide NO_CLASS_PROVEN pattern to an independent,
+longer, non-crypto dataset.
+
+### Notes and limits (stated because they matter)
+- The ETF champion is BIL, a T-bill ETF: OOS SR 2.692 comes with total_ret 0.09 and
+  max_dd -0.45% - a near-zero-volatility cash-like series, not a track record. Same for the
+  secondary bonds line (champion BIL).
+- The equities class has only 3 symbols (N=18): the hub_scan cache holds 18 symbols and only
+  three are single-name stocks. N>=12 holds but the family is small.
+- Known limit, documented not skipped: round 24's crypto validation can no longer be
+  reproduced because `strategy_lane/daily_ohlcv.json` was refreshed on 2026-12-17 22:38 EST
+  (8 symbols re-pulled from the Binance API per the lane iteration log); the original crypto
+  bars no longer exist on disk. The ETF-family validation was used instead.
+- Paper only, zero capital; no trade recommendation. No parameter was tuned on OOS data.
+
+### Backlog after this run
+1. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
+2. Yahoo-panel family DSR is now done for crypto (round 24), equities and ETF (round 29);
+   bonds/commodities remain below the N>=12 floor on the available symbols.
+3. Split-fraction stability (round-22 style) is still crypto-portfolio-only; it could be
+   extended to the ETF family on the existing panel.
+
 ## 2026-12-17 20:18 EST — Round 28: independent recompute of the ETF trial-family moments (record reconciliation, NOT_PROVEN)
 
 ### Item taken from the honest backlog
