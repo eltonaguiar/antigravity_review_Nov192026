@@ -1703,3 +1703,43 @@ negative, both halves negative, bootstrap CI includes zero.
 3. No further non-live sign-vote DSR work on current panels without new data.
 
 Paper only, zero capital, no trade recommendation.
+
+## 2026-12-19 10:29:00 EST — Round 38: Reconcile Round 36 crypto IS Sharpes (NOT_REPRODUCED)
+
+### Item taken from the honest backlog
+Round 37 backlog item 2: reconcile Round 36 crypto IS Sharpes vs current
+daily_ohlcv.json snapshot. Cheapest unrun item; no new data.
+
+### Pre-registration (committed and pushed before computing)
+docs/PREREG_round38_crypto_r36_reconcile_20261219.md (de0ef1d, rebased on
+origin/main). Fixed variant grid: return {log,simple} x lag {0,1,2} x cost
+{0,6bps} x costlag {0,1} x warmup {0:700, 200:700, Lmax:700, 0:699}.
+Verdict rule: REPRODUCED_EXACT if best max abs error <1e-6,
+REPRODUCED_APPROX if <1e-3, else NOT_REPRODUCED.
+
+### Measured
+Current snapshot: 8 symbols x 1000 bars, 2024-03-25 to 2026-12-19
+(Round 36 prereg described the panel as ~2020-01-03 start; the file is a
+rolling last-1000-bars panel, so its IS window shifts as bars are added).
+- Best variant: log returns, lag 1, 6 bps costlag 1, warmup 200:700 —
+  max abs error 0.003737, mean 0.002157 vs stored 21 IS Sharpes; champion
+  (20,) preserved (best-fit champ SR 0.0642 vs stored 0.0619).
+- No variant in the fixed grid reaches <1e-3, let alone exact.
+- As-preregistered Round 36 harness on current snapshot: champion changes
+  to (20,100) (IS daily SR 0.0212), OOS ann. SR 0.2933 (T=299), sr0 0.0267,
+  DSR 0.4214, H1 -0.5766 / H2 0.9939, bootstrap CI [-20.28, 28.06] bps/d.
+
+### Verdict
+**NOT_REPRODUCED** (best max error 0.0037 > 1e-3). Stored Round 36 numbers
+are not exactly reproducible on the current rolling snapshot under any
+grid variant; most consistent explanation is snapshot drift (rolling
+1000-bar window), not a convention difference alone. Corrected verdict on
+current snapshot under the as-preregistered harness: **NOT_PROVEN**
+(DSR 0.4214 < 0.95) — same qualitative verdict as Round 36.
+
+### Backlog after this run
+1. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
+2. Round 36 stored JSON should be treated as tied to its (now-rotated) snapshot; freeze a dated panel copy before future rounds if reproducibility matters.
+3. No further non-live sign-vote DSR work on current panels without new data.
+
+Paper only, zero capital, no trade recommendation.
