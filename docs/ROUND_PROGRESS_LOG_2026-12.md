@@ -1600,3 +1600,30 @@ Validation: code path follows Round 31/32 pattern (70/30 split, log returns, B/L
 3. Per-asset-class DSR now done for all available panels (crypto round 34, ETF round 33, bonds/commodities round 30, equities/ETF round 29); all below the N>=12 floor or DSR bar.
 
 ---
+
+## 2026-12-19 01:23:00 EST — Round 35: Crypto portfolio split-fraction stability (direct CSV method, NOT_PROVEN)
+
+### Item taken from the honest backlog
+Round 34 flagged that the 8-name crypto portfolio (sign-vote (20, 50) champion vs (20, 50, 100) base at 6 bps/side) had only been evaluated at the 70/30 IS/OOS split. This run tests split-fraction stability across 0.50, 0.60, 0.70, and 0.80 IS/OOS splits on the 1000-bar daily_ohlcv.json panel.
+
+### Pre-registration (before computing)
+- Hypothesis: equal-weight 8-name crypto portfolio (BTCUSDT, ETHUSDT, BNBUSDT, ADAUSDT, DOTUSDT, DOGEUSDT, SOLUSDT, XRPUSDT), sign vote over legs (20, 50) challenger vs (20, 50, 100) base, 6 bps/side cost, sqrt(365) annualisation.
+- Pass rule: PROVEN only if for ALL 4 split fractions (0.50, 0.60, 0.70, 0.80), Challenger OOS SR > Base OOS SR, AND both disjoint OOS halves are better, AND 5000-draw bootstrap 95% CI of mean daily return difference excludes zero, AND n_OOS >= 100; else NOT_PROVEN.
+
+### Measured (direct daily_ohlcv.json computation, 1000 bars/symbol)
+
+| IS Split | n_OOS | Base SR | Chal SR | H1 (Base vs Chal) | H2 (Base vs Chal) | Mean Diff (bps/d) | 95% Bootstrap CI (bps/d) | Pass |
+|---|---|---|---|---|---|---|---|---|
+| 0.50 | 500 | 1.1151 | 1.1998 | 0.8698 vs 0.4910 | 1.4304 vs 2.0354 | -0.043 | [-8.460, 9.260] | FAIL |
+| 0.60 | 400 | 1.4848 | 1.5668 | 0.9945 vs 0.6700 | 1.9959 vs 2.4828 | -0.109 | [-8.313, 8.521] | FAIL |
+| 0.70 | 300 | 1.1244 | 1.4241 | -0.2011 vs -0.1976 | 2.1952 vs 2.5956 | +2.464 | [-7.621, 12.530] | FAIL |
+| 0.80 | 200 | 1.9959 | 2.4828 | 1.9252 vs 2.3971 | 2.0760 vs 2.5805 | +5.310 | [-4.416, 15.249] | FAIL |
+
+### Verdict
+**NOT_PROVEN** (0/4 split fractions pass). While Challenger OOS SR exceeds Base OOS SR at all four splits, the 5000-draw bootstrap 95% CI of the mean daily return difference includes zero in every split, and H1 degrades at 0.50 and 0.60.
+
+### Backlog after this run
+1. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
+2. No further non-live DSR or split-stability work possible on current panels without new data or rank_multi harness availability.
+
+Paper only, zero capital, no trade recommendation.
