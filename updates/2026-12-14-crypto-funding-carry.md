@@ -48,3 +48,7 @@ Recorded with N = 10 pre-registered configs; no promotion, no trade recommendati
 - Delta-neutral assumes both legs execute at daily close; slippage approximated by 15 bps one-way;
   USDT treated as cash (no depeg), spot leg lend-free, short-perp margin earns nothing.
 - Basis P&L uses UTC daily kline closes; funding is summed over the 3 settlements per day.
+
+## Correction note - 2026-12-19 (appended; 2026-12-14 verdict unchanged)
+
+The slot-5 forward registration (2026-12-15, PR #103) carried excess-vs-cash figures (IS +103.4bps/mo n=47, DSR 1.000 at N=45/60 / OOS +26.4bps/mo n=35) that are inconsistent with this document's family FAIL verdict and have now been **refuted by independent replication** (`child_structural_premia.md`, 2026-12-19): @20bp RT, prereg split, IS +74.3bps/mo (n=36), OOS -4.3bps/mo (n=36), DSR 0.56/0.007 at N=45/60; by year 2021 +229.8, 2025 -16.5, 2026 -20.3bps/mo. Claim strings corrected in `docs/risk_product_spec_crypto_funding_carry.json` and `tools/risk_product_ledger.py` (sandbox diff slot5_correction_20261219); frozen rules unchanged.

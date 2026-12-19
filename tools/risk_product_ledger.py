@@ -25,7 +25,11 @@ Slot 5 (CRYPTO crypto_funding_carry, registered 2026-12-15): delta-neutral perpe
 carry on BTC/ETH/BNB/XRP equal weight, monthly; per asset long spot + short perp only while the
 trailing 30-day mean Binance perp funding is > 0, otherwise cash; 20 bps round-trip per
 position-month. Registered from the pre-registered family's excess-vs-cash result (IS n=47 mean
-+103.4bps/mo SR 0.578, DSR 1.000 at N=45/60; OOS n=35 mean +26.4bps/mo); excess-vs-BTC-buy-hold
++103.4bps/mo SR 0.578, DSR 1.000 at N=45/60; OOS n=35 mean +26.4bps/mo) - SUPERSEDED 2026-12-19:
+independent replication (child_structural_premia.md) REFUTED those figures; replicated @20bp RT
+(prereg split): IS +74.3bps/mo (n=36), OOS -4.3bps/mo (n=36), DSR 0.56/0.007 at N=45/60; year
+anatomy 2021 +229.8, 2022 -4.1, 2023 -2.9, 2024 +24.0, 2025 -16.5, 2026 -20.3bps/mo. See
+docs/risk_product_spec_crypto_funding_carry.json correction_note. excess-vs-BTC-buy-hold
 failed (DSR 0.000) and is recorded INFORMATIONAL ONLY because the book is delta-neutral.
 
 Rules that make the slots worth anything:
@@ -125,8 +129,11 @@ SLOTS = {
         "claim": ("Delta-neutral crypto perpetual funding carry: equal-weight BTC/ETH/BNB/XRP, "
                   "monthly rebalance; per asset long spot + short perp only while the trailing "
                   "30-day mean Binance perp funding is > 0, otherwise cash. 20 bps round-trip per "
-                  "position-month. Backtest excess-vs-cash IS n=47 mean +103.4bps/mo SR 0.578 "
-                  "(DSR 1.000 at N=45/60), OOS n=35 mean +26.4bps/mo; excess-vs-BTC-buy-hold "
+                  "position-month. Backtest excess-vs-cash (replicated 2026-12-19, 20bp RT, prereg "
+                  "split): IS n=36 mean +74.3bps/mo, OOS n=36 mean -4.3bps/mo; DSR 0.56/0.007 at "
+                  "N=45/60. Year anatomy (bps/mo): 2021 +229.8, 2022 -4.1, 2023 -2.9, 2024 +24.0, "
+                  "2025 -16.5, 2026 -20.3. Superseded claim (2026-12-15): IS n=47 +103.4bps/mo SR "
+                  "0.578 (DSR 1.000 at N=45/60), OOS n=35 +26.4bps/mo - REFUTED. excess-vs-BTC-buy-hold "
                   "DSR 0.000 (recorded, INFORMATIONAL ONLY - the book is delta-neutral)."),
         "promotion": ("REGISTERED 2026-12-15 (PR #2347). PROMOTE only if: (a) forward excess-vs-cash "
                       "mean > 0 AND 95% CI excludes 0 after >= 12 monthly marks; (b) cash-excess DSR "
