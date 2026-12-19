@@ -1,3 +1,55 @@
+## 2026-12-18 19:20:00 EST — Round 33: ETF split-fraction stability of the 20/50 promotion (NOT_ROBUST)
+
+### Item taken from the honest backlog
+Round 32 backlog item 2: "Split-fraction stability (round-22 style) still crypto-portfolio-only; extension to ETF family requires rank_multi harness." With rank_multi incompatible with Python 3.13, this test is implemented using direct CSV computation (similar to Round 31). This is the cheapest unrun item that extends the cross-asset-class analysis to ETFs.
+
+### Pre-registration (committed and pushed before computing: `PREREG_round33_etf_split_stability_20261218.md`)
+- Data: 8 ETFs (SPY QQQ IWM TLT GLD IEF AGG XLK) from Yahoo daily CSV, 5522 bars (2005-01-03 to 2026-12-14)
+- Equal-weight 8-name portfolio, base legs {20,50,100} vs champion {20,50}, 6 bps/side cost
+- Signal: mean of sign(c[i]/c[i-L]-1) over legs, same as round 6/22
+- Split fractions: {0.55, 0.60, 0.65, 0.70, 0.75, 0.80, 0.85}, per-split measurements
+- Pass rule: CONFIRMED_ROBUST only if all 7 splits pass all 4 standing-gate conditions
+- Pre-registered expectation: NOT_ROBUST (round 6 was crypto-specific; ETFs may differ)
+
+### Measured (direct CSV computation, artifact round33_etf_split_stability_20261218.json)
+
+| split s | n_OOS | SR base | SR champ | h1 base/champ | h2 base/champ | boot CI95 | all 4 cond |
+|---|---|---|---|---|---|---|---|
+| 0.55 | 2484 | 0.045 | -0.097 | -0.034 / -0.157 | 0.118 / -0.036 | [-0.00012, 0.00003] | **FAIL** |
+| 0.60 | 2208 | 0.044 | -0.058 | 0.040 / 0.008 | 0.050 / -0.141 | [-0.00012, 0.00005] | **FAIL** |
+| 0.65 | 1932 | 0.095 | -0.024 | 0.131 / 0.098 | 0.050 / -0.190 | [-0.00013, 0.00005] | **FAIL** |
+| 0.70 | 1656 | 0.153 | -0.085 | 0.242 / -0.002 | 0.065 / -0.170 | [-0.00016, 0.00002] | **FAIL** |
+| 0.75 | 1380 | -0.008 | -0.163 | 0.017 / 0.029 | -0.032 / -0.354 | [-0.00014, 0.00005] | **FAIL** |
+| 0.80 | 1104 | 0.050 | -0.142 | -0.005 / -0.095 | 0.093 / -0.182 | [-0.00016, 0.00005] | **FAIL** |
+| 0.85 | 828 | 0.063 | -0.172 | 0.354 / 0.317 | -0.263 / -0.728 | [-0.00018, 0.00003] | **FAIL** |
+
+### Verdict: NOT_ROBUST
+
+- **0 out of 7 splits pass all 4 standing-gate conditions**
+- Base SR: positive or near-zero (0.045 to 0.153)
+- Champion SR: negative or near-zero (-0.097 to -0.172)
+- Bootstrap CIs: all include zero
+- This extends the lane-wide finding that the round-6 promotion (dropping 100-bar leg beats keeping it) is **not robust across asset classes**
+
+### Comparison to Round 6 (crypto)
+Round 6 (s=0.70, crypto panel):
+- Base SR: 0.803, Champion SR: 1.560, diff: +0.757, CI: [+0.00014, +0.00177]
+- **PROVEN at s=0.70 on crypto data**
+
+Round 33 (ETF panel):
+- Base SR: 0.153, Champion SR: -0.085, diff: -0.238
+- **NOT_ROBUST - champion loses to base on ETFs**
+
+This confirms the round-7 finding that the 20/50 promotion is **dataset-dependent**: it holds on the 2026 crypto panel but not on the historical ETF panel. The ETF universe shows no edge for the 20/50 configuration.
+
+### Backlog after this run
+1. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
+2. No further non-live DSR work possible without new data or rank_multi harness availability.
+3. The 20/50 vs 20/50/100 choice is dataset-dependent: PROVEN on crypto (2026 panel), NOT_ROBUST on ETFs (historical data).
+
+Paper only, zero capital, no trade recommendation.
+
+---
 ## 2026-12-18 2026-12-18 02:35 Eastern Standard Time (UTC-05:00) — Round 30: family DSR on Yahoo 10y bonds/commodity panels (N floor check)
 
 ### Item taken from the honest backlog
