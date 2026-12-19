@@ -1627,3 +1627,34 @@ Round 34 flagged that the 8-name crypto portfolio (sign-vote (20, 50) champion v
 2. No further non-live DSR or split-stability work possible on current panels without new data or rank_multi harness availability.
 
 Paper only, zero capital, no trade recommendation.
+
+## 2026-12-19 04:25:00 EST — Round 36: Crypto sign-vote accumulated-family DSR (direct daily_ohlcv.json method, NOT_PROVEN)
+
+### Item taken from the honest backlog
+Round 35 backlog: FUTURES baseline needs live data; no further non-live DSR/split work without new data/rank_multi. Cheapest unrun item on existing panels: DSR across the accumulated trial family for the crypto equal-weight sign-vote family. Round 34 treated the 8 symbols as trials (N=8, DSR=1.8721 > 1, impossible for a probability as used) — superseded here by a proper configuration family.
+
+### Pre-registration (committed and pushed before computing)
+docs/PREREG_round36_crypto_family_dsr_20261219.md (push bdb18e1, rebased on origin/main). Family fixed: all 1-leg and 2-leg sign-vote configs from legs {10,20,30,50,100,200}, N=21. 70/30 split, 6 bps/side, champion = max IS Sharpe, B/L DSR on daily Sharpes. Pass: PROVEN only if DSR>=0.95 AND N>=12 AND T>=100; else NOT_PROVEN.
+
+### Measured (direct daily_ohlcv.json, 8 symbols x 1000 bars, equal-weight)
+| metric | value |
+|---|---|
+| N trials | 21 |
+| Champion (IS-selected) | (20,) single-leg |
+| Champion IS daily SR / ann. | 0.0619 / 1.182 |
+| Champion OOS SR daily / ann. (T=300) | 0.0657 / 1.2545 |
+| sr0 (null max from trial IS variance 5.916e-04) | 0.0468 |
+| Skew / raw kurtosis (OOS) | 1.1834 / 12.2739 |
+| DSR | 0.6324 |
+| OOS halves ann. SR | H1 -0.3556, H2 2.4730 |
+| Bootstrap 95% CI of OOS mean (5000 draws, seed 36) | [-13.14, 44.64] bps/d (mean 16.46) |
+| Reference (20,50,100) OOS ann. SR | 1.1847 (outside family, Round-35 reference only) |
+
+### Verdict
+**NOT_PROVEN**: DSR 0.6324 < 0.95 (N=21>=12 and T=300>=100 pass, DSR does not); H1 negative and bootstrap CI includes 0. Correcting Round 34's invalid N=8-symbols-as-trials construction removes the apparent >0.95 result; lane-wide NO_CLASS_PROVEN pattern stands.
+
+### Backlog after this run
+1. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
+2. No further non-live DSR/split work on current panels without new data or rank_multi harness.
+
+Paper only, zero capital, no trade recommendation.
