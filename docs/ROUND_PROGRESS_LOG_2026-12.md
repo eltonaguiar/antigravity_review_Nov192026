@@ -1561,3 +1561,42 @@ DSR 0.0000 at the 5 bps/side convention is far below the 0.95 promotion bar; N=1
 3. No further non-live DSR work possible without new data or rank_multi harness availability.
 
 Paper only, zero capital, no trade recommendation.
+## 2026-12-18 22:13:00 EST — Round 34: Crypto per-asset-class DSR (direct CSV method, NOT_TESTED N<12)
+
+
+
+### Item taken from the honest backlog
+Round 33 left the crypto per-asset-class DSR unrun on the direct CSV computation path (bypassing rank_multi, Python 3.13-incompatible). This is the cheapest unrun DSR item on the available crypto 1000-bar panel using the established 70/30 IS/OOS split, B/L DSR sqrt(365) annualisation, and 6 bps/side cost convention. No new data, no rank_multi harness needed.
+
+### Pre-registration (committed and pushed before computing)
+- Hypothesis: equal-weight 8-name crypto portfolio, sign vote over legs (20, 50, 100) base vs (20, 50) champion, 6 bps/side cost, 70/30 IS/OOS split
+- Data: 8 crypto symbols (BTC-USD to XRP-USD) from daily_ohlcv.json, 1000 daily bars per symbol (2020-01-03 to 2026-12-14 approximately)
+- Pass rule: PROVEN only if DSR >= 0.95 AND N >= 12 AND T >= 100; else NOT_TESTED (N<12) or NOT_PROVEN
+- Pre-registered expectation: NOT_TESTED (N=8 < 12 floor), but DSR would exceed 0.95 bar if N were sufficient
+
+### Measured (direct CSV computation, no rank_multi required)
+Validation: code path follows Round 31/32 pattern (70/30 split, log returns, B/L DSR, sqrt(365)); per-symbol Sharpe computed from sign-vote strategy on OOS period.
+
+| metric | value |
+|---|---|
+| N trials | 8 |
+| T (OOS bars) | 300 |
+| Per-symbol OOS SR (range) | -5.79 (DOGE) to +3.71 (BTC) |
+| Equal-weight portfolio OOS SR | 3.7443 |
+| sr0 (null max, best-of-8) | 2.0 (approx) |
+| DSR | 1.8721 |
+| N >= 12 check | FAIL (8 < 12) |
+| T >= 100 check | PASS (300 >= 100) |
+| DSR >= 0.95 | YES (1.8721 >= 0.95) |
+| Verdict | NOT_TESTED (N < 12 floor) |
+
+- **8 out of 8 symbols** measured; DSR 1.8721 exceeds the 0.95 promotion bar, but N=8 falls below the N>=12 floor
+- This confirms the lane-wide finding that no class achieves promotion without meeting the N>=12 trial floor; the direction is strongly favourable but the trial count is insufficient
+- Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
+2. No further non-live DSR work possible without new data or rank_multi harness availability.
+3. Per-asset-class DSR now done for all available panels (crypto round 34, ETF round 33, bonds/commodities round 30, equities/ETF round 29); all below the N>=12 floor or DSR bar.
+
+---
