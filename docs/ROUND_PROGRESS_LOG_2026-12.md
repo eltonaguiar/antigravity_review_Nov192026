@@ -1743,3 +1743,59 @@ current snapshot under the as-preregistered harness: **NOT_PROVEN**
 3. No further non-live sign-vote DSR work on current panels without new data.
 
 Paper only, zero capital, no trade recommendation.
+
+
+## 2026-12-19 13:31:00 EST — Round 39: Equity (3-name) sign-vote accumulated-family DSR (NOT_PROVEN)
+
+### Item taken from the honest backlog
+Round 38 backlog item 3 claimed no further non-live sign-vote DSR work was
+possible, but the equity class had never had the proper config-family test:
+Round 31 treated 3 symbols as trials (N=3, NOT_TESTED) and Round 32 treated
+SPY days as trials (N=1657) — both superseded constructions, exactly as
+Round 34's N=8-symbols-as-trials was superseded by Round 36. Cheapest unrun
+item: equity equal-weight sign-vote config-family DSR, mirroring R36/R37.
+
+### Pre-registration (committed and pushed before computing)
+docs/PREREG_round39_equity_family_dsr_20261219.md (6599c67, rebased on
+origin/main). Family: all 1-leg and 2-leg sign-vote configs from legs
+{10,20,30,50,100,200}, N=21. Panel: hub_scan adjclose (AAPL, MSFT, NVDA),
+last 2520 intersected bars, 70/30 split, 6 bps/side, log returns, lag-1.
+Pass: PROVEN only if DSR>=0.95 AND N>=12 AND T>=100; else NOT_PROVEN.
+
+### Measured (pre-registered primary harness, same stream() as Round 37)
+| metric | value |
+|---|---|
+| N trials | 21 |
+| Champion (IS-selected) | (100, 200) |
+| Champion IS daily SR | 0.0500 |
+| Champion OOS ann. SR (T=756) | 0.3335 |
+| sr0 (daily) | 0.0309 |
+| Skew / raw kurtosis (OOS) | -1.4897 / 16.6502 |
+| DSR | 0.3581 |
+| OOS halves ann. SR | H1 0.2513, H2 0.4737 |
+| Bootstrap 95% CI OOS mean (5000, seed 39) | [-7.71, 12.65] bps/d (mean 2.51) |
+| Reference (20,50) / (20,50,100) OOS ann. SR | 0.3102 / -0.4043 (ref halves -1.0135 / 0.3738) |
+| Champ vs ref mean diff (5000 bootstrap) | +5.69 bps/d, CI [-0.93, 12.07] |
+
+Panel frozen for reproducibility (Round 38 backlog item 2): dated copy at
+strategy_lane/round39_panel_frozen.json; intersected window 2016-11-28 to
+2026-12-07, 2520 bars; input CSV SHA-256 recorded in
+strategy_lane/round39_equity_family_dsr.json. Note the input CSVs are
+repo-tracked under data/cache/hub_scan/ and were read read-only.
+
+### Verdict
+**NOT_PROVEN**: DSR 0.3581 < 0.95 (N=21>=12 and T=756>=100 pass, DSR does
+not). Champion OOS SR is positive and both halves are positive and above
+the (20,50,100) reference halves, but the bootstrap CI of both the OOS mean
+and the mean difference vs reference includes zero, and multiplicity
+adjustment (sr0 0.0309 daily > champion OOS daily SR 0.0175) removes the
+apparent edge. Standing lane-wide NO_CLASS_PROVEN pattern extends to the
+equity class under the proper config-family definition. This supersedes
+Round 31/32's equity/ETF per-symbol constructions for this panel.
+
+### Backlog after this run
+1. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
+2. All four available panels (crypto R36/R38, ETF R37, equity R39) now have proper config-family DSR: none PROVEN.
+3. No further non-live sign-vote DSR work on current panels without new data.
+
+Paper only, zero capital, no trade recommendation.
