@@ -71,3 +71,7 @@ trials noted as multiplicity; sensitivity to 30 bps vs 15 bps cost.
 - USDT is treated as cash (no USDT depeg risk modelled); spot leg is assumed lend-free.
 - Selection across 10 pre-registered configs is a small grid; OOS is a single look, no re-tuning
   allowed after seeing it.
+
+## Correction note - 2026-12-19 (appended; preregistration above unchanged)
+
+Independent replication (`child_structural_premia.md`, 2026-12-19) of the frozen slot-5 crypto_funding_carry rule from raw repo CSVs **refuted the slot-5 claim figures** registered 2026-12-15 (IS +103.4bps/mo n=47, DSR 1.000 at N=45/60 / OOS +26.4bps/mo n=35) - those figures do not appear in this preregistration and are corrected in `docs/risk_product_spec_crypto_funding_carry.json` and `tools/risk_product_ledger.py`. Replication @20bp RT, excess-vs-cash, prereg split 2023-12-31/2024-01-01: IS **+74.3bps/mo (n=36)**, OOS **-4.3bps/mo (n=36)**; DSR **0.56/0.007** at N=45/60 (IS 0.559/0.472, OOS 0.007/0.005). Year anatomy (bps/mo): 2021 +229.8, 2022 -4.1, 2023 -2.9, 2024 +24.0, 2025 -16.5, 2026 -20.3. This is consistent with this family's 2026-12-14 FAIL verdict (see `updates/2026-12-14-crypto-funding-carry.md`): OOS does not beat T-bills net of costs. Frozen rule text (universe, gate, costs, pass rule) is unchanged; only claim/evidence numbers corrected.
