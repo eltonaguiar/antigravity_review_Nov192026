@@ -92,7 +92,7 @@ def t_trail20_slot_is_separate_and_param_free():
 
 def t_weights_are_bounded():
     for slot in rp.SLOTS:
-        if rp.SLOTS[slot].get("model") == "xsmom":
+        if rp.SLOTS[slot].get("model") in ("xsmom", "funding_carry"):
             continue
         row = json.loads(open(rp.SLOTS[slot]["ledger"], encoding="utf-8").readline())
         cap = row["params"]["cap"]

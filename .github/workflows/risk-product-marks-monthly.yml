@@ -1,0 +1,70 @@
+name: risk-product monthly marks (crypto funding carry)
+
+# Slot 5 (CRYPTO crypto_funding_carry, registered 2026-12-15, tracker OVERALL Section 2) settles
+# its pre-registered gate over monthly forward marks. Until now it had no ledger, no spec and no
+# scheduled append: the registered slot could not accrue a single mark, so its ">= 12 monthly
+# marks" promote/kill rules could never fire. This workflow refreshes the in-repo Binance inputs
+# (funding events + settled daily spot/perp closes) and appends at most one mark per asof date on
+# the 15th of each month, committing the ledger only when it changed.
+#
+# Inputs live in this repo (data/binance_funding/, data/binance_klines/), so unlike slots 1-3
+# this slot can run on a GitHub runner. Minute 47 avoids the scheduled writers at :17
+# (refresh-sources), :41 (registry-sync), :53 (forward-progress-sync) and :37 (the Monday
+# risk-product-marks run).
+
+on:
+  schedule:
+    - cron: "47 4 15 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: risk-product-marks-monthly
+  cancel-in-progress: false
+
+jobs:
+  marks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install --quiet pandas numpy
+
+      - name: Refresh Binance funding and settled daily closes
+        run: |
+          set -euo pipefail
+          python tools/refresh_binance_carry_data.py
+
+      - name: Append the monthly crypto_funding_carry mark
+        run: |
+          set -euo pipefail
+          python tools/risk_product_ledger.py --slot crypto_funding_carry --append
+          python tools/risk_product_ledger.py --report
+
+      - name: Commit ledger and refreshed inputs if changed
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/risk_product_forward_crypto_funding_carry.jsonl docs/risk_product_spec_crypto_funding_carry.json data/binance_funding data/binance_klines
+          if git diff --cached --quiet; then
+            echo "no new mark or data; nothing to commit"
+          else
+            git commit -m "risk-product forward mark: crypto_funding_carry (monthly append) [skip ci]"
+            git push origin main
+          fi

@@ -21,6 +21,13 @@ ETF universe by trailing 252-day return, weekly rebalance. Passed the pre-regist
 vs equal-weight hold out of sample (2019-2026: CAGR 13.82% vs 12.28%, maxDD -22.64% vs -34.32%,
 Sharpe 0.85 vs 0.78). Candidate only, settled by the forward marks.
 
+Slot 5 (CRYPTO crypto_funding_carry, registered 2026-12-15): delta-neutral perpetual funding
+carry on BTC/ETH/BNB/XRP equal weight, monthly; per asset long spot + short perp only while the
+trailing 30-day mean Binance perp funding is > 0, otherwise cash; 20 bps round-trip per
+position-month. Registered from the pre-registered family's excess-vs-cash result (IS n=47 mean
++103.4bps/mo SR 0.578, DSR 1.000 at N=45/60; OOS n=35 mean +26.4bps/mo); excess-vs-BTC-buy-hold
+failed (DSR 0.000) and is recorded INFORMATIONAL ONLY because the book is delta-neutral.
+
 Rules that make the slots worth anything:
   * the volatility model is fitted once on data <= 2019-12-31 and frozen at registration;
   * one mark per calendar date, idempotent;
@@ -111,6 +118,26 @@ SLOTS = {
         "spec": os.path.join(ROOT, "docs", "risk_product_spec_etf_xsmom.json"),
         "registered": "2026-12-14",
     },
+    "crypto_funding_carry": {
+        "asset_class": "CRYPTO", "model": "funding_carry",
+        "universe": ["BTCUSDT", "ETHUSDT", "BNBUSDT", "XRPUSDT"],
+        "lookback_days": 30, "fee_rt_bps": 20.0, "bar_z": 2.50,
+        "claim": ("Delta-neutral crypto perpetual funding carry: equal-weight BTC/ETH/BNB/XRP, "
+                  "monthly rebalance; per asset long spot + short perp only while the trailing "
+                  "30-day mean Binance perp funding is > 0, otherwise cash. 20 bps round-trip per "
+                  "position-month. Backtest excess-vs-cash IS n=47 mean +103.4bps/mo SR 0.578 "
+                  "(DSR 1.000 at N=45/60), OOS n=35 mean +26.4bps/mo; excess-vs-BTC-buy-hold "
+                  "DSR 0.000 (recorded, INFORMATIONAL ONLY - the book is delta-neutral)."),
+        "promotion": ("REGISTERED 2026-12-15 (PR #2347). PROMOTE only if: (a) forward excess-vs-cash "
+                      "mean > 0 AND 95% CI excludes 0 after >= 12 monthly marks; (b) cash-excess DSR "
+                      "at N>=45 stays >= 0.95; (c) funding income per month >= fees every month."),
+        "kill": ("KILL if (any): forward excess-vs-cash 95% CI includes 0 after 12 months; trailing "
+                 "3-mo funding income < fees; any leg realized funding negative 2 consecutive "
+                 "months (structural carry break)."),
+        "ledger": os.path.join(ROOT, "docs", "risk_product_forward_crypto_funding_carry.jsonl"),
+        "spec": os.path.join(ROOT, "docs", "risk_product_spec_crypto_funding_carry.json"),
+        "registered": "2026-12-15",
+    },
 }
 
 
@@ -132,6 +159,50 @@ def xsmom_marks(cfg):
               "pred_vol_ann": round(float(P[s].pct_change().tail(20).std() * np.sqrt(252.0)), 4)}
              for s in names]
     return last.date().isoformat(), marks
+
+
+def funding_carry_panel(cfg):
+    """Frozen inputs for slot 5: daily summed perp funding + spot/perp daily close per asset.
+
+    Files (this repo): data/binance_funding/{SYM}.csv (fundingTime,fundingRate),
+    data/binance_klines/{SYM}_spot.csv and {SYM}_perp.csv (openTime,close). Index = UTC date.
+    """
+    fund, s_close, p_close = {}, {}, {}
+    for s in cfg["universe"]:
+        f = pd.read_csv(os.path.join(ROOT, "data", "binance_funding", s + ".csv"))
+        f["date"] = pd.to_datetime(f["fundingTime"], unit="ms", utc=True).dt.tz_convert(None).dt.normalize()
+        fund[s] = f.groupby("date")["fundingRate"].sum()
+        for side, d in (("spot", s_close), ("perp", p_close)):
+            k = pd.read_csv(os.path.join(ROOT, "data", "binance_klines", "%s_%s.csv" % (s, side)))
+            k["date"] = pd.to_datetime(k["openTime"], unit="ms", utc=True).dt.tz_convert(None).dt.normalize()
+            d[s] = k.set_index("date")["close"].astype(float)
+    F = pd.DataFrame(fund).sort_index()
+    S = pd.DataFrame(s_close).sort_index()
+    P = pd.DataFrame(p_close).sort_index()
+    idx = F.index.intersection(S.index).intersection(P.index)
+    return F.loc[idx], S.loc[idx], P.loc[idx]
+
+
+def funding_carry_marks(cfg):
+    """Slot-5 mark: per asset trailing-30d mean perp funding > 0 -> carry on (long spot, short perp).
+
+    Equal weight 1/len(universe) per asset when on, else cash (0). No fitted parameters.
+    """
+    F, S, P = funding_carry_panel(cfg)
+    lb = int(cfg["lookback_days"])
+    if len(F) < lb:
+        raise ValueError("crypto_funding_carry: need %d days of data, have %d" % (lb, len(F)))
+    sig = F.rolling(lb).mean().iloc[-1]
+    n = len(cfg["universe"])
+    marks = []
+    for s in cfg["universe"]:
+        fm = float(sig[s])
+        gate = bool(fm > 0.0)
+        marks.append({"symbol": s, "funding_mean_30d": round(fm, 8),
+                      "funding_ann_pct": round(fm * 365.0 * 100.0, 2),
+                      "gate_on": gate, "hold_weight": round(1.0 / n, 6),
+                      "sized_weight": round(1.0 / n, 6) if gate else 0.0})
+    return F.index[-1].date().isoformat(), marks
 
 
 def code_fingerprint():
@@ -168,6 +239,8 @@ def current_marks(slot):
     model_kind = cfg.get("model", "ols")
     if model_kind == "xsmom":
         return xsmom_marks(cfg)
+    if model_kind == "funding_carry":
+        return funding_carry_marks(cfg)
     if model_kind == "trail20":
         # parameter-free: 20-day trailing realised vol annualised, no fitting, full history usable
         frames = [(s, load(s)) for s in universes()[cfg["asset_class"]]]
@@ -211,6 +284,10 @@ def append_mark(slot):
     mk = cfg.get("model", "ols")
     if mk == "xsmom":
         params = {"lookback_days": cfg["lookback"], "k": cfg["k"], "universe_size": len(m)}
+        fit_win = "n/a (no fitted parameters)"
+    elif mk == "funding_carry":
+        params = {"universe": cfg["universe"], "lookback_days": cfg["lookback_days"],
+                  "fee_rt_bps": cfg["fee_rt_bps"]}
         fit_win = "n/a (no fitted parameters)"
     else:
         params = {"cap": cfg["cap"], "target_vol": cfg["target"], "floor": cfg["floor"],
