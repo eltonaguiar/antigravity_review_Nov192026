@@ -1658,3 +1658,48 @@ docs/PREREG_round36_crypto_family_dsr_20261219.md (push bdb18e1, rebased on orig
 2. No further non-live DSR/split work on current panels without new data or rank_multi harness.
 
 Paper only, zero capital, no trade recommendation.
+
+## 2026-12-19 07:27:00 EST — Round 37: ETF sign-vote accumulated-family DSR (NOT_PROVEN)
+
+### Item taken from the honest backlog
+Round 36 applied the proper config-family DSR (N=configs, not symbols) to crypto.
+Cheapest unrun mirror: same test for the ETF equal-weight sign-vote family
+(Round 33 split stability, NOT_ROBUST). Round 29 ETF DSR was rank_multi GRID,
+a different family/definition.
+
+### Pre-registration (committed and pushed before computing)
+docs/PREREG_round37_etf_family_dsr_20261219.md (64a4d8f). Family: all 1-leg and
+2-leg sign-vote configs from legs {10,20,30,50,100,200}, N=21. Panel: hub_scan
+adjclose, last 2520 intersected bars, 15 ETFs, 70/30 split, 6 bps/side.
+Pass: PROVEN only if DSR>=0.95 AND N>=12 AND T>=100; else NOT_PROVEN.
+
+### Measured (pre-registered primary harness, sign position)
+| metric | value |
+|---|---|
+| N trials | 21 |
+| Champion (IS-selected) | (10,20) |
+| Champion OOS ann. SR (T=756) | -0.5817 |
+| sr0 | 0.0147 (daily) |
+| Skew / raw kurtosis | -1.9623 / 39.2640 |
+| DSR | 0.1012 |
+| OOS halves ann. SR | H1 -0.0980, H2 -1.2774 |
+| Bootstrap 95% CI OOS mean (5000, seed 37) | [-5.21, 1.96] bps/d (mean -1.57) |
+| Reference (20,50) / (20,50,100) OOS ann. SR | -0.3968 / 0.1553 |
+
+Robustness variant (lane w=mean-sign harness, as in compute_round22b): champion
+(10,20), OOS ann. SR -0.6027 (T=754), DSR 0.0890, H1 -0.1999, H2 -1.1933,
+CI [-5.23, 1.92] bps/d — same verdict. Note: this harness does not reproduce
+Round 36's stored crypto IS Sharpes on the current daily_ohlcv.json snapshot
+(champion (20,) IS 0.0619 not reproduced); Round 36 numbers are not re-litigated
+here, flagged as a snapshot/harness discrepancy for a future check.
+
+### Verdict
+**NOT_PROVEN**: DSR 0.1012 < 0.95 (N=21>=12, T=756>=100 pass); champion OOS SR
+negative, both halves negative, bootstrap CI includes zero.
+
+### Backlog after this run
+1. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
+2. Reconcile Round 36 crypto IS Sharpes vs current daily_ohlcv.json snapshot (harness/snapshot discrepancy flagged above).
+3. No further non-live sign-vote DSR work on current panels without new data.
+
+Paper only, zero capital, no trade recommendation.
