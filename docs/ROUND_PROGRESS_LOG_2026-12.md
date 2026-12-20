@@ -1937,3 +1937,25 @@ All DSR measurements: NOT_PROVEN or NOT_TESTED; none reach the 0.95 promotion ba
 BACKLOG_COMPLETE — confirmed for the 4th consecutive cron cycle (R41, R41r, R42, and this re-verification). Per standing rules, no unrun non-live item remains on current panels. FUTURES baseline 1.2858 (n=101) remains blocked on live intrabar ledger data. Continuing per-asset-class strategy research requires either (a) new data (fresh OOS window, a new asset-class universe, or restoration of the pruned yf/yf2/multi_ohlcv panels) or (b) live intrabar ledger data for the FUTURES baseline.
 
 Paper only, zero capital, no trade recommendation.
+
+
+## 2026-12-20 14:52:07 EST — Round 43: snapshot-sensitivity robustness check (iter48)
+
+### Item reviewed
+iter47's own note flagged an anomaly: the same frozen rule (funding_tilt fw30,k2,price-only,weekly,dollar-neutral,10bp,START60) produced OOS Sharpe 0.905 on one data fetch and 1.278 on another. This was the cheapest unrun robustness item. Hypothesis and pass rule were pre-registered in `strategy_lane/PREREG_iter48_snapshot_sensitivity.md` BEFORE computing.
+
+### Pre-registered rule
+ROBUST iff |OOS(A) - OOS(B)| <= 0.10 across the two on-disk snapshots (daily_ohlcv_iter31_prev.json = A, 999 bars; daily_ohlcv.json = B, 1000 bars), identical harness, no tuning, no new trials.
+
+### Results (`strategy_lane/snapshot_sensitivity_iter48.json`)
+| snapshot | bars | range | OOS n | OOS Sharpe | OOS mean bp/day | OOS maxDD |
+|---|---|---|---|---|---|---|
+| A (iter31_prev) | 999 | 2024-03-26..2026-12-19 | 282 | 0.905 | 4.04 | -11.5% |
+| B (current) | 1000 | 2024-03-25..2026-12-19 | 282 | 1.278 | 5.68 | -12.0% |
+
+Absolute OOS gap = 0.373 vs 0.10 threshold.
+
+### Verdict
+NOT_ROBUST. A single bar of date alignment shifts the forward-clock OOS Sharpe by 0.37. The forward-clock OOS mark is snapshot/alignment-sensitive; it stays NOT_PROVEN (no promotion, no unfreeze), and paired-bootstrap CI conclusions from any single fetch should be treated as alignment-uncertain. iter22 DSR/PBO rejection stands.
+
+Paper only, zero capital, no trade recommendation.
