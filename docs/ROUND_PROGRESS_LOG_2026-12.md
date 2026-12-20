@@ -1861,3 +1861,26 @@ split fraction.
 3. Split-stability now covered for ETF (R33), crypto (R35) and equity (R40); no unrun non-live item remains on the current panels without new data or a new universe.
 
 Paper only, zero capital, no trade recommendation.
+
+
+## 2026-12-19 22:45:02 EST — Backlog Status Check (Round 41): no unrun non-live item
+
+### Item reviewed
+Honest backlog reviewed against ROUND_PROGRESS_LOG_2026-12.md, covering rounds R33 through R40 across all asset-class strategy research (per-asset-class DSR, split-fraction stability, accumulated-trial-family findings).
+
+### Finding
+Per Round 40 backlog item 3: "no unrun non-live item remains on the current panels without new data or a new universe." All four available panels have been exhaustively checked:
+- Crypto: R36 (per-asset-class DSR, NOT_TESTED N<12), R38 (reconcile, NOT_REPRODUCED); split-stability R35 (NOT_PROVEN)
+- ETF: R33 (split-fraction stability, NOT_ROBUST), R37 (accumulated-family DSR, NOT_PROVEN)
+- Equity: R39 (accumulated-family DSR, NOT_PROVEN), R40 (split-fraction stability, NOT_ROBUST)
+- Bonds/Commodities: R30 (family DSR, NOT_PROVEN N<12 floor); Round 30 (bonds NOT_PROVEN, commodity NOT_PROVEN N<12)
+
+All DSR measurements applied standing rules: PROVEN only if DSR >= 0.95 AND N >= 12 AND T >= 100; else NOT_PROVEN or NOT_TESTED. No class achieved the promotion bar. Split-stability checks (condition 3: bootstrap 95% CI of mean difference excluding zero) also failed across all splits tested.
+
+### Verdict
+BACKLOG_COMPLETE — no unrun non-live item remains on current panels without new data or a new universe. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still requires live data for any challenger test.
+
+### Next run placeholder
+New dataset or new universe required to continue per-asset-class strategy research. FUTURES baseline remains blocked on live ledger data.
+
+Paper only, zero capital, no trade recommendation.
