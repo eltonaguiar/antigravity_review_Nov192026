@@ -15,6 +15,12 @@ name: risk-product forward marks
 # four scheduled writers do not race on main at the same minute. Monday 04:37 UTC runs after the
 # Friday US close, so the mark uses a settled weekly bar.
 #
+# The daily bars in data/etf_daily/ were a one-off snapshot (last date 2026-12-14): without a
+# refresh, --append recomputes asof=2026-12-14 every week, prints "already marked" and commits
+# nothing, so the >=60 weekly marks gate never advances. This job therefore re-fetches the bars
+# with tools/fetch_etf_daily.py before appending (the refreshed CSVs are not committed, only the
+# ledger append is) and fails loudly if no mark for the latest settled bar landed.
+#
 # Commits are data-only (a ledger append) and carry [skip ci]; the hand-written source in this
 # workflow is validated by the PR that added it, not by its own data commits.
 
@@ -33,7 +39,7 @@ concurrency:
 jobs:
   marks:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout main
         uses: actions/checkout@v4
@@ -49,13 +55,17 @@ jobs:
       - name: Install dependencies
         run: |
           set -euo pipefail
-          python -m pip install --quiet pandas numpy
+          python -m pip install --quiet pandas numpy yfinance
 
-      - name: Append the weekly etf_xsmom mark
+      - name: Refresh bars and append the weekly etf_xsmom mark
         run: |
           set -euo pipefail
+          python tools/fetch_etf_daily.py
           python tools/risk_product_ledger.py --slot etf_xsmom --append
           python tools/risk_product_ledger.py --report
+          LATEST=$(tail -1 data/etf_daily/SPY.csv | cut -d, -f1)
+          grep -q "\"asof\": \"$LATEST\"" docs/risk_product_forward_etf_xsmom.jsonl
+          echo "ledger has a mark asof $LATEST"
 
       - name: Commit ledger if changed
         run: |
