@@ -8,8 +8,15 @@ The forward ledger (tools/risk_product_ledger.py --slot crypto_funding_carry) re
 
 Those files are point-in-time snapshots; nothing else in the repo advances them. This script
 appends only rows newer than the last stored timestamp (idempotent, sorted, de-duplicated) from
-the public Binance REST endpoints, so the monthly mark on the 15th sees settled daily bars and
-funding events up to the previous UTC day.
+the public Binance market-data endpoints, so the monthly mark on the 15th sees settled daily
+bars and funding events up to the previous UTC day.
+
+Host note (2026-12-20): GitHub-hosted runners are in the US, where Binance answers
+fapi.binance.com and api.binance.com with HTTP 451 (geo-blocked), so the scheduled monthly
+workflow failed before it could append a single mark (verified on run 50569886405). The
+www.binance.com edge serves the same /fapi/v1 and /api/v3 public market-data paths (verified
+from a runner on run 50570164503), so that is the default base for both clients; override
+with BINANCE_FAPI_BASE / BINANCE_SAPI_BASE if the edge ever moves.
 
 Usage:
     python tools/refresh_binance_carry_data.py            # append new rows in place
@@ -30,8 +37,8 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SYMBOLS = ["BTCUSDT", "ETHUSDT", "BNBUSDT", "XRPUSDT"]
-FAPI = "https://fapi.binance.com"
-SAPI = "https://api.binance.com"
+FAPI = os.environ.get("BINANCE_FAPI_BASE", "https://www.binance.com").rstrip("/")
+SAPI = os.environ.get("BINANCE_SAPI_BASE", "https://www.binance.com").rstrip("/")
 DAY_MS = 86_400_000
 
 
