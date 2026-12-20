@@ -1799,3 +1799,65 @@ Round 31/32's equity/ETF per-symbol constructions for this panel.
 3. No further non-live sign-vote DSR work on current panels without new data.
 
 Paper only, zero capital, no trade recommendation.
+
+---
+
+## 2026-12-19 19:47:00 EST — Round 40: Equity (3-name) sign-vote split-fraction stability (NOT_ROBUST)
+
+### Item taken from the honest backlog
+Round 39 backlog: FUTURES still needs live data (cannot be run offline), all
+four panels now have proper config-family DSR (none PROVEN), and "no further
+non-live sign-vote DSR work on current panels". The one surviving non-live
+item is the robustness check R22/R33/R35 ran for other classes but which the
+equity class never had: Round 39 rests on ONE 70/30 split, and its own log
+recorded unequal OOS halves (H1 0.2513, H2 0.4737). Round 40 asks whether the
+R39 champion-vs-reference margin, and the NOT_PROVEN verdict, are artifacts
+of that single OOS starting point. Cheapest unrun item; no new data needed.
+
+### Pre-registration (committed and pushed before computing)
+docs/PREREG_round40_equity_split_stability_20261219.md (855a1f1, rebased on
+origin/main). Configs fixed a priori from R39, no re-selection: challenger
+(100,200) = R39 IS-selected champion; base (20,50,100) = R39's reported
+reference. s in {0.50,0.60,0.70,0.80}. Pass: PROVEN_ROBUST only if at ALL
+four splits champ > base OOS SR AND champ > base in both disjoint halves AND
+5000-draw bootstrap 95% CI of mean daily difference excludes zero AND
+n_OOS>=100; else NOT_ROBUST. Validation clause: s=0.70 must reproduce R39
+(champ 0.3335, base -0.4043).
+
+### Measured
+| s | n_OOS | champ ann. SR | base ann. SR | h1 champ/base | h2 champ/base | diff bps/d | boot 95% CI (bps/d) | pass |
+|---|---|---|---|---|---|---|---|---|
+| 0.50 | 1260 | 0.1929 | -0.3569 | 0.4210 / 0.2321 | -0.0808 / -1.0686 | +4.80 | [-1.95, 11.59] | FAIL |
+| 0.60 | 1008 | 0.5113 | -0.1787 | 1.3121 / 0.5243 | -0.3476 / -0.8321 | +5.35 | [-0.96, 11.41] | FAIL |
+| 0.70 | 756 | 0.3335 | -0.4043 | 0.2513 / -1.0135 | 0.4737 / 0.3738 | +5.69 | [-0.58, 12.23] | FAIL |
+| 0.80 | 504 | -0.3476 | -0.8321 | -0.4414 / -1.1680 | -0.2276 / -0.4385 | +4.19 | [-4.31, 12.59] | FAIL |
+
+Validation: s=0.70 reproduces Round 39 exactly (champ 0.33348 vs 0.33348,
+base -0.40428 vs -0.4043) — PASS, same harness, no drift.
+Input SHA-256 per symbol recorded in strategy_lane/round40_equity_split_stability.json.
+
+### Verdict
+**NOT_ROBUST** (0/4 splits pass). Conditions (1), (2) and (4) pass at all four
+splits — the challenger does beat the (20,50,100) reference on every OOS
+starting point and in both disjoint halves of each — but condition (3) fails
+everywhere: the 5000-draw bootstrap 95% CI of the mean daily difference
+includes zero at all four cuts (lower bounds +0.42 to -4.31 bps/d). So the
++4.2 to +5.7 bps/d margin is a consistent sign but never statistically
+separable from zero on n=504..1260 OOS bars.
+
+Consistency with Round 39: R39's NOT_PROVEN was not a split artifact — the
+DSR multiplicity penalty (sr0 0.0309 daily vs champ OOS daily 0.0175) removes
+the edge regardless of where the OOS window starts. The lane-wide
+NO_CLASS_PROVEN pattern now also has a split-stability confirmation for
+equities, matching R33 (ETF, NOT_ROBUST) and R35 (crypto, NOT_PROVEN).
+
+Note: at s=0.80 the challenger's own OOS SR turns negative (-0.3476), though
+it still beats base (-0.8321) — no claim of positive absolute edge at any
+split fraction.
+
+### Backlog after this run
+1. FUTURES baseline 1.2858 (n=101, live intrabar ledger) still has no challenger; needs live data.
+2. All four available panels have config-family DSR (R36 crypto, R37 ETF, R39 equity, R38 reconcile): none PROVEN.
+3. Split-stability now covered for ETF (R33), crypto (R35) and equity (R40); no unrun non-live item remains on the current panels without new data or a new universe.
+
+Paper only, zero capital, no trade recommendation.
