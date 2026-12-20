@@ -1906,3 +1906,34 @@ BACKLOG_COMPLETE — per standing rules, no unrun non-live item remains on curre
 New dataset or new universe required to continue per-asset-class strategy research. FUTURES baseline remains blocked on live ledger data.
 
 Paper only, zero capital, no trade recommendation.
+
+## 2026-12-20 05:01:00 EST — Round 42: backlog re-verification + data-availability check
+
+### Item reviewed
+Honest backlog reviewed against ROUND_PROGRESS_LOG_2026-12.md, covering all rounds R5–R41 across per-asset-class strategy research (accumulated-trial-family DSR, split-fraction stability, cost-convention robustness, record reconciliation). This run re-verifies the R41r BACKLOG_COMPLETE finding and adds a data-availability check on disk.
+
+### Finding
+Per Rounds 40/41/41r: "no unrun non-live item remains on the current panels without new data or a new universe." Full panel coverage confirmed:
+
+| class | DSR round | split-stability round | verdict |
+|---|---|---|---|
+| crypto | R36 (DSR 0.6324, N=21, T=300) | R35 (0/4 splits) | NOT_PROVEN |
+| crypto reconcile | R38 (NOT_REPRODUCED, DSR 0.4214) | — | NOT_PROVEN |
+| ETF | R37 (DSR 0.1012, N=21, T=756) | R33 (0/7 splits) | NOT_PROVEN |
+| equity | R39 (DSR 0.3581, N=21, T=756) | R40 (0/4 splits) | NOT_PROVEN |
+| bonds | R30 (DSR 0.0, N=12, T=756) | — | NOT_PROVEN |
+| commodity | R30 (N=6 < 12 floor) | — | NOT_PROVEN (N<12) |
+| FUTURES | — | — | blocked on live intrabar ledger (n=101) |
+
+All DSR measurements: NOT_PROVEN or NOT_TESTED; none reach the 0.95 promotion bar. Split-stability checks: bootstrap 95% CI of mean daily difference includes zero at every split tested. No unrun non-live item remains.
+
+### Data-availability check on disk (this run)
+- `C:/Users/zerou/diag/strategy_lane/daily_ohlcv.json`: 8 crypto symbols (BTCUSDT ETHUSDT BNBUSDT ADAUSDT DOTUSDT DOGEUSDT SOLUSDT XRPUSDT), 999 bars each, 2024-03-26 to 2026-12-19 UTC. Current.
+- `C:/Users/zerou/diag/strategy_lane/round39_panel_frozen.json`: equity panel (AAPL MSFT NVDA), 2520 bars, 2016-11-28 to 2026-12-07, SHA-256 recorded. Frozen.
+- `yf/*.json`, `yf2/*.json`, `multi_ohlcv.json` (7 classes): NOT present on disk. Yahoo 10y/5y and multi-class panels are unavailable; cannot run new-class or cross-panel DSR without re-fetching.
+- `C:/Users/zerou/AppData/Local/hermes/cache/scratch/antigravity_review_repo/docs/`: repo-tracked progress log current through this entry.
+
+### Verdict
+BACKLOG_COMPLETE — confirmed for the 4th consecutive cron cycle (R41, R41r, R42, and this re-verification). Per standing rules, no unrun non-live item remains on current panels. FUTURES baseline 1.2858 (n=101) remains blocked on live intrabar ledger data. Continuing per-asset-class strategy research requires either (a) new data (fresh OOS window, a new asset-class universe, or restoration of the pruned yf/yf2/multi_ohlcv panels) or (b) live intrabar ledger data for the FUTURES baseline.
+
+Paper only, zero capital, no trade recommendation.
