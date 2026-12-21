@@ -8,7 +8,7 @@ It is READ-ONLY: it opens data files for reading and shells `git show`; it never
 docs/data/live_picks_tracker.json or docs/data/live_picks_effective.json.
 
 Usage
-  python tools/verify_live_picks_effective.py                  # internal + pinned ref
+  python tools/verify_live_picks_effective.py                  # internal + pinned ref or live file
   python tools/verify_live_picks_effective.py --live           # + drift report vs the live file
   python tools/verify_live_picks_effective.py --live --strict  # drift is a failure
   python tools/verify_live_picks_effective.py --emit           # print the derived v2 book as JSON
@@ -16,6 +16,7 @@ Usage
 
 Exit codes
   0  all structural invariants hold and the artifact reproduces from the pinned ref
+     (a pinned snapshot) or from the current live file (a refreshed artifact)
   1  a check failed (each is printed as FAIL <id>: expected ... got ...)
   2  could not read an input (missing file / git ref)
 """
@@ -150,6 +151,22 @@ def close_to(a, b, tol=0.001) -> bool:
     return is_num(a) and is_num(b) and abs(a - b) <= tol
 
 
+def _legs_match(art_legs: list, legs: list) -> bool:
+    """True when every leg's identity and marks equal, in file order."""
+    return len(art_legs) == len(legs) and all(
+        got.get("symbol") == want.get("symbol")
+        and got.get("strategy") == want.get("strategy")
+        and got.get("mark_px") == want.get("mark_px")
+        and got.get("pnl_pct") == want.get("pnl_pct")
+        for got, want in zip(art_legs, legs)
+    )
+
+
+def _finish() -> int:
+    """Exit status once the artifact's source is decided: nothing has failed yet."""
+    return 1 if failures else 0
+
+
 # ---------------------------------------------------------------- checks
 def structural_checks(book: dict, label: str) -> None:
     """Spec SS4.1 - true for any refresh, so run against the live file too."""
@@ -236,23 +253,50 @@ def main() -> int:
     print(f"derived from ref  : {derived['book']['n_legs']} legs / "
           f"{derived['book']['n_instruments']} instruments / mean {derived['book']['mean_pnl_pct']}%")
 
-    # R: the artifact must be the pinned snapshot re-shaped, not re-measured
+    # R: the artifact must reproduce one of its two legitimate sources field-for-field: the
+    # pinned snapshot, or (once the tracker has been re-marked since) the current live file.
+    # A marks refresh moves every price-derived field, so which source applies is decided by
+    # matching marks - the same scope rule tools/check_picks_guard.py applies.
     art_legs = artifact_legs(artifact)
-    check(len(art_legs) == len(derived["positions"]), "R1",
-          f"artifact carries {len(art_legs)} legs, pinned ref has {len(derived['positions'])}")
-    for got, want in zip(art_legs, derived["positions"]):
+    ref = derived
+    ref_label = f"ref {args.ref}"
+    if not _legs_match(art_legs, derived["positions"]):
+        try:
+            live = load_json(SOURCE_PATH)
+        except OSError as exc:
+            print(f"FAIL R0: artifact does not match the pinned ref and the live file is "
+                  f"unreadable ({exc})")
+            failures.append("FAIL R0: live file unreadable")
+            return _finish()
+        live_derived = derive_book(live)
+        if _legs_match(art_legs, live_derived["positions"]):
+            ref = live_derived
+            ref_label = "live file"
+            print(f"artifact matches the live file (as_of {live.get('as_of_utc')}), not "
+                  f"the pinned ref {args.ref}: comparing against the live derivation")
+        else:
+            print(f"FAIL R0: artifact marks match neither the pinned ref {args.ref} nor "
+                  f"the live file (rebuild: python tools/build_live_picks_effective.py "
+                  f"--source live)")
+            failures.append("FAIL R0: artifact matches no source")
+            return _finish()
+
+    # R1/R2: the artifact must be that source re-shaped, not re-measured
+    check(len(art_legs) == len(ref["positions"]), "R1",
+          f"artifact carries {len(art_legs)} legs, {ref_label} has {len(ref['positions'])}")
+    for got, want in zip(art_legs, ref["positions"]):
         for f in ("symbol", "side", "strategy", "source", "entry_px", "mark_px",
                   "stop_px", "target_px", "pnl_pct"):
             check(got.get(f) == want.get(f), "R2",
                   f"leg {want['symbol']}/{want['strategy']}: {f} artifact {got.get(f)!r} != "
-                  f"ref {want.get(f)!r}")
+                  f"{ref_label} {want.get(f)!r}")
 
     # R3: the by_instrument collapse must be the derived one (SPY = 3 legs, PARTIAL_EXIT)
     art_inst = {i.get("symbol"): i for i in artifact.get("by_instrument", [])}
-    check(set(art_inst) == {i["symbol"] for i in derived["by_instrument"]}, "R3",
-          f"artifact instruments {sorted(art_inst)} != derived "
-          f"{sorted(i['symbol'] for i in derived['by_instrument'])}")
-    for want in derived["by_instrument"]:
+    check(set(art_inst) == {i["symbol"] for i in ref["by_instrument"]}, "R3",
+          f"artifact instruments {sorted(art_inst)} != {ref_label} "
+          f"{sorted(i['symbol'] for i in ref['by_instrument'])}")
+    for want in ref["by_instrument"]:
         got = art_inst.get(want["symbol"])
         if not got:
             continue
@@ -292,9 +336,20 @@ def main() -> int:
     for cid, (field, want) in EXPECTED.items():
         check(close_to(derived_nums.get(field), want), cid,
               f"pinned ref {field} {derived_nums.get(field)!r} != expected {want!r}")
+        # The §4.2 figures describe the pinned snapshot. On a refreshed (live-scope)
+        # artifact they are asserted against the live derivation instead, so a legitimate
+        # refresh needs no code edit here either.
         if field in nums:
-            check(close_to(nums.get(field), want), cid + "-artifact",
-                  f"artifact {field} {nums.get(field)!r} != expected {want!r}")
+            live_nums = {
+                **ref["book"],
+                "post_exit_mean_pnl_pct": ref["post_exit"]["mean_pnl_pct"],
+                "realised_on_exits_mean_pct": ref["post_exit"]["realised_on_exits_mean_pct"],
+                "post_exit_excess_vs_cash_pp": ref["post_exit"]["excess_vs_cash_pp"],
+            }
+            want_artifact = want if ref is derived else live_nums[field]
+            check(close_to(nums.get(field), want_artifact), cid + "-artifact",
+                  f"artifact {field} {nums.get(field)!r} != {ref_label} "
+                  f"{want_artifact!r}")
     check(close_to(nums["concentration_weight_pct"], 27.3, 0.05), "M5-artifact",
           f"artifact SPY weight {nums['concentration_weight_pct']} != 27.3")
 
@@ -341,7 +396,7 @@ def main() -> int:
     if failures:
         print(f"{len(failures)} check(s) failed")
         return 1
-    print("OK - artifact reproduces from the pinned ref and every invariant holds")
+    print(f"OK - artifact reproduces from {ref_label} and every invariant holds")
     return 0
 
 

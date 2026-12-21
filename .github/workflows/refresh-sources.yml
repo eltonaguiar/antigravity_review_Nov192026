@@ -62,13 +62,21 @@ jobs:
       # Runs even when the pipeline step above fails (observed 2026-12-09T06:41Z: a
       # pre-open market_survey failure left the tracker unmarked for 5.8 h). The job
       # still reports the failure, so the red-run alert is preserved.
+      # The two data files move together, from one set of marks: the live tracker and
+      # the derived docs/data/live_picks_effective.json that docs/live_picks_tracker.html
+      # renders (the page never reads the tracker). Without the build step the tracker
+      # was re-marked daily while the page stayed on its last build.
+      # Order matters: tools/check_picks.py rewrites the tracker (derived blocks,
+      # checked_utc), and the artifact records the tracker's exact bytes and as_of_utc
+      # for tools/check_picks_guard.py - so it is built after that final write.
       - name: Re-mark live picks tracker + re-derive book
         if: always()
         run: |
           set -euo pipefail
           python tools/re-mark-live-picks.py
           python tools/check_picks.py
-          git add docs/data/live_picks_tracker.json
+          python tools/build_live_picks_effective.py --source live
+          git add docs/data/live_picks_tracker.json docs/data/live_picks_effective.json
           if ! git diff --cached --quiet; then
             git commit -m "re-mark live picks tracker (yfinance closes) [skip ci]"
             git push origin main

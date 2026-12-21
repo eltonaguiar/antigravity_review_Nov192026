@@ -13,8 +13,11 @@ Logic (schema live-picks-tracker/v2):
   - Status set to STOP_BREACHED when close <= stop_px.
   - Synthetic baskets with no ticker (e.g. USD basket) are kept as-is and
     logged under not_refreshed.
-  - Finally stamp marks_source / marks_coverage / refreshed_utc and write the
-    tracker atomically. Exit 0 on success; nonzero on failure.
+  - Finally stamp marks_source / marks_coverage / refreshed_utc / as_of_utc and
+    write the tracker atomically. as_of_utc is the timestamp of the marks now in
+    the file: it is what the derived view publishes as source_as_of and what
+    tools/check_picks_guard.py measures staleness against. Exit 0 on success;
+    nonzero on failure.
 
 Usage:
   python re-mark-live-picks.py [--path docs/data/live_picks_tracker.json]
@@ -119,6 +122,10 @@ def main() -> int:
             marked_dates.add(close_date)
 
     data["picks"] = picks
+    if marked_dates:
+        # Stamp the moment these closes were written; a derived view built afterwards
+        # must carry a `generated` at or after this, never before it.
+        data["as_of_utc"] = NOW.isoformat(timespec="seconds")
     data["checked_utc"] = NOW.isoformat(timespec="seconds")
     data["marks_source"] = "yfinance daily closes, recomputed %s" % NOW.strftime("%Y-%m-%dT%H:%M:%S+00:00")
     data["marks_coverage"] = {
@@ -139,6 +146,7 @@ def main() -> int:
     print(f"re-marked {len(updated_symbols)} symbols in {path}")
     print(f"  marks_source: {data['marks_source']}")
     print(f"  mark dates: {sorted(marked_dates)}")
+    print(f"  as_of_utc: {data['as_of_utc']}")
     print(f"  not refreshed: {len(not_refreshed)}")
     return 0
 
