@@ -141,18 +141,28 @@ def test_mutating_pipeline_is_caught():
 
 
 # ------------------------------------------------------------------ as_of / regeneration
-def test_artifact_carries_pinned_as_of():
+def test_artifact_carries_a_parseable_as_of():
+    """Whatever marks the shipped artifact is a view of (pinned or live), its
+    source_as_of is the timestamp the page prints as the one basis, so it must be present
+    and parseable."""
     art = read_json(os.path.join(ROOT, ART_REL))
-    assert art.get("source_as_of") == guard.PINNED_AS_OF
+    assert art.get("source_as_of"), "artifact carries no source_as_of"
     assert guard.parse_iso(art["source_as_of"]) is not None
 
 
 def test_stale_as_of_is_surfaced_not_silently_accepted():
-    """The shipped artifact is pinned to 18:56Z; when the live marks move on, the gap is
-    named with its age and the refresh command - it can never read as current."""
-    live = read_json(os.path.join(ROOT, LIVE_REL))
+    """An artifact left on the pinned 18:56Z marks while the live file's as_of moves on
+    is named with its age and the refresh command - it can never read as current. The
+    live marks themselves stay on the pinned snapshot, so the artifact under test is still
+    a faithful view of *something* and only its staleness is at issue."""
+    pinned = pinned_bytes()
+    live = json.loads(pinned)
     live["as_of_utc"] = "2026-12-10T19:00:00+00:00"  # marks unchanged -> pinned scope
-    base, root = make_tree(live_obj=live)
+    # The view as it stood before the live as_of advanced: a build of the pinned source,
+    # which still carries the pinned as_of.
+    stale_view = guard.load_builder(ROOT).build(
+        ROOT, json.loads(pinned), pinned, {"ref": "working-tree"})
+    base, root = make_tree(live_obj=live, art_obj=stale_view)
     try:
         rep = run_guard(root)
         assert rep.failures, "a 72h-stale artifact passed the default window"
