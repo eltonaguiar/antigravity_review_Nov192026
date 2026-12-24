@@ -1977,3 +1977,15 @@ Round 56 tested round 55's own open question: whether config (20,) — the only 
 Numbers: OOS annual SR **1.3688** vs EW base **-0.6584** (crit 1 pass); disjoint halves -1.0820 vs -0.5783 and 2.7443 vs -0.7306 (crit 2 fail); 5000-draw paired bootstrap mean +28.71 bp/day, 95% CI [-23.55, +80.66] bp (crit 3 fail); n_OOS 250 (pass); fragility gate PASS — OOS total +44.82%, drop-top-5 +0.88%, 8/8 LOO positive.
 
 **Verdict: NOT_PROVEN** — criteria 2 and 3 fail; no promotion, no unfreeze, iter22 DSR/PBO rejection stands. New fact: the pre-registered kill condition (OOS <= 0 on the unseen universe) did not trigger — first rule in the lane to be positive on both its selection universe and an unseen one while passing the fragility gate on both, unlike funding_tilt's sign flip. Still one universe, half-2 concentration, wide CI. Paper only, zero capital, no trade recommendation.
+
+## 2026-12-24 09:02:00 EST — Round 57 (logged in strategy_lane; pointer entry)
+
+Round 57 commit in strategy_lane (repo eltonaguiar/GHACTIONS) `9d0d3eb5`, prereg `9c1a3e49`; section appended to `strategy_lane/docs/ROUND_PROGRESS_LOG_2026-12.md`.
+
+Round 57 ran round 56's own stated next step: a second disjoint unseen universe for the frozen sign-vote momentum config (20,). Pre-registered at 2026-12-24 08:57 EST before any number; no sweep, no new trials, trial ledger +0. Panel `daily_ohlcv_holdout_iter93.json` (APT/ARB/OP/SUI/INJ/SEI/TIA/PEPE, 999 common bars, 2024-03-30..2026-12-23 UTC), primary 70/30, n_OOS 300.
+
+Numbers: OOS annual SR **0.7247** vs EW base **-0.5750** (crit 1 pass); halves -0.6176 vs -0.6505 and +1.5918 vs -0.5299 (crit 2 pass, half 1 an absolute loss); 5000-draw paired bootstrap mean +22.84 bp/day, 95% CI **[-33.36, +83.25] bp** (crit 3 fail); n_OOS 300 (pass); fragility gate **FAIL** — OOS total +33.92% but drop-top-5-days **-21.66%**; 8/8 LOO positive. Descriptive fixed-700 variant same shape (0.6890, drop-top-5 -23.48%).
+
+**Verdict: NOT_PROVEN** — criteria 3 and 5 fail; no promotion, no unfreeze, iter22 DSR/PBO rejection stands. Kill condition (OOS <= 0) did not trigger: config (20,) is positive OOS vs a negative base on the core, the NEAR-group (1.3688) and the APT-group (0.7247) — first cross-universe consistency in the lane, unlike funding_tilt's sign flip. Counterweights: transfer strength decayed 1.3688 -> 0.7247, this universe's edge is entirely tail-driven (ex-top-5 negative, unlike round 56's +0.88%), half 1 loses in absolute terms on both unseen universes, CI straddles zero everywhere, no cross-universe pooling was pre-registered, survivorship unresolved. Paper only, zero capital, no trade recommendation.
+
+Next: forward-only shadow clock from 2026-12-24 close onward, or cost sensitivity 6bp -> 10bp (flagged in round 56, still unrun) — whichever is cheaper next run.
