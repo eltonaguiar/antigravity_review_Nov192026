@@ -4,6 +4,7 @@
 Optional per-row fields on live_picks: `paper_label` and `paper_note` hold raw
 HTML snippets (paper-trading caveats) rendered unescaped under the Entry cell.
 """
+import datetime
 import html
 import json
 import re
@@ -551,6 +552,28 @@ def esc(v):
     return html.escape(str(v if v is not None else ""), quote=False)
 
 
+def human_stamp(value):
+    """ISO-8601 stamp -> 'YYYY-MM-DD HH:MM:SS EST' for display.
+
+    The JSON field must stay machine-parseable (tools/check_source_freshness.py
+    parses `generated_at` with datetime.fromisoformat and cannot read a trailing
+    bare " UTC"), so only the rendered badge is humanised.
+    """
+    text = str(value or "").strip()
+    try:
+        stamp = datetime.datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return text
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=datetime.timezone.utc)
+    try:
+        from zoneinfo import ZoneInfo
+        local = stamp.astimezone(ZoneInfo("America/New_York"))
+    except Exception:
+        local = stamp.astimezone(datetime.timezone(datetime.timedelta(hours=-5)))
+    return local.strftime("%Y-%m-%d %H:%M:%S %Z")
+
+
 def main():
     d = json.loads(STATE.read_text(encoding="utf-8"))
     s = d.get("summary", {})
@@ -628,7 +651,7 @@ ul{{max-width:90ch}} code{{font-family:var(--mono);font-size:12px;color:#d7e0e8}
 <span class="badge"><b>Forward validated (paper-monitored only):</b> {esc(s.get('forward_validated'))}</span>
 <span class="badge"><b>Live capital:</b> ${esc(s.get('live_capital'))}</span>
 <span class="badge"><b>Live picks:</b> {esc(s.get('live_picks'))}</span>
-<span class="badge"><b>Updated:</b> {esc(d.get('generated_at'))}</span>
+<span class="badge"><b>Updated:</b> {esc(human_stamp(d.get('generated_at')))}</span>
 </div>
 
 <h2>Per asset class</h2>
