@@ -73,6 +73,7 @@ human index — the JSONL is the detail of record for basis/evidence fields).
 | KF-2026-046 | 2026-12-14 | cot-and-funds | Round 6: managed-money COT on 6 commodity ETFs 0.413 vs 0.422 z=-0.05; fund rank persistence (81 survivors) 0.756 vs 0.752 z=0.05, OOS IC 0.0004 — both NO-IMPROVEMENT; informative null on survivorship-biased universe | measured |
 | KF-2026-047 | 2026-12-14 | vix-futures | Round 6 VIX term-structure carry (168 Cboe expiry files): 6 variants all NO-IMPROVEMENT (best excess Sharpe 0.415 z=1.47); short-M1 variants hit ruin 2018-02-05 (+86.6% in the Mar-18 contract verified in raw file); tail-surviving variants fail costs; SPY 0.75 beats all | measured |
 | KF-2026-048 | 2026-12-14 | survivorship-data | S&P point-in-time audit: membership complete 1996-2026 but only 19.0% of 399 tested removed tickers have usable Yahoo prices (4.6% / 10.9% / 20.7% / 51.3% by decade); corrected EW S&P 500 infeasible 1996-2012, marginal 2013-19, feasible-with-caveats 2020-26 | measured |
+| KF-2026-050 | 2026-12-25 | equity-strategy | Round-7 MAX lottery effect (N=268, z=3.7365): walk-forward Sharpe 0.817 vs EW 0.985, diff −0.168 CI [−0.475,+0.139] z=−1.07, 2/5 folds, all kill rules fired; high-MAX bucket has 16% return but −74% drawdown = risk, not edge | measured |
 
 ## Entries
 
@@ -134,6 +135,7 @@ Detail lives in `key_findings_ledger.jsonl` (same IDs). Headlines with evidence:
 - **KF-2026-046** — `round6_cot/`, `round6_funds/` (reran 5/5 and 6/6 tests + `run.py --offline`).
 - **KF-2026-047** — `round6_vix/` (reran 8/8 tests + `run.py --offline`; Feb-2018 shock verified in raw Cboe file).
 - **KF-2026-048** — `round6_pit/` (reran `run.py --offline`; headline reproduced from cache).
+- **KF-2026-050** — \`round7/max_lottery/\` (reran 5/5 tests + \`run.py\`).
 
 ## How to append
 
