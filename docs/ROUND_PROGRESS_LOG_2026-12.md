@@ -2075,3 +2075,36 @@ H79's level result survives the overlap correction: the block-7 CI still exclude
 2. Drift target done properly: predict the funding change orthogonalised to the current level (residualised on the level rank), or calibrate the mechanical floor by permutation. Would be a new pre-registration, zero trials.
 3. DSR across the accumulated trial family on the selection side: remains open, but every rescue consumes trials.
 4. No new non-live item on the frozen crypto axis without new data or a new universe.
+
+## 2026-12-25 03:15:40 EST — iter114: H85 CSCV PBO of the 40-member funding_tilt grid on the FULL axis (zero trials; family CLOSED)
+
+Pointer: iters 112 (H83 vol-scaled momentum -> NULL) and 113 (H84 cash-regime filter -> FAIL, G1 +0.216 < +0.25, G3 ratio 0.774) were run earlier today and are logged only in `strategy_lane/ITERATION_LOG.md`; this section covers iter114.
+
+Lane artifacts in `C:/Users/zerou/repos/strategy_lane/` (`PREREG_iter114_H85.md`, `h85_pbo_full_axis_iter114.py`, `h85_pbo_full_axis_iter114.json`, `_stdout.txt`). No data refetch (pure accounting on frozen inputs `daily_ohlcv_full_iter101.json`, N=2,319 and `funding_rates_iter99.json`); **zero new strategy trials** (ledger +0). The H76 forward clock had no new closed daily bar; the 2026-12-25 08:00 UTC funding settlement is not in the frozen funding file, so no new mark was claimed.
+
+### Item taken from the honest backlog
+iter113's stated next step (H85), which is also the open DSR-family item: iter98 measured CSCV PBO = 0.1423 for this grid, but on the short 999-bar axis; the family table has run on the full 2,319-bar axis since iter101. Pre-registered rule: PBO < 0.5 -> H85-PBO-PASS (DSR stays the only bar); PBO >= 0.5 -> funding_tilt family closed outright. This round can only demote.
+
+### Pre-registration (written before computing: `PREREG_iter114_H85.md`, 03:14 EST)
+Identical 40-member grid (fw in 7/14/30/45/60 x k in 1-4 x equal/invvol30), same weekly rule and 10bp cost as `test_full_history_funding_tilt_iter99.py`; CSCV S=16 contiguous blocks, all C(16,8)=12,870 splits, remainder dropped from the front (iter98 convention).
+
+### Measured (`h85_pbo_full_axis_iter114.json`)
+Harness reproduction: best-full member fw7_k3_equal full SR 0.888 and best-OOS member fw60_k1_equal OOS SR 0.936 reproduce the family table exactly; DSR z at N=98 for the best-full member is -0.318, also exact. (The prereg text attributed 0.936 to fw7_k3_equal; that was a prereg typo -- 0.936 is the family's best OOS, held by fw60_k1_equal -- not a harness mismatch.)
+
+| metric | full axis | iter98 (999-bar axis) |
+|---|---|---|
+| PBO | **0.6096** | 0.1423 |
+| mean relative rank lambda | 0.4051 | 0.7543 |
+| median OOS Sharpe of IS-best | +0.017 | +0.1155 |
+| share splits IS-best OOS < 0 | 34.1% | 14.6% |
+| most frequent IS-best | fw7_k3_equal (22.7%) | fw7_k3_equal (46.7%) |
+
+DSR ladder (accounting only): best-full fw7_k3_equal, full SR 0.888, z = +0.016 (N=40) / **-0.318 (N=98)** / -0.998 (N=835); best-OOS fw60_k1_equal, OOS SR 0.936 on n_OOS 677, z = -0.916 / -1.250 / -1.930.
+
+### Verdict
+**H85-PBO-FAIL -> the funding_tilt family is closed outright** by the pre-registered rule: on the full axis the in-sample-best config lands in the worse OOS half in 61.0% of splits. iter98's 0.1423 was an artefact of the short 999-bar axis (fewer blocks, ~58-day block length vs 140); it does not survive on the longer axis. The DSR gate was already negative (z -0.318 at N=98, never reaching 0.95 at any N), so both legs of the iter98 gate now fail on the honest axis. Caveat: PBO over 40 correlated variants of one rule is a selection diagnostic, not a test of the frozen book's economics (fw7_k3_equal full SR 0.888, OOS 0.309 stands as measured); CSCV uses the full sample by design. No promotion, no unfreeze; iter22 DSR/PBO rejection stands. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H76 forward clock: promotion needs >= 8 forward weeks and positive net P&L at 10bp; params frozen; next mark when a new closed bar or funding event exists.
+2. Funding_tilt selection line is closed; no rescue without a new pre-registered hypothesis that fixes the rule family before looking at returns (would consume trials).
+3. Momentum branch closed (H81+H83), cash-regime closed (H84 here, H73 donchian). Remaining info on the crypto axis is forward time only.
