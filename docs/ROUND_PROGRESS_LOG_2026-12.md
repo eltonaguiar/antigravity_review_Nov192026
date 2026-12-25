@@ -2108,3 +2108,37 @@ DSR ladder (accounting only): best-full fw7_k3_equal, full SR 0.888, z = +0.016 
 1. H76 forward clock: promotion needs >= 8 forward weeks and positive net P&L at 10bp; params frozen; next mark when a new closed bar or funding event exists.
 2. Funding_tilt selection line is closed; no rescue without a new pre-registered hypothesis that fixes the rule family before looking at returns (would consume trials).
 3. Momentum branch closed (H81+H83), cash-regime closed (H84 here, H73 donchian). Remaining info on the crypto axis is forward time only.
+
+
+## 2026-12-25 06:19:00 EST — iter117: H88 bootstrap stability of donchian member ranking + forward-clock opening (zero trials)
+
+Pointer: iters 115 (H86 donchian CSCV PBO = 0.1748, PASS) and 116 (H87 block-count sensitivity S=10/16/20 -> 0.2579/0.1748/0.1659, BLOCK-STABLE, spread 0.092) were run earlier today and are logged only in `strategy_lane/ITERATION_LOG.md`; this section covers iter117.
+
+Lane artifacts in `C:/Users/zerou/repos/strategy_lane/` (`PREREG_iter117_H88.md`, `h88_member_rank_stability_iter117.py/.json/_stdout.txt`). No data refetch (frozen `daily_ohlcv_full_iter101.json`, N=2,319, common axis T=2,263 from 2020-10-13 to 2026-12-23); zero new strategy trials (ledger +0). H76 forward clock: no new closed daily bar (the 2026-12-25 bar is not closed at run time) -> no new mark.
+
+### Item taken from the honest backlog
+iter116's stated next step (H88): is the H86 donchian pass undermined by member-selection instability? H86's best-full member (L55_vt1_dual1, DSR z@98 +0.744) is not its best-OOS member (L40_vt0_dual0, DSR z@98 -2.298). Cheapest unrun check: resample the frozen member returns and see whether that ranking is stable. No new grid, no retuning.
+
+### Pre-registration (written before computing: `PREREG_iter117_H88.md`, 06:18 EST)
+5000 circular moving-block bootstrap draws of the common-axis day index (block 20 days, seed 88, the same index for all 20 members so cross-member correlation is preserved); per draw rank the 20 members by annualized Sharpe. Gating endpoints, only for L55_vt1_dual1: p_top5 (share of draws rank <= 5) and p_rank1. MEMBER_RANKING_STABLE iff p_top5 >= 0.80 AND p_rank1 >= 0.40; else MEMBER_RANKING_UNSTABLE. Descriptive only: the same for L40_vt0_dual0 and P(L40 ranks above L55).
+
+### Measured (`h88_member_rank_stability_iter117.json`)
+Harness reproduction: L55_vt1_dual1 full Sharpe 1.314 and L40_vt0_dual0 OOS Sharpe 0.165, both exact against the family table.
+
+| member | full-sample rank | p_top5 | p_rank1 | median rank | 95% rank CI |
+|---|---|---|---|---|---|
+| L55_vt1_dual1 (best full) | 1 | **0.7582** | **0.3714** | 2 | [1, 11] |
+| L40_vt0_dual0 (best OOS) | 5 | 0.4812 | 0.0310 | 6 | — |
+
+P(L40 outranks L55) = 0.3158.
+
+### Verdict
+**MEMBER_RANKING_UNSTABLE** by the pre-registered rule (0.7582 < 0.80 and 0.3714 < 0.40). The full-sample best member is top-5 in only 75.8% of resamples and #1 in 37.1%, with a 95% rank interval reaching 11 of 20: the donchian ranking is not resolved by the data, so the best-full vs best-OOS mismatch is sampling noise as much as a selection flaw. This does not overturn H86/H87 (PBO below 0.5 is a separate, less demanding statement); it says the frozen member choice for a forward clock is arbitrary within a broad plateau. No promotion, no unfreeze; iter22 DSR/PBO rejection stands. Paper only, zero capital, no trade recommendation.
+
+### Forward clock (bookkeeping)
+Donchian paper forward clock OPENED at the 2026-12-24 close on L55_vt1_dual1 (params frozen; promotion needs >= 8 forward weeks AND positive net P&L at 10bp; kill rule: cumulative net P&L at 10bp < -10% of notional at any mark). No P&L claimed today — no mark exists yet.
+
+### Backlog after this run
+1. H76 / donchian forward clocks: need new closed daily bars; nothing forward can be marked while the 2026-12-25 bar is open.
+2. Donchian member choice: UNSTABLE ranking means a forward clock on any single member is arbitrary; a pre-registered equal-weight ensemble of the top-k plateau would be the honest alternative (new pre-registration, zero trials).
+3. Funding_tilt family closed (iter114), momentum closed (H81+H83), cash-regime closed (H84). No new non-live item without new data.
