@@ -2171,3 +2171,34 @@ Reproduction exact at 10bp lag 0 (L55 full 1.314, L40 OOS 0.165).
 1. H76 / donchian forward clocks: need new closed daily bars; nothing forward can be marked while the 2026-12-25 bar is open.
 2. Donchian friction: at 10bp the OOS edge is ~0 and lag-1 is negative; any further rescue would be a new pre-registered rule (e.g. lower-turnover variant), consuming trials.
 3. Funding_tilt family closed (iter114), momentum closed (H81+H83), cash-regime closed (H84). No new non-live item without new data.
+
+## 2026-12-25 12:28:00 EST — iter123: H94 walk-forward member re-selection inside the MID exit family (trial ledger +1)
+
+Pointer: iters 121 (H92 turnover control: MID exit cuts L55 turnover 82% and flips OOS 0.016 -> 0.693, lag-1 full 0.590 -> 0.882, H92_TURNOVER_PARTIAL) and 122 (H93 MID selection accounting: PBO 0.435, family median OOS -0.141 -> -0.043, H93_MID_PARTIAL, L55 bootstrap rank 11/20) were run earlier today and are logged only in `strategy_lane/ITERATION_LOG.md`; this section covers iter123.
+
+Lane artifacts in `C:/Users/zerou/repos/strategy_lane/` (`PREREG_iter123_H94.md`, `h94_mid_walkforward_iter123.py/.json/_stdout.txt`). No data refetch (frozen `daily_ohlcv_full_iter101.json`, N=2,319, common axis T=2,263 from 2020-10-13 to 2026-12-23); trial ledger +1 (re-selection procedure on the same 20-member MID grid, no new parameter grid). H76/donchian forward clocks: no new closed daily bar (last closed bar 2026-12-24) -> no new mark.
+
+### Item taken from the honest backlog
+iter122's stated next step (H94), mirroring H90 on the BASE family: does walk-forward re-selection help inside the MID family, whose OOS edge is larger?
+
+### Pre-registration (written before computing: `PREREG_iter123_H94.md`, 12:27 EST)
+MID exit exactly as iter122; walk-forward after 252-day warm-up, re-pick every 63 days by trailing 252-day Sharpe, hold 63 days (no look-ahead); benchmarks on the same window: frozen L55_vt1_dual1 and equal-weight 20-member MID. Gates: G1 WF > L55, G2 WF > EW, G3 PSR z at N_eff = 20*steps > 0, G4 OOS-half WF > L55 and 5000-draw block-20 bootstrap 95% CI of mean daily difference (WF - L55) excluding zero. Kill: <3 distinct members or L55 share < 10%.
+
+### Measured (`h94_mid_walkforward_iter123.json`)
+Reproduction exact (MID L55 full 1.064, OOS 0.693). Evaluated window 2,011 days (2021-06-22 onward), 32 selection steps.
+
+| series | Sharpe (evaluated window) |
+|---|---|
+| walk-forward re-selection (MID) | **0.341** |
+| frozen L55_vt1_dual1 (MID) | 0.559 |
+| equal-weight 20-member MID | **0.847** |
+
+OOS half (day 1,584+): WF -0.680 vs L55 0.693; mean daily difference -0.001725, bootstrap 95% CI [-0.003139, -0.000454]. PSR z at N_eff 640: 0.451. Pick counts: 14 distinct members, L55 chosen in 3/32 steps (share 0.094).
+
+### Verdict
+**H94_INCONCLUSIVE_SELECTION_ARTEFACT** by the pre-registered kill rule (L55 share 0.094 < 0.10), and the substantive numbers are uniformly negative for re-selection: WF 0.341 loses to the frozen L55 (0.559) and badly to equal weight (0.847), the OOS-half difference is -0.97 Sharpe with a bootstrap CI entirely below zero. So the MID family's OOS improvement (H93) is not convertible into a better strategy by naive trailing-Sharpe re-selection; if anything the equal-weight MID portfolio is the only variant that beats the frozen pick on this window (descriptive, not promoted). No promotion, no unfreeze; iter22 DSR/PBO rejection stands. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H76 / donchian forward clocks: need new closed daily bars; nothing forward can be marked while the 2026-12-25 bar is open.
+2. Equal-weight MID portfolio is descriptive-best here; testing it as a rule would need a new pre-registration and consumes trials (H89 already looked at equal weighting on BASE).
+3. Funding_tilt family closed (iter114), momentum closed (H81+H83), cash-regime closed (H84). No new non-live item without new data.
