@@ -2015,3 +2015,29 @@ Round 59 ran the backlog item carried since round 55: selection accounting under
 **Verdict: NOT_PROVEN, label SELECTION_OVERFIT_FLAGGED** — R1 (DSR>=0.95 at N=835) fails on all three universes, R2 (PBO<0.5) fails on all three. This round could only demote and it did: the family's in-sample ranking does not generalise. Caveat: PBO over 15 correlated variants of one rule is a selection diagnostic, not a test of the frozen rule's economics (its OOS SR vs negative bases stands at 1.7201 / 1.3688 / 0.7247); CSCV uses the full sample by design, so it is not an OOS number. No promotion, no unfreeze; iter22 DSR/PBO rejection stands. Paper only, zero capital, no trade recommendation.
 
 Next: forward time is the only remaining source of new information — a shadow forward clock on the frozen config entered at the 2026-12-24 close with a written kill rule; on the selection side any rescue would require a new pre-registered hypothesis (rule family fixed before looking at returns) and would consume trials.
+
+## 2026-12-24 21:07:00 EST — iter108: H79 score information content (frozen axis; pointer entry)
+
+Lane artifacts in `C:/Users/zerou/repos/strategy_lane/` (`PREREG_iter108_H79.md`, `h79_score_information_content_iter108.py`, `h79_score_information_content_iter108.json`). Follows iter107 (H78: DROP the 24h selection variant). No data refetch: H79 is a score audit on frozen inputs.
+
+### Item taken from the honest backlog
+iter107's own stated next step (H79), the cheapest unrun item: it needs no new bars (daily_ohlcv_full_iter101.json, N=2,319) and no refetch (funding_rates_iter99.json frozen), and adds zero strategy trials. The H76 forward clock had no new mark this run (no new closed daily bar and no new funding event since the iter106 mark; next settlement 2026-12-25 08:00 UTC), so nothing forward could be measured.
+
+### Pre-registration (written before computing: `PREREG_iter108_H79.md`, 21:07 EST)
+Question: which selection score actually predicts a symbol's realised funding over the following week? At each of the 322 weekly rebalance dates, per symbol: score60 = 60-day mean daily funding (the frozen clock score); score24 = mean of the last 3 funding events (H78's score, same implementation); target = sum of daily funding over the next 7 days. Statistic = Spearman rank correlation across the 8 symbols per date, averaged over dates, with a chronological half-sample split. Pass rule pre-registered: INFORMATIVE only if mean rho > 0 AND a 5000-draw bootstrap 95% CI (seed 79) excludes 0 AND both disjoint halves have mean rho > 0; else UNINFORMATIVE (NOT_PROVEN). No score is promoted to a strategy by this test.
+
+### Measured (`h79_score_information_content_iter108.json`)
+| score | mean rho | median | % dates > 0 | 5000-draw 95% CI | half 1 | half 2 | verdict |
+|---|---|---|---|---|---|---|---|
+| score60 (60d mean) | **+0.5139** | +0.5863 | 91.6% | [+0.4816, +0.5464] | +0.5465 | +0.4813 | INFORMATIVE |
+| score24 (last 3 events) | **+0.5322** | +0.5952 | 94.1% | [+0.4970, +0.5656] | +0.6175 | +0.4469 | INFORMATIVE |
+
+All 322 rebalance dates scored; none skipped.
+
+### Verdict
+Both scores are INFORMATIVE by the pre-registered rule: next week's realised funding is strongly rank-predictable from either score, and the two are not separable by this test (the 24h score's mean is +0.018 higher, but it decays harder across halves, +0.6175 -> +0.4469 vs +0.5465 -> +0.4813, and the 60d score is the one frozen in the clock). Two honest limits: (1) funding is highly persistent, so predicting it is a weak discriminator between the scores and says nothing about price returns; (2) this does not rehabilitate H78's dropped variant, whose problem was selection instability, not predictive content. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H76 forward clock: promotion needs >= 8 forward weeks and positive net P&L at 10bp; params frozen; next mark when a new closed bar or funding event exists.
+2. DSR across the accumulated trial family on the selection side (the sign-vote family's SELECTION_OVERFIT_FLAGGED verdict, round 59) remains open but every rescue would consume trials; forward time is still the only source of new information.
+3. No new non-live item on the frozen crypto axis without new data or a new universe.
