@@ -2142,3 +2142,32 @@ Donchian paper forward clock OPENED at the 2026-12-24 close on L55_vt1_dual1 (pa
 1. H76 / donchian forward clocks: need new closed daily bars; nothing forward can be marked while the 2026-12-25 bar is open.
 2. Donchian member choice: UNSTABLE ranking means a forward clock on any single member is arbitrary; a pre-registered equal-weight ensemble of the top-k plateau would be the honest alternative (new pre-registration, zero trials).
 3. Funding_tilt family closed (iter114), momentum closed (H81+H83), cash-regime closed (H84). No new non-live item without new data.
+
+## 2026-12-25 09:24:00 EST — iter120: H91 cost and execution-lag robustness of the frozen donchian pick (zero trials)
+
+Lane artifacts in `C:/Users/zerou/repos/strategy_lane/` (`PREREG_iter120_H91.md`, `h91_friction_lag_iter120.py/.json/_stdout.txt`). No data refetch (frozen `daily_ohlcv_full_iter101.json`, N=2,319, common axis T=2,263 from 2020-10-13 to 2026-12-23); zero new strategy trials (ledger +0). H76/donchian forward clocks: no new closed daily bar -> no new mark.
+
+### Item taken from the honest backlog
+iter119's stated next step (H91): the donchian family is the sole open family and its forward clock runs on L55_vt1_dual1, so the cheapest honest check is whether that edge survives realistic friction (higher costs, one extra day of execution delay). Same frozen rule, no new parameter selected on returns.
+
+### Pre-registration (written before computing: `PREREG_iter120_H91.md`, 09:23 EST)
+Cost sweep 5/10/20/30bp on the full 20-member grid; lag test at 10bp with signal and position delayed one extra trading day (vol targeting still uses only realised past returns). Gates: G1 L55 full SR at 30bp > 0.5; G2 L55 OOS SR at 20bp > 0; G3 L55 full SR at 10bp lag-1 > 0.8. All three -> FRICTION_ROBUST, else FRICTION_FAIL.
+
+### Measured (`h91_friction_lag_iter120.json`)
+Reproduction exact at 10bp lag 0 (L55 full 1.314, L40 OOS 0.165).
+
+| scenario | L55 full | L55 OOS | L40 full | L40 OOS | family median full | family median OOS |
+|---|---|---|---|---|---|---|
+| 5bp lag0 | 1.467 | 0.197 | 1.256 | 0.286 | 1.131 | 0.039 |
+| 10bp lag0 (baseline) | 1.314 | 0.016 | 1.163 | 0.165 | 0.970 | −0.141 |
+| 20bp lag0 | 1.009 | −0.337 | 0.977 | −0.077 | 0.646 | −0.444 |
+| 30bp lag0 | 0.705 | −0.680 | 0.790 | −0.320 | 0.341 | −0.842 |
+| 10bp lag1 | 0.593 | −0.582 | 1.011 | −0.441 | 0.623 | −0.562 |
+
+### Verdict
+**H91_FRICTION_FAIL**: G1 holds (0.705 > 0.5) but G2 fails (OOS −0.337 at 20bp) and G3 fails (lag-1 full 0.593 < 0.8). The edge is strongly friction-sensitive: doubling cost to 20bp flips the OOS Sharpe negative, and one extra day of latency cuts full-sample Sharpe by more than half (1.314 -> 0.593) and takes OOS to −0.582. The forward clock's promotion bar (positive net P&L at 10bp) is therefore not a margin of safety: at 10bp OOS is already ~0, and the baseline's OOS edge sits entirely in the 5bp world. This does not overturn H86/H87 (PBO is a selection diagnostic); it says the frozen pick's economics need near-frictionless execution. No promotion, no unfreeze; iter22 DSR/PBO rejection stands. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H76 / donchian forward clocks: need new closed daily bars; nothing forward can be marked while the 2026-12-25 bar is open.
+2. Donchian friction: at 10bp the OOS edge is ~0 and lag-1 is negative; any further rescue would be a new pre-registered rule (e.g. lower-turnover variant), consuming trials.
+3. Funding_tilt family closed (iter114), momentum closed (H81+H83), cash-regime closed (H84). No new non-live item without new data.
