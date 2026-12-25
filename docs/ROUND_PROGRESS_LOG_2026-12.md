@@ -2202,3 +2202,33 @@ OOS half (day 1,584+): WF -0.680 vs L55 0.693; mean daily difference -0.001725, 
 1. H76 / donchian forward clocks: need new closed daily bars; nothing forward can be marked while the 2026-12-25 bar is open.
 2. Equal-weight MID portfolio is descriptive-best here; testing it as a rule would need a new pre-registration and consumes trials (H89 already looked at equal weighting on BASE).
 3. Funding_tilt family closed (iter114), momentum closed (H81+H83), cash-regime closed (H84). No new non-live item without new data.
+
+## 2026-12-25 15:32:00 EST - iter127: H98 inverse-vol per-symbol weighting of L55 MID (trial ledger +1)
+
+Pointer: iters 124 (H95 equal-weight MID rule: H95_EW_MID_RULE_PARTIAL, EW OOS 0.026 was in-sample illusion), 125 (H96 leave-one-out of the L55 MID OOS edge: H96_BROAD, min drop 0.354 at BNB) and 126 (H97 cash-regime filter: H97_FILTER_REJECTED, filtered OOS 0.613 < 0.693) ran earlier today and are logged only in `strategy_lane/ITERATION_LOG.md`; this section covers iter127.
+
+Lane artifacts in `C:/Users/zerou/repos/strategy_lane/` (`PREREG_iter127_H98.md`, `h98_invvol_mid_iter127.py/.json/_stdout.txt`). No data refetch (frozen `daily_ohlcv_full_iter101.json`, N=2,319, common axis T=2,263 from 2020-10-13 to 2026-12-23); trial ledger +1 (fixed weighting scheme, no new parameter grid). H76/donchian forward clocks: no new closed daily bar -> no new mark.
+
+### Item taken from the honest backlog
+iter126's stated next step (H98): H96 showed the one surviving OOS edge is thin and uneven across symbols, so the cheapest honest test is whether sizing down the noisiest legs (inverse-vol weights, causal 30d vol) harvests it better than equal weight. Same frozen rule, no new parameter selected on returns.
+
+### Pre-registration (written before computing: `PREREG_iter127_H98.md`, 15:31 EST)
+Identical MID machine, 10bp, 70/30 split (k70 = 1,584, n_OOS 679); only the cross-sectional weight changes: `pos[s] * (1/vol_s) / sum(1/vol_j)` over open symbols, vol from returns up to t-1, portfolio vol target and cost model unchanged. Gates: G1 OOS > baseline; G2 gain >= 0.10; G3 both disjoint OOS halves better; G4 reproduction; G5 5000-draw block-20 bootstrap 95% CI of mean daily OOS difference excludes zero and is positive; G6 full-sample not harmed (>= baseline - 0.10).
+
+### Measured (`h98_invvol_mid_iter127.json`)
+Reproduction exact (baseline OOS 0.693, full 1.064).
+
+| series | IS | OOS | full |
+|---|---|---|---|
+| L55 MID equal weight (baseline) | 1.211 | **0.693** | 1.064 |
+| L55 MID inverse-vol weight | 1.168 | **0.763** | 1.051 |
+
+OOS halves: half 1 inv 0.178 vs base 0.192 (worse); half 2 inv 1.430 vs base 1.275 (better). Bootstrap mean daily OOS difference +0.000061, 95% CI [−0.000093, +0.000226] (includes 0).
+
+### Verdict
+**H98_INVVOL_PARTIAL**: G1 passes (0.763 > 0.693) but G2 fails (+0.069 < 0.10), G3 fails (first OOS half worse), and G5 fails (bootstrap CI includes zero). G4 and G6 pass. Inverse-vol sizing nudges the OOS Sharpe up by 0.07 but the improvement is not distinguishable from zero and is concentrated in the second OOS half only, so it is not a rule. Equal weight stays the honest default; the donchian OOS edge remains thin. No promotion, no unfreeze; iter22 DSR/PBO rejection stands. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H76 / donchian forward clocks: need new closed daily bars; nothing forward can be marked while the 2026-12-25 bar is open.
+2. Weighting line (equal vs inverse-vol vs cash-regime) is now exhausted: none beats equal weight on the standing battery; a further variant would need a new pre-registered idea, not a tweak.
+3. Funding_tilt family closed (iter114), momentum closed (H81+H83), cash-regime family closed (H84). No new non-live item without new data.
