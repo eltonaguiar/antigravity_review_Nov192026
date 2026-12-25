@@ -2041,3 +2041,37 @@ Both scores are INFORMATIVE by the pre-registered rule: next week's realised fun
 1. H76 forward clock: promotion needs >= 8 forward weeks and positive net P&L at 10bp; params frozen; next mark when a new closed bar or funding event exists.
 2. DSR across the accumulated trial family on the selection side (the sign-vote family's SELECTION_OVERFIT_FLAGGED verdict, round 59) remains open but every rescue would consume trials; forward time is still the only source of new information.
 3. No new non-live item on the frozen crypto axis without new data or a new universe.
+
+## 2026-12-25 00:20:00 EST — iter111: H82 overlap-robustness of H79's funding-score audit + persistence check (frozen axis; pointer entry)
+
+Lane artifacts in `C:/Users/zerou/repos/strategy_lane/` (`PREREG_iter111_H82.md`, `h82_overlap_drift_iter111.py`, `h82_overlap_drift_iter111.json`). Follows iter108 (H79: both funding selection scores INFORMATIVE for next-week realised funding). No data refetch: frozen `daily_ohlcv_full_iter101.json` (N=2,319) and `funding_rates_iter99.json`; zero new strategy trials.
+
+### Item taken from the honest backlog
+The cheapest unrun item was a robustness check on H79 itself rather than the DSR-family accounting: H79's 7-day target windows overlap across consecutive weekly dates, so its i.i.d.-date bootstrap understates the standard error, and funding is so persistent that predicting the funding LEVEL may say nothing about funding DRIFT. Both weaknesses are inherent to the measurement and neither had been checked. The DSR-family item stays open because every rescue there consumes trials; the H76 forward clock had no new mark (no new closed bar on disk, next funding settlement 2026-12-25 08:00 UTC).
+
+### Pre-registration (written before computing: `PREREG_iter111_H82.md`, 00:11 EST)
+LEVEL robustness: 5000-draw circular moving-block bootstrap (block = 7 consecutive dates, seed 82) 95% CI of the mean Spearman; LEVEL_ROBUST iff mean > 0 and block CI excludes 0 for both scores. DRIFT: target = mean daily funding over the next 7 days minus the current 60d mean; DRIFT_INFORMATIVE iff mean rho > 0, i.i.d. CI excludes 0 and both halves > 0; DRIFT_MEAN_REVERTING iff CI excludes 0 with mean < 0; else PERSISTENCE_ONLY. No promotion, no ledger entry.
+
+### Measured (`h82_overlap_drift_iter111.json`)
+Harness reproduction: level score60 +0.5139 and score24 +0.5322 exactly match H79.
+
+| target | score | mean rho | median | % dates > 0 | block-7 95% CI | i.i.d. 95% CI | half 1 | half 2 | verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| level (next-7d sum) | score60 | **+0.5139** | +0.5863 | 91.6% | [+0.4645, +0.5625] | [+0.4816, +0.5464] | +0.5465 | +0.4813 | LEVEL_ROBUST |
+| level (next-7d sum) | score24 | **+0.5322** | +0.5952 | 94.1% | [+0.4894, +0.5753] | [+0.4970, +0.5656] | +0.6175 | +0.4469 | LEVEL_ROBUST |
+| drift (next-7d mean − 60d mean) | score60 | **−0.2966** | −0.3333 | 24.2% | — | [−0.3401, −0.2521] | −0.3282 | −0.2650 | DRIFT_MEAN_REVERTING |
+| drift (next-7d mean − 60d mean) | score24 | **+0.0926** | +0.0952 | 56.8% | — | [+0.0474, +0.1393] | +0.0862 | +0.0990 | DRIFT_INFORMATIVE |
+
+All 322 rebalance dates scored; none skipped.
+
+### Verdict
+H79's level result survives the overlap correction: the block-7 CI still excludes 0 for both scores, though it is only modestly wider (score60 half-width 0.049 vs 0.032 i.i.d.) because weekly date-level correlations are not strongly autocorrelated. The drift readings are pre-registered but WEAKLY INTERPRETABLE, and this is recorded as a caveat, not a rescue: the drift target contains the negative of the current level by construction, so a score correlated with the level is mechanically pushed negative even with no predictability. score60's −0.2966 is therefore NOT evidence of mean reversion in funding; the honest reading is that it sits between the pure-mechanical floor and zero, i.e. the level persists. score24's +0.0926 (both halves +0.09) is the only drift signal that is not mechanically forced negative, and it is small. Net: the H79 verdict stands as LEVEL_ROBUST; no drift claim is promoted; no promotion, no unfreeze; iter22 DSR/PBO rejection stands. Paper only, zero capital, no trade recommendation.
+
+### Also on disk, not yet logged
+`strategy_lane` also holds unlogged iter109 (H80 momentum-redundancy audit: Spearman(60d funding score, trailing 30d return) mean −0.032, halves −0.023/−0.041 → "distinct", funding adds nothing beyond momentum, rho_part −0.006) and iter110 (H81: one pre-registered 30d cross-sectional momentum spec, k=2, weekly, 10bp → full SR 0.1767, OOS SR −1.1138, DSR z −2.088, permutation p 0.174 → "null", momentum branch closed). Both artifacts were produced after the iter108 entry; neither has a log section in this repo or in `strategy_lane/docs/` yet. Recorded here as a pointer only.
+
+### Backlog after this run
+1. H76 forward clock: promotion needs >= 8 forward weeks and positive net P&L at 10bp; params frozen; next mark when a new closed bar or funding event exists.
+2. Drift target done properly: predict the funding change orthogonalised to the current level (residualised on the level rank), or calibrate the mechanical floor by permutation. Would be a new pre-registration, zero trials.
+3. DSR across the accumulated trial family on the selection side: remains open, but every rescue consumes trials.
+4. No new non-live item on the frozen crypto axis without new data or a new universe.
