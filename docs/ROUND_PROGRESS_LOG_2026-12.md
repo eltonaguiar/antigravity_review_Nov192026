@@ -2232,3 +2232,34 @@ OOS halves: half 1 inv 0.178 vs base 0.192 (worse); half 2 inv 1.430 vs base 1.2
 1. H76 / donchian forward clocks: need new closed daily bars; nothing forward can be marked while the 2026-12-25 bar is open.
 2. Weighting line (equal vs inverse-vol vs cash-regime) is now exhausted: none beats equal weight on the standing battery; a further variant would need a new pre-registered idea, not a tweak.
 3. Funding_tilt family closed (iter114), momentum closed (H81+H83), cash-regime family closed (H84). No new non-live item without new data.
+
+## 2026-12-25 18:36:00 EST - iter131: H102 rolling-Sharpe regime gate on L55 MID (trial ledger +1)
+
+Pointer: iters 128 (H99 DSR accounting across the trial family: H99_DSR_NEFF_NOT_CLEARED, best p at family N_eff 0.9974, at search N_eff 0.855), 129 (H100 cost sensitivity: H100_COST_ROBUST with secondary H100_CARRY_HURTS) and 130 (H101 rolling 1-year Sharpe: H101_STABLE) ran earlier today and are logged only in `strategy_lane/ITERATION_LOG.md`; this section covers iter131.
+
+Lane artifacts in `C:/Users/zerou/repos/strategy_lane/` (`PREREG_iter131_H102.md`, `h102_regime_gate_iter131.py/.json/_stdout.txt`). No data refetch (frozen `daily_ohlcv_full_iter101.json`, N=2,319, common axis T=2,263 from 2020-10-13 to 2026-12-23); trial ledger +1. H76/donchian forward clocks: no new closed daily bar -> no new mark.
+
+### Item taken from the honest backlog
+iter130's stated next step (H102): H101 showed the rolling-1y Sharpe of the L55 MID rule is positive in 83% of strict OOS windows - is that structure exploitable by trading only when the trailing Sharpe is positive, or is it descriptive? (The DSR backlog item iter127 named was already run at iter128: H99_DSR_NEFF_NOT_CLEARED.)
+
+### Pre-registration (written before computing: `PREREG_iter131_H102.md`, 18:40 EST)
+Gate at day t = trailing 365-day Sharpe of the UNGATED baseline path using strictly prior returns (causal; warm-up open). Gate OFF -> all target weights zero (donchian state keeps updating, turnover charged); idle cash 0% in the primary, 4% T-bill descriptive; vol targeting unchanged, 10bp, 70/30 split (n_OOS 679). Gates: G1 reproduction; G2 gated OOS > 0.693; G3 gain >= 0.10; G4 both disjoint OOS halves better; G5 5000-draw block-20 bootstrap 95% CI of mean daily OOS diff excludes zero and positive; G6 full >= 1.064 - 0.10. All -> H102_GATE_PROMOTABLE; G1+G2 only -> H102_GATE_PARTIAL; else H102_GATE_REJECTED.
+
+### Measured (`h102_regime_gate_iter131.json`)
+Reproduction exact (baseline OOS 0.693, full 1.064).
+
+| series | IS | OOS | full |
+|---|---|---|---|
+| L55 MID ungated (baseline) | 1.211 | **0.693** | 1.064 |
+| gated, cash 0% | 0.952 | **0.349** | 0.774 |
+| gated, cash 4% (descriptive) | - | 0.359 | 0.801 |
+
+OOS halves: half 1 gated 0.192 vs base 0.192 (tie); half 2 gated 0.539 vs base 1.275. Bootstrap mean daily OOS diff -0.000425, 95% CI [-0.001355, +0.000193]. Gate OFF on 20.2% of full-path days, 9.4% of OOS days; 50 flips; OOS turnover 0.0954 vs 0.0874.
+
+### Verdict
+**H102_GATE_REJECTED**: G1 passes, G2 fails (0.349 < 0.693), and G3, G4, G5, G6 fail too. The H101 positivity structure is descriptive, not exploitable: gating on trailing Sharpe halves the OOS Sharpe, harms the full sample (0.774 vs 1.064) and adds turnover with no bootstrap-detectable benefit. The regime-gating line is now exhausted (H97 vol-tercile and H102 trailing-Sharpe both rejected); the forward clock stays armed on the ungated rule (H101_STABLE). No promotion, no unfreeze; iter22 DSR/PBO rejection stands. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H76 / donchian forward clocks: need new closed daily bars; nothing forward can be marked while the 2026-12-25 bar is open.
+2. No cheap unrun non-live item remains: weighting (H98/H102), cost/carry (H100), ensembles (H89/H95), walk-forward (H90/H94) and DSR/PBO accounting (H99) are exhausted; a new rule needs a new pre-registered idea, not a tweak.
+3. Funding_tilt family closed (iter114), momentum closed (H81+H83), cash-regime family closed (H84).
