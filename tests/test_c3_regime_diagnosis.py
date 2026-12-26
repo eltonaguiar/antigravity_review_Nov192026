@@ -179,11 +179,25 @@ CASES = [
     ("the committed artifacts match a fresh run", case_artifacts_are_current),
 ]
 
-for name, fn in CASES:
+def run_case(name, fn):
     check(name, fn)
+    ok, _, err = results[-1]
+    assert ok, err
 
-fails = [r for r in results if not r[0]]
-for ok, name, err in results:
-    print("%s  %s%s" % ("PASS" if ok else "FAIL", name, "" if ok else "  -- " + err))
-print("\n%d/%d passed" % (len(results) - len(fails), len(results)))
-sys.exit(1 if fails else 0)
+
+if __name__ == "__main__":
+    # Direct run: PASS/FAIL per case, exit 1 on any fail.
+    for name, fn in CASES:
+        run_case(name, fn)
+    fails = [r for r in results if not r[0]]
+    for ok, name, err in results:
+        print("%s  %s%s" % ("PASS" if ok else "FAIL", name, "" if ok else "  -- " + err))
+    print("\n%d/%d passed" % (len(results) - len(fails), len(results)))
+    sys.exit(1 if fails else 0)
+else:
+    # Imported by pytest: one collected test per case instead of sys.exit at import.
+    import pytest
+
+    @pytest.mark.parametrize(("name", "fn"), CASES, ids=[c[0] for c in CASES])
+    def test_case(name, fn):
+        run_case(name, fn)
