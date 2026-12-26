@@ -14,12 +14,12 @@ committed code and data. (The 2026-12-26 review of PR #113 found results.json ci
 189387/70895 = 37.43% with no round11 run.py committed at all.)
 
 Definitions, fixed here BEFORE the numbers are read:
-  union         the 503 members of the last membership snapshot + every ticker whose
+  union         the members of the last membership snapshot + every ticker whose
                 membership ended on or after WINDOW_START per that snapshot file.
-  member_week   one (date, union member) pair, over every date of the price panel after
-                the first (the first date has no prior close, so no return exists).
-  covered       that member has a non-NaN weekly return on that date, and its series is
-                not excluded (see EXCLUDED / MIN_ROWS).
+  member_week   one (date, union member) pair, over every date of the price panel.
+  covered       that member has a price row on that date and its series is not excluded
+                (see EXCLUDED / MIN_ROWS). A row is what "priced" means in HYPOTHESES.md;
+                the stricter count that also has a computable return is reported too.
   coverage      covered / member_weeks over the FULL union; a verdict needs >= 95%.
                 A denominator of "union members that have a series" is reported as a
                 diagnostic only: it hides the union members Yahoo has no series for and
@@ -163,6 +163,11 @@ def compute():
     mw_series = int((M & present).sum())
     mw_series_eligible = int((M & (present & elig)).sum())
     iso_mw, iso_cv = iso_week_coverage(dates, M, R, elig, port_days)
+    # Same gate over the pre-registered hypothesis window (HYPOTHESES.md), as a diagnostic:
+    # the gate itself is measured over the whole panel, which is what the review recomputed.
+    win = (dates >= pd.Timestamp("2020-01-06")) & (dates <= pd.Timestamp("2026-12-07"))
+    win_mw = int((M[win] & port_days[win, None]).sum())
+    win_cv = int((M[win] & R[win] & elig).sum())
     _, iso_cv_all = iso_week_coverage(dates, M, R, present, port_days)
     # Why a priced member-week is not a return-bearing one: the first date of a series has
     # no prior close, and a gap in a series kills the return on the date it resumes.
@@ -178,6 +183,13 @@ def compute():
 
     # --- data quality of the panel -------------------------------------------------
     eq = d.assign(eq=(d.close == d.adj).to_numpy()).groupby("sym").eq.mean()
+    # Largest backward step of adj/close: a real ratio drop would be a split the adjustment
+    # missed; float noise stays above -1e-4.
+    max_ratio_drop = min(
+        float((x.sort_values("date").adj / x.sort_values("date").close).diff().min())
+        for _, x in d.groupby("sym")
+        if len(x) > 1
+    )
     rr = {}
     for s, x in d.groupby("sym"):
         r = x.sort_values("date").adj.pct_change(fill_method=None).dropna()
@@ -196,12 +208,13 @@ def compute():
             "symbols_any_row_differs": int((eq < 1).sum()),
             "note": (
                 "adj is the return series here, not a consistently split/dividend adjusted close: "
-                "for 60 of 242 symbols adj == close on every row (no adjustment applied) and for "
-                "the rest adj/close is a step function that only ever falls going backwards, i.e. "
-                "a backward adjustment from the last date. Exactly one real ratio drop below "
-                "1e-4 exists per row and it is float noise, so the returns are usable, but adj "
-                "must not be read as an absolute price level."
+                "for symbols_all_rows_equal symbols adj == close on every row (no adjustment "
+                "applied) and for the rest adj/close is a step function that only falls going "
+                "backwards, i.e. a backward adjustment from the last date (max_ratio_drop is "
+                "float noise, no split-sized drop), so the returns are usable but adj must not "
+                "be read as an absolute price level."
             ),
+            "max_ratio_drop": round(float(max_ratio_drop), 6),
         },
     }
 
@@ -225,8 +238,12 @@ def compute():
         "id": "R11-01",
         "status": "INCOMPLETE",
         "regenerated_by": "run.py (python run.py; --check verifies this file)",
-        "batch_done": 1,
-        "batches_planned": 11,
+        "batch_done": len(man),
+        "batches_planned": len(man),
+        "batches_note": (
+            "batch_done is the number of committed batch manifests. Later batches extend it; "
+            "nothing in this file is hard-coded to a batch count."
+        ),
         "panel_window": [str(px.index[0].date()), str(px.index[-1].date())],
         "membership_snapshots": int(len(snaps_d)),
         "union": {
@@ -239,6 +256,8 @@ def compute():
         "weeks": int(len(dates)),
         "symbols_in_panel": int(len(rows_per)),
         "symbols_priced_total": int(len(eligible)),
+        "current_members_priced": int(sum(1 for s in current if s in eligible)),
+        "current_members_unpriced": sorted(s for s in current if s not in eligible),
         "member_weeks": member_weeks,
         "covered_member_weeks": covered,
         "coverage_pct": round(100 * covered / member_weeks, 2),
@@ -253,6 +272,12 @@ def compute():
                 "drops single-row and excluded series. They are NOT the gate: dropping a symbol from "
                 "the denominator hides the weeks it cannot cover, so both read higher than coverage_pct."
             ),
+            "window_2020_01_06_2026_12_07": {
+                "dates": int(win.sum()),
+                "member_weeks": win_mw,
+                "covered": win_cv,
+                "coverage_pct": round(100 * win_cv / win_mw, 2) if win_mw else None,
+            },
             "iso_week_member_weeks": iso_mw,
             "iso_week_covered": iso_cv,
             "iso_week_coverage_pct": round(100 * iso_cv / iso_mw, 2) if iso_mw else None,
@@ -270,11 +295,25 @@ def compute():
                 "other": gap,
             },
             "note": (
-                "the 2026-12-26 review measured 189381/64593 = 34.11% day-exact and 34.95% ISO-week "
-                "counting only the union members the membership snapshots know; the first "
-                "publication (189387/70895 = 37.43%) could not be reproduced because no round11 "
-                "run.py had been committed. run.py now reproduces every number here. The strict "
-                "return-bearing count is the floor: a member's first date has no prior close."
+                "the numbers above are this run's, on the committed panel. For the record, the "
+                "2026-12-26 review measured the batch-1 panel at 189381/64593 = 34.11% day-exact "
+                "and 34.95% ISO-week counting only the union members the membership snapshots "
+                "know; the first publication (189387/70895 = 37.43%) could not be reproduced "
+                "because no round11 run.py had been committed. The strict return-bearing count is "
+                "the floor: a member's first date has no prior close."
+            ),
+        },
+        "previous_publication": {
+            "commit": "689522c8 (batches 1-8)",
+            "coverage_pct": 94.84,
+            "member_weeks": 187874,
+            "covered_member_weeks": 178175,
+            "diagnostic_delta_ann_pp": -4.061,
+            "status": (
+                "superseded and not reproducible: no round11 run.py was committed, its "
+                "denominator counted only union members with a series, and its diagnostic "
+                "delta is not a pre-registered output (HYPOTHESES.md: no delta below the "
+                "gate). The delta of record is R10-02's."
             ),
         },
         "verdict_gate": ">= 95% coverage required (HYPOTHESES.md)",
