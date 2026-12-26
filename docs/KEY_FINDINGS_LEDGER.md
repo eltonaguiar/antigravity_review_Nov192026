@@ -76,6 +76,9 @@ human index — the JSONL is the detail of record for basis/evidence fields).
 | KF-2026-050 | 2026-12-25 | equity-strategy | Round-7 MAX lottery effect (N=268, z=3.7365): walk-forward Sharpe 0.817 vs EW 0.985, diff −0.168 CI [−0.475,+0.139] z=−1.07, 2/5 folds, all kill rules fired; high-MAX bucket has 16% return but −74% drawdown = risk, not edge | measured |
 | KF-2026-051 | 2026-12-25 | equity-strategy | Round-7 pre-FOMC drift: scheduled variants excess Sharpe 0.315 / 0.375 vs EW 0.6265, z −1.10 / −0.93, 1-2/5 folds, all kill rules; 'all' variants are look-ahead (diagnostics); drift t 1.5-1.8 too weak | measured |
 | KF-2026-052 | 2026-12-25 | commodity-futures-strategy | Round-8 pre-2014 commodity low-vol (N=274, z=3.7421): diff +0.318 CI [−0.382,+1.018] z=0.89, 2/3 folds, 2008 drawdown cut ~7pp; sign agrees with all later samples but CI includes 0 — NO-IMPROVEMENT | measured |
+| KF-2026-053 | 2026-12-26 | crypto-strategy | Round-9 BTC vol-percentile x SMA100 gate (N=280, z=3.7475): Sharpe 0.518 vs B&H 0.630, diff −0.112 CI [−1.066,+0.841] z=−0.23, 2/5 folds; vol gate adds nothing over plain trend (V1 +0.363 vs V3 +0.241) — NO-IMPROVEMENT | measured |
+| KF-2026-054 | 2026-12-26 | survivorship-data | R10-01: EW-38 minus SPY Sharpe edge is +0.131 after 2020 (CI [−0.122,+0.383]) vs +0.193 before (CI [+0.087,+0.300]) — not concentrated pre-2020 (H rejected), kill rule not fired; PIT correction still material | measured |
+| KF-2026-055 | 2026-12-26 | survivorship-data | R10-02 PIT-sample delta 2020-2026: survivor EW 15.67%/yr vs PIT 8.20%/yr = −7.47pp CI [−10.69,−4.83]; split membership −2.29 + delisting −5.18; 76/143 removed names have data; survivor benchmark inflated (hypothesis supported) | measured |
 
 ## Entries
 
@@ -140,6 +143,9 @@ Detail lives in `key_findings_ledger.jsonl` (same IDs). Headlines with evidence:
 - **KF-2026-050** — \`round7/max_lottery/\` (reran 5/5 tests + \`run.py\`).
 - **KF-2026-051** — `round7/prefomc/` (reran `run.py --offline` + causality harness 6/6).
 - **KF-2026-052** — `round8/commodity_lowvol_pre2014/` (5/5 tests + `run.py`).
+- **KF-2026-053** — `crypto/round9_volgate/` (5/5 tests + `run.py`).
+- **KF-2026-054** — `round10/surv_window/` (3/3 tests + `run.py`).
+- **KF-2026-055** — `round10/pit_sample/` (PIT EW vs survivor EW, 356 weeks).
 
 ## How to append
 
