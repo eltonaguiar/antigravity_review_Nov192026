@@ -281,7 +281,7 @@ def _tradeable_clause(pr):
     if sweep is not None:
         parts.append(f"the legacy tradeable_next_open sweep ({sweep}%) is still published so a "
                      f"regression to look-ahead stays visible")
-    if per.get("gate_floor"):
+    if per.get("gate_floor") and per.get("engines_unscored_below_floor") is not None:
         parts.append(
             f"a per-engine verdict needs n&ge;{per.get('gate_floor')} gate-sample rows, so "
             f"{per.get('engines_unscored_below_floor')} engines are UNSCORED, not passed on too "
@@ -312,12 +312,18 @@ def ledger_clause():
         f"identity {'holding' if rows.get('identity_holds') else 'BROKEN'}, "
         f"{rows.get('quarantined_duplicates', 0)} duplicate removed and "
         f"{rows.get('exit_before_entry', 0)} exit-before-entry. "
-        f"<b>T4 measures convention fit, not tradeability</b>: <b>{pr.get('within_pct')}% of "
-        f"{pr.get('matched')} matched rows</b> reproduce the ledger's own return from bar OHLC under "
-        f"the measured per-engine convention, on the panel that reproduces each engine's prices "
-        f"(metric <code>{pr.get('metric')}</code>; median implied cost {cost.get('median')} bps, "
-        f"{pr.get('sampled'):,} rows sampled at holdout seed {holdout.get('seed')} of "
-        f"{holdout.get('of_rows'):,}), against a 25 bps tolerance and an 80% bar that were not changed. "
+        + (
+            f"<b>T4 measures convention fit, not tradeability</b>: <b>{pr.get('within_pct')}% of "
+            f"{pr.get('matched')} matched rows</b> reproduce the ledger's own return from bar OHLC under "
+            f"the measured per-engine convention, on the panel that reproduces each engine's prices "
+            f"(metric <code>{pr.get('metric')}</code>; median implied cost {cost.get('median')} bps, "
+            f"{pr.get('sampled'):,} rows sampled at holdout seed {holdout.get('seed')} of "
+            f"{holdout.get('of_rows'):,}), against a 25 bps tolerance and an 80% bar that were not changed. "
+            if pr.get("within_pct") is not None and pr.get("matched") else
+            f"<b>T4 measures convention fit, not tradeability</b>: this build's artifact matched "
+            f"<b>0 of {pr.get('sampled'):,} sampled rows</b> on the price panel, so no fit percentage exists "
+            f"to quote (the artifact's own gate list marks the convention-fit check failed; a null is not a pass). "
+        )
         + _tradeable_clause(pr)
         if rows and pr else "The ledger reconciliation artifact is incomplete this build, so no fill figure is quoted."
     )
@@ -423,6 +429,10 @@ def benchmark_clause():
     b = (_LEDGER.get("benchmark") or {})
     if not b:
         return "The benchmark comparison could not be read this build, so no beat-rate is quoted."
+    if not b.get("strategies_counted") or b.get("beat_pct") is None:
+        return ("The benchmark reality check is not computable this build: the artifact counts 0 rows with a "
+                "named benchmark, so no beat-rate is quoted (the ledger's own gate list marks the "
+                "majority-beat-benchmark check failed; an empty block is not a pass).")
     med = b.get("median_excess_sharpe_by_class") or {}
     neg = [k for k, v in med.items() if isinstance(v, (int, float)) and v < 0]
     pos = [k for k, v in med.items() if isinstance(v, (int, float)) and v >= 0]
