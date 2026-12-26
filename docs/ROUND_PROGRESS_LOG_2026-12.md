@@ -2329,3 +2329,34 @@ Reproduction exact (MID OOS 0.693, OOS turnover 0.0874, full 1.064). 1000 seeds,
 ### Backlog after this run
 1. H76 funding clock: mark still needs the funding events since the iter106 mark (nothing pending flagged; not done this run).
 2. No other cheap unrun non-live item: weighting, cost/carry, ensembles, walk-forward, DSR/PBO accounting, the regime-gating family and now the MID-control line (H109/H110) are all exhausted; a new rule would need a new pre-registered idea.
+
+## 2026-12-26 03:49 EST - iter143: H114 cross-family blend (donchian L55 MID x funding tilt fw7_k3_equal) (trial ledger +1)
+
+Pointer: iters 140 (H111 funding-dispersion conditioning), 141 (H112 leg-neutralise the funding clock's beta) and 142 (H113 constrain the book beta at construction) ran since the last section and are logged only in `strategy_lane/ITERATION_LOG.md`; this section covers iter143. H113's Next-hypothesis line pre-registered H114's bar before any blend was computed.
+
+Lane artifacts in `C:/Users/zerou/repos/strategy_lane/` (`PREREG_iter143_H114.md`, `h114_cross_family_blend_iter143.py/.json/_stdout.txt`). No data refetch (frozen `daily_ohlcv_full_iter101.json`, N=2,319; funding `funding_rates_iter99.json`); trial ledger +1. Markets crypto-only (Saturday, US equities/futures closed) and the last closed crypto bar is still 2026-12-25 (the 2026-12-26 UTC candle is open), so the H76 and donchian forward clocks get no new mark (H76 is CLOCK_OPEN, 1 day marked of the >=8 weeks needed).
+
+### Item taken from the honest backlog
+iter142's stated next hypothesis (H114): blend the two open families and see whether the combination beats both components OOS on Sharpe and drawdown. It is the cheapest unrun non-live item; the DSR item is not taken because H99 already measured it (n_eff 1.91, p 0.9974) and re-running would change no verdict.
+
+### Pre-registration (written before computing: `PREREG_iter143_H114.md`; components fixed as the family table's best-FULL members L55_vt1_dual1 and fw7_k3_equal, never the best-OOS members, to avoid selecting on the metric under test)
+Components exactly as `discover.py` builds them (D daily with the 30-day vol target 0.30/cap 2.0; F weekly 7-day clock, k=3 equal weight), 10 bp inside each. Alignment on the common daily window t in [60, N-2]; B50 = 0.5D+0.5F (primary) and BIV = inverse-60d-vol weights updated weekly with a 10 bp weight-drift charge (secondary). 70/30 chronological split of the aligned window. Gates: G1 reproduction of both components' family-table full-sample Sharpes to 1e-9; G2 B50 OOS Sharpe >= max(component OOS) + 0.10; G3 |B50 OOS maxDD| <= min(component |maxDD|); G4 B50 beats both components in BOTH disjoint OOS halves; G5 5000-draw block-20 bootstrap 95% CI of the mean daily OOS difference (B50 - best component) has lower bound > 0.
+
+### Measured (`h114_cross_family_blend_iter143.json`)
+G1 exact (D 1.313882 vs discover 1.313882; F 0.887982 vs 0.887982). Aligned window 2020-10-17..2026-12-18, 2,254 days, split 2025-02-10, OOS 677 days.
+
+| series | IS Sharpe | OOS Sharpe | full | OOS maxDD |
+|---|---|---|---|---|
+| D (donchian L55 MID) | 1.836 | -0.054 | 1.331 | -0.521 |
+| F (funding fw7_k3_equal) | 1.044 | 0.309 | 0.888 | -0.156 |
+| B50 (50/50, primary) | 2.110 | 0.061 | **1.629** | -0.246 |
+| BIV (inverse-vol) | 1.941 | 0.099 | 1.557 | -0.177 |
+
+OOS daily correlation of the two components is -0.117 (slightly negative, so diversification is real in the IS/full sample: the blend's full-sample Sharpe 1.629 beats both). OOS halves: B50 0.064 / 0.058 vs D 0.018 / -0.131 and F 0.117 / 0.552. Bootstrap mean daily OOS difference -0.000099, 95% CI [-0.000958, +0.000851].
+
+### Verdict
+**H114_NOT_PROVEN**: G1 passes; G2 fails (B50 OOS 0.061 against a bar of 0.409), G3 fails (drawdown depth 0.246 vs the shallower component's 0.156), G4 fails (both halves), G5 fails (CI includes zero, point estimate negative). The blend is the best full-sample strategy of the three (1.629) but its OOS edge is nil - the diversification benefit seen in-sample does not survive the split, and BIV does not rescue it (OOS 0.099 < F's 0.309). No promotion, no unfreeze; donchian remains the sole open family, H99 DSR accounting still fails and the gate stays closed. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. No cheap unrun non-live item remains: the rule families, weighting, cost/carry, ensembles, walk-forward, DSR/PBO accounting, the regime-gating family, the MID-control line (H109/H110) and now cross-family blending (H114) are all exhausted or not proven; a new item needs a new pre-registered idea.
+2. The forward clocks (H76 funding clock, donchian forward clock) are the only remaining source of new information; both need a new closed daily bar (next: 2026-12-26 UTC close).
