@@ -744,7 +744,14 @@ def remeasure_row(row, rec):
         "measured_applied_bps": applied,
         "basis_bps_rt": basis,
         "delta_bps": round(basis - applied, 4),
-        "direction": rec["direction"],
+        # The pin records what the audit FOUND; the reported direction has to
+        # agree with the basis this row actually carries. A declaration already
+        # raised to the measurement (basis == declared) has nothing left to
+        # correct, so it is reported as already_at_declared, not as a correction.
+        "direction": ("already_at_declared"
+                      if declared is not None and basis <= declared
+                      and rec["direction"] == "declaration_corrected_to_measured"
+                      else rec["direction"]),
         "applied_source": applied_source,
         "gross_available": gross_available,
         "adjudication": rec["evidence"],
@@ -968,7 +975,12 @@ def apply(payload):
         if row is None:
             continue
         basis = m["basis_bps_rt"]
-        b, a = m["before"], (m.get("published_after") or m["after"])
+        # `a` feeds the republish below, which reads fields only the full
+        # after-stats dict carries (t_iid, t_clustered, t_source, fixed_is_oos,
+        # holdout, ann_pct, ann_exact_pct). published_after is a five-key
+        # display dict for the report (see line ~1168) - preferring it here
+        # raised KeyError('t_iid') on the first row with a published t_iid.
+        b, a = m["before"], m["after"]
         delta_pp = (m["measured_applied_bps"] - basis) / 100.0     # after - before
         ev = row.setdefault("evidence", {})
         tr = m["_trades_after"]
