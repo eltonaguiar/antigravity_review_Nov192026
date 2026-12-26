@@ -2419,3 +2419,33 @@ Per-row `trials_total/variants` is an integer for only 40.7% of rows (mechanism 
 ### Backlog after this run
 1. H122's post-hoc: reconcile the cumulative counter to a per-family count (the counter increments per evaluated variant; its final value 771 vs 110 distinct pairs vs 835 registry rows is the remaining accounting gap).
 2. The forward clocks (H76 funding clock, donchian forward clock) need a new closed daily bar (next: 2026-12-26 UTC close).
+
+## 2026-12-26 13:02 EST - iter155: H126 family-count seed vs multi-variant filter for the trial counter (accounting only, 0 new trials)
+
+Pointer: iters 152 (H123 counter reconcile), 153 (H124 re-run gap) and 154 (H125 queue tally) ran since the last section and are logged only in `strategy_lane/ITERATION_LOG.md`; this section covers iter155.
+
+Lane artifacts in `C:/Users/zerou/repos/strategy_lane/` (`PREREG_iter155_H126.md`, `h126_family_seed_iter155.py/.json/_stdout.txt`). No data refetch; the frozen iter149 DSR engine (L55 donchian, full SR 1.314, T=2,263) was reused for the gate; 0 new strategy trials. Markets crypto-only and the last closed bar is still 2026-12-25, so the forward clocks get no new mark.
+
+### Item taken from the honest backlog
+H125's stated next hypothesis (H126): is the counter's per-round under-advance a family-count seed (M1: `trials_total` was seeded from the round's distinct queued families before becoming cumulative) or a multi-variant filter (M2: it counts only rows whose `variants` field is 1)?
+
+### Pre-registration (written before computing: `PREREG_iter155_H126.md`)
+Under-set U = rounds where the increment is below the round's registry row count (defined from the registry alone): 15 rounds. C1 (M2): share of U with increment == rows - multi-variant rows >= 0.80. C2 (M1): share of U with increment == distinct queued families >= 0.80. C3 gate: DSR z at N in {771 counter, 835 rows, 110 pairs, sum of variant-filtered rows} < 1.645. Exactly one of C1/C2 must hold for a SUPPORTED verdict.
+
+### Measured (`h126_family_seed_iter155.json`)
+| check | value | pass |
+|---|---|---|
+| C1 variant-filter match (15 rounds) | 0.0667 | no |
+| C2 family-seed match (15 rounds) | 0.0000 | no |
+| C3 DSR z: 771 / 835 / 110 / 24 | +0.087 / +0.064 / +0.704 / +1.288 | yes |
+
+811 of 835 registry rows match a results row with `variants` > 1, so the variant-filtered total is only 24 - a filter cannot produce a 4-per-round deficit. Every round in U queues 6 families while the increments are 10-11 (or 0) - the family seed fails too.
+
+**Verdict: H126_NOT_SUPPORTED** - neither mechanism explains the under-advance, as pre-registered.
+
+### Post-hoc (labelled, not used for the verdict)
+The cumulative offset rows - counter runs 0, 0, 23, 8, then grows by exactly 4 at 14 rounds spread across the WHOLE history (not only the early rounds), ending at 64 (= 835 - 771). In all 14 rounds with deficit exactly 4, RB-MA-ZN is the only family with exactly 4 rows. The first 23-row round raises the counter by 0 and the next round spills +15 (increment 29 for 14 rows), leaving the remaining 8. Every candidate N keeps z > 0 except the reported 119,879, and none clears z = 1.645: the gate stays closed. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H127: does `trials_total` equal rows minus RB-MA-ZN's rows in those 14 rounds (the counter omits one family per round), and is the initial 8 a one-round write lag of the 23-row round?
+2. The forward clocks (H76 funding clock, donchian forward clock) need a new closed daily bar (next: 2026-12-26 UTC close).
