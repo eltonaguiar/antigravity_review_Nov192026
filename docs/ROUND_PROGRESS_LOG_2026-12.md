@@ -2389,3 +2389,33 @@ Per year (descriptive): alpha_ann +0.75/+0.83/+0.83/+0.44/+0.63/+0.25/-0.32 for 
 ### Backlog after this run
 1. No cheap unrun non-live item remains: rule families, weighting, cost/carry, ensembles, walk-forward, DSR/PBO accounting, regime gating, the MID-control line and cross-family blending are exhausted or not proven; a new item needs a new pre-registered idea.
 2. The forward clocks (H76 funding clock, donchian forward clock) are the only remaining source of new information; both need a new closed daily bar (next: 2026-12-26 UTC close).
+
+## 2026-12-26 09:58 EST - iter151: H122 decompose the reported evaluation count (accounting only, 0 new trials)
+
+Pointer: iters 148 (H119 residual momentum), 149 (H120 DSR break-even N) and 150 (H121 trial dedup, which pre-registered H122) ran since the last section and are logged only in `strategy_lane/ITERATION_LOG.md`; this section covers iter151.
+
+Lane artifacts in `C:/Users/zerou/repos/strategy_lane/` (`PREREG_iter151_H122.md`, `h122_trial_decompose_iter151.py/.json/_stdout.txt`, post-hoc `h122_trial_cumulative_iter151.json`). No data refetch, no returns recomputed beyond the frozen iter149 DSR engine (L55 donchian, full SR 1.314, T=2,263); 0 new strategy trials. Markets crypto-only and the last closed bar is still 2026-12-25, so the forward clocks get no new mark.
+
+### Item taken from the honest backlog
+iter150's stated next hypothesis (H122): is the 119,879 reported trials (305 results rows) selection multiplicity or documented inner loops (parameter grids, folds) repeated per row? It decides whether the DSR gate may be quoted at hypothesis-level N. Cheapest unrun non-live item: an accounting pass over already-frozen files.
+
+### Pre-registration (written before computing: `PREREG_iter151_H122.md`)
+C1 REPETITION: trial-weight share in rounds where every row has the same `trials_total` >= 0.90. C2 GRID RECONCILIATION: among rounds with a `queue_R-*.json`, weight share with round value == sum of documented parameter-grid sizes >= 0.80. C3 NOTES (descriptive). H122_SUPPORTED iff C1 AND C2; otherwise the evaluation count stands as claimed multiplicity and the conservative quote (z -1.162) remains the honest one.
+
+### Measured (`h122_trial_decompose_iter151.json`)
+| check | value | pass |
+|---|---|---|
+| C1 repetition weight share (51 rounds, median 6 rows) | 0.0000 | no |
+| C2 grid reconciliation (0 of 51 rounds with queue) | 0.0000 | no |
+| C3 notes documenting loops | 0.0000 | - |
+
+Per-row `trials_total/variants` is an integer for only 40.7% of rows (mechanism medians 91-366, range 1-748). Documented parameter grids total 1,048 across all 63 queue files, 114x below the reported sum.
+
+**Verdict: H122_NOT_SUPPORTED** - neither repetition nor the documented parameter grid explains the evaluation count, as pre-registered.
+
+### Post-hoc (labelled, not used for the verdict; `h122_trial_cumulative_iter151.json`)
+`trials_total` is a cumulative running counter, not a per-row count: it is monotone non-decreasing in timestamp within every asset class (fraction 1.0) and every mechanism (>= 0.98), and its global final value is 771. The 119,879 is that counter summed over 305 rows (155x the final value), so neither the sum nor the grid is the right N. DSR z for L55 at N=771 is +0.0873 (vs +0.7037 at 110 distinct pairs, +0.0642 at 835 registry rows, -1.1624 at 119,879). The honest trial count is therefore still unsettled, and every candidate N below ~1,045 keeps z > 0 while none clears z = 1.645: the gate stays closed either way. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H122's post-hoc: reconcile the cumulative counter to a per-family count (the counter increments per evaluated variant; its final value 771 vs 110 distinct pairs vs 835 registry rows is the remaining accounting gap).
+2. The forward clocks (H76 funding clock, donchian forward clock) need a new closed daily bar (next: 2026-12-26 UTC close).
