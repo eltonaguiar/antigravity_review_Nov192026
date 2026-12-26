@@ -2449,3 +2449,34 @@ The cumulative offset rows - counter runs 0, 0, 23, 8, then grows by exactly 4 a
 ### Backlog after this run
 1. H127: does `trials_total` equal rows minus RB-MA-ZN's rows in those 14 rounds (the counter omits one family per round), and is the initial 8 a one-round write lag of the 23-row round?
 2. The forward clocks (H76 funding clock, donchian forward clock) need a new closed daily bar (next: 2026-12-26 UTC close).
+
+## 2026-12-26 16:06 EST - iter158: H129 is the RB-MA-ZN exclusion principled? (accounting only, 0 new trials)
+
+Pointer: iters 156 (H127 counter vs RB-MA-ZN rows) and 157 (H128 exact counter reconstruction, which pre-registered H129) ran since the last section and are logged only in `strategy_lane/ITERATION_LOG.md`; this section covers iter158.
+
+Lane artifacts in `C:/Users/zerou/repos/strategy_lane/` (`PREREG_iter158_H129.md`, `h129_rb_family_iter158.py/.json/_stdout.txt`). No data refetch and no returns recomputed beyond the frozen iter149 DSR engine (L55 donchian, full SR 1.314, T=2,263); 0 new strategy trials. Markets crypto-only (Saturday, US equities/futures closed) and the last closed crypto bar is still 2026-12-25 (the 2026-12-26 UTC candle is open), so the H76 and donchian forward clocks get no new mark.
+
+### Item taken from the honest backlog
+iter157's stated next hypothesis (H129): H128 showed the counter equals `cumsum(rows - RB-MA-ZN rows) - 4`, so is the exclusion of all 60 RB-MA-ZN rows principled (audit/reconciliation rows, not trials) or a counter bug? It is the cheapest unrun non-live item: an accounting pass over already-frozen files.
+
+### Pre-registration (written before computing: `PREREG_iter158_H129.md`)
+For each of the 60 RB-MA-ZN registry rows: P1 QUEUE-GRID PRESENT (family in its round's queue and the variant's key=value pairs all lie in the queued parameter grid), P2 RESULTS PRESENT ((round_id, family) in results.jsonl; best/worst variant match descriptive), P3 FLAGGED NON-TRIAL (pre-fixed verdict set {AUDIT, RECON, RECONCILE, SKIP, NOT_A_TRIAL} or audit/reconcil notes). A1 = (1-P1) >= 0.80, A2 = (1-P2) >= 0.80, A3 = P3 >= 0.80; H129_SUPPORTED iff (A1 or A2 or A3) AND the DSR gate (z < 1.645 at N in {771, 775, 835, 110}).
+
+### Measured (`h129_rb_family_iter158.json`)
+| check | value | pass |
+|---|---|---|
+| P1 queue-grid present (60 rows, 15 rounds) | 1.0000 | A1 no |
+| P2 results present (60 rows) | 1.0000 | A2 no |
+| P2 best/worst variant match | 0.0000 | - |
+| P3 flagged non-trial | 0.0000 | A3 no |
+
+All 60 rows are queued RB-MA-ZN variants (`fast|side|slow` grid, 4 per round over 15 rounds), all have a matching results row, and none carries a verdict from the pre-registered non-trial set. Gate passes: DSR z 771 +0.087, 775 +0.086, 835 +0.064, 110 pairs +0.704, all < 1.645.
+
+**Verdict: H129_NOT_SUPPORTED** as pre-registered - the exclusion is not shown principled by the fixed criteria; N stays 835 for multiplicity quoting and 771 remains a defective tally. Paper only, zero capital, no trade recommendation.
+
+### Post-hoc (labelled, not used for the verdict)
+Every one of the 60 RB-MA-ZN rows has verdict `NOT_RUN` and its results-row notes read `NOT_RUN missing data ZN=F` (best/worst null): the family was queued and registered but never evaluated on returns, because the ZN=F series was missing. So the rows are arguably not trials - but `NOT_RUN` was not in the pre-registered flag set, so this run does not claim that. A follow-up H130 can pre-register the widened flag set (verdict NOT_RUN with a missing-data note) and, if it passes, quote N at 775 and retire 835; the gate is closed at every candidate N either way.
+
+### Backlog after this run
+1. H130: does the pre-registered widened non-trial flag (verdict NOT_RUN AND a missing-data note) cover >= 80% of the 60 RB-MA-ZN rows, and is N=775 then the honest multiplicity quote?
+2. The forward clocks (H76 funding clock, donchian forward clock) need a new closed daily bar (next: 2026-12-26 UTC close).
