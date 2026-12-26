@@ -2202,3 +2202,130 @@ OOS half (day 1,584+): WF -0.680 vs L55 0.693; mean daily difference -0.001725, 
 1. H76 / donchian forward clocks: need new closed daily bars; nothing forward can be marked while the 2026-12-25 bar is open.
 2. Equal-weight MID portfolio is descriptive-best here; testing it as a rule would need a new pre-registration and consumes trials (H89 already looked at equal weighting on BASE).
 3. Funding_tilt family closed (iter114), momentum closed (H81+H83), cash-regime closed (H84). No new non-live item without new data.
+
+## 2026-12-25 15:32:00 EST - iter127: H98 inverse-vol per-symbol weighting of L55 MID (trial ledger +1)
+
+Pointer: iters 124 (H95 equal-weight MID rule: H95_EW_MID_RULE_PARTIAL, EW OOS 0.026 was in-sample illusion), 125 (H96 leave-one-out of the L55 MID OOS edge: H96_BROAD, min drop 0.354 at BNB) and 126 (H97 cash-regime filter: H97_FILTER_REJECTED, filtered OOS 0.613 < 0.693) ran earlier today and are logged only in `strategy_lane/ITERATION_LOG.md`; this section covers iter127.
+
+Lane artifacts in `C:/Users/zerou/repos/strategy_lane/` (`PREREG_iter127_H98.md`, `h98_invvol_mid_iter127.py/.json/_stdout.txt`). No data refetch (frozen `daily_ohlcv_full_iter101.json`, N=2,319, common axis T=2,263 from 2020-10-13 to 2026-12-23); trial ledger +1 (fixed weighting scheme, no new parameter grid). H76/donchian forward clocks: no new closed daily bar -> no new mark.
+
+### Item taken from the honest backlog
+iter126's stated next step (H98): H96 showed the one surviving OOS edge is thin and uneven across symbols, so the cheapest honest test is whether sizing down the noisiest legs (inverse-vol weights, causal 30d vol) harvests it better than equal weight. Same frozen rule, no new parameter selected on returns.
+
+### Pre-registration (written before computing: `PREREG_iter127_H98.md`, 15:31 EST)
+Identical MID machine, 10bp, 70/30 split (k70 = 1,584, n_OOS 679); only the cross-sectional weight changes: `pos[s] * (1/vol_s) / sum(1/vol_j)` over open symbols, vol from returns up to t-1, portfolio vol target and cost model unchanged. Gates: G1 OOS > baseline; G2 gain >= 0.10; G3 both disjoint OOS halves better; G4 reproduction; G5 5000-draw block-20 bootstrap 95% CI of mean daily OOS difference excludes zero and is positive; G6 full-sample not harmed (>= baseline - 0.10).
+
+### Measured (`h98_invvol_mid_iter127.json`)
+Reproduction exact (baseline OOS 0.693, full 1.064).
+
+| series | IS | OOS | full |
+|---|---|---|---|
+| L55 MID equal weight (baseline) | 1.211 | **0.693** | 1.064 |
+| L55 MID inverse-vol weight | 1.168 | **0.763** | 1.051 |
+
+OOS halves: half 1 inv 0.178 vs base 0.192 (worse); half 2 inv 1.430 vs base 1.275 (better). Bootstrap mean daily OOS difference +0.000061, 95% CI [−0.000093, +0.000226] (includes 0).
+
+### Verdict
+**H98_INVVOL_PARTIAL**: G1 passes (0.763 > 0.693) but G2 fails (+0.069 < 0.10), G3 fails (first OOS half worse), and G5 fails (bootstrap CI includes zero). G4 and G6 pass. Inverse-vol sizing nudges the OOS Sharpe up by 0.07 but the improvement is not distinguishable from zero and is concentrated in the second OOS half only, so it is not a rule. Equal weight stays the honest default; the donchian OOS edge remains thin. No promotion, no unfreeze; iter22 DSR/PBO rejection stands. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H76 / donchian forward clocks: need new closed daily bars; nothing forward can be marked while the 2026-12-25 bar is open.
+2. Weighting line (equal vs inverse-vol vs cash-regime) is now exhausted: none beats equal weight on the standing battery; a further variant would need a new pre-registered idea, not a tweak.
+3. Funding_tilt family closed (iter114), momentum closed (H81+H83), cash-regime family closed (H84). No new non-live item without new data.
+
+## 2026-12-25 18:36:00 EST - iter131: H102 rolling-Sharpe regime gate on L55 MID (trial ledger +1)
+
+Pointer: iters 128 (H99 DSR accounting across the trial family: H99_DSR_NEFF_NOT_CLEARED, best p at family N_eff 0.9974, at search N_eff 0.855), 129 (H100 cost sensitivity: H100_COST_ROBUST with secondary H100_CARRY_HURTS) and 130 (H101 rolling 1-year Sharpe: H101_STABLE) ran earlier today and are logged only in `strategy_lane/ITERATION_LOG.md`; this section covers iter131.
+
+Lane artifacts in `C:/Users/zerou/repos/strategy_lane/` (`PREREG_iter131_H102.md`, `h102_regime_gate_iter131.py/.json/_stdout.txt`). No data refetch (frozen `daily_ohlcv_full_iter101.json`, N=2,319, common axis T=2,263 from 2020-10-13 to 2026-12-23); trial ledger +1. H76/donchian forward clocks: no new closed daily bar -> no new mark.
+
+### Item taken from the honest backlog
+iter130's stated next step (H102): H101 showed the rolling-1y Sharpe of the L55 MID rule is positive in 83% of strict OOS windows - is that structure exploitable by trading only when the trailing Sharpe is positive, or is it descriptive? (The DSR backlog item iter127 named was already run at iter128: H99_DSR_NEFF_NOT_CLEARED.)
+
+### Pre-registration (written before computing: `PREREG_iter131_H102.md`, 18:40 EST)
+Gate at day t = trailing 365-day Sharpe of the UNGATED baseline path using strictly prior returns (causal; warm-up open). Gate OFF -> all target weights zero (donchian state keeps updating, turnover charged); idle cash 0% in the primary, 4% T-bill descriptive; vol targeting unchanged, 10bp, 70/30 split (n_OOS 679). Gates: G1 reproduction; G2 gated OOS > 0.693; G3 gain >= 0.10; G4 both disjoint OOS halves better; G5 5000-draw block-20 bootstrap 95% CI of mean daily OOS diff excludes zero and positive; G6 full >= 1.064 - 0.10. All -> H102_GATE_PROMOTABLE; G1+G2 only -> H102_GATE_PARTIAL; else H102_GATE_REJECTED.
+
+### Measured (`h102_regime_gate_iter131.json`)
+Reproduction exact (baseline OOS 0.693, full 1.064).
+
+| series | IS | OOS | full |
+|---|---|---|---|
+| L55 MID ungated (baseline) | 1.211 | **0.693** | 1.064 |
+| gated, cash 0% | 0.952 | **0.349** | 0.774 |
+| gated, cash 4% (descriptive) | - | 0.359 | 0.801 |
+
+OOS halves: half 1 gated 0.192 vs base 0.192 (tie); half 2 gated 0.539 vs base 1.275. Bootstrap mean daily OOS diff -0.000425, 95% CI [-0.001355, +0.000193]. Gate OFF on 20.2% of full-path days, 9.4% of OOS days; 50 flips; OOS turnover 0.0954 vs 0.0874.
+
+### Verdict
+**H102_GATE_REJECTED**: G1 passes, G2 fails (0.349 < 0.693), and G3, G4, G5, G6 fail too. The H101 positivity structure is descriptive, not exploitable: gating on trailing Sharpe halves the OOS Sharpe, harms the full sample (0.774 vs 1.064) and adds turnover with no bootstrap-detectable benefit. The regime-gating line is now exhausted (H97 vol-tercile and H102 trailing-Sharpe both rejected); the forward clock stays armed on the ungated rule (H101_STABLE). No promotion, no unfreeze; iter22 DSR/PBO rejection stands. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H76 / donchian forward clocks: need new closed daily bars; nothing forward can be marked while the 2026-12-25 bar is open.
+2. No cheap unrun non-live item remains: weighting (H98/H102), cost/carry (H100), ensembles (H89/H95), walk-forward (H90/H94) and DSR/PBO accounting (H99) are exhausted; a new rule needs a new pre-registered idea, not a tweak.
+3. Funding_tilt family closed (iter114), momentum closed (H81+H83), cash-regime family closed (H84).
+
+## 2026-12-25 21:41:00 EST - iter135: H106 market-breadth cash gate on L55 MID (trial ledger +1) + donchian forward-clock mark
+
+Pointer: iters 132 (H103 CSCV PBO over the 60-member union: H103_PBO_CLEARED, PBO 0.262), 133 (H104 annual walk-forward re-selection: H104_INCONCLUSIVE_SELECTION_ARTEFACT) and 134 (H105 significance of donchian equal-weight: H105_EW_EDGE_NOT_SIGNIFICANT) ran earlier today and are logged only in `strategy_lane/ITERATION_LOG.md`; this section covers iter135.
+
+Lane artifacts in `C:/Users/zerou/repos/strategy_lane/` (`PREREG_iter135_H106.md`, `h106_breadth_gate_iter135.py/.json/_stdout.txt`, `mark_donchian_clock_iter135.py`, `donchian_forward_clock_iter135.json`). No data refetch (frozen `daily_ohlcv_full_iter101.json`, N=2,319, common axis T=2,263 from 2020-10-13 to 2026-12-23); trial ledger +1.
+
+### Item taken from the honest backlog
+iter134's stated next hypothesis (H106): breadth (share of coins above their 200d SMA) is the one untested regime signal after H97 (vol tercile) and H102 (trailing Sharpe) were both rejected - the regime-gating line was declared exhausted, so this tests whether the *signal family* was the problem or gating itself. Vol-tercile was deliberately not re-tested.
+
+### Forward-clock mark (zero new trials)
+iter133 flagged that a new closed bar existed and left the mark undone. The frozen L55_vt1_dual1 clock was recomputed from `daily_ohlcv.json` with a reproduction check at the old as_of (2026-12-23: 30d vol 0.4411, scale 0.68 - exact match to the iter101 clock) and marked to the 2026-12-25 bar: vol 0.4398, scale 0.682, all 8 symbols FLAT (each close 33-43% below its 55d high, 9-17% above its 55d low), gross exposure 0, equity mark 1.0.
+
+### Pre-registration (written before computing: `PREREG_iter135_H106.md`, 21:41 EST)
+Gate OFF when breadth < 0.5, breadth from closes up to t-1 only, SMA window 200, warm-up open, 10bp, 70/30 split (n_OOS 679). Gates: G1 reproduction; G2 gated OOS > 0.693; G3 gain >= 0.10; G4 both disjoint OOS halves better; G5 5000-draw block-20 bootstrap 95% CI of the mean daily OOS difference has lower bound > 0; G6 full >= 1.064 - 0.10.
+
+### Measured (`h106_breadth_gate_iter135.json`)
+Reproduction exact (baseline OOS 0.693, full 1.064).
+
+| series | IS | OOS | full |
+|---|---|---|---|
+| L55 MID (baseline) | 1.211 | **0.693** | 1.064 |
+| breadth-gated, cash 0% | 1.682 | **0.885** | 1.474 |
+| breadth-gated, cash 4% (descriptive) | - | 1.026 | 1.553 |
+
+OOS halves: half 1 gated 0.591 vs base 0.192; half 2 gated 1.301 vs 1.275. OOS by year: 2025 0.606 vs 0.583, 2026 1.269 vs 0.808. Bootstrap mean daily OOS diff -0.000075, 95% CI [-0.001485, +0.001307]. Gate OFF on 46.3% of full days (68.3% OOS), 61 flips, OOS turnover 0.0652 vs 0.0874.
+
+### Verdict
+**H106_BREADTH_GATE_PARTIAL**: G1-G4 and G6 pass, G5 fails. The first gate variant to raise OOS Sharpe (+0.19), improve both OOS halves and not harm the full sample - but the bootstrap CI includes zero and the mean daily difference is slightly negative, so the gain is volatility and turnover reduction, not extra return; with the book in cash on 68% of OOS days it is largely a lower-exposure version of the same strategy, and a Sharpe ratio of a mostly-cash series is not evidence of edge. Not a rule, not promoted; donchian remains the sole open family, forward clock unchanged and flat, H99 DSR accounting still fails and the gate stays closed. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H107: split-point robustness of the L55 MID OOS edge (all tail splits 50/50..80/20 reported, no selection) - is 0.693 an artefact of the single 70/30 cut?
+2. H76 funding clock: mark needs the funding events since the iter106 mark (not done this run).
+3. No other cheap unrun non-live item: weighting, cost/carry, ensembles, walk-forward, DSR/PBO accounting and the regime-gating signal family are all exhausted.
+
+## 2026-12-26 00:46:37 EST - iter139: H110 exposure-matched control for L55 MID (trial ledger +1)
+
+Pointer: iters 136 (H107 split-point robustness: H107_SPLIT_ROBUST), 137 (H108 cost/lag sensitivity: H108_COST_LAG_ROBUST) and 138 (H109 turnover-matched control: H109_PARTIAL) ran since the last section and are logged only in `strategy_lane/ITERATION_LOG.md`; this section covers iter139.
+
+Lane artifacts in `C:/Users/zerou/repos/strategy_lane/` (`PREREG_iter139_H110.md`, `h110_exposure_matched_control_iter139.py/.json/_stdout.txt`, `_h110_seeds_iter139.json`). No data refetch (frozen `daily_ohlcv_full_iter101.json`, N=2,319, common axis T=2,263 from 2020-10-13 to 2026-12-23); trial ledger +1. Markets crypto-only; the last closed bar is still 2026-12-25 (the 2026-12-26 UTC candle is open), so the H76 and donchian forward clocks get no new mark.
+
+### Item taken from the honest backlog
+iter138's stated next hypothesis (H110): H109 thinned the plain L55 flip rule to MID's turnover but left the control de-levered (18% of names kept) before the vol target re-levered it. H110 renormalises the kept positions every day to MID's own gross exposure, removing that de-lever/re-lever confound. The DSR item was not taken: H99 already measured it (n_eff 1.91 for donchian, p 0.9974 at n_eff) and it still fails; re-running it would change no verdict.
+
+### Pre-registration (written before computing: `PREREG_iter139_H110.md`, ~00:45 EST; header typo corrected inside the file)
+Control: plain L55 flip rule masked by per-seed uniforms, then renormalised to MID's daily gross exposure; q per seed by 24-step bisection on OOS mean turnover to 0.0874, acceptance 0.001; 1000 seeds; same vol target and 10bp. Gates: G1 reproduction (0.693 / 0.0874 / 1.064); G2 >=95% of seeds matched within 0.001; H110_MID_BEATS_EXPOSURE_MATCHED if MID >= p95 at >=6 of 7 splits; H110_MID_EXPLAINED_BY_EXPOSURE if MID <= median at >=6 of 7; H110_PARTIAL otherwise.
+
+### Measured (`h110_exposure_matched_control_iter139.json`)
+Reproduction exact (MID OOS 0.693, OOS turnover 0.0874, full 1.064). 1000 seeds, q in [0.121, 0.369]. Realised OOS turnover 0.0845-0.0904 (median 0.08738): 383 seeds within 0.001, 736 within 0.002, all 1000 within 0.005 (median abs error 0.0013).
+
+| split | MID | control median | control p95 | frac seeds >= MID |
+|---|---|---|---|---|
+| 0.50 | 1.021 | 1.010 | 1.513 | 0.493 |
+| 0.55 | 0.686 | 0.793 | 1.405 | 0.616 |
+| 0.60 | 0.956 | 0.876 | 1.520 | 0.431 |
+| 0.65 | 1.188 | 0.917 | 1.598 | 0.308 |
+| 0.70 | 0.693 | 0.754 | 1.432 | 0.548 |
+| 0.75 | 0.731 | 0.558 | 1.316 | 0.355 |
+| 0.80 | 1.150 | 0.547 | 1.327 | 0.099 |
+
+### Verdict
+**H110_PARTIAL**: G1 passes, G2 fails (38.3% matched against a 95% bar at the pre-registered 0.001 tolerance - the mask is discrete so the bisection cannot hit 0.001 for most seeds, but every seed is within 0.005 and the median error is 0.0013, i.e. the control is effectively turnover-matched). MID clears p95 at 0 of 7 splits and sits at or below the median at 2 of 7. Descriptively (not a gate): MID's mean rank collapses from ~90th percentile in H109 to ~40th percentile here (mean frac >= MID 0.41), so H109's apparent MID superiority was largely the de-lever/re-lever confound of the thinned control - with equal exposure and equal turnover, the plain rule matches or beats the hysteresis at most splits. The "MID adds value beyond trading less" claim is NOT proven and is now weaker than after H109. No promotion, no unfreeze; donchian remains the sole open family, H99 DSR accounting still fails and the gate stays closed. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H76 funding clock: mark still needs the funding events since the iter106 mark (nothing pending flagged; not done this run).
+2. No other cheap unrun non-live item: weighting, cost/carry, ensembles, walk-forward, DSR/PBO accounting, the regime-gating family and now the MID-control line (H109/H110) are all exhausted; a new rule would need a new pre-registered idea.
