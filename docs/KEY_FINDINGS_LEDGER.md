@@ -79,6 +79,7 @@ human index — the JSONL is the detail of record for basis/evidence fields).
 | KF-2026-053 | 2026-12-26 | crypto-strategy | Round-9 BTC vol-percentile x SMA100 gate (N=280, z=3.7475): Sharpe 0.518 vs B&H 0.630, diff −0.112 CI [−1.066,+0.841] z=−0.23, 2/5 folds; vol gate adds nothing over plain trend (V1 +0.363 vs V3 +0.241) — NO-IMPROVEMENT | measured |
 | KF-2026-054 | 2026-12-26 | survivorship-data | R10-01: EW-38 minus SPY Sharpe edge is +0.131 after 2020 (CI [−0.122,+0.383]) vs +0.193 before (CI [+0.087,+0.300]) — not concentrated pre-2020 (H rejected), kill rule not fired; PIT correction still material | measured |
 | KF-2026-055 | 2026-12-26 | survivorship-data | R10-02 PIT-sample delta 2020-2026: survivor EW 15.67%/yr vs PIT 8.20%/yr = −7.47pp CI [−10.69,−4.83]; split membership −2.29 + delisting −5.18; 76/143 removed names have data; survivor benchmark inflated (hypothesis supported) | measured |
+| KF-2026-056 | 2026-12-26 | survivorship-data | R11-01 FULL PIT rebuild: coverage 95.07% (gate met), survivor EW 18.05%/yr vs PIT 14.02%/yr = −4.04pp CI [−5.58,−2.65]; rename successors priced (BLL/ANTM/ABC); hypothesis supported, remaining gap is delisted names (lower bound) | measured |
 
 ## Entries
 
@@ -146,6 +147,7 @@ Detail lives in `key_findings_ledger.jsonl` (same IDs). Headlines with evidence:
 - **KF-2026-053** — `crypto/round9_volgate/` (5/5 tests + `run.py`).
 - **KF-2026-054** — `round10/surv_window/` (3/3 tests + `run.py`).
 - **KF-2026-055** — `round10/pit_sample/` (PIT EW vs survivor EW, 356 weeks).
+- **KF-2026-056** — `round11/pit_full/` (600 priced symbols, 8 batch manifests, rename map).
 
 ## How to append
 
