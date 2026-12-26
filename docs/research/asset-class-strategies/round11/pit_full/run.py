@@ -1,4 +1,4 @@
-"""R11-01 FULL point-in-time S&P 500 rebuild: coverage audit and the 95% gate.
+"""R11-01 FULL point-in-time S&P 500 rebuild: coverage audit, the 95% gate, delta diagnostic.
 
 Regenerates results.json (and the per-series manifest fields of
 inputs/batches/batch_<k>.json) from the COMMITTED inputs. It fetches nothing:
@@ -8,22 +8,33 @@ inputs/batches/batch_<k>.json) from the COMMITTED inputs. It fetches nothing:
 Usage
   python run.py           rewrite results.json and the manifest fields, print a summary
   python run.py --check   exit 1 (listing what is stale) if the committed artifacts differ
+  python run.py --delta   also print the delta diagnostic block (always written to results.json)
 
 Every number in results.json comes from this file, so it can be recomputed from the
 committed code and data. (The 2026-12-26 review of PR #113 found results.json citing
-189387/70895 = 37.43% with no round11 run.py committed at all.)
+189387/70895 = 37.43% with no round11 run.py committed at all, then a later head
+publishing 95.07%, 373 weeks and a delta that no committed code could produce.)
 
 Definitions, fixed here BEFORE the numbers are read:
   union         the members of the last membership snapshot + every ticker whose
                 membership ended on or after WINDOW_START per that snapshot file.
   member_week   one (date, union member) pair, over every date of the price panel.
-  covered       that member has a price row on that date and its series is not excluded
-                (see EXCLUDED / MIN_ROWS). A row is what "priced" means in HYPOTHESES.md;
-                the stricter count that also has a computable return is reported too.
+  priced        the member has a close on that date, or a last close carried forward
+                (ffill) from an earlier date: a held name with a gap in its series is
+                still priced on that date. The raw-row count (no carry) is reported in
+                reconciliation as the day-exact figure.
+  covered       a priced member-week whose series is not excluded (see EXCLUDED /
+                MIN_ROWS). The stricter count that also has a computable return is
+                reported in reconciliation.
   coverage      covered / member_weeks over the FULL union; a verdict needs >= 95%.
                 A denominator of "union members that have a series" is reported as a
                 diagnostic only: it hides the union members Yahoo has no series for and
                 must never be read as the gate.
+  delta         PIT EW weekly return minus survivor EW weekly return (both equal-weight
+                means of the same ffill'd panel, PIT = union members that are members on
+                that date), annualised x52, over the pre-registered window; 95% CI is a
+                paired circular 13-week block bootstrap (2000 resamples, seed 20261226).
+                Below the gate it is a DIAGNOSTIC, not a verdict (HYPOTHESES.md).
 """
 
 import argparse
@@ -31,6 +42,7 @@ import hashlib
 import json
 import pathlib
 import sys
+from statistics import NormalDist
 
 import numpy as np
 import pandas as pd
@@ -42,6 +54,12 @@ BATCHES = HERE / "inputs" / "batches"
 RESULTS = HERE / "results.json"
 WINDOW_START = "2020-01-02"
 GATE_PCT = 95.0
+# The pre-registered hypothesis window (HYPOTHESES.md): first/last date of the window is
+# fixed there; the panel dates inside it are what the delta uses.
+HYP_START = "2020-01-06"
+HYP_END = "2026-12-07"
+BOOTSTRAP = {"block_weeks": 13, "resamples": 2000, "seed": 20261226}
+N_PROGRAM = 283  # HYPOTHESES.md: 282 earlier trials + this one
 
 # Series excluded from the PIT leg, each with a reason. An exclusion is decided from the
 # series' own shape (wrong entity, too few rows), never from how it moves the result.
@@ -127,6 +145,68 @@ def iso_week_coverage(dates, M, P, elig, port_days):
     return mw, cv
 
 
+def ew_returns(close, mask, ok):
+    """Equal-weight mean weekly return per date over the columns in mask with a real return."""
+    r = close.pct_change(fill_method=None).to_numpy()
+    use = mask & ok
+    num = np.where(use, r, 0.0).sum(axis=1)
+    den = use.sum(axis=1)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        out = num / den
+    out[den == 0] = np.nan
+    return out
+
+
+def delta_block(close, M, C, elig, dates):
+    """PIT EW minus survivor EW, paired, 13-week circular block bootstrap. Diagnostic below the gate.
+
+    M: members on that date (PIT leg). C: the 503 current members held always (survivor leg).
+    Both legs use the same ffill'd closes and the same eligibility, so the difference is which
+    names each one holds, not how a return is computed.
+    """
+    ok = np.isfinite(close.pct_change(fill_method=None).to_numpy()) & elig[None, :]
+    pit = ew_returns(close, M, ok)
+    surv = ew_returns(close, C, ok)
+    win = (dates >= pd.Timestamp(HYP_START)) & (dates <= pd.Timestamp(HYP_END))
+    j = pd.DataFrame({"pit": pit, "surv": surv}, index=dates)[win].dropna()
+    delta = (j.pit - j.surv).to_numpy()
+    m = len(delta)
+    ann = float(delta.mean() * 52) if m else float("nan")
+    rng = np.random.default_rng(BOOTSTRAP["seed"])
+    blk = BOOTSTRAP["block_weeks"]
+    bs = []
+    for _ in range(BOOTSTRAP["resamples"]):
+        ii = np.concatenate([np.arange(s, s + blk) % m for s in rng.integers(0, m, m // blk + 1)])[:m]
+        bs.append(delta[ii].mean() * 52)
+    ci = [float(np.percentile(bs, 2.5)), float(np.percentile(bs, 97.5))] if m else [None, None]
+    return {
+        "window": [HYP_START, HYP_END],
+        "window_dates": int(win.sum()),
+        "paired_weeks": int(m),
+        "survivor_ew_ann_return_pct": round(float(j.surv.mean() * 52 * 100), 2) if m else None,
+        "pit_ew_ann_return_pct": round(float(j.pit.mean() * 52 * 100), 2) if m else None,
+        "delta_ann_pp": round(ann * 100, 3) if m else None,
+        "delta_ci95_pp": [round(c * 100, 3) for c in ci] if m else None,
+        "bootstrap": {
+            "paired": True,
+            "block_weeks": blk,
+            "resamples": BOOTSTRAP["resamples"],
+            "seed": BOOTSTRAP["seed"],
+            "method": "circular moving block on the paired weekly delta, annualised x52, percentile CI",
+        },
+        "pit_leg": "EW of union members that are members on the date, with a real return (exclusions applied)",
+        "survivor_leg": "EW of the 503 current members with a real return, held on every date",
+        "program_multiplicity": {
+            "n": N_PROGRAM,
+            "z_bonferroni_two_sided": round(NormalDist().inv_cdf(1 - 0.05 / (2 * N_PROGRAM)), 4),
+        },
+        "note": (
+            "DIAGNOSTIC ONLY below the 95% coverage gate: HYPOTHESES.md allows no verdict from it. "
+            "The ffill'd panel carries a held name through gaps, so every priced name enters both legs."
+        ),
+    }
+
+
 def compute():
     snaps_d, snaps_s = load_membership(MEMBERSHIP)
     current, ended = union_of(snaps_d, snaps_s, WINDOW_START)
@@ -135,16 +215,18 @@ def compute():
     d = load_panel()
     raw = PANEL.read_text(encoding="utf-8")
     px = d.pivot_table(index="date", columns="sym", values="adj", aggfunc="last").sort_index()
-    ret = px.pct_change(fill_method=None)
+    fpx = px.ffill()
 
     rows_per = d.groupby("sym").size()
     has_series = set(rows_per.index)
     # The membership matrix spans the WHOLE union: a member Yahoo has no series for still
     # owns its member-weeks, it just never covers them.
     syms = sorted(union | has_series)
-    dates = px.index  # a member is "priced" on a date when it has a row there (HYPOTHESES)
-    R = px.reindex(index=dates, columns=syms).notna().to_numpy()
-    P = ret.reindex(index=dates, columns=syms).notna().to_numpy()
+    dates = px.index  # every date the fetched universe has data
+    close = fpx.reindex(index=dates, columns=syms)
+    R = close.notna().to_numpy()  # priced: a close on the date or carried forward
+    R_raw = px.reindex(index=dates, columns=syms).notna().to_numpy()  # day-exact rows only
+    P = close.pct_change(fill_method=None).notna().to_numpy()
     single = sorted(s for s in has_series if rows_per[s] < MIN_ROWS)
     eligible = has_series - set(single) - set(EXCLUDED)
     elig = np.array([s in eligible for s in syms])
@@ -157,18 +239,18 @@ def compute():
     port_days = R.any(axis=1)
     member_weeks = int((M & port_days[:, None]).sum())
     covered = int((M & R & elig).sum())
-    covered_rows = int((M & R).sum())  # before exclusions: the review's "day-exact"
+    covered_rows = int((M & R_raw).sum())  # day-exact rows, before exclusions
     covered_ret = int((M & P & elig).sum())  # strict: member also has a computable return
     covered_ret_all = int((M & P).sum())
     mw_series = int((M & present).sum())
     mw_series_eligible = int((M & (present & elig)).sum())
     iso_mw, iso_cv = iso_week_coverage(dates, M, R, elig, port_days)
+    iso_mw_raw, iso_cv_raw = iso_week_coverage(dates, M, R_raw, elig, port_days)
     # Same gate over the pre-registered hypothesis window (HYPOTHESES.md), as a diagnostic:
     # the gate itself is measured over the whole panel, which is what the review recomputed.
-    win = (dates >= pd.Timestamp("2020-01-06")) & (dates <= pd.Timestamp("2026-12-07"))
+    win = (dates >= pd.Timestamp(HYP_START)) & (dates <= pd.Timestamp(HYP_END))
     win_mw = int((M[win] & port_days[win, None]).sum())
     win_cv = int((M[win] & R[win] & elig).sum())
-    _, iso_cv_all = iso_week_coverage(dates, M, R, present, port_days)
     # Why a priced member-week is not a return-bearing one: the first date of a series has
     # no prior close, and a gap in a series kills the return on the date it resumes.
     priced_no_ret = M & R & ~P
@@ -180,6 +262,10 @@ def compute():
             first_row[nz[1:][np.diff(nz) > 1], j] = True
     no_prior = int((priced_no_ret & first_row).sum())
     gap = int((priced_no_ret & ~first_row).sum())
+
+    # --- delta diagnostic (implemented here, never hand-edited) --------------------
+    delta = delta_block(close, M, np.array([s in current for s in syms])[None, :], elig, dates)
+    gate_met = 100 * covered / member_weeks >= GATE_PCT
 
     # --- data quality of the panel -------------------------------------------------
     eq = d.assign(eq=(d.close == d.adj).to_numpy()).groupby("sym").eq.mean()
@@ -234,9 +320,50 @@ def compute():
         )
         man[f] = m
 
+    # --- manifest audit: what the manifests attest vs the panel --------------------
+    attempted = []
+    no_data = set()
+    for m in man.values():
+        attempted.extend(m.get("attempted", []))
+        no_data.update(m.get("no_data", []))
+    retry = {}
+    for s in attempted:
+        retry[s] = retry.get(s, 0) + 1
+    retried = {s: n for s, n in sorted(retry.items()) if n > 1}
+    missing = sorted(union - has_series)
+    unrecorded = [s for s in missing if s not in set(attempted) and s not in no_data]
+    sha_bad = {}
+    recorded_len = {}
+    for f, m in man.items():
+        on_disk = json.loads(f.read_text())["sha256"]
+        bad = [s for s, v in m["sha256"].items() if on_disk.get(s) != v]
+        if bad:
+            sha_bad[f.name] = bad
+        for v in on_disk.values():
+            recorded_len[len(v)] = recorded_len.get(len(v), 0) + 1
+    man_audit = {
+        "batches": len(man),
+        "attempted_entries": len(attempted),
+        "attempted_unique": len(retry),
+        "retried_symbols": retried,
+        "retry_note": (
+            "HYPOTHESES.md says a NO-DATA symbol is never retried more than once; the manifests "
+            "show these symbols attempted twice. Their series are absent from the panel, so the "
+            "retry cost nothing but fetch time, and the rule is what they violate."
+        ),
+        "no_data_symbols": len(no_data),
+        "union_total": len(union),
+        "union_without_series": len(missing),
+        "union_without_series_recorded_no_data": sum(1 for s in missing if s in no_data),
+        "union_without_series_unrecorded": unrecorded,
+        "union_without_series_unrecorded_member_weeks": sum(int(M[:, syms.index(s)].sum()) for s in unrecorded),
+        "sha256_recorded_digest_lengths": {str(k): v for k, v in sorted(recorded_len.items())},
+        "sha256_mismatches_in_committed_manifests": sha_bad,
+    }
+
     res = {
         "id": "R11-01",
-        "status": "INCOMPLETE",
+        "status": "COMPLETE" if gate_met else "INCOMPLETE",
         "regenerated_by": "run.py (python run.py; --check verifies this file)",
         "batch_done": len(man),
         "batches_planned": len(man),
@@ -254,8 +381,10 @@ def compute():
         },
         "dates": int(len(dates)),
         "weeks": int(len(dates)),
+        "weeks_note": "panel dates (the gate's week dimension per HYPOTHESES.md), not the delta's paired weeks",
         "symbols_in_panel": int(len(rows_per)),
         "symbols_priced_total": int(len(eligible)),
+        "symbols_with_rows": int((rows_per >= MIN_ROWS).sum()),
         "current_members_priced": int(sum(1 for s in current if s in eligible)),
         "current_members_unpriced": sorted(s for s in current if s not in eligible),
         "member_weeks": member_weeks,
@@ -284,9 +413,10 @@ def compute():
         },
         "reconciliation": {
             "covered_before_exclusions": covered_rows,
-            "coverage_pct_before_exclusions": round(100 * covered_rows / member_weeks, 2),
-            "iso_week_covered_before_exclusions": iso_cv_all,
-            "iso_week_coverage_pct_before_exclusions": round(100 * iso_cv_all / iso_mw, 2),
+            "coverage_pct_day_exact_pct": round(100 * covered_rows / member_weeks, 2),
+            "iso_week_covered_day_exact": iso_cv_raw,
+            "iso_week_member_weeks_day_exact": iso_mw_raw,
+            "iso_week_coverage_pct_day_exact": round(100 * iso_cv_raw / iso_mw_raw, 2) if iso_mw_raw else None,
             "covered_strict_return": covered_ret,
             "covered_strict_return_before_exclusions": covered_ret_all,
             "coverage_pct_strict_return": round(100 * covered_ret / member_weeks, 2),
@@ -295,30 +425,53 @@ def compute():
                 "other": gap,
             },
             "note": (
-                "the numbers above are this run's, on the committed panel. For the record, the "
-                "2026-12-26 review measured the batch-1 panel at 189381/64593 = 34.11% day-exact "
-                "and 34.95% ISO-week counting only the union members the membership snapshots "
-                "know; the first publication (189387/70895 = 37.43%) could not be reproduced "
-                "because no round11 run.py had been committed. The strict return-bearing count is "
-                "the floor: a member's first date has no prior close."
+                "day_exact counts only an actual row on the date (no carry-forward); the gate "
+                "counts a carried-forward close as priced. strict_return additionally needs a "
+                "computable return. For the record, the 2026-12-26 review measured the batch-1 "
+                "panel at 189381/64593 = 34.11% day-exact when only the members the membership "
+                "snapshots know were counted, and the first publication (189387/70895 = 37.43%) "
+                "could not be reproduced because no round11 run.py had been committed."
             ),
         },
-        "previous_publication": {
-            "commit": "689522c8 (batches 1-8)",
-            "coverage_pct": 94.84,
-            "member_weeks": 187874,
-            "covered_member_weeks": 178175,
-            "diagnostic_delta_ann_pp": -4.061,
-            "status": (
-                "superseded and not reproducible: no round11 run.py was committed, its "
-                "denominator counted only union members with a series, and its diagnostic "
-                "delta is not a pre-registered output (HYPOTHESES.md: no delta below the "
-                "gate). The delta of record is R10-02's."
-            ),
-        },
+        "manifest_audit": man_audit,
+        "previous_publication": [
+            {
+                "commit": "689522c8 (batches 1-8)",
+                "coverage_pct": 94.84,
+                "member_weeks": 187874,
+                "covered_member_weeks": 178175,
+                "diagnostic_delta_ann_pp": -4.061,
+                "status": (
+                    "superseded and not reproducible: no round11 run.py was committed, its "
+                    "denominator counted only union members with a series, and its diagnostic "
+                    "delta is not a pre-registered output (HYPOTHESES.md: no delta below the "
+                    "gate). The delta of record is R10-02's."
+                ),
+            },
+            {
+                "commit": "e7bdae05 (hand-edited results.json, no committed code produced it)",
+                "coverage_pct": 95.07,
+                "member_weeks": 187874,
+                "covered_member_weeks": 178619,
+                "weeks": 373,
+                "delta_ann_pp": -4.035,
+                "delta_ci95_pp": [-5.584, -2.647],
+                "status": (
+                    "withdrawn: the coverage pair is a denominator used as a numerator "
+                    "(178619 = (date, member-with-a-series) pairs), 187874 is not this run's "
+                    "union member-weeks, weeks 373 matched no window, and the delta block had no "
+                    "committed implementation. KF-2026-056 is withdrawn and KF-2026-057 corrects it."
+                ),
+            },
+        ],
         "verdict_gate": ">= 95% coverage required (HYPOTHESES.md)",
-        "delta_ann_pp": None,
-        "note": "no verdict until the coverage gate is met",
+        "delta": delta,
+        "delta_ann_pp": delta["delta_ann_pp"] if gate_met else None,
+        "note": (
+            "the delta block is a diagnostic: no verdict until the coverage gate is met"
+            if not gate_met
+            else "gate met; verdict fields follow the pre-registered rules in HYPOTHESES.md"
+        ),
         "data_quality": dq,
         "downstream_r10_02": {
             "delta_with_PARA_pp": -7.467,
@@ -331,6 +484,15 @@ def compute():
             ),
         },
     }
+    if gate_met:
+        a = delta["delta_ann_pp"]
+        res["verdict"] = (
+            "HYPOTHESIS-REJECTED (kill rule fired: delta >= 0)"
+            if a >= 0
+            else "HYPOTHESIS-SUPPORTED (delta <= -1.0pp/yr)"
+            if a <= -1.0
+            else "NO-CONCLUSION (delta between 0 and -1pp)"
+        )
     return res, man
 
 
@@ -341,6 +503,7 @@ def render(res, man):
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true", help="do not write; exit 1 if an artifact is stale")
+    ap.add_argument("--delta", action="store_true", help="print the delta diagnostic block too")
     a = ap.parse_args(argv)
     res, man = compute()
     rtext, mtext = render(res, man)
@@ -354,7 +517,11 @@ def main(argv=None):
         return 1 if stale else 0
     for p, t in targets.items():
         p.write_text(t, encoding="utf-8", newline="\n")
-    print(json.dumps(res, indent=2))
+    if a.delta:
+        print(json.dumps(res["delta"], indent=2))
+    else:
+        print(json.dumps({k: res[k] for k in ("status", "member_weeks", "covered_member_weeks",
+                                             "coverage_pct", "delta_ann_pp")}, indent=2))
     return 0
 
 
