@@ -13,7 +13,7 @@ Usage
 Every number in results.json comes from this file, so it can be recomputed from the
 committed code and data. (The 2026-12-26 review of PR #113 found results.json citing
 189387/70895 = 37.43% with no round11 run.py committed at all, then a later head
-publishing 95.07%, 373 weeks and a delta that no committed code could produce.)
+publishing 95.07%, 373 panel dates and a delta that no committed code could produce.)
 
 Definitions, fixed here BEFORE the numbers are read:
   union         the members of the last membership snapshot + every ticker whose
@@ -21,8 +21,10 @@ Definitions, fixed here BEFORE the numbers are read:
   member_week   one (date, union member) pair, over every date of the price panel.
   priced        the member has a close on that date, or a last close carried forward
                 (ffill) from an earlier date: a held name with a gap in its series is
-                still priced on that date. The raw-row count (no carry) is reported in
-                reconciliation as the day-exact figure.
+                still priced on that date. This is MORE PERMISSIVE than the
+                pre-registered rule (HYPOTHESES.md: "has a price row on that date");
+                the day-exact figure (actual row only, no carry) is reported in
+                reconciliation both before exclusions and with exclusions applied.
   covered       a priced member-week whose series is not excluded (see EXCLUDED /
                 MIN_ROWS). The stricter count that also has a computable return is
                 reported in reconciliation.
@@ -240,6 +242,7 @@ def compute():
     member_weeks = int((M & port_days[:, None]).sum())
     covered = int((M & R & elig).sum())
     covered_rows = int((M & R_raw).sum())  # day-exact rows, before exclusions
+    covered_rows_elig = int((M & R_raw & elig).sum())  # day-exact rows, the pre-registered rule
     covered_ret = int((M & P & elig).sum())  # strict: member also has a computable return
     covered_ret_all = int((M & P).sum())
     mw_series = int((M & present).sum())
@@ -414,6 +417,8 @@ def compute():
         "reconciliation": {
             "covered_before_exclusions": covered_rows,
             "coverage_pct_day_exact_pct": round(100 * covered_rows / member_weeks, 2),
+            "covered_day_exact_eligible": covered_rows_elig,
+            "coverage_pct_day_exact_eligible_pct": round(100 * covered_rows_elig / member_weeks, 2),
             "iso_week_covered_day_exact": iso_cv_raw,
             "iso_week_member_weeks_day_exact": iso_mw_raw,
             "iso_week_coverage_pct_day_exact": round(100 * iso_cv_raw / iso_mw_raw, 2) if iso_mw_raw else None,
@@ -426,8 +431,12 @@ def compute():
             },
             "note": (
                 "day_exact counts only an actual row on the date (no carry-forward); the gate "
-                "counts a carried-forward close as priced. strict_return additionally needs a "
-                "computable return. For the record, the 2026-12-26 review measured the batch-1 "
+                "counts a carried-forward close as priced, which is more permissive than the "
+                "pre-registered 'has a price row on that date'. coverage_pct_day_exact_pct is "
+                "before exclusions; coverage_pct_day_exact_eligible_pct is the pre-registered "
+                "rule (row on the date, excluded and single-row series dropped). strict_return "
+                "additionally needs a computable return. For the record, the 2026-12-26 review "
+                "measured the batch-1 "
                 "panel at 189381/64593 = 34.11% day-exact when only the members the membership "
                 "snapshots know were counted, and the first publication (189387/70895 = 37.43%) "
                 "could not be reproduced because no round11 run.py had been committed."
@@ -459,8 +468,9 @@ def compute():
                 "status": (
                     "withdrawn: the coverage pair is a denominator used as a numerator "
                     "(178619 = (date, member-with-a-series) pairs), 187874 is not this run's "
-                    "union member-weeks, weeks 373 matched no window, and the delta block had no "
-                    "committed implementation. KF-2026-056 is withdrawn and KF-2026-057 corrects it."
+                    "union member-weeks, 373 is only the panel-date count of 2020-01-02..2026-12-11 "
+                    "(the hypothesis window has 372), and the delta block had no committed "
+                    "implementation. KF-2026-056 is withdrawn and KF-2026-057 corrects it."
                 ),
             },
         ],
