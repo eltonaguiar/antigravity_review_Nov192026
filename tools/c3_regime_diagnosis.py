@@ -112,7 +112,14 @@ def rolling_return(closes, lookback: int = LOOKBACK):
 def find_trades(dates, closes, lookback: int = LOOKBACK, threshold: float = THRESHOLD,
                 max_hold: int = MAX_HOLD, cost_pct: float = COST_PCT):
     """The filed rule: buy the close of a <= -3 % five-day return, one position at a time,
-    sell the close of the first day the five-day return is positive or after 10 days."""
+    sell the close of the first day the five-day return is positive or after 10 days.
+
+    A position still open on the panel's last bar is NOT a trade: it has no exit, so its
+    return is a mark, not a realized round trip. Counting it would publish a truncated
+    trade (2026-12-10 -> 2026-12-14, 2 days held, never a rule exit) as if it had closed,
+    and it moved the 70/30 cut by one trade. The panel refresh that appended six rows to
+    SPY_1d.csv did exactly that.
+    """
     r = rolling_return(closes, lookback)
     n = len(closes)
     trades = []
@@ -125,6 +132,8 @@ def find_trades(dates, closes, lookback: int = LOOKBACK, threshold: float = THRE
                     exit_i = j
                     break
             if exit_i is None:
+                if i + max_hold > n - 1:
+                    break  # the hold cap is past the panel's last bar: still open
                 exit_i = min(i + max_hold, n - 1)
             gross = (closes[exit_i] / closes[i] - 1.0) * 100.0
             trades.append({

@@ -28,7 +28,7 @@ The screen reported C3 as passing every gate line on the full sample and failing
 
 Mismatches: **0**
 
-The rule is re-implemented here from `docs/strategy_hub/class_benchmarks/SPY_1d.csv` (8521 rows, 1993-01-29 to 2026-12-04); the split is the exit date of trade 157 of 224, i.e. **2014-12-18**, and the tool never moves it.
+The rule is re-implemented here from `docs/strategy_hub/class_benchmarks/SPY_1d.csv` (8527 rows, 1993-01-29 to 2026-12-14); the split is the exit date of trade 157 of 224, i.e. **2014-12-18**, and the tool never moves it.
 
 ## 2. Frequency moved; behaviour did not
 
@@ -169,6 +169,6 @@ The published -26.32 pct max drawdown is an in-sample event (2001-08-13 to 2002-
 | 2023 | 4 | 9 | 0.68 | 75 |
 | 2024 | 4 | 10 | 2.12 | 100 |
 | 2025 | 6 | 15 | 0.67 | 67 |
-| 2026 | 4 | 6 | 2.08 | 75 |
+| 2026 | 4 | 9 | 2.08 | 75 |
 
 _Reproduce: `python tools/c3_regime_diagnosis.py` (writes the JSON, this page and the chart). Verify: `python tests/test_c3_regime_diagnosis.py`._
