@@ -71,7 +71,11 @@ def test_formula_reproduces_the_hub_convention():
     audit = dsr_mint.audit_payload(hub)
     assert audit["residual_rows"] == 0, audit["residual"][:5]
     assert audit["sr0_mismatches"] == [], audit["sr0_mismatches"][:5]
-    assert audit["rows_with_published_dsr"] == 224
+    # The count tracks the hub of record (225 rows publish a DSR - the same set
+    # as the upstream hub). The invariants that matter are residual_rows and
+    # sr0_mismatches above; this pin only catches a silent change in how many
+    # rows publish one.
+    assert audit["rows_with_published_dsr"] == 225
 
 
 def test_restatement_is_detected_and_repaired():
