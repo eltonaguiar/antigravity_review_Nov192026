@@ -2297,3 +2297,35 @@ OOS halves: half 1 gated 0.591 vs base 0.192; half 2 gated 1.301 vs 1.275. OOS b
 1. H107: split-point robustness of the L55 MID OOS edge (all tail splits 50/50..80/20 reported, no selection) - is 0.693 an artefact of the single 70/30 cut?
 2. H76 funding clock: mark needs the funding events since the iter106 mark (not done this run).
 3. No other cheap unrun non-live item: weighting, cost/carry, ensembles, walk-forward, DSR/PBO accounting and the regime-gating signal family are all exhausted.
+
+## 2026-12-26 00:46:37 EST - iter139: H110 exposure-matched control for L55 MID (trial ledger +1)
+
+Pointer: iters 136 (H107 split-point robustness: H107_SPLIT_ROBUST), 137 (H108 cost/lag sensitivity: H108_COST_LAG_ROBUST) and 138 (H109 turnover-matched control: H109_PARTIAL) ran since the last section and are logged only in `strategy_lane/ITERATION_LOG.md`; this section covers iter139.
+
+Lane artifacts in `C:/Users/zerou/repos/strategy_lane/` (`PREREG_iter139_H110.md`, `h110_exposure_matched_control_iter139.py/.json/_stdout.txt`, `_h110_seeds_iter139.json`). No data refetch (frozen `daily_ohlcv_full_iter101.json`, N=2,319, common axis T=2,263 from 2020-10-13 to 2026-12-23); trial ledger +1. Markets crypto-only; the last closed bar is still 2026-12-25 (the 2026-12-26 UTC candle is open), so the H76 and donchian forward clocks get no new mark.
+
+### Item taken from the honest backlog
+iter138's stated next hypothesis (H110): H109 thinned the plain L55 flip rule to MID's turnover but left the control de-levered (18% of names kept) before the vol target re-levered it. H110 renormalises the kept positions every day to MID's own gross exposure, removing that de-lever/re-lever confound. The DSR item was not taken: H99 already measured it (n_eff 1.91 for donchian, p 0.9974 at n_eff) and it still fails; re-running it would change no verdict.
+
+### Pre-registration (written before computing: `PREREG_iter139_H110.md`, ~00:45 EST; header typo corrected inside the file)
+Control: plain L55 flip rule masked by per-seed uniforms, then renormalised to MID's daily gross exposure; q per seed by 24-step bisection on OOS mean turnover to 0.0874, acceptance 0.001; 1000 seeds; same vol target and 10bp. Gates: G1 reproduction (0.693 / 0.0874 / 1.064); G2 >=95% of seeds matched within 0.001; H110_MID_BEATS_EXPOSURE_MATCHED if MID >= p95 at >=6 of 7 splits; H110_MID_EXPLAINED_BY_EXPOSURE if MID <= median at >=6 of 7; H110_PARTIAL otherwise.
+
+### Measured (`h110_exposure_matched_control_iter139.json`)
+Reproduction exact (MID OOS 0.693, OOS turnover 0.0874, full 1.064). 1000 seeds, q in [0.121, 0.369]. Realised OOS turnover 0.0845-0.0904 (median 0.08738): 383 seeds within 0.001, 736 within 0.002, all 1000 within 0.005 (median abs error 0.0013).
+
+| split | MID | control median | control p95 | frac seeds >= MID |
+|---|---|---|---|---|
+| 0.50 | 1.021 | 1.010 | 1.513 | 0.493 |
+| 0.55 | 0.686 | 0.793 | 1.405 | 0.616 |
+| 0.60 | 0.956 | 0.876 | 1.520 | 0.431 |
+| 0.65 | 1.188 | 0.917 | 1.598 | 0.308 |
+| 0.70 | 0.693 | 0.754 | 1.432 | 0.548 |
+| 0.75 | 0.731 | 0.558 | 1.316 | 0.355 |
+| 0.80 | 1.150 | 0.547 | 1.327 | 0.099 |
+
+### Verdict
+**H110_PARTIAL**: G1 passes, G2 fails (38.3% matched against a 95% bar at the pre-registered 0.001 tolerance - the mask is discrete so the bisection cannot hit 0.001 for most seeds, but every seed is within 0.005 and the median error is 0.0013, i.e. the control is effectively turnover-matched). MID clears p95 at 0 of 7 splits and sits at or below the median at 2 of 7. Descriptively (not a gate): MID's mean rank collapses from ~90th percentile in H109 to ~40th percentile here (mean frac >= MID 0.41), so H109's apparent MID superiority was largely the de-lever/re-lever confound of the thinned control - with equal exposure and equal turnover, the plain rule matches or beats the hysteresis at most splits. The "MID adds value beyond trading less" claim is NOT proven and is now weaker than after H109. No promotion, no unfreeze; donchian remains the sole open family, H99 DSR accounting still fails and the gate stays closed. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H76 funding clock: mark still needs the funding events since the iter106 mark (nothing pending flagged; not done this run).
+2. No other cheap unrun non-live item: weighting, cost/carry, ensembles, walk-forward, DSR/PBO accounting, the regime-gating family and now the MID-control line (H109/H110) are all exhausted; a new rule would need a new pre-registered idea.
