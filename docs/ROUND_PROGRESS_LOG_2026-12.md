@@ -2360,3 +2360,32 @@ OOS daily correlation of the two components is -0.117 (slightly negative, so div
 ### Backlog after this run
 1. No cheap unrun non-live item remains: the rule families, weighting, cost/carry, ensembles, walk-forward, DSR/PBO accounting, the regime-gating family, the MID-control line (H109/H110) and now cross-family blending (H114) are all exhausted or not proven; a new item needs a new pre-registered idea.
 2. The forward clocks (H76 funding clock, donchian forward clock) are the only remaining source of new information; both need a new closed daily bar (next: 2026-12-26 UTC close).
+## 2026-12-26 06:56 EST - iter147: H118 alpha persistence by sub-period (no new family; H117 engine reused)
+
+Pointer: iters 144 (H115 lookback plateau), 145 (H116 CSCV PBO over the 17-config grid) and 146 (H117 beta control of the L55 book) ran since the last section and are logged only in `strategy_lane/ITERATION_LOG.md`; this section covers iter147.
+
+Lane artifacts in `C:/Users/zerou/repos/strategy_lane/` (`PREREG_iter147_H118.md`, `h118_alpha_persistence_iter147.py/.json/_stdout.txt`). No data refetch (frozen `daily_ohlcv_full_iter101.json`, N=2,319, 8 symbols, T=2,263 aligned days from t=56). Markets crypto-only; last closed bar 2026-12-25 (the 2026-12-26 UTC candle is open), so the forward clocks get no new mark.
+
+### Item taken from the honest backlog
+iter146's stated next hypothesis (H118): H117 found the full-sample alpha significant (t 3.33, beta ~0, R^2 0.1%) but the same rule's OOS Sharpe on the 70/30 split was only 0.165 - is the alpha concentrated in-sample or does it persist OOS and by calendar year? It is the cheapest unrun non-live item; the DSR item was not taken because H99 already measured it (n_eff 1.91, p 0.9974) and re-running changes no verdict.
+
+### Pre-registration (written before computing: `PREREG_iter147_H118.md`)
+Same engine and benchmark as H117 (donchian L55, vt on, dual on, 10 bp; EW buy-and-hold of the same 8 symbols). Single fixed 70/30 chronological split (no split selection). OOS OLS r = alpha + beta*b, alpha annualised, t(alpha) OLS + Newey-West(5), excess-vs-hold Sharpe. Bar: H118_SUPPORTED iff OOS t(alpha) > 2 AND OOS excess Sharpe > 0; per-year figures descriptive only.
+
+### Measured (`h118_alpha_persistence_iter147.json`)
+Split 2025-02-13, n_OOS 679 of 2,263.
+
+| segment | n | alpha_ann | t(alpha) [NW5] | beta | R^2 | excess SR |
+|---|---|---|---|---|---|---|
+| FULL | 2,263 | +0.651 | +3.33 [+3.26] | -0.018 | 0.001 | -0.065 |
+| IS | 1,584 | +0.883 | +3.60 [+3.57] | +0.023 | 0.001 | -0.274 |
+| OOS | 679 | **-0.064** | **-0.21 [-0.20]** | -0.178 | 0.072 | **+0.474** |
+
+Per year (descriptive): alpha_ann +0.75/+0.83/+0.83/+0.44/+0.63/+0.25/-0.32 for 2020..2026, t between -0.87 and +1.55, none individually significant.
+
+### Verdict
+**H118_NOT_SUPPORTED**: C1 fails (OOS t(alpha) -0.21 against a bar of 2), C2 passes (OOS excess Sharpe +0.474). The alpha is IS-concentrated - +0.88/yr at t 3.60 in-sample, -0.06/yr at t -0.21 out-of-sample - and the positive OOS excess Sharpe comes from the book's short-ish OOS beta (-0.178) during a benchmark drawdown, not from alpha. H117's significant full-sample alpha is therefore not evidence of a persistent edge. No promotion, no unfreeze; donchian remains the sole open family, H99 DSR accounting still fails and the gate stays closed. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. No cheap unrun non-live item remains: rule families, weighting, cost/carry, ensembles, walk-forward, DSR/PBO accounting, regime gating, the MID-control line and cross-family blending are exhausted or not proven; a new item needs a new pre-registered idea.
+2. The forward clocks (H76 funding clock, donchian forward clock) are the only remaining source of new information; both need a new closed daily bar (next: 2026-12-26 UTC close).
