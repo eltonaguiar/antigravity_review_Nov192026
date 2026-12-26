@@ -2263,3 +2263,37 @@ OOS halves: half 1 gated 0.192 vs base 0.192 (tie); half 2 gated 0.539 vs base 1
 1. H76 / donchian forward clocks: need new closed daily bars; nothing forward can be marked while the 2026-12-25 bar is open.
 2. No cheap unrun non-live item remains: weighting (H98/H102), cost/carry (H100), ensembles (H89/H95), walk-forward (H90/H94) and DSR/PBO accounting (H99) are exhausted; a new rule needs a new pre-registered idea, not a tweak.
 3. Funding_tilt family closed (iter114), momentum closed (H81+H83), cash-regime family closed (H84).
+
+## 2026-12-25 21:41:00 EST - iter135: H106 market-breadth cash gate on L55 MID (trial ledger +1) + donchian forward-clock mark
+
+Pointer: iters 132 (H103 CSCV PBO over the 60-member union: H103_PBO_CLEARED, PBO 0.262), 133 (H104 annual walk-forward re-selection: H104_INCONCLUSIVE_SELECTION_ARTEFACT) and 134 (H105 significance of donchian equal-weight: H105_EW_EDGE_NOT_SIGNIFICANT) ran earlier today and are logged only in `strategy_lane/ITERATION_LOG.md`; this section covers iter135.
+
+Lane artifacts in `C:/Users/zerou/repos/strategy_lane/` (`PREREG_iter135_H106.md`, `h106_breadth_gate_iter135.py/.json/_stdout.txt`, `mark_donchian_clock_iter135.py`, `donchian_forward_clock_iter135.json`). No data refetch (frozen `daily_ohlcv_full_iter101.json`, N=2,319, common axis T=2,263 from 2020-10-13 to 2026-12-23); trial ledger +1.
+
+### Item taken from the honest backlog
+iter134's stated next hypothesis (H106): breadth (share of coins above their 200d SMA) is the one untested regime signal after H97 (vol tercile) and H102 (trailing Sharpe) were both rejected - the regime-gating line was declared exhausted, so this tests whether the *signal family* was the problem or gating itself. Vol-tercile was deliberately not re-tested.
+
+### Forward-clock mark (zero new trials)
+iter133 flagged that a new closed bar existed and left the mark undone. The frozen L55_vt1_dual1 clock was recomputed from `daily_ohlcv.json` with a reproduction check at the old as_of (2026-12-23: 30d vol 0.4411, scale 0.68 - exact match to the iter101 clock) and marked to the 2026-12-25 bar: vol 0.4398, scale 0.682, all 8 symbols FLAT (each close 33-43% below its 55d high, 9-17% above its 55d low), gross exposure 0, equity mark 1.0.
+
+### Pre-registration (written before computing: `PREREG_iter135_H106.md`, 21:41 EST)
+Gate OFF when breadth < 0.5, breadth from closes up to t-1 only, SMA window 200, warm-up open, 10bp, 70/30 split (n_OOS 679). Gates: G1 reproduction; G2 gated OOS > 0.693; G3 gain >= 0.10; G4 both disjoint OOS halves better; G5 5000-draw block-20 bootstrap 95% CI of the mean daily OOS difference has lower bound > 0; G6 full >= 1.064 - 0.10.
+
+### Measured (`h106_breadth_gate_iter135.json`)
+Reproduction exact (baseline OOS 0.693, full 1.064).
+
+| series | IS | OOS | full |
+|---|---|---|---|
+| L55 MID (baseline) | 1.211 | **0.693** | 1.064 |
+| breadth-gated, cash 0% | 1.682 | **0.885** | 1.474 |
+| breadth-gated, cash 4% (descriptive) | - | 1.026 | 1.553 |
+
+OOS halves: half 1 gated 0.591 vs base 0.192; half 2 gated 1.301 vs 1.275. OOS by year: 2025 0.606 vs 0.583, 2026 1.269 vs 0.808. Bootstrap mean daily OOS diff -0.000075, 95% CI [-0.001485, +0.001307]. Gate OFF on 46.3% of full days (68.3% OOS), 61 flips, OOS turnover 0.0652 vs 0.0874.
+
+### Verdict
+**H106_BREADTH_GATE_PARTIAL**: G1-G4 and G6 pass, G5 fails. The first gate variant to raise OOS Sharpe (+0.19), improve both OOS halves and not harm the full sample - but the bootstrap CI includes zero and the mean daily difference is slightly negative, so the gain is volatility and turnover reduction, not extra return; with the book in cash on 68% of OOS days it is largely a lower-exposure version of the same strategy, and a Sharpe ratio of a mostly-cash series is not evidence of edge. Not a rule, not promoted; donchian remains the sole open family, forward clock unchanged and flat, H99 DSR accounting still fails and the gate stays closed. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H107: split-point robustness of the L55 MID OOS edge (all tail splits 50/50..80/20 reported, no selection) - is 0.693 an artefact of the single 70/30 cut?
+2. H76 funding clock: mark needs the funding events since the iter106 mark (not done this run).
+3. No other cheap unrun non-live item: weighting, cost/carry, ensembles, walk-forward, DSR/PBO accounting and the regime-gating signal family are all exhausted.
