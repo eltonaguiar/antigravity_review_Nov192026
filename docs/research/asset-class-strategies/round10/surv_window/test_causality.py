@@ -1,6 +1,17 @@
 import unittest
 import pandas as pd
-import run as R
+import importlib.util
+import pathlib
+import sys
+
+# Import THIS directory's run.py by path. A bare `import run` resolves to whichever
+# run.py pytest or the current directory put on sys.path first, and every sibling
+# research directory has one; loading by path makes the test independent of it.
+_HERE = pathlib.Path(__file__).resolve().parent
+_spec = importlib.util.spec_from_file_location("run_" + _HERE.name, _HERE / "run.py")
+R = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = R
+_spec.loader.exec_module(R)
 
 
 class Checks(unittest.TestCase):
