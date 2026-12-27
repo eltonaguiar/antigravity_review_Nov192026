@@ -2671,3 +2671,32 @@ Block bootstrap of L55_vt1_dual1's daily returns (S=16 blocks of 141 days, 2,256
 ### Backlog after this run
 1. H158: block-length sensitivity of the H157 interval (70 / 141 / 282 days, B=500) - the fragility verdict should not depend on the 141-day cut.
 2. Mark the donchian and funding (H76) forward clocks on the next closed bar (none this run - the 2026-12-27 UTC bar is open).
+
+## 2026-12-27 16:35 EST - iter189: H161 guard source sensitivity (max member vs EW vs median)
+
+Pointer: iters 186 (H158 block-length), 187 (H159 member identity) and 188 (H160 tie-block) ran since the last section and are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter189. No data refresh beyond the standard one (crypto only, Sunday): Binance 8 symbols, 7,992 overlapping closes, 0 mismatches, 0 new closed bars (`daily_ohlcv.json` ends 2026-12-26; the 2026-12-27 UTC bar is open). Discover on the frozen axis `daily_ohlcv_full_iter101.json` (2020-08-18..2026-12-23, N=2,319): family table bit-identical to iter145-188 (donchian 20 members, best-full 1.314, DSRz@98 +0.744 L55_vt1_dual1; funding_tilt 40 members, best-full 0.888, DSRz@98 -0.318). Guard unchanged, gate closed - nothing promoted, 0 new strategy trials.
+
+### Item taken from the honest backlog
+iter188's stated next hypothesis (H161): the +0.744 DSR guard is quoted from the max of 20 members; H159/H160 showed that member's identity is a coin flip between two correlated variants. Cheapest unrun item: pure recomputation from the frozen axis, no new draws.
+
+### Pre-registration (written before computing: `PREREG_iter189_H161.md`)
+Same 20 members, S=16 blocks of 141 days aligned across members, B=500, seed 20261227. Per resample: all 20 member Sharpes, EW portfolio Sharpe (mean of the 20 streams), median member Sharpe; z(98) via the lane's `dsr_z`. BAR1: control best member L55_vt1_dual1 with z98 = 0.744 (1e-3) and fixed-member share clearing 1.645 = 0.136 (0.01). BAR2: share of resamples where z98(EW) > z98(best) >= 0.5 -> EW_ABOVE_MAX else EW_BELOW_MAX. BAR3 (reported): |z98(EW) - z98(best)| > 0.5 -> SENSITIVE.
+
+### Measured (`h161_guard_source_iter189.json`)
+| quantity | value |
+|---|---|
+| control best / z98 vs family table +0.744 | **L55_vt1_dual1**, 0.7442 (diff 1.9e-4) |
+| control fixed-member share z98 > 1.645 vs H157 0.136 | 0.140 (diff 0.004) |
+| full-sample EW Sharpe / z98 | 0.9792 / **-0.0868** |
+| full-sample median member Sharpe / z98 | 0.9701 / **-0.1095** |
+| full-sample best z98 | 0.7442 (EW - best = **-0.831**) |
+| bootstrap z98(EW) median / 90% int. / share > 1.645 | 0.0019 / **[-1.7868, 1.3008]** / **0.024** |
+| bootstrap z98(best per resample) median / 90% int. / share > 1.645 | 1.1114 / [-0.4269, 2.6526] / 0.288 |
+| bootstrap z98(median member) median / 90% int. / share > 1.645 | -0.0864 / [-1.7430, 1.1981] / 0.018 |
+| share z98(EW) > z98(best) ; Sharpe(EW) > Sharpe(best) | **0.000 ; 0.000** |
+
+**Verdict: H161_EW_BELOW_MAX** as pre-registered (BAR1 pass; share 0.0 < 0.5), guard-source sensitivity **SENSITIVE** (0.831 > 0.5). The +0.744 guard is a max-selection quantity: the equal-weight portfolio of the same 20 members has z98 -0.087 and the family median -0.110, and EW never beats the best member in 500 resamples. Consistent with H156/H159/H160 (split PBO, coin-flip member identity, partial pair). This does not open the gate - the best member's bar is still not cleared at the point estimate. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H162: stability of the EW-vs-max gap at block lengths 70/282 and N in {20, 775} for the DSR (confirm sign and rough size of the -0.83 gap).
+2. Mark the donchian and funding (H76) forward clocks on the next closed bar (none this run - the 2026-12-27 UTC bar is open).
