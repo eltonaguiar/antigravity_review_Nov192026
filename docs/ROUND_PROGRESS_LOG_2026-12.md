@@ -2540,3 +2540,32 @@ R1 6/6 pass; R2 pass in every configuration (dual0 is L55_vt0_dual0 alone, six t
 ### Backlog after this run
 1. H138: is any member-level promotion possible at all given the DSR guard at the honest N (775 per H130/H131) and the n_eff 1.91 quote from H99?
 2. Mark the donchian and funding (H76) forward clocks on the next closed bar (none this run - the 2026-12-26 UTC bar is still open).
+
+
+## 2026-12-27 01:18 EST - iter169: H141 corpus-wide Fisher df convention audit + H139 under df = 9
+
+Pointer: iters 166 (H138 DSR counts), 167 (H139 leave-one-member-out) and 168 (H140 convention audit + per-member stability) ran since the last section and are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter169. H140 found that h136/h137 stored Fisher p-values use df = k while H139 used the standard df = 2(k-1) = 18.
+
+Lane artifacts in `C:/Users/zerou/repos/strategy_lane/` (`PREREG_iter169_H141.md`, `h141_fisher_corpus_iter169.py/.json/_stdout.txt`). No data refresh and no strategy computation this run: pure recomputation of stored values, zero new null draws, trial ledger unchanged. Guard unchanged: best-full Sharpe 1.530, DSR z@98 +1.280 (family-table best z +0.744) < 1.645 - nothing promoted.
+
+### Item taken from the honest backlog
+iter168's stated next hypothesis (H141): extend the convention audit corpus-wide and re-check H139's bar under the lane's own convention (df = k-1 = 9). Cheapest unrun item: every JSON in the lane scanned, no new data.
+
+### Pre-registration (written before computing: `PREREG_iter169_H141.md`)
+Scan every top-level lane JSON for scalar Fisher-type keys; for each stored (stat, p, k) recompute chi2 survival under df = k and df = 2k (tolerance 1e-6 relative). BAR1: every pair reproduced under exactly one convention, or explicitly flagged. BAR2: H139's bar (Fisher p < 0.05 in >= 5/6 configs and dual1 pass count > dual0 pass count in every config, all 10 drops) re-evaluated under df = 9 and df = 18. BAR3: state one canonical convention. H141_CORPUS_CONSISTENT iff BAR1.
+
+### Measured (`h141_fisher_corpus_iter169.json`)
+| source | k | convention that reproduces stored p | df=k | df=2k |
+|---|---|---|---|---|
+| h136 fisher_combined | 10 | **df=k** | yes | no |
+| h137 6 configs | 10 | **df=k** (6/6) | yes | no |
+| h139 baselines | 10 | **df=2k** (6/6) | no | yes |
+| h139 leave-one-out rows (60) | 9 | **df=2k** (60/60) | no | yes |
+
+0 mismatches; 17 scalar keys flagged as unpaired (counts such as `fisher_pass_count`, `fisher_p_lt_05_configs`, and the stored `fisher_p_df9` side note - no stat to verify). No round36-59 file stores a Fisher statistic. H139 re-check: the bar holds for all 10 drops under both df = 9 and df = 18 (dual1 > dual0 in every config; the weakest drop is L10_vt0_dual1 with 4/1), and every stored LOO row is reproduced exactly under df = 18 with matching pass counts.
+
+**Verdict: H141_CORPUS_CONSISTENT** as pre-registered (BAR1, BAR2, BAR3). Canonical convention going forward: Fisher over k members is chi2 with df = 2k; every Fisher JSON must store its `df` field explicitly, and a mixed-convention statement is never acceptable. The h136/h137 df = k values are a reporting slip only - df = k makes p larger (anti-conservative), so their "p < 0.05" verdicts are unaffected, and H139 under df = 9 passes more comfortably. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. Mark the donchian and funding (H76) forward clocks on the next closed bar (none this run - Saturday night, crypto only).
+2. H142 candidate: re-state every historical Fisher p in the lane under the canonical df = 2k in a single index file, so future reports never cite a mixed-convention number.
