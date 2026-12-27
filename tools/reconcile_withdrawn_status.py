@@ -23,6 +23,7 @@ be run read-only:
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import os
 import re
@@ -50,6 +51,11 @@ STATUS = policy.RESEARCH_ONLY_STATUS  # OBSERVE
 
 ROW_RE = re.compile(r"<tr class='row'[\s\S]*?</tr>")
 CARD_RE = re.compile(r"<div class='card' id='([^']+)'>[\s\S]*?(?=<div class='card' id=|\Z)")
+DETAIL_ATTR_RE = re.compile(r"data-detail='([^']*)'")
+
+#: Fields the embedded data-detail payload must carry from the hub row
+#: (tools/render_review_rows.py verifies status and status_source).
+DETAIL_SYNC_FIELDS = ("status", "status_source", "status_note", "dsr_gate")
 
 
 def load(path):
@@ -143,7 +149,37 @@ def apply_row(row):
 
 
 # ----------------------------------------------------------------- surfaces
-def sync_pages(pages, withdrawn_ids, counts, check_only):
+def _escape_detail(detail, ascii_mode):
+    return html.escape(json.dumps(detail, ensure_ascii=ascii_mode), quote=True)
+
+
+def _update_detail(chunk, hub_row):
+    """Keep the page row's embedded data-detail JSON truthful about status."""
+    m = DETAIL_ATTR_RE.search(chunk)
+    if not m:
+        return chunk
+    raw = m.group(1)
+    try:
+        detail = json.loads(html.unescape(raw))
+    except ValueError:
+        return chunk
+    mode = next((mode for mode in (True, False) if _escape_detail(detail, mode) == raw), None)
+    if mode is None:
+        return chunk
+    new = dict(detail)
+    changed = False
+    for k in DETAIL_SYNC_FIELDS:
+        if k in hub_row and (k in new or k in ("status", "status_source")) and new.get(k) != hub_row[k]:
+            new[k] = hub_row[k]
+            changed = True
+    if not changed:
+        return chunk
+    new_raw = _escape_detail(new, mode)
+    return DETAIL_ATTR_RE.sub(lambda mm: "data-detail='%s'" % new_raw, chunk, count=1)
+
+
+def sync_pages(pages, withdrawn_ids, counts, check_only, hub_by_id=None):
+    hub_by_id = hub_by_id or {}
     drifted = []
     for path in pages:
         if not os.path.exists(path):
@@ -153,7 +189,9 @@ def sync_pages(pages, withdrawn_ids, counts, check_only):
         if path.endswith("strategies.html"):
             def fix_row(m):
                 chunk = m.group(0)
-                if not any(("&quot;id&quot;: &quot;%s&quot;" % rid) in chunk for rid in withdrawn_ids):
+                rid = next((rid for rid in withdrawn_ids
+                            if ("&quot;id&quot;: &quot;%s&quot;" % rid) in chunk), None)
+                if rid is None:
                     return chunk
                 c = chunk
                 c = c.replace("data-status='CANDIDATE'", "data-status='%s'" % STATUS)
@@ -161,7 +199,7 @@ def sync_pages(pages, withdrawn_ids, counts, check_only):
                               "&quot;status&quot;: &quot;%s&quot;" % STATUS, 1)
                 c = c.replace("<td class='st s-CANDIDATE'>CANDIDATE",
                               "<td class='st s-%s'>%s" % (STATUS, STATUS), 1)
-                return c
+                return _update_detail(c, hub_by_id.get(rid, {}))
             out = ROW_RE.sub(fix_row, out)
             out = re.sub(r"(<span class='pill'>)CANDIDATE: \d+",
                          lambda m: m.group(1) + "CANDIDATE: %d" % counts.get("CANDIDATE", 0), out)
@@ -188,16 +226,32 @@ def sync_pages(pages, withdrawn_ids, counts, check_only):
         if out != t and not check_only:
             write(path, out)
 
-        t2 = out if check_only else read(path)
+        # Always verify the file on disk: in check mode `out` is only what a
+        # rewrite WOULD produce, and judging that would hide the drift.
+        t2 = read(path)
         name = os.path.basename(path)
         if path.endswith("strategies.html"):
             for chunk in ROW_RE.findall(t2):
                 for rid in withdrawn_ids:
-                    if ("&quot;id&quot;: &quot;%s&quot;" % rid) in chunk and (
-                            "data-status='CANDIDATE'" in chunk
+                    if ("&quot;id&quot;: &quot;%s&quot;" % rid) not in chunk:
+                        continue
+                    if ("data-status='CANDIDATE'" in chunk
                             or "&quot;status&quot;: &quot;CANDIDATE&quot;" in chunk
                             or "s-CANDIDATE'>CANDIDATE" in chunk):
                         drifted.append("%s: %s still labelled CANDIDATE" % (name, rid))
+                    hub_row = hub_by_id.get(rid)
+                    dm = DETAIL_ATTR_RE.search(chunk)
+                    if hub_row is not None and dm:
+                        try:
+                            detail = json.loads(html.unescape(dm.group(1)))
+                        except ValueError:
+                            detail = None
+                        if detail is None:
+                            drifted.append("%s: %s data-detail unreadable" % (name, rid))
+                        else:
+                            for k in ("status", "status_source"):
+                                if k in hub_row and detail.get(k) != hub_row.get(k):
+                                    drifted.append("%s: %s data-detail %s lags the hub row" % (name, rid, k))
             m = re.search(r"<span class='pill'>CANDIDATE: (\d+)", t2)
             if m and int(m.group(1)) != counts.get("CANDIDATE", 0):
                 drifted.append("%s: CANDIDATE pill says %s, hub says %d"
@@ -258,7 +312,8 @@ def main(argv=None):
         problems += ex_problems
         if "counts" in export and export.get("counts") != export_counts:
             problems.append("export counts %s != rows %s" % (export.get("counts"), export_counts))
-        problems += sync_pages(PAGES, set(wids), hub_counts, check_only=True)
+        problems += sync_pages(PAGES, set(wids), hub_counts, check_only=True,
+                               hub_by_id={str(r.get("id")): r for r in rows})
         if problems:
             print("WITHDRAWN STATUS BLOCKED (%d):" % len(problems))
             for p in problems:
@@ -295,7 +350,8 @@ def main(argv=None):
         write_json_like(a.export, export)
         print("export: updated %s" % ", ".join(cids) if cids else "export: counts updated")
 
-    drift = sync_pages(PAGES, set(wids), hub_counts, check_only=False)
+    drift = sync_pages(PAGES, set(wids), hub_counts, check_only=False,
+                       hub_by_id={str(r.get("id")): r for r in rows})
     if drift:
         for d in drift:
             print("  -", d)
