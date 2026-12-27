@@ -2620,3 +2620,28 @@ Process note: the first pass counted `len(leave_one_out) = 10` (top-level drops)
 ### Backlog after this run
 1. H150: cross-check the H149 manifest against the H148 aggregate root hash (`22aa8e76...068d85`) and run a one-row sensitivity probe (flip 3 LOO rows, expect the `leave_one_out` field hash to change each time).
 2. Mark the donchian and funding (H76) forward clocks on the next closed bar (none this run).
+
+## 2026-12-27 10:28 EST - iter181: H153 guard-number provenance (Sharpe / DSR / PBO)
+
+Pointer: iters 178 (H150 manifest anchored), 179 (H151 exhaustive row probe) and 180 (H152 cross-field + key order) ran since the last section and are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter181. No data refresh beyond the standard one (crypto only, Sunday): Binance 8 symbols, 7,992 overlapping closes, 0 mismatches, 0 new closed bars (`daily_ohlcv.json` ends 2026-12-26; the 2026-12-27 UTC bar is open). Discover on the frozen axis `daily_ohlcv_full_iter101.json` (2020-08-18..2026-12-23, N=2,319): family table bit-identical to iter145-180 (donchian 20 members, best-full 1.314, DSRz@98 +0.744 L55_vt1_dual1; funding_tilt 40 members, best-full 0.888, DSRz@98 -0.318). Guard unchanged, gate closed - nothing promoted, 0 new strategy trials.
+
+### Item taken from the honest backlog
+iter180's stated next hypothesis (H153): leave the hash chain and check the numbers it guards - the promotion gate ("DSR z > 1.645 AND CSCV PBO < 0.5") has been quoted from stored artifacts for ~35 iterations without independent recomputation. Cheapest unrun item: pure recomputation from the frozen axis, no new draws.
+
+### Pre-registration (written before computing: `PREREG_iter181_H153.md`)
+Own implementation of the documented donchian rule (no import of h86); BAR1 full-axis Sharpe of L55_vt1_dual1 equals stored 1.3139 (1e-3) and rounds to 1.314; BAR2 DSR z@98 equals 0.7442 (1e-3); BAR3 CSCV PBO (S=16) equals stored 0.1748 (1e-3); BAR4 report the number of failing gate conditions, with the advance expectation (from stored artifacts) of exactly 1. Verdicts: DSR_ONLY / TWO_REASONS / GATE_OPEN_UNEXPECTED / GUARD_NOT_REPRODUCIBLE.
+
+### Measured (`h153_guard_provenance_iter181.json`)
+| check | recomputed | stored (h86) | family table | abs diff |
+|---|---|---|---|---|
+| BAR1 full-axis Sharpe L55_vt1_dual1 (T=2263) | **1.3139** | 1.3139 | 1.314 | 1.8e-05 |
+| BAR2 DSR z @ N=98 | **0.7442** | 0.7442 | +0.744 | 7.5e-06 |
+| BAR3 CSCV PBO (S=16, 12,870 splits) | **0.1748** | 0.1748 | - | 2.5e-05 |
+
+Gate evaluation on the recomputed numbers: `DSR z > 1.645` FAILS (0.7442); `PBO < 0.5` PASSES (0.1748) - exactly 1 failing condition.
+
+**Verdict: H153_GUARD_PROVENANCE_DSR_ONLY** as pre-registered. Correction to iter180's backlog note ("closed for two independent reasons"): the gate is closed by the DSR condition alone. PBO for the donchian family is 0.1748 and is not a failing gate (nor positive evidence of skill - h116's null probe put the observed S=10 PBO 0.135 inside the null p95 0.39). Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H154: DSR breakeven trial count - solve z(N) = 1.645 for N given Sharpe 1.3139, T=2263; check z(20) < 1.645 (even one trial per member does not clear the bar) and report N*.
+2. Mark the donchian and funding (H76) forward clocks on the next closed bar (none this run).
