@@ -58,6 +58,13 @@ HUB = os.path.join(ROOT, "docs", "strategies_hub.json")
 DSR = os.path.join(ROOT, "docs", "dsr_sensitivity.json")
 PBO = os.path.join(ROOT, "docs", "pbo_cscv.json")
 GATED = policy.GATED_STATUSES
+
+
+def _withdrawn(r):
+    """True for a row withdrawn from the forward set by its PIT re-run."""
+    urs = r.get("universe_re_scope")
+    return (isinstance(urs, dict)
+            and str(urs.get("status") or "").upper() == "WITHDRAWN_FROM_FORWARD_SET")
 DSR_NUM_RE = re.compile(r"dsr[_ ]?([01]\.[0-9]{3,6})[_ ]?.*?N=(\d{2,6})")
 
 
@@ -252,7 +259,7 @@ def main(argv=None):
         for r in (_load(a.upstream_hub).get("strategies") or []):
             upstream[str(r.get("id"))] = str(r.get("status") or "").upper()
 
-    restored, demoted, kept = [], [], []
+    restored, demoted, kept, withdrawn_blocked = [], [], [], []
     for r in rows:
         rid = str(r.get("id"))
         prior = str(r.get("status_before_gate") or r.get("status_before_dsr") or "").upper()
@@ -275,6 +282,21 @@ def main(argv=None):
                         % (at.get("110"), at.get("296"), _stamp(ev), v.get("pbo_row"),
                            policy.HURDLE_PBO))
             continue
+        if _withdrawn(r):
+            # Withdrawn from the forward set (its point-in-time universe re-run
+            # failed): a passing PBO/DSR gate on the backtest ledger does NOT make
+            # it a forward candidate. Never restore a gated label here; hand the
+            # row to reconcile_withdrawn_status so hub, export and renders carry
+            # the same canonical withdrawal text. A withdrawn row that FAILS the
+            # gate falls through to the normal demotion path so its stale reason
+            # text is repaired like any other row.
+            v = _verdict(r, dsr_doc, pbo_art, pbo_errors)
+            if v["pass"]:
+                if cur in GATED:
+                    withdrawn_blocked.append(rid)
+                    import reconcile_withdrawn_status as RWS
+                    RWS.apply_row(r)
+                continue
         if not prior:
             continue
         v = _verdict(r, dsr_doc, pbo_art, pbo_errors)
@@ -329,8 +351,8 @@ def main(argv=None):
         if field in hub:
             hub[field] = counts
 
-    print("reconcile_dsr_gate_status: restored=%d demoted=%d kept=%d gated_now=%d"
-          % (len(restored), len(demoted), len(kept), len(gated_now)))
+    print("reconcile_dsr_gate_status: restored=%d demoted=%d kept=%d gated_now=%d withdrawn_blocked=%d"
+          % (len(restored), len(demoted), len(kept), len(gated_now), len(withdrawn_blocked)))
     print("  impl=%s pbo_valid=%s board_pbo=%s" %
           (dsr_mint.IMPL_VERSION, pbo_art is not None, pbo_art.get("_pbo") if pbo_art else None))
     if restored:
@@ -341,9 +363,11 @@ def main(argv=None):
         print("  STALE REASONS (cited DSR != declared table):", stale_reasons[:10])
     if missing_disclosure:
         print("  MISSING V/n/impl:", missing_disclosure[:10])
+    if withdrawn_blocked:
+        print("  WITHDRAWN ROWS LABELLED GATED:", ", ".join(withdrawn_blocked))
 
-    failed = bool(bad_claims or stale_reasons or missing_disclosure)
-    if not a.check and (restored or demoted or stale_reasons or reminted
+    failed = bool(bad_claims or stale_reasons or missing_disclosure or withdrawn_blocked)
+    if not a.check and (restored or demoted or withdrawn_blocked or stale_reasons or reminted
                         or counts != (hub.get("status_counts") or {})):
         # Restored/demoted statuses change the artifact, so the freshness field
         # has to advance with the write or the hub is newer than its only date.
