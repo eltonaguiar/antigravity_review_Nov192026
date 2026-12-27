@@ -2480,3 +2480,194 @@ Every one of the 60 RB-MA-ZN rows has verdict `NOT_RUN` and its results-row note
 ### Backlog after this run
 1. H130: does the pre-registered widened non-trial flag (verdict NOT_RUN AND a missing-data note) cover >= 80% of the 60 RB-MA-ZN rows, and is N=775 then the honest multiplicity quote?
 2. The forward clocks (H76 funding clock, donchian forward clock) need a new closed daily bar (next: 2026-12-26 UTC close).
+
+## 2026-12-26 19:11 EST - iter161: H133 is the H132 breadth-gate OOS gain distinguishable from a pure exposure cut?
+
+Pointer: iters 159 (H130 executed-row tally) and 160 (H131 counter reconstruction, H132 breadth gate across the whole donchian family) ran since the last section and are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter161.
+
+Lane artifacts in `C:/Users/zerou/repos/strategy_lane/` (`PREREG_iter161_H133.md`, `h133_exposure_null_iter161.py/.json/_stdout.txt`). Axis frozen at `daily_ohlcv_full_iter101.json` (2020-08-18..2026-12-23, N=2,319); the standard refresh did run this time and closed the 2026-12-26 UTC bar - Binance 1d klines for the 8 symbols: 7,984 overlapping closes, 0 mismatches, 1 new closed row per symbol, `daily_ohlcv.json` updated (the frozen research axis is untouched). 0 new strategy trials (the random-gate draws are a null distribution, not strategies).
+
+### Item taken from the honest backlog
+iter160's stated next hypothesis (H133): H132's gate raised OOS Sharpe of L55_vt1_dual1 0.016 -> 0.449 and of EW20 -0.463 -> 0.067 with ~46% cash, and a gate that just holds cash less often can raise Sharpe without adding edge. Is the gain distinguishable from zero on mean daily return, and from a random gate with the same cash share? Cheapest unrun item: recomputation on already-defined series, no new data beyond the standard refresh.
+
+### Pre-registration (written before computing: `PREREG_iter161_H133.md`)
+Book L55_vt1_dual1 recomputed exactly as h132 (vol targeting, 10 bp, same 70/30 split, same breadth rule). E1: circular block bootstrap (block 20, 5,000 draws, seed 20261226) 95% CI of mean OOS daily gated-minus-ungated difference - pass iff lower bound > 0. E2: 1,000 random gates from a block permutation of the real OOS gate (cash share matched within 0.02), same flip-cost rule - pass iff the real gated mean OOS daily return exceeds their 95th percentile. G0 gate: DSR z of the gated full Sharpe < 1.645 at N in {98, 771, 835}. H133_SUPPORTED iff E1 and E2 and G0; NOT_PROVEN if exactly one of E1/E2 passes; H133_NOT_SUPPORTED if neither.
+
+### Measured (`h133_exposure_null_iter161.json`)
+| check | value | pass |
+|---|---|---|
+| E1 bootstrap mean d | +0.000285, 95% CI [-0.001093, +0.001668] | no |
+| E2 gated mean OOS daily | 0.000304 vs null p95 0.000571 (null median -0.000006) | no |
+| G0 DSR z: 98 / 771 / 835 | +0.8778 / +0.2208 / +0.1978 | yes |
+
+OOS detail: n_OOS 679, ungated OOS Sharpe 0.0164 vs gated 0.4489, ungated mean daily 0.000019 vs gated 0.000304, OOS cash share 0.6804 (mean exposure 0.3196) - the gate is in cash far more often OOS than over the full window.
+
+**Verdict: H133_NOT_SUPPORTED** as pre-registered - the OOS Sharpe gain is not distinguishable from a pure exposure cut: the mean-difference CI includes zero and the real gate does not beat matched-cash random gates. Nothing promoted; gate stays closed; paper only, zero capital, no trade recommendation.
+
+### Post-hoc (labelled, not used for the verdict)
+The mean difference is concentrated in the second half of OOS (+0.000011 first half vs +0.000558 second half), so any effect is regime-dependent. The real gate flipped 23 times OOS; random gates flip more often and pay more flip cost, which makes E2 easier for the real gate - it still fails, so the conclusion is conservative in the wrong direction for a SUPPORTED claim. The null acceptance rate is in the json.
+
+### Backlog after this run
+1. Mark the donchian forward clock (L55_vt1_dual1) on the now-closed 2026-12-26 bar - it is still marked as of 2026-12-25 and there is no reusable script for it in the lane.
+2. The funding forward clock (H76) likewise needs its next mark on the new bar.
+
+## 2026-12-26 22:15 EST - iter165: H137 is the H136 matched-exposure conclusion robust to the permutation design?
+
+Pointer: iters 162 (H134 vol-target overlay), 163 (H135 matched-exposure null) and 164 (H136 joint significance + dual specificity) ran since the last section and are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter165.
+
+Lane artifacts in `C:/Users/zerou/repos/strategy_lane/` (`PREREG_iter165_H137.md`, `h137_perm_robustness_iter165.py/.json/_stdout.txt`). Axis frozen at `daily_ohlcv_full_iter101.json` (2020-08-18..2026-12-23, N=2,319); the standard refresh ran - Binance 1d klines for the 8 symbols: 7,992 overlapping closes, 0 mismatches, 0 new closed bars (the 2026-12-26 UTC bar is still open), `daily_ohlcv.json` untouched. Family table bit-identical to iter145-164 (donchian 20 members, best-full 1.314, best-OOS 0.165, DSRz@98 +0.744 L55_vt1_dual1; funding_tilt 40 members, best-full 0.888, DSRz@98 -0.318). 0 new strategy trials beyond the one robustness hypothesis.
+
+### Item taken from the honest backlog
+iter164's stated next hypothesis (H137): the H136 conclusion (Fisher-combined p 1.2e-08; dual1 5/5 vs dual0 1/5, p 0.0238) came from a single permutation design (block 20, seed 20261226+i). Does it survive other block lengths and fresh seeds? Cheapest unrun item: recomputation on already-frozen series, no new data.
+
+### Pre-registration (written before computing: `PREREG_iter165_H137.md`)
+3x2 design: block {10, 20, 40} x seeds {20261227, 20261228}, 500 draws per member per configuration, H135's exact machinery (member series, vol-target scales, block permutation of the OOS scale sequence), corrected p (count+1)/501, Fisher-combined over the 10 vt=0 members. R1: Fisher p < 0.05 in >= 5 of 6 configurations. R2: dual1 pass count >= dual0 pass count in every configuration. R3 guard: DSR z@98 < 1.645 -> no promotion. H137_ROBUST iff R1 and R2.
+
+### Measured (`h137_perm_robustness_iter165.json`)
+| config | Fisher stat | Fisher p | dual1 | dual0 |
+|---|---|---|---|---|
+| b10 s20261227 | 58.357 | 7.4e-09 | 5/5 | 1/5 |
+| b10 s20261228 | 57.231 | 1.2e-08 | 5/5 | 1/5 |
+| b20 s20261227 | 57.181 | 1.2e-08 | 5/5 | 1/5 |
+| b20 s20261228 | 59.128 | 5.3e-09 | 5/5 | 1/5 |
+| b40 s20261227 | 65.638 | 3.1e-10 | 5/5 | 1/5 |
+| b40 s20261228 | 61.157 | 2.2e-09 | 5/5 | 1/5 |
+
+R1 6/6 pass; R2 pass in every configuration (dual0 is L55_vt0_dual0 alone, six times); R3 DSR z@98 +1.280 < 1.645.
+
+**Verdict: H137_ROBUST** as pre-registered - nothing promoted (R3). Caveats stated in the prereg before computing: the dual split is post-hoc, the members share data so Fisher is anti-conservative, and fresh seeds reuse the same OOS returns (design sensitivity, not replication). Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H138: is any member-level promotion possible at all given the DSR guard at the honest N (775 per H130/H131) and the n_eff 1.91 quote from H99?
+2. Mark the donchian and funding (H76) forward clocks on the next closed bar (none this run - the 2026-12-26 UTC bar is still open).
+
+
+## 2026-12-27 01:18 EST - iter169: H141 corpus-wide Fisher df convention audit + H139 under df = 9
+
+Pointer: iters 166 (H138 DSR counts), 167 (H139 leave-one-member-out) and 168 (H140 convention audit + per-member stability) ran since the last section and are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter169. H140 found that h136/h137 stored Fisher p-values use df = k while H139 used the standard df = 2(k-1) = 18.
+
+Lane artifacts in `C:/Users/zerou/repos/strategy_lane/` (`PREREG_iter169_H141.md`, `h141_fisher_corpus_iter169.py/.json/_stdout.txt`). No data refresh and no strategy computation this run: pure recomputation of stored values, zero new null draws, trial ledger unchanged. Guard unchanged: best-full Sharpe 1.530, DSR z@98 +1.280 (family-table best z +0.744) < 1.645 - nothing promoted.
+
+### Item taken from the honest backlog
+iter168's stated next hypothesis (H141): extend the convention audit corpus-wide and re-check H139's bar under the lane's own convention (df = k-1 = 9). Cheapest unrun item: every JSON in the lane scanned, no new data.
+
+### Pre-registration (written before computing: `PREREG_iter169_H141.md`)
+Scan every top-level lane JSON for scalar Fisher-type keys; for each stored (stat, p, k) recompute chi2 survival under df = k and df = 2k (tolerance 1e-6 relative). BAR1: every pair reproduced under exactly one convention, or explicitly flagged. BAR2: H139's bar (Fisher p < 0.05 in >= 5/6 configs and dual1 pass count > dual0 pass count in every config, all 10 drops) re-evaluated under df = 9 and df = 18. BAR3: state one canonical convention. H141_CORPUS_CONSISTENT iff BAR1.
+
+### Measured (`h141_fisher_corpus_iter169.json`)
+| source | k | convention that reproduces stored p | df=k | df=2k |
+|---|---|---|---|---|
+| h136 fisher_combined | 10 | **df=k** | yes | no |
+| h137 6 configs | 10 | **df=k** (6/6) | yes | no |
+| h139 baselines | 10 | **df=2k** (6/6) | no | yes |
+| h139 leave-one-out rows (60) | 9 | **df=2k** (60/60) | no | yes |
+
+0 mismatches; 17 scalar keys flagged as unpaired (counts such as `fisher_pass_count`, `fisher_p_lt_05_configs`, and the stored `fisher_p_df9` side note - no stat to verify). No round36-59 file stores a Fisher statistic. H139 re-check: the bar holds for all 10 drops under both df = 9 and df = 18 (dual1 > dual0 in every config; the weakest drop is L10_vt0_dual1 with 4/1), and every stored LOO row is reproduced exactly under df = 18 with matching pass counts.
+
+**Verdict: H141_CORPUS_CONSISTENT** as pre-registered (BAR1, BAR2, BAR3). Canonical convention going forward: Fisher over k members is chi2 with df = 2k; every Fisher JSON must store its `df` field explicitly, and a mixed-convention statement is never acceptable. The h136/h137 df = k values are a reporting slip only - df = k makes p larger (anti-conservative), so their "p < 0.05" verdicts are unaffected, and H139 under df = 9 passes more comfortably. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. Mark the donchian and funding (H76) forward clocks on the next closed bar (none this run - Saturday night, crypto only).
+2. H142 candidate: re-state every historical Fisher p in the lane under the canonical df = 2k in a single index file, so future reports never cite a mixed-convention number.
+
+## 2026-12-27 04:21 EST - iter173: H145 pin the H137 permutation stream (H144 void)
+
+Lane artifacts in `C:/Users/zerou/repos/strategy_lane/` (`PREREG_iter173_H145.md`, `h145_pin_stream_iter173.py/.json/_stdout.txt`). Sunday, crypto only; the standard Binance refresh found 7,992 overlapping closes, 0 mismatches, 0 new closed bars (`daily_ohlcv.json` ends 2026-12-26, the 2026-12-27 UTC bar is open). Discover on the frozen axis `daily_ohlcv_full_iter101.json` (2020-08-18..2026-12-23, N=2,319): family table bit-identical to iter145-172 (donchian 20 members, best-full 1.314, DSRz@98 +0.744 L55_vt1_dual1; funding_tilt 40 members, best-full 0.888, DSRz@98 -0.318). Guard unchanged, gate closed - nothing promoted.
+
+### Item taken from the honest backlog
+iter172's stated next hypothesis (H145): identify which RNG-call variant produced the stored `h137_perm_robustness_iter165.json` counts, or prove none does. Cheapest unrun item: pure recomputation on the frozen series, no new data.
+
+### Correction found before computing
+H137's `configs[2]` is **block 20, seed 20261227** (Fisher 57.181), not block 40 - H144's prereg mis-read the JSON ordering. H144 re-derived with block 40 and its Fisher stat 65.63759366649187 equals `configs[4]`'s stored stat exactly, so H144 compared the wrong config: **H144_MISMATCH is void** and superseded here.
+
+### Pre-registration (written before computing: `PREREG_iter173_H145.md`, with a dated correction note)
+73-variant grid over one config's 10 members, 500 draws each: stream {member seed+idx, shared}, shuffle {block starts, individual indices, rng.sample}, extra RNG {none, one random() per draw, rotation}, seed offset {+0, +1}, permuted object {scales, base}, plus a full-series-permute structural variant. BAR1: a variant matches iff all 10 stored counts are reproduced exactly. Verdict: H145_PINNED iff exactly one matches, H145_AMBIGUOUS if several, H145_NOT_REPRODUCIBLE if none.
+
+### Measured (`h145_pin_stream_iter173.json`)
+| check | result |
+|---|---|
+| committed variant vs configs[2] counts | **10/10 exact** - the only match of 73 |
+| best partial among the other 72 | 2/10 (shared-stream variants) |
+| corroboration: committed variant vs configs[4] (blk 40) | **10/10 exact** |
+
+**Verdict: H145_PINNED** as pre-registered. The H137 permutation draws are reproducible with the committed code and documented seeds; the non-reproducibility stamp from H144 is withdrawn. Draw-ledger hashes stay recommended for future null draws. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H146 candidate: re-derive a second config (configs[0], block 10) end-to-end against the H142 index, or add `code_commit` + draw-ledger hash fields to the index.
+2. Mark the donchian and funding (H76) forward clocks on the next closed bar (none this run).
+
+## 2026-12-27 07:25 EST - iter177: H149 full-field manifest hash of the H139 LOO artifact
+
+Pointer: iters 174 (H146 index re-derive), 175 (H147 LOO reconcile) and 176 (H148 row hashes) ran since the last section and are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter177. No data refresh beyond the standard one (crypto only, Sunday): Binance 8 symbols, 7,992 overlapping closes, 0 mismatches, 0 new closed bars (`daily_ohlcv.json` ends 2026-12-26; the 2026-12-27 UTC bar is open). Discover on the frozen axis `daily_ohlcv_full_iter101.json` (2020-08-18..2026-12-23, N=2,319): family table bit-identical to iter145-176 (donchian 20 members, best-full 1.314, DSRz@98 +0.744 L55_vt1_dual1; funding_tilt 40 members, best-full 0.888, DSRz@98 -0.318). Guard unchanged, gate closed - nothing promoted, 0 new strategy trials.
+
+### Item taken from the honest backlog
+iter176's stated next hypothesis (H149): H148 sealed every LOO row and the df9 side note, but `verdict`, `bar_met`, `weakest_drop`, `guard`, `caveat` sit outside any chain. Cheapest unrun item: pure recomputation over an existing artifact, no new draws.
+
+### Pre-registration (written before computing: `PREREG_iter177_H149.md`)
+Canonical per-field serialization (sorted keys, compact separators), sha256 per top-level field, manifest = sha256 over sorted `field:hash` lines, second independent pass from a fresh disk read. BAR1: hashed fields == top-level keys exactly (8/8), 0 orphans. BAR2: second-pass manifest equals the first. BAR3: H148-covered fields (baseline 6, LOO 60, df9 6) match the H148 artifact and every other field is listed as newly hashed - 0 unaccounted. H149_MANIFEST_SEALED iff BAR1-3.
+
+### Measured (`h149_manifest_hash_iter177.json`)
+| check | result |
+|---|---|
+| BAR1 coverage | **8/8** fields hashed, 0 orphan fields |
+| BAR2 reproducible | second pass manifest **equal** `81aaa79957918bf46369e77482b262b760fe7686f627bdf73faa4403d35fa3b5`; all field hashes equal; raw file unchanged during run |
+| BAR3 accounting | baseline 6 = H148 BAR2 rows, LOO 60 = H148 `n_rows`, df9 6 = H148 BAR2; 5 fields newly hashed (`bar_met`, `caveat`, `guard`, `verdict`, `weakest_drop`), 0 unaccounted |
+
+Process note: the first pass counted `len(leave_one_out) = 10` (top-level drops) and failed BAR3; the prereg defines the row count as 10 drops x 6 configs = 60 nested rows, so pass2 counts `sum(len(d["rows"]))`. Counting correction only - no field, hash or data changed; the first pass JSON is kept as `h149_manifest_hash_iter177_pass1.json`.
+
+**Verdict: H149_MANIFEST_SEALED** as pre-registered. Every top-level field of the H139 artifact is now either inside the H148 chain or individually hashed in the H149 manifest. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H150: cross-check the H149 manifest against the H148 aggregate root hash (`22aa8e76...068d85`) and run a one-row sensitivity probe (flip 3 LOO rows, expect the `leave_one_out` field hash to change each time).
+2. Mark the donchian and funding (H76) forward clocks on the next closed bar (none this run).
+
+## 2026-12-27 10:28 EST - iter181: H153 guard-number provenance (Sharpe / DSR / PBO)
+
+Pointer: iters 178 (H150 manifest anchored), 179 (H151 exhaustive row probe) and 180 (H152 cross-field + key order) ran since the last section and are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter181. No data refresh beyond the standard one (crypto only, Sunday): Binance 8 symbols, 7,992 overlapping closes, 0 mismatches, 0 new closed bars (`daily_ohlcv.json` ends 2026-12-26; the 2026-12-27 UTC bar is open). Discover on the frozen axis `daily_ohlcv_full_iter101.json` (2020-08-18..2026-12-23, N=2,319): family table bit-identical to iter145-180 (donchian 20 members, best-full 1.314, DSRz@98 +0.744 L55_vt1_dual1; funding_tilt 40 members, best-full 0.888, DSRz@98 -0.318). Guard unchanged, gate closed - nothing promoted, 0 new strategy trials.
+
+### Item taken from the honest backlog
+iter180's stated next hypothesis (H153): leave the hash chain and check the numbers it guards - the promotion gate ("DSR z > 1.645 AND CSCV PBO < 0.5") has been quoted from stored artifacts for ~35 iterations without independent recomputation. Cheapest unrun item: pure recomputation from the frozen axis, no new draws.
+
+### Pre-registration (written before computing: `PREREG_iter181_H153.md`)
+Own implementation of the documented donchian rule (no import of h86); BAR1 full-axis Sharpe of L55_vt1_dual1 equals stored 1.3139 (1e-3) and rounds to 1.314; BAR2 DSR z@98 equals 0.7442 (1e-3); BAR3 CSCV PBO (S=16) equals stored 0.1748 (1e-3); BAR4 report the number of failing gate conditions, with the advance expectation (from stored artifacts) of exactly 1. Verdicts: DSR_ONLY / TWO_REASONS / GATE_OPEN_UNEXPECTED / GUARD_NOT_REPRODUCIBLE.
+
+### Measured (`h153_guard_provenance_iter181.json`)
+| check | recomputed | stored (h86) | family table | abs diff |
+|---|---|---|---|---|
+| BAR1 full-axis Sharpe L55_vt1_dual1 (T=2263) | **1.3139** | 1.3139 | 1.314 | 1.8e-05 |
+| BAR2 DSR z @ N=98 | **0.7442** | 0.7442 | +0.744 | 7.5e-06 |
+| BAR3 CSCV PBO (S=16, 12,870 splits) | **0.1748** | 0.1748 | - | 2.5e-05 |
+
+Gate evaluation on the recomputed numbers: `DSR z > 1.645` FAILS (0.7442); `PBO < 0.5` PASSES (0.1748) - exactly 1 failing condition.
+
+**Verdict: H153_GUARD_PROVENANCE_DSR_ONLY** as pre-registered. Correction to iter180's backlog note ("closed for two independent reasons"): the gate is closed by the DSR condition alone. PBO for the donchian family is 0.1748 and is not a failing gate (nor positive evidence of skill - h116's null probe put the observed S=10 PBO 0.135 inside the null p95 0.39). Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H154: DSR breakeven trial count - solve z(N) = 1.645 for N given Sharpe 1.3139, T=2263; check z(20) < 1.645 (even one trial per member does not clear the bar) and report N*.
+2. Mark the donchian and funding (H76) forward clocks on the next closed bar (none this run).
+
+## 2026-12-27 13:32 EST - iter185: H157 DSR sampling uncertainty of the gate
+
+Pointer: iters 182 (H154 DSR breakeven), 183 (H155 PBO partition robustness) and 184 (H156 PBO block bootstrap) ran since the last section and are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter185. No data refresh beyond the standard one (crypto only, Sunday): Binance 8 symbols, 7,992 overlapping closes, 0 mismatches, 0 new closed bars (`daily_ohlcv.json` ends 2026-12-26; the 2026-12-27 UTC bar is open). Discover on the frozen axis `daily_ohlcv_full_iter101.json` (2020-08-18..2026-12-23, N=2,319): family table bit-identical to iter145-184 (donchian 20 members, best-full 1.314, DSRz@98 +0.744 L55_vt1_dual1; funding_tilt 40 members, best-full 0.888, DSRz@98 -0.318). Guard unchanged, gate closed - nothing promoted, 0 new strategy trials.
+
+### Item taken from the honest backlog
+iter184's stated next hypothesis (H157): H156 sealed the PBO side of the gate under resampling; the DSR side has had no such treatment. Cheapest unrun item: pure recomputation from the frozen axis, no new draws.
+
+### Pre-registration (written before computing: `PREREG_iter185_H157.md`)
+Block bootstrap of L55_vt1_dual1's daily returns (S=16 blocks of 141 days, 2,256 days used, B=500, seed 20261227, with replacement - caveat: a duplicated block can appear twice, so the interval is approximate). z(N) recomputed per resample with the lane's own `dsr_z` at N in {98, 775}. The formula has no cross-trial SR variance input - the Sharpe is its only estimated input (T and N are constants) - so bootstrapping the Sharpe covers the DSR input uncertainty. BAR1: control z(98) on T=2,263 reproduces +0.744 (1e-3). BAR2: share of resamples with z(98) > 1.645 <= 5% STABLE, 5-50% FRAGILE, >= 50% OPEN_UNEXPECTED.
+
+### Measured (`h157_dsr_bootstrap_iter185.json`)
+| quantity | value |
+|---|---|
+| control z(98) / z(775) | **0.7442** (family table +0.744, diff 1.9e-4) / 0.0858 |
+| bootstrap Sharpe mean / sd | 1.3287 / 0.3323 (90% int. [0.7348, 1.8459]) |
+| bootstrap z(98) mean / sd | 0.7750 / 0.8232 |
+| 90% interval of z(98) | **[-0.6974, 2.0550]** (median 0.8101, range -1.8605..3.0173) |
+| share of resamples with z(98) > 1.645 | **0.136** |
+| share with z(775) > 1.645 | 0.022 (90% int. [-1.3558, 1.3965]) |
+
+**Verdict: H157_DSR_GATE_FRAGILE** as pre-registered (BAR1 pass; 13.6% in (5%, 50%)). The point-estimate gate closure is roughly a 1-sigma statement, not a 95% one: the sampling distribution of z(98) straddles the 1.645 bar and clears it in ~14% of resamples. At the honest trial count (N=775 per H130/H131) the gate holds in 97.8% of resamples. This does not open the gate - the bar is not cleared at the point estimate - and nothing is promoted. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H158: block-length sensitivity of the H157 interval (70 / 141 / 282 days, B=500) - the fragility verdict should not depend on the 141-day cut.
+2. Mark the donchian and funding (H76) forward clocks on the next closed bar (none this run - the 2026-12-27 UTC bar is open).
