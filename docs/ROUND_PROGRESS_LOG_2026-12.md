@@ -2595,3 +2595,28 @@ H137's `configs[2]` is **block 20, seed 20261227** (Fisher 57.181), not block 40
 ### Backlog after this run
 1. H146 candidate: re-derive a second config (configs[0], block 10) end-to-end against the H142 index, or add `code_commit` + draw-ledger hash fields to the index.
 2. Mark the donchian and funding (H76) forward clocks on the next closed bar (none this run).
+
+## 2026-12-27 07:25 EST - iter177: H149 full-field manifest hash of the H139 LOO artifact
+
+Pointer: iters 174 (H146 index re-derive), 175 (H147 LOO reconcile) and 176 (H148 row hashes) ran since the last section and are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter177. No data refresh beyond the standard one (crypto only, Sunday): Binance 8 symbols, 7,992 overlapping closes, 0 mismatches, 0 new closed bars (`daily_ohlcv.json` ends 2026-12-26; the 2026-12-27 UTC bar is open). Discover on the frozen axis `daily_ohlcv_full_iter101.json` (2020-08-18..2026-12-23, N=2,319): family table bit-identical to iter145-176 (donchian 20 members, best-full 1.314, DSRz@98 +0.744 L55_vt1_dual1; funding_tilt 40 members, best-full 0.888, DSRz@98 -0.318). Guard unchanged, gate closed - nothing promoted, 0 new strategy trials.
+
+### Item taken from the honest backlog
+iter176's stated next hypothesis (H149): H148 sealed every LOO row and the df9 side note, but `verdict`, `bar_met`, `weakest_drop`, `guard`, `caveat` sit outside any chain. Cheapest unrun item: pure recomputation over an existing artifact, no new draws.
+
+### Pre-registration (written before computing: `PREREG_iter177_H149.md`)
+Canonical per-field serialization (sorted keys, compact separators), sha256 per top-level field, manifest = sha256 over sorted `field:hash` lines, second independent pass from a fresh disk read. BAR1: hashed fields == top-level keys exactly (8/8), 0 orphans. BAR2: second-pass manifest equals the first. BAR3: H148-covered fields (baseline 6, LOO 60, df9 6) match the H148 artifact and every other field is listed as newly hashed - 0 unaccounted. H149_MANIFEST_SEALED iff BAR1-3.
+
+### Measured (`h149_manifest_hash_iter177.json`)
+| check | result |
+|---|---|
+| BAR1 coverage | **8/8** fields hashed, 0 orphan fields |
+| BAR2 reproducible | second pass manifest **equal** `81aaa79957918bf46369e77482b262b760fe7686f627bdf73faa4403d35fa3b5`; all field hashes equal; raw file unchanged during run |
+| BAR3 accounting | baseline 6 = H148 BAR2 rows, LOO 60 = H148 `n_rows`, df9 6 = H148 BAR2; 5 fields newly hashed (`bar_met`, `caveat`, `guard`, `verdict`, `weakest_drop`), 0 unaccounted |
+
+Process note: the first pass counted `len(leave_one_out) = 10` (top-level drops) and failed BAR3; the prereg defines the row count as 10 drops x 6 configs = 60 nested rows, so pass2 counts `sum(len(d["rows"]))`. Counting correction only - no field, hash or data changed; the first pass JSON is kept as `h149_manifest_hash_iter177_pass1.json`.
+
+**Verdict: H149_MANIFEST_SEALED** as pre-registered. Every top-level field of the H139 artifact is now either inside the H148 chain or individually hashed in the H149 manifest. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H150: cross-check the H149 manifest against the H148 aggregate root hash (`22aa8e76...068d85`) and run a one-row sensitivity probe (flip 3 LOO rows, expect the `leave_one_out` field hash to change each time).
+2. Mark the donchian and funding (H76) forward clocks on the next closed bar (none this run).
