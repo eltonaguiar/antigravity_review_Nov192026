@@ -2569,3 +2569,29 @@ Scan every top-level lane JSON for scalar Fisher-type keys; for each stored (sta
 ### Backlog after this run
 1. Mark the donchian and funding (H76) forward clocks on the next closed bar (none this run - Saturday night, crypto only).
 2. H142 candidate: re-state every historical Fisher p in the lane under the canonical df = 2k in a single index file, so future reports never cite a mixed-convention number.
+
+## 2026-12-27 04:21 EST - iter173: H145 pin the H137 permutation stream (H144 void)
+
+Lane artifacts in `C:/Users/zerou/repos/strategy_lane/` (`PREREG_iter173_H145.md`, `h145_pin_stream_iter173.py/.json/_stdout.txt`). Sunday, crypto only; the standard Binance refresh found 7,992 overlapping closes, 0 mismatches, 0 new closed bars (`daily_ohlcv.json` ends 2026-12-26, the 2026-12-27 UTC bar is open). Discover on the frozen axis `daily_ohlcv_full_iter101.json` (2020-08-18..2026-12-23, N=2,319): family table bit-identical to iter145-172 (donchian 20 members, best-full 1.314, DSRz@98 +0.744 L55_vt1_dual1; funding_tilt 40 members, best-full 0.888, DSRz@98 -0.318). Guard unchanged, gate closed - nothing promoted.
+
+### Item taken from the honest backlog
+iter172's stated next hypothesis (H145): identify which RNG-call variant produced the stored `h137_perm_robustness_iter165.json` counts, or prove none does. Cheapest unrun item: pure recomputation on the frozen series, no new data.
+
+### Correction found before computing
+H137's `configs[2]` is **block 20, seed 20261227** (Fisher 57.181), not block 40 - H144's prereg mis-read the JSON ordering. H144 re-derived with block 40 and its Fisher stat 65.63759366649187 equals `configs[4]`'s stored stat exactly, so H144 compared the wrong config: **H144_MISMATCH is void** and superseded here.
+
+### Pre-registration (written before computing: `PREREG_iter173_H145.md`, with a dated correction note)
+73-variant grid over one config's 10 members, 500 draws each: stream {member seed+idx, shared}, shuffle {block starts, individual indices, rng.sample}, extra RNG {none, one random() per draw, rotation}, seed offset {+0, +1}, permuted object {scales, base}, plus a full-series-permute structural variant. BAR1: a variant matches iff all 10 stored counts are reproduced exactly. Verdict: H145_PINNED iff exactly one matches, H145_AMBIGUOUS if several, H145_NOT_REPRODUCIBLE if none.
+
+### Measured (`h145_pin_stream_iter173.json`)
+| check | result |
+|---|---|
+| committed variant vs configs[2] counts | **10/10 exact** - the only match of 73 |
+| best partial among the other 72 | 2/10 (shared-stream variants) |
+| corroboration: committed variant vs configs[4] (blk 40) | **10/10 exact** |
+
+**Verdict: H145_PINNED** as pre-registered. The H137 permutation draws are reproducible with the committed code and documented seeds; the non-reproducibility stamp from H144 is withdrawn. Draw-ledger hashes stay recommended for future null draws. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H146 candidate: re-derive a second config (configs[0], block 10) end-to-end against the H142 index, or add `code_commit` + draw-ledger hash fields to the index.
+2. Mark the donchian and funding (H76) forward clocks on the next closed bar (none this run).
