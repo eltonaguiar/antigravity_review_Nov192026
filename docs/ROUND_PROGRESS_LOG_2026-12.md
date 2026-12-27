@@ -2480,3 +2480,33 @@ Every one of the 60 RB-MA-ZN rows has verdict `NOT_RUN` and its results-row note
 ### Backlog after this run
 1. H130: does the pre-registered widened non-trial flag (verdict NOT_RUN AND a missing-data note) cover >= 80% of the 60 RB-MA-ZN rows, and is N=775 then the honest multiplicity quote?
 2. The forward clocks (H76 funding clock, donchian forward clock) need a new closed daily bar (next: 2026-12-26 UTC close).
+
+## 2026-12-26 19:11 EST - iter161: H133 is the H132 breadth-gate OOS gain distinguishable from a pure exposure cut?
+
+Pointer: iters 159 (H130 executed-row tally) and 160 (H131 counter reconstruction, H132 breadth gate across the whole donchian family) ran since the last section and are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter161.
+
+Lane artifacts in `C:/Users/zerou/repos/strategy_lane/` (`PREREG_iter161_H133.md`, `h133_exposure_null_iter161.py/.json/_stdout.txt`). Axis frozen at `daily_ohlcv_full_iter101.json` (2020-08-18..2026-12-23, N=2,319); the standard refresh did run this time and closed the 2026-12-26 UTC bar - Binance 1d klines for the 8 symbols: 7,984 overlapping closes, 0 mismatches, 1 new closed row per symbol, `daily_ohlcv.json` updated (the frozen research axis is untouched). 0 new strategy trials (the random-gate draws are a null distribution, not strategies).
+
+### Item taken from the honest backlog
+iter160's stated next hypothesis (H133): H132's gate raised OOS Sharpe of L55_vt1_dual1 0.016 -> 0.449 and of EW20 -0.463 -> 0.067 with ~46% cash, and a gate that just holds cash less often can raise Sharpe without adding edge. Is the gain distinguishable from zero on mean daily return, and from a random gate with the same cash share? Cheapest unrun item: recomputation on already-defined series, no new data beyond the standard refresh.
+
+### Pre-registration (written before computing: `PREREG_iter161_H133.md`)
+Book L55_vt1_dual1 recomputed exactly as h132 (vol targeting, 10 bp, same 70/30 split, same breadth rule). E1: circular block bootstrap (block 20, 5,000 draws, seed 20261226) 95% CI of mean OOS daily gated-minus-ungated difference - pass iff lower bound > 0. E2: 1,000 random gates from a block permutation of the real OOS gate (cash share matched within 0.02), same flip-cost rule - pass iff the real gated mean OOS daily return exceeds their 95th percentile. G0 gate: DSR z of the gated full Sharpe < 1.645 at N in {98, 771, 835}. H133_SUPPORTED iff E1 and E2 and G0; NOT_PROVEN if exactly one of E1/E2 passes; H133_NOT_SUPPORTED if neither.
+
+### Measured (`h133_exposure_null_iter161.json`)
+| check | value | pass |
+|---|---|---|
+| E1 bootstrap mean d | +0.000285, 95% CI [-0.001093, +0.001668] | no |
+| E2 gated mean OOS daily | 0.000304 vs null p95 0.000571 (null median -0.000006) | no |
+| G0 DSR z: 98 / 771 / 835 | +0.8778 / +0.2208 / +0.1978 | yes |
+
+OOS detail: n_OOS 679, ungated OOS Sharpe 0.0164 vs gated 0.4489, ungated mean daily 0.000019 vs gated 0.000304, OOS cash share 0.6804 (mean exposure 0.3196) - the gate is in cash far more often OOS than over the full window.
+
+**Verdict: H133_NOT_SUPPORTED** as pre-registered - the OOS Sharpe gain is not distinguishable from a pure exposure cut: the mean-difference CI includes zero and the real gate does not beat matched-cash random gates. Nothing promoted; gate stays closed; paper only, zero capital, no trade recommendation.
+
+### Post-hoc (labelled, not used for the verdict)
+The mean difference is concentrated in the second half of OOS (+0.000011 first half vs +0.000558 second half), so any effect is regime-dependent. The real gate flipped 23 times OOS; random gates flip more often and pay more flip cost, which makes E2 easier for the real gate - it still fails, so the conclusion is conservative in the wrong direction for a SUPPORTED claim. The null acceptance rate is in the json.
+
+### Backlog after this run
+1. Mark the donchian forward clock (L55_vt1_dual1) on the now-closed 2026-12-26 bar - it is still marked as of 2026-12-25 and there is no reusable script for it in the lane.
+2. The funding forward clock (H76) likewise needs its next mark on the new bar.
