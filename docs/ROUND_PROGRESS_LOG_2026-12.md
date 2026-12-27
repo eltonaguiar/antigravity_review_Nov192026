@@ -2645,3 +2645,29 @@ Gate evaluation on the recomputed numbers: `DSR z > 1.645` FAILS (0.7442); `PBO 
 ### Backlog after this run
 1. H154: DSR breakeven trial count - solve z(N) = 1.645 for N given Sharpe 1.3139, T=2263; check z(20) < 1.645 (even one trial per member does not clear the bar) and report N*.
 2. Mark the donchian and funding (H76) forward clocks on the next closed bar (none this run).
+
+## 2026-12-27 13:32 EST - iter185: H157 DSR sampling uncertainty of the gate
+
+Pointer: iters 182 (H154 DSR breakeven), 183 (H155 PBO partition robustness) and 184 (H156 PBO block bootstrap) ran since the last section and are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter185. No data refresh beyond the standard one (crypto only, Sunday): Binance 8 symbols, 7,992 overlapping closes, 0 mismatches, 0 new closed bars (`daily_ohlcv.json` ends 2026-12-26; the 2026-12-27 UTC bar is open). Discover on the frozen axis `daily_ohlcv_full_iter101.json` (2020-08-18..2026-12-23, N=2,319): family table bit-identical to iter145-184 (donchian 20 members, best-full 1.314, DSRz@98 +0.744 L55_vt1_dual1; funding_tilt 40 members, best-full 0.888, DSRz@98 -0.318). Guard unchanged, gate closed - nothing promoted, 0 new strategy trials.
+
+### Item taken from the honest backlog
+iter184's stated next hypothesis (H157): H156 sealed the PBO side of the gate under resampling; the DSR side has had no such treatment. Cheapest unrun item: pure recomputation from the frozen axis, no new draws.
+
+### Pre-registration (written before computing: `PREREG_iter185_H157.md`)
+Block bootstrap of L55_vt1_dual1's daily returns (S=16 blocks of 141 days, 2,256 days used, B=500, seed 20261227, with replacement - caveat: a duplicated block can appear twice, so the interval is approximate). z(N) recomputed per resample with the lane's own `dsr_z` at N in {98, 775}. The formula has no cross-trial SR variance input - the Sharpe is its only estimated input (T and N are constants) - so bootstrapping the Sharpe covers the DSR input uncertainty. BAR1: control z(98) on T=2,263 reproduces +0.744 (1e-3). BAR2: share of resamples with z(98) > 1.645 <= 5% STABLE, 5-50% FRAGILE, >= 50% OPEN_UNEXPECTED.
+
+### Measured (`h157_dsr_bootstrap_iter185.json`)
+| quantity | value |
+|---|---|
+| control z(98) / z(775) | **0.7442** (family table +0.744, diff 1.9e-4) / 0.0858 |
+| bootstrap Sharpe mean / sd | 1.3287 / 0.3323 (90% int. [0.7348, 1.8459]) |
+| bootstrap z(98) mean / sd | 0.7750 / 0.8232 |
+| 90% interval of z(98) | **[-0.6974, 2.0550]** (median 0.8101, range -1.8605..3.0173) |
+| share of resamples with z(98) > 1.645 | **0.136** |
+| share with z(775) > 1.645 | 0.022 (90% int. [-1.3558, 1.3965]) |
+
+**Verdict: H157_DSR_GATE_FRAGILE** as pre-registered (BAR1 pass; 13.6% in (5%, 50%)). The point-estimate gate closure is roughly a 1-sigma statement, not a 95% one: the sampling distribution of z(98) straddles the 1.645 bar and clears it in ~14% of resamples. At the honest trial count (N=775 per H130/H131) the gate holds in 97.8% of resamples. This does not open the gate - the bar is not cleared at the point estimate - and nothing is promoted. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H158: block-length sensitivity of the H157 interval (70 / 141 / 282 days, B=500) - the fragility verdict should not depend on the 141-day cut.
+2. Mark the donchian and funding (H76) forward clocks on the next closed bar (none this run - the 2026-12-27 UTC bar is open).
