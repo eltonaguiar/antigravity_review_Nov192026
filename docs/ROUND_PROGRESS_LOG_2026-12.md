@@ -2510,3 +2510,33 @@ The mean difference is concentrated in the second half of OOS (+0.000011 first h
 ### Backlog after this run
 1. Mark the donchian forward clock (L55_vt1_dual1) on the now-closed 2026-12-26 bar - it is still marked as of 2026-12-25 and there is no reusable script for it in the lane.
 2. The funding forward clock (H76) likewise needs its next mark on the new bar.
+
+## 2026-12-26 22:15 EST - iter165: H137 is the H136 matched-exposure conclusion robust to the permutation design?
+
+Pointer: iters 162 (H134 vol-target overlay), 163 (H135 matched-exposure null) and 164 (H136 joint significance + dual specificity) ran since the last section and are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter165.
+
+Lane artifacts in `C:/Users/zerou/repos/strategy_lane/` (`PREREG_iter165_H137.md`, `h137_perm_robustness_iter165.py/.json/_stdout.txt`). Axis frozen at `daily_ohlcv_full_iter101.json` (2020-08-18..2026-12-23, N=2,319); the standard refresh ran - Binance 1d klines for the 8 symbols: 7,992 overlapping closes, 0 mismatches, 0 new closed bars (the 2026-12-26 UTC bar is still open), `daily_ohlcv.json` untouched. Family table bit-identical to iter145-164 (donchian 20 members, best-full 1.314, best-OOS 0.165, DSRz@98 +0.744 L55_vt1_dual1; funding_tilt 40 members, best-full 0.888, DSRz@98 -0.318). 0 new strategy trials beyond the one robustness hypothesis.
+
+### Item taken from the honest backlog
+iter164's stated next hypothesis (H137): the H136 conclusion (Fisher-combined p 1.2e-08; dual1 5/5 vs dual0 1/5, p 0.0238) came from a single permutation design (block 20, seed 20261226+i). Does it survive other block lengths and fresh seeds? Cheapest unrun item: recomputation on already-frozen series, no new data.
+
+### Pre-registration (written before computing: `PREREG_iter165_H137.md`)
+3x2 design: block {10, 20, 40} x seeds {20261227, 20261228}, 500 draws per member per configuration, H135's exact machinery (member series, vol-target scales, block permutation of the OOS scale sequence), corrected p (count+1)/501, Fisher-combined over the 10 vt=0 members. R1: Fisher p < 0.05 in >= 5 of 6 configurations. R2: dual1 pass count >= dual0 pass count in every configuration. R3 guard: DSR z@98 < 1.645 -> no promotion. H137_ROBUST iff R1 and R2.
+
+### Measured (`h137_perm_robustness_iter165.json`)
+| config | Fisher stat | Fisher p | dual1 | dual0 |
+|---|---|---|---|---|
+| b10 s20261227 | 58.357 | 7.4e-09 | 5/5 | 1/5 |
+| b10 s20261228 | 57.231 | 1.2e-08 | 5/5 | 1/5 |
+| b20 s20261227 | 57.181 | 1.2e-08 | 5/5 | 1/5 |
+| b20 s20261228 | 59.128 | 5.3e-09 | 5/5 | 1/5 |
+| b40 s20261227 | 65.638 | 3.1e-10 | 5/5 | 1/5 |
+| b40 s20261228 | 61.157 | 2.2e-09 | 5/5 | 1/5 |
+
+R1 6/6 pass; R2 pass in every configuration (dual0 is L55_vt0_dual0 alone, six times); R3 DSR z@98 +1.280 < 1.645.
+
+**Verdict: H137_ROBUST** as pre-registered - nothing promoted (R3). Caveats stated in the prereg before computing: the dual split is post-hoc, the members share data so Fisher is anti-conservative, and fresh seeds reuse the same OOS returns (design sensitivity, not replication). Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H138: is any member-level promotion possible at all given the DSR guard at the honest N (775 per H130/H131) and the n_eff 1.91 quote from H99?
+2. Mark the donchian and funding (H76) forward clocks on the next closed bar (none this run - the 2026-12-26 UTC bar is still open).
