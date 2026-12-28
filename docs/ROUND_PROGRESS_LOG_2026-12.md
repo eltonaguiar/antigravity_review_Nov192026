@@ -2726,3 +2726,33 @@ Control: best L55_vt1_dual1 1.3139, median 0.9600 - BAR1 PASS. Share delta >= +0
 ### Backlog after this run
 1. H168: block-bootstrap 95% CI of the mean top10-EW20 delta over the 4 windows (5000 draws) - the standing promotion rule needs a CI excluding zero, and n=4 makes it the weakest link in the breadth finding.
 2. Mark the donchian and funding (H76) forward clocks on the next closed bar (none this run - the 2026-12-28 UTC bar is open).
+
+
+## 2026-12-28 01:49 EST - iter199: H171 quarterly re-rank grid with the region-separated selection-aware bootstrap
+
+Data: no refresh written - Binance 1d klines probed for the 8 symbols return open_times 2026-12-27 and 2026-12-28; `daily_ohlcv.json` already ends at the last closed bar (2026-12-27, open_time 1798329600000) and the 2026-12-28 UTC bar is open, so 0 new closed bars. Discover on the frozen axis `daily_ohlcv_full_iter101.json` (2020-08-18..2026-12-23, N=2,319): family table matches the values quoted by iter145-198 (donchian 20 members, best-full 1.314, median 0.960, DSRz@98 +0.744 L55_vt1_dual1; funding_tilt 40 members, best-full 0.888, median 0.424, DSRz@98 -0.318). Degradation vs the previous entry: **NONE**. Guard unchanged, gate closed - nothing promoted, 0 new strategy trials.
+
+### Item taken from the honest backlog
+iter198's stated next hypothesis (H171): H170b showed the region-separated selection-aware CI includes zero at H=182 with 8 windows - is that a power problem? Cheapest unrun item: the same bootstrap on a quarterly grid (H=91, ~16 windows) - pure recomputation from the frozen axis, zero new draws.
+
+### Pre-registration (written before computing: `PREREG_iter199_H171.md`)
+Same 20 donchian members, T0=56, T1=N-1, minimum history 730d, expanding no-lookahead rank on [T0,b), boundaries every 91d while b+91 <= T1, circular moving-block bootstrap (block 30d, 5,000 draws, seed 199), rank history and evaluation days resampled independently within their regions (the H170b convention). Selection-aware arm re-ranks inside the draw; paired fixed arm uses the real top-10 on the same resampled days; EW20 benchmark on the same days. BAR1 (control, else H171_INVALID): best L55_vt1_dual1 1.314 +-0.002, median 0.960 +-0.002. Primary: 95% percentile CI of the selection-aware delta Sharpe; `H171_CI_EXCLUDES_ZERO` if the 2.5th percentile > 0, else `H171_CI_INCLUDES_ZERO`.
+
+### Measured (`h171_quarterly_selection_aware_iter199.json`)
+| quantity | value |
+|---|---|
+| control | **L55_vt1_dual1** 1.3139, median 0.9600 - BAR1 PASS |
+| grid | H=91, **16 windows**, 1,456 paired eval days, block 30d, 5,000 draws, seed 199 |
+| selection-aware delta Sharpe | median **+0.1551**, 95% CI **[-0.0594, +0.3676]**, width 0.4270, share > 0 0.926 |
+| fixed-selection (paired) | median +0.2181, 95% CI [+0.0487, +0.3958], width 0.3471, share > 0 0.994 |
+| paired diff (sel - fix) | median -0.0634, 95% CI [-0.2261, +0.0885], share > 0 0.205 |
+| H170b reference (H=182, sel-aware) | [-0.0636, +0.3682], median +0.1489, width 0.4318 |
+| H169 reference (H=182, fixed) | [+0.0314, +0.4166], median +0.2105 |
+
+**Verdict: H171_CI_INCLUDES_ZERO** as pre-registered (BAR1 pass; 2.5th percentile -0.0594 <= 0). Doubling the window count (8 -> 16) did not narrow the selection-aware CI (width 0.4270 vs 0.4318) and left the point estimate essentially unchanged (+0.1551 vs +0.1489): the rank-uncertainty widening is not a small-sample artifact of the window count. The fixed-selection arm still excludes zero (median +0.2181, close to H169's +0.2105), and the paired difference (selection-aware - fixed) is -0.0634 with CI [-0.2261, +0.0885] - re-ranking removes about 0.06 Sharpe of the breadth gain, itself not significant at 95%. Consistent with H170b: the breadth gain survives day noise but not rank uncertainty at 95%. Caveats recorded, not edited away: 91d windows are noisier per window; the bootstrap prices day and rank noise conditional on this rule, not model uncertainty. This is not a promotion: gate unchanged, paper only, zero capital, no trade recommendation; trial ledger unchanged.
+
+### Backlog after this run
+1. H172: block-length sensitivity (70 / 282 days) of the region-separated selection-aware CI at H=91 - the H171 verdict should not depend on the 30d block.
+2. Mark the donchian and funding (H76) forward clocks on the next closed bar (none this run - the 2026-12-28 UTC bar is open).
+
+Artifacts (strategy_lane, local only): `PREREG_iter199_H171.md`, `h171_quarterly_selection_aware_iter199.py/.json`, `h171_stdout_iter199.txt`, `discover_run_iter199_stdout.txt`.
