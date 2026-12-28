@@ -2789,3 +2789,34 @@ Bookkeeping only, every parameter frozen at seed: advance `as_of_bar` to 2026-12
 2. Mark both forward clocks again on the next closed bar (the 2026-12-28 UTC bar is open; next mark possible after 2026-12-29 00:00 UTC).
 
 Artifacts (strategy_lane, local only): `PREREG_iter202_H174.md`, `h174_clock_mark_iter202.py/.json`, `h174_stdout_iter202.txt`, `donchian_forward_clock_iter202.json`, `funding_tilt_forward_clock_iter202.json`, `_funding_since_seed_iter202.json`.
+
+
+## 2026-12-28 07:57 EST - iter206: H178 leg-separated books at full gross + H2/H1 decay gate
+
+Data: no refresh written - Binance 1d klines refetched for the 8 core symbols (999 bars each, 7,992 overlapping closes, 0 mismatches, 0 new closed bars; `daily_ohlcv.json` already ends at the closed 2026-12-27 UTC bar and the 2026-12-28 bar is open) - `_refresh_iter206.json`. Discover on the frozen axis `daily_ohlcv_full_iter101.json` (2020-08-18..2026-12-23, N=2,319): family table bit-identical to iter145-205 (donchian 20 members, best-full 1.314, median 0.960, DSRz@98 +0.744 L55_vt1_dual1; funding_tilt 40 members, best-full 0.888, DSRz@98 -0.318). Degradation vs the previous entry: **NONE**. Guard unchanged, gate closed - nothing promoted, 0 new strategy trials.
+
+### Item taken from the honest backlog
+iter205's stated next hypothesis (H178): H177 showed the window Sharpe flip is driven by the long leg (long +1.19/+1.47/+1.48 in W1, negative in all 3 universes in W2) while the short leg lost in 5 of 6 cells - but the legs were measured as half-gross gross contributions with cost on the book only. Does either leg carry an edge as a standalone full-gross book?
+
+### Pre-registration (written before computing: `PREREG_iter206_H178.md`)
+Same book (30d lookback, weekly rebalance, START=60, 10bp per unit turnover); universes A core8 K=2, B disjoint8 K=2, C combined16 K=4; windows W1 2022-07-01..2024-04-03, W2 2024-04-03..2026-12-23. LONG = top-K at 1/K, SHORT = bottom-K at -1/K, each charged its own turnover cost; EW hold benchmark on identical days. BAR1 (control, else H178_INVALID): the dollar-neutral book rebuilt from the two legs at half gross reproduces H177's Sharpe within +-0.01 (A 0.153/-0.053, B 1.288/-1.384, C 1.132/-0.928). H2/H1 decay gate on every positive leg: Sharpe(H2) > 0 AND Sharpe(H2) >= 0.5*Sharpe(H1), halves of that leg's net series. Verdicts fixed now: H178_LEG_EDGE_DECAY_PASS if any positive leg passes, H178_LEG_EDGE_NO_DECAY_PASS if a leg is positive but none passes, H178_NO_POSITIVE_LEG otherwise.
+
+### Measured (`h178_legs_full_gross_iter206.json`)
+| window | universe | EW hold | long SR (ret, maxdd) | short SR (ret, maxdd) | paired t vs EW long / short | decay H1->H2 long / short |
+|---|---|---|---|---|---|---|
+| W1 | A core8 | 1.331 | **+1.131** (+142%, -43%) | -0.985 (-80%, -88%) | +0.10 / -1.48 | 0.27->2.02 pass / 0.06->-2.18 fail |
+| W1 | B disjoint8 | 0.974 | **+1.429** (+287%, -40%) | -0.620 (-63%, -79%) | +1.73 / -1.03 | 0.12->2.63 pass / 0.67->-2.27 fail |
+| W1 | C combined16 | 1.173 | **+1.435** (+238%, -38%) | -0.766 (-68%, -80%) | +1.37 / -1.23 | 0.31->2.60 pass / 0.45->-2.34 fail |
+| W2 | A core8 | -0.108 | -0.259 (-64%, -89%) | **+0.206** (-24%, -68%) | -0.54 / +0.26 | 1.18->-2.03 fail / -0.48->0.91 pass |
+| W2 | B disjoint8 | -0.213 | -0.768 (-85%, -86%) | -0.511 (-89%, -94%) | -1.58 / -0.32 | -0.09->-1.53 fail / -1.11->0.16 (not applied) |
+| W2 | C combined16 | -0.166 | -0.501 (-71%, -86%) | -0.226 (-69%, -85%) | -1.10 / -0.08 | 0.67->-1.84 fail / -1.01->0.61 (not applied) |
+
+BAR1: all 6 cells pass (book Sharpe 0.1529 / 1.2879 / 1.1316 / -0.0529 / -1.3838 / -0.9280).
+
+**Verdict: H178_LEG_EDGE_DECAY_PASS** as pre-registered (4 positive legs, all 4 pass the decay gate). Honest caveats, recorded not edited away: (a) 3 of the 4 passing legs are W1 long books, and their gain is second-half-dominated - H1 Sharpe only 0.12-0.31 - so the gate passes because W1's second half was much stronger, not because the first half showed an edge; (b) the 4th, A W2 short, has a positive Sharpe (+0.21) but a NEGATIVE total return (-24%) and paired t +0.26 vs EW - its gate pass is trivial because H1 Sharpe is negative (the pre-registered gate does not require H1 > 0); (c) no positive leg beats its EW hold at |t| >= 2 (max +1.73), and no W2 long leg is positive in any universe; (d) the fold spread is huge everywhere (e.g. B W1 long -0.52..+4.20). Reading: the W1 long leg is the only repeatedly positive book, and it is not distinguishable from simply holding the universe. Not a promotion: gate unchanged, paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H179: family-wide DSR/PBO recount over the accumulated trial ledger (the standing backlog item) - the donchian DSRz@98 +0.744 has not been independently recomputed since the trial family stopped growing.
+2. Mark the donchian and funding (H76) forward clocks on the next closed bar (the 2026-12-28 UTC bar is open; next mark after 2026-12-29 00:00 UTC).
+
+Artifacts (strategy_lane, local only): `PREREG_iter206_H178.md`, `h178_legs_full_gross_iter206.py/.json`, `h178_stdout_iter206.txt`, `_refresh_iter206.json`, `discover_run_iter206_stdout.txt`.
