@@ -2882,3 +2882,34 @@ Trade ledger (primary book): 3,232 weight events, 1,219 entries, 1,219 exits, 79
 2. Mark the donchian and funding (H76) forward clocks on the next closed bar (the 2026-12-28 UTC bar is open; next mark after 2026-12-29 00:00 UTC).
 
 Artifacts (strategy_lane, local only): `PREREG_iter214_H186.md`, `h186_fill_delay_audit_iter214.py/.json`, `h186_stdout_iter214.txt`, `_refresh_iter214.json/_raw.json`, `discover_run_iter214_stdout.txt`.
+
+## 2026-12-28 17:10 EST - iter218: H190 entry-lag placebo for the new-leg advantage
+
+Pointer: iter215 (H187 fill-gap attribution - H187_DELAY_MIXED_LIMIT_FILL_OK), iter216 (H188 entry-bar attribution - H188_ENTRY_CONCENTRATED_HELD_BOOK_WEAK) and iter217 (H189 new-vs-preexisting legs - H189_ENTRY_SPECIFIC_KEPT_WEAK) ran since the iter214 section and are logged in `strategy_lane/ITERATION_LOG.md`. This section covers iter218.
+
+Data: no refresh written - this is an audit of the frozen donchian L55_vt1_dual1 rule on the frozen axis `daily_ohlcv_full_iter101.json` (2020-08-18..2026-12-23, N=2,319, 10bp per unit turnover); no new market data is needed to answer it. Guard unchanged, gate closed - nothing promoted, 0 new strategy trials.
+
+### Item taken from the honest backlog
+iter217's stated next hypothesis (H190): the H189 new-leg advantage may just be "first bar of any position" continuation rather than a property of the breakout decision bar. Re-open each opened leg one bar later (same weight) and compare its own first-vs-second-bar return: if the placebo delta is >= 50% of the real one the effect is a position-age effect; if it collapses to <= 0 it is specific to the bar right after the breakout.
+
+### Pre-registration (written before computing: `strategy_lane/PREREG_iter218_H190.md`)
+Opened legs (w_{j-1}=0, w_j!=0) with j+3 <= N-1; w = w_j[s]; r1 = c[j+1]/c[j]-1, r2 = c[j+2]/c[j+1]-1, r3 = c[j+3]/c[j+2]-1. Real delta d_real = w(r1-r2) (H189's per-leg d), placebo d_plac = w(r2-r3), bar-level sums, R = mean(D_plac)/mean(D_real). BAR1 (control, else H190_INVALID): on the H187 set the opened-leg count is 1,219 and the opened-leg mean is +0.00245 +-5e-5 (H189's reported values), paired vt Sharpe 1.3142/0.5928 +-1e-3. G1: bootstrap 95% CI of mean D_plac excludes 0 (block 30, B=2,000, seed 20261228). G2: R >= 0.5 -> H190_POSITION_FIRST_BAR. G3: R <= 0 -> H190_BREAKOUT_SPECIFIC. Else H190_PARTIAL. Suffix _PLAC_CI_POS / _PLAC_CI_INCL0.
+
+### Measured (`strategy_lane/h190_entry_lag_placebo_iter218.json`)
+| quantity | value | 95% boot CI |
+|---|---|---|
+| real delta mean (per bar, 2,261 bars, 1,219 opened legs) | **+0.001320** | [-0.000313, +0.003092] |
+| placebo delta mean | **-0.000178** | [-0.002189, +0.001810] |
+| ratio R = placebo / real | **-0.135** | [-5.58, +6.63] |
+| leg means w*r1 / w*r2 / w*r3 | +0.003428 / +0.000980 / +0.001310 | - |
+| legs with r1 > r2 / r2 > r3 | 617 / 608 of 1,219 | - |
+
+BAR1: opened legs 1,219, opened-leg mean +0.002448 vs H189's +0.00245, paired vt 1.3142/0.5928 - PASS. (The bar-level real-delta mean is smaller than H189's changed-bar panel by construction: it averages over all bars, including those with no opened leg; the leg mean and the ratio are unaffected.)
+
+**Verdict: H190_BREAKOUT_SPECIFIC_PLAC_CI_INCL0** as pre-registered (G1 fail: placebo CI includes 0; G2 fail: R -0.13 < 0.5; G3 pass: R <= 0). Reading: there is no sign of a position-age continuation effect - a leg opened one bar later earns +0.098% on its first bar and +0.131% on its second (point estimates, reversed), so the H189 new-leg delta does not carry over to a shifted entry; the decay curve suggests the edge is tied to the breakout bar's own next bar. Honest caveats, recorded not edited away: (a) the real delta on this paired set is itself not distinguishable from zero (CI includes 0), so "breakout-specific" is a point-estimate statement, not a significant one; (b) the ratio CI is very wide because the real delta is near zero; (c) no cost is charged in either delta, but costs cancel within each delta (same weight, same bar). Not a promotion: gate unchanged, paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H191: is the opened-leg first-bar return itself distinguishable from a same-day EW market move - benchmark each opened leg's r1 against the equal-weight return of all 8 symbols on the same bar (strip out market beta from the "breakout bar" effect)?
+2. Mark the donchian and funding (H76) forward clocks on the next closed bar (the 2026-12-28 UTC bar is open; next mark after 2026-12-29 00:00 UTC).
+
+Artifacts (strategy_lane, local only): `PREREG_iter218_H190.md`, `h190_entry_lag_placebo_iter218.py/.json`, `h190_stdout_iter218.txt`.
