@@ -2851,3 +2851,34 @@ Band: 151 switches over 2,263 days, turnover 54.9 vs 79.9 unbanded (-31.2%). BAR
 2. H183: is the banded z@98 margin stable - block bootstrap 95% CI of the V-D minus base Sharpe (5000 draws) at band widths 0.10 / 0.20 / 0.30 (width sweep declared as exploration, not a new trial family, since the 0.20 spec already failed).
 
 Artifacts (strategy_lane, local only): `PREREG_iter210_H182.md`, `h182_band_scaling_iter210.py/.json`, `h182_stdout_iter210.txt`, `_refresh_iter210.json/_raw.json`, `discover_run_iter210_stdout.txt`.
+
+## 2026-12-28 14:07 EST - iter214: H186 fill-delay audit of the donchian book
+
+Pointer: iter211 (H183 band stability - H183_BAND_UNSTABLE), iter212 (H184 regime attribution - H184_REGIME_UNIFORM) and iter213 (H185 vol-gated band - H185_VOLGATE_NOISE) ran since the iter210 section and are logged in `strategy_lane/ITERATION_LOG.md`. This section covers iter214.
+
+Data: no refresh written - Binance 1d klines refetched for the 8 core symbols (7,992 overlapping closes, 0 mismatches, 0 new closed bars; `daily_ohlcv.json` ends at the closed 2026-12-27 UTC bar, the 2026-12-28 bar is open) - `_refresh_iter214.json`. Discover on the frozen axis `daily_ohlcv_full_iter101.json` (2020-08-18..2026-12-23, N=2,319): family table bit-identical to iter145-213 (donchian 20 members, best-full 1.314, median 0.960, DSRz@98 +0.744 L55_vt1_dual1; funding_tilt 40 members, best-full 0.888, median 0.424, DSRz@98 -0.318) - `discover_run_iter214_stdout.txt`. Degradation vs the previous entry: **NONE**. Guard unchanged, gate closed - nothing promoted, 0 new strategy trials.
+
+### Item taken from the honest backlog
+iter213's stated next hypothesis (H186): the donchian backtest decides at the close of bar j and fills at that same close - timestamp every entry/exit at the bar that decided it and re-mark with a 1-bar execution delay to see how much of the 1.314 survives realistic fills.
+
+### Pre-registration (written before computing: `strategy_lane/PREREG_iter214_H186.md`)
+Audit of the frozen rule (0 trials: no parameter, universe or sizing change). Primary book L55_vt1_dual1 on the frozen axis, EW 20 members as context. Delay d: w_j decided at close j, filled at close j+d, earns bar j+1+d (d=0 = existing convention). Cost 10bp on realised turnover at the fill; vt-scaling recursion kept per variant. BAR1 (control, else H186_INVALID): d=0 reproduces discover's 1.314 to 1e-3. Gates: G1 SR(d=1) >= 0.75x SR(d=0); G2 OOS SR(d=1) >= OOS SR(d=0) - 0.10; G3 SR(d=1) > 0. All -> H186_FILLS_SURVIVE, else H186_FILLS_FRAGILE. One pre-registered correction, recorded in the prereg before the corrected numbers were computed: the first formulation shifted signal and return together (a no-op reindexing); the first run was detected as such (identical ledger fills for d=0/d=1) and its numbers discarded.
+
+### Measured (`strategy_lane/h186_fill_delay_audit_iter214.json`)
+| book | delay | full SR | OOS SR | maxdd | total | top-5 day P&L share |
+|---|---|---|---|---|---|---|
+| L55_vt1_dual1 | 0 (existing) | **1.3139** | +0.016 | -0.521 | +2,471% | 26.2% |
+| L55_vt1_dual1 | 1 | **0.5928** | -0.582 | -0.741 | +191% | 58.5% |
+| L55_vt1_dual1 | 2 (sensitivity) | 0.3837 | -0.370 | -0.767 | +55% | 90.2% |
+| EW 20 members | 0 | 0.9792 | -0.251 | -0.519 | +936% | 36.9% |
+| EW 20 members | 1 | 0.7136 | -0.862 | -0.698 | +336% | 54.8% |
+
+Trade ledger (primary book): 3,232 weight events, 1,219 entries, 1,219 exits, 794 sign flips, turnover 1,218.5; every event timestamped with its deciding bar and fill bar - 0 lookahead violations (delayed fills exactly one bar after the decision; first BNB entry decided 2020-10-15, filled 2020-10-16).
+
+**Verdict: H186_FILLS_FRAGILE** as pre-registered (G1 0.451x < 0.75x fail, G2 -0.598 below d=0 fail, G3 +0.59 pass). BAR1: 1.3139 vs 1.314 - PASS. Reading: the 1.314 headline is substantially a same-bar-fill effect - one bar of execution delay removes 55% of the Sharpe and nearly all of the total return, and the residual P&L becomes more top-5-day concentrated (26% -> 58%). Honest caveat in the other direction: filling at the close the signal is computed on is achievable in principle on a 24/7 market, so d=0 is not pure lookahead - but the book is far more fill-sensitive than its headline suggests. No promotion: gate unchanged, paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H187: per-bar attribution of the fill gap (is the lost P&L a systematic close-to-close gain or one-bar reversal noise?) and a limit-style fill check.
+2. Mark the donchian and funding (H76) forward clocks on the next closed bar (the 2026-12-28 UTC bar is open; next mark after 2026-12-29 00:00 UTC).
+
+Artifacts (strategy_lane, local only): `PREREG_iter214_H186.md`, `h186_fill_delay_audit_iter214.py/.json`, `h186_stdout_iter214.txt`, `_refresh_iter214.json/_raw.json`, `discover_run_iter214_stdout.txt`.
