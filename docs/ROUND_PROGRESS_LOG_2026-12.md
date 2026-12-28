@@ -2820,3 +2820,34 @@ BAR1: all 6 cells pass (book Sharpe 0.1529 / 1.2879 / 1.1316 / -0.0529 / -1.3838
 2. Mark the donchian and funding (H76) forward clocks on the next closed bar (the 2026-12-28 UTC bar is open; next mark after 2026-12-29 00:00 UTC).
 
 Artifacts (strategy_lane, local only): `PREREG_iter206_H178.md`, `h178_legs_full_gross_iter206.py/.json`, `h178_stdout_iter206.txt`, `_refresh_iter206.json`, `discover_run_iter206_stdout.txt`.
+
+## 2026-12-28 11:01 EST - iter210: H182 no-trade band on the volatility scaling factor
+
+Pointer: iter207 (H179 family-wide DSR/PBO recount - H179_GATE_STABLE), iter208 (H180 cash-regime filter - H180_CASH_REGIME_FAIL) and iter209 (H181 vol scaling - H181_VOL_SCALE_FAIL) ran since the iter206 section and are logged in `strategy_lane/ITERATION_LOG.md`. This section covers iter210.
+
+Data: no refresh written - Binance 1d klines refetched for the 8 core symbols (7,992 overlapping closes, 0 mismatches, 0 new closed bars; `daily_ohlcv.json` already ends at the closed 2026-12-27 UTC bar and the 2026-12-28 bar is open) - `_refresh_iter210.json`. Discover on the frozen axis `daily_ohlcv_full_iter101.json` (2020-08-18..2026-12-23, N=2,319): family table bit-identical to iter145-209 (donchian 20 members, best-full 1.314, median 0.960, DSRz@98 +0.744 L55_vt1_dual1; funding_tilt 40 members, best-full 0.888, median 0.424, DSRz@98 -0.318). Degradation vs the previous entry: **NONE**. Guard unchanged, gate closed - nothing promoted, 0 new strategy trials.
+
+### Item taken from the honest backlog
+iter209's stated next hypothesis (H182): H181 failed because the leverage-change cost ate the scaling gain - does a no-trade band on the scaling factor recover the V-A improvement net of cost (was it the cost or the signal)?
+
+### Pre-registration (written before computing: `strategy_lane/PREREG_iter210_H182.md`)
+Same H181 base book and scaling (EW of 20 donchian members from day 56; w_t = clip(0.30 / trailing-30d ann vol, 0.25, 2.0), causal). One band spec: hold the applied weight, switch only when |w_target/w_held - 1| > 0.20. V-C banded (no extra cost), V-D banded + 10bp on |dw|. BAR1 (control, else H182_INVALID): base must reproduce H181 exactly - full SR 0.979, OOS -0.251, maxdd -51.9%, z@98 -0.087. Gates on V-D: G1 full Sharpe delta >= +0.10; G2 OOS >= base OOS; G3 |maxdd| <= 0.9*base; G4 z@98 > base z@98. `H182_BAND_PASS` iff all four, else `H182_BAND_FAIL`.
+
+### Measured (`h182_band_scaling_iter210.json`)
+| book | full SR | full total | maxdd | OOS SR | last730 SR | z@98 | z@110 | z@305 | z@835 | z@1048 | z@119879 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| base (EW family) | 0.979 | +935.6% | -51.9% | -0.251 | -0.114 | -0.087 | -0.127 | -0.464 | -0.767 | -0.832 | -1.993 |
+| V-A scale (no cost) | 1.006 | +633.0% | -47.1% | -0.082 | +0.062 | -0.021 | -0.062 | -0.399 | -0.701 | -0.766 | -1.928 |
+| V-B scale + cost | 0.973 | +576.7% | -47.8% | -0.119 | +0.026 | -0.102 | -0.143 | -0.479 | -0.782 | -0.847 | -2.009 |
+| V-C band (no cost) | 1.036 | +731.9% | -47.7% | -0.075 | +0.074 | +0.055 | +0.014 | -0.323 | -0.626 | -0.691 | -1.852 |
+| V-D band + cost | 1.014 | +687.3% | -48.0% | -0.097 | +0.051 | +0.000 | -0.040 | -0.377 | -0.680 | -0.745 | -1.906 |
+
+Band: 151 switches over 2,263 days, turnover 54.9 vs 79.9 unbanded (-31.2%). BAR1: all four base numbers reproduce (0.9792 / -0.2511 / -0.5185 / -0.0868) - PASS.
+
+**Verdict: H182_BAND_FAIL** as pre-registered (G1 +0.035 < +0.10 fail, G2 +0.154 pass, G3 -0.4800 vs -0.4667 required fail, G4 +0.0004 > -0.0868 pass). What it settles: the band does recover essentially all of the V-A DSR improvement net of cost - z@98 goes -0.102 (V-B) -> +0.0004 (V-D) vs -0.021 (V-A), i.e. 127% of the V-A gain - and cuts turnover 31%, so H181's failure was mostly cost, not signal. But the recovered edge is tiny: full Sharpe +0.035 over base (V-C +0.057 before cost), maxdd still fails the 10% cut (-48.0% vs -46.7% needed), OOS Sharpe stays negative (-0.097), and the z@98 "pass" is a margin of 0.0004 - not distinguishable from zero. Honest caveats: one band width (0.20) fixed in the prereg, not swept; the band path is path-dependent (151 switches), so the bootstrap-style stability of z is not established here; the base book's own z@98 is negative, so G4 only asks the banded book to beat a negative number. No promotion: gate unchanged, paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. Mark the donchian and funding (H76) forward clocks on the next closed bar (the 2026-12-28 UTC bar is open; next mark after 2026-12-29 00:00 UTC).
+2. H183: is the banded z@98 margin stable - block bootstrap 95% CI of the V-D minus base Sharpe (5000 draws) at band widths 0.10 / 0.20 / 0.30 (width sweep declared as exploration, not a new trial family, since the 0.20 spec already failed).
+
+Artifacts (strategy_lane, local only): `PREREG_iter210_H182.md`, `h182_band_scaling_iter210.py/.json`, `h182_stdout_iter210.txt`, `_refresh_iter210.json/_raw.json`, `discover_run_iter210_stdout.txt`.
