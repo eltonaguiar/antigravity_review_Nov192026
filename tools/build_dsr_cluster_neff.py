@@ -57,6 +57,11 @@ import dsr_disclosure as rule_dsr  # noqa: E402  (the survivor-count disclosure 
 HUB = os.path.join(DOCS, "strategies_hub.json")
 OUT_JSON = os.path.join(DOCS, "dsr_cluster_neff.json")
 OUT_HTML = os.path.join(DOCS, "dsr_cluster_neff.html")
+#: The published dispersion record. An INPUT, not a comment: the page quotes its
+#: entries verbatim and the pooled-hurdle sensitivity is computed at its SD. Re-typed
+#: literals are how a superseded V survived beside an artifact publishing a newer one.
+MEAS = os.path.join(DOCS, "dsr_dispersion_measurement.json")
+TOOL_VERSION = "build_dsr_cluster_neff/2"
 
 MIN_TRADES = 30
 DSR_PASS = 0.95
@@ -203,9 +208,38 @@ def fmt(x, nd=4):
     return "—" if x is None else f"{x:.{nd}f}"
 
 
+def fig(x):
+    """A cited figure: enough digits that it is a correct rounding at any read precision."""
+    try:
+        return "%.10g" % float(x)
+    except (TypeError, ValueError):
+        return "?"
+
+
+def load_measurement():
+    """docs/dsr_dispersion_measurement.json, or refuse to publish.
+
+    The page quotes this record's dispersion entries and computes its pooled-hurdle
+    count at this record's SD, so a missing record is a missing input, not a default.
+    """
+    if not os.path.exists(MEAS):
+        raise SystemExit("build_dsr_cluster_neff: REFUSING to publish - %s is missing; the page "
+                         "quotes its dispersion entries and the pooled-hurdle count is computed "
+                         "at its SD (regenerate with tools/measure_dsr_dispersion.py)."
+                         % os.path.relpath(MEAS, ROOT))
+    try:
+        with open(MEAS, encoding="utf-8") as fh:
+            return json.load(fh)
+    except ValueError as exc:
+        raise SystemExit("build_dsr_cluster_neff: REFUSING to publish - %s is not valid JSON (%s)"
+                         % (os.path.relpath(MEAS, ROOT), exc))
+
+
 # ---------------------------------------------------------------------- build
 def build():
     hub = json.load(open(HUB, encoding="utf-8"))
+    measurement = load_measurement()
+    m_pooled = (measurement.get("measurements") or {}).get("pooled_cluster_hurdle") or {}
     rows_out = []
     skipped = []
     priv = {}
@@ -321,7 +355,16 @@ def build():
     # pooled-hurdle sensitivity: re-derive sr0 from the cross-section of the
     # clustered per-trade Sharpe instead of keeping each row's published sr0.
     sr_pts = [r["sr_cluster_per_trade"] for r in rows_out if r["sr_cluster_per_trade"] is not None]
-    sd_cs_cluster = statistics.stdev(sr_pts) if len(sr_pts) > 1 else 0.0
+    sd_cs_cluster_live = statistics.stdev(sr_pts) if len(sr_pts) > 1 else 0.0
+    # The sensitivity is DEFINED at the published pooled dispersion: computing it at a
+    # live number and printing the published one (or vice versa) is how the page and its
+    # artifact drift apart. One variance measurement, one date.
+    try:
+        sd_cs_cluster = float(m_pooled["sd"])
+    except (KeyError, TypeError, ValueError):
+        raise SystemExit("build_dsr_cluster_neff: REFUSING - %s has no "
+                         "measurements.pooled_cluster_hurdle.sd; the pooled-hurdle count is "
+                         "defined at it." % os.path.relpath(MEAS, ROOT))
     pooled_pass = []
     for r in rows_out:
         if r["sr_cluster_per_trade"] is None or not r["dsr_trials"]:
@@ -341,8 +384,13 @@ def build():
                               "cross-sectional sd of the clustered per-trade Sharpe across the evaluated "
                               "rows; bracket(N) = (1-g)*PhiInv(1-1/N) + g*PhiInv(1-1/(N*e)); "
                               "DSR = Phi((sr - SR0) * sqrt(n_eff - 1) / denom)"),
-        "v_definition": ("V = SD_cs^2, the square of the population cross-sectional sd of the clustered "
-                         "per-trade Sharpe (the 'same convention for every row' variant)"),
+        "v_definition": ("V = SD_cs^2, the square of the cross-sectional sd of the clustered "
+                         "per-trade Sharpe (the 'same convention for every row' variant), quoted "
+                         "from docs/dsr_dispersion_measurement.json "
+                         "measurements.pooled_cluster_hurdle"),
+        "artifact": "docs/dsr_dispersion_measurement.json#measurements.pooled_cluster_hurdle",
+        "artifact_generated_at": measurement.get("generated_at"),
+        "sd_live_cross_sectional_cluster": round(sd_cs_cluster_live, 6),
     }
     rule_dsr.require_basis(POOLED_BASIS, context="pooled-hurdle sensitivity count "
                                                  "(docs/dsr_cluster_neff.html)")
@@ -447,12 +495,25 @@ def build():
     }
     rule_dsr.require_basis(SURV_BASIS, context="survivor count (docs/dsr_cluster_neff.html)")
 
+    hub_sha = sha256(HUB)
+    meas_sha = sha256(MEAS)
+    # Staleness made machine-checkable: the hash covers every input whose change would
+    # invalidate the published counts, so a reader can tell whether the page predates
+    # the hub or the dispersion record it cites.
+    build_hash = hashlib.sha256(("%s:%s:%s" % (hub_sha, meas_sha, TOOL_VERSION)).encode("utf-8")).hexdigest()
+
     artifact = {
         "generated_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "tool": "tools/build_dsr_cluster_neff.py",
+        "tool_version": TOOL_VERSION,
+        "build_hash": build_hash,
+        "build_hash_inputs": "sha256(hub.sha256 + ':' + measurement.sha256 + ':' + tool_version)",
         "inputs": {
-            "hub": {"path": "docs/strategies_hub.json", "sha256": sha256(HUB),
+            "hub": {"path": "docs/strategies_hub.json", "sha256": hub_sha,
                     "bytes": os.path.getsize(HUB), "generated_at": hub.get("generated_at")},
+            "measurement": {"path": "docs/dsr_dispersion_measurement.json", "sha256": meas_sha,
+                            "bytes": os.path.getsize(MEAS),
+                            "generated_at": measurement.get("generated_at")},
             "min_trades": MIN_TRADES,
             "dsr_threshold": DSR_PASS,
             "t_threshold": T_PASS,
@@ -540,6 +601,32 @@ def page(art):
     hub_check = art["crosscheck_hub"]
     pooled = s["pooled_hurdle_variant"]
 
+    # Every dispersion figure printed below is READ from the measurement record, never
+    # re-typed: a literal survives a hub rebuild and then cites a superseded basis.
+    measurement = load_measurement()
+    m_all = measurement.get("measurements") or {}
+    m_can = m_all.get("canonical_row_variance_median") or {}
+    m_pub = m_all.get("published_sr0_backsolved") or {}
+    n_trials = "/".join(str(x) for x in (art["survivor_count_basis"].get("n") or ["?"]))
+    can_note = ("These are the counts on this page; a count that does not print V, SD, N and the "
+                "construction is not comparable with them. <b>Why this V differs from the published "
+                "row-variance median:</b> the V above (N = %s) is the median of V_row = (sr0_row / bracket(%s))^2 "
+                "back-solved from each row's <i>published</i> hurdle over the %d evaluated hub rows "
+                "(this page's record: <code>docs/dsr_cluster_neff.json</code>), while the measurement "
+                "entry canonical_row_variance_median is the median of "
+                "(1 - skew*sr + (kurt-1)/4*sr^2)/(n-1) over the %s canonical ledger rows with &ge;30 "
+                "dated trades, so it reports a different number: V = %s; SD = %s; "
+                "construction = row-variance. The two are different V_row definitions on different row "
+                "sets at different N, and both are published: see "
+                "<a href=\"dsr_dispersion_measurement.json\">docs/dsr_dispersion_measurement.json</a> "
+                "(generated %s), entries published_sr0_backsolved (this page: V = %s, SD = %s) and "
+                "canonical_row_variance_median (V = %s, SD = %s)."
+                % (n_trials, n_trials, len(rows), m_can.get("rows_eligible") or "?",
+                   fig(m_can.get("v")), fig(m_can.get("sd")),
+                   esc(measurement.get("generated_at")),
+                   fig(m_pub.get("v")), fig(m_pub.get("sd")),
+                   fig(m_can.get("v")), fig(m_can.get("sd"))))
+
     kpis = "".join(
         '<div><span class="muted">%s</span><b>%s</b></div>' % (esc(k), v) for k, v in (
             ("rows evaluated (min %d trades)" % s["min_trades"], s["eligible_rows"]),
@@ -595,25 +682,7 @@ def page(art):
         "</code> from <code>docs/strategies_hub.json</code> (hub generated_at " + esc(hub_gen) + \
         ", sha256 <code>" + esc(hub_sha) + "...</code>). Row-level artifact: " \
         "<a href=\"dsr_cluster_neff.json\"><code>docs/dsr_cluster_neff.json</code></a>.</div>" + \
-        rule_dsr.html_basis_note(art["survivor_count_basis"],
-                                 extra="These are the counts on this page; a count that does not print "
-                                       "V, SD, N and the construction is not comparable with them. "
-                                       "<b>Why this V differs from the published row-variance median:</b> "
-                                       "the V above is the median of V_row = (sr0_row / bracket(237))^2 "
-                                       "back-solved from each row's <i>published</i> hurdle over the 201 "
-                                       "evaluated hub rows, while the measurement entry "
-                                       "canonical_row_variance_median is the median of "
-                                       "(1 - skew*sr + (kurt-1)/4*sr^2)/(n-1) over the 195 canonical "
-                                       "ledger rows with &ge;30 dated trades at the N=296 bracket, so it "
-                                       "reports a different number: V = 0.00386924; SD = 0.0622032; "
-                                       "N = 296; construction = row-variance. The "
-                                       "two are different V_row definitions on different row sets at "
-                                       "different N, and both are published: see "
-                                       "<a href=\"dsr_dispersion_measurement.json\">docs/"
-                                       "dsr_dispersion_measurement.json</a>, entries "
-                                       "published_sr0_backsolved (this page: V = 0.00429182, SD = 0.065512) "
-                                       "and canonical_row_variance_median (V = 0.00386924, "
-                                       "SD = 0.0622032).") + \
+        rule_dsr.html_basis_note(art["survivor_count_basis"], extra=can_note) + \
         "<div class=\"verdict\"><b>Verdict:</b> of the <b>" + str(s["advertised_survivors"]) + \
         "</b> rows the hub currently treats as DSR survivors (published DSR &gt;= 0.95 and raw <i>t</i> &gt;= 2), <b>" + \
         str(s["survivors_full_clustered_rule"]) + "</b> clear the same test once entry-month clustering is required: " + \
