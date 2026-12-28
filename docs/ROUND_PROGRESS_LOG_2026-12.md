@@ -2700,3 +2700,29 @@ Same 20 members, S=16 blocks of 141 days aligned across members, B=500, seed 202
 ### Backlog after this run
 1. H162: stability of the EW-vs-max gap at block lengths 70/282 and N in {20, 775} for the DSR (confirm sign and rough size of the -0.83 gap).
 2. Mark the donchian and funding (H76) forward clocks on the next closed bar (none this run - the 2026-12-27 UTC bar is open).
+
+## 2026-12-27 22:44 EST - iter195: H167 walk-forward breadth selection
+
+Pointer: iters 190 (H162), 191 (H163), 192 (H164/H164b), 193 (H165) and 194 (H166) ran since the last section and are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter195. No data refresh beyond the standard one (crypto only, Sunday): Binance 8 symbols, 7,992 overlapping closes, 0 mismatches, 0 new closed bars (`daily_ohlcv.json` ends 2026-12-27; the 2026-12-28 UTC bar is open). Discover on the frozen axis `daily_ohlcv_full_iter101.json` (2020-08-18..2026-12-23, N=2,319): family table bit-identical to iter145-194 (donchian 20 members, best-full 1.314, median 0.960, DSRz@98 +0.744 L55_vt1_dual1; funding_tilt 40 members, best-full 0.888, DSRz@98 -0.318). Degradation vs the previous entry: **NONE**. Guard unchanged, gate closed - nothing promoted, 0 new strategy trials.
+
+### Item taken from the honest backlog
+iter194's stated next hypothesis (H167): H166 showed top-10 beats EW20 across rolling splits, but each split ranks in-sample inside its own ranking window. Cheapest unrun item: walk-forward re-rank with an expanding, no-lookahead ranking - pure recomputation from the frozen axis, no new draws.
+
+### Pre-registration (written before computing: `PREREG_iter195_H167.md`)
+Same 20 donchian members (common range t=56..2318, T=2,263). At each boundary b rank all 20 by Sharpe on [56, b) (expanding, all data strictly before b), hold the top-10 equal-weight portfolio and EW20 for the next 365 bars, evaluate both on [b, b+365). Boundaries on an annual grid from b = 56+730 while b+365 <= 2318 -> 4 windows. Delta = Sharpe(top10) - Sharpe(EW20). BAR1 (control, else H167_INVALID): full-sample best member L55_vt1_dual1 Sharpe 1.314 +-0.002 and median 0.960 +-0.002. Primary: share of windows with delta >= +0.10. Verdicts fixed now: H167_WALKFORWARD_ROBUST if share >= 0.50, H167_FRAGILE if < 0.25, H167_MIXED otherwise.
+
+### Measured (`h167_walkforward_selection_iter195.json`)
+| rank_end | eval window | EW20 | top-1 | top-3 | top-5 | top-10 | delta top-10 | rank leader |
+|---|---|---|---|---|---|---|---|---|
+| 2022-10-12 | 2022-10-13..2023-10-12 | +0.398 | +0.764 | +1.198 | +0.963 | +0.603 | **+0.205** | L55_vt1_dual0 |
+| 2023-10-12 | 2023-10-13..2024-10-11 | +2.299 | +1.978 | +2.659 | +2.551 | +2.524 | **+0.225** | L55_vt1_dual1 |
+| 2024-10-11 | 2024-10-12..2025-10-11 | +1.491 | +0.610 | +1.241 | +1.277 | +1.577 | +0.086 | L55_vt1_dual0 |
+| 2025-10-11 | 2025-10-12..2026-10-11 | -0.738 | -1.033 | -0.405 | -0.388 | -0.599 | +0.140 | L55_vt1_dual1 |
+
+Control: best L55_vt1_dual1 1.3139, median 0.9600 - BAR1 PASS. Share delta >= +0.10: **0.750** (3/4); share delta > 0: 1.000 (4/4); share top-1 > EW20: 0.250 (1/4); median delta top-10 +0.172; mean delta per k: k1 -0.283, k3 +0.311, k5 +0.238, k10 +0.164; chained growth over the 4 evaluation windows top-10 5.131 vs EW20 3.883.
+
+**Verdict: H167_WALKFORWARD_ROBUST** as pre-registered (BAR1 pass; share 0.75 >= 0.50). With the ranking strictly out of sample, top-10 beat EW20 in all 4 windows and cleared the H165 effect size in 3, while the single rank leader again underperformed EW20 in 3 of 4 windows - the breadth arm, not the winner, carries the gain (consistent with H164b/H165/H166). Caveats recorded, not edited away: n=4 windows is low power; the 2025-10..2026-10 window is negative in absolute terms for both arms (-0.60 vs -0.74), so the claim is relative only; the 730d minimum history and 365d grid were fixed in the prereg and not tuned. This is not a promotion: the gate is unchanged, paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H168: block-bootstrap 95% CI of the mean top10-EW20 delta over the 4 windows (5000 draws) - the standing promotion rule needs a CI excluding zero, and n=4 makes it the weakest link in the breadth finding.
+2. Mark the donchian and funding (H76) forward clocks on the next closed bar (none this run - the 2026-12-28 UTC bar is open).
