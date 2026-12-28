@@ -2756,3 +2756,36 @@ Same 20 donchian members, T0=56, T1=N-1, minimum history 730d, expanding no-look
 2. Mark the donchian and funding (H76) forward clocks on the next closed bar (none this run - the 2026-12-28 UTC bar is open).
 
 Artifacts (strategy_lane, local only): `PREREG_iter199_H171.md`, `h171_quarterly_selection_aware_iter199.py/.json`, `h171_stdout_iter199.txt`, `discover_run_iter199_stdout.txt`.
+
+## 2026-12-28 04:52 EST - iter202: H174 forward-clock marks (donchian + H76 funding)
+
+Pointer: iter200 (H172 bootstrap-configuration sensitivity, 15 configs - all CIs include zero, median stable ~+0.15) and iter201 (H173 power pricing - 20,000 draws does not narrow the CI, width is data sampling variability) ran since iter199 and are logged in `strategy_lane/ITERATION_LOG.md`. This section covers iter202.
+
+Data: no refresh written this run - `daily_ohlcv.json` already ends at the closed 2026-12-27 UTC bar (the 2026-12-28 bar is open). Discover on the frozen axis `daily_ohlcv_full_iter101.json` (2020-08-18..2026-12-23, N=2,319): family table unchanged from iter145-201 (donchian 20 members, best-full 1.314, median 0.960, DSRz@98 +0.744 L55_vt1_dual1; funding_tilt 40 members, best-full 0.888, DSRz@98 -0.318). Degradation vs the previous entry: **NONE**. Guard unchanged, gate closed - nothing promoted, 0 new strategy trials.
+
+### Item taken from the honest backlog
+iter201's stated next hypothesis (H174): stop resampling the same 2,319 days and mark the frozen forward clocks - donchian L55_vt1_dual1 and the H76 funding tilt - at the next closed UTC bar. Both were last marked on the 2026-12-25 bar (iter135 / iter140), and the 2026-12-26 and 2026-12-27 bars have since closed.
+
+### Pre-registration (written before computing: `strategy_lane/PREREG_iter202_H174.md`)
+Bookkeeping only, every parameter frozen at seed: advance `as_of_bar` to 2026-12-27 and recompute from the same closes plus realised Binance USDT-M funding events since the seed (keyless fapi/v1/fundingRate, startTime = seed UTC). Donchian reproduction check must return vol30 at 2026-12-23 = 0.4411 +- 5e-4 (iter101 value), else H174_INVALID. Report donchian signals/vol scale/exposure; funding per-combo price/funding/net, net after 10bp per side, funding share, funding-persistence sign; benchmarks EW long all 8 and BTC buy-and-hold. Promotion check against the frozen rules (funding: >= 8 forward weeks AND positive net; donchian kill: -25% drawdown or 12-week Sharpe <= 0 at the 4th weekly mark). Only possible verdicts today: CLOCK_OPEN (marks recorded) or CLOCK_FLAT_OR_NEGATIVE (descriptive).
+
+### Measured (`h174_clock_mark_iter202.json`, `donchian_forward_clock_iter202.json`, `funding_tilt_forward_clock_iter202.json`)
+| clock | quantity | value |
+|---|---|---|
+| donchian | reproduction vol30 @2026-12-23 | **0.4411 = recorded 0.4411 - PASS** |
+| donchian | vol30 now / vol_scale / gross / net | 0.4398 / 0.682 / 0.0 / 0.0 |
+| donchian | signals (8 symbols) | all **FLAT** (34.9-43.4% below 55d high, 6.5-18.8% above 55d low) |
+| donchian | weeks elapsed / kill triggered | 0.53 / **no** (equity mark 1.0) |
+| funding | days / forward weeks elapsed | 3.579 / 0.48 |
+| funding | net P&L range (12 combos) / median | [-0.02956, -0.01548] / -0.02644 |
+| funding | combos positive net / after 10bp | **0 / 12** / **0 / 12** |
+| funding | median funding share of gross | 0.028 |
+| funding | benchmarks: EW long all 8 / BTC buy-hold | -0.03006 / -0.01252 (window 2026-12-25..2026-12-27) |
+
+**Verdict: CLOCK_OPEN** (descriptive), 0.48 forward weeks - far below the 8 weeks the promotion rule needs, so the funding clock's negative mark (all 12 combos net negative, slightly better than EW long all 8 but worse than BTC buy-and-hold over the same 3 days) can neither promote nor reject the rule. The donchian clock stays fully in cash for the fourth consecutive mark: the 55d channel remains wide and every close sits inside it, so the book is unchanged and the kill rule is not triggered. No data missing (funding fetch errors: none). Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. Cross-sectional momentum on a disjoint universe (the H81 family) - a genuinely new strategy family rather than another resampling.
+2. Mark both forward clocks again on the next closed bar (the 2026-12-28 UTC bar is open; next mark possible after 2026-12-29 00:00 UTC).
+
+Artifacts (strategy_lane, local only): `PREREG_iter202_H174.md`, `h174_clock_mark_iter202.py/.json`, `h174_stdout_iter202.txt`, `donchian_forward_clock_iter202.json`, `funding_tilt_forward_clock_iter202.json`, `_funding_since_seed_iter202.json`.
