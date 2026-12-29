@@ -24,7 +24,8 @@ class PulseCaveatsTest(unittest.TestCase):
             rows = list(csv.DictReader(f))
         costs = [float(row["cost_bps_rt"]) for row in rows if row["cost_bps_rt"]]
         self.assertIn(f"{len(costs):,} of {len(rows):,} trades", self.notice)
-        self.assertEqual(statistics.median(costs), 6)
+        # the median moved 6 -> 8 when the ledger grew to 107,079 rows; the page must quote the data
+        self.assertEqual(statistics.median(costs), 8)
         self.assertIn("not each pulse", self.notice)
         self.assertIn("not a result at a uniform 6 bp", self.notice)
 
