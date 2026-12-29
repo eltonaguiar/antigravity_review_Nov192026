@@ -5,6 +5,11 @@ worktree, `pytest tests/ -q` -> 449 passed, 16 failed. The identical 16 fail on
 the branch head, so none are caused by recent changes. This note records what
 each red is, so they stay visible and nobody "fixes" them by weakening a test.
 
+Current: 454 passed, 11 failed - the 5 `test_commit_gate_stamp` failures are
+fixed (the fixture hashed the CRLF bytes of gate_thresholds.json while the gate
+hashes the LF-normalized bytes, so every fixture stamp rendered BLOCKED; the
+fixture now normalizes like the gate - no assertion was changed).
+
 | Group | Tests | Root cause | Evidence |
 |---|---|---|---|
 | T4 convention split (pinned) | test_t4_convention_split::test_check_T4_fails_closed_on_every_renaming | The artifact cannot satisfy both `within >= 80%` and `tradeable_row >= 80%`: the ledger's returns fit only same-bar (look-ahead) conventions. | tracked map: fit 31.8% / tradeable 95.09%; regenerated map: fit 89.4% / tradeable 31.78%. See OVERLAP_GATE_STRUCTURAL_FINDING.md (D3). |

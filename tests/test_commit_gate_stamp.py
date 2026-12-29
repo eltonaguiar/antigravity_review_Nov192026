@@ -54,7 +54,7 @@ def _write_json(path, obj):
 
 def _status(state="PASS", summary=None, thresholds=None):
     summary = summary or {"pass": 14, "fail": 0, "manual": 0}
-    raw = Path(thresholds).read_bytes() if thresholds else b""
+    raw = Path(thresholds).read_bytes().replace(b"\r\n", b"\n") if thresholds else b""
     return {
         "generated_at": "2026-12-08T01:00:00+00:00",
         "thresholds_revision": "2026-12-08T00:00:00+00:00",
