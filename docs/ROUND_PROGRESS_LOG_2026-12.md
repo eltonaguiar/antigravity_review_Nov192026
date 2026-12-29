@@ -2943,3 +2943,36 @@ BAR1: 693 bars, 1,219 legs, median breadth 1, few +0.006094, many +0.002567, T +
 2. H195: leg-level (clustered by bar) version of the breadth test to recover power, or move on to the funding overlay on the donchian book - the breadth-decay thread has now failed two pre-registered formulations in a row (H193 binary, H194 rank) and a fourth variant needs a stronger justification than re-rolling the statistic.
 
 Artifacts (strategy_lane, local only): `PREREG_iter222_H194.md`, `h194_graded_decay_iter222.py/.json`, `h194_stdout_iter222.txt`.
+
+## 2026-12-28 23:21 EST - iter226: H198 vol-scaled cash weight (+ forward-clock marks)
+
+Pointer: iter223 (H195 funding overlay - H195_OVERLAY_OOS_GAIN), iter224 (H196 exposure-matched placebo - H196_DE_RISKING) and iter225 (H197 funding clock alignment - H197_DE_RISKING, funding-overlay line CLOSED) ran since the iter222 section and are logged in `strategy_lane/ITERATION_LOG.md`. This section covers iter226.
+
+Data: no refresh needed for the test - audit of the frozen donchian family on the frozen axis `daily_ohlcv_full_iter101.json` (N=2,319, 2020-08-18..2026-12-23, 10bp per unit turnover). The clock mark uses `daily_ohlcv.json` through the closed 2026-12-28 UTC bar. Guard unchanged, gate closed - nothing promoted, 1 new overlay trial (V-A, plus its costed variant V-B of the same spec).
+
+### Item taken from the honest backlog
+iter225's stated next hypothesis (H198): forward-clock mark (due after 2026-12-29 00:00 UTC), then the cash-regime filter with a new formulation, since H180's binary regime gate failed every gate and H196 showed that any de-risking can reproduce an OOS gain. H198 replaces the binary switch by a graded, causal cash weight and pre-registers the exposure-matched placebo as a gate.
+
+### Part 1 - forward-clock marks (`strategy_lane/h198_clock_mark_iter226.py`, 0 trials)
+- Donchian L55_vt1_dual1 at 2026-12-28: reproduction check PASS (30d vol at 2026-12-23 = 0.4411, recorded 0.4411); realised vol 0.4398, vol_scale 0.682, gross/net exposure 0.0 - all 8 signals still FLAT; 0.64 forward weeks, kill rule not triggered.
+- H76 funding tilt at 2026-12-28 (day-4 mark, 0.62 forward weeks): all 12 frozen combos net negative (-3.06%..-1.46% gross, median -3.00%) in a negative window (EW long all 8 -3.62%, BTC buy-and-hold -1.77%). Promotion needs >= 8 forward weeks: CLOCK_OPEN, no promotion, no rejection.
+
+### Pre-registration (written before computing: `strategy_lane/PREREG_iter226_H198.md`)
+Base = EW 20 donchian members (common axis from day 56). Cash weight causal: v30_t = annualised stdev of base returns t-30..t-1; target_t = expanding median of v30 strictly before t (active after 250 obs); cash_t = clip(1 - target_t/v30_t, 0, 0.5). V-A = (1-cash)*base; V-B charges 10bp x |gross change|. Placebo = permuted cash array (same multiset), K=200, seed 20261236. Gates: BAR1 reproduce H180 base (0.979/-0.251/-0.5185 +-0.002); G1 full delta >= +0.10; G2 OOS Sharpe > base; G3 |maxdd| <= 0.9x base; G4 p_OOS <= 0.05; G5 costed full delta >= +0.05 AND costed OOS > base.
+
+### Measured (`strategy_lane/h198_vol_cash_iter226.json`)
+| book | full SR | OOS SR | maxdd | total | last-730 SR |
+|---|---|---|---|---|---|
+| base (EW 20 members) | 0.9792 | -0.2511 | -0.5185 | +936% | -0.1135 |
+| V-A vol-cash | 0.9710 | -0.1613 | -0.5174 | +838% | -0.0300 |
+| V-B costed | 0.9670 | -0.1679 | -0.5178 | +826% | -0.0372 |
+
+Cash active on 26.1% of days, mean cash 6.3%, capped 0.5 on 564 switches. Placebo: OOS median -0.2454, 5th pct -0.4251; p_OOS = 0.209, p_full = 0.517.
+
+**Verdict: H198_VOL_CASH_FAIL** as pre-registered (BAR1 pass; G1 fail -0.0082; G2 pass +0.0898; G3 fail maxdd -0.5174 vs -0.4667 needed; G4 fail p 0.209; G5 fail -0.0122). Reading: the graded cash weight trims the OOS loss but does not raise full-sample Sharpe, barely moves drawdown, and is not distinguishable from random timing of the same cash amounts (21% of permutations do as well or better OOS). This is the fourth cash-regime formulation to fail on this book and it agrees with H196: the OOS improvement is an exposure effect. DSR z sign holds for all N (base and V-A both negative at every N). No promotion: gate unchanged, paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. The cash-regime line needs a genuinely different information source, not another weighting of the same book's own vol - the three failures (H180 binary, H194 rank breadth, H198 vol-cash) all re-use the book's own history.
+2. Next forward-clock mark after the 2026-12-29 UTC bar closes (2026-12-30 00:00 UTC); funding clock promotion check when it reaches 8 weeks (2027-02-18).
+
+Artifacts (strategy_lane, local only): `PREREG_iter226_H198.md`, `h198_clock_mark_iter226.py/.json`, `h198_vol_cash_iter226.py/.json`, `h198_stdout_iter226.txt`.
