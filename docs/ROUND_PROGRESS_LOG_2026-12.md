@@ -3124,3 +3124,31 @@ DSR z at N=36: best +1.221, EW -0.107. OOS halves (EW / best): 0.281 / 1.036 and
 2. Next forward-clock mark after the 2026-12-29 UTC bar closes (2026-12-30 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
 
 Artifacts (strategy_lane, local only): `_refresh_iter245.py/.json/_raw.json`, `PREREG_iter245_H217.md`, `h217_ensemble_vs_selection_iter245.py/.json`, `h217_stdout_iter245.txt`, `h217_stdout_iter245_check.txt`.
+
+## 2026-12-29 17:52 EST - iter249: H221 (scope-limited) xsec PBO pass vs a correlation-matched null
+
+Markets: Tuesday evening EST; the lane axis is the frozen 8-symbol crypto core and the 2026-12-29 UTC bar is still open (closes 2026-12-30 00:00 UTC), so there are no new closed bars and no Binance refresh was needed - `daily_ohlcv.json` untouched. Axis for the test: `daily_ohlcv_full_iter101.json` (via discover.py). Guard unchanged, gate closed - nothing promoted, no new members or trials.
+
+Family table (`discover_run_iter249_stdout.txt`) bit-identical to iter145-248: best family **donchian** (20 members), best-full Sharpe **1.314**, best OOS **0.165**, DSRz@98 **+0.744**; funding_tilt 0.888 / OOS 0.936 / z -0.318. Degradation vs previous entry: **NONE**.
+
+### Item taken from the honest backlog
+iter248's backlog item H221 asked for PBO stability (block-size sensitivity + purged CSCV) of the two registry families that clear both gates (CRYPTO-BTC-MA, CMDT-SI-DONCH). **Blocked on this machine**: `data/edge_rounds/results.jsonl` stores only per-round best/worst stats and one PBO per family (no member return series), `queue_R-20261204-2.json` has the variant parameters but the family code lives in another repo, and the cached BTC-USD / SI=F price files are no longer on disk - any recomputation here would be a different implementation, not a reproduction. Cheapest runnable substitute with the same question: is the lane's own gate pass - H216's xsec PBO 0.171 at S=10 - beyond what **correlation alone** produces? H216/H217 calibrated only against iid noise.
+
+### Pre-registration (`strategy_lane/PREREG_iter249_H221.md`, written before computing)
+36-member grid rebuilt exactly as H217 (`run()`: lb 7..60, k 1..3, equal/invvol, weekly, start 60, 10bp); PBO = the H216/H217 CSCV function verbatim (S blocks, all C(S,S/2) complements, omega = OOS rank/(K+1)). Correlation-matched null: C = empirical 36x36 correlation of the member columns, eigendecomposed (negative eigenvalues clipped to 0), X_draw = Z @ diag(sqrt(w)) @ V^T with Z ~ N(0,1), seeds 20261249+draw; 100 draws at S=10, 40 at S=12; iid null (Z alone) at the same draws for comparison. BAR1: H216/H217 reproduction (best lb21_k2_invvol, full 1.357, IS 1.678, OOS 0.179, z36 +1.221, PBO S=6/8/10/12 = 0.25/0.20/0.171/0.146). G1: observed PBO(S=10) < correlated-null p05; G2: same at S=12; G3: correlated-null median PBO(S=10) < 0.5.
+
+### Measured (`strategy_lane/h221_pbo_corr_null_iter249.json`; re-run byte-identical, sha256 66cf3b14...)
+| null | S=10 median (p05, p95) | S=12 median (p05, p95) |
+|---|---|---|
+| iid noise | 0.498 | 0.494 |
+| correlation-matched | **0.530** (0.123, 0.854) | **0.521** (0.135, 0.862) |
+
+Observed xsec PBO: 0.171 at S=10, 0.146 at S=12 (H216 reproduced exactly). BAR1 all pass.
+
+**Verdict: H221_PBO_NULL_UNAFFECTED** (BAR1 pass; G1, G2, G3 fail). Reading: correlation alone does **not** flatter PBO - a 36-member grid with the family's empirical dependence structure reads a null median of 0.53, slightly *above* the iid 0.50 - so the naive 0.5 threshold is not distorted by correlation. The observed 0.171 sits in the null's lower tail (between p05 0.123 and the median) but does not clear the pre-registered 5% bar, so H216's PBO pass is suggestive but not statistically distinguishable from a no-edge family of this size and correlation. Combined with H217 (the pass is the reward for picking the best-full member), nothing changes in the lane's standing. Honest caveats: the Gaussian null keeps cross-member correlation but not heavy tails or time-varying vol; 40 draws at S=12 makes its p05 coarse; pbo() takes S even only by construction of the split-half complements. Paper only, zero capital, no promotion, no trade recommendation.
+
+### Backlog after this run
+1. Next forward-clock mark after the 2026-12-29 UTC bar closes (2026-12-30 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
+2. H221-registry stays blocked here: it needs the other lanes' member series (or their code plus price caches) before their PBO can be re-measured rather than re-implemented.
+
+Artifacts (strategy_lane, local only): `PREREG_iter249_H221.md`, `h221_pbo_corr_null_iter249.py/.json`, `h221_stdout_iter249.txt`, `discover_run_iter249_stdout.txt`.
