@@ -3035,3 +3035,33 @@ Yearly picks: 2022 L40_vt1_dual0 (IS 3.78, realised -0.78), 2023-2026 L40_vt0_du
 2. The hysteresis line is closed for promotion; a further donchian variant needs an information source other than the book's own history (same conclusion as the cash-regime line).
 
 Artifacts (strategy_lane, local only): `_refresh_iter233.py/.json/_raw.json`, `PREREG_iter233_H205.md`, `h205_walkforward_reselection_iter233.py/.json`, `h205_stdout_iter233.txt`, `h205_stdout_iter233_check.txt`.
+
+## 2026-12-29 08:40:00 EST - iter237: H209 deflated OOS selection for the funding_tilt family
+
+Pointer: iter236 (H208 deflated OOS selection for donchian - H208_OOS_SELECTION_LUCK) is the immediately preceding run and is logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter237.
+
+Data: no refresh written - nothing has closed since iter236's check at 08:08 EST (the 2026-12-29 UTC bar is open until 2026-12-30 00:00 UTC), so there is no new closed bar to pull. The test is an audit of the frozen funding_tilt family on the frozen axis `daily_ohlcv_full_iter101.json` (N=2,319, 2020-08-18..2026-12-23) with `funding_rates_iter99.json`, 10bp per unit turnover. Guard unchanged, gate closed - nothing promoted, 0 new strategy trials from the family table (this selection test adds 40 to the DSR trial count for accounting only).
+
+### Item taken from the honest backlog
+iter236's stated next hypothesis (H209): the same deflated-OOS-selection test for funding_tilt (40 members, bestOOS 0.936 from fw60_k1_equal, DSRz@98 -0.318) - completes the OOS-selection audit across both families and checks whether the funding line's 0.936 OOS figure is likewise a max-over-members artefact.
+
+### Pre-registration (written before computing: `strategy_lane/PREREG_iter237_H209.md`)
+40-member funding_tilt grid rebuilt exactly as `discover.py` (`funding_tilt_family()`: fw in {7,14,30,45,60} x k in {1,2,3,4} x weight in {equal, invvol}), chronological 70/30 split, OOS = last 30%. (G1) DSR at N = 98 + 40 = 138 trials on the OOS-picked member; (G2) CSCV PBO restricted to the aligned OOS half (S in 8/10/12/16, all C(S,S/2) IS/OOS complements); (G3) stationary-block bootstrap CI (B=5,000, mean block 24, seed 20261237) of that member's OOS Sharpe. BAR1: best_full 0.888 +-0.002, median 0.424 +-0.005, bestOOS 0.936 +-0.002 (fw60_k1_equal). Verdict H209_OOS_SURVIVES iff BAR1 + G1..G3 all pass; else H209_OOS_SELECTION_LUCK.
+
+### Measured (`strategy_lane/h209_deflated_oos_selection_iter237.json`, re-run `h209_stdout_iter237_check.txt` reproduced the JSON byte-for-byte, sha256 77bda7ea...)
+| check | result |
+|---|---|
+| BAR1 reproduce table | pass - best_full 0.888 (fw7_k3_equal), median 0.424, bestOOS 0.936 (fw60_k1_equal, T_oos 677) |
+| G1 DSR z, N=138 | **fail** -1.368 |
+| G2 OOS-half PBO | **fail** S=8 0.514 / S=10 0.512 / S=12 0.453 / S=16 0.544 (median omega 0.46-0.54) |
+| G2 iid-noise null | S=10 mean 0.501 p50 0.492 p95 0.790; S=16 mean 0.494 p50 0.468 p95 0.768 - real PBO sits at the noise median |
+| G3 bootstrap OOS Sharpe | **fail** 0.936, CI95 [-0.451, +2.366], 9.2% of draws <= 0 |
+
+### Verdict: H209_OOS_SELECTION_LUCK (BAR1 pass, G1-G3 all fail)
+The funding family's 0.936 OOS Sharpe is the maximum of 40 correlated members on the OOS half itself; deflated for that selection it is negative (DSR z -1.37), the IS-best member's OOS rank is indistinguishable from the iid-noise null (PBO 0.51 vs null median 0.49), and its OOS Sharpe CI spans zero widely. This mirrors H208: neither family's apparent OOS edge survives selection accounting - the donchian 0.165 and the funding 0.936 are both max-over-members artefacts. Honest caveats: the DSR assumes independent trials while the members are highly correlated (conservative in trials, optimistic in independence - stated, not resolved); the PBO at S=12 is 0.453, below 0.5, so the PBO gate is borderline across block counts rather than uniformly failing. Paper only, zero capital, no promotion either way.
+
+### Backlog after this run
+1. Next forward-clock mark after the 2026-12-29 UTC bar closes (2026-12-30 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
+2. The OOS-selection audit is now complete for both families; a further variant needs an information source other than the book's own history (same conclusion as the cash-regime and hysteresis lines).
+
+Artifacts (strategy_lane, local only): `PREREG_iter237_H209.md`, `h209_deflated_oos_selection_iter237.py/.json`, `h209_stdout_iter237.txt`, `h209_stdout_iter237_check.txt`.
