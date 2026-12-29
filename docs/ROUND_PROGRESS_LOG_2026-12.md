@@ -3065,3 +3065,34 @@ The funding family's 0.936 OOS Sharpe is the maximum of 40 correlated members on
 2. The OOS-selection audit is now complete for both families; a further variant needs an information source other than the book's own history (same conclusion as the cash-regime and hysteresis lines).
 
 Artifacts (strategy_lane, local only): `PREREG_iter237_H209.md`, `h209_deflated_oos_selection_iter237.py/.json`, `h209_stdout_iter237.txt`, `h209_stdout_iter237_check.txt`.
+
+## 2026-12-29 11:48 EST - iter241: H213 cost/turnover stress of the reselected xsec momentum stream
+
+Pointer: iter238-240 (H210 family DSR recount, H211 third family, H212 walk-forward reselection) are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter241.
+
+Data: refresh against Binance 1d - 7,992 overlapping closed closes, 0 mismatches, 0 new closed bars (the 2026-12-29 UTC bar is open until 2026-12-30 00:00 UTC), `daily_ohlcv.json` untouched (`_refresh_iter241.json`). Axis for the test is the frozen `daily_ohlcv_full_iter101.json` (N=2,319, 2020-08-18..2026-12-23), 10bp per unit turnover. Guard unchanged, gate closed - nothing promoted, no new members or trials (a stress test of the existing H212 stream).
+
+### Item taken from the honest backlog
+H212's stated next hypothesis (H213): cost/turnover stress of the reselected stream - H212's OOS 0.412 was costed with each member's own turnover at 10bp (never charging member switches) and had never been stressed.
+
+### Pre-registration (written before computing: `strategy_lane/PREREG_iter241_H213.md`)
+Same 36-member grid, 180-day warmup and weekly reselection rule as H212, evaluated on [180, T). S0 = H212 base stream; S1 = 20bp cost; S2 = stream-costed (switch turnover between successive held members charged at 10bp); S3 = S2 plus a turnover cap (skip a switch above 2x the causal expanding median, active after 26 rebalances); S4 = S2 but short-lookback picks (lb <= 14) replaced by equal-weight of the family. Gates: BAR1 reproduce H212 (full 1.122, OOS 0.412, EW OOS -0.227, z@134 +0.040, +-0.002); G1 S1 OOS > 0; G2 S2 OOS > 0; G3 S3 OOS > 0; G4 S4 OOS > 0; G5 5,000-draw stationary-block bootstrap (mean block 7, seed 20261241) 95% CI of S0's mean OOS daily return excludes 0. All pass -> H213_COST_ROBUST; G1-G4 pass but G5 fails -> H213_COST_SIGN_ONLY; else H213_COST_FRAGILE.
+
+### Measured (`strategy_lane/h213_cost_stress_iter241.json`; re-run reproduced the JSON byte-for-byte, sha256 20ceb671...)
+| stream | full Sharpe | OOS Sharpe |
+|---|---|---|
+| S0 base (H212 reproduction) | 1.122 | 0.412 |
+| S1 cost 20bp | 0.898 | 0.107 |
+| S2 stream-costed (switch cost) | 1.096 | 0.369 |
+| S3 stream-costed + turnover cap (3 skips) | 1.098 | 0.369 |
+| S4 no short-lookback picks | 1.144 | 0.417 |
+
+EW family OOS -0.227; S0 DSR z@134 +0.040. Bootstrap of S0 OOS mean daily return: 95% CI [-0.00059, +0.00113], 28.7% of draws <= 0. Mean stream turnover 1.096 per rebalance. Attribution (descriptive): short-lookback (lb <= 14) 115 picks / 51.1% of turnover / block Sharpe 1.289; mid (21-30) 103 / 32.0% / 1.273; long (45-60) 78 / 16.9% / 1.081.
+
+**Verdict: H213_COST_SIGN_ONLY** as pre-registered (BAR1 pass; G1-G4 pass; G5 fail). The OOS 0.412 keeps its sign under every stress - 20bp 0.107, honest switch costing 0.369, cap 0.369, dropping the high-turnover short-lookback picks 0.417 - so it is not a costing artefact; but the block-bootstrap CI of its mean OOS daily return includes zero, matching the marginal z@134 +0.040, so the H212 "adds OOS" is positive but statistically unproven. Honest caveats: the cap binds only 3 times (switch turnover is usually below 2x median), so S3 is nearly S2; the attribution uses member-level turnover and mixed IS/OOS block Sharpe. Paper only, zero capital, no promotion, no trade recommendation.
+
+### Backlog after this run
+1. Next forward-clock mark after the 2026-12-29 UTC bar closes (2026-12-30 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
+2. H214: a paired bootstrap of the reselected-minus-EW daily difference (the CI above is on the level, not the difference) and warmup sensitivity (W = 120/180/240), both pre-registered, before any more work on this family.
+
+Artifacts (strategy_lane, local only): `_refresh_iter241.py/.json/_raw.json`, `PREREG_iter241_H213.md`, `h213_cost_stress_iter241.py/.json`, `h213_stdout_iter241.txt`, `h213_stdout_iter241_check.txt`.
