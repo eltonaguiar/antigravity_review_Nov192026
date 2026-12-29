@@ -2976,3 +2976,31 @@ Cash active on 26.1% of days, mean cash 6.3%, capped 0.5 on 564 switches. Placeb
 2. Next forward-clock mark after the 2026-12-29 UTC bar closes (2026-12-30 00:00 UTC); funding clock promotion check when it reaches 8 weeks (2027-02-18).
 
 Artifacts (strategy_lane, local only): `PREREG_iter226_H198.md`, `h198_clock_mark_iter226.py/.json`, `h198_vol_cash_iter226.py/.json`, `h198_stdout_iter226.txt`.
+
+## 2026-12-29 02:25 EST - iter230: H202 donchian hysteresis exit (hold to midline)
+
+Pointer: iter227 (H199 dispersion cash - H199_DISPERSION_CASH_FAIL), iter228 (H200 liquidity cash - H200_LIQUIDITY_CASH_FAIL, cash-overlay line CLOSED) and iter229 (H201 inverse-vol sizing - H201_VOL_SCALED_SIZING_FAIL) ran since the iter226 section and are logged in `strategy_lane/ITERATION_LOG.md`. This section covers iter230.
+
+Data: no refresh written - nothing has closed since iter229's check (01:52 EST): the 2026-12-29 UTC bar is open until 2026-12-30 00:00 UTC, so the next forward-clock mark is not due. Discover on the frozen axis `daily_ohlcv_full_iter101.json` (2020-08-18..2026-12-23, N=2,319): family table bit-identical to iter145-229 (donchian 20 members, best-full 1.314, median 0.960, DSRz@98 +0.744 L55_vt1_dual1; funding_tilt 40 members, best-full 0.888, DSRz@98 -0.318) - `discover_run_iter230_stdout.txt`. Degradation vs the previous entry: **NONE**. Guard unchanged, gate closed - nothing promoted, 0 new strategy trials from the table.
+
+### Item taken from the honest backlog
+iter229's stated next hypothesis (H202): the member rule itself had never been changed - the breakout is memoryless (position only while price is outside the band), so every wiggle back inside costs a round trip. Cheapest unrun item: structural change to the member on the existing 20-member grid, pure recomputation from the frozen axis, no new draws and no overlays.
+
+### Pre-registration (written before computing: `strategy_lane/PREREG_iter230_H202.md`)
+Base = existing memoryless rule. Hysteresis (stateful, per symbol, hi/lo/mid from closes[t-1-L:t-1], causal): enter long at c > hi, short at c < lo (dual only); hold until c crosses the midline (hi+lo)/2 back -> flat; a price beyond the opposite band flips directly. Same 70/30 split, same equal-weight legs, same 10bp turnover cost, same book-level vt. DSR N = 98 + 20 = 118. Gates: BAR1 reproduce the base family (1.314 / 0.960 / z@98 0.744 +-tol); G1 best-full delta >= +0.10; G2 best-full OOS >= base; G3 median full >= base; G4 DSR z@118 > 0 AND >= the base member's z@118; G5 CSCV PBO(S=16) over the 20 hyst members < 0.5.
+
+### Measured (`strategy_lane/h202_hysteresis_exit_iter230.json`)
+| family | members | best-full member | best_full | best-full OOS | median full | best OOS | DSRz@118 |
+|---|---|---|---|---|---|---|---|
+| base (memoryless) | 20 | L55_vt1_dual1 | 1.314 | +0.016 | 0.960 | 0.165 | +0.679 |
+| hysteresis | 20 | L40_vt0_dual0 | 1.529 | +0.199 | 1.095 | 0.825 (L30_vt1_dual1) | +1.224 |
+
+Diagnostics: days in market 43.7% -> 79.6%, mean holding length 1.94 -> 24.3 days, aggregate turnover 25,740 -> 7,575 (-71%). CSCV PBO over the hyst members: S=8 0.486, S=10 0.587, S=12 0.508, S=14 0.388, **S=16 0.451** (median omega 0.524); iid-noise null at S=16 reads 0.438.
+
+**Verdict: H202_HYSTERESIS_PASS** as pre-registered (BAR1 pass; G1 +0.2147; G2 +0.1829; G3 +0.1351; G4 1.224 >= 0.305 and > 0; G5 0.451 < 0.5). Reading: holding to the midline instead of the band edge raises the best member, the family median and the DSR z, cuts turnover by 71%, and keeps the whole family positive. Honest caveats: (a) PBO 0.451 sits essentially at the iid null 0.438, so the PBO gate discriminates nothing here - it is a formality, not evidence; (b) days in market rise 44% -> 80%, so part of the Sharpe gain is simply more exposure to a positive-drift book - H203 must exposure-match before any of the +0.21 is credited; (c) DSR z 1.224 at N=118 is still below the 1.645 guard, so the gate stays closed and nothing is promoted. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. H203: exposure-matched hysteresis - rescale the hysteretic book (or report return per unit of days-in-market) to the base's average exposure, plus the 5000-draw bootstrap CI of the mean daily-return difference, before crediting the Sharpe gain.
+2. Next forward-clock mark after the 2026-12-29 UTC bar closes (2026-12-30 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
+
+Artifacts (strategy_lane, local only): `PREREG_iter230_H202.md`, `h202_hysteresis_exit_iter230.py/.json`, `h202_stdout_iter230.txt`, `discover_run_iter230_stdout.txt`.
