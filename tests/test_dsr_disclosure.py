@@ -65,12 +65,19 @@ def _canonical_basis(v_decimals, sd_decimals):
 
 
 GOOD_BASIS = _canonical_basis(7, 7)
-#: The basis the pages printed before 2026-12-08: a superseded re-measurement of the same
-#: record.  0.165411 is 0.18% from the artifact's 0.1651132, so the old "any published
-#: measurement within 2%" rule waved it through; V was never compared to anything.
-STALE_BASIS = ('<p class="sub">DSR basis &mdash; V = 0.0273537 &middot; SD = 0.165411 &middot; '
+
+#: A superseded re-measurement of the same record: 0.18% from the current artifact SD, so the
+#: retired "any published measurement within 2%" rule waved it through even though its V was
+#: never compared to the artifact. Derived from the current artifact (not a literal) so the
+#: case stays inside the retired 2% window after an honest re-mint moves the dispersion.
+with open(os.path.join(ROOT, "docs", "dsr_dispersion_measurement.json"), encoding="utf-8") as _fh:
+    _CANON_NOW = json.load(_fh)["measurements"]["canonical_ledger"]
+STALE_SD = float(_CANON_NOW["sd"]) * 1.0018
+STALE_V = STALE_SD ** 2
+STALE_BASIS = ('<p class="sub">DSR basis &mdash; V = %.7f &middot; SD = %.7f &middot; '
                'N = 46/100/110/296/522/702/1009/48577 &middot; construction = cross-sectional '
-               '&mdash; record: <code>docs/dsr_sensitivity.json</code></p>')
+               '&mdash; record: <code>docs/dsr_sensitivity.json</code></p>'
+               % (STALE_V, STALE_SD))
 
 
 def record(name, passed, detail=""):
@@ -278,7 +285,7 @@ def case_superseded_basis_fails():
     v_now = "V = %.6g" % float(art["survivor_count_basis"]["v"])
     record("superseded basis names the record and its current V",
            "docs/dsr_sensitivity.json" in out and v_now in out, out)
-    gap = abs(0.165411 - sd_now) / sd_now
+    gap = abs(STALE_SD - sd_now) / sd_now
     record("regression guard: the stale SD is inside the retired 2% window", gap <= 0.02,
            "gap %.4f%% of the current SD" % (100 * gap))
 
@@ -297,7 +304,10 @@ def case_rounded_citation_passes():
     repo = make_repo({"rounded.html": rounded})
     rc, out = run(repo, "--strict")
     record("4-dp citation that rounds to the artifact: exit 0", rc == 0, "rc=%d\n%s" % (rc, out))
-    too_coarse = BAD_CLAIM + rounded.split("</p>")[0].replace("V = 0.0273", "V = 0.0274") + "</p>"
+    with open(os.path.join(ROOT, "docs", "dsr_dispersion_measurement.json"), encoding="utf-8") as _fh:
+        _v_now = float(json.load(_fh)["measurements"]["canonical_ledger"]["v"])
+    wrong_v = "V = %.4f" % (_v_now + 0.0002)
+    too_coarse = BAD_CLAIM + rounded.split("</p>")[0].replace("V = %.4f" % _v_now, wrong_v) + "</p>"
     repo = make_repo({"misrounded.html": too_coarse})
     rc, out = run(repo, "--strict")
     record("4-dp citation that does NOT round to it: exit 1", rc == 1, "rc=%d\n%s" % (rc, out))
