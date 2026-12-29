@@ -18,12 +18,13 @@ claims. No existing claim is edited, and nothing is added to `families/*.json` o
 | FA326-A1-THRESHOLD | The 0.05 threshold is a registered family parameter, declared in the family config before the run - not a cut tuned on the results. | registered | `families/fundacc8.json` (`signal.value` 0.05, `trials_declared` 130) |
 | FA326-A2-PLATEAU | Results are flat across 0.01-0.20: a plateau, not a peak at 0.05. | measured | #326 audit run - the sweep numbers are in the thread; the sweep output is not committed |
 | FA326-A3-BOOTSTRAP | The 5-symbol bootstrap was verified (the family's symbols, resampled, keep the sign of the result). | measured | #326 audit run - the bootstrap output is in the thread, not committed |
-| FA326-A4-FORWARD-ONLY | CRYPTO-10D-FA-SHORT stays forward-test only; no promotion is claimed from the audit. | registered | #326; the forward book (`docs/forward_registries.json`) |
+| FA326-A4-FORWARD-ONLY | CRYPTO-10D-FA-SHORT stays forward-test only; no promotion is claimed from the audit. | registered | discussion #326 (as checked 2026-12-29, `CRYPTO-10D-FA-SHORT` is not present in `docs/forward_registries.json`) |
 
 A2 and A3 are `measured` with the thread as the only evidence pointer: the audit artifacts were
 not committed anywhere, so their numbers are citable only as "reported in #326". If they are to
 be relied on later, the sweep and bootstrap outputs must be re-run and committed - this document
-does not upgrade them.
+does not upgrade them. For A4, the claimed forward-book entry could not be located in
+`docs/forward_registries.json` on 2026-12-29; the only evidence is the #326 thread.
 
 ## Machine-readable entries
 
@@ -54,7 +55,7 @@ does not upgrade them.
    "spec": {"claim_id": "oms1-funding-accel-8",
             "value": "CRYPTO-10D-FA-SHORT stays forward-test only",
             "date": "2026-12-29",
-            "evidence": "discussion #326; docs/forward_registries.json",
+            "evidence": "discussion #326 (CRYPTO-10D-FA-SHORT not found in docs/forward_registries.json as checked 2026-12-29)",
             "status": "registered"},
    "verify": "UNCHANGED"}
 ]
