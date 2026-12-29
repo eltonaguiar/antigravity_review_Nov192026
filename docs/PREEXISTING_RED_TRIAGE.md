@@ -1,0 +1,18 @@
+# Pre-existing test failures: triage inventory
+
+Baseline: commit 1321bf36 (before this branch's local commits), clean detached
+worktree, `pytest tests/ -q` -> 449 passed, 16 failed. The identical 16 fail on
+the branch head, so none are caused by recent changes. This note records what
+each red is, so they stay visible and nobody "fixes" them by weakening a test.
+
+| Group | Tests | Root cause | Evidence |
+|---|---|---|---|
+| T4 convention split (pinned) | test_t4_convention_split::test_check_T4_fails_closed_on_every_renaming | The artifact cannot satisfy both `within >= 80%` and `tradeable_row >= 80%`: the ledger's returns fit only same-bar (look-ahead) conventions. | tracked map: fit 31.8% / tradeable 95.09%; regenerated map: fit 89.4% / tradeable 31.78%. See OVERLAP_GATE_STRUCTURAL_FINDING.md (D3). |
+| External data path | test_units_and_annualization (2) | Defaults to `C:/Users/zerou/diag/tournament/investigation/deepdive_v2/ledgers`, which does not exist on this host. Not a code bug - environment. | FileNotFoundError WinError 3 on that path. |
+| Published-artifact staleness | test_live_picks_guard (3) | docs/data/live_picks_effective.json was built from pinned ref a892cac (as_of 2026-12-07) while live marks are 2026-12-28: 503.51h behind a 12.0h window (A15). Rebuilding from the pinned ref fixes A17 but leaves A15 stale; `--source live` would refresh it but changes the published book. | check_picks_guard output. Decision pending, artifact left as committed. |
+| Artifact / stamp consistency | test_commit_gate_stamp (5), test_emitter_fill_remint (2), test_merged_pulse_caveats (2), test_mirror_upstream_ledger_remarks (1) | Committed artifacts disagree with their sources (stamp not restamped after a gate flip, "no reminted trade found in the published hub", byte-identity expectations). Not root-caused yet. | Fails identically at 1321bf36. |
+
+Related honesty red: index.html states CLEAN while docs/gate_stamp.json says
+BLOCKED - the page and the stamp disagree.
+
+Rule for all of these: fix the artifact or the source, never the assertion.
