@@ -208,5 +208,6 @@ def test_re_mark_is_found_across_proxy_and_symbol_keys(mod):
 def test_unchanged_rows_are_left_byte_identical(mod):
     same = copy.deepcopy(FRESH)
     m = mod.merge_trades([same], [same], [])
-    assert m[1] == {"added": 0, "advanced": 0, "dropped": 0, "re_marked": 0}
+    assert m[1] == {"added": 0, "advanced": 0, "dropped": 0, "re_marked": 0,
+                    "attribution_carried": 0}
     assert m[0] == [same]
