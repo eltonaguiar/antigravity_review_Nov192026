@@ -2977,6 +2977,7 @@ Cash active on 26.1% of days, mean cash 6.3%, capped 0.5 on 564 switches. Placeb
 
 Artifacts (strategy_lane, local only): `PREREG_iter226_H198.md`, `h198_clock_mark_iter226.py/.json`, `h198_vol_cash_iter226.py/.json`, `h198_stdout_iter226.txt`.
 
+
 ## 2026-12-29 02:25 EST - iter230: H202 donchian hysteresis exit (hold to midline)
 
 Pointer: iter227 (H199 dispersion cash - H199_DISPERSION_CASH_FAIL), iter228 (H200 liquidity cash - H200_LIQUIDITY_CASH_FAIL, cash-overlay line CLOSED) and iter229 (H201 inverse-vol sizing - H201_VOL_SCALED_SIZING_FAIL) ran since the iter226 section and are logged in `strategy_lane/ITERATION_LOG.md`. This section covers iter230.
@@ -3004,3 +3005,33 @@ Diagnostics: days in market 43.7% -> 79.6%, mean holding length 1.94 -> 24.3 day
 2. Next forward-clock mark after the 2026-12-29 UTC bar closes (2026-12-30 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
 
 Artifacts (strategy_lane, local only): `PREREG_iter230_H202.md`, `h202_hysteresis_exit_iter230.py/.json`, `h202_stdout_iter230.txt`, `discover_run_iter230_stdout.txt`.
+
+## 2026-12-29 05:28 EST - iter233: H205 purged walk-forward member reselection
+
+Pointer: iter227-232 (H199-H204) are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter233.
+
+Data: refresh against Binance 1d - 7,992 overlapping closed closes, 0 mismatches, 0 new closed bars (the 2026-12-29 UTC bar was still open at 05:28 EST), `daily_ohlcv.json` untouched (`_refresh_iter233.json`). Axis for the test is the frozen `daily_ohlcv_full_iter101.json` (N=2,319, 2020-08-18..2026-12-23), 10bp per unit turnover. Guard unchanged, gate closed - nothing promoted, 5 new trials (DSR N=188).
+
+### Item taken from the honest backlog
+H204's stated next hypothesis: member-level selection stability - recompute the H202 best member under purged walk-forward reselection and compare the realised path to the 1.529 in-sample pick, to quantify how much of the hysteresis improvement is pick-the-max.
+
+### Pre-registration (written before computing: `strategy_lane/PREREG_iter233_H205.md`)
+20-member f=0.5 hysteresis grid rebuilt exactly as H203/H204. For each evaluation year 2022..2026: pick the member with the best Sharpe on all bars before Jan 1 of that year minus a 24-bar purge (mean holding length), hold it for the year, concatenate. Comparisons on the same 1,818 evaluation days: EW of all members, the full-sample best member, the median member. Gates: BAR1 best_full 1.529 +-0.002 and median 1.095 +-0.005; G1 WF > EW; G2 WF > 0; G3 WF > median member; G4 5000-draw stationary-block bootstrap (mean block 24) CI of mean daily WF-EW excludes 0.
+
+### Measured (`strategy_lane/h205_walkforward_reselection_iter233.json`)
+| path | Sharpe on the 2022-2026 eval days |
+|---|---|
+| walk-forward reselected | 0.704 |
+| EW of 20 members | 0.741 |
+| in-sample best member (L40_vt0_dual0) | 0.604 |
+| median member | 0.831 |
+
+Yearly picks: 2022 L40_vt1_dual0 (IS 3.78, realised -0.78), 2023-2026 L40_vt0_dual0 each year (IS 2.20/2.10/2.05/1.77, realised 2.32/1.10/0.85/-0.69). Bootstrap mean daily difference +0.000228, 95% CI [-0.000517, +0.000976], 26.5% of draws <= 0. BAR1 pass (1.528, median 1.095).
+
+**Verdict: H205_PICK_THE_MAX** as pre-registered (BAR1 pass; G1 fail -0.037 vs EW; G2 pass; G3 fail vs the median member; G4 fail CI includes 0). Reading: honest purged reselection earns less than simply equal-weighting the 20 members, and the selection Sharpe is far above what the pick then realises in 4 of 5 years - the 1.529 in-sample figure is a selection maximum, not an expected return. This agrees with H204 (overfit confirmed) and closes the H202 hysteresis line: paper only, gate unchanged, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. Next forward-clock mark after the 2026-12-29 UTC bar closes (2026-12-30 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
+2. The hysteresis line is closed for promotion; a further donchian variant needs an information source other than the book's own history (same conclusion as the cash-regime line).
+
+Artifacts (strategy_lane, local only): `_refresh_iter233.py/.json/_raw.json`, `PREREG_iter233_H205.md`, `h205_walkforward_reselection_iter233.py/.json`, `h205_stdout_iter233.txt`, `h205_stdout_iter233_check.txt`.
