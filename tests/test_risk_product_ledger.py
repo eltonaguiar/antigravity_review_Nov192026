@@ -87,7 +87,8 @@ def t_trail20_slot_is_separate_and_param_free():
     assert "trailing" not in c2["claim"].lower(), "slot 2 registration must stay untouched"
     row = json.loads(open(rp.SLOTS["commodity_trail20"]["ledger"], encoding="utf-8").readline())
     assert row["vol_model"] == "trail20" and row["model_fit_window"] == "..2019-12-31"
-    assert len(row["marks"]) == 2
+    # Fresh 2026-12-28 snapshot: GLD, SLV and USO all pass the >400-row filter and are marked gate_on.
+    assert sorted(m["symbol"] for m in row["marks"]) == ["GLD", "SLV", "USO"], row["marks"]
 
 
 def t_weights_are_bounded():
