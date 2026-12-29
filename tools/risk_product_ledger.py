@@ -32,6 +32,17 @@ anatomy 2021 +229.8, 2022 -4.1, 2023 -2.9, 2024 +24.0, 2025 -16.5, 2026 -20.3bps
 docs/risk_product_spec_crypto_funding_carry.json correction_note. excess-vs-BTC-buy-hold
 failed (DSR 0.000) and is recorded INFORMATIONAL ONLY because the book is delta-neutral.
 
+Slot 6 (EQUITY_ETF etf_sweep2, registered 2026-12-28): monthly rebalance, long the top-3
+of the point-in-time ETF panel by 231-day momentum (skip 0), hold 42 trading days, 8 bps
+round trip - the exact rule of hub row ETF-SWEEP-2 (top3_mom231_skip0_hold42) and of the
+PIT probe in tools/universe_probe_candidates.py. The probe measured, on the 35-ETF PIT
+panel over the same window: n 753, mean +1.371%/trade, entry-clustered t 2.44, PF 1.45 -
+and, on greedily de-overlapped trades, mean +1.059% with t 0.84 (full history t 1.88). The
+clustered t is the filed number; the non-overlap t is the honest single-count estimate,
+and the registration records both: overlapping 42-day holds share their exit window, so
+2.44 must never be quoted as if the trades were independent. Candidate only - the forward
+marks settle it.
+
 Rules that make the slots worth anything:
   * the volatility model is fitted once on data <= 2019-12-31 and frozen at registration;
   * one mark per calendar date, idempotent;
@@ -41,11 +52,13 @@ Rules that make the slots worth anything:
 Usage
     python tools/risk_product_ledger.py --slot futures --append
     python tools/risk_product_ledger.py --slot commodity --append
+    python tools/risk_product_ledger.py --slot etf_sweep2 --append
     python tools/risk_product_ledger.py --report
 """
 from __future__ import annotations
 
 import argparse
+import glob
 import hashlib
 import json
 import os
@@ -122,6 +135,31 @@ SLOTS = {
         "spec": os.path.join(ROOT, "docs", "risk_product_spec_etf_xsmom.json"),
         "registered": "2026-12-14",
     },
+    "etf_sweep2": {
+        "asset_class": "EQUITY_ETF", "model": "sweep2", "lookback": 231, "skip": 0,
+        "topn": 3, "hold_days": 42, "step": 21, "cost_bps_rt": 8.0,
+        "cap": 1.0, "target": 0.0, "floor": 0.0, "use_rsi": False, "bar_z": 2.50,
+        "claim": ("Monthly rebalance, long the top-3 of the point-in-time ETF panel by "
+                  "231-day momentum (skip 0), hold 42 trading days, 8 bps round trip, beats "
+                  "equal-weight panel hold and SPY net of cost over the entry window. PIT probe "
+                  "(35-ETF panel): n 753, mean +1.371%/trade, entry-clustered t 2.44, PF 1.45; "
+                  "greedy non-overlap mean +1.059%, t 0.84; full-history non-overlap t 1.88. The "
+                  "clustered t is filed with the non-overlap t because overlapping 42-day holds "
+                  "are NOT independent observations."),
+        "promotion": ("FROZEN 2026-12-28 (gate written before any forward mark). PROMOTE only if, "
+                      "at n >= 12 monthly marks or the resolution date, mean monthly net (8 bps RT) "
+                      "> 0 with 95% CI excluding 0, AND it beats equal-weight panel hold and SPY "
+                      "over the same window net of cost, AND the non-overlap estimate is also "
+                      "positive (the clustered t alone is not enough). No tuning, no new parameters."),
+        "kill": ("KILL if at n >= 6 marks the mean monthly net is negative AND the excess-vs-hold "
+                 "95% CI includes 0, OR if the non-overlap estimate turns negative at n >= 6, OR "
+                 "on the data-integrity kill (a missing or stale panel file invalidates the mark)."),
+        "resolution": "2027-06-30",
+        "baselines": ["equal-weight hold of the same PIT panel", "SPY buy-and-hold"],
+        "ledger": os.path.join(ROOT, "docs", "risk_product_forward_etf_sweep2.jsonl"),
+        "spec": os.path.join(ROOT, "docs", "risk_product_spec_etf_sweep2.json"),
+        "registered": "2026-12-28",
+    },
     "crypto_funding_carry": {
         "asset_class": "CRYPTO", "model": "funding_carry",
         "universe": ["BTCUSDT", "ETHUSDT", "BNBUSDT", "XRPUSDT"],
@@ -166,6 +204,61 @@ def xsmom_marks(cfg):
               "pred_vol_ann": round(float(P[s].pct_change().tail(20).std() * np.sqrt(252.0)), 4)}
              for s in names]
     return last.date().isoformat(), marks
+
+
+def sweep2_marks(cfg):
+    """Slot-6 mark: PIT top-N momentum, the exact rule of hub ETF-SWEEP-2.
+
+    The universe at the signal bar is every panel member that already has its own
+    lookback+skip history - no symbol admitted on later performance and none dropped
+    retroactively, the same admission as tools/universe_probe_candidates.py:sweep_pit.
+    The signal bar is the most recent monthly rebalance the hold window can complete.
+    """
+    d = os.path.join(ROOT, "docs", "research", "asset-class-strategies", "data_ohlcv")
+    frames = {}
+    for f in sorted(glob.glob(os.path.join(d, "*_ohlcv.csv"))):
+        name = os.path.basename(f)[:-10]
+        if name in ("BTC_USD", "ETH_USD"):
+            continue
+        df = pd.read_csv(f)
+        df["date"] = pd.to_datetime(df["ts"], unit="s").dt.normalize()
+        df = df.set_index("date").sort_index()
+        df = df[~df.index.duplicated(keep="last")]
+        frames[name] = df["close"].astype(float)
+    if "SPY" not in frames:
+        raise ValueError("etf_sweep2: SPY missing from the PIT panel - cannot set the calendar")
+    cal = frames["SPY"]
+    px = pd.DataFrame(frames).sort_index()
+    mom = px.pct_change(cfg["lookback"]).shift(cfg["skip"])
+    # the most recent monthly rebalance: the book held today (the backtest loop stops
+    # earlier only because it needs a completed exit; the book itself rebalances monthly)
+    i_now = ((len(cal) - 1) // cfg["step"]) * cfg["step"]
+    if i_now <= cfg["lookback"]:
+        raise ValueError("etf_sweep2: not enough history for one ranked rebalance")
+    sig_date = cal.index[i_now]
+    pos = mom.index.searchsorted(sig_date) - 1
+    if pos < cfg["lookback"]:
+        raise ValueError("etf_sweep2: no ranked bar before the signal date")
+    row = mom.iloc[pos].dropna()
+    picks = sorted(row.nlargest(cfg["topn"]).index)
+    el = sorted(row.index)
+    n = len(el)
+    # exact books: rounded weights plus the remainder on the last name, so the
+    # published weights sum to 1.0 (1/35 or 1/3 round short otherwise)
+    hw = {s: round(1.0 / n, 6) for s in el[:-1]}
+    hw[el[-1]] = round(1.0 - sum(hw.values()), 6)
+    sw = {s: round(1.0 / cfg["topn"], 6) for s in picks[:-1]}
+    sw[picks[-1]] = round(1.0 - sum(sw.values()), 6)
+    marks = []
+    for s in sorted(px.columns):
+        m = row.get(s)
+        marks.append({"symbol": s, "eligible": bool(pd.notna(m)),
+                      "momentum_231d": None if m is None or pd.isna(m) else round(float(m), 4),
+                      "hold_weight": hw.get(s, 0.0),
+                      "sized_weight": sw.get(s, 0.0),
+                      "gate_on": bool(s in set(picks)),
+                      "last_close": round(float(px[s].dropna().iloc[-1]), 4)})
+    return str(pd.Timestamp(sig_date).date()), marks
 
 
 def funding_carry_panel(cfg):
@@ -248,6 +341,8 @@ def current_marks(slot):
         return xsmom_marks(cfg)
     if model_kind == "funding_carry":
         return funding_carry_marks(cfg)
+    if model_kind == "sweep2":
+        return sweep2_marks(cfg)
     if model_kind == "trail20":
         # parameter-free: 20-day trailing realised vol annualised, no fitting, full history usable
         frames = [(s, load(s)) for s in universes()[cfg["asset_class"]]]
@@ -295,6 +390,13 @@ def append_mark(slot):
     elif mk == "funding_carry":
         params = {"universe": cfg["universe"], "lookback_days": cfg["lookback_days"],
                   "fee_rt_bps": cfg["fee_rt_bps"]}
+        fit_win = "n/a (no fitted parameters)"
+    elif mk == "sweep2":
+        params = {"lookback": cfg["lookback"], "skip": cfg["skip"], "topn": cfg["topn"],
+                  "hold_days": cfg["hold_days"], "step": cfg["step"],
+                  "cost_bps_rt": cfg["cost_bps_rt"], "resolution": cfg.get("resolution"),
+                  "baselines": cfg.get("baselines"),
+                  "universe_size_eligible": sum(1 for x in m if x.get("eligible"))}
         fit_win = "n/a (no fitted parameters)"
     else:
         params = {"cap": cfg["cap"], "target_vol": cfg["target"], "floor": cfg["floor"],

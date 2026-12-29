@@ -1,0 +1,45 @@
+{
+ "asset_class": "EQUITY_ETF",
+ "bar_z": 2.5,
+ "baselines_at_registration": {
+  "asof": "2026-11-12",
+  "note": "231-day trailing return at the first signal bar; the forward window compares the slot's realised monthly net against these same baselines held over the same dates",
+  "panel_mean_momentum_231d": 0.0718,
+  "panel_median_momentum_231d": 0.0255,
+  "spy_momentum_231d": 0.1051,
+  "top3_mean_momentum_231d": 0.5703
+ },
+ "claim": "Monthly rebalance, long the top-3 of the point-in-time ETF panel by 231-day momentum (skip 0), hold 42 trading days, 8 bps round trip, beats equal-weight panel hold and SPY net of cost over the entry window. PIT probe (35-ETF panel): n 753, mean +1.371%/trade, entry-clustered t 2.44, PF 1.45; greedy non-overlap mean +1.059%, t 0.84; full-history non-overlap t 1.88. The clustered t is filed with the non-overlap t because overlapping 42-day holds are NOT independent observations.",
+ "code": "7ebbe8ac5a98",
+ "entry_window": {
+  "first_signal": "2026-11-12",
+  "registered": "2026-12-28",
+  "resolution": "2027-06-30",
+  "why": "n >= 12 monthly marks or the resolution date, whichever comes first, before any promotion read"
+ },
+ "forward_clock": {
+  "idempotent": "one mark per rebalance date",
+  "mark_dates": "monthly rebalance signal bars (step 21 trading days)",
+  "starts": "first ledger row (signal 2026-11-12, recorded 2026-12-28) - returns after the first mark are the only forward observations"
+ },
+ "kill_rule": "KILL if at n >= 6 marks the mean monthly net is negative AND the excess-vs-hold 95% CI includes 0, OR if the non-overlap estimate turns negative at n >= 6, OR on the data-integrity kill (a missing or stale panel file invalidates the mark).",
+ "non_overlap_caveat": "Entry-clustered t 2.44 and greedy non-overlap t 0.84 are both filed: overlapping 42-day holds share their exit window, so the clustered t counts the same market move several times. Quote both or neither. The full-history non-overlap t is 1.88.",
+ "params": {
+  "baselines": [
+   "equal-weight hold of the same PIT panel",
+   "SPY buy-and-hold"
+  ],
+  "cost_bps_rt": 8.0,
+  "hold_days": 42,
+  "lookback": 231,
+  "resolution": "2027-06-30",
+  "skip": 0,
+  "step": 21,
+  "topn": 3,
+  "universe_size_eligible": 35
+ },
+ "promotion_rule": "FROZEN 2026-12-28 (gate written before any forward mark). PROMOTE only if, at n >= 12 monthly marks or the resolution date, mean monthly net (8 bps RT) > 0 with 95% CI excluding 0, AND it beats equal-weight panel hold and SPY over the same window net of cost, AND the non-overlap estimate is also positive (the clustered t alone is not enough). No tuning, no new parameters.",
+ "registered": "2026-12-28",
+ "slot": "etf_sweep2",
+ "vol_model": "sweep2"
+}

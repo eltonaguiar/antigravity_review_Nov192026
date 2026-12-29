@@ -2913,3 +2913,33 @@ BAR1: opened legs 1,219, opened-leg mean +0.002448 vs H189's +0.00245, paired vt
 2. Mark the donchian and funding (H76) forward clocks on the next closed bar (the 2026-12-28 UTC bar is open; next mark after 2026-12-29 00:00 UTC).
 
 Artifacts (strategy_lane, local only): `PREREG_iter218_H190.md`, `h190_entry_lag_placebo_iter218.py/.json`, `h190_stdout_iter218.txt`.
+
+## 2026-12-28 20:15 EST - iter222: H194 graded (Spearman) test of the breadth decay
+
+Pointer: iter219 (H191 market-beta strip - H191_BETA_STRIP_KEPT), iter220 (H192 breadth split - H192_BREADTH_SPLIT_SIGNIFICANT) and iter221 (H193 permutation test - H193_DECAY_NOT_SIGNIFICANT) ran since the iter218 section and are logged in `strategy_lane/ITERATION_LOG.md`. This section covers iter222.
+
+Data: no refresh written - audit of the frozen donchian L55_vt1_dual1 rule on the frozen axis `daily_ohlcv_full_iter101.json` (2020-08-18..2026-12-23, N=2,319, 10bp per unit turnover). Guard unchanged, gate closed - nothing promoted, 0 new strategy trials.
+
+### Item taken from the honest backlog
+iter221's stated next hypothesis (H194): H193's binary b=1 vs b>=2 contrast was not significant (p=0.0815) although H192's tercile means were monotone. Test the monotone trend with a graded rank statistic (Spearman of the beta-stripped first-bar excess on co-firing breadth), with a fixed permutation null and a bootstrap CI on the mean difference, to see whether the decay is detectable with a graded statistic even though the binary contrast is not.
+
+### Pre-registration (written before computing: `strategy_lane/PREREG_iter222_H194.md`)
+Same opened legs and bar-level series as H191-H193 (bars j with w_{j-1}[s]=0, w_j[s]!=0, j+2 <= N-1; breadth b_j = number of symbols opening; e1b_j = beta-stripped first-bar excess summed over legs). Primary: rho = Spearman(b, e1b) over the 693 bars with legs (average ranks for ties), one-sided H1 rho < 0. Null: breadth labels exchangeable across bars with legs (fixed b multiset), B=20,000 permutations, seed 20261233, p = (1 + #{rho_perm <= rho_obs})/(B+1). BAR1 control: reproduce H193 exactly (693 bars, 1,219 legs, median breadth 1, few +0.006094, many +0.002567 to 1e-5, T +0.003527 to 1e-6), else H194_INVALID. G1: BAR1. G2: rho_obs < 0 AND p < 0.05 -> H194_GRADED_DECAY_CONFIRMED, else H194_GRADED_DECAY_NOT_SIGNIFICANT.
+
+### Measured (`strategy_lane/h194_graded_decay_iter222.json`)
+| quantity | value |
+|---|---|
+| Spearman rho(b, e1b), 693 bars (407 b=1, 286 b>=2) | **-0.0136** |
+| permutation p (one-sided, 20,000 draws, seed 20261233) | **0.3596** |
+| T = mean(e1b\|b=1) - mean(e1b\|b>=2), iid bootstrap 95% CI (2,000 draws) | +0.003527 [-0.000713, +0.008000] |
+| descriptive Spearman rho on the EW (non-beta-stripped) first-bar series | +0.0456 |
+
+BAR1: 693 bars, 1,219 legs, median breadth 1, few +0.006094, many +0.002567, T +0.003527 - PASS (exactly reproduces H193).
+
+**Verdict: H194_GRADED_DECAY_NOT_SIGNIFICANT** as pre-registered (G1 pass, G2 fail: rho -0.014 is negative as hypothesised but p 0.36). Reading: the rank statistic does not recover a monotone decay either - the H192 tercile ordering is consistent with noise once the whole breadth range is used. Honest caveats, recorded not edited away: (a) breadth is heavily tied (59% of bars have b=1) and the rank correlation treats b=2 vs b=8 as one rank step each, so it is not a test of magnitude; (b) per-bar excesses are heavy-tailed; (c) the EW series has rho of the opposite sign descriptively, i.e. no consistent direction across the two readings; (d) no cost is charged in the excess series. Not a promotion: gate unchanged, paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. Mark the donchian and funding (H76) forward clocks on the 2026-12-28 UTC bar, now closed (next mark was due after 2026-12-29 00:00 UTC).
+2. H195: leg-level (clustered by bar) version of the breadth test to recover power, or move on to the funding overlay on the donchian book - the breadth-decay thread has now failed two pre-registered formulations in a row (H193 binary, H194 rank) and a fourth variant needs a stronger justification than re-rolling the statistic.
+
+Artifacts (strategy_lane, local only): `PREREG_iter222_H194.md`, `h194_graded_decay_iter222.py/.json`, `h194_stdout_iter222.txt`.

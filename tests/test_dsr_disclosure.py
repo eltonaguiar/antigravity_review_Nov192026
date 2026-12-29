@@ -26,6 +26,7 @@ sets, so the gate is tested the way CI runs it:
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -340,13 +341,37 @@ def case_pin_check():
     record("pin: the artifact's own pin edited -> exit 1", rc == 1, out)
 
 
+def case_stale_build_hash_warns():
+    """The page records sha256(hub:measurement:tool); moving an input must be visible."""
+    repo = make_repo({"plain.html": "<p>no claim here</p>"})
+    docs = os.path.join(repo, "docs")
+    hub = os.path.join(docs, "strategies_hub.json")
+    with open(hub, "w", encoding="utf-8", newline="\n") as fh:
+        json.dump({"strategies": []}, fh)
+    meas = os.path.join(docs, "dsr_dispersion_measurement.json")
+    hub_sha, meas_sha, tool = rule.sha256_file(hub), rule.sha256_file(meas), "test/1"
+    bh = hashlib.sha256(("%s:%s:%s" % (hub_sha, meas_sha, tool)).encode("utf-8")).hexdigest()
+    with open(os.path.join(docs, "dsr_cluster_neff.json"), "w", encoding="utf-8", newline="\n") as fh:
+        json.dump({"tool_version": tool, "build_hash": bh,
+                   "inputs": {"hub": {"sha256": hub_sha}, "measurement": {"sha256": meas_sha}}}, fh)
+    rc, out = run(repo, "--strict")
+    record("build hash: artifact matches its inputs -> no staleness warning",
+           "stale: rebuild" not in out, out)
+    with open(hub, "w", encoding="utf-8", newline="\n") as fh:
+        json.dump({"strategies": [{"id": "X"}]}, fh)
+    rc, out = run(repo, "--strict")
+    record("build hash: a moved input prints 'stale: rebuild from commit'",
+           rc == 0 and "stale: rebuild from commit" in out, "rc=%d\n%s" % (rc, out))
+
+
 def main():
     for fn in (case_bad_page_fails, case_corrected_page_passes,
                case_comment_and_attribute_do_not_count, case_v_sd_inconsistent_fails,
                case_n_mismatch_fails, case_missing_construction_fails, case_unmatched_phrasings,
                case_superseded_basis_fails, case_no_artifact_named_fails,
                case_rounded_citation_passes, case_pin_check,
-               case_ratchet, case_gate_scripts_refuse, case_measurement_artifact):
+               case_ratchet, case_gate_scripts_refuse, case_measurement_artifact,
+               case_stale_build_hash_warns):
         try:
             fn()
         except Exception as exc:  # noqa: BLE001 - report, do not mask
