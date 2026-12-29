@@ -82,7 +82,12 @@ def t_marks_follow_the_frozen_gate():
         cfg["ledger"], cfg["spec"] = real_ledger, real_spec
 
 
-check("slot 5 registered, frozen inputs and isolated ledger/spec files", t_registered_slot_and_isolated)
-check("slot 5 marks follow the funding gate, weights bounded, append idempotent", t_marks_follow_the_frozen_gate)
-print("%d checks, %d failed" % (2, len(failures)))
-sys.exit(1 if failures else 0)
+def main():
+    check("slot 5 registered, frozen inputs and isolated ledger/spec files", t_registered_slot_and_isolated)
+    check("slot 5 marks follow the funding gate, weights bounded, append idempotent", t_marks_follow_the_frozen_gate)
+    print("%d checks, %d failed" % (2, len(failures)))
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

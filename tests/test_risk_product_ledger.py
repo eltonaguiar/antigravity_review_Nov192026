@@ -144,14 +144,19 @@ def t_slot4_weekly_columns():
     assert "weekly_columns" in spec and len(spec["weekly_columns"]["sector_map"]) == 25
 
 
-check("slots 4 weekly columns: sector flag 3/8 energy 37.5%, random-8 null, n=1 CI note", t_slot4_weekly_columns)
-check("exactly one mark per date (idempotent append)", t_one_mark_per_date)
-check("claim is a drawdown/return trade, not superiority", t_claim_is_a_trade_not_superiority)
-check("vol model window is frozen at IS end", t_model_window_is_frozen)
-check("slots are isolated (new claim cannot edit old registration)", t_slots_do_not_share_files)
-check("trail20 slot is separate, parameter-free and bounded", t_trail20_slot_is_separate_and_param_free)
-check("exposure weights are bounded by the registered cap", t_weights_are_bounded)
-check("etf_xsmom slot marks top-8 of the frozen 25 and is isolated", t_etf_xsmom_slot_marks_top8)
+def main():
+    check("slots 4 weekly columns: sector flag 3/8 energy 37.5%, random-8 null, n=1 CI note", t_slot4_weekly_columns)
+    check("exactly one mark per date (idempotent append)", t_one_mark_per_date)
+    check("claim is a drawdown/return trade, not superiority", t_claim_is_a_trade_not_superiority)
+    check("vol model window is frozen at IS end", t_model_window_is_frozen)
+    check("slots are isolated (new claim cannot edit old registration)", t_slots_do_not_share_files)
+    check("trail20 slot is separate, parameter-free and bounded", t_trail20_slot_is_separate_and_param_free)
+    check("exposure weights are bounded by the registered cap", t_weights_are_bounded)
+    check("etf_xsmom slot marks top-8 of the frozen 25 and is isolated", t_etf_xsmom_slot_marks_top8)
 
-print("%d checks, %d failed" % (8, len(failures)))
-sys.exit(1 if failures else 0)
+    print("%d checks, %d failed" % (8, len(failures)))
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

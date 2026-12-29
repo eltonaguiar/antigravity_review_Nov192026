@@ -87,16 +87,21 @@ def audit_execution_lag():
           np.allclose(nxt[:-1][~np.isnan(nxt[:-1])], raw[1:][~np.isnan(nxt[:-1])]))
 
 
-for syms in cvp.universes().values():
-    for s in syms[:2]:
-        try:
-            audit_symbol(s)
-        except Exception as e:
-            fails.append("exception on %s: %r" % (s, e))
-            print("FAIL exception on", s, repr(e))
+def main():
+    for syms in cvp.universes().values():
+        for s in syms[:2]:
+            try:
+                audit_symbol(s)
+            except Exception as e:
+                fails.append("exception on %s: %r" % (s, e))
+                print("FAIL exception on", s, repr(e))
 
-audit_cost_charge()
-audit_execution_lag()
+    audit_cost_charge()
+    audit_execution_lag()
 
-print("%d failures" % len(fails))
-sys.exit(1 if fails else 0)
+    print("%d failures" % len(fails))
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

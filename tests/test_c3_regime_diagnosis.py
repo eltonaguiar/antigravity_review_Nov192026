@@ -179,11 +179,16 @@ CASES = [
     ("the committed artifacts match a fresh run", case_artifacts_are_current),
 ]
 
-for name, fn in CASES:
-    check(name, fn)
+def main():
+    for name, fn in CASES:
+        check(name, fn)
 
-fails = [r for r in results if not r[0]]
-for ok, name, err in results:
-    print("%s  %s%s" % ("PASS" if ok else "FAIL", name, "" if ok else "  -- " + err))
-print("\n%d/%d passed" % (len(results) - len(fails), len(results)))
-sys.exit(1 if fails else 0)
+    fails = [r for r in results if not r[0]]
+    for ok, name, err in results:
+        print("%s  %s%s" % ("PASS" if ok else "FAIL", name, "" if ok else "  -- " + err))
+    print("\n%d/%d passed" % (len(results) - len(fails), len(results)))
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

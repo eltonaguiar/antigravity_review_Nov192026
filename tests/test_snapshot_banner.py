@@ -151,13 +151,18 @@ def placeholder_is_a_failure(mod, tmp, hub, ledger):
     assert any("placeholder" in m for _, m in problems), problems
 
 
-for fn in (hub_count_wins_over_export, stale_export_count_is_a_check_failure,
-           hub_internal_disagreement_is_said_out_loud, builder_page_without_banner_is_not_a_problem,
-           placeholder_is_a_failure):
-    check(fn.__name__, fn)
+def main():
+    for fn in (hub_count_wins_over_export, stale_export_count_is_a_check_failure,
+               hub_internal_disagreement_is_said_out_loud, builder_page_without_banner_is_not_a_problem,
+               placeholder_is_a_failure):
+        check(fn.__name__, fn)
 
-fails = [r for r in results if not r[0]]
-for ok, name, msg in results:
-    print("%-4s %s%s" % ("PASS" if ok else "FAIL", name, (" - " + msg) if msg else ""))
-print("%d/%d passed" % (len(results) - len(fails), len(results)))
-raise SystemExit(1 if fails else 0)
+    fails = [r for r in results if not r[0]]
+    for ok, name, msg in results:
+        print("%-4s %s%s" % ("PASS" if ok else "FAIL", name, (" - " + msg) if msg else ""))
+    print("%d/%d passed" % (len(results) - len(fails), len(results)))
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

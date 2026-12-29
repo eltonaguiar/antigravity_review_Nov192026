@@ -77,10 +77,15 @@ def t_costs_are_charged_on_turnover():
     assert abs(diff.iloc[-1]) < 1e-12, "no turnover, no cost"
 
 
-check("short perp receives positive funding", t_short_perp_receives_positive_funding)
-check("negative funding costs the short perp", t_negative_funding_costs_money)
-check("delta-neutral basis gain lands in the P&L", t_basis_gain_is_paid_by_perp_leg)
-check("top-k selects the highest-funding symbol", t_topk_puts_weight_on_high_funding)
-check("cost is charged on turnover only", t_costs_are_charged_on_turnover)
-print("%d checks, %d failed" % (5, len(failures)))
-sys.exit(1 if failures else 0)
+def main():
+    check("short perp receives positive funding", t_short_perp_receives_positive_funding)
+    check("negative funding costs the short perp", t_negative_funding_costs_money)
+    check("delta-neutral basis gain lands in the P&L", t_basis_gain_is_paid_by_perp_leg)
+    check("top-k selects the highest-funding symbol", t_topk_puts_weight_on_high_funding)
+    check("cost is charged on turnover only", t_costs_are_charged_on_turnover)
+    print("%d checks, %d failed" % (5, len(failures)))
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

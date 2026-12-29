@@ -177,23 +177,28 @@ def case_generator_has_no_threshold_constant():
         assert literal not in code, "threshold literal %s appears in generator code" % literal
 
 
-for name, fn in [
-    ("frozen_record_identity", case_frozen_record_identity),
-    ("note_quotes_current_registry_counts", case_note_quotes_current_registry_counts),
-    ("trial_counts_to_publish_current", case_trial_counts_to_publish_current),
-    ("contract_names_gate_basis", case_contract_names_gate_basis),
-    ("headline_matches_source_keys", case_headline_matches_source_keys),
-    ("ordered_map_complete_and_traceable", case_ordered_map_is_complete_and_traceable),
-    ("range_wording_verbatim", case_range_wording_is_verbatim),
-    ("disagreement_stated_not_hidden", case_disagreement_is_stated_not_hidden),
-    ("page_claim_and_zero_flag", case_page_claim_and_zero_flag),
-    ("generator_check_passes", case_generator_check_passes),
-    ("generator_has_no_threshold_constant", case_generator_has_no_threshold_constant),
-]:
-    check(name, fn)
+def main():
+    for name, fn in [
+        ("frozen_record_identity", case_frozen_record_identity),
+        ("note_quotes_current_registry_counts", case_note_quotes_current_registry_counts),
+        ("trial_counts_to_publish_current", case_trial_counts_to_publish_current),
+        ("contract_names_gate_basis", case_contract_names_gate_basis),
+        ("headline_matches_source_keys", case_headline_matches_source_keys),
+        ("ordered_map_complete_and_traceable", case_ordered_map_is_complete_and_traceable),
+        ("range_wording_verbatim", case_range_wording_is_verbatim),
+        ("disagreement_stated_not_hidden", case_disagreement_is_stated_not_hidden),
+        ("page_claim_and_zero_flag", case_page_claim_and_zero_flag),
+        ("generator_check_passes", case_generator_check_passes),
+        ("generator_has_no_threshold_constant", case_generator_has_no_threshold_constant),
+    ]:
+        check(name, fn)
 
-fails = [r for r in results if not r[0]]
-for ok, name, msg in results:
-    print("%s %s%s" % ("PASS" if ok else "FAIL", name, ("  -- " + msg) if msg else ""))
-print("\n%d/%d passed" % (len(results) - len(fails), len(results)))
-sys.exit(1 if fails else 0)
+    fails = [r for r in results if not r[0]]
+    for ok, name, msg in results:
+        print("%s %s%s" % ("PASS" if ok else "FAIL", name, ("  -- " + msg) if msg else ""))
+    print("\n%d/%d passed" % (len(results) - len(fails), len(results)))
+    return 1 if fails else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -189,17 +189,22 @@ def test_gate_reconcile_never_restores_withdrawn():
     assert mod._withdrawn({}) is False
 
 
-for name, fn in [
-    ("check flags a withdrawn CANDIDATE row", test_check_flags_withdrawn_candidate),
-    ("apply fixes hub, export and renders; idempotent", test_apply_fixes_all_surfaces_and_is_idempotent),
-    ("failed-gate withdrawn row keeps its fail text", test_failed_gate_withdrawn_row_text_untouched),
-    ("reconcile_dsr_gate_status recognises withdrawn rows", test_gate_reconcile_never_restores_withdrawn),
-]:
-    check(name, fn)
+def main():
+    for name, fn in [
+        ("check flags a withdrawn CANDIDATE row", test_check_flags_withdrawn_candidate),
+        ("apply fixes hub, export and renders; idempotent", test_apply_fixes_all_surfaces_and_is_idempotent),
+        ("failed-gate withdrawn row keeps its fail text", test_failed_gate_withdrawn_row_text_untouched),
+        ("reconcile_dsr_gate_status recognises withdrawn rows", test_gate_reconcile_never_restores_withdrawn),
+    ]:
+        check(name, fn)
 
-failed = 0
-for ok, name, why in results:
-    print("%s  %s%s" % ("PASS" if ok else "FAIL", name, "" if ok else "  -> " + why))
-    if not ok:
-        failed += 1
-raise SystemExit(1 if failed else 0)
+    failed = 0
+    for ok, name, why in results:
+        print("%s  %s%s" % ("PASS" if ok else "FAIL", name, "" if ok else "  -> " + why))
+        if not ok:
+            failed += 1
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

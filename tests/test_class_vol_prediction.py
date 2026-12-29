@@ -99,17 +99,22 @@ def t_ols_recovers_linear():
     assert err < 1e-6, err
 
 
-for nm, fn in list(globals().items()):
-    if nm.startswith("t_") and callable(fn):
-        check(nm, fn)
+def main():
+    for nm, fn in list(globals().items()):
+        if nm.startswith("t_") and callable(fn):
+            check(nm, fn)
 
-failed = 0
-for name, fn in CHECKS:
-    try:
-        fn()
-        print("PASS", name)
-    except AssertionError as e:
-        failed += 1
-        print("FAIL", name, e)
-print("%d/%d checks passed" % (len(CHECKS) - failed, len(CHECKS)))
-sys.exit(1 if failed else 0)
+    failed = 0
+    for name, fn in CHECKS:
+        try:
+            fn()
+            print("PASS", name)
+        except AssertionError as e:
+            failed += 1
+            print("FAIL", name, e)
+    print("%d/%d checks passed" % (len(CHECKS) - failed, len(CHECKS)))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
