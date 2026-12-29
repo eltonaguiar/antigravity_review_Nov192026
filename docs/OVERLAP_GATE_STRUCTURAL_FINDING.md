@@ -39,6 +39,23 @@ so a per-strategy overlap gate cannot be greened by cherry-picking a few names.
 - ELI5: five friends all betting on the same horse look like five bets, but if
   the horse loses, all five lose. The gate counts horses, not friends.
 
+## Related finding (D3): convention fit and tradeable fill are mutually exclusive
+
+`tests/test_t4_convention_split.py` requires the artifact to satisfy BOTH
+`within >= 80%` (self-consistency) and `tradeable_row >= 80%` (executable
+fills). Measured on this ledger, no convention map satisfies both:
+
+| Map | Convention fit | Tradeable fill |
+|---|---|---|
+| tracked map (stale vs panel) | 31.8% (253/795) | 95.09% PASS |
+| regenerated with the current panel | 89.4% (784/877) | 31.78% FAIL |
+
+The ledger's returns are self-consistent only under same-bar (look-ahead)
+conventions. That makes the T4 red a property of the ledger's return
+construction, not of the convention map, and explains why it is red on main
+too. ELI5: the recorded profits were calculated as if you could buy at the
+price you only saw afterwards; any honest (next-bar) fill can't reproduce them.
+
 ## Related verified result (D1)
 
 The four identical-timestamp FU-03 rows are flat no-op round trips
