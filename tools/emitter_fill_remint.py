@@ -202,6 +202,17 @@ def remint_trade(t, panel, panels, dates, stems, basis=None):
     bars = panels[panel].get(sym)
     ds = dates[panel].get(sym)
     if not bars or not ds:
+        # The two panels are complementary: some symbols are only on the
+        # adjusted panel and some (raw-priced contracts, close-only adjusted
+        # files) are only on the raw panel. fill_convention_by_engine prices a
+        # row on whichever panel carries its symbol, so the re-mint must do
+        # the same instead of leaving half an engine unpriced.
+        alt = "raw" if panel == "adj" else "adj"
+        if (panels.get(alt) or {}).get(sym) and (dates.get(alt) or {}).get(sym):
+            panel = alt
+            bars = panels[panel].get(sym)
+            ds = dates[panel].get(sym)
+    if not bars or not ds:
         return None, "no_panel"
     ed, xd = entry_date(t), exit_date(t)
     if not ed or not xd:

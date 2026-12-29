@@ -21,9 +21,9 @@ the per-engine measurement is honest about arithmetic but the number it produces
 
 | quantity | value |
 |---|---|
-| rows scored at the convention the engine would have to use to be executable | 71434 |
-| within 25 bps under that reading | 67927 |
-| **tradeable fill reconciliation** | **95.09%** |
+| rows scored at the convention the engine would have to use to be executable | 63554 |
+| within 25 bps under that reading | 60359 |
+| **tradeable fill reconciliation** | **94.97%** |
 
 each engine scored at the convention it would have to use to be executable: its own convention when that is tradeable (next-bar, or same-bar on an intraday stamp), otherwise the forced next_bar_open->next_bar_open. Leverage applied, gross-to-gross, 25 bps unchanged.
 
@@ -31,11 +31,11 @@ each engine scored at the convention it would have to use to be executable: its 
 
 | quantity | value |
 |---|---|
-| engines on a `same_bar*` convention | 6 |
-| ...of which intraday-stamped (fill is an execution time) | 6 |
+| engines on a `same_bar*` convention | 10 |
+| ...of which intraday-stamped (fill is an execution time) | 10 |
 | **...not intraday-stamped (non-tradeable fill)** | **0** |
-| priced rows they carry | 0 / 72448 (**0.00%**) |
-| engines on a next-bar convention | 207 |
+| priced rows they carry | 0 / 64463 (**0.00%**) |
+| engines on a next-bar convention | 181 |
 
 a same-bar fill on a daily bar is NOT executable: the bar's close is known only at that bar's end, so a signal read from that close cannot be filled at it. Intraday-stamped engines are the exception: their stamp is an execution time inside the bar.
 
@@ -44,10 +44,10 @@ a same-bar fill on a daily bar is NOT executable: the bar's close is known only 
 | quantity | value |
 |---|---|
 | stated floor (per-engine gate rows) | 20 |
-| engines at or above the floor | 15 |
-| engines below the floor (verdict UNSCORED) | 198 |
-| engines with zero gate-sample rows | 53 |
-| gate-sample rows carried by engines at or above the floor | 685 / 1333 |
+| engines at or above the floor | 13 |
+| engines below the floor (verdict UNSCORED) | 178 |
+| engines with zero gate-sample rows | 44 |
+| gate-sample rows carried by engines at or above the floor | 625 / 1241 |
 
 a per-engine gate verdict is issued only at n>=20 gate-sample rows; below that the engine is published as UNSCORED, never as a pass
 
@@ -89,15 +89,15 @@ against `net_pct`. Three measurement defects followed from that:
 
 | quantity | value |
 |---|---|
-| engines | 213 |
-| engines measured (n>=50 priced rows) | 158 |
-| engines measured on 10-49 rows (low confidence) | 32 |
-| engines on the family default (too few priced rows) | 23 |
-| priced rows | 72448 |
-| held-out rows (the gate sample) | 1011 |
-| intraday-stamped / off-bar engines | 16 (3473 rows) |
-| panels | adj 161, raw 52 |
-| mechanisms | BAR_ALIGNED 188, DUPLICATE_ID 1, INTRABAR_STOP 2, INTRADAY_SESSION 12, OFF_BAR_FILLS 4, SMALL_SAMPLE 6 |
+| engines | 191 |
+| engines measured (n>=50 priced rows) | 142 |
+| engines measured on 10-49 rows (low confidence) | 29 |
+| engines on the family default (too few priced rows) | 20 |
+| priced rows | 64463 |
+| held-out rows (the gate sample) | 906 |
+| intraday-stamped / off-bar engines | 23 (4026 rows) |
+| panels | adj 110, raw 81 |
+| mechanisms | BAR_ALIGNED 162, DUPLICATE_ID 1, INTRADAY_SESSION 12, OFF_BAR_FILLS 11, SMALL_SAMPLE 5 |
 
 ## Intraday-stamped engines
 
@@ -108,21 +108,28 @@ range but equal no OHLC level. These are the rows a daily bar cannot express; th
 | engine | rows | intraday ts %% | off-bar entry %% | off-bar exit %% | stop %% | measured convention | fit %% | held-out %% | mechanism |
 |---|---|---|---|---|---|---|---|---|---|
 | CR-10 | 1454 | 100.0 | 0.0 | 0.0 | 0.0 | next_bar_open_to_next_bar_open | n/a | n/a | INTRADAY_SESSION |
-| HERMES-06 | 439 | 99.3 | 91.2 | 85.3 | 0.0 | same_bar_close_to_next_bar_open | 11.9 | 20.0 | INTRADAY_SESSION |
-| HERMES-CRYPTO-FUNDING-CARRY | 429 | 0.0 | 70.6 | 70.2 | 0.0 | next_bar_open_to_next_bar_open | 55.8 | 66.7 | OFF_BAR_FILLS |
-| HERMES-05 | 364 | 98.1 | 88.3 | 85.8 | 0.0 | same_bar_close_to_same_bar_open | 10.3 | 0.0 | INTRADAY_SESSION |
-| HRV-COM-1 | 289 | 0.0 | 0.0 | 56.4 | 70.9 | same_bar_open_to_same_bar_close | 45.1 | 66.7 | OFF_BAR_FILLS |
-| HERMES-07 | 160 | 99.4 | 93.6 | 91.2 | 0.0 | same_bar_close_to_same_bar_close | 10.4 | n/a | INTRADAY_SESSION |
-| FU-06-V1 | 151 | 0.0 | 0.0 | 58.8 | 69.5 | same_bar_open_to_same_bar_close | 38.1 | 100.0 | OFF_BAR_FILLS |
+| HERMES-CRYPTO-FUNDING-CARRY | 429 | 0.0 | 70.6 | 70.2 | 0.0 | next_bar_open_to_next_bar_open | 56.3 | 0.0 | OFF_BAR_FILLS |
+| HERMES-06 | 363 | 99.2 | 92.2 | 86.7 | 0.0 | next_bar_open_to_same_bar_open | 11.9 | 0.0 | INTRADAY_SESSION |
+| HERMES-05 | 309 | 98.1 | 87.8 | 86.6 | 0.0 | same_bar_close_to_same_bar_open | 9.4 | 0.0 | INTRADAY_SESSION |
+| HRV-COM-1 | 289 | 0.0 | 0.0 | 56.4 | 70.9 | same_bar_open_to_same_bar_close | 45.1 | 100.0 | OFF_BAR_FILLS |
+| CH-A1 | 288 | 0.0 | 50.7 | 36.1 | 0.0 | same_bar_open_to_same_bar_close | 100.0 | 100.0 | OFF_BAR_FILLS |
+| CR-08 | 217 | 66.8 | 78.8 | 74.7 | 0.0 | same_bar_open_to_next_bar_open | 16.0 | 50.0 | INTRADAY_SESSION |
+| FU-06-V1 | 151 | 0.0 | 0.0 | 59.1 | 69.5 | same_bar_open_to_same_bar_close | 38.5 | 0.0 | OFF_BAR_FILLS |
+| HERMES-07 | 138 | 99.3 | 93.5 | 90.7 | 0.0 | same_bar_close_to_same_bar_close | 12.6 | 0.0 | INTRADAY_SESSION |
+| CH-B6 | 77 | 0.0 | 37.7 | 54.5 | 0.0 | same_bar_open_to_same_bar_open | 94.7 | 100.0 | OFF_BAR_FILLS |
 | FX-04 | 75 | 100.0 | 0.0 | 0.0 | 0.0 | next_bar_open_to_next_bar_open | n/a | n/a | INTRADAY_SESSION |
+| EQUITY_MACD_CROSS | 57 | 0.0 | 5.3 | 57.9 | 0.0 | next_bar_open_to_same_bar_open | 28.6 | 0.0 | OFF_BAR_FILLS |
 | FU-03 | 54 | 100.0 | 0.0 | 0.0 | 37.0 | next_bar_open_to_next_bar_open | n/a | n/a | INTRADAY_SESSION |
-| PC-01 | 27 | 0.0 | 7.4 | 59.3 | 44.4 | same_bar_close_to_same_bar_close | 3.7 | n/a | OFF_BAR_FILLS |
+| EQUITY_BB_BREAKOUT | 27 | 0.0 | 11.1 | 81.5 | 0.0 | next_bar_open_to_next_bar_close | 19.2 | 0.0 | OFF_BAR_FILLS |
+| HERMES-EQUITY-EARNINGS-GAP-FADE | 25 | 0.0 | 64.0 | 52.0 | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | OFF_BAR_FILLS |
 | FU-02 | 22 | 100.0 | 0.0 | 0.0 | 4.5 | next_bar_open_to_next_bar_open | n/a | n/a | INTRADAY_SESSION |
-| T-EQUITY-01 | 3 | 100.0 | 0.0 | 0.0 | 0.0 | next_bar_open_to_next_bar_open | n/a | n/a | INTRADAY_SESSION |
-| T-ETF-01 | 2 | 100.0 | 0.0 | 0.0 | 0.0 | next_bar_open_to_next_bar_open | n/a | n/a | INTRADAY_SESSION |
-| T-FOREX-04 | 2 | 100.0 | 0.0 | 0.0 | 0.0 | next_bar_open_to_next_bar_open | n/a | n/a | INTRADAY_SESSION |
+| CH-C2 | 19 | 0.0 | 84.2 | 57.9 | 0.0 | same_bar_open_to_same_bar_open | 100.0 | 100.0 | OFF_BAR_FILLS |
+| CH-B4 | 16 | 0.0 | 56.2 | 81.2 | 0.0 | same_bar_open_to_same_bar_open | 93.8 | n/a | OFF_BAR_FILLS |
+| BH-SPY | 12 | 0.0 | 41.7 | 50.0 | 0.0 | same_bar_close_to_same_bar_close | 100.0 | n/a | OFF_BAR_FILLS |
 | T-BOND-DURATION | 1 | 100.0 | 0.0 | 0.0 | 0.0 | next_bar_open_to_next_bar_open | n/a | n/a | INTRADAY_SESSION |
 | T-COMMODITY-02 | 1 | 100.0 | 0.0 | 0.0 | 0.0 | next_bar_open_to_next_bar_open | n/a | n/a | INTRADAY_SESSION |
+| T-EQUITY-01 | 1 | 100.0 | 0.0 | 0.0 | 0.0 | next_bar_open_to_next_bar_open | n/a | n/a | INTRADAY_SESSION |
+| T-FOREX-04 | 1 | 100.0 | 0.0 | 0.0 | 0.0 | next_bar_open_to_next_bar_open | n/a | n/a | INTRADAY_SESSION |
 
 ## Per-engine table
 
@@ -134,218 +141,196 @@ daily close-to-close identity, not a fill.
 
 | engine | n | priced | gate n | gate | intraday ts %% | convention | fit %% | held-out %% | fill | confidence | mechanism |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| FU-01 | 12104 | 0 | 176 | SCORED | 0.0 | next_bar_open_to_next_bar_open | n/a | n/a | next_bar | no_priced_rows_default | BAR_ALIGNED |
-| FU-05 | 5750 | 0 | 81 | SCORED | 0.0 | next_bar_open_to_next_bar_open | n/a | n/a | next_bar | no_priced_rows_default | BAR_ALIGNED |
-| HERMES-CRYPTO-VOLTREND20 | 4412 | 4411 | 60 | SCORED | 0.0 | next_bar_open_to_next_bar_open | 99.5 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HERMES-FX-RSI2 | 4074 | 4071 | 47 | SCORED | 0.0 | next_bar_open_to_next_bar_open | 99.6 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| PC-11_rsi50 | 3424 | 3424 | 44 | SCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HEN-TAC-EQ-RSI2 | 2027 | 2004 | 36 | SCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HEN-TAC-ETF-RSI2 | 2006 | 1979 | 27 | SCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| CH-A3 | 1920 | 1920 | 28 | SCORED | 0.0 | next_bar_open_to_next_bar_open | 97.6 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HERMES-CRYPTO-MTF20-50 | 1859 | 1859 | 22 | SCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| CH-B3 | 1836 | 1836 | 36 | SCORED | 0.0 | next_bar_open_to_next_bar_open | 99.1 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| FU-06 | 1705 | 1705 | 26 | SCORED | 0.0 | next_bar_open_to_next_bar_open | 92.3 | 88.5 | next_bar | measured | BAR_ALIGNED |
-| HERMES-CRYPTO-MTF20-100 | 1697 | 1697 | 16 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| FX-10 | 1595 | 1567 | 26 | SCORED | 0.0 | next_bar_open_to_next_bar_open | 99.2 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HERMES-02-RULE | 1594 | 1132 | 18 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 99.4 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| CR-10 | 1454 | 0 | 27 | SCORED | 100.0 | next_bar_open_to_next_bar_open | n/a | n/a | next_bar | no_priced_rows_default | INTRADAY_SESSION |
-| CH-B5 | 1410 | 1406 | 18 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| FU-01 | 12132 | 0 | 177 | SCORED | 0.0 | next_bar_open_to_next_bar_open | n/a | n/a | next_bar | no_priced_rows_default | BAR_ALIGNED |
+| FU-05 | 5764 | 0 | 86 | SCORED | 0.0 | next_bar_open_to_next_bar_open | n/a | n/a | next_bar | no_priced_rows_default | BAR_ALIGNED |
+| HERMES-CRYPTO-VOLTREND20 | 4412 | 4412 | 65 | SCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| HERMES-FX-RSI2 | 4074 | 4074 | 47 | SCORED | 0.0 | next_bar_open_to_next_bar_open | 99.8 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| HEN-TAC-EQ-RSI2 | 2027 | 2004 | 30 | SCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| HEN-TAC-ETF-RSI2 | 2006 | 1979 | 29 | SCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| CH-A3 | 1920 | 1920 | 27 | SCORED | 0.0 | next_bar_open_to_next_bar_open | 98.9 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| HERMES-CRYPTO-MTF20-50 | 1859 | 1859 | 19 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| CH-B3 | 1836 | 1836 | 36 | SCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| FU-06 | 1705 | 1705 | 23 | SCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| HERMES-CRYPTO-MTF20-100 | 1697 | 1697 | 17 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| FX-10 | 1603 | 1576 | 28 | SCORED | 0.0 | next_bar_open_to_next_bar_open | 99.7 | 96.4 | next_bar | measured | BAR_ALIGNED |
+| HERMES-02-RULE | 1597 | 1135 | 17 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 99.8 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| CR-10 | 1454 | 0 | 28 | SCORED | 100.0 | next_bar_open_to_next_bar_open | n/a | n/a | next_bar | no_priced_rows_default | INTRADAY_SESSION |
+| CH-B5 | 1410 | 1410 | 18 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
 | CH-B2 | 1338 | 1338 | 24 | SCORED | 0.0 | next_bar_open_to_next_bar_open | 96.4 | 95.8 | next_bar | measured | BAR_ALIGNED |
 | CH-A2 | 1128 | 0 | 16 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | n/a | n/a | next_bar | no_priced_rows_default | BAR_ALIGNED |
-| CH-B1 | 1112 | 1112 | 25 | SCORED | 0.0 | next_bar_open_to_next_bar_open | 94.2 | 96.0 | next_bar | measured | BAR_ALIGNED |
-| FX-09 | 1104 | 1104 | 11 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 97.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HERMES-EQUITY-BRKOUT-NVDA10 | 990 | 990 | 18 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| FOREX_CONNORS_RSI2 | 987 | 984 | 14 | UNSCORED | 0.0 | next_bar_open_to_same_bar_open | 41.6 | 42.9 | next_bar | measured | BAR_ALIGNED |
-| ET-12 | 956 | 956 | 12 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| FX-05 | 851 | 851 | 13 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 92.6 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HEN-TAC-ETF-MOM12 | 837 | 833 | 12 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HEN-TAC-EQ-MOM12 | 807 | 806 | 10 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| CM-02 | 806 | 806 | 8 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 93.6 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| ETF-SWEEP-1 | 765 | 765 | 9 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| ET-02 | 753 | 753 | 11 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| ETF-SWEEP-2 | 753 | 753 | 10 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HEN-TAC-ETF-MACD | 648 | 648 | 10 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HERMES-N01 | 631 | 631 | 10 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HERMES-EQUITY-BRKOUT-TSLA20 | 605 | 605 | 8 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 99.3 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HERMES-N03 | 605 | 605 | 7 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 90.6 | 85.7 | next_bar | measured | INTRABAR_STOP |
-| HERMES-N04 | 568 | 568 | 8 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 91.1 | 87.5 | next_bar | measured | INTRABAR_STOP |
-| CM-12 | 546 | 546 | 10 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 93.6 | 90.0 | next_bar | measured | BAR_ALIGNED |
-| OP-10 | 518 | 518 | 8 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 99.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HERMES-04 | 516 | 516 | 5 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| CH-B1 | 1112 | 1112 | 25 | SCORED | 0.0 | next_bar_open_to_next_bar_open | 75.5 | 84.0 | next_bar | measured | BAR_ALIGNED |
+| FX-09 | 1104 | 1104 | 16 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 97.1 | 93.8 | next_bar | measured | BAR_ALIGNED |
+| HERMES-EQUITY-BRKOUT-NVDA10 | 990 | 990 | 16 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| FOREX_CONNORS_RSI2 | 987 | 987 | 15 | UNSCORED | 0.0 | next_bar_open_to_same_bar_open | 41.6 | 40.0 | next_bar | measured | BAR_ALIGNED |
+| ET-12 | 959 | 958 | 10 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| FX-05 | 851 | 851 | 11 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 43.1 | 54.5 | next_bar | measured | BAR_ALIGNED |
+| HEN-TAC-ETF-MOM12 | 837 | 833 | 11 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| HEN-TAC-EQ-MOM12 | 807 | 806 | 13 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| CM-02 | 806 | 806 | 8 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 98.9 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| ETF-SWEEP-1 | 768 | 768 | 10 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| ET-02 | 756 | 756 | 8 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| ETF-SWEEP-2 | 756 | 756 | 11 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| HEN-TAC-ETF-MACD | 648 | 648 | 14 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| HERMES-N01 | 631 | 631 | 8 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| HERMES-N03 | 605 | 605 | 7 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| HERMES-N04 | 568 | 568 | 6 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| CM-12 | 548 | 548 | 10 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| OP-10 | 518 | 518 | 9 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| HERMES-04 | 516 | 516 | 4 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
 | CR-05 | 488 | 488 | 6 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| FX-11 | 478 | 478 | 8 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| FX-02 | 469 | 469 | 11 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 97.6 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| FX-02-FULLHIST | 469 | 469 | 5 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 97.6 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HERMES-01 | 465 | 465 | 6 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HERMES-06 | 439 | 307 | 5 | UNSCORED | 99.3 | same_bar_close_to_next_bar_open | 11.9 | 20.0 | intraday_same_bar | measured | INTRADAY_SESSION |
-| HERMES-CRYPTO-FUNDING-CARRY | 429 | 429 | 6 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 55.8 | 66.7 | next_bar | measured | OFF_BAR_FILLS |
-| ETF_SECTOR_ROT_63 | 420 | 420 | 8 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 5.1 | 25.0 | next_bar | measured | BAR_ALIGNED |
-| HRV-ETF-1 | 417 | 417 | 10 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| FX_CARRY_LONG_HIGH_YIELD | 414 | 411 | 6 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HERMES-EQUITY-RSI-LLY14-30 | 410 | 410 | 7 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| BOND_IEF_MR | 394 | 394 | 5 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 96.4 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| FU_CRUDE_MR | 390 | 390 | 4 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 96.4 | 75.0 | next_bar | measured | BAR_ALIGNED |
-| HERMES-N02 | 386 | 386 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| FU_ES_DONCHIAN | 376 | 376 | 7 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 97.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| CRYPTO_BB_BREAKOUT | 375 | 375 | 5 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HEN-ETF_MOM_126_21_42 | 372 | 372 | 4 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HERMES-05 | 364 | 205 | 2 | UNSCORED | 98.1 | same_bar_close_to_same_bar_open | 10.3 | 0.0 | intraday_same_bar | measured | INTRADAY_SESSION |
-| HEN-TAC-CRY-MOM12 | 361 | 356 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| BD-07 | 342 | 342 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| CR_BTC_DOMINANCE_ROTATION | 335 | 335 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| ET-11 | 333 | 328 | 6 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| R3-MIMO | 329 | 329 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HEN-TAC-EQ-DONCH55 | 326 | 325 | 7 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HERMES-ETF-MOM63-T3 | 297 | 294 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HERMES-ETF-MOM126-T3 | 294 | 294 | 4 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HERMES-EQUITY-EARNINGS-GAP-FADE | 293 | 293 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 95.2 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| PC-11 | 293 | 293 | 4 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HEN-TAC-CRY-KELTNER | 289 | 287 | 12 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HRV-COM-1 | 289 | 289 | 3 | UNSCORED | 0.0 | same_bar_open_to_same_bar_close | 45.1 | 66.7 | intraday_same_bar | measured | OFF_BAR_FILLS |
-| KYT-01 | 289 | 287 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| CH-A1 | 288 | 287 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 93.3 | 66.7 | next_bar | measured | BAR_ALIGNED |
-| HERMES-N07 | 288 | 288 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| BD-06 | 287 | 287 | 5 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| EQ-09 | 287 | 287 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| ET-05 | 287 | 287 | 4 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| EQ-08 | 286 | 286 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| CH-C5 | 285 | 285 | 7 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 95.0 | 85.7 | next_bar | measured | BAR_ALIGNED |
-| EQ-05 | 285 | 285 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| ET-06 | 285 | 285 | 7 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| ET-07 | 285 | 285 | 7 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| ET-09 | 285 | 285 | 4 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| CH-C6 | 280 | 280 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 95.3 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HEN-TAC-CRY-DONCH20 | 273 | 266 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| KYT-02 | 273 | 266 | 6 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HERMES-EQUITY-RSI-PM14-25 | 269 | 269 | 4 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| BOND_CREDIT_MOMENTUM | 254 | 254 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 99.6 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| ET-01 | 251 | 251 | 4 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| ETF_MOM_126_3_42_21 | 247 | 247 | 4 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HEN-TAC-CRY-BBBREAK | 246 | 236 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| KYT-03 | 246 | 236 | 4 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | DUPLICATE_ID |
-| S1-MIMO | 246 | 246 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| FOREX_ZSCORE_REVERSION | 244 | 244 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HRV-EQU-1 | 233 | 233 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured | BAR_ALIGNED |
-| CH-C3 | 232 | 232 | 4 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| CH-C4 | 220 | 220 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 98.2 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HRV-FUT-1 | 218 | 218 | 6 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HEN-TAC-CRY-RANGEBRK | 214 | 210 | 4 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| FX-11 | 478 | 478 | 4 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| FX-02 | 473 | 473 | 6 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 98.7 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| FX-02-FULLHIST | 472 | 471 | 7 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 98.9 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| HERMES-01 | 465 | 465 | 7 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| HERMES-CRYPTO-FUNDING-CARRY | 429 | 429 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 56.3 | 0.0 | next_bar | measured | OFF_BAR_FILLS |
+| HRV-ETF-1 | 417 | 417 | 9 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| FX_CARRY_LONG_HIGH_YIELD | 414 | 412 | 10 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| BOND_IEF_MR | 394 | 394 | 6 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 96.4 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| FU_CRUDE_MR | 390 | 390 | 5 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| HERMES-N02 | 386 | 386 | 7 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| FU_ES_DONCHIAN | 376 | 376 | 9 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| HERMES-06 | 363 | 255 | 3 | UNSCORED | 99.2 | next_bar_open_to_same_bar_open | 11.9 | 0.0 | next_bar | measured | INTRADAY_SESSION |
+| HEN-TAC-CRY-MOM12 | 361 | 356 | 5 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| BD-07 | 344 | 344 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| CR_BTC_DOMINANCE_ROTATION | 335 | 335 | 6 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| ET-11 | 334 | 329 | 5 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| HEN-TAC-EQ-DONCH55 | 326 | 325 | 5 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| HERMES-05 | 309 | 172 | 4 | UNSCORED | 98.1 | same_bar_close_to_same_bar_open | 9.4 | 0.0 | intraday_same_bar | measured | INTRADAY_SESSION |
+| HEN-TAC-CRY-KELTNER | 289 | 287 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| HRV-COM-1 | 289 | 289 | 1 | UNSCORED | 0.0 | same_bar_open_to_same_bar_close | 45.1 | 100.0 | intraday_same_bar | measured | OFF_BAR_FILLS |
+| KYT-01 | 289 | 287 | 6 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| BD-06 | 288 | 288 | 5 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| CH-A1 | 288 | 288 | 3 | UNSCORED | 0.0 | same_bar_open_to_same_bar_close | 100.0 | 100.0 | intraday_same_bar | measured | OFF_BAR_FILLS |
+| EQ-08 | 288 | 288 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| ET-05 | 288 | 288 | 8 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| HERMES-N07 | 288 | 288 | 4 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| EQ-09 | 287 | 287 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| EQ-05 | 286 | 286 | 4 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| ET-06 | 286 | 286 | 6 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| ET-07 | 286 | 286 | 7 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| ET-09 | 286 | 286 | 7 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| CH-C5 | 285 | 285 | 6 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 95.0 | 83.3 | next_bar | measured | BAR_ALIGNED |
+| CH-C6 | 280 | 280 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 95.7 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| HEN-TAC-CRY-DONCH20 | 273 | 266 | 11 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| KYT-02 | 273 | 266 | 5 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| BOND_CREDIT_MOMENTUM | 254 | 254 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| COMMODITY_USO_RSI2_MR | 254 | 254 | 6 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| ET-01 | 252 | 252 | 6 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| HEN-TAC-CRY-BBBREAK | 246 | 236 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| KYT-03 | 246 | 236 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | DUPLICATE_ID |
+| FOREX_ZSCORE_REVERSION | 244 | 244 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| HRV-EQU-1 | 233 | 233 | 6 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| CH-C3 | 232 | 232 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| CRYPTO_BB_BREAKOUT | 232 | 232 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| CH-C4 | 220 | 220 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 98.2 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| HRV-FUT-1 | 218 | 218 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| CR-08 | 217 | 217 | 4 | UNSCORED | 66.8 | same_bar_open_to_next_bar_open | 16.0 | 50.0 | intraday_same_bar | measured | INTRADAY_SESSION |
+| HEN-TAC-CRY-RANGEBRK | 214 | 210 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| R3-MIMO | 209 | 209 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
 | SPY_GAP_FADE | 209 | 0 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | n/a | n/a | next_bar | no_priced_rows_default | BAR_ALIGNED |
-| ET-04 | 197 | 197 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HERMES-N06 | 194 | 194 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| EQ-03 | 182 | 182 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| CM-09 | 166 | 166 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 95.7 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| EQ-06 | 166 | 166 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| ET-04 | 197 | 197 | 4 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| CM-09 | 168 | 168 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| EQ-06 | 166 | 166 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
 | FX-07 | 166 | 166 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| CM-05 | 165 | 165 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| ET-10 | 165 | 165 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
 | HRV-MEM-1 | 164 | 164 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured | BAR_ALIGNED |
-| CM-05 | 163 | 163 | 4 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 96.2 | 75.0 | next_bar | measured | BAR_ALIGNED |
-| ET-10 | 163 | 163 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 95.7 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| MC-08 | 162 | 162 | 4 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| MC-08 | 162 | 162 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| FX-06 | 161 | 161 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
 | BOND_TLT_RSI | 160 | 160 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 96.9 | n/a | next_bar | measured | BAR_ALIGNED |
-| FX-06 | 160 | 160 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 95.6 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HERMES-07 | 160 | 125 | 0 | UNSCORED | 99.4 | same_bar_close_to_same_bar_close | 10.4 | n/a | intraday_same_bar | measured | INTRADAY_SESSION |
-| HEN-TAC-CRY-VOLBRK | 157 | 153 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| HEN-TAC-CRY-VOLBRK | 157 | 153 | 4 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
 | KYT-04 | 157 | 153 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| PC-09 | 154 | 154 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| FU-06-V1 | 151 | 148 | 1 | UNSCORED | 0.0 | same_bar_open_to_same_bar_close | 38.1 | 100.0 | intraday_same_bar | measured | OFF_BAR_FILLS |
-| EQ-04 | 149 | 145 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| BOND_DUAL_MOMENTUM | 147 | 147 | 4 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 95.1 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| CR-09 | 147 | 147 | 4 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 99.3 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| FU-06-V1 | 151 | 149 | 1 | UNSCORED | 0.0 | same_bar_open_to_same_bar_close | 38.5 | 0.0 | intraday_same_bar | measured | OFF_BAR_FILLS |
+| EQ-04 | 149 | 145 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| BOND_DUAL_MOMENTUM | 147 | 147 | 4 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 94.4 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| CR-09 | 147 | 147 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
 | BOND-YC-STEEPENER-DGS2-10-TLT | 145 | 145 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 95.2 | n/a | next_bar | measured | BAR_ALIGNED |
-| HEN-Z_FADE_200_09_VIX25 | 144 | 144 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| HEN-Z_FADE_200_09_VIX25 | 144 | 144 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured | BAR_ALIGNED |
 | BOND_YIELD_TREND | 139 | 139 | 4 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
 | BD-08 | 138 | 138 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| OP-01-PROXY | 138 | 138 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured | BAR_ALIGNED |
-| HRV-OPT-1 | 136 | 136 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| OPTIONS_VXX_CONTANGO_TREND | 136 | 136 | 1 | UNSCORED | 0.0 | next_bar_open_to_same_bar_close | 2.2 | 0.0 | next_bar | measured | BAR_ALIGNED |
-| ET-08 | 132 | 132 | 4 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 98.4 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| EQ-01 | 128 | 0 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | n/a | n/a | next_bar | no_priced_rows_default | BAR_ALIGNED |
-| HERMES-N05 | 125 | 125 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| HERMES-N10 | 124 | 124 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| HERMES-07 | 138 | 107 | 5 | UNSCORED | 99.3 | same_bar_close_to_same_bar_close | 12.6 | 0.0 | intraday_same_bar | measured | INTRADAY_SESSION |
+| ET-08 | 133 | 133 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| EQ-01 | 128 | 0 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | n/a | n/a | next_bar | no_priced_rows_default | BAR_ALIGNED |
+| HERMES-N05 | 125 | 125 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| HERMES-N10 | 124 | 124 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured | BAR_ALIGNED |
 | BD-01 | 118 | 118 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| BD-03 | 117 | 117 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| BD-10 | 117 | 117 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured | BAR_ALIGNED |
+| BD-03 | 118 | 118 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| BD-10 | 117 | 117 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
 | HERMES-N09 | 116 | 116 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
 | FU_GAP_REVERSAL | 113 | 0 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | n/a | n/a | next_bar | no_priced_rows_default | BAR_ALIGNED |
 | FX-03 | 111 | 110 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| S1-MIMO | 110 | 110 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
 | CR-01 | 109 | 109 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured | BAR_ALIGNED |
 | BD-09 | 108 | 108 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured | BAR_ALIGNED |
-| BD-02 | 105 | 105 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| BD-02 | 106 | 106 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
 | CM-10 | 104 | 104 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured | BAR_ALIGNED |
-| T-CRYPTO-08 | 100 | 100 | 4 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| T-CRYPTO-08 | 100 | 100 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
 | EQ-02 | 99 | 91 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| CM-04 | 97 | 97 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 91.7 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| BOND_DUAL_MOM_ABS | 92 | 92 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 98.9 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| VIX_HIGH_SHORT | 89 | 88 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_close | 3.4 | n/a | next_bar | measured | BAR_ALIGNED |
-| CRYPTO_MACD_CROSS | 87 | 87 | 0 | UNSCORED | 0.0 | next_bar_open_to_same_bar_open | 13.8 | n/a | next_bar | measured | BAR_ALIGNED |
-| HERMES-02 | 86 | 86 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| CM-04 | 97 | 97 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| BOND_DUAL_MOM_ABS | 92 | 92 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| CRYPTO_MACD_CROSS | 87 | 87 | 1 | UNSCORED | 0.0 | next_bar_open_to_same_bar_open | 13.9 | 0.0 | next_bar | measured | BAR_ALIGNED |
+| ETF_MOM_126_3_42_21 | 86 | 86 | 1 | UNSCORED | 0.0 | next_bar_open_to_same_bar_open | 2.4 | 0.0 | next_bar | measured | BAR_ALIGNED |
+| HERMES-02 | 86 | 86 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
 | BD-04 | 85 | 85 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
 | CR-06 | 85 | 83 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| CR-07 | 81 | 71 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured | BAR_ALIGNED |
-| CM-07 | 80 | 80 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 92.4 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| CR-07 | 81 | 71 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| CM-07 | 80 | 80 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
 | HEN-TAC-EQ-VCP | 80 | 80 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured | BAR_ALIGNED |
-| ET-03 | 79 | 78 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| COMMODITY_GOLD_TREND | 78 | 78 | 1 | UNSCORED | 0.0 | next_bar_open_to_same_bar_open | 31.2 | 0.0 | next_bar | measured | BAR_ALIGNED |
-| CH-B6 | 77 | 77 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 94.7 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| COP-RSI-EQUITY | 76 | 75 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured | BAR_ALIGNED |
-| FX-04 | 75 | 0 | 2 | UNSCORED | 100.0 | next_bar_open_to_next_bar_open | n/a | n/a | next_bar | no_priced_rows_default | INTRADAY_SESSION |
+| ET-03 | 79 | 79 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| COMMODITY_GOLD_TREND | 78 | 78 | 0 | UNSCORED | 0.0 | next_bar_open_to_same_bar_open | 30.8 | n/a | next_bar | measured | BAR_ALIGNED |
+| CH-B6 | 77 | 77 | 1 | UNSCORED | 0.0 | same_bar_open_to_same_bar_open | 94.7 | 100.0 | intraday_same_bar | measured | OFF_BAR_FILLS |
+| COP-RSI-EQUITY | 76 | 76 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured | BAR_ALIGNED |
+| FX-04 | 75 | 0 | 1 | UNSCORED | 100.0 | next_bar_open_to_next_bar_open | n/a | n/a | next_bar | no_priced_rows_default | INTRADAY_SESSION |
 | CR-04 | 74 | 0 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | n/a | n/a | next_bar | no_priced_rows_default | BAR_ALIGNED |
-| MEMECOIN_RSI_REVERSAL | 71 | 71 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured | BAR_ALIGNED |
-| PC-01_rv5 | 71 | 0 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | n/a | n/a | next_bar | no_priced_rows_default | BAR_ALIGNED |
-| CRYPTO_BTC_TREND | 69 | 69 | 1 | UNSCORED | 0.0 | next_bar_open_to_same_bar_open | 35.3 | 0.0 | next_bar | measured | BAR_ALIGNED |
+| CRYPTO_BTC_TREND | 69 | 69 | 1 | UNSCORED | 0.0 | next_bar_open_to_same_bar_open | 33.8 | 0.0 | next_bar | measured | BAR_ALIGNED |
 | BOND_CURVE_STEEPENER | 66 | 66 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_close | 13.8 | 0.0 | next_bar | measured | BAR_ALIGNED |
-| FOREX_EURUSD_TREND | 64 | 64 | 2 | UNSCORED | 0.0 | next_bar_open_to_same_bar_open | 30.6 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| MA_CROSS_RIBBON_QQQ | 63 | 63 | 1 | UNSCORED | 0.0 | next_bar_open_to_same_bar_open | 24.2 | 0.0 | next_bar | measured | BAR_ALIGNED |
-| GOLD_SILVER_RATIO_MR | 60 | 60 | 4 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| EQUITY_MACD_CROSS | 57 | 57 | 0 | UNSCORED | 0.0 | next_bar_open_to_same_bar_open | 29.8 | n/a | next_bar | measured | BAR_ALIGNED |
-| OP-07 | 57 | 56 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
+| FOREX_EURUSD_TREND | 64 | 64 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 32.8 | n/a | next_bar | measured | BAR_ALIGNED |
+| MA_CROSS_RIBBON_QQQ | 63 | 63 | 0 | UNSCORED | 0.0 | next_bar_open_to_same_bar_open | 20.6 | n/a | next_bar | measured | BAR_ALIGNED |
+| GOLD_SILVER_RATIO_MR | 60 | 60 | 1 | UNSCORED | 0.0 | next_bar_open_to_same_bar_open | 6.8 | 0.0 | next_bar | measured | BAR_ALIGNED |
+| EQUITY_MACD_CROSS | 57 | 57 | 1 | UNSCORED | 0.0 | next_bar_open_to_same_bar_open | 28.6 | 0.0 | next_bar | measured | OFF_BAR_FILLS |
 | BOND_FOMC_POSTMEETING_DRIFT | 56 | 56 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| EQ-07 | 56 | 56 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
-| FU-08 | 56 | 56 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured | BAR_ALIGNED |
+| EQ-07 | 56 | 56 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured | BAR_ALIGNED |
+| FU-08 | 56 | 56 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured | BAR_ALIGNED |
 | FU-03 | 54 | 0 | 2 | UNSCORED | 100.0 | next_bar_open_to_next_bar_open | n/a | n/a | next_bar | no_priced_rows_default | INTRADAY_SESSION |
-| CRYPTO_ETH_TREND | 50 | 50 | 1 | UNSCORED | 0.0 | next_bar_open_to_same_bar_open | 28.6 | 100.0 | next_bar | measured_low_n | BAR_ALIGNED |
-| LAB-BOND-TLT200 | 48 | 48 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
-| BD-05 | 45 | 45 | 2 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured_low_n | BAR_ALIGNED |
+| CRYPTO_ETH_TREND | 50 | 50 | 0 | UNSCORED | 0.0 | next_bar_open_to_same_bar_open | 30.0 | n/a | next_bar | measured | BAR_ALIGNED |
+| LAB-BOND-TLT200 | 48 | 48 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured_low_n | BAR_ALIGNED |
+| BD-05 | 45 | 45 | 3 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured_low_n | BAR_ALIGNED |
 | MC-01 | 41 | 41 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
-| FU_MULTI_TREND | 40 | 38 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured_low_n | BAR_ALIGNED |
-| OPTIONS_PC_CONTRARIAN | 40 | 40 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured_low_n | BAR_ALIGNED |
+| FU_MULTI_TREND | 40 | 40 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
+| OPTIONS_PC_CONTRARIAN | 40 | 40 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
 | BOND_FOMC_RATE_DIRECTION_DRIFT | 39 | 39 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured_low_n | BAR_ALIGNED |
 | HERMES-03 | 30 | 30 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
 | LAB-EQUITY-SPY200 | 30 | 30 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
-| EQUITY_BB_BREAKOUT | 27 | 27 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_close | 18.5 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
-| PC-01 | 27 | 27 | 0 | UNSCORED | 0.0 | same_bar_close_to_same_bar_close | 3.7 | n/a | intraday_same_bar | measured_low_n | OFF_BAR_FILLS |
-| HERMES-N08 | 26 | 25 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
-| BH-ES | 24 | 23 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured_low_n | BAR_ALIGNED |
+| EQUITY_BB_BREAKOUT | 27 | 27 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_close | 19.2 | 0.0 | next_bar | measured_low_n | OFF_BAR_FILLS |
+| HERMES-EQUITY-EARNINGS-GAP-FADE | 25 | 25 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | OFF_BAR_FILLS |
+| BH-ES | 24 | 24 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured_low_n | BAR_ALIGNED |
 | BH-IEF | 24 | 24 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured_low_n | BAR_ALIGNED |
 | BH-TLT | 24 | 24 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
-| CM-03 | 23 | 23 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 90.9 | 100.0 | next_bar | measured_low_n | BAR_ALIGNED |
-| PC_VOL_DIP_BUY | 23 | 23 | 0 | UNSCORED | 0.0 | next_bar_open_to_same_bar_open | 17.4 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
-| FU-02 | 22 | 0 | 0 | UNSCORED | 100.0 | next_bar_open_to_next_bar_open | n/a | n/a | next_bar | no_priced_rows_default | INTRADAY_SESSION |
+| CM-03 | 24 | 24 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | 100.0 | next_bar | measured_low_n | BAR_ALIGNED |
+| MEMECOIN_RSI_REVERSAL | 24 | 24 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_close | 4.3 | 0.0 | next_bar | measured_low_n | BAR_ALIGNED |
+| FU-02 | 22 | 0 | 1 | UNSCORED | 100.0 | next_bar_open_to_next_bar_open | n/a | n/a | next_bar | no_priced_rows_default | INTRADAY_SESSION |
 | BOND_TLT_TREND | 21 | 21 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 90.0 | 100.0 | next_bar | measured_low_n | BAR_ALIGNED |
-| CH-C2 | 19 | 19 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
-| CH-C1 | 17 | 17 | 1 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 93.8 | 100.0 | next_bar | measured_low_n | BAR_ALIGNED |
-| CH-B4 | 16 | 16 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 87.5 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
-| HERMES-08 | 15 | 15 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
-| OP-02-PROXY | 15 | 15 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
+| CH-C2 | 19 | 19 | 1 | UNSCORED | 0.0 | same_bar_open_to_same_bar_open | 100.0 | 100.0 | intraday_same_bar | measured_low_n | OFF_BAR_FILLS |
+| EQ-03 | 19 | 19 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
+| CH-B4 | 16 | 16 | 0 | UNSCORED | 0.0 | same_bar_open_to_same_bar_open | 93.8 | n/a | intraday_same_bar | measured_low_n | OFF_BAR_FILLS |
+| FU_NQ_TREND | 14 | 14 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
 | CR-02 | 13 | 10 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
 | BH-BTC | 12 | 12 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
-| BH-GLD | 12 | 11 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
-| BH-MSFT | 12 | 11 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
-| BH-NVDA | 12 | 11 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
-| BH-QQQ | 12 | 11 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
-| BH-SPY | 12 | 11 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
-| PC_JANUARY_MICROCAP | 11 | 11 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
-| E1-MIMO | 10 | 10 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
+| BH-GLD | 12 | 12 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
+| BH-MSFT | 12 | 12 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
+| BH-NVDA | 12 | 12 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
+| BH-QQQ | 12 | 12 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
+| BH-SPY | 12 | 12 | 0 | UNSCORED | 0.0 | same_bar_close_to_same_bar_close | 100.0 | n/a | intraday_same_bar | measured_low_n | OFF_BAR_FILLS |
+| HERMES-08 | 12 | 12 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 83.3 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
+| FU_ES_TREND | 11 | 11 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | measured_low_n | BAR_ALIGNED |
 | EQUITY_EARNINGS_GAP_FADE | 9 | 9 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 11.1 | n/a | next_bar | family_default_below_10_rows | SMALL_SAMPLE |
 | EQUITY_RSI35_HOLD30_SMA | 8 | 8 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 12.5 | n/a | next_bar | family_default_below_10_rows | SMALL_SAMPLE |
-| FX_TRIANGULAR_RELATIVE_VALUE | 5 | 5 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | family_default_below_10_rows | SMALL_SAMPLE |
-| T-EQUITY-01 | 3 | 0 | 0 | UNSCORED | 100.0 | next_bar_open_to_next_bar_open | n/a | n/a | next_bar | no_priced_rows_default | INTRADAY_SESSION |
-| T-ETF-01 | 2 | 0 | 0 | UNSCORED | 100.0 | next_bar_open_to_next_bar_open | n/a | n/a | next_bar | no_priced_rows_default | INTRADAY_SESSION |
-| T-FOREX-04 | 2 | 0 | 0 | UNSCORED | 100.0 | next_bar_open_to_next_bar_open | n/a | n/a | next_bar | no_priced_rows_default | INTRADAY_SESSION |
+| E1-MIMO | 2 | 2 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | family_default_below_10_rows | SMALL_SAMPLE |
 | MC-09 | 1 | 1 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | family_default_below_10_rows | SMALL_SAMPLE |
-| PC-02 | 1 | 1 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | family_default_below_10_rows | SMALL_SAMPLE |
 | T-BOND-DURATION | 1 | 0 | 0 | UNSCORED | 100.0 | next_bar_open_to_next_bar_open | n/a | n/a | next_bar | no_priced_rows_default | INTRADAY_SESSION |
 | T-COMMODITY-02 | 1 | 0 | 0 | UNSCORED | 100.0 | next_bar_open_to_next_bar_open | n/a | n/a | next_bar | no_priced_rows_default | INTRADAY_SESSION |
+| T-EQUITY-01 | 1 | 0 | 0 | UNSCORED | 100.0 | next_bar_open_to_next_bar_open | n/a | n/a | next_bar | no_priced_rows_default | INTRADAY_SESSION |
+| T-FOREX-04 | 1 | 0 | 0 | UNSCORED | 100.0 | next_bar_open_to_next_bar_open | n/a | n/a | next_bar | no_priced_rows_default | INTRADAY_SESSION |
 | TLT_OVERSOLD_BOUNCE | 1 | 1 | 0 | UNSCORED | 0.0 | next_bar_open_to_next_bar_open | 100.0 | n/a | next_bar | family_default_below_10_rows | SMALL_SAMPLE |
 
 ## Defects this measurement confirms
@@ -354,4 +339,4 @@ daily close-to-close identity, not a fill.
 - T4 previously scored every engine on the adjusted panel; 52 engines stamp raw prices (bonds, TLT/IEF, several equities) and cannot reproduce on an adjusted panel by construction.
 - A stop/target exit is an intrabar level and no OHLC convention reproduces it; those rows are reported as the STOP residual, not silently counted as convention failures.
 
-Inputs: ledger `C:\Users\zerou\AppData\Local\hermes\cache\scratch\ar61\docs\all_trades_canonical.json` sha256 `8c77d27ac4e2b184`; panels adj=162 files, raw=162 files; held-out draw seed 7 size 1500.
+Inputs: ledger `C:\Users\zerou\repos\antigravity_review_Nov192026\docs\all_trades_canonical.json` sha256 `534de3964b2e6ee8`; panels adj=32 files, raw=42 files; held-out draw seed 7 size 1500.

@@ -109,6 +109,25 @@ def test_one_bar_minimum_is_enforced():
     assert patch["exit_fill_bar"] == "2020-01-06"
 
 
+def test_symbol_only_on_the_other_panel_is_priced():
+    # the two panels are complementary: a symbol absent from the engine's
+    # preferred panel must be priced on the panel that actually carries it,
+    # not left unpriced as no_panel.
+    bars = [
+        ("2020-01-02", 100.0, 101.0, 99.0, 100.5),
+        ("2020-01-03", 101.0, 103.0, 100.0, 102.0),
+        ("2020-01-06", 103.0, 104.0, 102.0, 103.5),
+        ("2020-01-07", 104.0, 105.0, 103.0, 104.5),
+    ]
+    panels = {"adj": {}, "raw": {"AAA": bars}}
+    dates = {"adj": {}, "raw": {"AAA": [b[0] for b in bars]}}
+    patch, why = efr.remint_trade(_trade(), "adj", panels, dates, {"AAA"}, basis=10)
+    assert why is None, why
+    assert patch["entry_px"] == 101.0
+    assert patch["exit_px"] == 104.0
+    assert patch["fill_remint"]["panel"] == "raw"
+
+
 def test_missing_panel_is_a_reason_not_a_silent_drop():
     panels, dates, stems = _panel()
     t = _trade(symbol="NOPE")
