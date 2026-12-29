@@ -3096,3 +3096,31 @@ EW family OOS -0.227; S0 DSR z@134 +0.040. Bootstrap of S0 OOS mean daily return
 2. H214: a paired bootstrap of the reselected-minus-EW daily difference (the CI above is on the level, not the difference) and warmup sensitivity (W = 120/180/240), both pre-registered, before any more work on this family.
 
 Artifacts (strategy_lane, local only): `_refresh_iter241.py/.json/_raw.json`, `PREREG_iter241_H213.md`, `h213_cost_stress_iter241.py/.json`, `h213_stdout_iter241.txt`, `h213_stdout_iter241_check.txt`.
+
+## 2026-12-29 14:44 EST - iter245: H217 EW ensemble vs best-member selection (xsec family)
+
+Pointer: iter238-244 (H210-H216) are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter245.
+
+Data: refresh against Binance 1d - 7,992 overlapping closed closes, 0 mismatches, 0 new closed bars (the 2026-12-29 UTC bar is open until 2026-12-30 00:00 UTC), `daily_ohlcv.json` untouched (`_refresh_iter245.json`). Axis for the test is the frozen `daily_ohlcv_full_iter101.json` (N=2,319, 2020-08-18..2026-12-23), 10bp per unit turnover. Guard unchanged, gate closed - nothing promoted, no new members or trials.
+
+### Item taken from the honest backlog
+iter244's stated next hypothesis (H217): compare the equal-weight ensemble of all 36 xsec members against best-member selection at N=36 trials, to test whether H216's gate pass is an ensemble property or a selection artifact of picking the best-full member.
+
+### Pre-registration (written before computing: `strategy_lane/PREREG_iter245_H217.md`)
+36-member grid rebuilt exactly as H211/H216 (lb 7..60, k 1..3, equal/invvol, weekly blocks, start t=60, 10bp). EW ensemble = arithmetic mean of the 36 cost-net member streams (cost-overstated, since ensemble turnover only nets down; gross exposure 1). Paired stationary-block bootstrap of the mean daily difference (EW - best), B=5,000, mean block 7, seed 20261245, same resampled index on both streams; disjoint OOS halves. Gates: BAR1 reproduce H216 (full 1.357, IS 1.678, OOS 0.179, z36 +1.221, PBO S=10 0.171); G1 EW OOS > best OOS; G2 EW > best in BOTH OOS halves; G3 bootstrap CI lower bound > 0; G4 EW OOS > 0 and n_OOS >= 100.
+
+### Measured (`strategy_lane/h217_ensemble_vs_selection_iter245.json`; re-run reproduced the JSON byte-for-byte, sha256 322f4810...)
+| stream | full SR | IS SR | OOS SR (n=677) |
+|---|---|---|---|
+| best-full member lb21_k2_invvol | 1.357 | 1.678 | +0.179 |
+| EW ensemble of all 36 | 0.822 | 1.111 | -0.360 |
+
+DSR z at N=36: best +1.221, EW -0.107. OOS halves (EW / best): 0.281 / 1.036 and -1.305 / -0.990. Paired bootstrap mean daily difference (EW - best) -0.000274, 95% CI [-0.000787, +0.000218], 85.3% of draws <= 0.
+
+**Verdict as pre-registered: H217_SELECTION_ARTIFACT** (BAR1 pass; G1, G2, G3, G4 all fail). Reading: the equal-weight ensemble is worse than the selected member on the full sample, out of sample, and in both OOS halves; deflated at the family's own trial count it sits at z -0.11 while the best member sits at +1.22, and the paired difference is not distinguishable from zero (CI includes 0, point estimate negative). So H216's gate pass is not a property of the family as a portfolio - it is the reward for picking the single best-full member, consistent with H205/H208/H209. Honest caveat: the best member's OOS edge itself rests on one half (+1.04) and is negative in the other (-0.99), so neither stream is a usable edge. Paper only, zero capital, no promotion, no trade recommendation.
+
+### Backlog after this run
+1. H218: lane-wide trial accounting - recompute the DSR z of the best member at the accumulated trial count in the repo's `docs/trial_registry.jsonl` / `trial_registry_summary.json`, to check whether any family's gate pass survives the full recorded trial family (the other cheap item in this run's backlog).
+2. Next forward-clock mark after the 2026-12-29 UTC bar closes (2026-12-30 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
+
+Artifacts (strategy_lane, local only): `_refresh_iter245.py/.json/_raw.json`, `PREREG_iter245_H217.md`, `h217_ensemble_vs_selection_iter245.py/.json`, `h217_stdout_iter245.txt`, `h217_stdout_iter245_check.txt`.
