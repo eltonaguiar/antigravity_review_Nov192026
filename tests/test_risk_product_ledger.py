@@ -92,7 +92,7 @@ def t_trail20_slot_is_separate_and_param_free():
 
 def t_weights_are_bounded():
     for slot in rp.SLOTS:
-        if rp.SLOTS[slot].get("model") in ("xsmom", "funding_carry"):
+        if rp.SLOTS[slot].get("model") in ("xsmom", "funding_carry", "sweep2"):
             continue
         row = json.loads(open(rp.SLOTS[slot]["ledger"], encoding="utf-8").readline())
         cap = row["params"]["cap"]
@@ -125,6 +125,27 @@ def t_etf_xsmom_slot_marks_top8():
     assert n == 1, n
 
 
+def t_etf_sweep2_slot_marks_top3():
+    rp.append_mark("etf_sweep2")
+    spec = json.load(open(rp.SLOTS["etf_sweep2"]["spec"], encoding="utf-8"))
+    assert spec["vol_model"] == "sweep2" and spec["params"]["topn"] == 3, spec
+    assert spec["params"]["cost_bps_rt"] == 8.0 and spec["params"]["hold_days"] == 42
+    for other in ("etf_xsmom", "commodity", "futures"):
+        assert rp.SLOTS["etf_sweep2"]["ledger"] != rp.SLOTS[other]["ledger"]
+        assert rp.SLOTS["etf_sweep2"]["spec"] != rp.SLOTS[other]["spec"]
+    row = json.loads(open(rp.SLOTS["etf_sweep2"]["ledger"], encoding="utf-8").readline())
+    assert row["asset_class"] == "EQUITY_ETF"
+    picks = [m for m in row["marks"] if m["gate_on"]]
+    assert len(picks) == 3, len(picks)
+    assert abs(sum(m["sized_weight"] for m in row["marks"]) - 1.0) < 1e-6
+    assert abs(sum(m["hold_weight"] for m in row["marks"]) - 1.0) < 1e-6
+    # PIT top-3: every pick's momentum beats every eligible non-pick's
+    assert min(m["momentum_231d"] for m in picks) > max(
+        m["momentum_231d"] for m in row["marks"] if m["eligible"] and not m["gate_on"])
+    rp.append_mark("etf_sweep2")   # idempotent
+    assert sum(1 for _ in open(rp.SLOTS["etf_sweep2"]["ledger"], encoding="utf-8")) == 1
+
+
 def t_slot4_weekly_columns():
     rp.append_mark("etf_xsmom")
     w = rp.weekly_columns("etf_xsmom")
@@ -152,6 +173,7 @@ check("slots are isolated (new claim cannot edit old registration)", t_slots_do_
 check("trail20 slot is separate, parameter-free and bounded", t_trail20_slot_is_separate_and_param_free)
 check("exposure weights are bounded by the registered cap", t_weights_are_bounded)
 check("etf_xsmom slot marks top-8 of the frozen 25 and is isolated", t_etf_xsmom_slot_marks_top8)
+check("etf_sweep2 slot marks top-3 of the PIT panel and is isolated", t_etf_sweep2_slot_marks_top3)
 
-print("%d checks, %d failed" % (8, len(failures)))
+print("%d checks, %d failed" % (9, len(failures)))
 sys.exit(1 if failures else 0)
