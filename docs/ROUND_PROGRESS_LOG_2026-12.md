@@ -3365,3 +3365,34 @@ Gates: BAR1 pass, G1 pass, G2 pass, G3 pass, G4 **fail**.
 2. Pointer: iter265 (H237 corr regime) and iter266 (H238 agg flow) are logged in `strategy_lane/ITERATION_LOG.md`. The flow-tilt line needs a genuinely different test (more members, S=32, or an out-of-regime window) - not another statistic on the same 933 bars.
 
 Artifacts (strategy_lane, local only): `PREREG_iter267_H239.md`, `h239_pbo_flow_iter267.py/.json`, `h239_stdout_iter267.txt`, `discover_run_iter267_stdout.txt`.
+
+## 2026-12-30 15:29 EST - iter270: H242 time-constant vs time-varying multiplier pool
+
+Pointer: iter268 (H240) and iter269 (H241) are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter270.
+
+Data: no refresh written - nothing has closed since iter269's check at 14:24 EST (last closed bar 2026-12-29 UTC, next close 2026-12-31 00:00 UTC). Test on the frozen axis `daily_ohlcv_full_iter101.json` + `_refresh_iter269_raw.json`, 10 bp per unit turnover. Guard unchanged, gate closed - nothing promoted, 0 new trials (controls only).
+
+### Item taken from the honest backlog
+iter269's backlog item 1 (candidate H242): locate the residual generic lift found by H240 (generic to any gross-preserving iid multiplier) and H241 (not primarily the vol-target recursion) - compare a time-constant per-symbol multiplier (pure cross-sectional re-weighting) against the time-varying iid pool (cross-sectional + timing) on the same window.
+
+### Pre-registration (written before computing: `strategy_lane/PREREG_iter270_H242.md`)
+Harness verbatim from h241 (frozen `L55_vt1_dual1`, 10 bp own turnover, recursive 30-day vol target, T=933, OOS = last 30% = 280 bars). C2 = the h240/h241 iid pool, m ~ U[0.5,1.5] per (symbol, day), seeds 20261368+s; C3 = m ~ U[0.5,1.5] per symbol, fixed for all days, seeds 20261468+s; 20 seeds each. BAR1: F0 0.522/-0.129 and F1 1.167/1.256 reproduced within 0.02, T=933, no NaN. Metric d = median OOS Sharpe(C3) - median OOS Sharpe(C2) on the VT-ON harness (VT-OFF descriptive only). `H242_LIFT_IS_CROSSSECTIONAL` iff d >= -0.05; `H242_LIFT_NEEDS_TIMING` iff d <= -0.20; else `H242_PARTIAL`.
+
+### Measured (`strategy_lane/h242_time_constant_mult_iter270.json`, sha256 56cdfc71...; rerun stdout identical)
+BAR1 **passes exactly**: F0 0.5217 / -0.1292, F1 1.1668 / 1.2560, T=933, no NaN.
+
+| pool | VT ON full / OOS median | OOS p95 | VT OFF OOS median |
+|---|---:|---:|---:|
+| C2 time-varying iid | 1.137 / 1.197 | 1.274 | 1.624 |
+| C3 time-constant per symbol | 1.149 / **1.233** | 1.323 | 1.656 |
+
+d(ON) = **+0.036**, d(OFF) = +0.032. All 20 C3 seeds beat F0's OOS (fraction 1.00); C3 beats C2 seed-by-seed in 14 of 20 pairs.
+
+### Verdict: H242_LIFT_IS_CROSSSECTIONAL (BAR1 pass; d = +0.036 >= -0.05)
+A multiplier that never varies in time - only re-weights symbols cross-sectionally - matches (slightly exceeds) the time-varying pool's OOS median, so the residual generic lift after H240/H241 is cross-sectional re-weighting, not market timing. The flow-tilt line is now closed for promotion: H238's lift is generic to the multiplier distribution (H240), not the vol-target recursion (H241), and not timing (H242). H238 stays a candidate, not promoted. Power caveat unchanged: 933 returns from 2024-04, so a null is "not visible", not disproof. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. The flow-tilt line is closed; a further variant needs an information source other than the book's own history (same conclusion as the cash-regime and hysteresis lines).
+2. Next forward-clock mark after the 2026-12-30 UTC bar closes (2026-12-31 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
+
+Artifacts (strategy_lane, local only): `PREREG_iter270_H242.md`, `h242_time_constant_mult_iter270.py/.json`, `h242_stdout_iter270.txt`, `h242_stdout_iter270_check.txt`.
