@@ -3396,3 +3396,39 @@ A multiplier that never varies in time - only re-weights symbols cross-sectional
 2. Next forward-clock mark after the 2026-12-30 UTC bar closes (2026-12-31 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
 
 Artifacts (strategy_lane, local only): `PREREG_iter270_H242.md`, `h242_time_constant_mult_iter270.py/.json`, `h242_stdout_iter270.txt`, `h242_stdout_iter270_check.txt`.
+
+## 2026-12-30 18:29 EST - iter273: H245 funding-rate carry on the dollar-neutral XS book
+
+Pointer: iter271 (H243 XS momentum) and iter272 (H244 vol-scaled XS momentum) are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter273.
+
+Markets: Wednesday 18:29 EST; the US equity session is closed and the lane axis is the frozen 8-symbol crypto core, so crypto only. Binance check: 7,944 overlapping daily bars (993/symbol), 0 close mismatches; the raw cache's newest bar is 2026-12-30, still forming until 2026-12-31 00:00 UTC, so no new closed bar since iter272's check. Axis `daily_ohlcv_full_iter101.json` unchanged.
+
+Family table (`discover_run_iter273_stdout.txt`, axis 2020-08-18 .. 2026-12-23 N=2319): bit-identical to iter145-272. Best family **donchian** (20 members), best-full Sharpe **1.314**, best OOS **0.165**, DSRz@98 **+0.744** (funding_tilt 0.888 / OOS 0.936 / z -0.318). Degradation vs previous entry: **NONE**.
+
+### Item taken from the honest backlog
+iter272 backlog item 1: the XS-momentum line is flat, so a third attempt must bring genuinely new information (funding-rate carry on the same dollar-neutral book) or the line should be closed. This is that attempt, with funding as a new information source. (The other candidate, DSR across the accumulated trial family, is already covered by iter246-248 H218-H220 on the registry.)
+
+### Pre-registration (`strategy_lane/PREREG_iter273_H245.md`, written before computing)
+Harness verbatim from h243/h244 (T0 from quote-volume coverage + 60, 10 bp own turnover, recursive 30-day vol target capped 2x, T=933, OOS = last 30% = 280 bars). Signal, no lookahead: `carry_s(t) = -sum(fundingRate for settlements with Dt-24h < fundingTime <= Dt)` using `funding_rates_iter99.json`; every settlement in the window is known at the close of t-1. Primary (one test, k=2 fixed): rank by carry descending, long top 2 / short bottom 2, equal weight, dollar-neutral. Controls: F0 donchian, B = H243 XS20_k2 raw equal, 200-seed random 2/2 null (seeds 20261773+s). BAR1: F0 0.522/-0.129 within 0.02, T=933, no NaN, B within 0.02. Verdict: `H245_CARRY_LIFT` iff OOS >= null p95 AND OOS > F0 OOS AND OOS > B OOS; `H245_CARRY_PARTIAL` iff OOS >= null p50; else `H245_CARRY_NULL`.
+
+### Measured (`strategy_lane/h245_funding_carry_iter273.json`, sha256 b89dd87f...; rerun stdout byte-identical, sha256 d5ba4590...)
+BAR1 **passes exactly**: F0 full 0.5217 / OOS -0.1292, T=933, no NaN; B reproduced exactly (0.0299 / -0.0177).
+
+| book (VT ON) | full | OOS |
+|---|---:|---:|
+| F0 donchian base | 0.522 | -0.129 |
+| B XS20_k2 raw equal (H243) | 0.030 | -0.018 |
+| **H245 carry k2 equal (primary)** | **-1.117** | **-3.327** |
+| null median (200 seeds) | -2.820 | -3.765 |
+| null p95 OOS | | -1.931 |
+
+Descriptive: carry k1 -1.601 / -3.406; carry k3 -1.059 / -3.040; carry k2 1/vol -1.092 / -3.514; momentum+carry rank-sum +0.090 / -1.292.
+
+### Verdict: H245_CARRY_PARTIAL (as pre-registered) - read honestly, a null
+OOS (-3.327) clears the random-selection null p50 (-3.765) but is far below the null p95 (-1.931) and below both F0 (-0.129) and H243's (-0.018): funding carry on this 8-symbol universe is a losing book, and every carry variant is deeply negative OOS. The least bad (momentum+carry rank-sum, -1.292) still loses to both baselines. Standing promotion rule: OOS not better than base, both OOS halves not better, 5000-draw block-bootstrap 95% CI of the mean daily difference (primary - B) [-0.0046, +0.0005] includes zero, n_OOS 280 -> **NOT_PROVEN**. No promotion, no candidate status. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. XS-momentum line closed at the construction level: equal-weight raw, vol-scaled dollar-neutral and funding carry are all at or below the donchian base OOS. Reopen only with a genuinely different information source.
+2. Next forward-clock mark after the 2026-12-30 UTC bar closes (2026-12-31 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
+
+Artifacts (strategy_lane, local only): `PREREG_iter273_H245.md`, `h245_funding_carry_iter273.py/.json`, `h245_stdout_iter273.txt`, `h245_stdout_iter273_check.txt`, `discover_run_iter273_stdout.txt`. Nothing pushed to GitHub beyond this docs log.
