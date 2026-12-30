@@ -3294,3 +3294,36 @@ Gates: G1 **pass**, G2 **pass**, G3 **fail** (mean daily OOS diff +0.00221, CI95
 2. Cash-timing (H231/H232) and vol-scaling (H233) have now all failed their pre-declared bars; a further donchian variant needs a new information source, not another re-weighting of the same book.
 
 Artifacts (strategy_lane, local only): `PREREG_iter261_H233.md`, `h233_volscaled_mom_iter261.py/.json`, `h233_stdout_iter261.txt`, `h233_stdout_iter261_check.txt`.
+
+## 2026-12-30 09:10:00 EST - iter264: H236 family-deflated OOS Sharpe of the donchian re-weighting variants
+
+Pointer: iter262 (H234 xsec momentum) and iter263 (H235 cost survival) are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter264.
+
+Data: no refresh written - the 2026-12-30 UTC bar is open until 2026-12-31 00:00 UTC, so nothing new has closed since iter263's check. Test on the frozen axis `daily_ohlcv_full_iter101.json` (N=2,319, 2020-08-18..2026-12-23), 10 bp per unit turnover. Guard unchanged, gate closed - nothing promoted, no new strategy trial (accounting only).
+
+### Item taken from the honest backlog
+iter263's backlog item 2: costs are not what kills the H234 lift - the bootstrap is; the next trial needs a pre-registered multiple-testing-aware evaluation across the variant family. Six re-weightings of the frozen `L55_vt1_dual1` book have now been recorded and every one was judged on its own bootstrap, never against the fact that six were searched.
+
+### Pre-registration (written before computing: `strategy_lane/PREREG_iter264_H236.md`)
+Family F = the six recorded OOS Sharpes read from the artifacts: H231 v_a 1.059 / v_b 1.060, H232 v_a 0.393 / v_b 0.376, H233 0.785, H234 0.822 (cost levels of H235 are the same strategy at different costs and are not counted). Statistic: Bailey-Lopez de Prado deflated Sharpe of the family max, with V = population variance of the six per-bar OOS Sharpes, SR0 = sqrt(V)*((1-E)*Phi^-1(1-1/N) + E*Phi^-1(1-1/(N e))), skew/kurtosis of the max trial's OOS series (rebuilt verbatim), z = (SR_d-SR0)*sqrt(T-1)/sqrt(1-g3*SR_d+(g4-1)/4*SR_d^2). BAR1 = rebuild reproductions. G1: DSR(N=6) >= 0.95; G2: DSR(N=98) > 0.50; G3: DSR(N=6, estimation-noise null V=se^2) >= 0.95.
+
+### Measured (`strategy_lane/h236_family_dsr_iter264.json`, sha256 11a7c6db...; rerun byte-identical)
+BAR1 **passes**: base full 1.31388 -> 1.314; H234 OOS 0.8221; H231 v_b OOS 1.0604 with in-window base OOS 0.1303. Family max is **H231 v_b 1.060**, not H234.
+
+| deflation | SR0 (per bar) | z | DSR |
+|---|---:|---:|---:|
+| N=4 (primary variants), empirical V | 0.01355 | +1.128 | **0.870** |
+| N=6 (all recorded), empirical V | 0.01896 | +0.983 | **0.837** |
+| N=98 (family table), empirical V | 0.03679 | +0.503 | **0.693** |
+| N=6, estimation-noise null V=se^2 | 0.05159 | +0.105 | **0.542** |
+| H234 alone, N=6, descriptive | 0.01896 | +0.750 | 0.773 |
+
+Gates: G1 **fail** (0.837 < 0.95), G2 pass (0.693 > 0.50), G3 **fail** (0.542 < 0.95).
+
+**Verdict as pre-registered: H236_FAMILY_DSR_LUCK.** The best OOS Sharpe in the re-weighting family is not significant after deflating for six recorded trials - DSR 0.837 at N=6 (0.870 even with only the four primary variants), 0.542 under the estimation-noise null, and 0.693 at the 98-trial family-table count. This is the multiple-testing-aware statement the individual bootstraps could not make: the three mechanisms' OOS lifts (0.785, 0.822, 1.060) are consistent with the max of six correlated noise trials. Note the family max is H231's cash gate, which failed its own matched-null gate (G4, iter259), and H234 - the strongest by full-sample Sharpe and the one H235 costed - deflates lower still (0.773). Honest caveats: OOS windows differ in length (679 bars for H233/H234, 636 for H231/H232, same end date) and the trials are highly correlated, so both V and N=6 are lower bounds; the max trial's OOS kurtosis is 37.2 (fat tails), which the DSR denominator accounts for. Paper only, zero capital, no promotion, no trade recommendation.
+
+### Backlog after this run
+1. Next forward-clock mark after the 2026-12-30 UTC bar closes (2026-12-31 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
+2. The re-weighting line is now closed at the family level as well: cash-timing, vol-scaling and xsec momentum each failed their own bars and the family max fails deflation. A next trial needs a new information source (data outside the book's own history), not another re-weighting, cost sweep or selection statistic.
+
+Artifacts (strategy_lane, local only): `PREREG_iter264_H236.md`, `h236_family_dsr_iter264.py/.json`, `h236_stdout_iter264.txt`, `h236_stdout_iter264_check.txt`.
