@@ -3222,3 +3222,43 @@ Cross-sectional 60-bar momentum does not beat passive equal weight on this core:
 2. XSMOM branch closed for this axis; a further variant needs an information source other than price history (same conclusion as the cash-regime, hysteresis and regime-filter lines).
 
 Artifacts (strategy_lane, local only): `PREREG_iter255_H227.md`, `h227_xsec_momentum_iter255.py/.json`, `h227_stdout_iter255.txt`, `h227_stdout_iter255_check.txt`.
+
+## 2026-12-30 02:59 EST - iter258: H230 rolling-window PBO stability of the donchian grid
+
+Pointer: iter256 (H228 CSCV PBO - H228_DONCHIAN_PBO_GATE_FAIL on a mis-calibrated BAR1) and iter257 (H229 recalibrated null - H229_DONCHIAN_PBO_GATE_PASS, PBO 0.1748, 6.5th percentile of the noise null) ran since the iter255 section and are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter258.
+
+Data: no refresh written - the 2026-12-30 UTC bar is open until 2026-12-31 00:00 UTC, so nothing new has closed. Test on the frozen axis `daily_ohlcv_full_iter101.json` (N=2,319, 2020-08-18..2026-12-23), same 20-member donchian matrix as H228/H229 - no new members and no new data. The per-class snapshot files named in the run brief (`multi_ohlcv.json`, `yf/`, `yf2/`) are not present on disk in this environment, so the iteration stays on the 8-symbol crypto core. Guard unchanged, gate closed - nothing promoted, 0 new strategy trials (same matrix, statistic and S as H228/H229; only the measurement window varies).
+
+### Item taken from the honest backlog
+iter257's backlog item 1 (candidate H230): is the full-axis PBO 0.1748 a stable property of the grid, or one window's accident? Measured with rolling 500-bar windows, step 250, plus an end-anchored window.
+
+### Pre-registration (written before computing: `strategy_lane/PREREG_iter258_H230.md`)
+Same 20-member donchian matrix, PBO at S=16 via the H229 fast CSCV code. Windows of 500 bars, step 250. BAR1: full-axis PBO reproduces H229's 0.1748 (+-5e-5). G1: median window PBO < 0.5. G2: at least 6 of 8 windows < 0.5. G3: window PBO IQR <= 0.25. G4: mean over windows of the OOS percentile of the IS-best member >= 0.5. Verdict H230_ROLLING_PBO_STABLE iff BAR1 + G1..G4.
+
+### Measured (`strategy_lane/h230_rolling_pbo_iter258.json`; rerun byte-identical, sha256 762091fa...)
+BAR1 pass (full axis 0.1748). Window null (100 iid-noise seeds at 500 x 20, S=16): mean 0.5222, sd 0.2039, p5 0.2158, p50 0.5042, p95 0.8399.
+
+| window | PBO | mean OOS pct of IS-best | null pct |
+|---|---|---|---|
+| 0-500 | 0.6299 | 0.4321 | 70 |
+| 250-750 | 0.3230 | 0.6274 | 18 |
+| 500-1000 | 0.1373 | 0.8100 | 1 |
+| 750-1250 | 0.3727 | 0.5963 | 21 |
+| 1000-1500 | 0.3228 | 0.6070 | 18 |
+| 1250-1750 | 0.6003 | 0.4017 | 66 |
+| 1500-2000 | 0.5743 | 0.4795 | 63 |
+| 1750-2250 | 0.8862 | 0.2565 | 97 |
+| 1763-2263 | 0.8595 | 0.2638 | 96 |
+
+As run (9 windows): median 0.5743, min 0.1373, max 0.8862, IQR 0.3069, 4/9 below 0.5, mean OOS pct 0.4971 - G1 fail, G2 fail, G3 fail, G4 fail.
+
+Deviation recorded, not edited away: the prereg said 7 regular windows plus the end anchor (8), but the 250-step range also produced start 1750, so the run has 9. The prereg-intended 8-window subset is reported separately (`h230_prereg_subset_iter258.json`, post-hoc reconciliation, no gate regraded): median 0.4735, IQR 0.2847, 4/8 below 0.5, mean OOS pct 0.5272 - G1 pass, G2 fail, G3 fail, G4 pass.
+
+### Verdict: H230_ROLLING_PBO_UNSTABLE
+Both readings fail G2 and G3, so the verdict does not depend on the window-count deviation. The window PBO swings from 0.137 (500-1000, 1st percentile of the null) to 0.886 (1750-2250, 97th), and the recent windows are the bad ones (last three 0.574 / 0.886 / 0.860, null percentiles 63 / 97 / 96) - the full-axis 0.1748 is dominated by the earlier part of the axis and is not a stable property across time. The IS-best member also jumps across windows (e.g. L55_vt1_dual1 dominates 500-1000 with 8,955 of 12,870 splits, L40_vt0_dual0 dominates 1250-1750 with 4,399), i.e. the grid's favourite is not persistent. Honest caveat: 500-bar windows with S=16 give 31-bar blocks, so each window's Sharpe is noisy and window PBOs under the null are themselves wide (sd 0.20); this test cannot separate "the grid is unstable" from "window estimates are noisy". What it does show is that the single full-axis PBO should not be read as evidence of low selection overfitting across time. Paper only, zero capital, no promotion, no trade recommendation.
+
+### Backlog after this run
+1. Candidate H231: window-length sensitivity of the same statistic (500/750/1000 bars, preregistered together) to separate window noise from real instability - only if the longer windows agree does the full-axis number regain meaning.
+2. Next forward-clock mark after the 2026-12-30 UTC bar closes (2026-12-31 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
+
+Artifacts (strategy_lane, local only): `PREREG_iter258_H230.md`, `h230_rolling_pbo_iter258.py/.json`, `h230_stdout_iter258_rerun.txt`, `h230_prereg_subset_iter258.py/.json`.
