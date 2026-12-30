@@ -3152,3 +3152,35 @@ Observed xsec PBO: 0.171 at S=10, 0.146 at S=12 (H216 reproduced exactly). BAR1 
 2. H221-registry stays blocked here: it needs the other lanes' member series (or their code plus price caches) before their PBO can be re-measured rather than re-implemented.
 
 Artifacts (strategy_lane, local only): `PREREG_iter249_H221.md`, `h221_pbo_corr_null_iter249.py/.json`, `h221_stdout_iter249.txt`, `discover_run_iter249_stdout.txt`.
+
+## 2026-12-29 21:05 EST - iter252: H224 cost ladder for the best-OOS donchian member L40_vt0_dual0 (IS-gated)
+
+Pointer: iter250 (H222) and iter251 (H223) are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter252.
+
+Data: no refresh written - the 2026-12-30 UTC bar is open until 2026-12-31 00:00 UTC and the forward-clock mark for the 2026-12-29 bar was already taken at iter251, so nothing new has closed. Test on the frozen axis `daily_ohlcv_full_iter101.json` (N=2,319, 2020-08-18..2026-12-23), 10 bp per unit turnover. Guard unchanged, gate closed - nothing promoted, 1 new trial.
+
+### Item taken from the honest backlog
+iter251's backlog item 1 (candidate H224): cost-ladder L40_vt0_dual0, the member carrying the table's bestOOS figure 0.165 (full 1.159). Because it was picked on OOS, the prereg gates it on IS only.
+
+### Pre-registration (written before computing: `strategy_lane/PREREG_iter252_H224.md`)
+Rule verbatim `discover.donchian_family()` for L=40, vt=False, dual=False (long-only, gross 1, no vol targeting); only COST varies (10/20/30 bp one-way). BAR1: at 10 bp reproduce full 1.159 +-0.002 and OOS 0.165 +-0.002. G1: IS Sharpe > 0 at 20 bp; G2: IS > 0 at 30 bp; bisect the breakeven IS cost. Selection-bias statement in the prereg: the OOS rungs are descriptive only.
+
+### Measured (`strategy_lane/h224_cost_ladder_iter252.json`, re-run `h224_stdout_iter252_check.txt` reproduced the JSON byte-for-byte, sha256 579f1b77...)
+First run is void on a code bug and is recorded, not edited away: the loop kept the `-1.0` short branch under dual=False and reproduced L40_vt0_dual1 exactly (full 0.896 / IS 1.251 / OOS -0.297); it was patched to long-only and the same prereg re-run.
+
+| one-way cost | full | IS | OOS (descriptive only) |
+|---|---|---|---|
+| 10 bp | 1.159 | 1.416 | 0.165 |
+| 20 bp | 0.974 | 1.231 | -0.077 |
+| 30 bp | 0.787 | 1.046 | -0.319 |
+
+BAR1 pass. Breakeven one-way cost for IS Sharpe = 0: **85.9 bp**. Mean one-way turnover **0.338/bar** (~123/yr).
+
+### Verdict: H224_IS_COST_ROBUST (BAR1 pass; G1 and G2 pass)
+The IS edge of this member is not a cost artefact - at 30 bp (3x the default) the IS Sharpe is still 1.05 - but this is **not** a promotion: the member was selected on OOS, its OOS rung turns negative already at 20 bp, and the standing promotion rule (OOS better than base AND both disjoint halves better AND bootstrap 95% CI of the mean difference excluding zero AND n_OOS>=100) is not met. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. DSR across the accumulated trial family (registry) - the remaining honest-backlog item that is pure accounting.
+2. Next forward-clock mark after the 2026-12-30 UTC bar closes (2026-12-31 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
+
+Artifacts (strategy_lane, local only): `PREREG_iter252_H224.md`, `h224_cost_ladder_iter252.py/.json`, `h224_stdout_iter252.txt`, `h224_stdout_iter252_check.txt`.
