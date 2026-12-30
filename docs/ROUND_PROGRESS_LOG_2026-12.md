@@ -3262,3 +3262,35 @@ Both readings fail G2 and G3, so the verdict does not depend on the window-count
 2. Next forward-clock mark after the 2026-12-30 UTC bar closes (2026-12-31 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
 
 Artifacts (strategy_lane, local only): `PREREG_iter258_H230.md`, `h230_rolling_pbo_iter258.py/.json`, `h230_stdout_iter258_rerun.txt`, `h230_prereg_subset_iter258.py/.json`.
+
+## 2026-12-30 06:07 EST - iter261: H233 volatility-scaled momentum (per-symbol inverse-vol weights) on the donchian book
+
+Pointer: iter260 (H232, funding-extreme cash gate, H232_FUNDING_EXTREME_REGIME_FAIL, 74th percentile of the matched null) is logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter261.
+
+Data: no refresh written - iter260's Binance refresh at 06:02 EST had 0 new closed bars and 0 mismatches, and the last closed bar is still 2026-12-29 UTC (the 2026-12-30 UTC bar closes 2026-12-31 00:00 UTC), so nothing new has closed. Test on the frozen axis `daily_ohlcv_full_iter101.json` (N=2,319, 2020-08-18..2026-12-23), 10 bp per unit one-way turnover. One new trial.
+
+### Item taken from the honest backlog
+iter260's backlog item 1 (candidate H233): volatility-scaled momentum - per-symbol inverse-vol weights before the 30-day vol target - a distinct mechanism from the two failed cash-timing gates (H231 BTC-200d trend, H232 funding-extreme).
+
+### Pre-registration (written before computing: `strategy_lane/PREREG_iter261_H233.md`)
+Frozen L55_vt1_dual1 donchian book (harness verbatim from h231); only the weighting changes: sigma_s[t] = stdev of symbol s daily returns over t-20..t-1 x sqrt(365) (causal), u = pos/sigma, gross-preserving normalisation (gross = number of non-zero positions), own turnover at 10 bp, then the identical recursive 30-day vol target. Gates are the standing promotion rule: G1 OOS Sharpe > base OOS; G2 both disjoint OOS halves > base; G3 stationary block bootstrap (B=5000, mean block 24, seed 20261261) 95% CI of the mean OOS daily return difference excludes zero; G4 n_OOS >= 100. BAR1: base full 1.314 +-0.002, no NaN, sigma truncation invariance, axis sanity. Verdict H233_VOLSCALED_MOM_PROMOTED iff BAR1 and G1..G4 all pass; else H233_VOLSCALED_MOM_NOT_PROVEN.
+
+### Measured (`strategy_lane/h233_volscaled_mom_iter261.json`, sha256 7dd2685c...; rerun byte-identical)
+BAR1 **passes**: base full 1.31388 -> 1.314, no NaN, sigma truncation-invariant, axis clean. T=2263 returns, OOS = last 30% (679 bars, 2025-02-13 .. 2026-12-23, halves split 2026-01-18/19).
+
+| series | full | OOS | maxDD | mean turnover | mean vol-target scale |
+|---|---:|---:|---:|---:|---:|
+| base L55_vt1_dual1 | 1.314 | **0.016** | -52.1% | 0.538 | 0.813 |
+| **inverse-vol variant** | **1.190** | **0.785** | -69.7% | 1.132 | 0.570 |
+
+OOS halves base [0.131, -0.106] vs variant [0.300, 1.389].
+
+Gates: G1 **pass**, G2 **pass**, G3 **fail** (mean daily OOS diff +0.00221, CI95 [-0.00030, +0.00502], 4.28% of bootstrap draws <= 0), G4 **pass** (n_OOS 679).
+
+**Verdict as pre-registered: H233_VOLSCALED_MOM_NOT_PROVEN.** Reading: inverse-vol weighting lifts OOS Sharpe 0.016 -> 0.785 and beats the base in both OOS halves (strongly in the second), but the stationary-bootstrap CI of the daily mean difference straddles zero - the improvement is not significant at the pre-declared bar. It also doubles turnover (0.54 -> 1.13), worsens maxDD (-52% -> -70%), and the 30-day target ends up cutting the average scale 0.81 -> 0.57. Honest caveats: the base OOS reads 0.016 here on 679 bars vs 0.130 at iter259's 636-bar common window - same series, OOS start 43 bars earlier, so the OOS level is window-sensitive while the gates compare both books on the identical window; the recursive vol target makes the series path-dependent. Paper only, zero capital, no promotion, no trade recommendation.
+
+### Backlog after this run
+1. Next forward-clock mark after the 2026-12-30 UTC bar closes (2026-12-31 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
+2. Cash-timing (H231/H232) and vol-scaling (H233) have now all failed their pre-declared bars; a further donchian variant needs a new information source, not another re-weighting of the same book.
+
+Artifacts (strategy_lane, local only): `PREREG_iter261_H233.md`, `h233_volscaled_mom_iter261.py/.json`, `h233_stdout_iter261.txt`, `h233_stdout_iter261_check.txt`.
