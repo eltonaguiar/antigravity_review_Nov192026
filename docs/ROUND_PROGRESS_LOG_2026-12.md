@@ -3184,3 +3184,41 @@ The IS edge of this member is not a cost artefact - at 30 bp (3x the default) th
 2. Next forward-clock mark after the 2026-12-30 UTC bar closes (2026-12-31 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
 
 Artifacts (strategy_lane, local only): `PREREG_iter252_H224.md`, `h224_cost_ladder_iter252.py/.json`, `h224_stdout_iter252.txt`, `h224_stdout_iter252_check.txt`.
+
+
+## 2026-12-29 23:56 EST - iter255: H227 cross-sectional momentum across the 8-symbol core
+
+Data: no refresh written - the 2026-12-30 UTC bar is open until 2026-12-31 00:00 UTC and nothing new has closed since iter254. Test on the frozen axis `daily_ohlcv_full_iter101.json` (N=2,319, 2020-08-18..2026-12-23), 10 bp per unit turnover. Guard unchanged, gate closed - nothing promoted, 1 new trial.
+
+### Item taken from the honest backlog
+iter254's backlog item 1 (candidate H227). The iter252 backlog item "DSR across the accumulated trial family" is already covered by H210 (iter238) and H218 (iter246) at every recorded N count (98..119,879), so it is not re-run here; the XSMOM item is the cheapest genuinely unrun one and uses existing data only.
+
+### Pre-registration (written before computing: `strategy_lane/PREREG_iter255_H227.md`)
+One fixed trial, no grid: rank the 8 symbols by trailing 60-bar return (causal, close[t-1]), rebalance every 5 bars, long top 2 / short bottom 2 equal-weight, dollar-neutral gross 1, 10 bp per unit one-way turnover. Base (null) = equal-weight buy-and-hold of all 8 on the same dates. Chronological 70/30 split. Gates: BAR1 data sanity; G1 OOS Sharpe > base OOS; G2 strategy > base in BOTH disjoint OOS halves; G3 stationary-block bootstrap (B=5,000, mean block 24, seed 20261255) 95% CI of the mean daily difference excludes zero; G4 n_OOS >= 100. Verdict H227_XSMOM_PROVEN iff all pass, else H227_XSMOM_NOT_PROVEN.
+
+### Measured (`strategy_lane/h227_xsec_momentum_iter255.json`; rerun byte-identical, sha256 2d85152f...)
+The first run left the descriptive turnover field as a placeholder (null); it was computed and the run repeated - no gate or Sharpe number changed, JSON identical on rerun.
+
+| series | full | IS | OOS |
+|---|---|---|---|
+| XSMOM long/short | 0.255 | 0.523 | -0.863 |
+| EW buy-and-hold base | 0.925 | 1.453 | -0.618 |
+
+Descriptive legs (full sample): long-only 0.673, short-only -0.480 - the short leg loses outright, so the dollar-neutral book gives up the market beta of the 2020-2026 crypto bull without earning it back from dispersion. Mean one-way turnover 0.0897/bar (~32.7/yr).
+
+| gate | result |
+|---|---|
+| BAR1 | pass - N 2,319, 8 symbols complete, 2,258 return bars |
+| G1 OOS > base | **fail** -0.863 vs -0.618 |
+| G2 both OOS halves | **fail** - half 1 +0.521 vs -0.023 (pass), half 2 -2.589 vs -1.337 (fail) |
+| G3 bootstrap CI | **fail** mean +0.00059, CI95 [-0.001998, +0.003153], 32.2% of draws <= 0 |
+| G4 n_OOS >= 100 | pass (678) |
+
+### Verdict: H227_XSMOM_NOT_PROVEN (BAR1, G4 pass; G1-G3 fail)
+Cross-sectional 60-bar momentum does not beat passive equal weight on this core: OOS it is worse than the base, the second OOS half is strongly negative, and the paired bootstrap CI of the mean difference spans zero. The only positive reading is the first OOS half and the IS figure (0.523), neither pre-registered as sufficient. Honest caveats: one fixed parameter set (no grid), a 678-bar OOS, and crypto's 2020-2026 beta makes the long-only base a hard null for a dollar-neutral book; the long-only leg is reported but no gate reads it. Paper only, zero capital, no promotion, no trade recommendation.
+
+### Backlog after this run
+1. Next forward-clock mark after the 2026-12-30 UTC bar closes (2026-12-31 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
+2. XSMOM branch closed for this axis; a further variant needs an information source other than price history (same conclusion as the cash-regime, hysteresis and regime-filter lines).
+
+Artifacts (strategy_lane, local only): `PREREG_iter255_H227.md`, `h227_xsec_momentum_iter255.py/.json`, `h227_stdout_iter255.txt`, `h227_stdout_iter255_check.txt`.
