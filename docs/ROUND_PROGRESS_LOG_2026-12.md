@@ -3327,3 +3327,41 @@ Gates: G1 **fail** (0.837 < 0.95), G2 pass (0.693 > 0.50), G3 **fail** (0.542 < 
 2. The re-weighting line is now closed at the family level as well: cash-timing, vol-scaling and xsec momentum each failed their own bars and the family max fails deflation. A next trial needs a new information source (data outside the book's own history), not another re-weighting, cost sweep or selection statistic.
 
 Artifacts (strategy_lane, local only): `PREREG_iter264_H236.md`, `h236_family_dsr_iter264.py/.json`, `h236_stdout_iter264.txt`, `h236_stdout_iter264_check.txt`.
+
+## 2026-12-30 12:20 EST - iter267: H239 CSCV PBO over the flow-tilt family (selection-luck audit of H238)
+
+Markets: Wednesday 12:20 EST; crypto-only lane. No refresh written - the 2026-12-30 UTC bar is open until 2026-12-31 00:00 UTC, and this audit reuses H238's raw 1000-bar pull for the `taker_buy_base` join.
+
+Family table (`discover_run_iter267_stdout.txt`, axis `daily_ohlcv_full_iter101.json` 2020-08-18 .. 2026-12-23 N=2319) identical to iter145-266: best family **donchian** (20 members), best-full Sharpe **1.314**, best OOS **0.165**, DSRz@98 **+0.744** (funding_tilt 0.888 / OOS 0.936 / z -0.318). Degradation vs previous entry: **NONE**.
+
+### Item taken from the honest backlog
+iter266 backlog item 1 (candidate H239): CSCV PBO (S=16) over the flow-tilt family before any promotion reading of H238 - the H236/H237 lesson is that a single-trial pass can be selection luck.
+
+### Pre-registration (`PREREG_iter267_H239.md`, written before computing)
+Six fixed members on the frozen `L55_vt1_dual1` harness: neutral (m=1), z5_20, z10_40, z20_60 (the H238 trial), mirror (m = 1 - 0.5 z(20,60)), z10_60; windows fixed, no grid. BAR1: no NaN, T>=800, and the z20_60 / neutral full and OOS Sharpes must reproduce the H238 JSON to 1e-6. Null calibration: 20 circular time-shifts of each symbol's agg (seed 20261267), PBO S=16 each. Gates: G1 PBO16 < 0.5; G2 PBO8 and PBO12 < 0.5 and range <= 0.15; G3 mean OOS percentile of the IS-best >= 0.5; G4 observed PBO16 <= min of the 20 nulls (p <= 0.05). `H239_FLOW_PBO_ROBUST` iff all; else `H239_FLOW_PBO_LUCK`.
+
+### Measured (`h239_pbo_flow_iter267.json`, sha256 4d572b8c...; rerun byte-identical)
+BAR1 **passes**: z20_60 1.167 / 1.256 and neutral 0.522 / -0.129 reproduce H238 exactly. T=933 returns, OOS = last 30% (280 bars).
+
+| member | full | OOS |
+|---|---:|---:|
+| neutral | 0.522 | -0.129 |
+| z5_20 | 1.120 | 1.213 |
+| z10_40 | 1.161 | 1.204 |
+| z20_60 (H238) | 1.167 | 1.256 |
+| mirror | 1.126 | 1.194 |
+| z10_60 | 1.167 | 1.212 |
+
+PBO: S=8 **0.357** (70 splits), S=12 **0.277** (924), S=16 **0.249** (12,870). Mean OOS percentile of the IS-best: 0.54 / 0.609 / 0.600. At S=16 the IS-best is z20_60 in 5,830 splits, z10_60 4,434, mirror 1,642, z10_40 812, neutral 152, z5_20 0.
+
+Null calibration (20 shifted-agg draws): PBO16 min **0.167**, median 0.501; observed 0.249 -> empirical p = **0.143**.
+
+Gates: BAR1 pass, G1 pass, G2 pass, G3 pass, G4 **fail**.
+
+**Verdict as pre-registered: H239_FLOW_PBO_LUCK.** Reading: the PBO is low in absolute terms (a quarter of splits put the IS-best below the family OOS median, vs 0.84-0.89 for the donchian re-weighting family), so this is weak evidence for selection luck - but the pre-registered null gate cannot separate 0.249 from the shifted-agg null at 5% (one of 20 null draws reached 0.167 by chance, p 0.143). The binding verdict is LUCK: H238 stays a candidate only, no promotion, no trade recommendation. Caveats unchanged: 933-return reduced-power window, near-duplicate members make PBO a coarse instrument, and PBO says nothing about whether the flow signal is real out of sample.
+
+### Backlog after this run
+1. Next forward-clock mark after the 2026-12-30 UTC bar closes (2026-12-31 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
+2. Pointer: iter265 (H237 corr regime) and iter266 (H238 agg flow) are logged in `strategy_lane/ITERATION_LOG.md`. The flow-tilt line needs a genuinely different test (more members, S=32, or an out-of-regime window) - not another statistic on the same 933 bars.
+
+Artifacts (strategy_lane, local only): `PREREG_iter267_H239.md`, `h239_pbo_flow_iter267.py/.json`, `h239_stdout_iter267.txt`, `discover_run_iter267_stdout.txt`.
