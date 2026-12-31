@@ -3463,3 +3463,30 @@ Reading: the frozen crypto trend rule does not transfer - it is negative in-samp
 2. Next forward-clock mark after the 2026-12-31 UTC bar closes (2027-01-01 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
 
 Artifacts (strategy_lane, local only; data file kept): `_h250_yf_raw.json`, `PREREG_iter277_H250.md`, `h250_asset_transfer_iter277.py/.json`, `h250_stdout_iter277.txt`. Nothing pushed to GitHub except this log section.
+
+## 2026-12-31 00:55 EST - iter281: H254 donchian PBO under a stratified (within-IS / within-OOS) block-permutation null
+
+Markets: Thursday 00:55 EST, US equities closed overnight and the lane axis is the frozen 8-symbol crypto core anyway, so crypto only. Binance refresh: 7,992 overlapping closed bars (8 symbols), 0 mismatches, **0 new closed bars** - the newest raw bar (2026-12-31) is still forming, next close 2027-01-01 00:00 UTC. `daily_ohlcv.json` untouched (`_refresh_iter281.json/_raw.json`).
+
+Family table (`discover_run_iter281_stdout.txt`, axis `daily_ohlcv_full_iter101.json` 2020-08-18 .. 2026-12-23 N=2319): bit-identical to iter145-280. Best family **donchian** (20 members), best-full Sharpe **1.314**, best OOS **0.165**, DSRz@98 **+0.744** (funding_tilt 0.888 / OOS 0.936 / z -0.318). Degradation vs previous entry: **NONE**.
+
+### Item taken from the honest backlog
+iter280 backlog: the common-permutation null's declared caveat was that a circular block shift moves blocks across the IS/OOS boundary in a way the real series does not. This run replaces it with a stratified permutation that never crosses the boundary. No new market bar has closed, so the forward mark is still unavailable; the PBO estimator-validity question is the one open sub-item.
+
+### Pre-registration (`PREREG_iter281_H254.md`, written before computing)
+20-member discover.py donchian grid, identical code path; CSCV S=16, all 12,870 splits on the common window t>=56 (T=2263); stratified null = 100 surrogates (block 24, seed 20261281), each drawing independent circular block permutations inside IS rows [0,1584) and OOS rows [1584,2263), identically for all members (keeps marginals, local dependence, contemporaneous cross-section and segment lengths; destroys IS->OOS alignment; no block spans the split). p_value = P(PBO_null_strat <= PBO_obs). BAR1 also re-derives the H253 global null with its original seed and code. Gates: BAR1 best-full full 1.3139 +-0.002 / OOS 0.0164 +-0.002, observed PBO 0.1748 +-0.005, global null median 0.147 +-0.005 and p 0.560 +-0.02; G1 PBO < 0.5; G2 p_stratified < 0.10; G3 median OOS Sharpe of the IS-best > 0. Verdict `H254_DONCHIAN_PBO_SURVIVES_STRATIFIED` iff all, else `H254_DONCHIAN_PBO_NULL_INDISTINCT_STRATIFIED`.
+
+### Measured (`h254_donchian_pbo_stratified_null_iter281.json`, rerun byte-identical: JSON sha256 9aa8eeca..., stdout 1ed8aec0...)
+BAR1 **passes**: L55_vt1_dual1 full **1.3139**, IS 1.7854, OOS **0.0164**; PBO **0.1748**; median OOS Sharpe of the IS-best +0.0591. The H253 global null reproduces exactly: median **0.147**, 5th pct 0.009, 95th pct 0.460, mean 0.193, p_value **0.560**.
+
+Stratified null PBO (split row 1584 of 2263): median **0.105**, 5th pct 0.005, 95th pct 0.465, mean 0.156, **p_value 0.610**.
+
+Gates: G1 pass (0.1748 < 0.5), G2 **fail** (0.610 >= 0.10), G3 pass (+0.0591 > 0).
+
+**Verdict as pre-registered: H254_DONCHIAN_PBO_NULL_INDISTINCT_STRATIFIED.** Reading: keeping every block inside its own segment makes the no-persistence null tighter still (median 0.105 stratified vs 0.147 common vs 0.304 independent), and the observed 0.1748 sits above all three medians (p 0.24 / 0.56 / 0.61). Under the most faithful of the three nulls the family PBO carries no evidence of a generalising member ranking. The iter100 "PASS" on G1 alone is therefore uninformative under every null construction tried, and the PBO line is closed for good - the only remaining evidence path is the forward mark. Caveats: within-segment permutation still splices block boundaries the real series does not have; one-sided p; three nulls on one family is itself a selection surface, and none of them passes. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. Donchian PBO line: **CLOSED** under independent (p 0.24), common (p 0.56) and stratified (p 0.61) nulls. Do not cite 0.175 as a promotion signal in any future summary.
+2. Next clock events: forward mark after the 2026-12-31 UTC bar closes (2027-01-01 00:00 UTC); funding promotion check 2027-02-18. No other runnable item in the honest backlog.
+
+Artifacts (local only): `_refresh_iter281.py/.json/_raw.json`, `discover_run_iter281_stdout.txt`, `PREREG_iter281_H254.md`, `h254_donchian_pbo_stratified_null_iter281.py/.json`, `h254_stdout_iter281.txt`, `h254_stdout_iter281_check.txt`.
