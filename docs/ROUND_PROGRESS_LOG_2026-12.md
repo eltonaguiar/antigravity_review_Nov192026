@@ -3066,6 +3066,93 @@ The funding family's 0.936 OOS Sharpe is the maximum of 40 correlated members on
 
 Artifacts (strategy_lane, local only): `PREREG_iter237_H209.md`, `h209_deflated_oos_selection_iter237.py/.json`, `h209_stdout_iter237.txt`, `h209_stdout_iter237_check.txt`.
 
+## 2026-12-29 11:48 EST - iter241: H213 cost/turnover stress of the reselected xsec momentum stream
+
+Pointer: iter238-240 (H210 family DSR recount, H211 third family, H212 walk-forward reselection) are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter241.
+
+Data: refresh against Binance 1d - 7,992 overlapping closed closes, 0 mismatches, 0 new closed bars (the 2026-12-29 UTC bar is open until 2026-12-30 00:00 UTC), `daily_ohlcv.json` untouched (`_refresh_iter241.json`). Axis for the test is the frozen `daily_ohlcv_full_iter101.json` (N=2,319, 2020-08-18..2026-12-23), 10bp per unit turnover. Guard unchanged, gate closed - nothing promoted, no new members or trials (a stress test of the existing H212 stream).
+
+### Item taken from the honest backlog
+H212's stated next hypothesis (H213): cost/turnover stress of the reselected stream - H212's OOS 0.412 was costed with each member's own turnover at 10bp (never charging member switches) and had never been stressed.
+
+### Pre-registration (written before computing: `strategy_lane/PREREG_iter241_H213.md`)
+Same 36-member grid, 180-day warmup and weekly reselection rule as H212, evaluated on [180, T). S0 = H212 base stream; S1 = 20bp cost; S2 = stream-costed (switch turnover between successive held members charged at 10bp); S3 = S2 plus a turnover cap (skip a switch above 2x the causal expanding median, active after 26 rebalances); S4 = S2 but short-lookback picks (lb <= 14) replaced by equal-weight of the family. Gates: BAR1 reproduce H212 (full 1.122, OOS 0.412, EW OOS -0.227, z@134 +0.040, +-0.002); G1 S1 OOS > 0; G2 S2 OOS > 0; G3 S3 OOS > 0; G4 S4 OOS > 0; G5 5,000-draw stationary-block bootstrap (mean block 7, seed 20261241) 95% CI of S0's mean OOS daily return excludes 0. All pass -> H213_COST_ROBUST; G1-G4 pass but G5 fails -> H213_COST_SIGN_ONLY; else H213_COST_FRAGILE.
+
+### Measured (`strategy_lane/h213_cost_stress_iter241.json`; re-run reproduced the JSON byte-for-byte, sha256 20ceb671...)
+| stream | full Sharpe | OOS Sharpe |
+|---|---|---|
+| S0 base (H212 reproduction) | 1.122 | 0.412 |
+| S1 cost 20bp | 0.898 | 0.107 |
+| S2 stream-costed (switch cost) | 1.096 | 0.369 |
+| S3 stream-costed + turnover cap (3 skips) | 1.098 | 0.369 |
+| S4 no short-lookback picks | 1.144 | 0.417 |
+
+EW family OOS -0.227; S0 DSR z@134 +0.040. Bootstrap of S0 OOS mean daily return: 95% CI [-0.00059, +0.00113], 28.7% of draws <= 0. Mean stream turnover 1.096 per rebalance. Attribution (descriptive): short-lookback (lb <= 14) 115 picks / 51.1% of turnover / block Sharpe 1.289; mid (21-30) 103 / 32.0% / 1.273; long (45-60) 78 / 16.9% / 1.081.
+
+**Verdict: H213_COST_SIGN_ONLY** as pre-registered (BAR1 pass; G1-G4 pass; G5 fail). The OOS 0.412 keeps its sign under every stress - 20bp 0.107, honest switch costing 0.369, cap 0.369, dropping the high-turnover short-lookback picks 0.417 - so it is not a costing artefact; but the block-bootstrap CI of its mean OOS daily return includes zero, matching the marginal z@134 +0.040, so the H212 "adds OOS" is positive but statistically unproven. Honest caveats: the cap binds only 3 times (switch turnover is usually below 2x median), so S3 is nearly S2; the attribution uses member-level turnover and mixed IS/OOS block Sharpe. Paper only, zero capital, no promotion, no trade recommendation.
+
+### Backlog after this run
+1. Next forward-clock mark after the 2026-12-29 UTC bar closes (2026-12-30 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
+2. H214: a paired bootstrap of the reselected-minus-EW daily difference (the CI above is on the level, not the difference) and warmup sensitivity (W = 120/180/240), both pre-registered, before any more work on this family.
+
+Artifacts (strategy_lane, local only): `_refresh_iter241.py/.json/_raw.json`, `PREREG_iter241_H213.md`, `h213_cost_stress_iter241.py/.json`, `h213_stdout_iter241.txt`, `h213_stdout_iter241_check.txt`.
+
+## 2026-12-29 14:44 EST - iter245: H217 EW ensemble vs best-member selection (xsec family)
+
+Pointer: iter238-244 (H210-H216) are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter245.
+
+Data: refresh against Binance 1d - 7,992 overlapping closed closes, 0 mismatches, 0 new closed bars (the 2026-12-29 UTC bar is open until 2026-12-30 00:00 UTC), `daily_ohlcv.json` untouched (`_refresh_iter245.json`). Axis for the test is the frozen `daily_ohlcv_full_iter101.json` (N=2,319, 2020-08-18..2026-12-23), 10bp per unit turnover. Guard unchanged, gate closed - nothing promoted, no new members or trials.
+
+### Item taken from the honest backlog
+iter244's stated next hypothesis (H217): compare the equal-weight ensemble of all 36 xsec members against best-member selection at N=36 trials, to test whether H216's gate pass is an ensemble property or a selection artifact of picking the best-full member.
+
+### Pre-registration (written before computing: `strategy_lane/PREREG_iter245_H217.md`)
+36-member grid rebuilt exactly as H211/H216 (lb 7..60, k 1..3, equal/invvol, weekly blocks, start t=60, 10bp). EW ensemble = arithmetic mean of the 36 cost-net member streams (cost-overstated, since ensemble turnover only nets down; gross exposure 1). Paired stationary-block bootstrap of the mean daily difference (EW - best), B=5,000, mean block 7, seed 20261245, same resampled index on both streams; disjoint OOS halves. Gates: BAR1 reproduce H216 (full 1.357, IS 1.678, OOS 0.179, z36 +1.221, PBO S=10 0.171); G1 EW OOS > best OOS; G2 EW > best in BOTH OOS halves; G3 bootstrap CI lower bound > 0; G4 EW OOS > 0 and n_OOS >= 100.
+
+### Measured (`strategy_lane/h217_ensemble_vs_selection_iter245.json`; re-run reproduced the JSON byte-for-byte, sha256 322f4810...)
+| stream | full SR | IS SR | OOS SR (n=677) |
+|---|---|---|---|
+| best-full member lb21_k2_invvol | 1.357 | 1.678 | +0.179 |
+| EW ensemble of all 36 | 0.822 | 1.111 | -0.360 |
+
+DSR z at N=36: best +1.221, EW -0.107. OOS halves (EW / best): 0.281 / 1.036 and -1.305 / -0.990. Paired bootstrap mean daily difference (EW - best) -0.000274, 95% CI [-0.000787, +0.000218], 85.3% of draws <= 0.
+
+**Verdict as pre-registered: H217_SELECTION_ARTIFACT** (BAR1 pass; G1, G2, G3, G4 all fail). Reading: the equal-weight ensemble is worse than the selected member on the full sample, out of sample, and in both OOS halves; deflated at the family's own trial count it sits at z -0.11 while the best member sits at +1.22, and the paired difference is not distinguishable from zero (CI includes 0, point estimate negative). So H216's gate pass is not a property of the family as a portfolio - it is the reward for picking the single best-full member, consistent with H205/H208/H209. Honest caveat: the best member's OOS edge itself rests on one half (+1.04) and is negative in the other (-0.99), so neither stream is a usable edge. Paper only, zero capital, no promotion, no trade recommendation.
+
+### Backlog after this run
+1. H218: lane-wide trial accounting - recompute the DSR z of the best member at the accumulated trial count in the repo's `docs/trial_registry.jsonl` / `trial_registry_summary.json`, to check whether any family's gate pass survives the full recorded trial family (the other cheap item in this run's backlog).
+2. Next forward-clock mark after the 2026-12-29 UTC bar closes (2026-12-30 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
+
+Artifacts (strategy_lane, local only): `_refresh_iter245.py/.json/_raw.json`, `PREREG_iter245_H217.md`, `h217_ensemble_vs_selection_iter245.py/.json`, `h217_stdout_iter245.txt`, `h217_stdout_iter245_check.txt`.
+
+## 2026-12-29 17:52 EST - iter249: H221 (scope-limited) xsec PBO pass vs a correlation-matched null
+
+Markets: Tuesday evening EST; the lane axis is the frozen 8-symbol crypto core and the 2026-12-29 UTC bar is still open (closes 2026-12-30 00:00 UTC), so there are no new closed bars and no Binance refresh was needed - `daily_ohlcv.json` untouched. Axis for the test: `daily_ohlcv_full_iter101.json` (via discover.py). Guard unchanged, gate closed - nothing promoted, no new members or trials.
+
+Family table (`discover_run_iter249_stdout.txt`) bit-identical to iter145-248: best family **donchian** (20 members), best-full Sharpe **1.314**, best OOS **0.165**, DSRz@98 **+0.744**; funding_tilt 0.888 / OOS 0.936 / z -0.318. Degradation vs previous entry: **NONE**.
+
+### Item taken from the honest backlog
+iter248's backlog item H221 asked for PBO stability (block-size sensitivity + purged CSCV) of the two registry families that clear both gates (CRYPTO-BTC-MA, CMDT-SI-DONCH). **Blocked on this machine**: `data/edge_rounds/results.jsonl` stores only per-round best/worst stats and one PBO per family (no member return series), `queue_R-20261204-2.json` has the variant parameters but the family code lives in another repo, and the cached BTC-USD / SI=F price files are no longer on disk - any recomputation here would be a different implementation, not a reproduction. Cheapest runnable substitute with the same question: is the lane's own gate pass - H216's xsec PBO 0.171 at S=10 - beyond what **correlation alone** produces? H216/H217 calibrated only against iid noise.
+
+### Pre-registration (`strategy_lane/PREREG_iter249_H221.md`, written before computing)
+36-member grid rebuilt exactly as H217 (`run()`: lb 7..60, k 1..3, equal/invvol, weekly, start 60, 10bp); PBO = the H216/H217 CSCV function verbatim (S blocks, all C(S,S/2) complements, omega = OOS rank/(K+1)). Correlation-matched null: C = empirical 36x36 correlation of the member columns, eigendecomposed (negative eigenvalues clipped to 0), X_draw = Z @ diag(sqrt(w)) @ V^T with Z ~ N(0,1), seeds 20261249+draw; 100 draws at S=10, 40 at S=12; iid null (Z alone) at the same draws for comparison. BAR1: H216/H217 reproduction (best lb21_k2_invvol, full 1.357, IS 1.678, OOS 0.179, z36 +1.221, PBO S=6/8/10/12 = 0.25/0.20/0.171/0.146). G1: observed PBO(S=10) < correlated-null p05; G2: same at S=12; G3: correlated-null median PBO(S=10) < 0.5.
+
+### Measured (`strategy_lane/h221_pbo_corr_null_iter249.json`; re-run byte-identical, sha256 66cf3b14...)
+| null | S=10 median (p05, p95) | S=12 median (p05, p95) |
+|---|---|---|
+| iid noise | 0.498 | 0.494 |
+| correlation-matched | **0.530** (0.123, 0.854) | **0.521** (0.135, 0.862) |
+
+Observed xsec PBO: 0.171 at S=10, 0.146 at S=12 (H216 reproduced exactly). BAR1 all pass.
+
+**Verdict: H221_PBO_NULL_UNAFFECTED** (BAR1 pass; G1, G2, G3 fail). Reading: correlation alone does **not** flatter PBO - a 36-member grid with the family's empirical dependence structure reads a null median of 0.53, slightly *above* the iid 0.50 - so the naive 0.5 threshold is not distorted by correlation. The observed 0.171 sits in the null's lower tail (between p05 0.123 and the median) but does not clear the pre-registered 5% bar, so H216's PBO pass is suggestive but not statistically distinguishable from a no-edge family of this size and correlation. Combined with H217 (the pass is the reward for picking the best-full member), nothing changes in the lane's standing. Honest caveats: the Gaussian null keeps cross-member correlation but not heavy tails or time-varying vol; 40 draws at S=12 makes its p05 coarse; pbo() takes S even only by construction of the split-half complements. Paper only, zero capital, no promotion, no trade recommendation.
+
+### Backlog after this run
+1. Next forward-clock mark after the 2026-12-29 UTC bar closes (2026-12-30 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
+2. H221-registry stays blocked here: it needs the other lanes' member series (or their code plus price caches) before their PBO can be re-measured rather than re-implemented.
+
+Artifacts (strategy_lane, local only): `PREREG_iter249_H221.md`, `h221_pbo_corr_null_iter249.py/.json`, `h221_stdout_iter249.txt`, `discover_run_iter249_stdout.txt`.
+
 ## 2026-12-29 21:05 EST - iter252: H224 cost ladder for the best-OOS donchian member L40_vt0_dual0 (IS-gated)
 
 Pointer: iter250 (H222) and iter251 (H223) are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter252.
@@ -3097,3 +3184,326 @@ The IS edge of this member is not a cost artefact - at 30 bp (3x the default) th
 2. Next forward-clock mark after the 2026-12-30 UTC bar closes (2026-12-31 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
 
 Artifacts (strategy_lane, local only): `PREREG_iter252_H224.md`, `h224_cost_ladder_iter252.py/.json`, `h224_stdout_iter252.txt`, `h224_stdout_iter252_check.txt`.
+
+
+## 2026-12-29 23:56 EST - iter255: H227 cross-sectional momentum across the 8-symbol core
+
+Data: no refresh written - the 2026-12-30 UTC bar is open until 2026-12-31 00:00 UTC and nothing new has closed since iter254. Test on the frozen axis `daily_ohlcv_full_iter101.json` (N=2,319, 2020-08-18..2026-12-23), 10 bp per unit turnover. Guard unchanged, gate closed - nothing promoted, 1 new trial.
+
+### Item taken from the honest backlog
+iter254's backlog item 1 (candidate H227). The iter252 backlog item "DSR across the accumulated trial family" is already covered by H210 (iter238) and H218 (iter246) at every recorded N count (98..119,879), so it is not re-run here; the XSMOM item is the cheapest genuinely unrun one and uses existing data only.
+
+### Pre-registration (written before computing: `strategy_lane/PREREG_iter255_H227.md`)
+One fixed trial, no grid: rank the 8 symbols by trailing 60-bar return (causal, close[t-1]), rebalance every 5 bars, long top 2 / short bottom 2 equal-weight, dollar-neutral gross 1, 10 bp per unit one-way turnover. Base (null) = equal-weight buy-and-hold of all 8 on the same dates. Chronological 70/30 split. Gates: BAR1 data sanity; G1 OOS Sharpe > base OOS; G2 strategy > base in BOTH disjoint OOS halves; G3 stationary-block bootstrap (B=5,000, mean block 24, seed 20261255) 95% CI of the mean daily difference excludes zero; G4 n_OOS >= 100. Verdict H227_XSMOM_PROVEN iff all pass, else H227_XSMOM_NOT_PROVEN.
+
+### Measured (`strategy_lane/h227_xsec_momentum_iter255.json`; rerun byte-identical, sha256 2d85152f...)
+The first run left the descriptive turnover field as a placeholder (null); it was computed and the run repeated - no gate or Sharpe number changed, JSON identical on rerun.
+
+| series | full | IS | OOS |
+|---|---|---|---|
+| XSMOM long/short | 0.255 | 0.523 | -0.863 |
+| EW buy-and-hold base | 0.925 | 1.453 | -0.618 |
+
+Descriptive legs (full sample): long-only 0.673, short-only -0.480 - the short leg loses outright, so the dollar-neutral book gives up the market beta of the 2020-2026 crypto bull without earning it back from dispersion. Mean one-way turnover 0.0897/bar (~32.7/yr).
+
+| gate | result |
+|---|---|
+| BAR1 | pass - N 2,319, 8 symbols complete, 2,258 return bars |
+| G1 OOS > base | **fail** -0.863 vs -0.618 |
+| G2 both OOS halves | **fail** - half 1 +0.521 vs -0.023 (pass), half 2 -2.589 vs -1.337 (fail) |
+| G3 bootstrap CI | **fail** mean +0.00059, CI95 [-0.001998, +0.003153], 32.2% of draws <= 0 |
+| G4 n_OOS >= 100 | pass (678) |
+
+### Verdict: H227_XSMOM_NOT_PROVEN (BAR1, G4 pass; G1-G3 fail)
+Cross-sectional 60-bar momentum does not beat passive equal weight on this core: OOS it is worse than the base, the second OOS half is strongly negative, and the paired bootstrap CI of the mean difference spans zero. The only positive reading is the first OOS half and the IS figure (0.523), neither pre-registered as sufficient. Honest caveats: one fixed parameter set (no grid), a 678-bar OOS, and crypto's 2020-2026 beta makes the long-only base a hard null for a dollar-neutral book; the long-only leg is reported but no gate reads it. Paper only, zero capital, no promotion, no trade recommendation.
+
+### Backlog after this run
+1. Next forward-clock mark after the 2026-12-30 UTC bar closes (2026-12-31 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
+2. XSMOM branch closed for this axis; a further variant needs an information source other than price history (same conclusion as the cash-regime, hysteresis and regime-filter lines).
+
+Artifacts (strategy_lane, local only): `PREREG_iter255_H227.md`, `h227_xsec_momentum_iter255.py/.json`, `h227_stdout_iter255.txt`, `h227_stdout_iter255_check.txt`.
+
+## 2026-12-30 02:59 EST - iter258: H230 rolling-window PBO stability of the donchian grid
+
+Pointer: iter256 (H228 CSCV PBO - H228_DONCHIAN_PBO_GATE_FAIL on a mis-calibrated BAR1) and iter257 (H229 recalibrated null - H229_DONCHIAN_PBO_GATE_PASS, PBO 0.1748, 6.5th percentile of the noise null) ran since the iter255 section and are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter258.
+
+Data: no refresh written - the 2026-12-30 UTC bar is open until 2026-12-31 00:00 UTC, so nothing new has closed. Test on the frozen axis `daily_ohlcv_full_iter101.json` (N=2,319, 2020-08-18..2026-12-23), same 20-member donchian matrix as H228/H229 - no new members and no new data. The per-class snapshot files named in the run brief (`multi_ohlcv.json`, `yf/`, `yf2/`) are not present on disk in this environment, so the iteration stays on the 8-symbol crypto core. Guard unchanged, gate closed - nothing promoted, 0 new strategy trials (same matrix, statistic and S as H228/H229; only the measurement window varies).
+
+### Item taken from the honest backlog
+iter257's backlog item 1 (candidate H230): is the full-axis PBO 0.1748 a stable property of the grid, or one window's accident? Measured with rolling 500-bar windows, step 250, plus an end-anchored window.
+
+### Pre-registration (written before computing: `strategy_lane/PREREG_iter258_H230.md`)
+Same 20-member donchian matrix, PBO at S=16 via the H229 fast CSCV code. Windows of 500 bars, step 250. BAR1: full-axis PBO reproduces H229's 0.1748 (+-5e-5). G1: median window PBO < 0.5. G2: at least 6 of 8 windows < 0.5. G3: window PBO IQR <= 0.25. G4: mean over windows of the OOS percentile of the IS-best member >= 0.5. Verdict H230_ROLLING_PBO_STABLE iff BAR1 + G1..G4.
+
+### Measured (`strategy_lane/h230_rolling_pbo_iter258.json`; rerun byte-identical, sha256 762091fa...)
+BAR1 pass (full axis 0.1748). Window null (100 iid-noise seeds at 500 x 20, S=16): mean 0.5222, sd 0.2039, p5 0.2158, p50 0.5042, p95 0.8399.
+
+| window | PBO | mean OOS pct of IS-best | null pct |
+|---|---|---|---|
+| 0-500 | 0.6299 | 0.4321 | 70 |
+| 250-750 | 0.3230 | 0.6274 | 18 |
+| 500-1000 | 0.1373 | 0.8100 | 1 |
+| 750-1250 | 0.3727 | 0.5963 | 21 |
+| 1000-1500 | 0.3228 | 0.6070 | 18 |
+| 1250-1750 | 0.6003 | 0.4017 | 66 |
+| 1500-2000 | 0.5743 | 0.4795 | 63 |
+| 1750-2250 | 0.8862 | 0.2565 | 97 |
+| 1763-2263 | 0.8595 | 0.2638 | 96 |
+
+As run (9 windows): median 0.5743, min 0.1373, max 0.8862, IQR 0.3069, 4/9 below 0.5, mean OOS pct 0.4971 - G1 fail, G2 fail, G3 fail, G4 fail.
+
+Deviation recorded, not edited away: the prereg said 7 regular windows plus the end anchor (8), but the 250-step range also produced start 1750, so the run has 9. The prereg-intended 8-window subset is reported separately (`h230_prereg_subset_iter258.json`, post-hoc reconciliation, no gate regraded): median 0.4735, IQR 0.2847, 4/8 below 0.5, mean OOS pct 0.5272 - G1 pass, G2 fail, G3 fail, G4 pass.
+
+### Verdict: H230_ROLLING_PBO_UNSTABLE
+Both readings fail G2 and G3, so the verdict does not depend on the window-count deviation. The window PBO swings from 0.137 (500-1000, 1st percentile of the null) to 0.886 (1750-2250, 97th), and the recent windows are the bad ones (last three 0.574 / 0.886 / 0.860, null percentiles 63 / 97 / 96) - the full-axis 0.1748 is dominated by the earlier part of the axis and is not a stable property across time. The IS-best member also jumps across windows (e.g. L55_vt1_dual1 dominates 500-1000 with 8,955 of 12,870 splits, L40_vt0_dual0 dominates 1250-1750 with 4,399), i.e. the grid's favourite is not persistent. Honest caveat: 500-bar windows with S=16 give 31-bar blocks, so each window's Sharpe is noisy and window PBOs under the null are themselves wide (sd 0.20); this test cannot separate "the grid is unstable" from "window estimates are noisy". What it does show is that the single full-axis PBO should not be read as evidence of low selection overfitting across time. Paper only, zero capital, no promotion, no trade recommendation.
+
+### Backlog after this run
+1. Candidate H231: window-length sensitivity of the same statistic (500/750/1000 bars, preregistered together) to separate window noise from real instability - only if the longer windows agree does the full-axis number regain meaning.
+2. Next forward-clock mark after the 2026-12-30 UTC bar closes (2026-12-31 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
+
+Artifacts (strategy_lane, local only): `PREREG_iter258_H230.md`, `h230_rolling_pbo_iter258.py/.json`, `h230_stdout_iter258_rerun.txt`, `h230_prereg_subset_iter258.py/.json`.
+
+## 2026-12-30 06:07 EST - iter261: H233 volatility-scaled momentum (per-symbol inverse-vol weights) on the donchian book
+
+Pointer: iter260 (H232, funding-extreme cash gate, H232_FUNDING_EXTREME_REGIME_FAIL, 74th percentile of the matched null) is logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter261.
+
+Data: no refresh written - iter260's Binance refresh at 06:02 EST had 0 new closed bars and 0 mismatches, and the last closed bar is still 2026-12-29 UTC (the 2026-12-30 UTC bar closes 2026-12-31 00:00 UTC), so nothing new has closed. Test on the frozen axis `daily_ohlcv_full_iter101.json` (N=2,319, 2020-08-18..2026-12-23), 10 bp per unit one-way turnover. One new trial.
+
+### Item taken from the honest backlog
+iter260's backlog item 1 (candidate H233): volatility-scaled momentum - per-symbol inverse-vol weights before the 30-day vol target - a distinct mechanism from the two failed cash-timing gates (H231 BTC-200d trend, H232 funding-extreme).
+
+### Pre-registration (written before computing: `strategy_lane/PREREG_iter261_H233.md`)
+Frozen L55_vt1_dual1 donchian book (harness verbatim from h231); only the weighting changes: sigma_s[t] = stdev of symbol s daily returns over t-20..t-1 x sqrt(365) (causal), u = pos/sigma, gross-preserving normalisation (gross = number of non-zero positions), own turnover at 10 bp, then the identical recursive 30-day vol target. Gates are the standing promotion rule: G1 OOS Sharpe > base OOS; G2 both disjoint OOS halves > base; G3 stationary block bootstrap (B=5000, mean block 24, seed 20261261) 95% CI of the mean OOS daily return difference excludes zero; G4 n_OOS >= 100. BAR1: base full 1.314 +-0.002, no NaN, sigma truncation invariance, axis sanity. Verdict H233_VOLSCALED_MOM_PROMOTED iff BAR1 and G1..G4 all pass; else H233_VOLSCALED_MOM_NOT_PROVEN.
+
+### Measured (`strategy_lane/h233_volscaled_mom_iter261.json`, sha256 7dd2685c...; rerun byte-identical)
+BAR1 **passes**: base full 1.31388 -> 1.314, no NaN, sigma truncation-invariant, axis clean. T=2263 returns, OOS = last 30% (679 bars, 2025-02-13 .. 2026-12-23, halves split 2026-01-18/19).
+
+| series | full | OOS | maxDD | mean turnover | mean vol-target scale |
+|---|---:|---:|---:|---:|---:|
+| base L55_vt1_dual1 | 1.314 | **0.016** | -52.1% | 0.538 | 0.813 |
+| **inverse-vol variant** | **1.190** | **0.785** | -69.7% | 1.132 | 0.570 |
+
+OOS halves base [0.131, -0.106] vs variant [0.300, 1.389].
+
+Gates: G1 **pass**, G2 **pass**, G3 **fail** (mean daily OOS diff +0.00221, CI95 [-0.00030, +0.00502], 4.28% of bootstrap draws <= 0), G4 **pass** (n_OOS 679).
+
+**Verdict as pre-registered: H233_VOLSCALED_MOM_NOT_PROVEN.** Reading: inverse-vol weighting lifts OOS Sharpe 0.016 -> 0.785 and beats the base in both OOS halves (strongly in the second), but the stationary-bootstrap CI of the daily mean difference straddles zero - the improvement is not significant at the pre-declared bar. It also doubles turnover (0.54 -> 1.13), worsens maxDD (-52% -> -70%), and the 30-day target ends up cutting the average scale 0.81 -> 0.57. Honest caveats: the base OOS reads 0.016 here on 679 bars vs 0.130 at iter259's 636-bar common window - same series, OOS start 43 bars earlier, so the OOS level is window-sensitive while the gates compare both books on the identical window; the recursive vol target makes the series path-dependent. Paper only, zero capital, no promotion, no trade recommendation.
+
+### Backlog after this run
+1. Next forward-clock mark after the 2026-12-30 UTC bar closes (2026-12-31 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
+2. Cash-timing (H231/H232) and vol-scaling (H233) have now all failed their pre-declared bars; a further donchian variant needs a new information source, not another re-weighting of the same book.
+
+Artifacts (strategy_lane, local only): `PREREG_iter261_H233.md`, `h233_volscaled_mom_iter261.py/.json`, `h233_stdout_iter261.txt`, `h233_stdout_iter261_check.txt`.
+
+## 2026-12-30 09:10:00 EST - iter264: H236 family-deflated OOS Sharpe of the donchian re-weighting variants
+
+Pointer: iter262 (H234 xsec momentum) and iter263 (H235 cost survival) are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter264.
+
+Data: no refresh written - the 2026-12-30 UTC bar is open until 2026-12-31 00:00 UTC, so nothing new has closed since iter263's check. Test on the frozen axis `daily_ohlcv_full_iter101.json` (N=2,319, 2020-08-18..2026-12-23), 10 bp per unit turnover. Guard unchanged, gate closed - nothing promoted, no new strategy trial (accounting only).
+
+### Item taken from the honest backlog
+iter263's backlog item 2: costs are not what kills the H234 lift - the bootstrap is; the next trial needs a pre-registered multiple-testing-aware evaluation across the variant family. Six re-weightings of the frozen `L55_vt1_dual1` book have now been recorded and every one was judged on its own bootstrap, never against the fact that six were searched.
+
+### Pre-registration (written before computing: `strategy_lane/PREREG_iter264_H236.md`)
+Family F = the six recorded OOS Sharpes read from the artifacts: H231 v_a 1.059 / v_b 1.060, H232 v_a 0.393 / v_b 0.376, H233 0.785, H234 0.822 (cost levels of H235 are the same strategy at different costs and are not counted). Statistic: Bailey-Lopez de Prado deflated Sharpe of the family max, with V = population variance of the six per-bar OOS Sharpes, SR0 = sqrt(V)*((1-E)*Phi^-1(1-1/N) + E*Phi^-1(1-1/(N e))), skew/kurtosis of the max trial's OOS series (rebuilt verbatim), z = (SR_d-SR0)*sqrt(T-1)/sqrt(1-g3*SR_d+(g4-1)/4*SR_d^2). BAR1 = rebuild reproductions. G1: DSR(N=6) >= 0.95; G2: DSR(N=98) > 0.50; G3: DSR(N=6, estimation-noise null V=se^2) >= 0.95.
+
+### Measured (`strategy_lane/h236_family_dsr_iter264.json`, sha256 11a7c6db...; rerun byte-identical)
+BAR1 **passes**: base full 1.31388 -> 1.314; H234 OOS 0.8221; H231 v_b OOS 1.0604 with in-window base OOS 0.1303. Family max is **H231 v_b 1.060**, not H234.
+
+| deflation | SR0 (per bar) | z | DSR |
+|---|---:|---:|---:|
+| N=4 (primary variants), empirical V | 0.01355 | +1.128 | **0.870** |
+| N=6 (all recorded), empirical V | 0.01896 | +0.983 | **0.837** |
+| N=98 (family table), empirical V | 0.03679 | +0.503 | **0.693** |
+| N=6, estimation-noise null V=se^2 | 0.05159 | +0.105 | **0.542** |
+| H234 alone, N=6, descriptive | 0.01896 | +0.750 | 0.773 |
+
+Gates: G1 **fail** (0.837 < 0.95), G2 pass (0.693 > 0.50), G3 **fail** (0.542 < 0.95).
+
+**Verdict as pre-registered: H236_FAMILY_DSR_LUCK.** The best OOS Sharpe in the re-weighting family is not significant after deflating for six recorded trials - DSR 0.837 at N=6 (0.870 even with only the four primary variants), 0.542 under the estimation-noise null, and 0.693 at the 98-trial family-table count. This is the multiple-testing-aware statement the individual bootstraps could not make: the three mechanisms' OOS lifts (0.785, 0.822, 1.060) are consistent with the max of six correlated noise trials. Note the family max is H231's cash gate, which failed its own matched-null gate (G4, iter259), and H234 - the strongest by full-sample Sharpe and the one H235 costed - deflates lower still (0.773). Honest caveats: OOS windows differ in length (679 bars for H233/H234, 636 for H231/H232, same end date) and the trials are highly correlated, so both V and N=6 are lower bounds; the max trial's OOS kurtosis is 37.2 (fat tails), which the DSR denominator accounts for. Paper only, zero capital, no promotion, no trade recommendation.
+
+### Backlog after this run
+1. Next forward-clock mark after the 2026-12-30 UTC bar closes (2026-12-31 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
+2. The re-weighting line is now closed at the family level as well: cash-timing, vol-scaling and xsec momentum each failed their own bars and the family max fails deflation. A next trial needs a new information source (data outside the book's own history), not another re-weighting, cost sweep or selection statistic.
+
+Artifacts (strategy_lane, local only): `PREREG_iter264_H236.md`, `h236_family_dsr_iter264.py/.json`, `h236_stdout_iter264.txt`, `h236_stdout_iter264_check.txt`.
+
+## 2026-12-30 12:20 EST - iter267: H239 CSCV PBO over the flow-tilt family (selection-luck audit of H238)
+
+Markets: Wednesday 12:20 EST; crypto-only lane. No refresh written - the 2026-12-30 UTC bar is open until 2026-12-31 00:00 UTC, and this audit reuses H238's raw 1000-bar pull for the `taker_buy_base` join.
+
+Family table (`discover_run_iter267_stdout.txt`, axis `daily_ohlcv_full_iter101.json` 2020-08-18 .. 2026-12-23 N=2319) identical to iter145-266: best family **donchian** (20 members), best-full Sharpe **1.314**, best OOS **0.165**, DSRz@98 **+0.744** (funding_tilt 0.888 / OOS 0.936 / z -0.318). Degradation vs previous entry: **NONE**.
+
+### Item taken from the honest backlog
+iter266 backlog item 1 (candidate H239): CSCV PBO (S=16) over the flow-tilt family before any promotion reading of H238 - the H236/H237 lesson is that a single-trial pass can be selection luck.
+
+### Pre-registration (`PREREG_iter267_H239.md`, written before computing)
+Six fixed members on the frozen `L55_vt1_dual1` harness: neutral (m=1), z5_20, z10_40, z20_60 (the H238 trial), mirror (m = 1 - 0.5 z(20,60)), z10_60; windows fixed, no grid. BAR1: no NaN, T>=800, and the z20_60 / neutral full and OOS Sharpes must reproduce the H238 JSON to 1e-6. Null calibration: 20 circular time-shifts of each symbol's agg (seed 20261267), PBO S=16 each. Gates: G1 PBO16 < 0.5; G2 PBO8 and PBO12 < 0.5 and range <= 0.15; G3 mean OOS percentile of the IS-best >= 0.5; G4 observed PBO16 <= min of the 20 nulls (p <= 0.05). `H239_FLOW_PBO_ROBUST` iff all; else `H239_FLOW_PBO_LUCK`.
+
+### Measured (`h239_pbo_flow_iter267.json`, sha256 4d572b8c...; rerun byte-identical)
+BAR1 **passes**: z20_60 1.167 / 1.256 and neutral 0.522 / -0.129 reproduce H238 exactly. T=933 returns, OOS = last 30% (280 bars).
+
+| member | full | OOS |
+|---|---:|---:|
+| neutral | 0.522 | -0.129 |
+| z5_20 | 1.120 | 1.213 |
+| z10_40 | 1.161 | 1.204 |
+| z20_60 (H238) | 1.167 | 1.256 |
+| mirror | 1.126 | 1.194 |
+| z10_60 | 1.167 | 1.212 |
+
+PBO: S=8 **0.357** (70 splits), S=12 **0.277** (924), S=16 **0.249** (12,870). Mean OOS percentile of the IS-best: 0.54 / 0.609 / 0.600. At S=16 the IS-best is z20_60 in 5,830 splits, z10_60 4,434, mirror 1,642, z10_40 812, neutral 152, z5_20 0.
+
+Null calibration (20 shifted-agg draws): PBO16 min **0.167**, median 0.501; observed 0.249 -> empirical p = **0.143**.
+
+Gates: BAR1 pass, G1 pass, G2 pass, G3 pass, G4 **fail**.
+
+**Verdict as pre-registered: H239_FLOW_PBO_LUCK.** Reading: the PBO is low in absolute terms (a quarter of splits put the IS-best below the family OOS median, vs 0.84-0.89 for the donchian re-weighting family), so this is weak evidence for selection luck - but the pre-registered null gate cannot separate 0.249 from the shifted-agg null at 5% (one of 20 null draws reached 0.167 by chance, p 0.143). The binding verdict is LUCK: H238 stays a candidate only, no promotion, no trade recommendation. Caveats unchanged: 933-return reduced-power window, near-duplicate members make PBO a coarse instrument, and PBO says nothing about whether the flow signal is real out of sample.
+
+### Backlog after this run
+1. Next forward-clock mark after the 2026-12-30 UTC bar closes (2026-12-31 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
+2. Pointer: iter265 (H237 corr regime) and iter266 (H238 agg flow) are logged in `strategy_lane/ITERATION_LOG.md`. The flow-tilt line needs a genuinely different test (more members, S=32, or an out-of-regime window) - not another statistic on the same 933 bars.
+
+Artifacts (strategy_lane, local only): `PREREG_iter267_H239.md`, `h239_pbo_flow_iter267.py/.json`, `h239_stdout_iter267.txt`, `discover_run_iter267_stdout.txt`.
+
+## 2026-12-30 15:29 EST - iter270: H242 time-constant vs time-varying multiplier pool
+
+Pointer: iter268 (H240) and iter269 (H241) are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter270.
+
+Data: no refresh written - nothing has closed since iter269's check at 14:24 EST (last closed bar 2026-12-29 UTC, next close 2026-12-31 00:00 UTC). Test on the frozen axis `daily_ohlcv_full_iter101.json` + `_refresh_iter269_raw.json`, 10 bp per unit turnover. Guard unchanged, gate closed - nothing promoted, 0 new trials (controls only).
+
+### Item taken from the honest backlog
+iter269's backlog item 1 (candidate H242): locate the residual generic lift found by H240 (generic to any gross-preserving iid multiplier) and H241 (not primarily the vol-target recursion) - compare a time-constant per-symbol multiplier (pure cross-sectional re-weighting) against the time-varying iid pool (cross-sectional + timing) on the same window.
+
+### Pre-registration (written before computing: `strategy_lane/PREREG_iter270_H242.md`)
+Harness verbatim from h241 (frozen `L55_vt1_dual1`, 10 bp own turnover, recursive 30-day vol target, T=933, OOS = last 30% = 280 bars). C2 = the h240/h241 iid pool, m ~ U[0.5,1.5] per (symbol, day), seeds 20261368+s; C3 = m ~ U[0.5,1.5] per symbol, fixed for all days, seeds 20261468+s; 20 seeds each. BAR1: F0 0.522/-0.129 and F1 1.167/1.256 reproduced within 0.02, T=933, no NaN. Metric d = median OOS Sharpe(C3) - median OOS Sharpe(C2) on the VT-ON harness (VT-OFF descriptive only). `H242_LIFT_IS_CROSSSECTIONAL` iff d >= -0.05; `H242_LIFT_NEEDS_TIMING` iff d <= -0.20; else `H242_PARTIAL`.
+
+### Measured (`strategy_lane/h242_time_constant_mult_iter270.json`, sha256 56cdfc71...; rerun stdout identical)
+BAR1 **passes exactly**: F0 0.5217 / -0.1292, F1 1.1668 / 1.2560, T=933, no NaN.
+
+| pool | VT ON full / OOS median | OOS p95 | VT OFF OOS median |
+|---|---:|---:|---:|
+| C2 time-varying iid | 1.137 / 1.197 | 1.274 | 1.624 |
+| C3 time-constant per symbol | 1.149 / **1.233** | 1.323 | 1.656 |
+
+d(ON) = **+0.036**, d(OFF) = +0.032. All 20 C3 seeds beat F0's OOS (fraction 1.00); C3 beats C2 seed-by-seed in 14 of 20 pairs.
+
+### Verdict: H242_LIFT_IS_CROSSSECTIONAL (BAR1 pass; d = +0.036 >= -0.05)
+A multiplier that never varies in time - only re-weights symbols cross-sectionally - matches (slightly exceeds) the time-varying pool's OOS median, so the residual generic lift after H240/H241 is cross-sectional re-weighting, not market timing. The flow-tilt line is now closed for promotion: H238's lift is generic to the multiplier distribution (H240), not the vol-target recursion (H241), and not timing (H242). H238 stays a candidate, not promoted. Power caveat unchanged: 933 returns from 2024-04, so a null is "not visible", not disproof. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. The flow-tilt line is closed; a further variant needs an information source other than the book's own history (same conclusion as the cash-regime and hysteresis lines).
+2. Next forward-clock mark after the 2026-12-30 UTC bar closes (2026-12-31 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
+
+Artifacts (strategy_lane, local only): `PREREG_iter270_H242.md`, `h242_time_constant_mult_iter270.py/.json`, `h242_stdout_iter270.txt`, `h242_stdout_iter270_check.txt`.
+
+## 2026-12-30 18:29 EST - iter273: H245 funding-rate carry on the dollar-neutral XS book
+
+Pointer: iter271 (H243 XS momentum) and iter272 (H244 vol-scaled XS momentum) are logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter273.
+
+Markets: Wednesday 18:29 EST; the US equity session is closed and the lane axis is the frozen 8-symbol crypto core, so crypto only. Binance check: 7,944 overlapping daily bars (993/symbol), 0 close mismatches; the raw cache's newest bar is 2026-12-30, still forming until 2026-12-31 00:00 UTC, so no new closed bar since iter272's check. Axis `daily_ohlcv_full_iter101.json` unchanged.
+
+Family table (`discover_run_iter273_stdout.txt`, axis 2020-08-18 .. 2026-12-23 N=2319): bit-identical to iter145-272. Best family **donchian** (20 members), best-full Sharpe **1.314**, best OOS **0.165**, DSRz@98 **+0.744** (funding_tilt 0.888 / OOS 0.936 / z -0.318). Degradation vs previous entry: **NONE**.
+
+### Item taken from the honest backlog
+iter272 backlog item 1: the XS-momentum line is flat, so a third attempt must bring genuinely new information (funding-rate carry on the same dollar-neutral book) or the line should be closed. This is that attempt, with funding as a new information source. (The other candidate, DSR across the accumulated trial family, is already covered by iter246-248 H218-H220 on the registry.)
+
+### Pre-registration (`strategy_lane/PREREG_iter273_H245.md`, written before computing)
+Harness verbatim from h243/h244 (T0 from quote-volume coverage + 60, 10 bp own turnover, recursive 30-day vol target capped 2x, T=933, OOS = last 30% = 280 bars). Signal, no lookahead: `carry_s(t) = -sum(fundingRate for settlements with Dt-24h < fundingTime <= Dt)` using `funding_rates_iter99.json`; every settlement in the window is known at the close of t-1. Primary (one test, k=2 fixed): rank by carry descending, long top 2 / short bottom 2, equal weight, dollar-neutral. Controls: F0 donchian, B = H243 XS20_k2 raw equal, 200-seed random 2/2 null (seeds 20261773+s). BAR1: F0 0.522/-0.129 within 0.02, T=933, no NaN, B within 0.02. Verdict: `H245_CARRY_LIFT` iff OOS >= null p95 AND OOS > F0 OOS AND OOS > B OOS; `H245_CARRY_PARTIAL` iff OOS >= null p50; else `H245_CARRY_NULL`.
+
+### Measured (`strategy_lane/h245_funding_carry_iter273.json`, sha256 b89dd87f...; rerun stdout byte-identical, sha256 d5ba4590...)
+BAR1 **passes exactly**: F0 full 0.5217 / OOS -0.1292, T=933, no NaN; B reproduced exactly (0.0299 / -0.0177).
+
+| book (VT ON) | full | OOS |
+|---|---:|---:|
+| F0 donchian base | 0.522 | -0.129 |
+| B XS20_k2 raw equal (H243) | 0.030 | -0.018 |
+| **H245 carry k2 equal (primary)** | **-1.117** | **-3.327** |
+| null median (200 seeds) | -2.820 | -3.765 |
+| null p95 OOS | | -1.931 |
+
+Descriptive: carry k1 -1.601 / -3.406; carry k3 -1.059 / -3.040; carry k2 1/vol -1.092 / -3.514; momentum+carry rank-sum +0.090 / -1.292.
+
+### Verdict: H245_CARRY_PARTIAL (as pre-registered) - read honestly, a null
+OOS (-3.327) clears the random-selection null p50 (-3.765) but is far below the null p95 (-1.931) and below both F0 (-0.129) and H243's (-0.018): funding carry on this 8-symbol universe is a losing book, and every carry variant is deeply negative OOS. The least bad (momentum+carry rank-sum, -1.292) still loses to both baselines. Standing promotion rule: OOS not better than base, both OOS halves not better, 5000-draw block-bootstrap 95% CI of the mean daily difference (primary - B) [-0.0046, +0.0005] includes zero, n_OOS 280 -> **NOT_PROVEN**. No promotion, no candidate status. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. XS-momentum line closed at the construction level: equal-weight raw, vol-scaled dollar-neutral and funding carry are all at or below the donchian base OOS. Reopen only with a genuinely different information source.
+2. Next forward-clock mark after the 2026-12-30 UTC bar closes (2026-12-31 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
+
+Artifacts (strategy_lane, local only): `PREREG_iter273_H245.md`, `h245_funding_carry_iter273.py/.json`, `h245_stdout_iter273.txt`, `h245_stdout_iter273_check.txt`, `discover_run_iter273_stdout.txt`. Nothing pushed to GitHub beyond this docs log.
+
+
+## 2026-12-30 21:45 EST - iter277: H250 does the frozen donchian base rule transfer to a US equity/ETF universe?
+
+Pointer: iter276 (H248 BAR1 fail -> H249 asymmetric short channel, H249_ASYM_NULL) is the immediately preceding run and is logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter277.
+
+Data: `_h250_yf_raw.json` - Yahoo daily adjusted closes refetched 2026-12-30 for the 11 symbols the job's per-asset-class set names (SPY QQQ IWM TLT GLD AAPL MSFT NVDA AMZN GOOGL META), 2,512 bars 2017-01-03..2026-12-30 (the cached scratch copy had been pruned). The crypto axis is the frozen `daily_ohlcv_full_iter101.json` (N=2,319, 2020-08-18..2026-12-23); no Binance refresh was needed for a universe-transfer test on a frozen axis. 10 bp per unit turnover. Guard unchanged, gate closed - nothing promoted, 1 new trial.
+
+### Item taken from the honest backlog
+iter276's backlog item 1: "a further variant needs a different signal construction or universe". This is the universe half - the highest-Sharpe member of the donchian family, L55_vt1_dual1, applied verbatim to a non-crypto multi-asset universe with no parameter chosen on the new data. (The DSR-across-the-trial-family item was not taken: iter246-248 H218-H220 already closed it.)
+
+### Pre-registration (written before computing: `PREREG_iter277_H250.md`)
+Rule verbatim `discover.donchian_family()` for L=55, vt=True, dual=True with only SYMS and the price matrix replaced; dollar-neutral, gross 1, 10 bp turnover, 30-day vol target (cap 2.0 at 0.30 annualised), ANN=sqrt(365) as in discover (a constant factor - it cannot change a Sharpe comparison). Benchmark: equal-weight buy-and-hold of the same 11 symbols, same days, no cost. Chronological 70/30. BAR1: crypto core base full 1.314 +-0.002 and OOS 0.016 +-0.002. G1 equity OOS > 0; G2 equity OOS > EW OOS; G3 both OOS halves > 0; G4 5000-draw stationary-block bootstrap (mean block 24, seed 20261277) 95% CI of mean daily difference (rule - EW) excludes 0; G5 n_OOS >= 100. `H250_TRANSFERS` iff all.
+
+### Measured (`strategy_lane/h250_asset_transfer_iter277.json`, `h250_stdout_iter277.txt`)
+| book | full | IS | OOS |
+|---|---:|---:|---:|
+| BAR1 crypto core L55_vt1_dual1 | 1.314 | 1.785 | 0.016 |
+| equity rule, 11 symbols | **-0.957** | -0.634 | **-1.716** |
+| EW buy-and-hold, same days | 1.261 | 1.245 | 1.313 |
+
+OOS halves: **-2.036 / -1.404**. n_OOS 737. Days in market 70.0%, mean turnover 0.846/bar. Bootstrap of the OOS daily difference: mean **-0.00210**, 95% CI **[-0.00319, -0.00102]**, P(<=0) = **1.000**.
+
+### Verdict: H250_NOT_PROVEN (BAR1 pass exactly; G1-G4 fail, G5 pass)
+Reading: the frozen crypto trend rule does not transfer - it is negative in-sample and worse out-of-sample on US equities/ETFs while equal-weight buy-and-hold earns +1.31 OOS, and the difference is negative with a bootstrap CI entirely below zero, so this is a clear negative, not a marginal null. The donchian edge on the 8-symbol crypto core is therefore not a generic "trend-following works" effect. Honest caveats: (a) the rule is dollar-neutral while the EW benchmark is long-only, so part of the OOS gap is the equity risk premium - but G1 (OOS > 0) fails on its own at -1.72, so the negative conclusion does not rest on that comparison; (b) the vol-target level 0.30 is crypto-calibrated and was deliberately not tuned; (c) the 2017-2026 window is a secular bull market, which makes the negative result stronger, not weaker. No promotion, paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. A long-only variant on the equity universe is a *new* hypothesis (dual=False, or a beta-matched benchmark) and would need its own pre-registration - it is not run here.
+2. Next forward-clock mark after the 2026-12-31 UTC bar closes (2027-01-01 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
+
+Artifacts (strategy_lane, local only; data file kept): `_h250_yf_raw.json`, `PREREG_iter277_H250.md`, `h250_asset_transfer_iter277.py/.json`, `h250_stdout_iter277.txt`. Nothing pushed to GitHub except this log section.
+
+## 2026-12-31 00:55 EST - iter281: H254 donchian PBO under a stratified (within-IS / within-OOS) block-permutation null
+
+Markets: Thursday 00:55 EST, US equities closed overnight and the lane axis is the frozen 8-symbol crypto core anyway, so crypto only. Binance refresh: 7,992 overlapping closed bars (8 symbols), 0 mismatches, **0 new closed bars** - the newest raw bar (2026-12-31) is still forming, next close 2027-01-01 00:00 UTC. `daily_ohlcv.json` untouched (`_refresh_iter281.json/_raw.json`).
+
+Family table (`discover_run_iter281_stdout.txt`, axis `daily_ohlcv_full_iter101.json` 2020-08-18 .. 2026-12-23 N=2319): bit-identical to iter145-280. Best family **donchian** (20 members), best-full Sharpe **1.314**, best OOS **0.165**, DSRz@98 **+0.744** (funding_tilt 0.888 / OOS 0.936 / z -0.318). Degradation vs previous entry: **NONE**.
+
+### Item taken from the honest backlog
+iter280 backlog: the common-permutation null's declared caveat was that a circular block shift moves blocks across the IS/OOS boundary in a way the real series does not. This run replaces it with a stratified permutation that never crosses the boundary. No new market bar has closed, so the forward mark is still unavailable; the PBO estimator-validity question is the one open sub-item.
+
+### Pre-registration (`PREREG_iter281_H254.md`, written before computing)
+20-member discover.py donchian grid, identical code path; CSCV S=16, all 12,870 splits on the common window t>=56 (T=2263); stratified null = 100 surrogates (block 24, seed 20261281), each drawing independent circular block permutations inside IS rows [0,1584) and OOS rows [1584,2263), identically for all members (keeps marginals, local dependence, contemporaneous cross-section and segment lengths; destroys IS->OOS alignment; no block spans the split). p_value = P(PBO_null_strat <= PBO_obs). BAR1 also re-derives the H253 global null with its original seed and code. Gates: BAR1 best-full full 1.3139 +-0.002 / OOS 0.0164 +-0.002, observed PBO 0.1748 +-0.005, global null median 0.147 +-0.005 and p 0.560 +-0.02; G1 PBO < 0.5; G2 p_stratified < 0.10; G3 median OOS Sharpe of the IS-best > 0. Verdict `H254_DONCHIAN_PBO_SURVIVES_STRATIFIED` iff all, else `H254_DONCHIAN_PBO_NULL_INDISTINCT_STRATIFIED`.
+
+### Measured (`h254_donchian_pbo_stratified_null_iter281.json`, rerun byte-identical: JSON sha256 9aa8eeca..., stdout 1ed8aec0...)
+BAR1 **passes**: L55_vt1_dual1 full **1.3139**, IS 1.7854, OOS **0.0164**; PBO **0.1748**; median OOS Sharpe of the IS-best +0.0591. The H253 global null reproduces exactly: median **0.147**, 5th pct 0.009, 95th pct 0.460, mean 0.193, p_value **0.560**.
+
+Stratified null PBO (split row 1584 of 2263): median **0.105**, 5th pct 0.005, 95th pct 0.465, mean 0.156, **p_value 0.610**.
+
+Gates: G1 pass (0.1748 < 0.5), G2 **fail** (0.610 >= 0.10), G3 pass (+0.0591 > 0).
+
+**Verdict as pre-registered: H254_DONCHIAN_PBO_NULL_INDISTINCT_STRATIFIED.** Reading: keeping every block inside its own segment makes the no-persistence null tighter still (median 0.105 stratified vs 0.147 common vs 0.304 independent), and the observed 0.1748 sits above all three medians (p 0.24 / 0.56 / 0.61). Under the most faithful of the three nulls the family PBO carries no evidence of a generalising member ranking. The iter100 "PASS" on G1 alone is therefore uninformative under every null construction tried, and the PBO line is closed for good - the only remaining evidence path is the forward mark. Caveats: within-segment permutation still splices block boundaries the real series does not have; one-sided p; three nulls on one family is itself a selection surface, and none of them passes. Paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. Donchian PBO line: **CLOSED** under independent (p 0.24), common (p 0.56) and stratified (p 0.61) nulls. Do not cite 0.175 as a promotion signal in any future summary.
+2. Next clock events: forward mark after the 2026-12-31 UTC bar closes (2027-01-01 00:00 UTC); funding promotion check 2027-02-18. No other runnable item in the honest backlog.
+
+Artifacts (local only): `_refresh_iter281.py/.json/_raw.json`, `discover_run_iter281_stdout.txt`, `PREREG_iter281_H254.md`, `h254_donchian_pbo_stratified_null_iter281.py/.json`, `h254_stdout_iter281.txt`, `h254_stdout_iter281_check.txt`.
+
+## 2026-12-31 15:53 EST - iter300: clock-check only - no runnable hypothesis, no new trial
+
+Markets: Thursday 15:53 EST, US equities open; lane axis is the frozen 8-symbol crypto core, so crypto only. Binance refresh (`_refresh_iter300.py/.json/_raw.json`): 7,992 overlapping closed bars (8 symbols), 0 mismatches, **0 new closed bars** - the 2026-12-31 UTC bar is still forming (next close 2026-12-31 19:00 EST / 2027-01-01 00:00 UTC). `daily_ohlcv.json` untouched.
+
+Family table (`discover_run_iter300_stdout.txt`, axis `daily_ohlcv_full_iter101.json` 2020-08-18 .. 2026-12-23 N=2319): bit-identical to iter145-299. Best family **donchian** (20 members), best-full Sharpe **1.314**, best OOS **0.165**, DSRz@98 **+0.744** (funding_tilt 0.888 / OOS 0.936 / z -0.318). Degradation vs previous entry: **NONE**.
+
+### Item taken from the honest backlog
+None is runnable. Only clock events remain: forward mark after the 2026-12-31 UTC bar closes (2026-12-31 19:00 EST) and the funding promotion check at 8 weeks (2027-02-18). The "next hypotheses" list is exhausted (last H81/H82, both closed) and every family line is closed (PBO line closed at H254); another in-window statistic would be a selection surface, not evidence (iter281 reading).
+
+### What was run (`iter300_run.json`, sha12 eecc0b7b9152)
+Refresh + discover + integrity read of the persisted forward clock (`donchian_forward_clock_iter282.json`, sha12 b68d856fd90d, unchanged: FORWARD_CLOCK_OPEN, as_of 2026-12-30, BAR1 true, 8 symbols FLAT, gross 0.0, equity 1.0, 0.91 weeks, kill rule not triggered). **No new trial**: new_trials = 0.
+
+### Verdict
+**NO_NEW_TRIAL_CLOCK_PENDING.** Next runnable action is the forward mark after 2026-12-31 19:00 EST. Paper only, zero capital, no trade recommendation.
+
+Artifacts (local only): `_refresh_iter300.py/.json/_raw.json`, `discover_run_iter300_stdout.txt`, `iter300_run.json`. Docs log pushed to antigravity_review_Nov192026 origin/main.
