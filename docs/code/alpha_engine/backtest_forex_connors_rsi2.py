@@ -41,7 +41,7 @@ def compute_stats(trades):
 def make_trade(symbol, side, entry_date, entry_px, exit_date, exit_px, cost_bps=0.05):
     mult = 1.0 if side == "long" else -1.0
     gross = (exit_px - entry_px) / entry_px * mult
-    net = gross - cost_bps / 10000
+    net = gross * 100 - cost_bps / 100
     return {
         "symbol": symbol, "side": side,
         "entry_ts": pd.Timestamp(entry_date).strftime("%Y-%m-%d"),
