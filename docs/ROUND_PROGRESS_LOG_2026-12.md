@@ -3432,3 +3432,34 @@ OOS (-3.327) clears the random-selection null p50 (-3.765) but is far below the 
 2. Next forward-clock mark after the 2026-12-30 UTC bar closes (2026-12-31 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
 
 Artifacts (strategy_lane, local only): `PREREG_iter273_H245.md`, `h245_funding_carry_iter273.py/.json`, `h245_stdout_iter273.txt`, `h245_stdout_iter273_check.txt`, `discover_run_iter273_stdout.txt`. Nothing pushed to GitHub beyond this docs log.
+
+
+## 2026-12-30 21:45 EST - iter277: H250 does the frozen donchian base rule transfer to a US equity/ETF universe?
+
+Pointer: iter276 (H248 BAR1 fail -> H249 asymmetric short channel, H249_ASYM_NULL) is the immediately preceding run and is logged in `strategy_lane/ITERATION_LOG.md`; this section covers iter277.
+
+Data: `_h250_yf_raw.json` - Yahoo daily adjusted closes refetched 2026-12-30 for the 11 symbols the job's per-asset-class set names (SPY QQQ IWM TLT GLD AAPL MSFT NVDA AMZN GOOGL META), 2,512 bars 2017-01-03..2026-12-30 (the cached scratch copy had been pruned). The crypto axis is the frozen `daily_ohlcv_full_iter101.json` (N=2,319, 2020-08-18..2026-12-23); no Binance refresh was needed for a universe-transfer test on a frozen axis. 10 bp per unit turnover. Guard unchanged, gate closed - nothing promoted, 1 new trial.
+
+### Item taken from the honest backlog
+iter276's backlog item 1: "a further variant needs a different signal construction or universe". This is the universe half - the highest-Sharpe member of the donchian family, L55_vt1_dual1, applied verbatim to a non-crypto multi-asset universe with no parameter chosen on the new data. (The DSR-across-the-trial-family item was not taken: iter246-248 H218-H220 already closed it.)
+
+### Pre-registration (written before computing: `PREREG_iter277_H250.md`)
+Rule verbatim `discover.donchian_family()` for L=55, vt=True, dual=True with only SYMS and the price matrix replaced; dollar-neutral, gross 1, 10 bp turnover, 30-day vol target (cap 2.0 at 0.30 annualised), ANN=sqrt(365) as in discover (a constant factor - it cannot change a Sharpe comparison). Benchmark: equal-weight buy-and-hold of the same 11 symbols, same days, no cost. Chronological 70/30. BAR1: crypto core base full 1.314 +-0.002 and OOS 0.016 +-0.002. G1 equity OOS > 0; G2 equity OOS > EW OOS; G3 both OOS halves > 0; G4 5000-draw stationary-block bootstrap (mean block 24, seed 20261277) 95% CI of mean daily difference (rule - EW) excludes 0; G5 n_OOS >= 100. `H250_TRANSFERS` iff all.
+
+### Measured (`strategy_lane/h250_asset_transfer_iter277.json`, `h250_stdout_iter277.txt`)
+| book | full | IS | OOS |
+|---|---:|---:|---:|
+| BAR1 crypto core L55_vt1_dual1 | 1.314 | 1.785 | 0.016 |
+| equity rule, 11 symbols | **-0.957** | -0.634 | **-1.716** |
+| EW buy-and-hold, same days | 1.261 | 1.245 | 1.313 |
+
+OOS halves: **-2.036 / -1.404**. n_OOS 737. Days in market 70.0%, mean turnover 0.846/bar. Bootstrap of the OOS daily difference: mean **-0.00210**, 95% CI **[-0.00319, -0.00102]**, P(<=0) = **1.000**.
+
+### Verdict: H250_NOT_PROVEN (BAR1 pass exactly; G1-G4 fail, G5 pass)
+Reading: the frozen crypto trend rule does not transfer - it is negative in-sample and worse out-of-sample on US equities/ETFs while equal-weight buy-and-hold earns +1.31 OOS, and the difference is negative with a bootstrap CI entirely below zero, so this is a clear negative, not a marginal null. The donchian edge on the 8-symbol crypto core is therefore not a generic "trend-following works" effect. Honest caveats: (a) the rule is dollar-neutral while the EW benchmark is long-only, so part of the OOS gap is the equity risk premium - but G1 (OOS > 0) fails on its own at -1.72, so the negative conclusion does not rest on that comparison; (b) the vol-target level 0.30 is crypto-calibrated and was deliberately not tuned; (c) the 2017-2026 window is a secular bull market, which makes the negative result stronger, not weaker. No promotion, paper only, zero capital, no trade recommendation.
+
+### Backlog after this run
+1. A long-only variant on the equity universe is a *new* hypothesis (dual=False, or a beta-matched benchmark) and would need its own pre-registration - it is not run here.
+2. Next forward-clock mark after the 2026-12-31 UTC bar closes (2027-01-01 00:00 UTC); funding clock promotion check at 8 weeks (2027-02-18).
+
+Artifacts (strategy_lane, local only; data file kept): `_h250_yf_raw.json`, `PREREG_iter277_H250.md`, `h250_asset_transfer_iter277.py/.json`, `h250_stdout_iter277.txt`. Nothing pushed to GitHub except this log section.
