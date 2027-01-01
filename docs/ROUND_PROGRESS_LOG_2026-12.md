@@ -3507,3 +3507,20 @@ Refresh + discover + integrity read of the persisted forward clock (`donchian_fo
 **NO_NEW_TRIAL_CLOCK_PENDING.** Next runnable action is the forward mark after 2026-12-31 19:00 EST. Paper only, zero capital, no trade recommendation.
 
 Artifacts (local only): `_refresh_iter300.py/.json/_raw.json`, `discover_run_iter300_stdout.txt`, `iter300_run.json`. Docs log pushed to antigravity_review_Nov192026 origin/main.
+
+## 2026-12-31 19:01 EST - iter304: forward mark advanced to 2026-12-31 (first bar closed after 19:00 EST) - no new trial
+
+Markets: Thursday 19:01 EST; the 2026-12-31 UTC daily bar closed at 19:00 EST, so the pending clock event became due. Binance refresh (`_refresh_iter304.py/.json/_raw.json`): 7,992 overlapping closed bars (8 symbols), 0 mismatches, **8 new closed bars** appended to `daily_ohlcv.json` (backup `daily_ohlcv_prev_iter304.json`); last common bar now 2026-12-31.
+
+### Item taken from the honest backlog
+The forward mark - the only runnable clock event. The "next hypotheses" list is exhausted (last H81/H82, both closed) and every family line is closed (PBO line closed at H254); no hypothesis test and no selection surface was opened.
+
+### What was run (`iter304_run.json`, sha12 b6c8c18daf27)
+`iter304_forward_mark.py` advanced the frozen L55_vt1_dual1 clock from 2026-12-30 to 2026-12-31 (`donchian_forward_clock_iter304.json`, sha12 054e2f28b984). BAR1 reproduction of the iter282 2026-12-30 mark: **true** - 0 mismatches at the artifact's own declared 1e-4 relative tolerance; vol30 0.4242, vol scale 0.707, gross 0.0 all exact. (The iter282 template compared hi55/lo55 at fixed 2 dp, invalid for sub-dollar symbols XRP/ADA/DOGE/DOT; corrected to the declared relative tolerance, the values agreed exactly.) New mark: 8/8 FLAT, realized vol30 0.4241, vol scale 0.707, gross 0.0, net 0.0, equity mark 1.0, 1.05 weeks, kill rule not triggered.
+
+Family table: unchanged by construction (frozen axis `daily_ohlcv_full_iter101.json`; no in-window statistic run). Best family donchian (20 members), best-full 1.314, best OOS 0.165, DSRz@98 +0.744 (funding_tilt 0.888 / OOS 0.936 / z -0.318). Degradation vs previous entry: **NONE**.
+
+### Verdict
+**FORWARD_MARK_ADVANCED_NO_NEW_TRIAL.** Next runnable action is the forward mark after the next daily bar closes (2027-01-01 19:00 EST); funding promotion check 2027-02-18. Paper only, zero capital, no trade recommendation.
+
+Artifacts (local only): `_refresh_iter304.py/.json/_raw.json`, `iter304_forward_mark.py`, `donchian_forward_clock_iter304.json`, `daily_ohlcv_prev_iter304.json`, `iter304_run.json`.
