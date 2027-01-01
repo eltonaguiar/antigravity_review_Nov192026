@@ -3553,3 +3553,28 @@ Refresh + funding-feed audit + integrity read of the forward clock (`donchian_fo
 Paper only, zero capital, no trade recommendation.
 
 Artifacts (strategy_lane, local only): `_refresh_iter308.py/.json`, `iter308_funding_feed_audit.py/.json`, `PREREG_iter308_funding_feed.md`, `iter308_run.json`.
+
+## 2027-01-01 16:47 EST - iter314: block-bootstrap stability of the donchian DSR pass - DSR_PASS_FRAGILE - no new trial
+
+Markets: Friday 16:47 EST, US equities closed (New Year's Day); the lane axis is the frozen 8-symbol crypto core, so crypto only. No Binance refresh was needed: this is an audit on the frozen axis `daily_ohlcv_full_iter101.json` (2020-08-18 .. 2026-12-23, N=2319). The forward clock's next mark (after 2027-01-01 19:00 EST) is not yet due.
+
+Family table: unchanged by construction (no in-window statistic run). Best family **donchian** (20 members), best-full Sharpe **1.314**, best OOS **0.165**, DSRz@98 **+0.744**. Degradation vs previous entry: **NONE**.
+
+### Item taken from the honest backlog
+iter312's DSR audit flagged the pass as *marginal* (DSR 0.772 normal / 0.804 empirical-V / 0.786 skew-kurt, all below 0.95) with heavy tails (skew 2.02, non-excess kurtosis 20.4). The DSR formula assumes iid returns, so the open question behind the table's only significance number is whether the pass survives resampling. That robustness check is the cheapest unrun item: the forward mark is not due until 19:00 EST and every family line is closed.
+
+### Pre-registration (`strategy_lane/PREREG_iter314_dsr_bootstrap.md`, written before computing)
+Member donchian `L55_vt1_dual1` rebuilt with the discover.py code path (T=2263 returns). BAR1: Sharpe within +-0.002 of 1.3139. Circular block bootstrap, B=5000, seed 20270101, block lengths 10 and 20 (both pre-declared). Per resample: Sharpe, and DSR with sr0 daily fixed at 0.05075 (iter312 empirical V, N=98) and the skew/kurt-adjusted Bailey-Lopez de Prado denominator. `ROBUST` iff BAR1 passes AND both block lengths have 2.5th pct Sharpe > 0 AND P(DSR > 0.5) >= 0.95; otherwise `DSR_PASS_FRAGILE` (CI lower bound > 0) or `SHARPE_CI_INCLUDES_ZERO`.
+
+### Measured (`strategy_lane/iter314_dsr_bootstrap.json`, sha12 49155b2b00be)
+BAR1 **passes**: Sharpe **1.31388** (table 1.3139). Observed DSR under the audit formula **0.819** (z 0.912).
+
+| block | median SR | 2.5 pct | 97.5 pct | P(SR <= 0) | P(DSR > 0.5) | median DSR |
+|---|---:|---:|---:|---:|---:|---:|
+| 10 | 1.310 | 0.565 | 2.042 | 0.0002 | 0.810 | 0.816 |
+| 20 | 1.309 | 0.569 | 2.040 | 0.0002 | 0.812 | 0.815 |
+
+### Verdict: DSR_PASS_FRAGILE
+The Sharpe is robustly positive (2.5th pct ~0.57 for both block lengths, P(SR <= 0) = 0.02%), but the table's DSR gate (z > 0, i.e. DSR > 0.5) is cleared in only ~81% of block-bootstrap worlds - the pre-registered 0.95 bar is not met. So the marginal pass is not an iid artifact for its sign, but it is not strong: roughly 1 resample in 5 of the same series would fail the gate. This agrees with and sharpens iter312's caveat; nothing is promoted. Caveats: sr0 is held fixed at the observed family V (conditional on the family); the bootstrap measures sampling variability of this one series, not the DSR null distribution; block lengths 10/20 were both pre-declared and no other setting was tried. Paper only, zero capital, no trade recommendation.
+
+Artifacts (strategy_lane, local only): `PREREG_iter314_dsr_bootstrap.md`, `iter314_dsr_bootstrap.py`, `iter314_dsr_bootstrap.json`, `iter314_stdout.txt`, `iter314_run.json`.
