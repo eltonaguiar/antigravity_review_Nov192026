@@ -3524,3 +3524,32 @@ Family table: unchanged by construction (frozen axis `daily_ohlcv_full_iter101.j
 **FORWARD_MARK_ADVANCED_NO_NEW_TRIAL.** Next runnable action is the forward mark after the next daily bar closes (2027-01-01 19:00 EST); funding promotion check 2027-02-18. Paper only, zero capital, no trade recommendation.
 
 Artifacts (local only): `_refresh_iter304.py/.json/_raw.json`, `iter304_forward_mark.py`, `donchian_forward_clock_iter304.json`, `daily_ohlcv_prev_iter304.json`, `iter304_run.json`.
+
+## 2026-12-31 22:03 EST - iter308: funding-feed freshness audit for the 2027-02-18 promotion check - no new trial
+
+Markets: Thursday 22:03 EST; the lane axis is the frozen 8-symbol crypto core, so crypto only (US equities closed at this hour anyway). Binance refresh (`_refresh_iter308.py/.json`): 7,992 overlapping closed bars (8 symbols), 0 mismatches, **0 new closed bars** - the 2026-12-31 UTC bar is already final; next close 2027-01-01 19:00 EST. `daily_ohlcv.json` untouched (last common bar 2026-12-31).
+
+### Item taken from the honest backlog
+None is runnable. Only clock events remain: the forward mark after 2027-01-01 19:00 EST and the funding promotion check at 8 weeks (2027-02-18). The "next hypotheses" list is exhausted (last H81/H82, both closed) and every family line is closed (PBO line closed at H254). The DSR-across-the-trial-family item is already covered (iter246-248 H218-H220 on the registry; DSRz@98 recomputed by every discover run).
+
+Instead of a no-op, audited the one input the *other* pending event depends on: the Binance USDT-M funding feed. The funding clock (`funding_tilt_forward_clock_iter251.json`, last marked 2026-12-29, 0.75 weeks) consumes `fapi/v1/fundingRate`, and no daily run refreshes funding data - the newest cache is `funding_full_iter260.json` (2026-12-30). If the feed had gone stale or gappy, the 8-week check would be blind and we would only find out on the due date. (iter305-307 audited the clock arithmetic, the axis integrity and the axis provenance - not this.)
+
+### Pre-registration (`strategy_lane/PREREG_iter308_funding_feed.md`, written before fetching)
+R1 reachable (>= 1 settlement per symbol, 2 attempts); R2 fresh (latest settlement within 12h, 8h funding cadence); R3 continuous over [now-60d, now] (every gap <= 16h, >= 170 settlements, 180 expected); R4 cache agreement vs `funding_full_iter260.json` on overlapping settlements (reported). `FUNDING_FEED_LIVE` iff R1-R3; R4 mismatch => `FUNDING_FEED_INCONSISTENT`. One amendment documented before running: the cache stores 5-8 printed decimals, so R4 matches timestamps floored to the second and requires |diff| <= 1e-7 (1e-12 was unattainable by construction).
+
+### Measured (`strategy_lane/iter308_funding_feed_audit.json`)
+All 8 symbols: 270 settlements in 90 days, latest **2027-01-01 00:00 UTC** (3.08h old), **180 in 60 days**, **max gap exactly 8.0h**; R4: 265 overlapping settlements per symbol compared with the cache, **0 mismatches, max abs diff 0.0** (the amendment's tolerance was not binding). R1-R4 all pass.
+
+### Verdict: FUNDING_FEED_LIVE
+The funding feed is reachable, current, gap-free at the 8h cadence, and byte-exact against the cached history - the 2027-02-18 promotion check will not be blind. Remaining note: the funding clock itself is 2 days unmarked (last mark 2026-12-29) and needs a mark at the check. No hypothesis test, no new selection surface.
+
+### What was run (`iter308_run.json`, sha12 914423c9d236)
+Refresh + funding-feed audit + integrity read of the forward clock (`donchian_forward_clock_iter304.json`, sha12 054e2f28b984, unchanged: FORWARD_CLOCK_OPEN, as_of 2026-12-31, 8/8 FLAT, equity mark 1.0, kill rule not triggered). **No new trial**: new_trials = 0. The discover family table was not rerun: the axis is frozen and the table has been bit-identical for iter145-307.
+
+### Backlog after this run
+1. Forward mark after the 2027-01-01 UTC bar closes (2027-01-01 19:00 EST).
+2. Funding promotion check at 8 weeks (2027-02-18) - feed verified live 2026-12-31; the clock needs a mark then.
+
+Paper only, zero capital, no trade recommendation.
+
+Artifacts (strategy_lane, local only): `_refresh_iter308.py/.json`, `iter308_funding_feed_audit.py/.json`, `PREREG_iter308_funding_feed.md`, `iter308_run.json`.
