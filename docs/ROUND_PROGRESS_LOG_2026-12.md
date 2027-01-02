@@ -3709,3 +3709,37 @@ P1 rebuild; P2 exact replication of iter325 (ra p4 0.7138 edge / 1.0 null, eithe
 Forward clock unchanged (`donchian_forward_clock_iter316.json`): FORWARD_CLOCK_OPEN, as_of_bar 2027-01-01, equity 1.0, kill rule not triggered. Paper only, zero capital, no trade recommendation.
 
 Artifacts (strategy_lane, local only): `PREREG_iter326_kill_size.md`, `iter326_kill_size.py/.json/stdout`, `iter326_posthoc.json`, `iter325_kill_rule_rerun.json`, `iter325_rerun_stdout.txt`, `_refresh_iter326.py/.json/_raw.json`.
+
+## 2027-01-02 08:23 EST - iter328: standing promotion rule on H327's vol-scaled book - NOT_PROVEN - no new trial
+
+Pointer: iter327 (H327 volatility scaling of the donchian book) ran at 07:22 EST and is recorded only in `strategy_lane/ITERATION_LOG.md`; this entry is iter328.
+
+Markets: Saturday 08:23 EST; US equities closed, so crypto only (frozen 8-symbol core). Read-only Binance check (`_refresh_iter328_check.py/.json`, no write): 7,992 overlapping closed bars (999/symbol), 0 mismatches, **0 new closed bars** - last closed bar 2027-01-01, the 2027-01-02 bar is still forming; next daily close 2027-01-02 19:00 EST. `daily_ohlcv.json` untouched.
+
+Family table: not re-run this iteration (no new closed bar, no new family member, no in-window statistic). Last reading (iter327, `discover_run_iter327_stdout.txt`, axis `daily_ohlcv_full_iter101.json` 2020-08-18 .. 2026-12-23 N=2319): best family **donchian** (20 members), best-full **1.314**, best OOS **0.165**, DSRz@98 **+0.744** (funding_tilt 0.888 / OOS 0.936 / z -0.318). Degradation vs previous entry: **NONE** (unchanged by construction).
+
+### Item taken from the honest backlog
+iter327's own report: the vol-target gain was "in-sample; OOS is flat", and it never applied the standing promotion rule (it only had a bootstrap SE of the Sharpe difference, no OOS halves and no CI of the mean daily difference). This run applies that rule verbatim to the one candidate it produced (cap2 = min(2, 0.30/vol30), the table member L55_vt1_dual1) against the unscaled book (M0). No new variant, no new parameter.
+
+### Pre-registration (`strategy_lane/PREREG_iter328_promo_audit.md`, written before computing)
+Same axis and `run()` code as iter327. P1 replication cap2 full 1.31388 +- 5e-4. G1 OOS(cap2) > OOS(base). G2 both disjoint OOS halves better. G3 5000-draw stationary block bootstrap (block 21, seed 20270102) 95% percentile CI of the mean daily difference (cap2 - base) excludes 0. G4 n_OOS >= 100. `PROMOTION_RULE_PASS` iff all, else `NOT_PROVEN`. cap3/tgt20 descriptive only, never gating.
+
+### Measured (`strategy_lane/iter328_promo_audit.json`, sha256 2c1d78f8...; rerun stdout byte-identical, sha256 fb138495...)
+| book | full | IS | OOS |
+|---|---:|---:|---:|
+| base M0 (no vol target) | 1.060 | 1.412 | -0.094 |
+| cap2 (table member) | **1.314** | 1.785 | **0.016** |
+
+OOS halves: cap2 **+0.131 / -0.106** vs base **-0.364 / +0.196**. Mean daily difference over OOS (cap2 - base) **+0.000162**, 95% CI **[-0.000592, +0.000992]**, P(<=0) = **0.344**. n_OOS **679**.
+
+Gates: P1 **pass** (1.313882), G1 **pass**, G2 half 1 pass / **half 2 FAIL**, G3 **FAIL** (CI includes 0), G4 **pass**.
+
+### Verdict: **NOT_PROVEN**
+The vol-scaling gain is a first-half OOS effect: in the second half the scaled book is worse than the unscaled one (-0.106 vs +0.196), and the bootstrap CI of the mean daily difference includes zero with 34% of draws at or below it. So the iter327 reading is confirmed and sharpened: adds ~0.25 full-sample Sharpe at ~1.6 SE, but it does not satisfy the standing promotion rule and is not promoted. Descriptive (non-gating): cap3 OOS -0.048 and tgt20 OOS -0.035, both also fail G2 half 2 and G3 - the parameter choice does not rescue it. Caveats: one OOS split (679 bars, from 2024-04), block bootstrap on 21-day blocks, and a null here means "not visible", not disproof. **No promotion, new_trials = 0.**
+
+### What was run (`strategy_lane/iter328_run.json`)
+Read-only refresh check + H328 promotion audit. Forward clock unchanged (`donchian_forward_clock_iter316.json`): FORWARD_CLOCK_OPEN, as_of_bar 2027-01-01, equity 1.0, kill rule not triggered.
+
+**NO_NEW_TRIAL_CLOCK_PENDING.** Next runnable action: the daily close at 2027-01-02 19:00 EST. Paper only, zero capital, no trade recommendation.
+
+Artifacts (strategy_lane, local only): `_refresh_iter328_check.py/.json`, `PREREG_iter328_promo_audit.md`, `iter328_promo_audit.py/.json`, `iter328_stdout.txt`, `iter328_stdout_check.txt`.
