@@ -3645,3 +3645,40 @@ Read-only rebuild of the base + shifted-null block bootstrap. **No new trial**: 
 Paper only, zero capital, no trade recommendation.
 
 Artifacts (strategy_lane, local only): `PREREG_iter318_dsr_null_calibration.md`, `iter318_dsr_null_calibration.py/.json`, `iter318_stdout.txt`, `iter318_stdout_check.txt`, `iter318_run.json`.
+
+## 2027-01-02 02:15 EST - iter322: H322 selection null for the donchian family under its own correlation structure - DONCHIAN_SELECTION_NULL_REJECTED - no new trial
+
+Markets: Saturday 02:15 EST; US equities closed, so crypto only (frozen 8-symbol core). No Binance refresh and no discover rerun: the axis is frozen `daily_ohlcv_full_iter101.json` (2020-08-18 .. 2026-12-23, N=2319), no clock event is due (the 2027-01-01 bar was marked by iter316; next daily close 2027-01-02 19:00 EST), and iter319-321 (axis alignment, clock reconciliation, clean-room reproducibility) are logged in `strategy_lane/ITERATION_LOG.md` and were not repeated. `daily_ohlcv.json` untouched.
+
+Family table: unchanged by construction (no in-window statistic rerun). Best family **donchian** (20 members), best-full Sharpe **1.314**, family best OOS **0.165**, DSRz@98 **+0.744** (funding_tilt 0.888 / OOS 0.936 / z -0.318). Degradation vs previous entry: **NONE**.
+
+### Item taken from the honest backlog
+The DSR caveat shared by iter312/314/318: the DSR penalises the base with N = 98 nominal trials, i.e. the expected max of 98 *independent* trials, but the donchian members are near-duplicates of one another. H218-H220 varied N by COUNTS (110, 305, 771, 835) and never by the members' own correlation. This run asks what expected-max the family's own joint return distribution implies, and whether the observed 1.3139 is distinguishable from it.
+
+### Pre-registration (`PREREG_iter322_donchian_selection_null.md`, written before computing; one amendment documented in the file before the result was used)
+Code path `discover.py::donchian_family()` copied verbatim (20 members on the common last-2263-return window). Estimators fixed in advance: N_eff_PR = (sum lambda)^2/sum lambda^2 from the 20x20 correlation eigenvalues; N_eff_avg = 20/(1+19 rho_bar); DSR with N replaced by N_eff (V recovered from sr0(98) = 0.05075 so the N98 row must reproduce 0.819 - descriptive only); selection null = joint circular block bootstrap of the demeaned T x 20 matrix, B=5000, block 10, seed 20270103 (one shared row index per day preserves cross-member correlation and fat tails), statistic max20, p = (1+#{max20 >= 1.31388})/(B+1). BAR1: base common-window Sharpe within 0.002 of 1.31388. G1: p < 0.05. The amendment: the first prereg draft wrote V = 0.05075^2, but 0.05075 is sr0(98) itself, not sqrt(V); V is recovered from it. The buggy version failed to reproduce the known N98 DSR, the fix reproduces it exactly, and the selection null is unaffected.
+
+### Measured (`strategy_lane/iter322_donchian_selection_null.json`, sha256 4a650d1b...; rerun stdout byte-identical)
+BAR1 **passes**: base common-window Sharpe **1.31388** (table 1.3139), and the base is also the family's best member on the common window. Correlations: rho_bar **0.6927**, eigenvalues 0.0023 .. 14.21, **N_eff_PR 1.906**, **N_eff_avg 1.412**.
+
+| N in the DSR sr0 | sr0 daily | z | DSR |
+|---|---:|---:|---:|
+| 98 (lane nominal, reproduces iter314) | 0.05075 | 0.912 | **0.8191** |
+| N_eff_PR (descriptive) | 0.00953 | 2.997 | 0.9986 |
+| N_eff_avg (descriptive) | 0.00280 | 3.338 | 0.9996 |
+
+Selection null over the 20-member grid (zero-mean, joint block bootstrap): max20 median **0.359**, p95 **0.985**, p97.5 **1.113**, p99 **1.227**; observed 1.31388 -> **31 of 5000 draws**, **p = 0.0064**.
+
+### Verdict: DONCHIAN_SELECTION_NULL_REJECTED (BAR1 pass; G1 p = 0.0064 < 0.05)
+Reading: under the donchian family's own joint distribution - same correlation structure, same fat tails - selection over its 20 members reaches a Sharpe of 1.31 in only 0.6% of zero-mean worlds, so the base's Sharpe is not explained by selection *within its own family*. This does not overturn the lane-level DTS reading: the DSR of 0.819 is computed over 98 trials drawn from several families (the funding_tilt members are far less correlated than the donchian ones), so its expected max is higher than the family's. The family null is therefore a LOWER bound on the full selection penalty: a rejection here does not clear the lane DSR gate, while a non-rejection would have been strong evidence of marginality. Caveats: the N_eff rows are descriptive and apply to the donchian grid only (the lane's N_eff cannot be measured without the other families' return series); one block length (10, the iter314 primary); the bootstrap recentres each member (the DSR's own zero-Sharpe null); the statistic is a max, so this is a family-level p, not a per-member one; and the common-window cut changes shorter-L members' Sharpe by up to 0.060 vs their full-window values (the base is unaffected). No promotion, no new trial.
+
+### What was run (`strategy_lane/iter322_run.json`)
+Read-only rebuild of the 20 family members and the joint block bootstrap. **No new trial**: new_trials = 0; no data file written.
+
+### Backlog after this run
+1. Forward mark after the 2027-01-02 daily bar closes (2027-01-02 19:00 EST); weekly kill-rule mark ~2027-01-28; funding promotion check 2027-02-18.
+2. The remaining DSR uncertainty is the lane-wide N_eff, which needs the other families' return series - not run here.
+
+Paper only, zero capital, no trade recommendation.
+
+Artifacts (strategy_lane, local only): `PREREG_iter322_donchian_selection_null.md`, `iter322_donchian_selection_null.py/.json`, `iter322_stdout.txt`, `iter322_stdout_check.txt`.
