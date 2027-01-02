@@ -3743,3 +3743,41 @@ Read-only refresh check + H328 promotion audit. Forward clock unchanged (`donchi
 **NO_NEW_TRIAL_CLOCK_PENDING.** Next runnable action: the daily close at 2027-01-02 19:00 EST. Paper only, zero capital, no trade recommendation.
 
 Artifacts (strategy_lane, local only): `_refresh_iter328_check.py/.json`, `PREREG_iter328_promo_audit.md`, `iter328_promo_audit.py/.json`, `iter328_stdout.txt`, `iter328_stdout_check.txt`.
+
+## 2027-01-02 11:27 EST - iter329: block-length sensitivity of the H328 bootstrap gate - CONFIRMED_ROBUST_FAIL - no new trial
+
+Markets: Saturday 11:27 EST; US equities closed, so crypto only (frozen 8-symbol core). Read-only Binance check (`_refresh_iter329_check.py/.json`, no write to `daily_ohlcv.json`): 7,992 overlapping closed bars (999/symbol), 0 mismatches, **0 new closed bars** - last closed bar 2027-01-01, the 2027-01-02 bar is still forming; next daily close 2027-01-02 19:00 EST.
+
+Family table: not re-run this iteration (no new closed bar, no new family member, no in-window statistic). Last reading (iter327, `discover_run_iter327_stdout.txt`, axis `daily_ohlcv_full_iter101.json` 2020-08-18 .. 2026-12-23 N=2319): best family **donchian** (20 members), best-full **1.314**, best OOS **0.165**, DSRz@98 **+0.744** (funding_tilt 0.888 / OOS 0.936 / z -0.318). Degradation vs previous entry: **NONE** (unchanged by construction).
+
+### Item taken from the honest backlog
+iter328's own caveat list: its G3 gate rested on one block length (21) and one seed. This run sweeps block lengths to test whether the G3 failure is an artifact of that choice. (The other candidate, DSR across the accumulated trial family, is already covered by H210/H218 at every recorded N count 98..119,879 on the current registry - 835 enumerated trials, 119,879 trials reported, chain valid - so it is not re-run.) No new variant and no new parameter.
+
+### Pre-registration (`strategy_lane/PREREG_iter329_blocklen.md`, written before computing)
+Same axis, `run()` code and 70% OOS split as iter328. Sweep declared in full: stationary block bootstrap (5000 draws) of the mean daily OOS difference (cap2 - base) at block lengths 5, 10, 21, 42, 63 with seed 20270102, plus one repeat at block 21 with seed 20270103. Pass rule (confirmatory only, can never promote): **CONFIRMED_ROBUST_FAIL** if no setting yields a 95% CI excluding zero; **FLAG_REEXAMINE** if some do and all such have P(<=0) < 0.025 (a flag is not promotion - choosing the favourable block length after the fact would be a selection surface).
+
+### Measured (`strategy_lane/iter329_blocklen.json`, sha256 957ef19c4fcb...)
+Point replication: cap2 OOS Sharpe 0.0164 vs base -0.0939, mean daily difference **+1.6214e-4** (identical to iter328), n_OOS 679.
+
+| block | seed | mean diff | 95% CI | P(<=0) |
+|---:|---:|---:|---|---:|
+| 5 | 20270102 | +1.62e-4 | [-6.77e-4, +1.14e-3] | 0.376 |
+| 10 | 20270102 | +1.62e-4 | [-6.57e-4, +1.02e-3] | 0.357 |
+| 21 | 20270102 | +1.62e-4 | [-5.92e-4, +9.92e-4] | 0.344 |
+| 42 | 20270102 | +1.62e-4 | [-6.10e-4, +9.56e-4] | 0.342 |
+| 63 | 20270102 | +1.62e-4 | [-5.93e-4, +8.74e-4] | 0.333 |
+| 21 | 20270103 | +1.62e-4 | [-6.06e-4, +9.81e-4] | 0.356 |
+
+(Settings excluding zero: 0. The block-21/seed-20270102 CI reproduces iter328 exactly.)
+
+### Verdict: **CONFIRMED_ROBUST_FAIL**
+Every block length from 5 to 63 and both seeds give a CI that includes zero, with P(<=0) between 0.33 and 0.38 - the H328 G3 failure is not a block-length or seed artifact, and the NOT_PROVEN verdict stands. Caveats: still one OOS split (679 bars) and one book pair; this closes the bootstrap-setting question, not the question of whether the vol-scale effect exists at all (a null means "not visible", not disproof). **No promotion, new_trials = 0.**
+
+### Backlog after this run
+1. Next daily close 2027-01-02 19:00 EST - forward mark (only runnable clock event).
+2. Funding clock promotion check at 8 weeks (2027-02-18).
+3. The bootstrap-setting line is closed; a next hypothesis needs a new information source, not another re-reading of this book.
+
+Forward clock unchanged (`donchian_forward_clock_iter316.json`): FORWARD_CLOCK_OPEN, as_of_bar 2027-01-01, equity 1.0, kill rule not triggered. Paper only, zero capital, no trade recommendation.
+
+Artifacts (strategy_lane, local only): `PREREG_iter329_blocklen.md`, `iter329_blocklen.py/.json`, `iter329_stdout.txt`, `_refresh_iter329_check.py/.json`, `iter329_run.json`.
