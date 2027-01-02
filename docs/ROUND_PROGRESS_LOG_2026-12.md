@@ -3682,3 +3682,30 @@ Read-only rebuild of the 20 family members and the joint block bootstrap. **No n
 Paper only, zero capital, no trade recommendation.
 
 Artifacts (strategy_lane, local only): `PREREG_iter322_donchian_selection_null.md`, `iter322_donchian_selection_null.py/.json`, `iter322_stdout.txt`, `iter322_stdout_check.txt`.
+
+
+## 2027-01-02 05:40 EST - iter326: size audit of the kill rule's week-4 Sharpe arm - INVALID_REPLICATION (stale iter325 stdout) - no new trial
+
+Pointer: iterations 323-325 ran after the iter322 entry and are recorded only in `strategy_lane/ITERATION_LOG.md`; this entry is iter326.
+
+Markets: Saturday; US equities closed, so crypto only (frozen 8-symbol core). Binance refresh (`_refresh_iter326.py/.json/_raw.json`): 7,992 overlapping closed bars (999/symbol), 0 mismatches, **0 new closed bars** - the 2027-01-02 bar is still forming; next daily close 2027-01-02 19:00 EST. `daily_ohlcv.json` untouched.
+
+Family table: unchanged by construction (frozen axis `daily_ohlcv_full_iter101.json`, no in-window statistic on the family); the P1 rebuild of L55_vt1_dual1 reproduced sr_full **1.313882** (= table 1.3139). Best family donchian (20 members), best-full 1.314, best OOS 0.165, DSRz@98 +0.744 (funding_tilt 0.888 / OOS 0.936 / z -0.318). Degradation vs previous entry: **NONE**.
+
+### Item taken from the honest backlog
+iter325's own result: the week-4 Sharpe arm (R-A) reported p_kill_by_4 = 0.7138 on edge paths and **1.0** on null paths. A sign test cannot fire on 100% of null paths unless the arm is degenerate, so iter325 flagged the size of the only live decision process as the next check.
+
+### Pre-registration (`strategy_lane/PREREG_iter326_kill_size.md`, written before computing)
+P1 rebuild; P2 exact replication of iter325 (ra p4 0.7138 edge / 1.0 null, either_ra median 4.0); D1 sign symmetry (null fraction m4<0 in [0.48, 0.52]); D2 count of paths with s4 == 0; SIZE_DEFECT if outside the band; cost comparison either_ra vs either_rb; verdict KILL_WEEK4_<SIZE>_<ARM>.
+
+### Measured
+- **P1 PASS**: sr_full 1.313882.
+- **P2 FAILED as pre-registered**: an independent rebuild gives ra p4 = **0.40805** (edge) / **0.5571** (null). Re-running `iter325_kill_rule.py` itself with its own seed reproduces exactly those numbers (rerun sha256 666842c8...), and the stored `iter325_kill_rule.json` (sha256 0d6df39e..., unchanged) already contains 0.40805/0.5571. The 0.7138/1.0 numbers exist only in `iter325_stdout.txt`, which is stale (the same stdout also predates the current script's A1 scan count).
+- **Post-hoc, not gating** (`iter326_posthoc.json`): the corrected null size of the week-4 arm is **0.5571**, not 1.0, and the edge kill rate is **0.40805**, so the R-A class stays **UNDISCRIMINATING** (0.408 > 0.25). Arm comparison on 20,000 bootstrapped paths: p_kill_by_26 - dd 0.248 edge / 0.637 null; ra 0.408 / 0.557; rb 0.709 / 0.911; either_ra 0.535 / 0.813; either_rb 0.714 / 0.916.
+
+### Verdict
+**INVALID_REPLICATION** (pre-registered stop): the numeric arm results in the iter325 JSON artifact reproduce exactly, but the iter325 stdout text does not match its own artifact. new_trials = 0. Corrected reading of iter325: the week-4 arm has null size 55.7% and kills 40.8% of a true edge by week 4 - undiscriminating, but not degenerate; the stale stdout is superseded by the JSON.
+
+Forward clock unchanged (`donchian_forward_clock_iter316.json`): FORWARD_CLOCK_OPEN, as_of_bar 2027-01-01, equity 1.0, kill rule not triggered. Paper only, zero capital, no trade recommendation.
+
+Artifacts (strategy_lane, local only): `PREREG_iter326_kill_size.md`, `iter326_kill_size.py/.json/stdout`, `iter326_posthoc.json`, `iter325_kill_rule_rerun.json`, `iter325_rerun_stdout.txt`, `_refresh_iter326.py/.json/_raw.json`.
