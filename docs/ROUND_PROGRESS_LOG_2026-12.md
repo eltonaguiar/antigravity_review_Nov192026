@@ -3578,3 +3578,34 @@ BAR1 **passes**: Sharpe **1.31388** (table 1.3139). Observed DSR under the audit
 The Sharpe is robustly positive (2.5th pct ~0.57 for both block lengths, P(SR <= 0) = 0.02%), but the table's DSR gate (z > 0, i.e. DSR > 0.5) is cleared in only ~81% of block-bootstrap worlds - the pre-registered 0.95 bar is not met. So the marginal pass is not an iid artifact for its sign, but it is not strong: roughly 1 resample in 5 of the same series would fail the gate. This agrees with and sharpens iter312's caveat; nothing is promoted. Caveats: sr0 is held fixed at the observed family V (conditional on the family); the bootstrap measures sampling variability of this one series, not the DSR null distribution; block lengths 10/20 were both pre-declared and no other setting was tried. Paper only, zero capital, no trade recommendation.
 
 Artifacts (strategy_lane, local only): `PREREG_iter314_dsr_bootstrap.md`, `iter314_dsr_bootstrap.py`, `iter314_dsr_bootstrap.json`, `iter314_stdout.txt`, `iter314_run.json`.
+
+## 2027-01-01 20:05 EST - iter317: OOS base reconciliation audit - no new trial
+
+Markets: Friday 20:05 EST, US equities closed (New Year's Day); the lane axis is the frozen 8-symbol crypto core, so crypto only. No Binance refresh was needed: this is a read-only audit of the family-table code path on the frozen axis `daily_ohlcv_full_iter101.json` (2020-08-18 .. 2026-12-23, N=2319). The forward clock's 2027-01-01 mark was being run by a concurrent process (iter316, PID active at 20:02 EST); this run touched none of its files and appended no clock mark.
+
+Family table: unchanged by construction (no in-window statistic run; `discover.py` imported, not rerun for the table). Best family **donchian** (20 members), best-full Sharpe **1.314**, family best OOS **0.165**, DSRz@98 **+0.744**. Degradation vs previous entry: **NONE**.
+
+### Item taken from the honest backlog
+Every family line is closed and the only clock events are the forward mark (in flight elsewhere) and the 2027-02-18 funding check, so the cheapest unrun item is a number-integrity question nobody had audited: every log line quotes "best-full 1.314, best OOS 0.165" as if they were one member. In `discover.py::summarise`, `best_member` is the argmax of the FULL Sharpe but `best_oos_member` is `max(rows, key=oos)` - a different member can own the OOS number. Since 0.165 is the OOS quoted next to the base's 1.314, and the promotion harness uses the frozen member `L55_vt1_dual1` (harness base OOS 0.0164), the question matters: which number is the gate's base?
+
+### Pre-registration (`strategy_lane/PREREG_iter317_oos_base_reconcile.md`, written before computing)
+R1 the argmax-OOS member is NOT `L55_vt1_dual1` and its full Sharpe is below L55's; R2 `L55_vt1_dual1`'s table OOS equals the harness base 0.0164 within +-0.002; R3 split arithmetic per member T = N - L - 1, n_OOS = T - int(0.7T), for L55 n_OOS = 679 >= 100 and OOS starts after IS ends. `OOS_BASE_RECONCILED` iff R1-R3; `OOS_BASE_INCONSISTENT` iff R2 fails; `OOS_REPORT_AMBIGUOUS_RESOLVED_DIFFERENTLY` iff R2 passes but R1 fails. No promotion, no selection surface.
+
+### Measured (`strategy_lane/iter317_oos_base_reconcile.json`, sha12 0656c0cfddb4)
+- Frozen member `L55_vt1_dual1`: full **1.3139**, IS **1.7854**, OOS **0.0164**, T 2263.
+- Family argmax-OOS: `L40_vt0_dual0`, full **1.1594**, OOS **0.1648** (`L55_vt0_dual0` 0.1529, `L20_vt1_dual1` 0.1435 next).
+- R2: |0.0164 - 0.0164| = **4e-05**. R3: 70/30 split k=1584, n_OOS **679**, OOS 2025-02-13 .. 2026-12-23, IS ends 2025-02-12.
+
+### Verdict: OOS_BASE_RECONCILED
+The quoted 0.165 is `L40_vt0_dual0`'s OOS, not the frozen base's; the base's OOS is 0.0164 (matching the harness to 4e-05), with an IS Sharpe of 1.785 - the base degrades from 1.785 in-sample to 0.016 out-of-sample, which is exactly why the promotion rule compares OOS to base rather than citing the family's best OOS. When a log line quotes an OOS next to a best-full member, it should name the member. Nothing promoted; no hypothesis test, no new trial.
+
+### What was run (`iter317_run.json`)
+Read-only import of `discover.py` + `donchian_family()` + arithmetic checks. **No new trial**: new_trials = 0; no data file was written.
+
+### Backlog after this run
+1. Forward mark for 2027-01-01 (in flight as iter316 when this run started).
+2. Funding promotion check at 8 weeks (2027-02-18).
+
+Paper only, zero capital, no trade recommendation.
+
+Artifacts (strategy_lane, local only): `PREREG_iter317_oos_base_reconcile.md`, `iter317_oos_base_reconcile.py/.json`, `iter317_stdout.txt`, `iter317_run.json`.
