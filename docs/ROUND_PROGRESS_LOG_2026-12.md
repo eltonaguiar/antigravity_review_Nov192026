@@ -3609,3 +3609,39 @@ Read-only import of `discover.py` + `donchian_family()` + arithmetic checks. **N
 Paper only, zero capital, no trade recommendation.
 
 Artifacts (strategy_lane, local only): `PREREG_iter317_oos_base_reconcile.md`, `iter317_oos_base_reconcile.py/.json`, `iter317_stdout.txt`, `iter317_run.json`.
+
+## 2027-01-01 23:10 EST - iter318: null calibration of the donchian DSR pass - DSR_PASS_UNCONFIRMED
+
+Markets: Friday 23:10 EST, US equities closed (New Year's Day); the lane axis is the frozen 8-symbol crypto core, so crypto only. No Binance refresh: no clock event is due (the 2027-01-01 bar was marked by iter316 at 19:59 EST; next daily close 2027-01-02 19:00 EST), and this is a read-only calibration on the frozen axis `daily_ohlcv_full_iter101.json` (2020-08-18 .. 2026-12-23, N=2319). `daily_ohlcv.json` untouched.
+
+Family table: unchanged by construction (no in-window statistic rerun). Best family **donchian** (20 members), best-full Sharpe **1.314**, family best OOS **0.165**, DSRz@98 **+0.744** (funding_tilt 0.888 / OOS 0.936 / z -0.318). Degradation vs previous entry: **NONE**. Continuity: the 2027-01-01 forward mark was completed by iter316 (`donchian_forward_clock_iter316.json`, sha12 d375d94ee418: as_of_bar 2027-01-01, gross 1.0, net -1.0 - XRP and DOGE SHORT, 6 FLAT, kill rule not triggered) and its H316 weekday test was WEEKDAY_NO_EDGE; both are logged at 19:59 EST in `strategy_lane/ITERATION_LOG.md` and were not rerun here.
+
+### Item taken from the honest backlog
+The next weekly mark (4-week kill-rule check, ~2027-01-28) and the funding promotion check (2027-02-18) are not due, so the cheapest unrun item is the DSR caveat iter314 flagged: `sr0` held fixed at the observed family V, and the block bootstrap measures this one series' sampling variability, not the DSR null distribution. iter312 also showed sr0 is uncertain (0.05075 empirical V vs 0.05311 SE-based).
+
+### Pre-registration (`strategy_lane/PREREG_iter318_dsr_null_calibration.md`, written before computing)
+Rebuild the base L55_vt1_dual1 with the iter314 code path. BAR1: |SR - 1.3139| <= 0.002 AND |DSR - 0.819| <= 0.005. Null: shift the series so its sample annualized Sharpe equals sr0_ann = 0.05075*sqrt(365) = 0.9696, so the expected best-of-family sample Sharpe equals the DSR's own selection threshold and a correctly calibrated DSR is centred on 0.5 (the zero-Sharpe null is not the target - DSR already subtracts that null's expected max). Circular block bootstrap B=5000, block 10 (primary) and 20 (secondary), seeds 20270102, skew/kurt-adjusted z per resample; p = (1 + #{DSR_b >= DSR_obs})/(B+1). `DSR_PASS_CALIBRATED` iff p10 < 0.05 and p20 < 0.05, else `DSR_PASS_UNCONFIRMED`. Descriptive only: sr0 from the SE-based formula (0.05311).
+
+### Measured (`strategy_lane/iter318_dsr_null_calibration.json`, sha12 9922a9ebdff7; rerun stdout byte-identical)
+BAR1 **passes**: SR **1.31388** (table 1.3139), DSR **0.81906** (iter314 0.819).
+
+| null sr0 (ann) | block | median DSR_b | p(DSR_b >= 0.819) |
+|---|---:|---:|---:|
+| 0.970 | 10 | 0.491 | **0.1796** |
+| 0.970 | 20 | 0.486 | **0.1876** |
+| 1.015 (SE-based, descriptive) | 10 | 0.502 | 0.1896 |
+| 1.015 (SE-based, descriptive) | 20 | 0.501 | 0.1836 |
+
+### Verdict: DSR_PASS_UNCONFIRMED
+Under a null where the series' true Sharpe is exactly the selection threshold, the observed DSR sits ~0.9 null sd above the median (p 0.18 at both block lengths; 0.19/0.18 with the SE-based sr0), so the marginal DSR pass is not distinguishable from selection noise at 5%. Together with iter314 (P(DSR > 0.5) = 0.81, below the 0.95 bar) and iter312 (DSR 0.77-0.82 across sr0 conventions), the pass is now measured three ways and is uniformly marginal: not an artifact of sr0 being fixed, but not established either. No promotion; the family gate outcome is unchanged by this run.
+
+### What was run (`strategy_lane/iter318_run.json`, sha12 3566db5e3d31)
+Read-only rebuild of the base + shifted-null block bootstrap. **No new trial**: new_trials = 0; no data file written.
+
+### Backlog after this run
+1. Next weekly forward mark at 4 weeks (kill-rule check, ~2027-01-28); funding promotion check 2027-02-18.
+2. DSR line: three independent measurements now agree the donchian pass is marginal; reopen only with a new series or a larger OOS sample, not another sr0 convention.
+
+Paper only, zero capital, no trade recommendation.
+
+Artifacts (strategy_lane, local only): `PREREG_iter318_dsr_null_calibration.md`, `iter318_dsr_null_calibration.py/.json`, `iter318_stdout.txt`, `iter318_stdout_check.txt`, `iter318_run.json`.
